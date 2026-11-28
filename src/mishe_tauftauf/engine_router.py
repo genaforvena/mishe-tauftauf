@@ -728,18 +728,23 @@ class RoutedEngine:
         return off
 
     def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool) -> tuple[float, int]:
-        """Persist the repeat count and corresponding timeout/no-yield cool-off together."""
+        """Persist the repeat count and corresponding timeout/no-yield cool-off together.
+
+        Returns the cool-off actually written (0.0 for the safety net, which is never cooled) and the repeat count.
+        """
         key = candidate_key(cand)
         with _state_lock(self.home):
             state = _load_state(self.home)
             past = state["timeouts"].get(key, 0)
             off = self.cool_off_ms * (2 ** min(past, 2))
             state["timeouts"][key] = past + 1
+            written = 0.0
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if timed_out and past == 0 else key
                 state["cooling"][cooling_key] = now_ms + off
+                written = off
             _save_state(self.home, state)
-        return off, past + 1
+        return written, past + 1
 
     def _observe(self, now_ms: float) -> None:
         """Re-assess the signal against current evidence, not the snapshot that chose the candidate.
@@ -908,7 +913,8 @@ class RoutedEngine:
                 cooled = {"cool_off_s": off / 1000, "cooled_key": key}
             else:
                 off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
-                cooled = {"cool_off_s": off / 1000, "repeats": repeats, "cooled_key": key}
+                # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.
+                cooled = {"cool_off_s": off / 1000, "repeats": repeats, **({"cooled_key": key} if off else {})}
             record(self.home, {**attempt, "event": "outcome",
                                "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {}),
                                **cooled},

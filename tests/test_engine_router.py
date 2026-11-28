@@ -281,6 +281,21 @@ def test_no_yield_cools_candidate_so_next_wake_switches(routed):
     assert selects[-1]["key"] == router.candidate_key(MINI)
 
 
+def test_no_yield_on_safety_net_records_no_cooling(routed):
+    FakeEngine.script = {HAIKU["model"]: "exit-no-yield"}
+    (routed / "engine").mkdir(exist_ok=True)
+    far = time.time() * 1000 + 3600_000
+    (routed / "engine" / router.STATE).write_text(json.dumps(
+        {"timeouts": {}, "cooling": {router.candidate_key(GO): far, router.candidate_key(MINI): far}}))
+    eng = router.for_role(routed, "health")
+    eng.run(routed / "p.md", env=_env(routed, "k9"), cwd=routed, timeout=5)
+    state = routed / "engine" / router.STATE
+    assert not state.exists() or router.candidate_key(HAIKU) not in json.loads(state.read_text())["cooling"]
+    outcome = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
+               if json.loads(x)["event"] == "outcome" and json.loads(x)["key"] == router.candidate_key(HAIKU)][-1]
+    assert outcome["cool_off_s"] == 0 and "cooled_key" not in outcome
+
+
 def test_not_started_falls_through_within_same_wake(routed):
     FakeEngine.script = {GO["model"]: "not-started", MINI["model"]: "yield"}
     eng = router.for_role(routed, "health")
