@@ -6,7 +6,7 @@ later cleared the containment latch, and producers recovered separately. A faile
 one-shot keeps admission RED after recovery with a next-boot decision. Current
 latches and producer activity take precedence for immediate action.
 
-The check writes only its own state file. See docs/recovery.md for authority
+The check writes only its own state file. See docs/boot-admission.md for authority
 over the root-owned request and latch.
 
 Exit status:
@@ -38,14 +38,15 @@ LATCH_GRACE_SECONDS = 600
 #: The root boot admission adapter uses the same freshness interval.
 GUARD_MAX_AGE_SECONDS = 20
 
+RUNBOOK = "docs/boot-admission.md"
 HUMAN_ACTION = (
     "HUMAN ROOT ACTION REQUIRED: from an SSH or human shell run "
     "`sudo python3 /usr/local/lib/mishe-containment/guard.py status` then "
     "`... rearm`, and start the enabled user services in stages. Mishe does "
     "NOT clear or renew /var/lib/mishe-containment/authorized-next-boot.json "
-    "(docs/recovery.md)."
+    f"({RUNBOOK})."
 )
-NEXT_BOOT_ACTION = "Human root decision pending for unattended boot (docs/recovery.md)."
+NEXT_BOOT_ACTION = f"Human root decision pending for unattended boot ({RUNBOOK})."
 
 
 # A single systemctl show over ~180 producer units took 16.4s at 11:19Z on

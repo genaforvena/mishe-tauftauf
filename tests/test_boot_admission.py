@@ -11,6 +11,7 @@ import pathlib
 import pytest
 
 CHECK = pathlib.Path(__file__).resolve().parents[1] / "checks" / "boot-admission.py"
+RUNBOOK = "docs/boot-admission.md"
 
 
 def load_check():
@@ -57,6 +58,7 @@ def test_expired_authorization_is_red_and_names_human_action(monkeypatch):
     assert "failed" in row["detail"]
     assert "HUMAN ROOT ACTION REQUIRED" in row["detail"]
     assert "does NOT clear or renew" in row["detail"]
+    assert RUNBOOK in row["detail"]
     assert check.HUMAN_ACTION == row["human_action"]
 
 
@@ -141,6 +143,8 @@ def test_failed_admission_stays_red_after_producer_recovery(monkeypatch, capsys)
     assert "5 producer(s) running or completed this boot" in row["detail"]
     assert "still failed (result exit-code, status 3)" in row["detail"]
     assert "Human root decision pending for unattended boot" in row["human_action"]
+    assert RUNBOOK in row["detail"]
+    assert (CHECK.parents[1] / RUNBOOK).is_file()
     assert "rearm" not in row["detail"]
     assert check.main([]) == 2
     assert "Human root decision pending" in capsys.readouterr().out
