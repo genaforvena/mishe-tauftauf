@@ -106,7 +106,7 @@ class HumanLineReachedStewardTests(unittest.TestCase):
             return completed(inbox(*entries), 0)
 
         return hlrs.main(["--log", str(self.log), "--tape", str(tape)], now=NOW,
-                         mishe_bin="/fake/mishe", runner=fake)
+                         mishe_bin="/fake/mishe", runner=fake, voice_probe=lambda: "active")
 
     def test_full_window_with_missing_line_and_no_tape_coverage_is_unknown(self):
         # Tape tail starts after the missing line, so absence is not provable.
@@ -142,7 +142,7 @@ class HumanLineReachedStewardTests(unittest.TestCase):
 
     def test_unreadable_log_is_unknown(self):
         rc = hlrs.main(["--log", str(self.tmp / "missing.log")], now=NOW, mishe_bin="/fake/mishe",
-                       runner=lambda *a, **k: completed(""))
+                       runner=lambda *a, **k: completed(""), voice_probe=lambda: "active")
         self.assertEqual(rc, 3)
 
     def test_old_lines_outside_window_are_not_judged(self):
