@@ -7785,12 +7785,10 @@ def scan(home: Path) -> Path:
         _notify_scan(home, snapshot, previous, artifact)
         attempt["status"] = "succeeded"
         _write_attempt(home, attempt)
-        # A clean run removes its trace, unless the stack dump fired (the scan crossed the dump
-        # threshold and then finished): that trace is the only stage evidence of the slow run.
-        if not _stack_dump_fired(stack_path):
-            snapshot_s = _keep_scan_timing(home, trace_path, scan_id)
-            if snapshot_s is None or snapshot_s <= SLOW_SNAPSHOT_TRACE_S:
-                trace_path.unlink(missing_ok=True)
+        snapshot_s = _keep_scan_timing(home, trace_path, scan_id)
+        # Retain the trace when a stack dump fired or the snapshot itself was slow.
+        if not _stack_dump_fired(stack_path) and (snapshot_s is None or snapshot_s <= SLOW_SNAPSHOT_TRACE_S):
+            trace_path.unlink(missing_ok=True)
     except Exception as error:
         trace(f"failed {type(error).__name__} at {attempt.get('stage')}")
         attempt.update(status="failed", error=f"{type(error).__name__}: {error}")

@@ -16,11 +16,12 @@ A scan that finishes cleanly removes its trace, unless its snapshot stage took m
 30 s (`SLOW_SNAPSHOT_TRACE_S`). A trace is also kept when the producer kills the scan,
 or when the stack dump fired, because that trace is the only stage evidence of the slow run.
 
-A clean scan does not leave its timing behind, so it also appends one JSON line to
+A completed scan appends one JSON line to
 `signals/readings-scan-timing.jsonl`, with `scan_id`, `snapshot_s` (seconds the
 snapshot stage took), `total_s` and the host lines at the snapshot's start and end.
-Use it to see the snapshot cost of ordinary scans; use the trace only for slow or
-cut ones.
+This includes scans that finish after a stack dump. Match the row to the scan ID
+in the producer journal. A missing row or timing value leaves the timing unknown.
+Use the retained trace for stage details on slow or cut scans.
 
 ## One line per stage
 
@@ -35,8 +36,9 @@ cut ones.
   inside it.
 - **`+N.NNNs`**: seconds since the scan began, on a monotonic clock.
 - **Event**: the stage name (below).
-- **`wbytes`**: bytes this scan process has written to storage so far. A stall that
-  moves `wbytes` is the scan's own writes.
+- **`wbytes`**: cumulative write bytes charged to the scan process and its reaped
+  children. A stage can pick up a child's earlier writes when it reaps that child.
+  The counter includes some writes that are cancelled before reaching storage.
 - **`psi_mem` and `psi_io`**: the host's memory and I/O pressure, the PSI `avg10`
   values at that moment. A value shown as `?` means that file could not be read; the
   scan does not fail for it.
@@ -70,8 +72,9 @@ last stage the attempt reached.
 - A trace that stops after `sample:start` with no `sample:done` means the cut landed
   inside the host sample.
 - A trace that stops at `enter` means the scan never reached the sample.
-- Compare `wbytes` across the lines: a large jump inside one stage points at that
-  stage's writes.
+- Compare `wbytes` across lines to locate an increase in write accounting. Pair
+  it with live child counters and the service cgroup's device counters to
+  investigate attribution and writeback.
 - If `psi_io` is high on the same lines, the host was under I/O pressure; if
   `psi_mem` is high, memory pressure. Both high at once is not enough to name a cause
   on its own. Check the stack dump for which call was blocked.
