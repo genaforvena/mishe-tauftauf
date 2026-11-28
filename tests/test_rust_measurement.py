@@ -98,7 +98,7 @@ def test_trigger_hit_is_red(tmp_path):
     _install_all(home, REPO)
     proc = run(home, "--cpu-trigger", "-1", "--max-load", "100000")
     assert proc.returncode == 2
-    assert "RED" in proc.stderr and "senses reader cpu" in proc.stderr
+    assert "RED" in proc.stderr and "senses fold" in proc.stderr
 
 
 def test_install_records_missing_is_unknown_not_green(tmp_path):
@@ -727,3 +727,17 @@ def test_cache_state_none_is_unknown_not_hit():
     assert check._cache_state(None) == "UNKNOWN"
     assert check._cache_state(True) == "MISS"
     assert check._cache_state(False) == "hit"
+
+
+def test_cpu_trigger_counts_the_children_fold():
+    # Reading 2026-11-28T21:11:54Z: reader 4.1 CPU-s, fold 8.7 CPU-s on a still tape
+    # with the trigger at 5.0. The old check tested the reader alone and reported
+    # over == []. The trigger must test the whole fold, children included.
+    mod = check_module()
+    reading = {"role": "senses", "cpu_s": 4.1, "children_cpu_s": 4.6, "fold_cpu_s": 8.7}
+    live = {"cpu_s": 0.2, "fold_cpu_s": 0.2}
+    breaches = mod.cpu_breaches("senses", reading, live, 5.0)
+    assert breaches and "fold" in breaches[0], breaches
+    # The live fold is also tested, and a fold under the trigger is not a breach.
+    assert mod.cpu_breaches("senses", {**reading, "fold_cpu_s": 4.0}, live, 5.0) == []
+    assert mod.cpu_breaches("senses", reading, {"fold_cpu_s": 5.5}, 5.0)

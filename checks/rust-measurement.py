@@ -449,6 +449,21 @@ def append_history(home: Path, record: dict, max_lines: int = HISTORY_MAX_LINES)
         print(f"rust-measurement: history not written: {exc.strerror or exc}", file=sys.stderr)
 
 
+def cpu_breaches(role: str, reading: dict, live: dict, cpu_trigger: float) -> list[str]:
+    """CPU trigger on the whole role read: the reader plus its Rust children.
+
+    The children (mishe-records, mishe-tape) are most of the cost now, so a
+    reader-only figure would hide the fold the wake actually pays for.
+    """
+    breaches = []
+    if reading["fold_cpu_s"] > cpu_trigger:
+        breaches.append(f"{role} fold {reading['fold_cpu_s']} CPU-s (reader + children) "
+                        f"> {cpu_trigger:g}")
+    if live["fold_cpu_s"] > cpu_trigger:
+        breaches.append(f"{role} live fold {live['fold_cpu_s']} CPU-s > {cpu_trigger:g}")
+    return breaches
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", required=True, type=Path)
@@ -526,10 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     raced = []
     for r in readings:
         live = r["live"]
-        if r["cpu_s"] > args.cpu_trigger:
-            over.append(f"{r['role']} reader cpu {r['cpu_s']} CPU-s > {args.cpu_trigger:g}")
-        if live["cpu_s"] > args.cpu_trigger:
-            over.append(f"{r['role']} live reader cpu {live['cpu_s']} CPU-s > {args.cpu_trigger:g}")
+        over.extend(cpu_breaches(r["role"], r, live, args.cpu_trigger))
         if r["maxrss_kb"] > args.rss_trigger_kb:
             over.append(f"{r['role']} rss {r['maxrss_kb'] // 1024} MB > "
                         f"{args.rss_trigger_kb // 1024} MB")
