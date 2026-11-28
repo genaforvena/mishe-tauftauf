@@ -458,17 +458,21 @@ def test_expired_dark_disposition_restores_register_instruction(tmp_path, monkey
     assert "dispositioned known by" not in cause
 
 
-def test_registered_provider_signal_covers_the_verdict(tmp_path, monkeypatch):
+def test_registered_codex_usage_signal_is_named_beside_the_publisher_verdict(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     registry = {"doctor": register_entry(),
                 "budget-codex": register_entry(registered_at=NOW - 60)}
     home, sigdir = site(tmp_path, registry)
     observed(sigdir, "doctor", seen=NOW - 60)
-    provider_record(home, {"codex-a": {"state": "RED", "reason": "forecast holds work"}})
+    observed(sigdir, "budget-codex", "GREEN", seen=NOW - 60)
+    provider_record(home, {"codex-a": {"state": "RED",
+                                      "reason": "5h RUNS OUT BEFORE RESET (28% used)"}})
     code, report = mod.run(home, NOW, sigdir=sigdir)
     assert code == 0
     assert report["counts"]["dark_providers"] == 0
-    assert "codex-a=RED (signal budget-codex)" in report["detail"]
+    assert "budget-codex=GREEN" in report["detail"]
+    assert ("codex-a=RED (publisher includes burn forecasts, budget-codex checks spent windows)"
+            in report["detail"])
 
 
 def test_stale_provider_record_is_a_note_not_a_finding(tmp_path, monkeypatch):

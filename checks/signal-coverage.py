@@ -137,11 +137,11 @@ def _accounts_unmeasured(home: Path, repo: Path) -> tuple[list[str], str | None]
 def _dark_provider_verdicts(home: Path, registry: dict, now: float, repo: Path):
     """RED provider forecasts with no registered signal to carry them (codex-a, 2026-11-20).
 
-    provider_budget evaluates every account in its SIGNALS map but observes only
-    budget-claude. A second account's RED therefore lives in provider-budget-latest.json
-    and the household view while no signal exists to wake a subscriber or name the
-    cause here — the dark lane Ilya asked to see. The publisher rewrites that record
-    every budget tick; an old record is a note, not a fresh finding.
+    provider_budget writes every account's verdict to provider-budget-latest.json
+    and observes budget-claude directly. The separate budget-codex duty checks
+    spent windows. Its signal can be GREEN while the publisher forecasts exhaustion.
+    The publisher rewrites the record every budget tick. An old record is a note,
+    not a fresh finding.
     An active disposition is named in the cause so a waking mind sees the owner and
     recheck already recorded instead of a stale "disposition it" instruction; this
     only adds information — the verdict stays RED and the detector is not narrowed.
@@ -162,7 +162,10 @@ def _dark_provider_verdicts(home: Path, registry: dict, now: float, repo: Path):
         name = PROVIDER_SIGNALS.get(account, f"budget-{account}")
         state = result.get("state") if isinstance(result, dict) else None
         if name in registry:
-            summary.append(f"{account}={state} (signal {name})")
+            signal_note = f"signal {name}"
+            if account == "codex-a":
+                signal_note = f"publisher includes burn forecasts, {name} checks spent windows"
+            summary.append(f"{account}={state} ({signal_note})")
             continue
         summary.append(f"{account}={state} (NO signal {name})")
         if state == "RED":

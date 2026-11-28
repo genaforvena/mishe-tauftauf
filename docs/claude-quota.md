@@ -46,9 +46,11 @@ snapshot yields UNKNOWN. A still-current FRESH window used past 90% yields RED, 
 when the other window is unmeasured. With no current spent window, missing, malformed
 or expired window evidence yields UNKNOWN. An UNKNOWN run leaves the last signal's
 freshness stamp alone so that the previous reading expires on its original schedule.
-The verdict measures usage only. The `signal-coverage` duty probes it beside
-`budget-claude` and reports a fresh RED codex-a verdict as a provider finding when
-`budget-codex` has no signal registration.
+The verdict measures current usage. The `signal-coverage` report also shows the
+publisher's Codex verdict, which includes burn forecasts. Both Codex windows can
+be below the spent threshold while the publisher forecasts exhaustion before a
+reset. If `budget-codex` has no signal registration, a fresh RED publisher verdict
+appears as a coverage finding.
 
 The native report has display precision: whole percentage points and minute
 reset times. The result records that precision explicitly. The tolerance is one
