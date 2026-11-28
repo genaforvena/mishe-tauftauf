@@ -95,6 +95,13 @@ or `checks/network-care.py` was committed in the last 48 hours — the area has 
 quiet. It is UNKNOWN when `git log` cannot be read, so a shallow or damaged checkout
 is not mistaken for a quiet mind.
 
+The `network-probe-shape` duty (every 300 s, `max_age` 900 s) is a different check.
+It runs `checks/network-care.py probe` against the newest row that
+`rust/mishe-network-probe` appends to `network/probe.jsonl`: GREEN when that row is
+fresh and carries the 0.2.0 host block, RED when it lacks the block or no site
+reported a lookup time, UNKNOWN when the log is missing, stale or unreadable. The
+router pass (`network-router`, above) is a separate writer and does not feed it.
+
 ## What the view says about it
 
 - `last probe` header: the age of the newest probe, the measured cadence, and `STALE` once that age
