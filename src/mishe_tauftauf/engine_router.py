@@ -895,16 +895,24 @@ class RoutedEngine:
             outcome = "yielded" if yielded else f"no yield (exit {code})"
             if spent:
                 outcome += ", quota spent after acting"
-            record(self.home, {**attempt, "event": "outcome",
-                               "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {})},
-                   now_ms=time.time() * 1000)
+            # The outcome row records the cool-off actually written, so a candidate that is picked again
+            # soon after can be checked against what was persisted (a 2026-11-28 senses wake was re-routed
+            # to the same no-yield candidate 40 s after its cool-off, and the state held no entry for it).
+            cooled: dict = {}
             if yielded:
                 self._clear(key)
             elif spent:
                 now = time.time() * 1000
-                self._cool(cand, now, off_ms=self.quota_cool_off_ms(engine, now), force=_is_safety_net(cand))
+                off = self.quota_cool_off_ms(engine, now)
+                self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
+                cooled = {"cool_off_s": off / 1000, "cooled_key": key}
             else:
-                self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
+                off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
+                cooled = {"cool_off_s": off / 1000, "repeats": repeats, "cooled_key": key}
+            record(self.home, {**attempt, "event": "outcome",
+                               "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {}),
+                               **cooled},
+                   now_ms=time.time() * 1000)
             self._observe(time.time() * 1000)
             return code
 

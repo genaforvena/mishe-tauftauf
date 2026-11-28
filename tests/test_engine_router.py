@@ -271,6 +271,9 @@ def test_no_yield_cools_candidate_so_next_wake_switches(routed):
     eng.run(routed / "p.md", env=_env(routed, "k2"), cwd=routed, timeout=5)
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert router.candidate_key(GO) in cooling
+    outcome = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
+               if json.loads(x)["event"] == "outcome" and json.loads(x)["key"] == router.candidate_key(GO)][-1]
+    assert outcome["cooled_key"] == router.candidate_key(GO) and outcome["cool_off_s"] > 0
     nxt = router.for_role(routed, "health")
     assert nxt.run(routed / "p.md", env=_env(routed, "k3"), cwd=routed, timeout=5) == 0
     selects = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
