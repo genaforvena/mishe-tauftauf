@@ -11,12 +11,15 @@ stamp (`[human TEXT|VOICE <stamp>]`). A line with no such entry is RED.
 
 Honest limits:
 - `wall show` lists only the last twelve addressed entries. If the list is full
-  and a line is missing, the line may have scrolled out, so the result is
-  UNKNOWN, never GREEN and never RED.
+  and a line is missing, the check reads the raw tape tail. Only a tail that
+  reaches back to the missing line can prove absence; otherwise UNKNOWN.
 - Lines newer than the limit are not judged; the relay has not had its turn.
 
 Modes:
   (default)   check the window and print the verdict
+
+When the 12-entry window is full, the check reads the last TAIL_BYTES of the raw
+chat tape (--tape) and judges from there, if the tail reaches back to the line.
 
 Exit: 0 GREEN (every judged human line reached steward, or none to judge),
       2 RED (a judged human line reached no addressed entry in a non-full window),
@@ -24,6 +27,7 @@ Exit: 0 GREEN (every judged human line reached steward, or none to judge),
 """
 import argparse
 import calendar
+import os
 import re
 import shutil
 import subprocess
@@ -39,6 +43,7 @@ WINDOW_H = 2
 INBOX_WINDOW = 12
 SHOW_TIMEOUT_S = 60
 DEFAULT_LOG = Path.home() / ".mesh" / "voice-in.log"
+DEFAULT_TAPE = Path(os.environ.get("MISHE_TAUFTAUF_HOME", str(Path.home() / "mishe-tauftauf" / ".mishe-tauftauf"))) / "chat.log"
 
 
 def parse_at(stamp):
@@ -80,9 +85,55 @@ def inbox_entries(show_text):
     return sum(1 for line in show_text.splitlines() if DM_HEADER.match(line.strip()))
 
 
+TAPE_HEADER = re.compile(r"^v1 \d+ (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
+TAPE_BODY = re.compile(r"^ {4}\| ?(.*)$")
+TAIL_BYTES = 8 * 1024 * 1024
+
+
+def tape_reached(tape_text):
+    """(stamps, first_at) read from raw chat.log tape text.
+
+    Records are `v1 <seq> <stamp> <source> ::` followed by body lines prefixed
+    `    | `. A steward DM is a body line `[dm] to=steward` directly followed by a
+    `[human TEXT|VOICE <stamp>]` body line. first_at is the oldest record stamp
+    seen (epoch seconds), so the caller can tell whether the read covers a line.
+    """
+    stamps, first_at, prev = set(), None, None
+    for raw in tape_text.splitlines():
+        h = TAPE_HEADER.match(raw)
+        if h:
+            if first_at is None:
+                first_at = parse_at(h.group(1) + "Z")
+            prev = None
+            continue
+        b = TAPE_BODY.match(raw)
+        if not b:
+            prev = None
+            continue
+        body = b.group(1)
+        if prev == "[dm] to=steward":
+            m = MARK.match(body)
+            if m:
+                stamps.add(m.group(2))
+        prev = body
+    return stamps, first_at
+
+
+def read_tape_tail(path, nbytes=TAIL_BYTES):
+    with open(path, "rb") as fh:
+        fh.seek(0, 2)
+        size = fh.tell()
+        fh.seek(max(0, size - nbytes))
+        data = fh.read()
+    if size > nbytes:
+        data = data.split(b"\n", 1)[1] if b"\n" in data else b""  # drop the partial first line
+    return data.decode("utf-8", "replace")
+
+
 def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--log", type=Path, default=DEFAULT_LOG)
+    ap.add_argument("--tape", type=Path, default=DEFAULT_TAPE, help="raw chat tape, read tail-only")
     ap.add_argument("--limit", type=int, default=LIMIT_MIN, help="minutes before a line must have reached steward")
     a = ap.parse_args(argv)
     now = time.time() if now is None else now
@@ -120,10 +171,23 @@ def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run):
               "are addressed to steward")
         return 0
     if inbox_entries(res.stdout) >= INBOX_WINDOW:
-        print(f"human-line-reached-steward: UNKNOWN {len(missing)} human line(s) not in steward's "
-              f"inbox, but the {INBOX_WINDOW}-entry window is full, so they may have scrolled out",
-              file=sys.stderr)
-        return 3
+        # The 12-entry window is full, so a miss may have scrolled out. Read the
+        # raw tape tail instead; it must reach back to the oldest missing line.
+        try:
+            tape_stamps, first_at = tape_reached(read_tape_tail(a.tape))
+        except OSError as exc:
+            print(f"human-line-reached-steward: UNKNOWN tape unreadable: {exc}", file=sys.stderr)
+            return 3
+        oldest_missing = min(at for _, _, at in missing)
+        if first_at is None or first_at > oldest_missing:
+            print(f"human-line-reached-steward: UNKNOWN {len(missing)} human line(s) not in the "
+                  "12-entry window and the tape tail does not reach back to them", file=sys.stderr)
+            return 3
+        missing = [(s, k, at) for s, k, at in missing if s not in tape_stamps]
+        if not missing:
+            print(f"human-line-reached-steward: GREEN {len(judged)} human line(s) past {a.limit} min "
+                  "are addressed to steward (tape tail)")
+            return 0
     oldest = min(missing, key=lambda t: t[2])
     age = int((now - oldest[2]) / 60)
     print(f"human-line-reached-steward: RED {len(missing)} human line(s) reached no mind: "

@@ -73,10 +73,41 @@ class HumanLineReachedStewardTests(unittest.TestCase):
         rc, _ = self.run_check(show_text=show, lines=[(OLD, "TEXT", "x")])
         self.assertEqual(rc, 2)
 
-    def test_full_window_with_missing_line_is_unknown(self):
+    def run_full_window(self, tape_text, lines):
         entries = [(f"30590{i}", "genome", "dm") for i in range(12)]
-        rc, _ = self.run_check(show_text=inbox(*entries), lines=[(OLD, "TEXT", "x")])
-        self.assertEqual(rc, 3)
+        self.write_log(*lines)
+        tape = self.tmp / "chat.log"
+        tape.write_text(tape_text)
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            return completed(inbox(*entries), 0)
+
+        return hlrs.main(["--log", str(self.log), "--tape", str(tape)], now=NOW,
+                         mishe_bin="/fake/mishe", runner=fake)
+
+    def test_full_window_with_missing_line_and_no_tape_coverage_is_unknown(self):
+        # Tape tail starts after the missing line, so absence is not provable.
+        tape = "v1 1 2026-11-28T17:50:00.000000Z steward ::\n    | [dm] to=steward\n    | [human TEXT 2026-11-28T17:45:00Z] other\n"
+        self.assertEqual(self.run_full_window(tape, [(OLD, "TEXT", "x")]), 3)
+
+    def test_full_window_tape_reaching_back_and_missing_line_is_red(self):
+        tape = ("v1 1 2026-11-28T17:30:00.000000Z genome ::\n    | some dm\n"
+                "v1 2 2026-11-28T17:35:00.000000Z genome ::\n    | ordinary\n")
+        self.assertEqual(self.run_full_window(tape, [(OLD, "TEXT", "x")]), 2)
+
+    def test_full_window_tape_with_marker_after_steward_header_is_green(self):
+        tape = ("v1 1 2026-11-28T17:30:00.000000Z operator ::\n    | [dm] to=steward\n"
+                f"    | [human TEXT {OLD}] x\n")
+        self.assertEqual(self.run_full_window(tape, [(OLD, "TEXT", "x")]), 0)
+
+    def test_tape_marker_under_other_dm_header_does_not_count(self):
+        tape = (f"v1 1 2026-11-28T17:30:00.000000Z operator ::\n    | [dm] to=operator\n"
+                f"    | [human TEXT {OLD}] x\n")
+        stamps, first = hlrs.tape_reached(tape)
+        self.assertEqual(stamps, set())
+        self.assertEqual(first, hlrs.parse_at("2026-11-28T17:30:00Z"))
 
     def test_wall_show_failure_is_unknown(self):
         rc, _ = self.run_check(show_text="", code=1, lines=[(OLD, "TEXT", "x")])
