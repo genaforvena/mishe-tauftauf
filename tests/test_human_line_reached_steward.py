@@ -48,8 +48,29 @@ class HumanLineReachedStewardTests(unittest.TestCase):
                 return runner(cmd, **kw)
             return completed(show_text or "", code)
 
-        rc = hlrs.main(["--log", str(self.log)], now=NOW, mishe_bin="/fake/mishe", runner=fake)
+        rc = hlrs.main(["--log", str(self.log)], now=NOW, mishe_bin="/fake/mishe", runner=fake,
+                       voice_probe=lambda: "active")
         return rc, calls
+
+    def test_inactive_voice_rx_is_red_even_with_no_lines(self):
+        rc = hlrs.main(["--log", str(self.log)], now=NOW, mishe_bin="/fake/mishe",
+                       runner=lambda *a, **k: self.fail("no inbox read"), voice_probe=lambda: "inactive")
+        self.assertEqual(rc, 2)
+
+    def test_unreadable_voice_rx_state_is_unknown(self):
+        rc = hlrs.main(["--log", str(self.log)], now=NOW, mishe_bin="/fake/mishe",
+                       runner=lambda *a, **k: self.fail("no inbox read"), voice_probe=lambda: None)
+        self.assertEqual(rc, 3)
+
+    def test_voice_state_probe_failure_is_none(self):
+        def boom(cmd, **kw):
+            raise OSError("no systemctl")
+        self.assertIsNone(hlrs.voice_rx_state(runner=boom))
+
+    def test_voice_state_reads_active(self):
+        def ok(cmd, **kw):
+            return completed("active\n")
+        self.assertEqual(hlrs.voice_rx_state(runner=ok), "active")
 
     def test_no_judged_line_is_green_without_reading_inbox(self):
         rc, calls = self.run_check(show_text="", lines=[(RECENT, "TEXT", "hi")])

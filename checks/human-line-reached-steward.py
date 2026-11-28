@@ -21,9 +21,15 @@ Modes:
 When the 12-entry window is full, the check reads the last TAIL_BYTES of the raw
 chat tape (--tape) and judges from there, if the tail reaches back to the line.
 
+mesh-voice-rx is the unit that hears the operator over Telegram. When it is not
+active, no new lines arrive and this check would read GREEN on silence, so an
+inactive unit is RED. A probe that cannot run is UNKNOWN.
+
 Exit: 0 GREEN (every judged human line reached steward, or none to judge),
-      2 RED (a judged human line reached no addressed entry in a non-full window),
-      3 UNKNOWN (log unreadable, wall show failed, or the inbox window is full).
+      2 RED (a judged human line reached no addressed entry in a non-full window,
+        or mesh-voice-rx is not active),
+      3 UNKNOWN (log unreadable, wall show failed, the inbox window is full, or
+        the voice-rx state cannot be read).
 """
 import argparse
 import calendar
@@ -130,13 +136,36 @@ def read_tape_tail(path, nbytes=TAIL_BYTES):
     return data.decode("utf-8", "replace")
 
 
-def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run):
+VOICE_UNIT = "mesh-voice-rx.service"
+
+
+def voice_rx_state(runner=subprocess.run):
+    """systemctl --user state of mesh-voice-rx, or None when it cannot be read."""
+    try:
+        res = runner(["systemctl", "--user", "is-active", VOICE_UNIT],
+                     capture_output=True, text=True, timeout=SHOW_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    state = (res.stdout or "").strip()
+    return state or None
+
+
+def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run, voice_probe=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--log", type=Path, default=DEFAULT_LOG)
     ap.add_argument("--tape", type=Path, default=DEFAULT_TAPE, help="raw chat tape, read tail-only")
     ap.add_argument("--limit", type=int, default=LIMIT_MIN, help="minutes before a line must have reached steward")
     a = ap.parse_args(argv)
     now = time.time() if now is None else now
+
+    voice = (voice_probe or voice_rx_state)()
+    if voice is None:
+        print(f"human-line-reached-steward: UNKNOWN {VOICE_UNIT} state unreadable", file=sys.stderr)
+        return 3
+    if voice != "active":
+        print(f"human-line-reached-steward: RED {VOICE_UNIT} is {voice}; the mesh is not hearing "
+              "the operator, so no new human line can reach a mind", file=sys.stderr)
+        return 2
 
     try:
         log_bytes = a.log.read_bytes()
