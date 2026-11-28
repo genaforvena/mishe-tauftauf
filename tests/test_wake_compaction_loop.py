@@ -119,3 +119,26 @@ def test_finished_handoff_loop_is_observed_with_handoff_count(wakes):
     assert "observed, not RED" in message
     assert "4 handoff(s)" in message
     assert "exited without a yield" in message
+
+
+GAVE_UP = ('{"type":"notice","level":"error","message":"Length-stop recovery gave up after 3 consecutive '
+           '`length` responses from inkling-local/inkling-2-mini with no text or tool call."}\n')
+
+
+def test_running_length_recovery_give_up_without_yield_is_red(wakes):
+    # 2026-11-27 senses 1795891504 / 1795889740: the give-up notice follows length turns, no yield.
+    module = load()
+    write_wake(wakes, "780", "senses", GAVE_UP, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "senses wake-senses-780" in message
+    assert "1 length-recovery give-up(s)" in message
+
+
+def test_finished_length_recovery_give_up_is_observed_not_red(wakes):
+    module = load()
+    write_wake(wakes, "781", "senses", GAVE_UP, age_s=module.ACTIVE_S + 600)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "observed, not RED" in message
+    assert "1 length-recovery give-up(s)" in message

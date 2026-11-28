@@ -35,6 +35,9 @@ YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|w
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
 COMPACT_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"context-full"')
 HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
+# The engine gives up after three consecutive length responses with a notice (senses 2026-11-27/28:
+# "Length-stop recovery gave up after 3 consecutive `length` responses"). One such notice is an overflow.
+GAVE_UP_RE = re.compile(r'^\{"type":"notice".*"message":"Length-stop recovery gave up')
 
 
 def _tail_text(path):
@@ -51,8 +54,8 @@ def _tail_text(path):
 
 
 def scan(path):
-    """Return counts for one stream tail: (length_turns, compactions, handoffs, yielded)."""
-    length_turns = compactions = handoffs = 0
+    """Return counts for one stream tail: (length_turns, compactions, handoffs, yielded, gave_up)."""
+    length_turns = compactions = handoffs = gave_up = 0
     yielded = False
     for line in _tail_text(path).splitlines():
         if LENGTH_TURN_RE.match(line):
@@ -61,13 +64,15 @@ def scan(path):
             compactions += 1
         elif HANDOFF_RE.match(line):
             handoffs += 1
+        elif GAVE_UP_RE.match(line):
+            gave_up += 1
         if not yielded and YIELD_RE.search(line):
             yielded = True
-    return length_turns, compactions, handoffs, yielded
+    return length_turns, compactions, handoffs, yielded, gave_up
 
 
-def is_overflowing(length_turns, compactions, handoffs):
-    return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS
+def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
+    return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS or gave_up > 0
 
 
 def role_of(name):
@@ -91,14 +96,14 @@ def finished_overflows(wakes_dir, now, active):
             mtime = path.stat().st_mtime
             if abs(now - mtime) > WINDOW_S:
                 continue
-            length_turns, compactions, handoffs, yielded = scan(path)
+            length_turns, compactions, handoffs, yielded, gave_up = scan(path)
         except OSError:
             continue
-        if is_overflowing(length_turns, compactions, handoffs):
+        if is_overflowing(length_turns, compactions, handoffs, gave_up):
             outcome = "yielded" if yielded else "exited without a yield"
             found.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {compactions} context-full "
                          f"compaction(s), {handoffs} handoff(s), {length_turns} length-stopped turn(s), "
-                         f"{outcome}")
+                         f"{gave_up} length-recovery give-up(s), {outcome}")
     return found
 
 
@@ -123,14 +128,14 @@ def evaluate(wakes_dir, now):
     unreadable = []
     for path in active:
         try:
-            length_turns, compactions, handoffs, yielded = scan(path)
+            length_turns, compactions, handoffs, yielded, gave_up = scan(path)
         except OSError as exc:
             unreadable.append(f"{path.name}: unreadable ({exc.strerror})")
             continue
-        if not yielded and is_overflowing(length_turns, compactions, handoffs):
+        if not yielded and is_overflowing(length_turns, compactions, handoffs, gave_up):
             hits.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {length_turns} length-stopped "
                         f"turn(s), {compactions} context-full compaction(s), {handoffs} handoff(s), "
-                        f"no yield yet")
+                        f"{gave_up} length-recovery give-up(s), no yield yet")
     if hits:
         msg = "wake-compaction-loop: RED " + str(len(hits)) + " active wake(s) overflowing without a yield -> " + "; ".join(hits)
         if unreadable:
