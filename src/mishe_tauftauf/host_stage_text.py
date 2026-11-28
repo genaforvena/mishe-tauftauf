@@ -67,9 +67,12 @@ def _write_bytes() -> int | str:
 
 
 def stage_suffix() -> str:
-    """Cheap host pressure and this scan's own write total, appended to each stage line.
+    """Host pressure and cumulative write accounting for each scan stage line.
 
-    ``wbytes`` is the scan process's bytes written to storage, so a stall can be attributed to the scan
-    itself; the PSI ``avg10`` values say whether the host was under memory or I/O pressure at that stage.
-    Any unreadable file reads as ``?`` rather than failing the scan."""
+    ``wbytes`` includes writes charged to the scan and its reaped children. A stage delta
+    can include a child's earlier writes if it was reaped during that stage. The sample
+    omits ``cancelled_write_bytes`` and can include writes that never reach storage.
+    PSI ``avg10`` reports host pressure.
+    An unreadable file yields ``?`` and the scan continues.
+    """
     return f"| wbytes={_write_bytes()} psi_mem={_psi('memory')} psi_io={_psi('io')}"
