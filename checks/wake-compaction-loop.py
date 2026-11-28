@@ -26,10 +26,15 @@ ACTIVE_S = 15 * 60
 WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 MIN_OVERFLOWS = 2
+# A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake
+# that hands off again and again without yielding is looping even though no turn ever reports
+# ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
+MIN_HANDOFFS = 3
 
 YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|when)')
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
 COMPACT_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"context-full"')
+HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
 
 
 def _tail_text(path):
@@ -46,17 +51,23 @@ def _tail_text(path):
 
 
 def scan(path):
-    """Return counts for one stream tail: (length_turns, compactions, yielded)."""
-    length_turns = compactions = 0
+    """Return counts for one stream tail: (length_turns, compactions, handoffs, yielded)."""
+    length_turns = compactions = handoffs = 0
     yielded = False
     for line in _tail_text(path).splitlines():
         if LENGTH_TURN_RE.match(line):
             length_turns += 1
         elif COMPACT_RE.match(line):
             compactions += 1
+        elif HANDOFF_RE.match(line):
+            handoffs += 1
         if not yielded and YIELD_RE.search(line):
             yielded = True
-    return length_turns, compactions, yielded
+    return length_turns, compactions, handoffs, yielded
+
+
+def is_overflowing(length_turns, compactions, handoffs):
+    return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS
 
 
 def role_of(name):
@@ -80,13 +91,14 @@ def finished_overflows(wakes_dir, now, active):
             mtime = path.stat().st_mtime
             if abs(now - mtime) > WINDOW_S:
                 continue
-            length_turns, compactions, yielded = scan(path)
+            length_turns, compactions, handoffs, yielded = scan(path)
         except OSError:
             continue
-        if length_turns + compactions >= MIN_OVERFLOWS:
+        if is_overflowing(length_turns, compactions, handoffs):
             outcome = "yielded" if yielded else "exited without a yield"
             found.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {compactions} context-full "
-                         f"compaction(s), {length_turns} length-stopped turn(s), {outcome}")
+                         f"compaction(s), {handoffs} handoff(s), {length_turns} length-stopped turn(s), "
+                         f"{outcome}")
     return found
 
 
@@ -111,14 +123,14 @@ def evaluate(wakes_dir, now):
     unreadable = []
     for path in active:
         try:
-            length_turns, compactions, yielded = scan(path)
+            length_turns, compactions, handoffs, yielded = scan(path)
         except OSError as exc:
             unreadable.append(f"{path.name}: unreadable ({exc.strerror})")
             continue
-        overflows = length_turns + compactions
-        if not yielded and overflows >= MIN_OVERFLOWS:
+        if not yielded and is_overflowing(length_turns, compactions, handoffs):
             hits.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {length_turns} length-stopped "
-                        f"turn(s), {compactions} context-full compaction(s), no yield yet")
+                        f"turn(s), {compactions} context-full compaction(s), {handoffs} handoff(s), "
+                        f"no yield yet")
     if hits:
         msg = "wake-compaction-loop: RED " + str(len(hits)) + " active wake(s) overflowing without a yield -> " + "; ".join(hits)
         if unreadable:

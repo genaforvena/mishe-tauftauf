@@ -89,3 +89,33 @@ def test_finished_wake_below_threshold_is_ignored(wakes):
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
     assert "observed, not RED" not in message
+
+
+HANDOFF = '{"type":"auto_compaction_start","reason":"threshold","action":"handoff"}\n'
+
+
+def test_running_handoff_loop_without_yield_is_red(wakes):
+    # 2026-11-28 docs wake 1795902391380412621: four threshold handoffs, no length turn, no context-full.
+    module = load()
+    write_wake(wakes, "777", "docs", HANDOFF * 4, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "docs wake-docs-777" in message
+    assert "4 handoff(s)" in message
+
+
+def test_running_two_handoffs_without_yield_is_not_red(wakes):
+    module = load()
+    write_wake(wakes, "778", "docs", HANDOFF * 2, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+
+
+def test_finished_handoff_loop_is_observed_with_handoff_count(wakes):
+    module = load()
+    write_wake(wakes, "779", "docs", HANDOFF * 4, age_s=module.ACTIVE_S + 600)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "observed, not RED" in message
+    assert "4 handoff(s)" in message
+    assert "exited without a yield" in message
