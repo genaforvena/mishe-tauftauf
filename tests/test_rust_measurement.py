@@ -86,7 +86,7 @@ def test_under_triggers_is_green(tmp_path):
     proc = run(home, "--cpu-trigger", "1000", "--rss-trigger-kb", "10000000",
                "--max-load", "100000")
     assert proc.returncode == 0, proc.stderr
-    assert "GREEN" in proc.stdout and "senses" in proc.stdout
+    assert "GREEN" in proc.stdout and "senses" in proc.stdout, proc.stdout
     # The summary must carry both halves of the fold, not just the reader.
     assert "reader" in proc.stdout and "children" in proc.stdout
     assert "= " in proc.stdout and "CPU-s" in proc.stdout
@@ -151,7 +151,7 @@ def test_artifact_records_the_reading(tmp_path):
     assert reading["record_decisions"] is None
     assert reading["checkpoint_rebuilt"] is None
     assert data["triggers"]["cpu_s"] == 1000.0
-    assert data["over"] == []
+    assert data["over"] == [], data["over"]
     # The reading is only auditable if the guard facts it was taken under are kept.
     assert data["guard"]["online_cpus"] >= 1
     assert "cpu_pressure_some_avg10" in data["guard"]
