@@ -2040,3 +2040,18 @@ def test_promote_persists_signal_error_without_losing_a_merged_review(tmp_path, 
     assert on_disk["signal_error"] == "OSError: signal store down"
     assert on_disk["review_pending"] is False
     assert on_disk["review"] == {"verdict": "OK"}
+
+
+def test_activate_restores_units_marker_when_sync_raises(tree,monkeypatch):
+    # regression: sync --no-enable unlinks units-installed; a raising sync must not leave it absent
+    repo,home,old,sha=tree
+    marker=home/"units-installed"; marker.write_text("installed")
+    from mishe_tauftauf import runtime_cli
+    monkeypatch.setattr(p,"point",lambda h,s:None)
+    monkeypatch.setattr(p,"current_link",lambda h:home/"current")
+    def failing_sync(args,h,t):
+        marker.unlink(); raise RuntimeError("sync failed")
+    monkeypatch.setattr(runtime_cli,"run_units",failing_sync)
+    with pytest.raises(RuntimeError):
+        p.activate(home,repo,repo,sha)
+    assert marker.read_text()=="installed"
