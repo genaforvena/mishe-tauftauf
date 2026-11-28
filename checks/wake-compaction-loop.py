@@ -66,10 +66,11 @@ def role_of(name):
 
 
 def finished_overflows(wakes_dir, now, active):
-    """Observation only: finished wakes in WINDOW_S that overflowed (they yielded, so never RED).
+    """Observation only: finished wakes in WINDOW_S that overflowed, with whether they yielded.
 
     A wake can compact many times and still yield inside its cap; the RED path above cannot see it
-    once it has exited, so it is reported here as a note on GREEN.
+    once it has exited, so it is reported here as a note on GREEN. A finished overflow that never
+    yielded is reported as such, not as a successful yield. Finished wakes are never RED.
     """
     found = []
     for path in wakes_dir.glob("wake-*.prompt.out.jsonl"):
@@ -79,12 +80,13 @@ def finished_overflows(wakes_dir, now, active):
             mtime = path.stat().st_mtime
             if abs(now - mtime) > WINDOW_S:
                 continue
-            length_turns, compactions, _ = scan(path)
+            length_turns, compactions, yielded = scan(path)
         except OSError:
             continue
         if length_turns + compactions >= MIN_OVERFLOWS:
+            outcome = "yielded" if yielded else "exited without a yield"
             found.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {compactions} context-full "
-                         f"compaction(s), {length_turns} length-stopped turn(s)")
+                         f"compaction(s), {length_turns} length-stopped turn(s), {outcome}")
     return found
 
 
@@ -129,7 +131,7 @@ def evaluate(wakes_dir, now):
     done = finished_overflows(wakes_dir, now, set(active))
     if done:
         message += (f"; observed, not RED: {len(done)} finished wake(s) in the last {WINDOW_S // 3600} h "
-                    f"overflowed then yielded -> " + "; ".join(done))
+                    f"overflowed -> " + "; ".join(done))
     return 0, message
 
 

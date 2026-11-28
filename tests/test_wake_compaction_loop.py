@@ -47,6 +47,17 @@ def test_finished_overflowing_wake_is_observed_not_red(wakes):
     assert "3 context-full compaction(s)" in message
 
 
+def test_finished_overflow_without_yield_is_not_reported_as_a_yield(wakes):
+    module = load()
+    write_wake(wakes, "666", "pub", COMPACT * 3 + LENGTH, age_s=module.ACTIVE_S + 600)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "observed, not RED" in message
+    assert "pub wake-pub-666" in message
+    assert "exited without a yield" in message
+    assert "yielded" not in message
+
+
 def test_running_overflow_without_yield_is_still_red(wakes):
     module = load()
     write_wake(wakes, "222", "pub", COMPACT + LENGTH, age_s=60)
