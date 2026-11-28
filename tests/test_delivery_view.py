@@ -596,8 +596,8 @@ def test_report_does_not_claim_zero_overlap_without_ledger_evidence(tmp_path, mo
         assert "after hold 0.00" not in text
 
 
-def _holder_event(wake, event, at, role, key):
-    return {"wake": wake, "event": event, "at": at, "role": role, "key": key}
+def _holder_event(wake, event, at, role, key, **extra):
+    return {"wake": wake, "event": event, "at": at, "role": role, "key": key, **extra}
 
 
 def write_ledger(home, events):
@@ -710,7 +710,7 @@ def test_fence_wake_spans_keeps_full_and_clipped_span_per_holder():
     rows = {row["wake"]: row for row in fence["wakes"]}
     assert rows["w1"] == {"wake": "w1", "role": "health", "candidate": "hy4-flash-free",
                           "start": 1900.0, "end": 2500.0, "span_s": 600.0,
-                          "overlap_s": 400.0, "origin": "pre-existing"}
+                          "overlap_s": 400.0, "origin": "pre-existing", "over_cap": None}
     assert rows["w2"]["span_s"] == rows["w2"]["overlap_s"] == 150.0
     assert rows["w2"]["origin"] == "quiet-poll start"
 
@@ -746,36 +746,70 @@ def test_report_prints_full_span_beside_clipped_overlap(tmp_path):
 
 def _span_tail_fixture():
     return {"fences": [{"wakes": [
-        {"span_s": 600.0, "overlap_s": 100.0},
-        {"span_s": 1900.0, "overlap_s": 200.0},
-        {"span_s": 2150.0, "overlap_s": 300.0},
-        {"span_s": 1300.0, "overlap_s": 400.0},
+        {"span_s": 600.0, "overlap_s": 100.0, "over_cap": None},
+        {"span_s": 1900.0, "overlap_s": 200.0, "over_cap": False},
+        {"span_s": 2150.0, "overlap_s": 300.0, "over_cap": True},
+        {"span_s": 1300.0, "overlap_s": 400.0, "over_cap": False},
     ]}], "unmeasured": 0}
 
 
 def test_holder_span_tail_counts_cap_breaches_and_long_holder_share():
-    tail = view.holder_span_tail(_span_tail_fixture(), cap_s=2100.0, long_s=1200.0)
-    assert tail == {"n": 4, "max_span": 2150.0, "over_cap": 1,
+    tail = view.holder_span_tail(_span_tail_fixture())
+    assert tail == {"n": 4, "max_span": 2150.0, "over_cap": 1, "cap_known": 3,
                     "long_n": 3, "long_overlap": 900.0, "total_overlap": 1000.0,
                     "unmeasured": 0}
 
 
 def test_holder_span_tail_line_names_cap_breach_and_share():
-    tail = view.holder_span_tail(_span_tail_fixture(), cap_s=2100.0, long_s=1200.0)
-    assert view.holder_span_tail_line(tail, cap_s=2100.0, long_s=1200.0) == (
-        "  fence-holder wake lengths: max 35m50s vs cap 35m00s, 1/4 over cap+5s;"
+    tail = view.holder_span_tail(_span_tail_fixture())
+    assert view.holder_span_tail_line(tail) == (
+        "  fence-holder wake lengths: max 35m50s, 1/3 over cap+5s (1 holder UNKNOWN);"
         " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%)")
 
 
-def test_holder_span_tail_ignores_cap_plus_recording_overhead():
-    spans = {"fences": [{"wakes": [
-        {"span_s": 2101.0, "overlap_s": 100.0},   # cap + 1 s: cut by the cap, not an escape
-        {"span_s": 2104.0, "overlap_s": 100.0},   # still inside the 5 s recording slack
-        {"span_s": 2500.0, "overlap_s": 100.0},   # real escape
-    ]}], "unmeasured": 0}
-    tail = view.holder_span_tail(spans)
-    assert tail["over_cap"] == 1
-    assert tail["max_span"] == 2500.0
+@pytest.mark.parametrize(("duration", "ceiling", "expected"), [
+    (4201, 4200, False),  # observed 70-minute route with one second of recording slack
+    (2105, 2100, False),
+    (2106, 2100, True),   # controlled escape just beyond the slack
+    (4201, None, None),   # historical cap is unknown
+    (4201, "4200", None),
+    (4201, True, None),
+    (4201, float("inf"), None),
+    (4201, 0, None),
+])
+def test_fence_holders_use_recorded_attempt_ceiling(duration, ceiling, expected):
+    held = record(waiting_since=2010.0, activation_started_at=2600.0, quiet_poll_s=120)
+    events = [_holder_event("w1", "select", 1900.0, "health", "hy4"),
+              _holder_event("w1", "outcome", 1900.0 + duration, "health", "hy4", ceiling_s=ceiling)]
+    row, = view.fence_wake_spans(events, [held])["fences"][0]["wakes"]
+    assert row["over_cap"] is expected
+
+
+@pytest.mark.parametrize(("fallback_end", "expected"), [
+    (2100, False),
+    (2110, True),
+    (None, None),
+])
+def test_fallback_uses_its_own_ceiling_and_keeps_the_full_wake_span(fallback_end, expected):
+    held = record(waiting_since=2010.0, activation_started_at=2600.0, quiet_poll_s=120)
+    events = [_holder_event("w1", "select", 1900.0, "health", "hy4")]
+    if fallback_end is not None:
+        events.append(_holder_event("w1", "fallback", fallback_end, "health", "hy4", ceiling_s=200))
+    events.extend([
+        _holder_event("w1", "select", 2200.0, "health", "haiku"),
+        _holder_event("w1", "outcome", 2500.0, "health", "haiku", ceiling_s=300),
+    ])
+    row, = view.fence_wake_spans(events, [held])["fences"][0]["wakes"]
+    assert row["span_s"] == 600
+    assert row["over_cap"] is expected
+
+
+def test_fence_holder_cap_is_unknown_if_outcome_names_a_different_candidate():
+    held = record(waiting_since=2010.0, activation_started_at=2600.0, quiet_poll_s=120)
+    events = [_holder_event("w1", "select", 1900.0, "health", "hy4"),
+              _holder_event("w1", "outcome", 2500.0, "health", "haiku", ceiling_s=300)]
+    row, = view.fence_wake_spans(events, [held])["fences"][0]["wakes"]
+    assert row["over_cap"] is None
 
 
 def test_holder_span_tail_is_unknown_without_a_paired_wake():
@@ -783,14 +817,18 @@ def test_holder_span_tail_is_unknown_without_a_paired_wake():
     assert view.holder_span_tail({"fences": [], "unmeasured": 2}) is None
 
 
-def test_report_prints_holder_span_tail_beside_the_span_line(tmp_path):
+@pytest.mark.parametrize(("ceiling", "cap_summary"), [
+    (None, "over cap+5s UNKNOWN (1 holder UNKNOWN)"),
+    (590, "1/1 over cap+5s"),
+])
+def test_report_prints_holder_span_tail_beside_the_span_line(tmp_path, ceiling, cap_summary):
     held = record(quiet_poll_s=120, waiting_since=2010.0, activation_started_at=2410.0)
     events = [_holder_event("w1", "select", 1900.0, "health", "hy4"),
-              _holder_event("w1", "outcome", 2500.0, "health", "hy4")]
+              _holder_event("w1", "outcome", 2500.0, "health", "hy4", ceiling_s=ceiling)]
     home = home_with(tmp_path, [held])
     write_ledger(home, events)
     text = view.render(home, Path("/nope"), 86400.0, 6000.0)
-    assert "fence-holder wake lengths: max 10m00s vs cap 35m00s, 0/1 over cap+5s" in text
+    assert f"fence-holder wake lengths: max 10m00s, {cap_summary}" in text
 
 
 def test_fence_spans_json_emits_machine_readable_fences_and_no_text_report(tmp_path, capsys):
@@ -806,6 +844,7 @@ def test_fence_spans_json_emits_machine_readable_fences_and_no_text_report(tmp_p
     assert payload["window_s"] == 24 * 3600.0
     assert len(payload["spans"]["fences"]) == 1
     assert payload["spans"]["fences"][0]["wakes"][0]["span_s"] == 600.0
+    assert payload["spans"]["fences"][0]["wakes"][0]["over_cap"] is None
 
 
 def test_fence_spans_json_keeps_unknown_when_the_ledger_is_unreadable(tmp_path, capsys):

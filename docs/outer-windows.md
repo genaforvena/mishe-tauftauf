@@ -46,13 +46,13 @@ routing ledger cannot cover reads UNKNOWN and is left out of the mean — it is 
 overlap and not evidence of a failed attempt. For the measured cost and why the quiet poll
 is short, see [Wall coordination](wall-coordination.md).
 
-The `fence-holder wake lengths` line is a regression check, not a fault count. `over cap+5s`
-counts holder spans beyond the 35-minute engine hard cap with a five-second recording slack:
-wakes cut at the cap routinely log their outcome one second late, and a real escape (the old
-MiniMax era ran past 50 minutes) is far beyond that slack. The `>=20m00s` share is the diagnostic:
-it reports the fence seconds donated by near-cap holders even when no wake breached the cap, so a
-long fence can be explained without an alarm. With no paired wake span the length line is absent
-and the attribution above reads UNKNOWN, never a zero overlap.
+The `fence-holder wake lengths` line counts a holder under `over cap+5s` when one of its
+attempts ran beyond its recorded ceiling plus five seconds of recording slack. Each attempt
+is measured from its selection to its own fallback or outcome. That interval can include
+launch and teardown overhead. Incomplete attempt evidence, including historical rows without
+a recorded ceiling, gives an UNKNOWN cap verdict unless another attempt proves an overrun.
+The maximum and the `>=20m00s` fence share still use the whole wake span, including fallbacks.
+With no paired wake span the length line is absent and the attribution reads UNKNOWN.
 
 The wrong-pin count includes failed promotions whose cause was an active or queued
 consumer on the wrong pin, including cases where the rollback probe failed. An
@@ -69,11 +69,11 @@ An outcome with no retained select has an UNKNOWN duration.
 
 The seven-day `hard cap` class pools recorded timeout reasons across cap settings. For a
 recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
-read that wake's outcome reason in `engine/routing-ledger.jsonl` under the site home to
-find the cap recorded for its attempt. Compare it with the paired duration and, when present,
-the monotonic `engine_seconds` in `wakes/<wake>.work.json`. The work receipt measures the
-whole router call, including any retries and cleanup, so check for multiple selects before
-attributing an overage to one attempt.
+read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
+site home. The router records the hard cap when it applies and the fixed deadline otherwise.
+For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's
+paired duration. The monotonic `engine_seconds` in `wakes/<wake>.work.json` covers the whole
+router call, including any retries and cleanup.
 
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward

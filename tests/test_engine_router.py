@@ -250,13 +250,17 @@ def _env(home, key):
     return {"MISHE_SEED_HOME": str(home), "MISHE_WAKE_KEY": key}
 
 
-def test_yielded_run_clears_cooling_and_records_outcome(routed):
+@pytest.mark.parametrize("ceiling", [5, router.DEFAULT_HARD_TIMEOUT_S])
+def test_yielded_run_clears_cooling_and_records_outcome(routed, ceiling):
     FakeEngine.script = {GO["model"]: "yield"}
     eng = router.for_role(routed, "health")
+    eng.routes["hard_timeout_s"] = ceiling
     eng.run(routed / "p.md", env=_env(routed, "k1"), cwd=routed, timeout=5)
     ledger = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     assert [e["event"] for e in ledger] == ["select", "outcome"]
     assert ledger[-1]["outcome"] == "yielded"
+    assert ledger[-1]["ceiling_s"] == ceiling
+    assert FakeEngine.hard_timeout == (ceiling if ceiling > 5 else None)
     assert (routed / "engine" / router.STATE).exists() is False or not json.loads(
         (routed / "engine" / router.STATE).read_text())["cooling"]
 
@@ -295,6 +299,8 @@ def test_timeout_cools_and_reraises(routed):
     eng = router.for_role(routed, "health")
     with pytest.raises(EngineTimeout):
         eng.run(routed / "p.md", env=_env(routed, "k5"), cwd=routed, timeout=5)
+    outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
+    assert outcome["ceiling_s"] == FakeEngine.hard_timeout == router.DEFAULT_HARD_TIMEOUT_S
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert router.role_key("health", router.candidate_key(GO)) in cooling
     assert router.candidate_key(GO) not in cooling
@@ -1124,3 +1130,8 @@ def test_a_candidate_with_a_longer_cut_is_told_its_own_time_budget(tmp_path, mon
     assert "cut at 70 minutes" in seen[0][1] and "yield by minute 65" in seen[0][1]
     # The fallback candidate has the cut the prompt already states: the correction must not carry over.
     assert seen[1][1] == "This wake is cut at 35 minutes of engine time.\n"
+    terminal = [e for e in router.ledger_events(tmp_path / "engine" / router.LEDGER)
+                if e["event"] in ("fallback", "outcome")]
+    assert [(e["event"], e["ceiling_s"]) for e in terminal] == [
+        ("fallback", 4200), ("outcome", 2100),
+    ]

@@ -42,7 +42,8 @@ def decode(line: str) -> dict | None:
         at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")),
                 "reason": str(ev.get("reason", "")), "role": ev.get("role", "?"),
-                "key": ev.get("key", "?"), "wake": str(ev.get("wake", "")), "at": at}
+                "key": ev.get("key", "?"), "wake": str(ev.get("wake", "")), "at": at,
+                "ceiling_s": ev.get("ceiling_s")}
     except (ValueError, KeyError, TypeError):
         return None
 

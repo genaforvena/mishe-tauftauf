@@ -815,10 +815,11 @@ class RoutedEngine:
                 raise EngineNotStarted(f"no working engine candidate for {self.role}")
             cand, key = choice["candidate"], choice["key"]
             engine = self._build(cand)
+            limit = min(timeout, cand["timeout_s"]) if cand.get("timeout_s") else timeout
+            hard = self.hard_cap(limit, cand)
+            attempt = {"role": self.role, "wake": key_wake, "key": key, "ceiling_s": hard or limit}
             try:
-                limit = min(timeout, cand["timeout_s"]) if cand.get("timeout_s") else timeout
-                hard = self.hard_cap(limit, cand)
-                self._tell_cut(prompt_file, base, timeout, hard or limit)
+                self._tell_cut(prompt_file, base, timeout, attempt["ceiling_s"])
                 code = engine.run(prompt_file, env=dict(env, **self.extra_env), cwd=cwd, timeout=limit,
                                   on_start=on_start, hard_timeout=hard)
             except EngineExhausted as exc:
@@ -826,7 +827,7 @@ class RoutedEngine:
                 # way, so cool the account key (shared by all roles) for a window rather than a role retry.
                 now = time.time() * 1000
                 off = self.quota_cool_off_ms(engine, now)
-                record(self.home, {"role": self.role, "event": "fallback", "wake": key_wake, "key": key,
+                record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"quota: {exc}", "scope": "account",
                                    "cool_off_s": off / 1000}, now_ms=now)
                 self._cool(cand, now, off_ms=off, force=_is_safety_net(cand))
@@ -844,7 +845,7 @@ class RoutedEngine:
                     # route for the reset (not one role's candidate for 8 h), so spontaneous admission skips rather
                     # than failing a wake on each model in turn.
                     off = min(parsed, MAX_QUOTA_COOL_OFF_S * 1000)
-                    record(self.home, {"role": self.role, "event": "fallback", "wake": key_wake, "key": key,
+                    record(self.home, {**attempt, "event": "fallback",
                                        "reason": f"rate limited (daily free cap): {exc}", "scope": "account",
                                        "cool_off_s": off / 1000}, now_ms=now)
                     for sibling in self._daily_cap_siblings(cand):
@@ -855,7 +856,7 @@ class RoutedEngine:
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
                     off = self.rate_limit_cool_off_ms(self.role, key)
-                record(self.home, {"role": self.role, "event": "fallback", "wake": key_wake, "key": key,
+                record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role",
                                    "cool_off_s": off / 1000}, now_ms=now)
                 self._cool(cand, now, role_only=True, off_ms=off)
@@ -864,7 +865,7 @@ class RoutedEngine:
             except EngineRejected as exc:
                 # The model refused before any tool call: no effect, so fall through now, and cool this
                 # candidate so the next wake does not pick it first again.
-                record(self.home, {"role": self.role, "event": "fallback", "wake": key_wake, "key": key,
+                record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"refused: {exc}"}, now_ms=time.time() * 1000)
                 self._cool(cand, time.time() * 1000)
                 tried.add(key)
@@ -872,14 +873,13 @@ class RoutedEngine:
             except EngineNotStarted as exc:
                 # The command never ran, so the wake has no effect: fall through to the next candidate now.
                 # No cool-off: an unavailable binary is not evidence the account is exhausted.
-                record(self.home, {"role": self.role, "event": "fallback", "wake": key_wake, "key": key,
+                record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"did not start: {exc}"}, now_ms=time.time() * 1000)
                 tried.add(key)
                 continue
             except EngineTimeout as exc:
                 now = time.time() * 1000
-                event = {"role": self.role, "event": "outcome", "wake": key_wake, "key": key,
-                         "outcome": "timeout", "reason": str(exc)}
+                event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
                 try:
                     off, repeats = self._cool_after_failure(cand, now, timed_out=True)
                     event.update(scope="all" if repeats >= 2 else "role", repeats=repeats, cool_off_s=off / 1000)
@@ -895,7 +895,7 @@ class RoutedEngine:
             outcome = "yielded" if yielded else f"no yield (exit {code})"
             if spent:
                 outcome += ", quota spent after acting"
-            record(self.home, {"role": self.role, "event": "outcome", "wake": key_wake, "key": key,
+            record(self.home, {**attempt, "event": "outcome",
                                "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {})},
                    now_ms=time.time() * 1000)
             if yielded:

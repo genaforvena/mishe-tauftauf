@@ -61,19 +61,11 @@ Promotions now record the patience they actually used (120 s since 2026-11-20). 
 such field keep the old 600 s rule, so a regime change does not silently reclassify history.
 """
 
-WAKE_HARD_CAP_S = 35 * 60.0
-"""Engine hard wake cap. A fence-holder span past this means a wake leaked past the cap.
-
-Measured from recorded select/outcome timestamps, not read from the cap config, so a
-regression in wake teardown stays visible in the view instead of being assumed away.
-"""
-
 CAP_RECORDING_SLACK_S = 5.0
-"""Wakes stopped at the cap often record an outcome one second after the 35 min deadline.
+"""Wakes stopped at the cap often record an outcome one second after the deadline.
 
-Treating any span over the bare cap as a breach turns that recording overhead into a
-false alarm: the ledger holds wakes at exactly cap+1 s that were cut by the cap. A real
-escape (the old MiniMax era ran to 50+ min) is far beyond this slack.
+Selection-to-finish timestamps include routing and teardown overhead. Allow this much
+slack before flagging an overrun.
 """
 
 LONG_HOLDER_S = 20 * 60.0
@@ -323,13 +315,15 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
     Each hold-wait fence carries the promotion sha, its seconds and patience, plus one
     row per paired wake with the full select->outcome ``span_s`` and the ``overlap_s``
     clipped to this fence. ``origin`` classifies the wake's start against this fence's
-    own quiet poll. Unpaired wakes are excluded; a fence with no paired wake is counted
-    in ``unmeasured``, never shown as zero holders. Returns None when the ledger has no
-    paired wake at all, so a broken ledger stays UNKNOWN.
+    own quiet poll. ``over_cap`` comes from the wake's individual attempts and is None
+    when their evidence is incomplete and no overrun is confirmed. Unpaired wakes are
+    excluded; a fence with no paired wake is counted in ``unmeasured``. Returns None when
+    the ledger has no paired wake at all.
     """
     spans = _paired_wake_spans(events)
     if not spans:
         return None
+    breaches = _attempt_cap_breaches(events)
     fences: list[dict] = []
     unmeasured = 0
     for rec in delivered:
@@ -348,6 +342,7 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
                 continue
             rows.append({"wake": wake, "role": role, "candidate": key,
                          "start": a, "end": b, "span_s": b - a, "overlap_s": overlap,
+                         "over_cap": breaches.get(wake),
                          "origin": ("pre-existing" if a < ws else
                                     "quiet-poll start" if a < poll_end else "after hold")})
         if not rows:
@@ -363,18 +358,45 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
     return {"fences": fences, "unmeasured": unmeasured}
 
 
-def holder_span_tail(spans: dict | None, cap_s: float = WAKE_HARD_CAP_S,
-                     long_s: float = LONG_HOLDER_S) -> dict | None:
-    """Fence-holder wake lengths against the engine's hard cap.
+def _attempt_cap_breaches(events: list[dict] | None) -> dict[str, bool | None]:
+    """Check each selection against its own fallback or outcome and recorded ceiling.
 
-    ``over_cap`` counts holders whose full select->outcome span exceeded the cap by more
-    than the outcome-recording slack; it is the continuing detector for a real
-    'throttled wake outlives the hard cap' escape, not a false alarm on cap+1 s recordings.
-    ``long_overlap`` is the fence seconds donated by holders at or above ``long_s``,
-    beside all overlap, so a near-cap wake's share of a fence stays visible. Returns
-    None when no paired holder span exists, so a broken ledger stays UNKNOWN instead
-    of reading as 'no wake over the cap'.
+    Ledger append order is preserved even when two events share a timestamp. A confirmed
+    overrun survives incomplete evidence for other attempts in the wake.
     """
+    pending: dict[str, dict] = {}
+    measured: set[str] = set()
+    incomplete: set[str] = set()
+    over_cap: set[str] = set()
+    for event in events or []:
+        wake, at, kind = event.get("wake"), event.get("at"), event.get("event")
+        if not wake or type(at) not in (int, float):
+            continue
+        if kind == "select":
+            if wake in pending:
+                incomplete.add(wake)
+            pending[wake] = event
+        elif kind in ("fallback", "outcome"):
+            selection = pending.pop(wake, None)
+            key, ceiling = event.get("key"), event.get("ceiling_s")
+            if (selection is None or not isinstance(key, str) or key in ("", "?")
+                    or key != selection.get("key") or event.get("role") != selection.get("role")
+                    or at < selection["at"] or type(ceiling) not in (int, float)
+                    or not 0 < ceiling <= sys.float_info.max):
+                incomplete.add(wake)
+                continue
+            measured.add(wake)
+            if at - selection["at"] > ceiling + CAP_RECORDING_SLACK_S:
+                over_cap.add(wake)
+    incomplete.update(pending)
+    verdicts = dict.fromkeys(incomplete)
+    verdicts.update(dict.fromkeys(measured - incomplete, False))
+    verdicts.update(dict.fromkeys(over_cap, True))
+    return verdicts
+
+
+def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict | None:
+    """Summarize cap verdicts and the fence seconds occupied by long holders."""
     if not spans or not spans.get("fences"):
         return None
     rows = [row for fence in spans["fences"] for row in fence["wakes"]]
@@ -382,22 +404,26 @@ def holder_span_tail(spans: dict | None, cap_s: float = WAKE_HARD_CAP_S,
         return None
     long_rows = [row for row in rows if row["span_s"] >= long_s]
     return {"n": len(rows), "max_span": max(row["span_s"] for row in rows),
-            "over_cap": sum(1 for row in rows
-                            if row["span_s"] > cap_s + CAP_RECORDING_SLACK_S),
+            "over_cap": sum(row.get("over_cap") is True for row in rows),
+            "cap_known": sum(row.get("over_cap") is not None for row in rows),
             "long_n": len(long_rows),
             "long_overlap": sum(row["overlap_s"] for row in long_rows),
             "total_overlap": sum(row["overlap_s"] for row in rows),
             "unmeasured": spans.get("unmeasured", 0)}
 
 
-def holder_span_tail_line(tail: dict, cap_s: float = WAKE_HARD_CAP_S,
-                          long_s: float = LONG_HOLDER_S) -> str:
+def holder_span_tail_line(tail: dict, long_s: float = LONG_HOLDER_S) -> str:
     """One bounded line: real cap escapes (beyond recording slack) and the long-holder share."""
     share = (f"{100 * tail['long_overlap'] / tail['total_overlap']:.0f}%"
              if tail["total_overlap"] > 0 else "UNKNOWN")
     unknown = (f"; {tail['unmeasured']} fence(s) UNKNOWN" if tail["unmeasured"] else "")
-    return (f"  fence-holder wake lengths: max {fmt_s(tail['max_span'])} vs cap {fmt_s(cap_s)},"
-            f" {tail['over_cap']}/{tail['n']} over cap+{CAP_RECORDING_SLACK_S:g}s;"
+    cap_label = f"over cap+{CAP_RECORDING_SLACK_S:g}s"
+    known = tail["cap_known"]
+    cap = f"{tail['over_cap']}/{known} {cap_label}" if known else f"{cap_label} UNKNOWN"
+    missing = tail["n"] - known
+    if missing:
+        cap += f" ({missing} holder{'s' if missing != 1 else ''} UNKNOWN)"
+    return (f"  fence-holder wake lengths: max {fmt_s(tail['max_span'])}, {cap};"
             f" {tail['long_n']}/{tail['n']} >={fmt_s(long_s)} gave"
             f" {fmt_s(tail['long_overlap'])} of {fmt_s(tail['total_overlap'])}"
             f" fence overlap ({share}){unknown}")
