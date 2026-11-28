@@ -1696,6 +1696,25 @@
       "replaces": []
     },
     {
+      "name": "human-line-reached-steward",
+      "command": [
+        "{python}",
+        "{repo}/checks/human-line-reached-steward.py"
+      ],
+      "every": 120,
+      "timeout": 90,
+      "max_age": 600,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "steward",
+      "covers": "a human line the relay sent reached a mind: for each voice-in.log line older than 10 min and newer than 2 h, steward's addressed inbox (mishe wall show --owner steward) must carry its [human TEXT|VOICE stamp] marker directly after a [dm] to=steward header; RED when a line reached no addressed entry in a window that is not full; UNKNOWN when the inbox window is full, wall show fails or the log is unreadable. Observes only; the human-inbound-relayed duty and its timer do the relay",
+      "replaces": []
+    },
+    {
       "name": "human-typed-relayed",
       "command": [
         "{python}",
