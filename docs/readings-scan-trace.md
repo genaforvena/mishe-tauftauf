@@ -10,7 +10,8 @@ Each scan has its own id, and its files are keyed by that id under `$site/signal
 
 - `readings-scan-trace-<scan_id>.txt`: the stage trace, described below.
 - `readings-scan-stack-<scan_id>.txt`: the thread stacks, written only if the scan
-  is still running 270 s in. The readings producer cuts a scan at 300 s.
+  is still running 270 s in. A scan killed earlier can leave an empty file.
+  The readings producer cuts a scan at 300 s.
 
 A scan that finishes cleanly removes its trace, unless its snapshot stage took more than
 30 s (`SLOW_SNAPSHOT_TRACE_S`) or its snapshot time is unknown. A trace is also kept when
@@ -80,5 +81,9 @@ last stage the attempt reached.
   `psi_mem` is high, memory pressure. Both high at once is not enough to name a cause
   on its own. Check the stack dump for which call was blocked.
 
-The stage trace records what happened, not why. The stack dump names the blocked
-call when it exists.
+If the readings unit reports `status=9/KILL`, check the user journal for other
+units killed at the same time. Compare their timestamps with the `at` field in
+`/var/lib/mishe-containment/tripped` or the archived `tripped-*.json` records.
+Rearm may already have cleared the marker. A matching containment stop explains
+how the scan ended. Use the stage trace to locate where it ended and the guard's
+probe observations to investigate what prompted the stop.
