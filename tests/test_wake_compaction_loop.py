@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -29,6 +30,14 @@ def write_wake(wakes: Path, key: str, role: str, body: str, age_s: float) -> Pat
     return path
 
 
+def write_completion(path: Path, *, result: str | None) -> Path:
+    key = path.name.removesuffix(".prompt.out.jsonl")
+    receipt = path.with_name(f"{key}.work.json")
+    receipt.write_text(json.dumps({"wake_key": key, "ended_at": path.stat().st_mtime,
+                                   "claimed_result": result}), encoding="utf-8")
+    return receipt
+
+
 @pytest.fixture()
 def wakes(tmp_path):
     directory = tmp_path / "wakes"
@@ -38,24 +47,67 @@ def wakes(tmp_path):
 
 def test_finished_overflowing_wake_is_observed_not_red(wakes):
     module = load()
-    write_wake(wakes, "111", "senses", COMPACT * 3 + YIELD, age_s=module.ACTIVE_S + 600)
+    path = write_wake(wakes, "111", "senses", COMPACT * 3 + YIELD, age_s=module.ACTIVE_S + 600)
+    write_completion(path, result="changed")
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
     assert "GREEN" in message
-    assert "observed, not RED" in message
+    assert "overflow history" in message
     assert "senses wake-senses-111" in message
     assert "3 context-full compaction(s)" in message
 
 
 def test_finished_overflow_without_yield_is_not_reported_as_a_yield(wakes):
     module = load()
-    write_wake(wakes, "666", "pub", COMPACT * 3 + LENGTH, age_s=module.ACTIVE_S + 600)
+    path = write_wake(wakes, "666", "pub", COMPACT * 3 + LENGTH, age_s=module.ACTIVE_S + 600)
+    write_completion(path, result=None)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" in message
+    assert "overflow history" in message
     assert "pub wake-pub-666" in message
     assert "exited without a yield" in message
     assert "yielded" not in message
+
+
+def test_fresh_completed_overflow_is_history_even_if_a_yield_was_attempted(wakes):
+    module = load()
+    path = write_wake(wakes, "667", "field-review", COMPACT * 3 + YIELD, age_s=60)
+    write_completion(path, result=None)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "field-review wake-field-review-667" in message
+    assert "exited without a yield" in message
+
+
+def test_fresh_completed_overflow_uses_recorded_yield_outside_stream_tail(wakes):
+    module = load()
+    path = write_wake(wakes, "668", "pub", COMPACT * 3, age_s=60)
+    write_completion(path, result="verified")
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "3 context-full compaction(s)" in message
+    assert "yielded" in message
+
+
+def test_fresh_completed_overflow_without_yield_does_not_route_red(wakes):
+    module = load()
+    path = write_wake(wakes, "669", "docs", COMPACT * 3, age_s=60)
+    write_completion(path, result=None)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "exited without a yield" in message
+
+
+@pytest.mark.parametrize("bad_receipt", ["{", "null", '{"wake_key":"wake-docs-other"}'])
+def test_broken_completion_receipt_leaves_lifecycle_unknown(wakes, bad_receipt):
+    module = load()
+    path = write_wake(wakes, "670", "docs", COMPACT * 3, age_s=60)
+    receipt = write_completion(path, result=None)
+    receipt.write_text(bad_receipt, encoding="utf-8")
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 3
+    assert "UNKNOWN" in message
+    assert receipt.name in message
 
 
 def test_running_overflow_without_yield_is_still_red(wakes):
@@ -67,12 +119,26 @@ def test_running_overflow_without_yield_is_still_red(wakes):
     assert "pub wake-pub-222" in message
 
 
+def test_older_overflow_without_completion_is_reported_with_unknown_lifecycle(wakes):
+    module = load()
+    write_wake(wakes, "223", "pub", COMPACT + LENGTH, age_s=module.ACTIVE_S + 60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "no yield command seen, completion unconfirmed" in message
+
+
+def test_missing_wake_directory_is_unknown(tmp_path):
+    code, message = load().evaluate(tmp_path / "wakes", NOW)
+    assert code == 3
+    assert "UNKNOWN" in message
+
+
 def test_running_wake_with_yield_is_not_reported_as_finished(wakes):
     module = load()
     write_wake(wakes, "333", "health", COMPACT * 2 + YIELD, age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" not in message
+    assert "overflow history" not in message
 
 
 def test_finished_wake_outside_window_is_ignored(wakes):
@@ -80,7 +146,7 @@ def test_finished_wake_outside_window_is_ignored(wakes):
     write_wake(wakes, "444", "senses", COMPACT * 5 + YIELD, age_s=module.WINDOW_S + 60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" not in message
+    assert "overflow history" not in message
 
 
 def test_finished_wake_below_threshold_is_ignored(wakes):
@@ -88,7 +154,7 @@ def test_finished_wake_below_threshold_is_ignored(wakes):
     write_wake(wakes, "555", "steward", COMPACT + YIELD, age_s=module.ACTIVE_S + 600)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" not in message
+    assert "overflow history" not in message
 
 
 HANDOFF = '{"type":"auto_compaction_start","reason":"threshold","action":"handoff"}\n'
@@ -113,10 +179,11 @@ def test_running_two_handoffs_without_yield_is_not_red(wakes):
 
 def test_finished_handoff_loop_is_observed_with_handoff_count(wakes):
     module = load()
-    write_wake(wakes, "779", "docs", HANDOFF * 4, age_s=module.ACTIVE_S + 600)
+    path = write_wake(wakes, "779", "docs", HANDOFF * 4, age_s=module.ACTIVE_S + 600)
+    write_completion(path, result=None)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" in message
+    assert "overflow history" in message
     assert "4 handoff(s)" in message
     assert "exited without a yield" in message
 
@@ -137,8 +204,9 @@ def test_running_length_recovery_give_up_without_yield_is_red(wakes):
 
 def test_finished_length_recovery_give_up_is_observed_not_red(wakes):
     module = load()
-    write_wake(wakes, "781", "senses", GAVE_UP, age_s=module.ACTIVE_S + 600)
+    path = write_wake(wakes, "781", "senses", GAVE_UP, age_s=module.ACTIVE_S + 600)
+    write_completion(path, result=None)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
-    assert "observed, not RED" in message
+    assert "overflow history" in message
     assert "1 length-recovery give-up(s)" in message

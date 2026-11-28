@@ -1652,7 +1652,7 @@
         3
       ],
       "resolver": "health",
-      "covers": "an active wake (stream written in the last 15 min) that has overflowed its context at least twice (length-stopped turns plus context-full compactions) without issuing mishe yield: RED names the wake, role and counts from a bounded 4 MB tail; UNKNOWN when the wake directory is missing; failed-mishe-wake-* only fires at process exit, so this is the earlier signal",
+      "covers": "RED names a stream written in the last 15 min that shows two length stops or context-full compactions in total, three handoffs, or one length-recovery give-up, without a yield command or matching completion receipt. GREEN includes completed and older overflows from the last two hours. Reads at most 4 MB per stream, and returns UNKNOWN when the directory or relevant evidence cannot be read.",
       "replaces": []
     },
     {

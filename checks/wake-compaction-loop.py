@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
-"""Detector: a RUNNING wake is overflowing its context and has not yet yielded.
+"""Detect recent wake streams overflowing their context without a yield or completion.
 
 ``failed-mishe-wake-*`` only fires when a wake process exits, so a wake stuck in a compaction
 loop (context overflows, the model stops on ``length``, compaction runs again) is invisible until
 the engine cuts it.  The 2026-11-27 pub wake (16:53Z) overflowed three times and ran 51 minutes
 before it yielded; no detector read its stream while it was overflowing.
 
-This reads the tail of each wake stream written in the last ``ACTIVE_S`` seconds (still running)
-and counts two things: turns that ended with ``stopReason: length`` and ``auto_compaction_start``
-events with ``action: context-full``.  A wake with no ``mishe yield`` tool call in the tail and at
-least ``MIN_OVERFLOWS`` overflow signals is RED, naming the wake, role and counts.  A wake that
-yielded, or one that is not active, is never RED.  This only observes; it does not kill or change
-any wake.
+An overflow is two length stops or context-full compactions in total, three threshold handoffs,
+or one length-recovery give-up. An overflowing stream written within ``ACTIVE_S`` is RED if its
+tail shows no yield command and it has no completion receipt. A matching work receipt records
+the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
+visible in the history for ``WINDOW_S``.
 
-Exit: 0 GREEN, 2 RED (an active wake overflowed without yielding), 3 UNKNOWN (the wake directory
-cannot be listed, or an active stream cannot be read).
+Exit: 0 GREEN, 2 RED (a recent unclosed stream overflowed without a yield command), 3 UNKNOWN
+(the wake directory or a relevant stream or receipt could not be read).
 """
 import argparse
+import math
 import re
 import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.state_files import read_json  # noqa: E402
+
 ACTIVE_S = 15 * 60
 WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
+STREAM_SUFFIX = ".prompt.out.jsonl"
 MIN_OVERFLOWS = 2
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake
 # that hands off again and again without yielding is looping even though no turn ever reports
@@ -75,80 +79,68 @@ def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
     return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS or gave_up > 0
 
 
-def role_of(name):
-    # wake-<role>-<key>.prompt.out.jsonl
-    parts = name.split(".")[0].split("-")
-    return parts[1] if len(parts) > 2 else "?"
-
-
-def finished_overflows(wakes_dir, now, active):
-    """Observation only: finished wakes in WINDOW_S that overflowed, with whether they yielded.
-
-    A wake can compact many times and still yield inside its cap; the RED path above cannot see it
-    once it has exited, so it is reported here as a note on GREEN. A finished overflow that never
-    yielded is reported as such, not as a successful yield. Finished wakes are never RED.
-    """
-    found = []
-    for path in wakes_dir.glob("wake-*.prompt.out.jsonl"):
-        if path in active:
-            continue
-        try:
-            mtime = path.stat().st_mtime
-            if abs(now - mtime) > WINDOW_S:
-                continue
-            length_turns, compactions, handoffs, yielded, gave_up = scan(path)
-        except OSError:
-            continue
-        if is_overflowing(length_turns, compactions, handoffs, gave_up):
-            outcome = "yielded" if yielded else "exited without a yield"
-            found.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {compactions} context-full "
-                         f"compaction(s), {handoffs} handoff(s), {length_turns} length-stopped turn(s), "
-                         f"{gave_up} length-recovery give-up(s), {outcome}")
-    return found
+def completion(path, key):
+    """Return the matching post-engine work receipt, or None while it is absent."""
+    receipt = path.with_name(f"{key}.work.json")
+    record = read_json(receipt)
+    if record is None and not receipt.exists():
+        return None
+    ended_at = record.get("ended_at") if isinstance(record, dict) else None
+    if (type(ended_at) not in (int, float) or not 0 < ended_at < math.inf
+            or record.get("wake_key") != key or "claimed_result" not in record
+            or (record["claimed_result"] is not None and not isinstance(record["claimed_result"], str))):
+        raise ValueError(f"{receipt.name}: invalid completion record")
+    return record
 
 
 def evaluate(wakes_dir, now):
     """Return (exit_code, message)."""
-    if not wakes_dir.is_dir():
-        return 3, f"wake-compaction-loop: UNKNOWN no wake directory at {wakes_dir}"
     try:
-        streams = list(wakes_dir.glob("wake-*.prompt.out.jsonl"))
+        streams = [path for path in wakes_dir.iterdir()
+                   if path.name.startswith("wake-") and path.name.endswith(STREAM_SUFFIX)]
     except OSError as exc:
-        return 3, f"wake-compaction-loop: UNKNOWN wake directory unreadable ({exc.strerror})"
-    active = []
-    for path in streams:
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        # abs(): a stream stamped a little ahead of the reader's clock is still active, not GREEN.
-        if abs(now - mtime) <= ACTIVE_S:
-            active.append(path)
+        return 3, f"wake-compaction-loop: UNKNOWN cannot list {wakes_dir} ({exc.strerror})"
     hits = []
-    unreadable = []
-    for path in active:
+    unavailable = []
+    history = []
+    for path in streams:
+        key = path.name.removesuffix(STREAM_SUFFIX)
         try:
-            length_turns, compactions, handoffs, yielded, gave_up = scan(path)
-        except OSError as exc:
-            unreadable.append(f"{path.name}: unreadable ({exc.strerror})")
+            age = abs(now - path.stat().st_mtime)
+            if age > WINDOW_S:
+                continue
+            length_turns, compactions, handoffs, yield_command, gave_up = scan(path)
+            if not is_overflowing(length_turns, compactions, handoffs, gave_up):
+                continue
+            record = completion(path, key)
+        except (OSError, ValueError) as exc:
+            unavailable.append(f"{key}: {exc}")
             continue
-        if not yielded and is_overflowing(length_turns, compactions, handoffs, gave_up):
-            hits.append(f"{role_of(path.name)} {path.name.split('.')[0]}: {length_turns} length-stopped "
-                        f"turn(s), {compactions} context-full compaction(s), {handoffs} handoff(s), "
-                        f"{gave_up} length-recovery give-up(s), no yield yet")
+        role = key.removeprefix("wake-").rpartition("-")[0] or "?"
+        wake = f"{role} {key}"
+        counts = (f"{length_turns} length-stopped turn(s), {compactions} context-full compaction(s), "
+                  f"{handoffs} handoff(s), {gave_up} length-recovery give-up(s)")
+        if record is not None:
+            outcome = "yielded" if record["claimed_result"] is not None else "exited without a yield"
+            history.append(f"{wake}: {outcome} ({counts})")
+        elif age <= ACTIVE_S and not yield_command:
+            hits.append(f"{wake}: {counts}")
+        elif age > ACTIVE_S:
+            outcome = "yield command seen" if yield_command else "no yield command seen"
+            history.append(f"{wake}: {outcome}, completion unconfirmed ({counts})")
     if hits:
-        msg = "wake-compaction-loop: RED " + str(len(hits)) + " active wake(s) overflowing without a yield -> " + "; ".join(hits)
-        if unreadable:
-            msg += "; unreadable: " + "; ".join(unreadable)
+        msg = (f"wake-compaction-loop: RED {len(hits)} recent wake stream(s) overflowing without "
+               "a yield command or completion -> " + "; ".join(hits))
+        if unavailable:
+            msg += "; unavailable evidence: " + "; ".join(unavailable)
         return 2, msg
-    if unreadable:
-        return 3, "wake-compaction-loop: UNKNOWN active wake stream(s) unreadable: " + "; ".join(unreadable)
-    message = (f"wake-compaction-loop: GREEN {len(active)} active wake(s) in the last "
-               f"{ACTIVE_S // 60} min, none overflowing without a yield")
-    done = finished_overflows(wakes_dir, now, set(active))
-    if done:
-        message += (f"; observed, not RED: {len(done)} finished wake(s) in the last {WINDOW_S // 3600} h "
-                    f"overflowed -> " + "; ".join(done))
+    if unavailable:
+        return 3, "wake-compaction-loop: UNKNOWN unavailable evidence: " + "; ".join(unavailable)
+    message = (f"wake-compaction-loop: GREEN no streams written in the last {ACTIVE_S // 60} min "
+               "show an overflow without a yield command or completion")
+    if history:
+        message += (f"; overflow history ({WINDOW_S // 3600} h): {len(history)} wake(s) -> "
+                    + "; ".join(history))
     return 0, message
 
 
