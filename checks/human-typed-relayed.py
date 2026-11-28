@@ -49,6 +49,8 @@ from pathlib import Path
 
 LIMIT_MIN = 10
 DM_TIMEOUT_S = 60
+# A DM to a non-mind (operator) reaches no mind: wall.addressed() is False for every role. Steward routes the human's lines.
+RELAY_TO = "steward"
 
 
 def relay_timer_state(unit):
@@ -180,7 +182,7 @@ def human_lines(data, start):
 
 
 def append_dm(text, mishe_bin):
-    cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", "operator", "--text", text]
+    cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", RELAY_TO, "--text", text]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=DM_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
@@ -318,7 +320,7 @@ def main(argv=None, now=None, mishe_bin=None):
         if pending:
             # Consume any non-human bytes after the last relayed human line.
             write_cursors(cursor_path, cursors, reset=reset)
-        print(f"human-typed-relayed: GREEN {relayed} human line(s) relayed to operator{note}")
+        print(f"human-typed-relayed: GREEN {relayed} human line(s) relayed to steward{note}")
         return 0
 
     if consumed and not pending:

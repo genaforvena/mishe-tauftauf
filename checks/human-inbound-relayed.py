@@ -4,7 +4,7 @@
 mesh-voice-rx appends every operator TEXT/VOICE line to ~/.mesh/voice-in.log as
 "<UTC ISO time>  TEXT|VOICE  <text>". Mishe never read that file, so answers the
 operator gave were never delivered. This piece relays each new human line into the
-chat as a DM to the operator role, marked as the human's words, from a byte cursor.
+chat as a DM to steward (a mind; a DM to operator wakes none), marked as the human's words, from a byte cursor.
 
 It never calls Telegram and never reads a token. The Telegram getUpdates poller is
 owned by mesh-voice-rx; a second poller would wedge it with 409.
@@ -102,10 +102,12 @@ def voice_unit_state():
 
 
 DM_TIMEOUT_S = 60
+# A DM addressed to a non-mind (operator) reaches no mind: wall.addressed() is False for every role. Steward owns cross-area routing, so the human's lines wake it.
+RELAY_TO = "steward"
 
 
 def append_dm(text, mishe_bin):
-    cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", "operator", "--text", text]
+    cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", RELAY_TO, "--text", text]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=DM_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
@@ -168,7 +170,7 @@ def main(argv=None, now=None, voice=voice_active, mishe_bin=None):
             return 2
         if first and not new:
             write_cursor(cursor, offset)
-        print(f"human-inbound-relayed: GREEN {relayed} human line(s) relayed to operator{first_note}")
+        print(f"human-inbound-relayed: GREEN {relayed} human line(s) relayed to steward{first_note}")
         return 0
     stale = [at for _, at, _, _ in new if now - at > a.limit * 60]
     detail = f"{len(new)} unrelayed human line(s)"

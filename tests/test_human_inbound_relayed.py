@@ -67,7 +67,7 @@ class HumanInboundRelayedTests(unittest.TestCase):
         self.assertEqual(self.run_main(relay=True), 0)
         calls = self.recorded_calls()
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0][:6], ["wall", "dm", "--source", "operator", "--to", "operator"])
+        self.assertEqual(calls[0][:6], ["wall", "dm", "--source", "operator", "--to", "steward"])
         self.assertIn("one", calls[0][-1])
         self.assertIn("two", calls[1][-1])
         self.assertEqual(self.run_main(relay=True), 0)
