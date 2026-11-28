@@ -458,14 +458,18 @@ def activate(home, repo, source, sha):
     args = argparse.Namespace(command="sync", repo=repo, source_repo=source, pythonpath=str(stable/"src"),
         unit_dir=Path.home()/".config/systemd/user", prefix="mishe", no_slices=False,
         no_systemctl=False, no_enable=True, uninstall=False)
-    run_units(args, Path(home), time.time())
-    from .release_boundary import trigger_unit
-    for path in config_paths(home):
-        if path not in previous_paths and trigger_unit(path):
-            subprocess.run(["systemctl", "--user", "enable", "--now", path.name],
-                           check=True, capture_output=True, timeout=30)
-    ensure_dual_probe(home)                  # the root-fs probe must run from its installed unit before consumers are observed
-    wall_patch.restore(Path(home)/"units-installed", marker)
+    try:
+        run_units(args, Path(home), time.time())
+        from .release_boundary import trigger_unit
+        for path in config_paths(home):
+            if path not in previous_paths and trigger_unit(path):
+                subprocess.run(["systemctl", "--user", "enable", "--now", path.name],
+                               check=True, capture_output=True, timeout=30)
+        ensure_dual_probe(home)              # the root-fs probe must run from its installed unit before consumers are observed
+    finally:
+        # sync --no-enable unlinks the units-installed marker; restore it even when a step above raises,
+        # or the marker stays gone (observed 2026-11-28: marker absent after a promotion).
+        wall_patch.restore(Path(home)/"units-installed", marker)
     # No shell interpolation of paths: shlex is used only for the installed POSIX wrapper. Both operator wrapper names name the stable
     # path (the doctor checks bin/mishe-tauftauf; a stale pin there kept it RED after every earlier delivery).
     from .release_boundary import wrapper_text
