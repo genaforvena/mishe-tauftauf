@@ -663,6 +663,7 @@ def test_fold_reports_verifier_decisions_and_checkpoint_rebuild(tmp_path):
     assert cold["checkpoint_rebuilt"] is True
     assert warm["checkpoint_rebuilt"] is False
     assert cold["entries"] == warm["entries"]
+    _install_all(tmp_path, REPO)
     green = run(tmp_path, "--max-load", "100000")
     assert green.returncode == 0, green.stderr
     assert "child cpu:" in green.stdout and "u/" in green.stdout, green.stdout
