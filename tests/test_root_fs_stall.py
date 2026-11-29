@@ -301,3 +301,17 @@ def test_quiet_line_names_a_rising_rate_of_one_second_probes():
 def test_rate_line_is_omitted_when_no_slow_probes():
     code, lines = mod.evaluate([rec()], NOW)
     assert code == 0 and "probes >=" not in lines[0]
+
+
+def test_red_names_swap_out_across_the_stall_window():
+    swaps = [rec(dir_=None, event="swap", at=NOW - 900, pswpout=1000),
+             rec(dir_=None, event="swap", at=NOW - 60, pswpout=251000)]
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), stall] + swaps, NOW)
+    assert code == 2 and "swap-out 250000 pages" in lines[0]
+
+
+def test_red_says_swap_is_unmeasured_without_a_bracketing_sample():
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), stall], NOW)
+    assert code == 2 and "swap-out: unmeasured" in lines[0]

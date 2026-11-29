@@ -183,6 +183,36 @@ def burst_suffix(eps: list[list[dict]], *, with_newest: bool = True) -> str:
     return out
 
 
+SWAP_LEAD_S = 600.0
+"""How far before the first stall the swap-out delta starts (2026-11-29: the 14:07-14:10 burst had no swap line)."""
+
+
+def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
+    """Pages swapped out across the stall window, from the probe's own 'swap' samples.
+
+    The genome asked (2026-11-29) whether swap drove a root stall; a RED that names fsync and PSI
+    alone cannot say. Delta = pswpout at the last sample <= (first stall - SWAP_LEAD_S) to pswpout
+    at the last sample <= (newest stall). Counters are cumulative, so a drop means a reset: unmeasured.
+    """
+    swaps = sorted((r for r in records if r.get("event") == "swap"
+                    and isinstance(r.get("at"), (int, float)) and isinstance(r.get("pswpout"), (int, float))),
+                   key=lambda r: r["at"])
+    if not stalls:
+        return ""
+    lo = min(r["at"] for r in stalls) - SWAP_LEAD_S
+    hi = max(r["at"] for r in stalls)
+    start = [r for r in swaps if r["at"] <= lo]
+    end = [r for r in swaps if r["at"] <= hi]
+    if not start or not end or end[-1]["at"] <= start[-1]["at"]:
+        return "; swap-out: unmeasured (no swap sample bracketing the stall window)"
+    a, b = start[-1], end[-1]
+    delta = b["pswpout"] - a["pswpout"]
+    if delta < 0:
+        return "; swap-out: unmeasured (pswpout counter reset inside the window)"
+    span_min = (b["at"] - a["at"]) / 60
+    return f"; swap-out {delta:.0f} pages over {span_min:.0f} min ending at the newest stall"
+
+
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == TARGET and isinstance(r.get("at"), (int, float))]
     if not seen:
@@ -203,7 +233,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
                     f"{WINDOW_S:.0f}s")
         return 2, [f"{lead}; worst {worst['total']:.1f}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
-                   f"{burst_suffix(eps)}"]
+                   f"{burst_suffix(eps)}{swap_out_suffix(records, stalls)}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S
                   and (r.get("total") or 0) >= STALL_S]
     line = f"root probe fresh ({now - newest:.0f}s) with no stall >= {STALL_S:.0f}s in {WINDOW_S:.0f}s"
@@ -290,7 +320,10 @@ def load(paths: list[Path], *, source: str) -> list[dict]:
                         record = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(record, dict) or record.get("dir") != TARGET:
+                    if not isinstance(record, dict):
+                        continue
+                    # Swap samples carry no dir tag; keep them so a RED can say whether swap-out drove it.
+                    if record.get("dir") != TARGET and record.get("event") != "swap":
                         continue
                     # Rows with no source tag come from a dual_probe.py that predates the tag
                     # (2026-11-29: 22 of 38 root cliffs >= 5 s in 24 h were untagged, and the
