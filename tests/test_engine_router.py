@@ -1153,3 +1153,14 @@ def test_a_candidate_with_a_longer_cut_is_told_its_own_time_budget(tmp_path, mon
     assert [(e["event"], e["ceiling_s"]) for e in terminal] == [
         ("fallback", 4200), ("outcome", 2100),
     ]
+
+
+def test_observe_subscribes_steward_with_reoffer(tmp_path):
+    home = tmp_path
+    result = {"state": "UNKNOWN", "reason": "stale windows: codex-a", "roles": {}, "cooled": []}
+    router.observe(home, result, now=time.time())
+    router.observe(home, result, now=time.time())
+    entry = signal_store.registry(home)[router.SIGNAL]
+    assert entry["subscribers"] == ["steward"]
+    assert entry["max_age"] == router.SIGNAL_MAX_AGE
+    assert entry.get("reoffer") == router.SIGNAL_REOFFER_S

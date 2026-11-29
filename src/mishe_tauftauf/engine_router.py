@@ -60,6 +60,7 @@ STATE = "routing-state.json"
 LEDGER = "routing-ledger.jsonl"
 SIGNAL = "engine-routing"
 SIGNAL_MAX_AGE = 900.0
+SIGNAL_REOFFER_S = 3600.0
 TALLY_WINDOW_S = 604800.0   # a week: long enough to rank a rarely-tried candidate, short enough to forget an old burst
 DEFAULT_COOL_OFF_S = 1800
 DEFAULT_ACCOUNT_COOL_OFF_S = 5400  # a quota-exhausted account is out for a window, not a role retry
@@ -607,8 +608,11 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
 def observe(home, result: dict, *, now: float) -> dict:
     """Observe the ``engine-routing`` signal with an assessment already computed."""
     home = Path(home)
-    if SIGNAL not in signal_store.registry(home):
-        signal_store.register(home, SIGNAL, max_age=SIGNAL_MAX_AGE, subscribers=[])
+    # steward owns the budget windows that feed routing: subscribe it, with an hourly reoffer, so an
+    # UNKNOWN disposition gets a recheck wake instead of lapsing (signal-coverage unserveable-disposition).
+    known = set(signal_store.registry(home).get(SIGNAL, {}).get("subscribers", []))
+    signal_store.register(home, SIGNAL, max_age=SIGNAL_MAX_AGE, subscribers=sorted(known | {"steward"}),
+                          reoffer=SIGNAL_REOFFER_S)
     if result["state"] == "UNKNOWN":
         signal_store.observe_unknown(home, SIGNAL, now=now, reason=result.get("reason", "unknown"), source="engine-router")
     else:
