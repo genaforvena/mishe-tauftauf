@@ -1,4 +1,7 @@
 {
+  "coverage": {
+    "percent": 81.87
+  },
   "doc": "Ratchet baselines for checks/code-health.py. Counts may only fall; never widen to pass a change.",
   "lint": {
     "F401": 171,
@@ -9,9 +12,6 @@
     "F841": 33
   },
   "types": {
-    "errors": 304
-  },
-  "coverage": {
-    "percent": 81.87
+    "errors": 299
   }
 }
