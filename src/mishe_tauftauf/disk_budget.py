@@ -7,8 +7,11 @@ files live (``/var/tmp``). It also owns bytes: the checkout with the site home, 
 ``releases/`` grows by one git worktree per delivered commit.
 
 ``read`` reports facts and limits; ``prune_releases`` is the one deterministic reclaim for
-the part that grows without bound. Every other owner is only observed. The budget is a
-detector with teeth for releases and an alarm for the rest: nothing else is deleted.
+unreferenced release worktrees beyond the newest ``RELEASES_KEEP``. Every run reclaims that
+set; the 2 GiB byte ceiling is an alarm, not the trigger, because the detector reads drift
+at keep=8 long before the tree reaches it (2026-11-29). Every other owner is only observed.
+The budget is a detector with teeth for releases and an alarm for the rest: nothing else is
+deleted.
 """
 from __future__ import annotations
 
@@ -166,16 +169,14 @@ def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH,
 
 
 def run(home, *, now: float | None = None) -> tuple[str, str]:
-    """Producer body: reclaim releases when over their limit, then report the budget."""
+    """Producer body: reclaim releases past the keep on every run, then report the budget."""
     now = time.time() if now is None else now
     home = Path(home)
-    sizes = _scan(home, now)
+    gone = prune_releases(home)
     note = ""
-    if sizes["releases"] > RELEASES_LIMIT:
-        gone = prune_releases(home)
-        if gone:
-            cache = home / "samples" / "disk-budget.json"
-            cache.unlink(missing_ok=True)  # the next read rescans
-            note = f"pruned {len(gone)} releases | "
+    if gone:
+        cache = home / "samples" / "disk-budget.json"
+        cache.unlink(missing_ok=True)  # the next scan sees the smaller tree
+        note = f"pruned {len(gone)} releases | "
     value, reason = read(home, now=now)
     return value, note + reason

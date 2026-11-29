@@ -2,6 +2,7 @@
 import json
 import os
 from collections import namedtuple
+from types import SimpleNamespace
 
 import pytest
 
@@ -147,3 +148,30 @@ def test_prune_skips_refused_dirty_worktrees_and_still_reaches_the_batch(tmp_pat
     assert len(removed) == 6
     assert not set(removed) & dirty
     assert removed == names[5:11]  # oldest clean ones, oldest first
+
+
+def test_run_prunes_below_byte_ceiling_and_rescans_once(tmp_path, monkeypatch):
+    home = _setup(monkeypatch, tmp_path, releases=1)  # 1 GiB, below the 2 GiB alarm
+    names = [f"{i:040x}" for i in range(1, 13)]
+    for i, name in enumerate(names):
+        wt = home / "releases" / name
+        wt.mkdir(parents=True)
+        (wt / ".git").write_text("gitdir: x")
+        os.utime(wt, (1000 + i, 1000 + i))
+    (home / "runtime").mkdir()
+    (home / "runtime" / "current").symlink_to(home / "releases" / names[0])  # pinned, oldest
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: {names[1]})
+    removed = []
+    monkeypatch.setattr(disk_budget.subprocess, "run",
+                        lambda *a, **k: removed.append(a[0][-1]) or SimpleNamespace(returncode=0))
+    scans = []
+    sized = disk_budget._tree_bytes
+    monkeypatch.setattr(disk_budget, "_tree_bytes",
+                        lambda p, timeout=0: scans.append(str(p)) or sized(p, timeout))
+    value, reason = disk_budget.run(home, now=1000.0)
+    assert value == "GREEN" and "pruned 2 releases" in reason
+    assert removed == [str(home / "releases" / n) for n in names[2:4]]
+    assert len(scans) == 2  # one fresh scan after the prune, not scan-prune-rescan
+    assert json.loads((home / "samples" / "disk-budget.json").read_text())["at"] == 1000.0
