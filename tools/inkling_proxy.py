@@ -90,7 +90,7 @@ def parse_calls(text, tool_names):
     calls, pos = call_chain(t, 0, tool_names, dec, strict=False)
     if calls:
         return t[pos:].strip(), calls
-    names = "|".join(re.escape(n) for n in sorted(tool_names, key=len, reverse=True) if n)
+    names = "|".join(re.escape(n) for n in sorted((n for n in tool_names if n), key=len, reverse=True))
     for m in (re.finditer(r"(?:%s)(?=\{\s*\"name\")" % names, t) if names else ()):
         calls, end = call_chain(t, m.start(), tool_names, dec, strict=True)
         if calls and not t[end:].strip():

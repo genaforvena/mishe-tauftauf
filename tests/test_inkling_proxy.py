@@ -86,3 +86,10 @@ def test_malformed_json_returns_400_without_upstream(local_proxy, monkeypatch, b
     assert payload == {"error": {"message": "invalid JSON body", "type": "invalid_request_error",
                                  "param": None, "code": "invalid_json"}}
     assert upstream_calls == []
+
+
+def test_nameless_declared_tool_does_not_break_parsing():
+    assert proxy.parse_calls("hello", {"bash", None}) == ("hello", [])
+    out, finish = proxy.finished({"content": "hello"}, {"bash", None}, "stop")
+    assert out == {"role": "assistant", "content": "hello"}
+    assert finish == "stop"
