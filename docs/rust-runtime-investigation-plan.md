@@ -593,6 +593,9 @@ Abandon if a calm pair puts user time under 1.0 CPU-s, or if cached wakes stay
 this rare. Falsifier: on a calm host (CPU and IO `some avg10` < 10) two
 same-pin folds with equal decisions move user time by more than 20%, or a
 full-fold or failed-read row appears in `wake-mail.jsonl`.
+The published verdict now carries fold elapsed, load1, CPU and IO `some avg10`
+before/after the forced fold and `V/N/S` decisions, so a RED can be checked
+against the calm-host bar directly from the signal.
 
 Reproduce (throwaway script stays in the site home):
 

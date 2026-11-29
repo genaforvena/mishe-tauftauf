@@ -99,6 +99,12 @@ def test_trigger_hit_is_red(tmp_path):
     proc = run(home, "--cpu-trigger", "-1", "--max-load", "100000")
     assert proc.returncode == 2
     assert "RED" in proc.stderr and "senses reader cpu" in proc.stderr
+    # A trigger must carry the quiet-host discriminators, so the signal alone
+    # distinguishes contention from a regression without opening the history.
+    assert "[context:" in proc.stderr, proc.stderr
+    assert "fold " in proc.stderr and "s load1 " in proc.stderr, proc.stderr
+    assert "cpu psi " in proc.stderr and "io psi " in proc.stderr, proc.stderr
+    assert "V/N/S " in proc.stderr, proc.stderr
 
 
 def test_install_records_missing_is_unknown_not_green(tmp_path):

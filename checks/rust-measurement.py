@@ -459,6 +459,16 @@ def append_history(home: Path, record: dict, max_lines: int = HISTORY_MAX_LINES)
         print(f"rust-measurement: history not written: {exc.strerror or exc}", file=sys.stderr)
 
 
+def _fmt_pressure(value) -> str:
+    return "UNKNOWN" if value is None else f"{value:g}"
+
+
+def _fmt_decisions(counts) -> str:
+    if not counts:
+        return "UNKNOWN"
+    return "/".join(str(counts.get(name, 0)) for name in ("V", "N", "S"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", required=True, type=Path)
@@ -571,6 +581,16 @@ def main(argv: list[str] | None = None) -> int:
         if r.get("child_cpu_by_exe"))
     if by_exe:
         summary += f" [child cpu: {by_exe}]"
+    context = "; ".join(
+        f"{r['role']} fold {r['elapsed_s']:g}s "
+        f"load1 {_fmt_pressure(guard.get('load1'))} "
+        f"cpu psi {_fmt_pressure(r.get('cpu_pressure_some_avg10_before'))}->"
+        f"{_fmt_pressure(r.get('cpu_pressure_some_avg10_after'))} "
+        f"io psi {_fmt_pressure(r.get('memory_pressure_some_avg10_before'))}->"
+        f"{_fmt_pressure(r.get('memory_pressure_some_avg10_after'))} "
+        f"V/N/S {_fmt_decisions(r.get('record_decisions'))}"
+        for r in readings)
+    summary += f" [context: {context}]"
     drift = provenance["drift"]
     broken = provenance["broken"]
     unknown = "; ".join(filter(None, (provenance["unknown"], release_error))) or None
