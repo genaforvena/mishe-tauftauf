@@ -1635,7 +1635,7 @@
         "subscribers": ["health"],
         "wake_on": "state"
       },
-      "covers": "a wake in the last two hours ended by timeout, or without a yield after a stream of a megabyte or more or with a completed tool in an OMP or Codex stream; RED rolls these wakes up per candidate (engine/model/account) with cause class, count, roles, minutes and size for reconciliation; UNKNOWN when the ledger, a required stream, or short OMP or Codex completion evidence is unavailable and there is no confirmed case",
+      "covers": "a wake in the last two hours ended by timeout, or without a yield after a stream of a megabyte or more or with a completed tool in an OMP or Codex stream; RED rolls these discarded wakes up per candidate (engine/model/account) with cause class, count, roles, minutes and size for attribution and follow-up; UNKNOWN when the ledger, a required stream, or short OMP or Codex completion evidence is unavailable and there is no confirmed case",
       "replaces": []
     },
     {

@@ -129,7 +129,7 @@ def evaluate(events, home, now):
         kind = JOB_KINDS.get(job["type"], f"{job['type']} job")
         model = f" ({job['model']})" if job["model"] != "?" else ""
         label = f". Job label: {job['label']}" if job["label"] != job["id"] else ""
-        parts.append(f"{ev['role']} {ev['wake']}: {kind} {job['id']}{model} still running after "
+        parts.append(f"{ev['role']} {ev['wake']}: {kind} {job['id']}{model} was still running after "
                      f"{duration} when `{ev['reason']}`{label}")
     return 2, (f"wake-wait-stall: {len(hits)} hard-cap wake(s) cut during a wait with a running job -> "
                + "; ".join(parts) + missing_detail)

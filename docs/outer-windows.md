@@ -75,6 +75,11 @@ For older timeout rows, the outcome reason may carry the limit. Compare it with 
 paired duration. The monotonic `engine_seconds` in `wakes/<wake>.work.json` covers the whole
 router call, including any retries and cleanup.
 
+The two-hour `wake-waste` and `wake-wait-stall` signals describe retained incidents, not live
+processes or pending reconciliation. A later yield can reconcile the dispatch while these signals
+stay RED until the incident ages out; a reported running job was running when the wake was cut.
+Read the current dispatch and later yield receipts to establish recovery separately.
+
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward
 over stored history and is never mixed into it. A scoreboard older than 45 minutes prints `STALE`; a missing one

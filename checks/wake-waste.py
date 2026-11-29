@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Detector: wakes that may need work reconciled after a timeout or missing yield.
+"""Detector: wakes discarded by a timeout or missing yield.
 
-A wake that ends by timeout or without a yield can leave work to reconcile. This reads the engine
-routing ledger and the retained streams. A timeout, a megabyte of output without a yield, or a short
-OMP or Codex stream showing a completed tool without a yield can make the check RED. The message
-rolls these cases up per engine/model/account. Known terminal OpenCode Go errors label no-yield cases.
+A wake that ends by timeout or without a yield loses its recorded hand-back and may leave work to
+reconcile. This reports the retained two-hour history; it does not assert that later reconciliation is
+still owed. It reads the engine routing ledger and retained streams. A timeout, a megabyte of output
+without a yield, or a short OMP or Codex stream showing a completed tool without a yield can make the
+check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
+label no-yield cases.
 
-Exit: 0 GREEN, 2 RED (a timeout or evidence of work without a yield),
-3 UNKNOWN (ledger or stream evidence is unavailable).
+Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (ledger or stream evidence is unavailable).
 """
 import argparse
 import calendar
@@ -136,10 +137,10 @@ def evaluate(events, home, now):
     parts = []
     for key, slot in ranked:
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
-        parts.append(f"{key}: {slot['count']} wake(s) to reconcile ({classes}) for {','.join(sorted(slot['roles']))}, "
+        parts.append(f"{key}: {slot['count']} discarded wake(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago")
     total = sum(s["count"] for _, s in ranked)
-    return 2, f"wake-waste: {total} wake(s) to reconcile in the last 2 h -> " + "; ".join(parts) + missing_detail
+    return 2, f"wake-waste: {total} discarded wake(s) in the last 2 h -> " + "; ".join(parts) + missing_detail
 
 
 def main(argv=None):

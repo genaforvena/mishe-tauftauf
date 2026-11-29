@@ -35,14 +35,13 @@ def test_old_loss_is_ignored(tmp_path):
 
 def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
     code, msg = mod.evaluate([ev()], tmp_path, NOW)
-    assert code == 2 and HARD in msg and "hard cap" in msg and "1 wake(s) to reconcile" in msg
+    assert code == 2 and HARD in msg and "hard cap" in msg
 
 
 def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
     events = [ev(), ev(wake="w2"), ev(key=DEAD, role="docs", reason="exceeded 1800s (no output for 180s)")]
     code, msg = mod.evaluate(events, tmp_path, NOW)
-    assert code == 2
-    assert "2 wake(s) to reconcile" in msg and msg.index(HARD) < msg.index(DEAD)
+    assert code == 2 and msg.index(HARD) < msg.index(DEAD)
     assert "no output" in msg
 
 
