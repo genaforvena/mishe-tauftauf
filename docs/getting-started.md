@@ -116,8 +116,10 @@ PATH that does not exist, which prints `site home does not exist`), it prints th
 
 A fresh site is usually RED here, and that is expected. The repository declares duties
 (recurring checks) whose resolver (the role that acts on the check) is a role `init` does
-not create: `network`, `operator`, `pub`, `rust-plan`, `steward` and `system1`. Each one shows as
-`resolver role 'X' has no charter`. GREEN needs a charter for each of them in
+not create: `field-review`, `network`, `operator`, `pub`, `rust-plan`, `steward` and
+`system1`. The set comes from `duties.json`, so read the doctor's own lines if a duty is
+added later. Each one shows as `resolver role 'X' has no charter`. GREEN needs a charter
+for each of them in
 `SITE_HOME/charters/`, or you accept the RED while you read on. Lines that name a host's
 own units or probes (for example the `wrapper`, the launcher the `mishe` command runs through, or the
 `root-fs probe`, a check of how long the root filesystem takes to flush writes) depend on the machine, not on the install.

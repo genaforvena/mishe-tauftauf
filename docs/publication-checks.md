@@ -60,9 +60,9 @@ unknown, unavailable, skipped questions, malformed output and timeouts refuse.
 
 `checks/pub-privacy-scan.py --all` is the check that reads every live and draft
 article, title, tag and reply against the private/public rule list the owner
-confirmed. A check with no duty is run by hand, so its signal `pub-privacy-scan`
-ages to UNKNOWN between runs even when nothing is wrong: a missing monitor must
-read as UNKNOWN, not as a broken check or a pass.
+confirmed. The scan runs on its own duty (below), so a hand run is not needed
+to keep the signal current. A missing monitor must still read as UNKNOWN, not
+as a broken check or a pass.
 
 Duty `pub-privacy-scan` in `duties.json` runs it on an hourly timer, with the
 site's own credentials and rule terms named as absolute paths (`--env`

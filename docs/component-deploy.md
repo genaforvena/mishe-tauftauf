@@ -1,6 +1,6 @@
 # Per-component deploy
 
-Status: the mechanism works and has been exercised on the live site. `components.py` and the `mishe component` commands exist (see "Who promotes"), and four components have been promoted and verified there. What is still missing is the duty detector that keeps them watched: no `components` signal is registered, so a component that goes RED after a promotion is not reported to anyone. Promotion touches the delivery mechanism, so it keeps its own check against the promoted bytes and its rollback path; review follows it rather than gating it.
+Status: the mechanism works and has been exercised on the live site. `components.py` and the `mishe component` commands exist (see "Who promotes"), and four components have been promoted and verified there. The `components` signal is registered too: duty `components` runs the detector every 900 s with resolver genome, so a component that goes RED after a promotion is routed; promotion touches the delivery mechanism, so it keeps its own check against the promoted bytes and its rollback path, and review follows it rather than gating it.
 
 ## Problem
 
@@ -21,7 +21,7 @@ SITE_HOME/components/NAME/
 
 ## Rules
 
-1. **One way only.** Once `components/NAME/current` exists, `runtime/current` stops serving NAME's files. No shadow copy, no fallback to the pin for that NAME. This is the rule the code enforces for the pin (`verify` reports RED when NAME is still served from `runtime/current/bin`), but the site's own `$SITE/bin/NAME` install is a second copy that the detector does not look at.
+1. **One way only.** Once `components/NAME/current` exists, `runtime/current` stops serving NAME's files. No shadow copy, no fallback to the pin for that NAME. This is the rule the code enforces for the pin (`verify` reports RED when NAME is still served from `runtime/current/bin`), but the site's own `$SITE/bin/NAME` install is still a second copy until step 3 lands; the duty compares its digest with the promoted bytes rather than making it one path.
 2. **Promotion** is atomic: build the release dir, run its check against those bytes, create `current.tmp` beside `current`, then `rename(2)` over `current`. No global hold; wakes keep running.
 3. **Rollback** is re-pointing `current` at the previous release SHA with the same rename. The previous SHA is recorded in the promotion record before the swap.
    If post-swap verification is RED and no previous SHA is known, the new pointer remains in place and the result is `unknown`, not a rollback. With a previous SHA, automatic rollback is reported as `rolled-back` only if the restored pointer verifies GREEN; otherwise it is `unknown`. Inspect the recorded problems and live pointer before recovery.
@@ -31,7 +31,7 @@ SITE_HOME/components/NAME/
 
 ## Detector
 
-A component is RED when its `current` pointer and its files disagree: pointer missing, target missing, target's bytes not matching the recorded sha256 of `bin/NAME`, or a file for NAME still served from `runtime/current` after the pointer exists. The intended detector runs with the duty loop and reports through a `components` signal. That signal is still not registered: `mishe component verify` is the only check, and nobody runs it on a schedule, so a component that goes RED after its promotion stays RED until a reader looks. Missing or stale detector output is UNKNOWN, never GREEN.
+A component is RED when its `current` pointer and its files disagree: pointer missing, target missing, target's bytes not matching the recorded sha256 of `bin/NAME`, or a file for NAME still served from `runtime/current` after the pointer exists. The detector runs on the `components` duty every 900 s (signal `max_age` 1800 s, resolver genome) and reports through the `components` signal: it calls `components.verify` and, while consumers still read `$SITE/bin/NAME`, compares that install's sha256 with the promoted bytes, so a later hand-installed binary is RED rather than silent drift. Missing or stale detector output is UNKNOWN, never GREEN.
 
 The command itself is exercised. `mishe component verify` on the live site reports all four promoted components GREEN, and it fails closed: with no components it exits 3, and any component that is not GREEN also exits 3.
 
@@ -71,13 +71,13 @@ Steps 1 and 2 are done: the promotion code was reviewed independently before the
 
 1. ~~Fresh review of the promotion code and the detector (delivery-class).~~ Done: the review found one confirmed defect (a first promotion that came out RED claimed a rollback it had not performed) which was repaired before the next promotion, and a later pass found the failure and rollback semantics correct as written.
 2. ~~Promote `mishe-tape-facts` as the first component.~~ Done, twice over, and the rollback path was walked on the live release between them.
-3. **Open: switch a consumer to the component pointer.** The consumers do not use it yet. `feed.py` and `tape_facts.py` read `$SITE/bin/NAME` and check its sha256 against the install record beside it; no code path reads `components/NAME/current/bin/NAME`. Until one does, a promoted component and the binary the plant actually runs are two separate copies that happen to hold the same bytes today, and nothing keeps them equal.
+3. **Open: switch a consumer to the component pointer.** The consumers do not use it yet. `feed.py` and `tape_facts.py` read `$SITE/bin/NAME` and check its sha256 against the install record beside it; no code path reads `components/NAME/current/bin/NAME`. Until one does, a promoted component and the binary the plant actually runs are two separate copies that happen to hold the same bytes today, and only the duty's digest comparison keeps them equal.
 4. **Open: prove the revert path through the real caller.** The rollback was exercised on the live release, but not through a consumer, so the end-to-end path is still unobserved.
-5. **Open: wire the detector to a duty.** Without a `components` signal, a RED component is not routed to a resolver. That is the missing piece that makes the rest safe.
+5. ~~Wire the detector to a duty.~~ Done: the `components` duty runs `checks/component-verify.py` every 900 s, RED routes to genome, and the signal ages to UNKNOWN at 1800 s.
 6. Then `tools/` scripts such as `camera_signature`.
 
 ## Open limits
 
 - Rollback restores the previous bytes only; it does not undo side effects a component already wrote.
 - `mishe-tape` is read by `feed.py` through `$SITE/bin/mishe-tape` and its install record today. Moving that path is part of step 3, not a separate change.
-- The install record and the component manifest record the same digest in two places. Until step 3 lands, nothing checks them against each other, so a promotion and a later hand-installed binary can drift apart silently.
+- The install record and the component manifest record the same digest in two places. Until step 3 lands, the duty checks that the two still match, but no consumer reads the component pointer, so promotion and consumption remain two paths kept equal only by that check.

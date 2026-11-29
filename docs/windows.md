@@ -55,7 +55,7 @@ lasted at least as long, excluding the open gap itself. A silence longer than ev
 gap reads `0/N`, and a silence with no completed gap to compare reads UNKNOWN. Missing or
 malformed history leaves the line out; none of this changes a phone verdict.
 
-When a phone is not current, the `signal ...` line quotes the producer's own reason. A Redmi10
+When a phone is not current, its status line quotes the producer's own reason. A Redmi10
 phone stamp can run a couple of minutes behind the host, so its stamp age is not the length of
 the outage. `stream stopped` leads with the host-measured age of the last log write and labels the
 larger number as a phone stamp; once the log has stopped there is no live cadence left to measure
