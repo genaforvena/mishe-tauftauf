@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import dataclasses
+import contextlib
+import io
 import json
+import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
+
+from unittest.mock import patch
+
 
 from mishe_tauftauf import commit_risk as cr
 from mishe_tauftauf import decision_provider as dp
@@ -346,6 +353,67 @@ class AdvisoryDutyTest(unittest.TestCase):
         code, reason = cr.advisory_duty(self.repo, self.home)
         self.assertEqual(code, 0)
         self.assertIn("held by the daily cap", reason)
+
+
+class OutcomePairingDutyTest(unittest.TestCase):
+    """The hourly duty pairs aged answers; a failed write degrades, never changes the verdict."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = pathlib.Path(self.tmp.name) / "repo"
+        self.home = pathlib.Path(self.tmp.name) / "home"
+        (self.repo / "docs").mkdir(parents=True)
+        (self.home / "decision-log").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        for key, value in (("user.email", "t@example.invalid"), ("user.name", "t")):
+            subprocess.run(["git", "-C", str(self.repo), "config", key, value], check=True)
+        (self.repo / "docs" / "a.md").write_text("a", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "docs/a.md"], check=True)
+        old = dict(os.environ, GIT_AUTHOR_DATE="2026-11-20T00:00:00 +0000",
+                   GIT_COMMITTER_DATE="2026-11-20T00:00:00 +0000")
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-q", "-m", "docs: a"],
+                       check=True, env=old)
+        self.sha = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        self.ledger = self.home / "decision-log" / "commit-risk.jsonl"
+        row = {"sha": self.sha, "at": 1000, "label": "routine", "source": "system0", "outcome": None}
+        self.ledger.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        self.original_duty = cr.advisory_duty
+        cr.advisory_duty = lambda repo, home: (0, "GREEN: 0 classified this pass")
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        cr.advisory_duty = self.original_duty
+
+    def _run_main(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cr.main(["--home", str(self.home), "--repo", str(self.repo)])
+        return code, out.getvalue()
+
+    def test_main_pairs_an_aged_answer(self):
+        code, output = self._run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("1 outcomes paired", output)
+        row = json.loads(self.ledger.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(row["outcome"], "clean")
+        self.assertIn("fix-or-revert", row["outcome_basis"])
+
+    def test_write_failure_keeps_the_verdict_and_the_ledger(self):
+        before = self.ledger.read_text(encoding="utf-8")
+        with patch.object(cr.outcomes, "write_outcomes", side_effect=OSError("read-only ledger")):
+            code, output = self._run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("outcome pairing unavailable (OSError)", output)
+        self.assertEqual(self.ledger.read_text(encoding="utf-8"), before)
+
+    def test_missing_ledger_reports_no_pairing(self):
+        self.ledger.unlink()
+        code, output = self._run_main()
+        self.assertEqual(code, 0)
+        self.assertNotIn("outcomes paired", output)
+        self.assertNotIn("unavailable", output)
 
 
 if __name__ == "__main__":

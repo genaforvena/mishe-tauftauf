@@ -12,17 +12,20 @@ else is the residual: the decision provider picks one label from the criteria, o
 option, and the answer is kept only if its confidence clears the threshold.
 
 The class is advisory. It is written to a ledger for later ground truth (``outcome`` is
-computed read-only from git history by ``commit_risk_outcomes.py``); it never gates
-delivery, review or promotion. A missing or failing decision service yields the label
-``None`` with source ``escalate``, so a mind reads the commit instead.
+computed read-only from git history by ``commit_risk_outcomes.py`` and paired in the same
+hourly duty pass); it never gates delivery, review or promotion. A missing or failing
+decision service yields the label ``None`` with source ``escalate``, so a mind reads the
+commit instead.
 """
 from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import time
 
 from . import decision_provider as dp
+from . import commit_risk_outcomes as outcomes
 from . import commit_risk_text as text
 from .commit_risk_text import changed_paths, path_label  # changed_paths is re-exported for callers
 
@@ -115,6 +118,22 @@ def record_new(repo: pathlib.Path, home: pathlib.Path, provider: dp.Provider | N
     return rows
 
 
+
+def pair_outcomes(repo: pathlib.Path, home: pathlib.Path, *, now: float | None = None) -> int | None:
+    """Pair aged answers with later outcomes in the ledger the duty already owns.
+
+    Returns rows changed, or None when there is no ledger yet. This reuses the hourly
+    advisory pass instead of adding a producer or changing duty registration. A failed
+    write is reported by the caller in the detail line and never changes the verdict.
+    """
+    ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
+    if not ledger.exists():
+        return None
+    clock = time.time() if now is None else now
+    results = outcomes.follow_ups(text.load_rows(ledger), text.git_commits(repo), clock)
+    return outcomes.write_outcomes(ledger, results)
+
+
 def unanswered(repo: pathlib.Path, home: pathlib.Path, provider: dp.Provider | None, *, count: int = 50) -> list[str]:
     """Recent commits the ledger still lacks and that no rule settles (the model's residual)."""
     done = recorded_shas(home)
@@ -157,6 +176,13 @@ def advisory_duty(repo: pathlib.Path, home: pathlib.Path, *, now: float | None =
 def main(argv=None) -> int:
     args = text.duty_args(argv)
     code, reason = advisory_duty(args.repo, args.home)
+    try:
+        filled = pair_outcomes(args.repo, args.home)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        reason += f", outcome pairing unavailable ({type(exc).__name__})"
+    else:
+        if filled:
+            reason += f", {filled} outcomes paired"
     print(f"mishe: commit-risk: {reason}")
     return code
 
