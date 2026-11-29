@@ -12,6 +12,7 @@ import time
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-inference-probe.py"
 # Keep the live server log out of the drills: the probe reads it for prefill progress.
@@ -148,6 +149,51 @@ def test_a_crashing_running_shim_is_red_even_when_the_tracked_shim_is_fixed(tmp_
         server.server_close()
     assert verdict == "RED" and "nameless" in detail, detail
     assert posts == [], "a known-broken running shim must be reported without a completion"
+
+
+def test_execstart_cutover_is_followed_while_the_stale_copy_stays_broken(tmp_path, monkeypatch):
+    """DM 306455: after a pinned cutover, judge ExecStart and not the leftover /var/tmp shim."""
+    check = _load()
+    pinned = tmp_path / "pinned_proxy.py"
+    pinned.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    stale = tmp_path / "proxy.py"
+    stale.write_text("def parse_calls(text, tool_names):\n    return text, sorted(tool_names, key=len)\n")
+
+    monkeypatch.delenv("INKLING_LIVE_PROXY", raising=False)
+    shown = ("ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -I "
+             f"{pinned} ; ignore_errors=no }}")
+    monkeypatch.setattr(check.subprocess, "run",
+                        lambda *a, **kw: SimpleNamespace(stdout=shown, returncode=0))
+    assert check.resolve_live_proxy_path() == str(pinned)
+    monkeypatch.setattr(check, "LIVE_PROXY", check.resolve_live_proxy_path())
+
+    posts = []
+
+    class Route(_Answer):
+        def do_POST(self):  # noqa: N802 - stdlib naming
+            posts.append(1)
+            super().do_POST()
+
+    server = _serve(Route)
+    try:
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                                      check.DEFAULT_MODEL, 5, None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert verdict == "GREEN", detail
+    assert len(posts) == 1, "a healthy pinned shim must not be judged by the stale broken copy"
+
+
+def test_no_execstart_read_falls_back_to_the_legacy_path(monkeypatch):
+    check = _load()
+    monkeypatch.delenv("INKLING_LIVE_PROXY", raising=False)
+
+    def refuse(*args, **kwargs):
+        raise OSError("systemctl unavailable")
+
+    monkeypatch.setattr(check.subprocess, "run", refuse)
+    assert check.resolve_live_proxy_path() == "/var/tmp/inkling2/proxy.py"
 
 
 def test_non_completion_body_is_unknown():

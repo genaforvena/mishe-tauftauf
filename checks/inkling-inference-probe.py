@@ -29,6 +29,9 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+import re
+import subprocess
+
 
 DEFAULT_URL = "http://127.0.0.1:8081/v1/chat/completions"
 DEFAULT_MODEL = "inkling-2-mini"
@@ -43,9 +46,33 @@ SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log"
 # user unit runs /var/tmp/inkling2/proxy.py, which the release does not install. Check both before calling the
 # route healthy. Review of release d5f0174 found that a nameless declared tool raised TypeError in sorted(...,
 # key=len) before the reply reached a client.
-PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
-LIVE_PROXY = os.environ.get("INKLING_LIVE_PROXY", "/var/tmp/inkling2/proxy.py")
 
+def resolve_live_proxy_path() -> str:
+    """Path the inkling-proxy unit actually runs, for the nameless-tool guard.
+
+    Drills override via INKLING_LIVE_PROXY. Otherwise resolve from the unit's
+    ExecStart so a cutover that changes ExecStart is observed instead of the
+    stale /var/tmp copy. Falls back to the legacy path when systemctl is
+    unavailable.
+    """
+    override = os.environ.get("INKLING_LIVE_PROXY")
+    if override:
+        return override
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "ExecStart", "inkling-proxy.service"],
+            capture_output=True, text=True, timeout=5.0,
+        ).stdout
+        for token in out.split():
+            if token.endswith(".py"):
+                return token
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "/var/tmp/inkling2/proxy.py"
+
+
+PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
+LIVE_PROXY = resolve_live_proxy_path()
 
 def server_log_age(path: str | None = None) -> float | None:
     """Seconds since the model server last wrote its log, or None when the log cannot be read."""
