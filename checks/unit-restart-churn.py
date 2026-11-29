@@ -62,11 +62,16 @@ def save_state(path: Path, state: dict) -> None:
     tmp.replace(path)
 
 
-def evaluate(state, units, now, run, window, threshold):
-    """Return (exit code, report lines, new state). Pure apart from the injected run()."""
+def evaluate(state, units, now, run, window, threshold, thresholds=None):
+    """Return (exit code, report lines, new state). Pure apart from the injected run().
+
+    ``thresholds`` maps a unit to its own restart threshold (the root-fs probe restarts once and must go RED on it).
+    """
+    thresholds = thresholds or {}
     lines, churning, errors = [], [], []
     new_state = {}
     for name in units:
+        unit_threshold = thresholds.get(name, threshold)
         try:
             count, active = unit_counts(run, name)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -94,15 +99,15 @@ def evaluate(state, units, now, run, window, threshold):
         span_min = (now - samples[0][0]) / 60
         line = f"{name}: {churn} restart(s) in {span_min:.1f} min (NRestarts={count}, {active})"
         lines.append(line)
-        if churn >= threshold:
+        if churn >= unit_threshold:
             churning.append(line)
     if errors:
         return 3, [f"cannot observe {len(errors)} unit(s): " + "; ".join(errors)] + lines, new_state
     if churning:
-        return 2, [f"restart loop or failed unit: {len(churning)} unit(s) over {threshold} restarts in "
+        return 2, [f"restart loop or failed unit: {len(churning)} unit(s) at or over their threshold in "
                     f"{window // 60} min, or failed"] + lines, \
             new_state
-    return 0, [f"restart churn: 0 unit(s) over {threshold} in {window // 60} min"] + lines, new_state
+    return 0, [f"restart churn: 0 unit(s) at or over their threshold in {window // 60} min"] + lines, new_state
 
 
 def main(argv=None) -> int:
@@ -111,11 +116,19 @@ def main(argv=None) -> int:
     parser.add_argument("--unit", action="append", help="user unit to watch (repeatable)")
     parser.add_argument("--window", type=float, default=WINDOW_SECONDS)
     parser.add_argument("--threshold", type=int, default=THRESHOLD)
+    parser.add_argument("--unit-threshold", action="append", default=[], metavar="UNIT=N",
+                        help="restart threshold for one unit (repeatable), e.g. mishe-dual-probe.service=1")
     args = parser.parse_args(argv)
     units = args.unit or list(DEFAULT_UNITS)
+    thresholds = {}
+    for item in args.unit_threshold:
+        name, _, value = item.partition("=")
+        if not name or not value.isdigit():
+            parser.error(f"--unit-threshold expects UNIT=N, got {item!r}")
+        thresholds[name] = int(value)
     state_path = Path(args.home) / STATE_NAME
     code, lines, new_state = evaluate(load_state(state_path), units, time.time(), run_systemctl,
-                                      args.window, args.threshold)
+                                      args.window, args.threshold, thresholds)
     print("\n".join(lines))
     try:
         save_state(state_path, new_state)

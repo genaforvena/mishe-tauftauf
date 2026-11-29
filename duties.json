@@ -941,7 +941,11 @@
         "--home",
         "{home}",
         "--unit",
-        "light-cycle-monitor.service"
+        "light-cycle-monitor.service",
+        "--unit",
+        "mishe-dual-probe.service",
+        "--unit-threshold",
+        "mishe-dual-probe.service=1"
       ],
       "every": 120,
       "timeout": 30,
@@ -954,7 +958,7 @@
       "unknown_codes": [
         3
       ],
-      "covers": "a watched user unit (light-cycle-monitor.service) restarting in a loop before systemd's start limit trips: RED when it restarted at least 3 times within 15 min (Restart=always, a SIGKILL never enters failed so OnFailure does not fire); GREEN otherwise; UNKNOWN when systemctl cannot be read or the state cannot be saved"
+      "covers": "watched user units restarting in a loop before systemd's start limit trips: light-cycle-monitor.service RED at 3 restarts within 15 min; mishe-dual-probe.service (root-fs stall probe, Restart=always) RED at 1 restart within 15 min, since a crash restarts it without entering failed so OnFailure never fires (2026-11-29: TypeError at 17:18Z went unseen); GREEN otherwise; UNKNOWN when systemctl cannot be read or the state cannot be saved"
     },
     {
       "name": "inkling-server-exits",

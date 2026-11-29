@@ -89,3 +89,19 @@ def test_failed_unit_is_red_on_first_sample():
     host.count, host.active = 6, "failed"
     code, lines, _ = mod.evaluate({}, ["u.service"], 1000.0, host.run, 900, 3)
     assert code == 2, lines
+
+
+def test_per_unit_threshold_turns_one_restart_red_for_the_probe_only():
+    # mishe-dual-probe.service restarts once and must go RED; light-cycle-monitor keeps its threshold of 3.
+    mod = _load()
+    host = _Host()
+    state, now = {}, 1000.0
+    thresholds = {"probe.service": 1}
+    _, _, state = mod.evaluate(state, ["probe.service", "lcm.service"], now, host.run, 900, 3, thresholds)
+    host.count = 1
+    code, lines, state = mod.evaluate(state, ["probe.service", "lcm.service"], now + 60, host.run, 900, 3, thresholds)
+    assert code == 2, lines
+    assert any("probe.service: 1 restart(s)" in line for line in lines), lines
+    host.count = 1
+    code, lines, state = mod.evaluate(state, ["lcm.service"], now + 120, host.run, 900, 3, thresholds)
+    assert code == 0, lines  # lcm alone: one restart is under its threshold of 3
