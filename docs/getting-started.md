@@ -86,13 +86,13 @@ A candidate may carry `max_parallel`: the number of wakes that may use it at
 once. When the candidate is already at its cap the router skips it and the wake
 takes the next candidate, instead of sending another request to a provider that
 is rate-limiting. A provider that answers "429 rate limit" before any tool call
-is a refusal, not a quota exhaustion: the wake falls through at once and the
-candidate is cooled for every role. A shared free key refuses each role that
-reaches it, so cooling only the role that saw the 429 would make the next role
-pay the same refusal. Without a stated interval the short doubling backoff
-applies (`rate_limit_cool_off_s`, doubling on repeats, ceiling
-`max_rate_limit_cool_off_s`); a provider `retry-after-ms` waits that interval
-instead, capped at 8 h.
+is a refusal, not a quota exhaustion: the wake falls through at once. When the
+refusal carries a provider `retry-after-ms`, the candidate is cooled for every
+role sharing its key, because a stated delay refuses the key, not one role.
+When no interval is stated, the short doubling backoff applies and stays
+role-scoped (`rate_limit_cool_off_s`, doubling on repeats, ceiling
+`max_rate_limit_cool_off_s`), so a peer role may still select the route. A
+provider `retry-after-ms` waits that interval instead, capped at 8 h.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 
 ## 4. Install the triggers — held
