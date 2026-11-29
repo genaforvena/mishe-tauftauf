@@ -77,7 +77,8 @@ can be seen to have landed, or to have not:
 - **One `main` branch**: the single branch all commits go to. *Delivery* is the
   separate step that makes a checked commit the one the plant runs: it moves the
   `runtime/current` pin (the link that names the running release). A commit on
-  `main` is not yet live.
+  `main` is not yet live. Delivery does not rewind the pin: when the checkout's
+  own `HEAD` is unpushed, a pushed tip with no commit beyond the pin is skipped.
 - **Wakes**: one turn of a mind, started by a trigger only when something is
   owed. One wake per role runs at a time.
 - **Scoped author commits**: each mind commits only its own paths. The
