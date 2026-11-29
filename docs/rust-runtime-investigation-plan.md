@@ -428,3 +428,28 @@ rate. Report the time span and observed counts for each path. Sum the two CPU
 fields per row and report rebuild and fallback totals separately before
 revisiting the next Rust slice. A fallback total includes the work discarded
 when the suffix fold failed. It bounds the measured CPU of the full retry.
+
+### 10.74 No live full fold in six hours (2026-11-29)
+
+`decision-log/wake-mail.jsonl` now has 229 `mail-read` rows spanning
+2026-11-29 11:54:30Z to 18:00:55Z (6 h 6 min) across 13 pinned releases,
+ending with `a0f5849b`. Grouped by `fold_path`: 198 `extend` rows at 31.60
+CPU-s total (0.159 CPU-s mean, 0.014–0.501 range) and 31 `hit` rows at 3.23
+CPU-s (0.104 mean). There are zero `rebuild`, `fallback`, `forced`, null-path
+or non-`returned` rows. The current pin alone has 29 rows (27 `extend`, 2
+`hit`, 3.98 CPU-s) from 17:27Z to 18:01Z. The pinned
+`wake_gate_log.py` writes these rows before an engine starts.
+
+The 228 `start` rows in `decision-log/wake-gate.jsonl` for the same window
+all have a matching mail row by key; the single extra mail row is the
+window's first sample, whose start falls just before it. No dropped sample
+is visible. This closes the count question left by 10.73: the observed full
+fold rate is 0/228 wakes, and 0/29 on the current pin. It does not prove a
+full fold never happens: the forced folds in 10.70 and 10.72 are
+measurement-injected, not wake traffic. Fold-specific peak RSS stays UNKNOWN.
+
+Standing answer: the stable seam is suffix extension at ~0.16 CPU-s per wake,
+far below the 7–9 CPU-s forced rebuild. No live seam is costly enough to
+justify another Rust slice; keep Python and keep the sampler. Revisit when a
+`rebuild` or `fallback` row appears with self-plus-children CPU sustained
+above the extend cost, or a failed read emits a non-`returned` row.
