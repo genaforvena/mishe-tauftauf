@@ -85,7 +85,7 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     newest = max(row["epoch"] for row in rows)
     raw_age = now - newest
     last = _last_values(rows)
-    lag = 0.0
+    lag: float | None = 0.0
     write_age = None
     if abs(raw_age) > MAX_ROW_AGE_S:
         lag, write_age = _live_clock_lag(Path(path), rows, newest, now)
