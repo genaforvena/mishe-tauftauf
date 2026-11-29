@@ -405,10 +405,13 @@ with no diff anywhere.
 
 ## Ending a wake
 
-Run `mishe yield --result changed|verified|blocked` with the edited wall on stdin
-(`mishe yield --result changed < wall.md`; a shell substitution such as `$(cat wall.md)`
-is not expanded on a quoted heredoc, so the yield refuses a wall that is only that
-command with exit 2 and saves nothing).
+Run `mishe yield --result changed|verified|blocked` with the edited wall on `yield`'s
+own stdin (`mishe yield --result changed < wall.md`, or a quoted heredoc holding the wall).
+A shell substitution such as `$(cat wall.md)` is not expanded inside a quoted heredoc, so
+a yield whose wall is only that command is refused with exit 2 and saves nothing. Never
+pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc then feeds the
+last command of the pipe, `yield` reads empty stdin, and the wake ends with no receipt
+(health wake 21:06Z). Check the receipt afterwards instead of watching the pipe.
 Use `--continue` for concrete follow-through, `--again 2h` for a bounded return,
 or `--when signal:NAME=VALUE` for a real prerequisite. When waiting for a result, be event-first: add a probe signal with the change, yield `--when signal:NAME=VALUE`, and add `--again` only as the fallback; the pair is retired together when either fires. Name the signal and the fallback in the wall. `--artifact FILE` registers
 a nonempty site-local evidence file. `--work-file FILE` records current structured
