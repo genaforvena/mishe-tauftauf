@@ -2704,6 +2704,7 @@ and the signs of all of them are published, so a reader can see the
 disagreement instead of inheriting one window's number.
 """
 
+_DISK_TREND_RECENT_WINDOWS_HOURS = (2, 6)
 
 RESET_STASH_WINDOW_SECONDS = 2
 
@@ -3369,9 +3370,23 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
     # of the trend. Disagreeing windows are the normal case for a disk that
     # was drained hard and has been filling since, and a countdown taken from
     # one of them is not a fact about the disk.
+    # Short windows are published beside the long ones and gate the countdown
+    # too: a disk that gained space in the last few hours is not, right now,
+    # draining toward a floor, whatever the 2-14 day slopes say. The measured
+    # drain and the trailing minimum are unchanged by this.
+    recent_deltas: list[tuple[str, float]] = []
+    for hours in _DISK_TREND_RECENT_WINDOWS_HOURS:
+        anchor = [r for r in rows if r[0] <= rows[-1][0] - timedelta(hours=hours)]
+        if anchor:
+            recent_deltas.append((f"{hours}h", float(rows[-1][1] - anchor[-1][1])))
+    # Only the shortest window gates the countdown: a longer window can still
+    # straddle a recovered dip, and that is a past event, not a present gain.
+    recent_agrees = not (recent_deltas and recent_deltas[0][1] > 0)
+
     projection_robust = (len(signs) >= 2
                          and len({sign for _label, sign in signs}) == 1
-                         and signs[0][1] != "0")
+                         and signs[0][1] != "0"
+                         and recent_agrees)
 
     # The countdown starts from the level now, not from the trailing minimum:
     # a past dip that has since recovered is a fact about the past, and a
@@ -3394,6 +3409,9 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
         parts.append("slopes=" + " ".join(f"{label}:{sign}" for label, sign in signs))
     else:
         parts.append("drain=unknown")
+    if recent_deltas:
+        parts.append("recent=" + " ".join(f"{label}:{value / 2**30:+.2f}GiB"
+                                          for label, value in recent_deltas))
     if days_to_floor is not None:
         parts.append(f"floor={days_to_floor:.1f}d" if projection_robust
                      else "floor=not-robust")
@@ -3410,6 +3428,7 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
                               else round(days_to_floor, 2)),
             "unrobust_days_to_floor": (None if days_to_floor is None or projection_robust
                                        else round(days_to_floor, 2)),
+            "recent_delta_gib": {label: round(value / 2**30, 2) for label, value in recent_deltas},
             "samples": len(rows), "span_hours": round(span_h, 2), "kind": "read"}
 
 def _runtime_pin_lag(home: Path, now: datetime | None = None) -> dict[str, object]:

@@ -91,3 +91,31 @@ def test_disk_trend_publishes_a_countdown_when_the_windows_agree(tmp_path):
     assert result["days_to_floor"] is not None
     assert result["drain_window"] == "7d"
     assert result["drain_per_day"] == round(3 * 2**30, 1)
+
+
+def test_disk_trend_withholds_a_countdown_while_the_last_two_hours_gain_space(tmp_path):
+    """A steady multi-day drain with free space rising over the last 2 h is
+    not draining toward a floor right now: the countdown is withheld, the
+    trailing minimum and the measured drain still carry the verdict, and the
+    recent deltas are published beside them."""
+    home = tmp_path / "site"
+    home.mkdir()
+    now = datetime(2026, 10, 20, 12, 0, 0, tzinfo=timezone.utc)
+
+    def free_at(age_days: float) -> float:
+        if age_days == 0:
+            return 16                            # newest sample: up from 12.75
+        return 12 + 3 * age_days                 # steady 3 GiB/day drain before
+
+    _corpus(home, now, free_at)
+
+    result = discovery._disk_trend(home, now=now)
+
+    assert result["state"] == "drift"
+    assert result["projection_robust"] is False
+    assert result["days_to_floor"] is None
+    assert "floor=not-robust" in result["sample"]
+    assert "recent=2h:+" in result["sample"]
+    assert result["recent_delta_gib"]["2h"] > 0
+    assert result["drain_per_day"] > 0
+    assert "trailing-24h minimum" in result["sample"]
