@@ -1554,6 +1554,19 @@ def no_real_probe(monkeypatch):
     monkeypatch.setattr(p, "ensure_dual_probe", lambda home, unit_dir=None: "stubbed")
 
 
+@pytest.fixture(autouse=True)
+def no_real_systemd_run(monkeypatch):
+    # promote() without reviewer= reaches enqueue_review and schedule_review_retry, which start real user units
+    # (mishe-release-review-*, mishe-release-review-retry-*) pointing at the test's tmp home: each test run leaked
+    # units into the live release queue (2026-11-29, one per minute). Tests that need argv stub subprocess.run themselves.
+    real_run = subprocess.run
+    def run(argv, *args, **kwargs):
+        if argv and argv[0] == "systemd-run":
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return real_run(argv, *args, **kwargs)
+    monkeypatch.setattr(p.subprocess, "run", run)
+
+
 def _systemctl_recorder(monkeypatch, states):
     calls = []
     monkeypatch.setattr(p, "_probe_fields", lambda: states.pop(0))
