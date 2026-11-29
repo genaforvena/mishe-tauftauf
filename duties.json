@@ -1764,7 +1764,7 @@
       ],
       "resolver": "operator",
       "replaces": [],
-      "covers": "the human's typed lines in his interactive session transcripts (~/.claude/projects/<repo-slug>/*.jsonl) reach the operator chat: the relay timer advances per-file byte cursors and DMs each new human-typed line to operator; RED when an unrelayed human line is older than the limit, immediately when the relay timer itself is inactive, or when the relay service's last one-shot run failed (both missing/stopped relay forms are visible before a line goes stale), UNKNOWN when the transcripts, cursor, timer or service state cannot be read. The 2026-11-19 Sonnet-ban lift arrived only in this channel, invisible to every mind until traced by hand"
+      "covers": "the human's typed lines and delivered queued_command attachments in his interactive session transcripts (~/.claude/projects/<repo-slug>/*.jsonl) reach the operator chat: the relay timer advances per-file byte cursors and DMs each new human-typed line to operator; RED when an unrelayed human line is older than the limit, immediately when the relay timer itself is inactive, or when the relay service's last one-shot run failed (both missing/stopped relay forms are visible before a line goes stale), UNKNOWN when the transcripts, cursor, timer or service state cannot be read. Queue enqueue/remove rows alone are not delivery evidence. The 2026-11-19 Sonnet-ban lift and the 2026-11-29 mid-turn tmp-file and Haiku-offload directives arrived only in this channel, invisible to every mind until traced by hand"
     },
     {
       "name": "rust-measurement",

@@ -32,6 +32,24 @@ def entry(text, at=NOW, origin_kind="human", prompt="typed", turn="human", is_me
     }) + "\n"
 
 
+def queued_entry(text, at=NOW, origin_kind="human", human_turn=True, sidechain=False):
+    return json.dumps({
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": text,
+            "source_uuid": f"source-{at}-{text[:6]}",
+            "delivery_id": f"delivery-{at}-{text[:6]}",
+            "commandMode": "prompt",
+            "origin": {"kind": origin_kind},
+            "humanTurn": human_turn,
+            "timestamp": at,
+        },
+        "isSidechain": sidechain,
+        "timestamp": at,
+    }) + "\n"
+
+
 def assistant(text):
     return json.dumps({"type": "assistant", "turnOrigin": "assistant", "promptSource": None,
                        "message": {"role": "assistant", "content": text}}) + "\n"
@@ -116,6 +134,36 @@ class HumanTypedRelayedTests(unittest.TestCase):
         with f.open("ab") as fh:
             fh.write(noise.encode())
         self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.recorded_calls(), [])
+        self.assertEqual(self.cursor()["a.jsonl"], f.stat().st_size)
+
+    def test_delivered_human_queued_command_is_relayed_once(self):
+        f = self.sessions / "a.jsonl"
+        f.write_text(entry("old"))
+        self.run_main()
+        text = "lets try to offload all haiku's load on these ones?"
+        noise = json.dumps({
+            "type": "queue-operation", "operation": "enqueue", "timestamp": NOW,
+            "content": text,
+        }) + "\n"
+        with f.open("ab") as fh:
+            fh.write((noise + queued_entry(text)).encode())
+        self.assertEqual(self.run_main(relay=True), 0)
+        calls = self.recorded_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertIn(text, calls[0][-1])
+        self.assertEqual(self.run_main(relay=True), 0)
+        self.assertEqual(len(self.recorded_calls()), 1)
+
+    def test_nonhuman_or_sidechain_queued_command_is_ignored(self):
+        f = self.sessions / "a.jsonl"
+        f.write_text(entry("old"))
+        self.run_main()
+        with f.open("ab") as fh:
+            fh.write((queued_entry("tool command", origin_kind="tool") +
+                      queued_entry("sidechain command", sidechain=True) +
+                      queued_entry("not human", human_turn=False)).encode())
+        self.assertEqual(self.run_main(relay=True), 0)
         self.assertEqual(self.recorded_calls(), [])
         self.assertEqual(self.cursor()["a.jsonl"], f.stat().st_size)
 

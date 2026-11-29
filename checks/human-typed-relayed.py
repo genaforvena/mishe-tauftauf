@@ -5,11 +5,16 @@ transcripts reach the operator chat.
 The 2026-11-19 Sonnet-ban lift arrived only as a typed line in the Claude Code
 transcripts (~/.claude/projects/<repo-slug>/*.jsonl); no canonical log carried
 it, so the authority was invisible to every mind until traced by hand, and the
-commit that acted on it mislabelled the source. The voice channel has
-checks/human-inbound-relayed.py for exactly this failure; this piece is the
-same relay for the typed channel: per-file byte cursors under
-<home>/human-typed/cursor.json, each new human-typed line becomes a DM to the
-operator, marked as the human's words.
+commit that acted on it mislabelled the source. Claude Code also records a human
+message delivered mid-turn as an attachment of type ``queued_command`` rather
+than a ``type=user`` row. The 2026-11-29 tmp-file and Haiku-offload directives
+arrived that way; ignoring the attachment left this duty GREEN while the only
+primary evidence stayed in the transcript.
+
+The voice channel has checks/human-inbound-relayed.py for exactly this failure;
+this piece is the same relay for the typed channel: per-file byte cursors under
+<home>/human-typed/cursor.json, each new human-typed line or delivered queued
+command becomes a DM to the operator, marked as the human's words.
 
 It never sends anything outward and reads no token. The transcripts are the
 human's own words to Mishe in this repository's sessions; the relay copies them
@@ -153,6 +158,10 @@ def extract_text(content):
 def human_lines(data, start):
     """Yield (offset_after, at, stamp, text) for each new human-typed line.
 
+    Includes delivered ``queued_command`` attachments, which is how Claude Code
+    records a human message absorbed into an already-running turn. Queue
+    enqueue/remove rows are not delivery evidence and are ignored.
+
     Only complete \\n-terminated lines are yielded, so a partially written
     transcript tail is left for the next run.
     """
@@ -165,20 +174,35 @@ def human_lines(data, start):
             entry = json.loads(raw)
         except ValueError:
             continue
-        if (entry.get("type") == "user"
-                and isinstance(entry.get("origin"), dict)
-                and entry["origin"].get("kind") == "human"
-                and entry.get("turnOrigin") == "human"
-                and entry.get("promptSource") == "typed"
-                and not entry.get("isMeta")
-                and not entry.get("isSidechain")):
+        typed_user = (entry.get("type") == "user"
+                      and isinstance(entry.get("origin"), dict)
+                      and entry["origin"].get("kind") == "human"
+                      and entry.get("turnOrigin") == "human"
+                      and entry.get("promptSource") == "typed"
+                      and not entry.get("isMeta")
+                      and not entry.get("isSidechain"))
+        attachment = entry.get("attachment")
+        queued_human = (entry.get("type") == "attachment"
+                        and isinstance(attachment, dict)
+                        and attachment.get("type") == "queued_command"
+                        and isinstance(attachment.get("origin"), dict)
+                        and attachment["origin"].get("kind") == "human"
+                        and attachment.get("humanTurn") is True
+                        and not entry.get("isMeta")
+                        and not entry.get("isSidechain"))
+        if not (typed_user or queued_human):
+            continue
+        if queued_human:
+            text = str(attachment.get("prompt") or "").strip()
+            stamp = attachment.get("timestamp") or entry.get("timestamp") or ""
+        else:
             text = extract_text((entry.get("message") or {}).get("content"))
             stamp = entry.get("timestamp") or ""
-            if text and stamp:
-                try:
-                    yield pos, parse_at(stamp), stamp[:19] + "Z", text
-                except ValueError:
-                    continue
+        if text and stamp:
+            try:
+                yield pos, parse_at(stamp), stamp[:19] + "Z", text
+            except ValueError:
+                continue
 
 
 def append_dm(text, mishe_bin):
