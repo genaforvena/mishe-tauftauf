@@ -165,7 +165,7 @@ window and pane.) They live in the inner tmux server, on the socket
 window of the outer `plants` session, or point `tmux -S` at the socket directly.
 
 This plant runs eleven role windows — one for each of the eight durable areas plus `rust-plan`,
-`operator` and `system1` — alongside the three shared windows below. A resting role still has its
+`operator` and `system1` — alongside the four shared windows below. A resting role still has its
 window; it simply shows no running wake.
 
 - **Role windows.** Each active or resting role has a window named after the role, with
@@ -190,6 +190,10 @@ window; it simply shows no running wake.
   concurrent wakes each get their own. A wake that ends without a yield receipt (a timeout or a
   kill) prints `Settlement UNKNOWN: the engine ended without a yield receipt` above its last words,
   so a missing settlement is never read as success.
+
+- **`budget` window.** Shows each provider account's used share, burn rate and reset, and the
+  model each role will run on next. A reading that is not current is marked STALE, never a pass;
+  see [The windows](windows.md#the-budget-window).
 
 A pane loads its code once, when its process starts, from the runtime pin in force at that moment.
 The pin is the `runtime/current` link in the site, which names the release now running; only the
