@@ -191,12 +191,16 @@ jobs:
         run: |
           python -m pip install ruff==0.17.6 mypy==2.4.1 coverage==7.17.5
           python checks/code-health.py --repo . --only lint --only types
+      # The full suite is the long pole of exact-SHA CI (843 s with coverage on
+      # 3.12, 678 s on 3.10 in run 46312326933).  `--durations` reports the slowest
+      # tests in the same run; it changes no gate and no verdict, but names where the
+      # check stage's ~10 minutes go so a later change can measure a fix.
       - name: Tests (with the coverage ratchet)
         if: matrix.python-version == '3.12'
         run: |
-          python -m coverage run --source=src -m pytest -q
+          python -m coverage run --source=src -m pytest -q --durations=20
           python -m coverage json -o coverage.json
           python checks/code-health.py --repo . --only coverage --coverage-json coverage.json
       - name: Tests
         if: matrix.python-version != '3.12'
-        run: python -m pytest -q
+        run: python -m pytest -q --durations=20
