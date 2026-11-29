@@ -844,9 +844,6 @@ class RoutedEngine:
                 continue
             except EngineRateLimited as exc:
                 # A rate limit is refusal-class: no tool call ran, so the wake falls through at once.
-                # The cool-off is short. When a retry-after is present it cools the shared key for
-                # every role (a provider-stated refusal of the key, not one role); otherwise the
-                # cool-off stays role-scoped, since another role may be served minutes later.
                 now = time.time() * 1000
                 parsed = retry_after_ms(exc)
                 if parsed is not None and is_daily_free_cap(exc):
@@ -863,17 +860,15 @@ class RoutedEngine:
                     tried.add(key)
                     continue
                 if parsed is not None:
+                    # A provider-stated delay cools the candidate for every role sharing its key.
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
                     off = self.rate_limit_cool_off_ms(self.role, key)
-                # A provider-stated retry-after on a shared free key is a refusal of the key, not
-                # of one role: every role selecting it within the window hits the same 429 (observed
-                # 2026-11-29: six roles within seconds). Cool the shared key so all roles skip rather
-                # than each paying the refusal. Evidence: analysis/steward-429-retry-after-scope-20261129.md.
+                role_only = parsed is None
                 record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"rate limited: {exc}", "scope": "account",
+                                   "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",
                                    "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, role_only=False, off_ms=off)
+                self._cool(cand, now, role_only=role_only, off_ms=off)
                 tried.add(key)
                 continue
             except EngineRejected as exc:

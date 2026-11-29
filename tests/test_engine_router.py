@@ -719,18 +719,37 @@ def test_a_rate_limit_is_distinguished_from_a_quota_exhaustion(tmp_path):
     assert not engine_omp.is_rate_limit_error(None)
 
 
-def test_a_rate_limited_candidate_falls_through_and_cools_the_role_only(routed):
-    FakeEngine.script = {GO["model"]: "rate-limited", MINI["model"]: "yield"}
+@pytest.mark.parametrize(("refusal", "scope", "wait_s"), [
+    ("rate-limited", "role", router.DEFAULT_RATE_LIMIT_COOL_OFF_S),
+    ("rate-limited-retry-after", "account", 21600),
+])
+def test_rate_limit_scope_controls_the_next_roles_route(routed, monkeypatch, refusal, scope, wait_s):
+    shared = {"engine": "omp", "model": "opencode-go/hungerg-free", "account": None, "free": True}
+    fallback = dict(MINI, tier=1)
+    routes_file(routed, {"health": [shared, fallback], "docs": [shared, fallback]})
+    FakeEngine.script = {shared["model"]: refusal, fallback["model"]: "yield"}
     eng = router.for_role(routed, "health")
     assert eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5) == 0
+    key = router.candidate_key(shared)
+    deadline = NOW_MS + wait_s * 1000
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+
+    FakeEngine.script[shared["model"]] = "yield"
+    peer = router.for_role(routed, "docs")
+    monkeypatch.setattr(router.time, "time", lambda: (deadline - 1000) / 1000)
+    assert peer.run(routed / "p.md", env=_env(routed, "peer-before"), cwd=routed, timeout=5) == 0
+    monkeypatch.setattr(router.time, "time", lambda: deadline / 1000)
+    assert peer.run(routed / "p.md", env=_env(routed, "peer-at"), cwd=routed, timeout=5) == 0
+
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
-    assert [e["event"] for e in events] == ["select", "fallback", "select", "outcome"]
-    assert events[1]["reason"].startswith("rate limited:") and events[1]["scope"] == "account"
-    state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
-    key = router.candidate_key(GO)
-    # A provider retry-after on a shared free key cools the shared key, not one role.
-    assert key in state
-    assert state[key] == NOW_MS + router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000
+    selected = {e["wake"]: e["key"] for e in events if e["event"] == "select"}
+    assert selected["peer-before"] == (router.candidate_key(fallback) if scope == "account" else key)
+    assert selected["peer-at"] == key
+    cooling_key = key if scope == "account" else router.role_key("health", key)
+    assert cooling == {cooling_key: deadline}
+    assert [e["event"] for e in events[:4]] == ["select", "fallback", "select", "outcome"]
+    assert events[1]["scope"] == scope
+    assert events[1]["cool_off_s"] == wait_s
 
 
 def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
@@ -819,17 +838,6 @@ def test_a_retry_after_cap_is_separate_from_the_backoff_ceiling(tmp_path):
     assert routes["max_rate_limit_cool_off_s"] == router.MAX_RATE_LIMIT_COOL_OFF_S
     eng = router.RoutedEngine(tmp_path, "health", routes)
     assert eng.rate_limit_cool_off_ms_max == router.MAX_RATE_LIMIT_COOL_OFF_S * 1000
-
-
-def test_a_retry_after_without_the_provider_marker_keeps_the_backoff(routed):
-    FakeEngine.script = {GO["model"]: "rate-limited", MINI["model"]: "yield"}
-    eng = router.for_role(routed, "health")
-    eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5)
-    events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
-    fallback = events[1]
-    assert fallback["event"] == "fallback" and fallback["scope"] == "account"
-    # No retry-after-ms in the refusal: the doubling backoff stays.
-    assert fallback["cool_off_s"] == router.DEFAULT_RATE_LIMIT_COOL_OFF_S
 
 
 def test_a_candidate_at_its_parallelism_cap_is_skipped_for_the_next_one():
