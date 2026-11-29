@@ -22,16 +22,22 @@ from tests.tape_binary import pin_tape_binary  # noqa: F401  (fixture)
 
 
 def _sample_fast(home):
-    """``discovery.sample`` with the two systemd-bound unit probes inert.
+    """``discovery.sample`` with host-bound probes inert.
 
     ``sample`` takes about 13 s on this host, and about 7 s of that is ``_unit_import_roots``
     (5.0 s) and ``_installed_site_units`` (2.5 s): ``systemctl`` calls the sample tests never
-    assert on. Each sample test paid it per call; the io-pressure test calls sample four times,
-    so it cost ~43 s. Those rows stay host-independent here; the probes keep their own tests.
+    assert on. Those rows stay host-independent here; the probes keep their own tests.
+    The remaining CPU sampling sleeps and two journalctl acquisitions are also host timing,
+    not the readings these callers assert; the sampling-rate and journal-window tests below
+    keep the real waits. Patch the module's ``time`` name, never the process-global module
+    (see _TimeShim).
     """
     with patch.object(discovery, "_unit_import_roots", return_value={}), \
-            patch.object(discovery, "_installed_site_units", return_value=([], None)):
+            patch.object(discovery, "_installed_site_units", return_value=([], None)), \
+            patch.object(discovery, "time", _TimeShim(sleep=lambda _seconds: None)), \
+            patch.object(discovery, "_journal_command", return_value=b""):
         return discovery.sample(home)
+
 
 class _TimeShim:
     """The ``time`` module with selected names replaced.
