@@ -348,6 +348,80 @@ def test_phone_stability_fails_closed():
     assert mt.phone_stability(bad_time, NOW) is None
 
 
+def test_phone_outage_runs_measure_blocks_not_rows():
+    base = NOW.timestamp() - 6 * 3600
+    rows = [
+        {"t": base, "redmi10": {"status": "ok"}},
+        {"t": base + 600, "redmi10": {"status": "stale"}},
+        {"t": base + 7800, "redmi10": {"status": "unknown"}},
+        {"t": base + 9000, "redmi10": {"status": "ok"}},
+        {"t": base + 9600, "redmi10": {"status": "stale"}},
+        {"t": base + 10200, "redmi10": {"status": "ok"}},
+    ]
+    runs = mt.phone_outage_runs(rows, NOW)
+    assert [(r["n"], r["end"] - r["start"], r["ongoing"]) for r in runs] == [
+        (2, 7200, False), (1, 0, False)]
+
+
+def test_phone_outage_line_names_longest_block_and_ongoing(tmp_path):
+    base = NOW.timestamp() - 6 * 3600
+    rows = [
+        {"t": base, "redmi10": {"status": "ok"}},
+        {"t": base + 600, "redmi10": {"status": "stale"}},
+        {"t": base + 7800, "redmi10": {"status": "unknown"}},
+        {"t": base + 9000, "redmi10": {"status": "ok"}},
+    ]
+    path = _write_phones(tmp_path, rows)
+    line = mt.phone_outage_line(str(tmp_path), NOW)
+    assert line == ("phone outages: 1 non-ok runs in 7d, 1 over 1 h; longest 2.0 h "
+                    "(11-13 18:00Z -> 11-13 20:00Z)")
+    rows.append({"t": base + 9600, "redmi10": {"status": "stale"}})
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    assert mt.phone_outage_line(str(tmp_path), NOW).endswith(
+        "current run since 11-13 20:30Z")
+
+
+def _write_phones(site, rows):
+    path = Path(site) / "spatial" / "work" / "household" / "phones.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def test_phone_outage_line_distinguishes_block_from_equal_share(tmp_path):
+    t = NOW.timestamp()
+    blocky = [{"t": t - 7200 + i * 600,
+               "redmi10": {"status": "stale" if i < 12 else "ok"}} for i in range(24)]
+    spread = [{"t": t - 7200 + i * 600,
+               "redmi10": {"status": "stale" if i % 2 else "ok"}} for i in range(24)]
+    assert mt.phone_stability(blocky, NOW)[1:] == mt.phone_stability(spread, NOW)[1:]
+    block_site, spread_site = tmp_path / "blocky", tmp_path / "spread"
+    _write_phones(block_site, blocky)
+    _write_phones(spread_site, spread)
+    line_block = mt.phone_outage_line(str(block_site), NOW)
+    line_spread = mt.phone_outage_line(str(spread_site), NOW)
+    assert "1 non-ok runs" in line_block and "longest 1.8 h" in line_block
+    assert "12 non-ok runs" in line_spread and "0 over 1 h" in line_spread
+
+
+def test_phone_outage_line_fails_closed(tmp_path):
+    assert mt.phone_outage_runs([], NOW) is None
+    assert mt.phone_outage_runs([{"t": NOW.timestamp() - 1e7,
+                                  "redmi10": {"status": "stale"}}], NOW) is None
+    assert mt.phone_outage_runs([{"t": NOW.timestamp(),
+                                  "redmi10": {"status": 3}}], NOW) is None
+    assert mt.phone_outage_runs([{"t": "yesterday",
+                                  "redmi10": {"status": "stale"}}], NOW) is None
+    assert mt.phone_outage_line(str(tmp_path / "absent"), NOW).startswith("phone outages UNKNOWN")
+    assert mt.phone_outage_line(str(_write_site_with_ok(tmp_path)), NOW) == \
+        "phone outages: none in 7d (all collector rows ok)"
+
+
+def _write_site_with_ok(site):
+    _write_phones(site, [{"t": NOW.timestamp(), "redmi10": {"status": "ok"}}])
+    return site
+
+
 def test_model_from_site_adds_phone_history_line(tmp_path):
     path = tmp_path / "phones.jsonl"
     rows = [{"t": NOW.timestamp() - 300 + i * 100, "redmi10": {"status": s, "age_s": 4.0}}

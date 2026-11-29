@@ -38,6 +38,7 @@ NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their cur
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
 PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
+PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
@@ -168,6 +169,72 @@ def phone_and_history(path, now):
     phone = {"age_s": r.get("age_s"), "status": r.get("status"),
              "collector_t": last.get("t")}
     return phone, phone_stability(rows, now)
+
+
+def phone_outage_runs(rows, now, window_s=None):
+    """Non-ok Redmi10 collector runs in the trailing window, in time order.
+
+    A run spans its first to its last non-ok row; the interval between rows is
+    not measured, so its span is a lower bound. These are the collector's own
+    statuses, not the phone's body log. Missing, malformed or empty history is
+    None (UNKNOWN), never an invented zero outage.
+    """
+    if not rows:
+        return None
+    window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
+    now_s = now.timestamp() if hasattr(now, "timestamp") else now
+    window = [r for r in rows
+              if isinstance(r.get("t"), (int, float)) and not isinstance(r["t"], bool)
+              and r["t"] >= now_s - window_s]
+    if not window:
+        return None
+    statuses = [(r.get("redmi10") or {}).get("status") for r in window]
+    if any(not isinstance(s, str) for s in statuses):
+        return None
+    runs = []
+    cur = None
+    for row, status in zip(window, statuses):
+        if status != "ok":
+            if cur is None:
+                cur = {"start": row["t"], "end": row["t"], "n": 1, "ongoing": False}
+            else:
+                cur["end"] = row["t"]
+                cur["n"] += 1
+        elif cur is not None:
+            runs.append(cur)
+            cur = None
+    if cur is not None:
+        cur["ongoing"] = True
+        runs.append(cur)
+    return runs
+
+
+def phone_outage_line(site, now):
+    """Describe the shape of phone unavailability: blocks, not a daily dip."""
+    prefix = "phone outages"
+    rows = read_phone_history(os.path.join(site, "spatial", "work", "household", "phones.jsonl"))
+    runs = phone_outage_runs(rows, now)
+    if runs is None:
+        return prefix + " UNKNOWN (no usable collector rows in 7d)"
+    if not runs:
+        return prefix + ": none in 7d (all collector rows ok)"
+    long_runs = [r for r in runs if r["end"] - r["start"] >= PHONE_OUTAGE_LONG_S]
+    worst = max(runs, key=lambda r: r["end"] - r["start"])
+    ongoing = next((r for r in runs if r["ongoing"]), None)
+
+    def stamp(t):
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%m-%d %H:%MZ")
+
+    if worst["ongoing"]:
+        tail = ", ongoing"
+    elif ongoing is not None:
+        tail = ", current run since %s" % stamp(ongoing["start"])
+    else:
+        tail = ""
+    return ("%s: %d non-ok runs in 7d, %d over 1 h; longest %.1f h (%s -> %s)%s"
+            % (prefix, len(runs), len(long_runs), (worst["end"] - worst["start"]) / 3600,
+               stamp(worst["start"]), stamp(worst["end"]), tail))
+
 
 def _age_s_at(now, generated_utc, age_s):
     """Age of a value now, given its age at the moment the state was written."""
@@ -917,6 +984,7 @@ def derived_status_lines(site, state, now):
         learned_prior_line(site, now),
         camera_room_bias_line(site, now),
         audio_room_line(site, now),
+        phone_outage_line(site, now),
     ]
 
 
