@@ -540,3 +540,59 @@ ls -l "$site/feed.role-cache"/*.json \
 # Fit the MB column against the mean CPU-s column from 10.75 with awk:
 # slope=(n*sxy-sx*sy)/(n*sxx-sx*sx), intercept=(sy-slope*sx)/n
 ```
+
+### 10.77 The cold fold's variable child cost is kernel time (2026-11-29)
+
+The 10.74 fold trigger is still absent: at 19:27Z `wake-mail.jsonl` held 273
+rows, 242 `extend` and 31 `hit`, all `state=returned`, no rebuild, fallback,
+forced or failed read. The live pin had moved to `15a8b159`. The hourly
+measurement on the old pin (`438df28b`, 18:29Z) had a senses child at 4.312
+CPU-s, apparently above the 3.5 trend bar, so the child was measured again
+with `ru_utime` and `ru_stime` recorded separately per executable. Two forced
+senses folds from the pinned source, same corpus, 197,396/197,397 record
+decisions, memory pressure 0.00, CPU pressure `some` 26–37%, IO `some avg10`
+0.91:
+
+| run | Python reader | `mishe-records` user / system | `mishe-tape` user / system | elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| A | 4.417 CPU-s | 1.680 / 2.092 CPU-s | 1.044 / 0.239 CPU-s | 18.825 s |
+| B | 4.355 CPU-s | 1.575 / 1.540 CPU-s | 1.031 / 0.258 CPU-s | 13.702 s |
+
+The Rust child's user time is stable within 0.105 CPU-s (6%); its system time
+moves 0.552 CPU-s (36%). Retained history has the *same* pin `f70255ba` at
+06:19 (records 2.909 CPU-s) and 11:22 (4.088) with comparable calm CPU pressure
+(2.27 and 2.48) but load1 5.21 vs 9.63. The large swings are therefore mostly
+kernel time and host contention, not a Rust code regression; the earlier
+calm-host re-measurement in `rust-records-child-trend-20261126.md` reaches the
+same conclusion on older samples.
+
+The forced view digests differ (`ba1d6b176be5e0e0` vs `cd5b6b52c50ba781`)
+because one chat row arrived between samples (36,386 → 36,387 entries), not a
+cache fault: the live read after B had digest `cd5b6b52c50ba781`, 0.210 CPU-s
+and one record decision. Limits: two samples on a busy host, so the ~1.6 CPU-s
+user portion is measured but its exact floor on a calm host is UNKNOWN; as in
+10.76, fold-specific peak RSS stays UNKNOWN.
+
+Decision: no code slice from this variance. The next candidate is the
+`mishe-records` user-time portion only. Its golden differential contract is
+an identical forced-fold view digest and identical `V`/`N`/`S` record decisions
+against the retired Python verifier on a frozen tape fixture, an unchanged
+live-read digest with near-zero child CPU on an unchanged tape, and a separate
+user/system report so a kernel-time saving is never claimed as Rust work.
+Abandon if a calm pair puts user time under 1.0 CPU-s, or if cached wakes stay
+this rare. Falsifier: on a calm host (CPU and IO `some avg10` < 10) two
+same-pin folds with equal decisions move user time by more than 20%, or a
+full-fold or failed-read row appears in `wake-mail.jsonl`.
+
+Reproduce (throwaway script stays in the site home):
+
+```sh
+site=/home/mesh-home/mishe-tauftauf/.mishe-tauftauf
+pin=$(readlink -f "$site/runtime/current")
+tmp=$(mktemp -d)
+for v in forced live; do
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$pin/src" PYTHONPYCACHEPREFIX="$tmp" \
+    .venv/bin/python "$site/artifacts/rust-plan-20261107/child-usertime-20261129.py" \
+    "$site" senses "$v"
+done
+```
