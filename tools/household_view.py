@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME")
             or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
@@ -276,6 +278,17 @@ def redmi10_reading_freshness(now=None):
         if isinstance(age, (int, float)) and age >= 0:
             return float(age), max(0.0, float(snapshot_age))
     return None
+
+
+def redmi10_acceleration_status(now=None):
+    """Read dense baseline acceleration availability from body_perception."""
+    now = time.time() if now is None else now
+    try:
+        android_home = Path("/home/mesh-home/android-body/.mishe-tauftauf")
+        result = read_redmi10_dense_baseline(android_home, now=now)
+        return result
+    except (OSError, ValueError, ImportError, AttributeError) as exc:
+        return {"error": str(exc)[:100]}
 
 
 def _read_phone_rows():
@@ -710,6 +723,22 @@ def draw():
         else:
             out.append(f"  redmi10  last known battery={pct}  charging={charging}  "
                        f"({age/3600:.1f}h ago, no current row; history only, not current)")
+    accel = redmi10_acceleration_status(time.time())
+    if "error" in accel:
+        out.append(f"  redmi10  acceleration UNKNOWN ({accel['error']})")
+    elif "acceleration_unavailable_reason" in accel:
+        reason = accel["acceleration_unavailable_reason"]
+        age_ms = accel.get("acceleration_unavailable_age_ms")
+        if reason and age_ms is not None:
+            age_h = age_ms / 3_600_000.0
+            out.append(f"  redmi10  acceleration {reason} ({age_h:.1f}h phone-age)")
+        elif reason:
+            out.append(f"  redmi10  acceleration {reason}")
+        else:
+            out.append(f"  redmi10  acceleration present (motion={accel.get('motion_ratio', 0):.1%})")
+    else:
+        out.append(f"  redmi10  acceleration UNKNOWN (no dense baseline)")
+
     phone_rows = _read_phone_rows()
     stability = redmi10_stability(time.time(), rows=phone_rows)
     if stability is None:
