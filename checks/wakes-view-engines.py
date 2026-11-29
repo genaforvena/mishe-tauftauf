@@ -219,7 +219,7 @@ def lint(text: str) -> list[str]:
             current = None
         elif current is not None:
             current[1].append(line)
-    # The renderer counts a repeated result instead of printing it again (stream_text's `last_result`), so a
+    # The stream renderer counts a repeated result instead of printing it again, so a
     # repeat it should have collapsed can only reach the pane as two identical blocks with nothing between
     # them but tool-call lines. Two identical blocks separated by the mind's own words are that mind really
     # running the same call twice (2026-11-17: three reads of one file): content, not a renderer repeat.

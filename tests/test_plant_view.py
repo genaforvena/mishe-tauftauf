@@ -763,6 +763,49 @@ def test_omp_tool_updates_replace_their_own_line_and_bookkeeping_is_quiet(tmp_pa
     assert "turn_start" not in text and "message_start" not in text and "turn_end" not in text
 
 
+def test_omp_interleaved_tool_updates_survive_in_the_running_pane(tmp_path):
+    from mishe_tauftauf.plant_view_boundary import output_text
+
+    def start(call_id, name):
+        return {"type": "tool_execution_start", "toolCallId": call_id, "toolName": name}
+
+    def output(call_id, body, *, finished=False):
+        kind, key = ("end", "result") if finished else ("update", "partialResult")
+        return {"type": f"tool_execution_{kind}", "toolCallId": call_id,
+                key: {"content": [{"type": "text", "text": body}]}}
+
+    path = tmp_path / "wake.prompt.out.jsonl"
+    events = [
+        start("task", "task"),
+        output("task", "Task launched", finished=True),
+        output("task", "Task running"),
+        start("one", "bash"),
+        output("one", "First command progress"),
+        output("task", "Task running"),
+        start("two", "read"),
+        output("two", "Other call finished", finished=True),
+        output("task", "Task running"),
+    ]
+    path.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+    assert output_text(path).splitlines() == [
+        "[tool task] (no arguments)",
+        "[tool output] Task launched",
+        "[tool output] Task running",
+        "[tool bash] (no arguments)",
+        "[tool output] First command progress",
+        "[tool read] (no arguments)",
+        "[tool output] Other call finished",
+    ]
+
+    with path.open("a") as handle:
+        handle.write(json.dumps(output("one", "First command finished", finished=True)) + "\n")
+    assert output_text(path).splitlines()[-3:] == [
+        "[tool output] First command finished",
+        "[tool read] (no arguments)",
+        "[tool output] Other call finished",
+    ]
+
+
 def test_running_wake_shows_a_progress_block_per_bucket(tmp_path):
     import os, time
     from mishe_tauftauf import plant_tape

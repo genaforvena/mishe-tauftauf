@@ -115,14 +115,32 @@ def _codex_item(kind: str, item) -> str:
     raise ValueError(f'codex item type {what!r} is not decoded')
 
 
+def _collapse_repeated_results(lines: list[str], finished_outputs: set[int]) -> list[str]:
+    """Count identical finished results separated only by tool calls, in display order."""
+    rendered: list[str] = []
+    last_result = None
+    for index, line in enumerate(lines):
+        if index in finished_outputs:
+            if last_result is not None and last_result[1] == line:
+                position, _, count = last_result
+                count += 1
+                rendered[position] = f'{line} (repeated {count} times)'
+                last_result = (position, line, count)
+                continue
+            last_result = (len(rendered), line, 1)
+        elif not line.startswith('[tool ') or line.startswith(TOOL_LABELS):
+            last_result = None
+        rendered.append(line)
+    return rendered
+
+
 def stream_text(text: str) -> str:
     """Decode OMP JSON-lines at the literal output boundary, never as actions."""
     out, pending = [], ''
-    open_tool = None  # index in `out` of the running tool's output line: updates and the end replace it, not repeat it
-    open_call = None  # index in `out` of the running tool's call line, the block a repeated result follows
-    # The last finished tool result, as (index in `out`, its text, times seen). A result identical to it, with only
-    # tool-call lines between, is one repeated result: the line is counted, not printed again. The raw file keeps each record.
-    last_result = None
+    # Parallel calls can interleave their updates. Older streams without call IDs
+    # share the None slot, which preserves their serial rendering.
+    pending_outputs: dict[str | None, int] = {}
+    finished_outputs: set[int] = set()
     # Pure bookkeeping of the OMP stream, never shown; agent start/end stay visible as the bounds of the run.
     quiet = {'session', 'turn_start', 'turn_end', 'message_start', 'tool_stream_update', 'thinking_level_changed'}
     lifecycle = {'agent_start', 'agent_end'}
@@ -159,35 +177,31 @@ def stream_text(text: str) -> str:
             if pending:
                 out.append('[assistant] ' + pending)
                 pending = ''
-            if kind == 'tool_execution_start':
-                out.append('[tool ' + str(event.get('toolName', '?')) + '] ' + _tool_args(event.get('args')))
-                open_tool = None
-                open_call = len(out) - 1
-            elif kind in {'tool_execution_update', 'tool_execution_end'}:
-                key = 'partialResult' if kind == 'tool_execution_update' else 'result'
+            if kind in {'tool_execution_start', 'tool_execution_update', 'tool_execution_end'}:
+                raw_id = event.get('toolCallId')
+                call_id = raw_id if isinstance(raw_id, str) else None
+                if kind == 'tool_execution_start':
+                    out.append('[tool ' + str(event.get('toolName', '?')) + '] ' + _tool_args(event.get('args')))
+                    pending_outputs.pop(call_id, None)
+                    continue
+                finished = kind == 'tool_execution_end'
+                key = 'result' if finished else 'partialResult'
                 content = _content_text(event.get(key))
                 label = 'tool error' if event.get('isError') is True else 'tool output'
                 line_text = '[' + label + '] ' + (content or '[non-text result; see raw record]')
-                if open_tool is not None:
-                    out[open_tool] = line_text
-                else:
+                position = pending_outputs.get(call_id)
+                if position is None:
+                    position = len(out)
                     out.append(line_text)
-                    open_tool = len(out) - 1
-                if kind == 'tool_execution_end':
-                    # Only the finished text can decide a repeat: an engine's partial update differs from the
-                    # result it ends with, so the update branch above must not reset the previous result.
-                    stop = open_call + 1 if open_call is not None else open_tool
-                    if (last_result is not None and last_result[1] == line_text
-                          and all(s.startswith('[tool ') and not s.startswith(TOOL_LABELS)
-                                  for s in out[last_result[0] + 1:stop])):
-                        count = last_result[2] + 1
-                        out[last_result[0]] = line_text + f' (repeated {count} times)'
-                        del out[open_tool]
-                        last_result = (last_result[0], line_text, count)
-                    else:
-                        last_result = (open_tool, line_text, 1)
-                    open_tool = None
-                    open_call = None
+                else:
+                    out[position] = line_text
+                if finished:
+                    # A background task can report new progress after its launch
+                    # result. Those updates will share a new slot.
+                    pending_outputs.pop(call_id, None)
+                    finished_outputs.add(position)
+                else:
+                    pending_outputs[call_id] = position
             elif kind == 'auto_retry_start':
                 out.append('[provider retry] attempt ' + str(event.get('attempt', '?')) + ': '
                            + str(event.get('errorMessage') or event.get('error') or 'provider error')[:300])
@@ -214,7 +228,7 @@ def stream_text(text: str) -> str:
             out.append('UNKNOWN stream record: ' + str(exc) + '; raw: ' + line)
     if pending:
         out.append('[assistant] ' + pending)
-    return '\n'.join(out) or '[waiting for stream events]'
+    return '\n'.join(_collapse_repeated_results(out, finished_outputs)) or '[waiting for stream events]'
 
 
 def progress_text(path: Path) -> str:
