@@ -1279,7 +1279,8 @@ def review(home, identity):
     # otherwise reach the reviewer without the code it documents. Hand those
     # files over as unchanged entries (an empty diff still carries full
     # after_text), so the documented rules can be traced to their source.
-    for name in _described_paths(source, record["paths"], patch["files"]):
+    patch["described_paths"] = _described_paths(source, record["paths"], patch["files"])
+    for name in patch["described_paths"]:
         same=wall_patch.snapshot(source/name)
         patch["files"][name]=dict(before=same,runtime_before=same,after=same)
     # Reviewer understanding depends on the author's stated intent (Bacchelli

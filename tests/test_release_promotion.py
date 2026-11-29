@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -463,6 +464,43 @@ def test_ordinary_review_supplies_a_file_the_changed_document_describes(tree,mon
     described=seen["patch"]["files"]["checks/care.py"]
     assert described["before"]==described["after"]
     assert "UPLINK_RED_PER_HOUR = 400" in base64.b64decode(described["after"]["bytes"]).decode()
+
+
+def test_ordinary_review_can_omit_large_unchanged_document_reference(tree, monkeypatch):
+    repo, home, old, sha = tree
+    source = p.materialize(home, repo, sha)
+    p.materialize(home, repo, old)
+    reference = "checks/care.py"
+    (source / reference).parent.mkdir(exist_ok=True)
+    (source / reference).write_text(f"RULE = {'x' * 120_000!r}\n")
+    (source / "docs/page.md").write_text(f"See `{reference}` for the rule.\n")
+    (home / "patch-review.json").write_text(json.dumps({"command": ["reviewer"]}))
+    identity = "described-over-budget"
+    write_json(p.record_path(home, identity), dict(
+        id=identity, sha=sha, previous=old, phase="delivered", source=str(source),
+        paths=["docs/page.md"], check=dict(output="pass", code=0), review_pending=True,
+    ))
+    monkeypatch.setattr(p.wall_patch, "MAX_REVIEW_REQUEST_BYTES", 100_000)
+    seen = {}
+
+    def reviewer(command, encoded, timeout):
+        assert len(encoded) <= 100_000
+        request = json.loads(encoded)
+        seen.update(request["context"])
+        return json.dumps({
+            "version": 1, "input_hash": request["input_hash"],
+            "results": [{"id": "PATCH", "verdict": "unknown",
+                         "reason": "Reference omitted", "evidence": []}],
+        }).encode()
+
+    monkeypatch.setattr(p.wall_patch, "_worker", reviewer)
+    monkeypatch.setattr(p, "schedule_review_retry_if_needed", lambda *args: None)
+    assert p.review(home, identity)["phase"] == "reviewed"
+    assert list(seen["patch"]["files"]) == ["docs/page.md"]
+    assert reference in seen["patch"]["files"]["docs/page.md"]["after_text"]
+    assert reference in seen["patch"]["context_modules"]["omitted_over_limit"]
+    assert seen["context_complete"] is False
+    assert read_json(p.record_path(home, identity))["review_state"] == "inconclusive"
 
 
 def test_described_paths_cannot_escape_the_release_tree(tmp_path):

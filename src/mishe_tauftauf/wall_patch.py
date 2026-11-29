@@ -318,15 +318,12 @@ CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with ev
 MAX_REVIEW_REQUEST_BYTES = 1_750_000
 """Complete JSON transport ceiling, including full patch evidence and context.
 
-Reconstructed from the retained 15a8b159 release bytes: 2,173,772 request bytes
-unbounded, 1,532,026 with only mandatory evidence; Claude rejected the real call
-at its 1M-token prompt limit. Optional context is pruned lowest-priority first
-(call sites before imports) and every omission is named. The same reconstruction
-at 2 MB was 1,978,003 bytes, estimated ~961k tokens after that call's ~412k
-system/tool overhead — only ~39k under the limit. At this ceiling the same
-reconstruction is 1,720,664 bytes (~889k tokens) with all five call-site
-excerpts kept and 114 optional imports named as omitted. Above the ceiling the
-gate raises before the model call rather than failing opaquely in the provider.
+Claude rejected the 15a8b159 review at its 1M-token prompt limit. A replay of
+the full release assembled about 2.41 MB. Removing every symbol excerpt still
+left about 1.77 MB because twelve unchanged files referenced by changed docs
+were in the manifest. Those references and symbol excerpts are optional, with
+each omission named. The gate refuses mandatory evidence above the ceiling
+before the model call.
 """
 CALLER_SITES = 60  # `check` has 18 sites and `main` 23; callers:UNKNOWN stayed truncated at 40
 CALLER_RADIUS = 2
@@ -765,13 +762,13 @@ def _reviewable_text(entry):
     return reviewable_text(base64.b64decode(entry["bytes"]))
 
 
-def _bounded_review_request(evidence, question):
+def _bounded_review_request(evidence, question, *, described_paths=()):
     """Build one complete request, dropping only low-priority context if needed.
 
+    Drop unchanged files referenced by docs before symbol excerpts.
     ``symbol_context`` inserts changed-definition callers before imported
-    definitions. Popping from the end therefore preserves call sites first.
-    Every omitted excerpt is named and makes ``context_complete`` false, so a
-    smaller prompt cannot silently claim the evidence was complete.
+    definitions, so popping from the end keeps callers longer. Every omission
+    is named and makes ``context_complete`` false.
     """
     reference = "exact scoped patch bytes and test result"
 
@@ -788,6 +785,12 @@ def _bounded_review_request(evidence, question):
 
     request, encoded = encode()
     context = evidence["context_modules"]
+    for path in reversed(described_paths):
+        if len(encoded) <= MAX_REVIEW_REQUEST_BYTES:
+            break
+        del evidence["files"][path]
+        context["omitted_over_limit"].append(path)
+        request, encoded = encode()
     while len(encoded) > MAX_REVIEW_REQUEST_BYTES and context["modules"]:
         label, _ = context["modules"].popitem()
         context.get("budget", {}).pop(label, None)
@@ -837,7 +840,8 @@ def review(home, record):
         if isinstance(value, str) and value and not value.isspace():
             evidence["rationale"] = value
             break
-    request, encoded = _bounded_review_request(evidence, review_question(record))
+    request, encoded = _bounded_review_request(
+        evidence, review_question(record), described_paths=record.get("described_paths", ()))
     # The outer budget must exceed the reviewer's own model-call budget, or the
     # gate kills a reviewer that would have finished and reports a false refusal.
     outer = _worker_timeout(config)
