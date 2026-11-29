@@ -150,6 +150,8 @@ def test_artifact_records_the_reading(tmp_path):
     assert reading["fold_cpu_s"] >= reading["cpu_s"]
     assert reading["record_decisions"] is None
     assert reading["checkpoint_rebuilt"] is None
+    assert reading["live"]["record_decisions"] is None
+    assert reading["live"]["child_cpu_by_exe"] == {}
     assert data["triggers"]["cpu_s"] == 1000.0
     assert data["over"] == [], data["over"]
     # The reading is only auditable if the guard facts it was taken under are kept.
@@ -514,9 +516,10 @@ def test_wrong_import_path_is_unknown(tmp_path, monkeypatch, capsys):
     home = tmp_path / "site"
     _install_all(home, repo)
     original = mod.fold_role
-    def wrong_import(*args):
-        reading = original(*args)
-        reading["feed_path"] = "/other/feed.py"
+    def wrong_import(repo, home, role, timeout, variant="forced"):
+        reading = original(repo, home, role, timeout, variant)
+        if variant == "live":
+            reading["feed_path"] = "/other/feed.py"
         return reading
     monkeypatch.setattr(mod, "fold_role", wrong_import)
     assert mod.main(["--home", str(home), "--repo", str(repo), "--roles", "senses",
@@ -660,17 +663,23 @@ def test_fold_reports_verifier_decisions_and_checkpoint_rebuild(tmp_path):
     assert "GREEN" not in failed.stdout
 
 
-@pytest.mark.usefixtures("pin_records_binary", "pin_tape_binary")
-def test_live_variant_reads_the_cache_path_and_agrees_with_the_rebuild(tmp_path):
-    # The trigger rides on the forced fold, which a wake does not pay; the live
-    # child must therefore exist and answer the same view as the rebuild. On an
-    # empty tape both variants are trivially equal, which is the shape this pins.
-    mod = check_module()
-    forced = mod.fold_role(REPO, tmp_path, "senses", 30)
-    live = mod.fold_role(REPO, tmp_path, "senses", 30, "live")
-    assert live["entries"] == forced["entries"] == 0
-    assert live["view_digest"] == forced["view_digest"]
-    assert live["fold_cpu_s"] <= forced["fold_cpu_s"]
+@pytest.mark.usefixtures("pin_tape_binary")
+def test_live_variant_observes_a_missing_cache_before_the_rebuild(tmp_path):
+    from mishe_tauftauf.feed import Feed
+
+    feed = Feed(tmp_path)
+    feed.append("operator", "[dm] to=senses\nMeasurement fixture")
+    feed.role_entries("senses")
+    feed._role_cache_path("senses").unlink()
+    _install_all(tmp_path, REPO)
+
+    cold = run(tmp_path, "--max-load", "100000")
+    assert cold.returncode == 0, cold.stderr
+    assert "view equal, cache MISS" in cold.stdout
+
+    warm = run(tmp_path, "--max-load", "100000")
+    assert warm.returncode == 0, warm.stderr
+    assert "view equal, cache hit" in warm.stdout
 
 
 def test_cached_view_disagreeing_with_the_rebuild_is_red(tmp_path):

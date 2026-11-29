@@ -17,13 +17,12 @@ a forced fold at load1 4.34 on 3 CPUs measured senses children 19.6 s (total
 calibrated on quiet runs would flap under contention. Every run now records both
 quantities in the history, which is where the total's own bar will be calibrated.
 
-The forced fold is a cache-miss price, and the running consumer does not pay it
-on an ordinary wake: `role_entries` serves a persisted role cache and extends it
-by the bytes appended since (plan 10.70). So each role also gets a second child
-that reads the way a wake does, and its `cpu_s` is the live cost the trigger now
-also applies to. The two readings must agree on `view_digest` and `entries`; a
-disagreement is RED, because it means the cached view a wake receives is not the
-view the canonical tape rebuilds.
+For each role a fresh child first reads the existing role cache the way a wake
+does. The forced full fold runs second because it can replace that cache.
+When the ordinary read also folds, it can warm the verified-record store before
+the forced read, so both readings retain their own costs and diagnostics.
+The two readings must agree on `view_digest` and `entries`. A disagreement on a
+still tape is RED; a disagreement on a moving tape is UNKNOWN.
 
 Each fold also records the verifier's V (served), N (reverified) and S (skipped)
 decisions and whether it rebuilt the tape's frame index. These observations help
@@ -51,8 +50,8 @@ never GREEN.
 Verdicts:
   GREEN   0  every role measured under both triggers, the live and rebuilt views
               agree, and the installed bytes match the release source.
-  RED     2  a role is over a trigger (forced or live reader CPU, RSS), or the live
-              view disagrees with the rebuilt one; the slice's pre-gate A/B may open.
+  RED     2  either reading is over a reader CPU or RSS trigger, or the live
+              view disagrees with the rebuilt one on a still tape.
   UNKNOWN 3  skipped by the host guard, a child failed, the site is missing, or
               the installed bytes could not be checked against the release.
 
@@ -496,14 +495,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for role in roles:
             tape_before = _tape_stat(home)
-            reading = fold_role(repo, home, role, args.timeout)
+            # A forced fold can replace the role cache the ordinary read measures.
             live = fold_role(repo, home, role, args.timeout, "live")
+            reading = fold_role(repo, home, role, args.timeout)
             tape_after = _tape_stat(home)
             reading["tape"] = {"before": tape_before, "after": tape_after}
-            reading["live"] = {key: live[key] for key in
-                               ("cpu_s", "children_cpu_s", "fold_cpu_s", "elapsed_s",
-                                "maxrss_kb", "entries", "view_digest", "checkpoint_rebuilt",
-                                "role_cache_miss")}
+            reading["live"] = live
             readings.append(reading)
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         print(f"rust-measurement: UNKNOWN fold failed: {exc}", file=sys.stderr)
@@ -517,7 +514,8 @@ def main(argv: list[str] | None = None) -> int:
     if provenance != binaries_after:
         release_errors.append("installed binary provenance changed during sampling")
     expected_feed = str((repo / "src/mishe_tauftauf/feed.py").resolve())
-    if any(r.get("feed_path") != expected_feed for r in readings):
+    if any(r.get("feed_path") != expected_feed or r["live"].get("feed_path") != expected_feed
+           for r in readings):
         release_errors.append("fold imported feed from outside the release")
     release_error = "; ".join(release_errors) or None
 
@@ -532,6 +530,9 @@ def main(argv: list[str] | None = None) -> int:
             over.append(f"{r['role']} live reader cpu {live['cpu_s']} CPU-s > {args.cpu_trigger:g}")
         if r["maxrss_kb"] > args.rss_trigger_kb:
             over.append(f"{r['role']} rss {r['maxrss_kb'] // 1024} MB > "
+                        f"{args.rss_trigger_kb // 1024} MB")
+        if live["maxrss_kb"] > args.rss_trigger_kb:
+            over.append(f"{r['role']} live rss {live['maxrss_kb'] // 1024} MB > "
                         f"{args.rss_trigger_kb // 1024} MB")
         if live["view_digest"] != r["view_digest"] or live["entries"] != r["entries"]:
             moved = r["tape"]["before"] != r["tape"]["after"]

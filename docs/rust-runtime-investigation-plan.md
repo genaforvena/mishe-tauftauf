@@ -324,10 +324,10 @@ promote work outside this slice. Genome owns that disposition.
 
 ### 10.70 The live role read is not the rebuild (2026-11-23)
 
-The forced fold that `checks/rust-measurement.py` times is the cache-miss price,
-which a wake does not normally pay: `role_entries` serves the persisted role
-cache and extends it by the bytes appended since. The check now runs a second,
-separate-process `live` reading per role and records both. At pin `e85d4411`
+The forced fold that `checks/rust-measurement.py` times is the price of rebuilding
+the whole role projection. A wake calls `role_entries`, which can serve a
+persisted projection and extend it with appended bytes. The check added a
+separate-process `live` reading per role. At pin `e85d4411`
 (16:48Z, load1 8.18, the check's own host guard passed) the run was GREEN:
 
 - senses: forced reader 4.734 + children 4.557 = 9.291 CPU-s; live 0.170 CPU-s;
@@ -337,7 +337,7 @@ separate-process `live` reading per role and records both. At pin `e85d4411`
 
 The differential is the digest equality: a cached view that disagrees with the
 rebuilt tape is RED (`disagree`), and `tests/test_rust_measurement.py` pins that
-case with a stale-cache fixture. The 33 measurement tests pass.
+case with a stale-cache fixture.
 
 A `disagree` line also says `tape moved during the pair: True|False`, from the
 tape's inode, size and mtime read before and after the forced and live folds
@@ -347,12 +347,9 @@ under `raced` and the verdict is UNKNOWN (commit f66d6ffe). Only a mismatch on a
 still tape (`disagree`, `tape moved: False`) is RED. Read the field before
 blaming the cache.
 
-What this settles: on a cache hit the role read costs about 0.1–0.2 CPU-s, so no
-Rust seam exists in the role read on that path. What it does not settle: how often
-a real wake misses the cache. The live reading is taken on a hit at this pin, and
-the history carries no cache-miss counter, so the frequency stays UNKNOWN. The safe
-trigger to collect it is a role-cache miss counter in the feed, read with the
-`live` reading on the next pin change.
+These two cache hits cost about 0.1–0.2 CPU-s each. A wake's cache-miss
+frequency remains UNKNOWN. Section 10.72 explains the historical sampling order
+and the effect on the cache-state readings.
 
 ### 10.71 Every role cache is a hit-extend at 01:50Z (2026-11-25)
 
@@ -377,12 +374,14 @@ so the costliest seam is not the role read. What it does not settle: the frequen
 over time; one snapshot is not a rate. The 10.70 counter stays the trigger for the
 rate, and this probe is the bounded action that shows the current state is all-hit.
 
-### 10.72 No cache miss in the 129 readings that recorded the flag (2026-11-28)
+### 10.72 Sample the existing role cache before rebuilding it (2026-11-29)
 
-10.70 left the cache-miss frequency UNKNOWN and named a role-cache miss counter
-as the safe trigger. The check now records `role_cache_miss` per reading (both
-forced and live) and appends it to `rust-measurement-history.jsonl`. Only readings
-from 2026-11-25 03:23Z on carry the flag; older rows say nothing either way.
+The check started recording `role_cache_miss` in its retained history on
+25 November at 03:23 UTC. It ran the forced fold before the ordinary read.
+With a valid tape checkpoint, the forced fold writes the persisted role
+projection before the ordinary read starts. The 129 hits reported on 28
+November describe reads after this rebuild. The cache state before those
+pairs remains UNKNOWN.
 
 At pin `c281acbc` (2026-11-28 10:38Z, host load1 10.03, memory pressure 0.00,
 MemAvailable 12.1 GB), a fresh run of `checks/rust-measurement.py` was GREEN:
@@ -392,8 +391,11 @@ live 0.123 CPU-s, view equal, cache hit; genome reader 3.616 + children 3.832 =
 binaries 8 checked. The history then held 475 role readings, of which 129
 carried the flag (each for the forced and the live read), with 0 misses.
 
-What this settles: none of the 129 flagged readings paid a cold full fold. What it
-does not settle: the other 346 readings (cache state UNKNOWN), misses between
-samples or on roles outside the default `--roles` set (senses, genome), and so
-whether the 10.70 counter is still wanted. An earlier version of this section
-counted unflagged readings as hits and reported "475 readings, 0 misses".
+The regression fixture deletes the role projection from a test site with a valid
+checkpoint. The old checker reports `cache hit`. The corrected order reports
+`cache MISS` with equal views on the first sample and `cache hit` on the next.
+The checker still compares the ordinary and forced views. It stores each
+read's verifier decisions, child CPU and pressure because the ordinary read
+can warm the verified-record store before the forced fold. Compare both
+readings when attributing new verification. The hourly probe samples senses
+and genome. The miss frequency across actual wakes remains UNKNOWN.
