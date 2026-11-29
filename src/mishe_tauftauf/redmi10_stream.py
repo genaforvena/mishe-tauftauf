@@ -52,16 +52,24 @@ def _last_values(rows: list[dict]) -> dict[str, object]:
     return last
 
 
-def _live_clock_lag(path: Path, rows: list[dict], newest: float, now: float) -> tuple[float | None, float | None]:
-    """Return (phone stamp lag, file write age) only with live cadence evidence."""
+def live_clock_lag(path: Path | str, epochs: list[float], newest: float,
+                   now: float) -> tuple[float | None, float | None]:
+    """Return (phone stamp lag, file write age) only with live cadence evidence.
+
+    Both readers of this phone log use the same correction: without it a phone
+    whose clock runs behind the host reads as a dead stream even while it is
+    appending rows. A lag is accepted only with a recent file write, two row
+    stamps no more than MAX_ROW_AGE_S apart and a nonnegative lag within
+    MAX_PHONE_LAG_S.
+    """
     try:
         mtime = os.stat(path).st_mtime
     except OSError:
         return None, None
     write_age = now - mtime
     lag = mtime - newest
-    epochs = sorted({row["epoch"] for row in rows})
-    cadence = len(epochs) >= 2 and 0 <= epochs[-1] - epochs[-2] <= MAX_ROW_AGE_S
+    unique = sorted(set(epochs))
+    cadence = len(unique) >= 2 and 0 <= unique[-1] - unique[-2] <= MAX_ROW_AGE_S
     if abs(write_age) > MAX_ROW_AGE_S or not cadence or not 0 <= lag <= MAX_PHONE_LAG_S:
         return None, write_age
     return lag, write_age
@@ -89,7 +97,7 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     lag: float | None = 0.0
     write_age = None
     if abs(raw_age) > MAX_ROW_AGE_S:
-        lag, write_age = _live_clock_lag(Path(path), rows, newest, now)
+        lag, write_age = live_clock_lag(path, [row["epoch"] for row in rows], newest, now)
     age = raw_age - (lag or 0.0)
     timing = {"last_row_epoch": newest, "raw_row_age_s": round(raw_age, 1)}
     if lag is not None:

@@ -107,7 +107,10 @@ at least two distinct row timestamps no more than 120 seconds apart, and a nonne
 greater than 600 seconds. The reader keeps the raw phone-stamp age for diagnosis. Without that evidence,
 or when the corrected age is still outside the 120-second window, the stream is `UNKNOWN` and its last
 values are history only. Correction applies to each quantity separately, so a fresh heartbeat never makes
-an old light or Wi-Fi reading current.
+an old light or Wi-Fi reading current. The dense-baseline line reads the same phone log and uses that
+same accepted lag to report delivery break: its `break` is the corrected age and the sample also names
+the phone-stamp lag and raw break. Without accepted evidence the raw phone-stamp break stands, so a
+stopped queue still reads `stale` rather than being excused by the correction.
 
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the

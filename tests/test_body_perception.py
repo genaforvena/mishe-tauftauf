@@ -500,6 +500,57 @@ def test_dense_baseline_motion_coverage_counts_rows_carrying_values(
     assert "delivery-coverage=25.0%" in row["details"]
 
 
+def test_dense_baseline_corrects_a_live_phone_clock_lag(tmp_path: Path) -> None:
+    """A phone whose stamps run 147 s behind the host is delivering now.
+
+    The raw phone-stamp break crossed the 30 s gate, so the old reader called
+    this healthy queue stale while the stream reader called the same log good.
+    """
+    import os
+
+    now = 1_800_000_000.0
+    rows: list[str] = []
+    for index in range(6):
+        stamp = int(now) - 147 - (5 - index) * 5
+        rows.append(f"{index} {stamp} light lux=65.0 accuracy=3")
+        rows.append(f"{index} {stamp} acceleration x=0.1 y=0.2 z=9.9")
+        rows.append(f"{index} {stamp} battery level=0.87 charging=false")
+    core, now = _dense_queue(tmp_path, rows)
+    queue = core.parent / "android-body" / "body" / "queues" / body_perception.DENSE_QUEUE_NAME
+    os.utime(queue, (now, now))
+
+    row = body_perception.read_redmi10_dense_baseline(core, now=now)
+
+    assert row["state"] == "verified"
+    assert row["phone_stamp_lag_s"] == pytest.approx(147)
+    assert row["raw_break_seconds"] == pytest.approx(147)
+    assert row["break_seconds"] == pytest.approx(0)
+    assert "phone stamp lag 147s; raw 147s" in row["sample"]
+    assert "raw phone-stamp 147.0s, corrected by 147.0s" in row["details"]
+
+
+def test_dense_baseline_keeps_a_stopped_queue_stale(tmp_path: Path) -> None:
+    """A stopped log gets no clock correction: an old phone stamp stays stale."""
+    import os
+
+    now = 1_800_000_000.0
+    rows: list[str] = []
+    for index in range(6):
+        stamp = int(now) - 147 - (5 - index) * 5
+        rows.append(f"{index} {stamp} light lux=65.0 accuracy=3")
+        rows.append(f"{index} {stamp} battery level=0.87 charging=false")
+    core, now = _dense_queue(tmp_path, rows)
+    queue = core.parent / "android-body" / "body" / "queues" / body_perception.DENSE_QUEUE_NAME
+    os.utime(queue, (now - 600, now - 600))
+
+    row = body_perception.read_redmi10_dense_baseline(core, now=now)
+
+    assert row["state"] == "stale"
+    assert row["phone_stamp_lag_s"] is None
+    assert row["break_seconds"] == pytest.approx(147)
+    assert "no accepted clock correction" in row["details"]
+
+
 def test_dense_baseline_publishes_the_acceleration_run_structure(
         tmp_path: Path) -> None:
     """A coverage percentage describes one window; the run structure says

@@ -104,6 +104,7 @@ import math
 import time
 from pathlib import Path
 from typing import Final
+from .redmi10_stream import live_clock_lag
 
 SENSE_ID = "sense.body.redmi10"
 ANDROID_SESSION = "android-body"
@@ -2177,6 +2178,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     accel_count = 0
     motion_count = 0
     total_count = 0
+    epochs: list[float] = []
     first_epoch: int | None = None
     last_epoch: int | None = None
     # The run structure of the acceleration channel inside the window: a
@@ -2216,6 +2218,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
         if first_epoch is None:
             first_epoch = epoch
         last_epoch = epoch
+        epochs.append(epoch)
         if kind == "light":
             for part in parts[3:]:
                 if part.startswith("lux="):
@@ -2253,8 +2256,17 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     if total_count == 0 or last_epoch is None:
         return _dense_unknown("dense-queue-empty")
     seq = _dense_sequence_accounting(lines[-DENSE_WINDOW_ROWS:])
-    break_seconds = current - last_epoch
+    raw_break = current - last_epoch
+    lag, write_age = live_clock_lag(queue, epochs, last_epoch, current)
+    # The queue is the phone's own log: its stamps run behind the host. A live
+    # log with cadence and a bounded lag gives the delivered age; without that
+    # evidence the raw phone-stamp break stays authoritative.
+    break_seconds = raw_break - (lag or 0.0)
     state = "verified" if break_seconds < DENSE_FRESH_SECONDS else "stale"
+    lag_text = (f"corrected by {lag:.1f}s of accepted clock lag" if lag is not None
+                else "no accepted clock correction")
+    lag_note = (f" (phone stamp lag {lag:.0f}s; raw {raw_break:.0f}s)"
+                if lag is not None and raw_break >= DENSE_FRESH_SECONDS else "")
     window_seconds = (last_epoch - first_epoch) if first_epoch is not None else 0
     accel_ratio = accel_count / total_count if total_count > 0 else 0.0
     motion_ratio = motion_count / total_count if total_count > 0 else 0.0
@@ -2263,7 +2275,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     charging_text = ("yes" if last_charging else "no") if last_charging is not None else "unknown"
     sample = (f"L={light_text} charging={charging_text} "
               f"motion={motion_ratio:.0%} ({motion_count}/{total_count} rows) "
-              f"break={break_seconds:.0f}s "
+              f"break={break_seconds:.0f}s{lag_note} "
               f"window={window_seconds}s rows={total_count} "
               f"runs=value:{value_runs}/stale:{stale_runs} "
               f"longest=value:{longest_value_run}s/stale:{longest_stale_run}s")
@@ -2275,7 +2287,8 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                f"(rows carrying x/y/z values); "
                f"delivery-coverage={accel_ratio:.1%} "
                f"(acceleration rows present, values or not); "
-               f"break={break_seconds:.1f}s; "
+               f"break={break_seconds:.1f}s "
+               f"(raw phone-stamp {raw_break:.1f}s, {lag_text}); "
                f"value-runs={value_runs} stale-runs={stale_runs} "
                f"longest-value-run={longest_value_run}s "
                f"longest-stale-run={longest_stale_run}s "
@@ -2297,7 +2310,8 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
             "charging": last_charging, "charging_epoch_s": last_battery_epoch,
             "accel_ratio": accel_ratio, "motion_ratio": motion_ratio,
             "motion_count": motion_count, "accel_count": accel_count,
-            "break_seconds": break_seconds,
+            "break_seconds": break_seconds, "raw_break_seconds": raw_break,
+            "phone_stamp_lag_s": lag, "file_write_age_s": write_age,
             "window_seconds": window_seconds, "row_count": total_count,
             "value_runs": value_runs, "stale_runs": stale_runs,
             "longest_value_run_s": longest_value_run,
