@@ -4366,10 +4366,16 @@ a fold with none assert both identities. A missing split stays absent only
 where `wait4` is unavailable; it is never silently reported as zero.
 
 This closes the ad-hoc probe's sampling gap: the next calm-host fold can be
-read from the hourly history without a separate run. Decision: still no
-`mishe-records` slice. Falsifier: on two same-pin folds with equal decisions
-and CPU/IO `some avg10` under 10, `mishe-records` user time moves more than
-20%, or a full-fold wake-mail row appears. Detector: hourly
+read from the hourly history without a separate run. A retained-series test
+(site-local `analysis/rust-plan-seam-map-20261129.md`) strengthens the bar:
+over 371 equal-decision rows, records CPU correlates with fold elapsed time
+(r=0.837) but hardly with CPU `some avg10` (r=0.115); in the 43 rows with
+both pressure readings under 10 and `load1` under 6, records CPU spans
+1.970-3.133 with mean 2.304. Pressure alone admitted a 4.088 CPU-s row at
+load1 9.63, so load1 is part of the bar. Decision: still no `mishe-records`
+slice. Falsifier: on two same-pin folds with equal decisions, CPU and IO
+`some avg10` under 10 and `load1` under 6, `mishe-records` user time moves
+more than 20%, or a full-fold wake-mail row appears. Detector: hourly
 `rust-measurement` history; resolver rust-plan; one hourly sample, escalate
 after two correlated samples. The calm user-time floor and fold-specific peak
 RSS stay UNKNOWN until those samples exist.
