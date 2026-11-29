@@ -185,7 +185,7 @@ def phone_outage_runs(rows, now, window_s=None):
     now_s = now.timestamp() if hasattr(now, "timestamp") else now
     window = [r for r in rows
               if isinstance(r.get("t"), (int, float)) and not isinstance(r["t"], bool)
-              and r["t"] >= now_s - window_s]
+              and now_s - window_s <= r["t"] <= now_s]
     if not window:
         return None
     statuses = [(r.get("redmi10") or {}).get("status") for r in window]
@@ -193,24 +193,41 @@ def phone_outage_runs(rows, now, window_s=None):
         return None
     runs = []
     cur = None
+    last_ok = None
     for row, status in zip(window, statuses):
         if status != "ok":
             if cur is None:
-                cur = {"start": row["t"], "end": row["t"], "n": 1, "ongoing": False}
+                cur = {"start": row["t"], "end": row["t"], "n": 1,
+                       "ongoing": False, "last_ok": last_ok}
             else:
                 cur["end"] = row["t"]
                 cur["n"] += 1
-        elif cur is not None:
-            runs.append(cur)
-            cur = None
+        else:
+            last_ok = row["t"]
+            if cur is not None:
+                runs.append(cur)
+                cur = None
     if cur is not None:
         cur["ongoing"] = True
         runs.append(cur)
     return runs
 
+def _gap_text(seconds):
+    """Silence duration in map status wording; same bands as the senses window."""
+    if seconds < 7200:
+        return "%.0f min" % (seconds / 60)
+    if seconds < 86400:
+        return "%.1fh" % (seconds / 3600)
+    return "%.1fd" % (seconds / 86400)
+
 
 def phone_outage_line(site, now):
-    """Describe the shape of phone unavailability: blocks, not a daily dip."""
+    """Describe the shape of phone unavailability: blocks, not a daily dip.
+
+    The ongoing run's length is measured from the last ok collector row, the
+    same onset the senses window uses. The first non-ok row is shown too, so a
+    reader can see the sampling gap. Collector statuses are not a person claim.
+    """
     prefix = "phone outages"
     rows = read_phone_history(os.path.join(site, "spatial", "work", "household", "phones.jsonl"))
     runs = phone_outage_runs(rows, now)
@@ -221,14 +238,20 @@ def phone_outage_line(site, now):
     long_runs = [r for r in runs if r["end"] - r["start"] >= PHONE_OUTAGE_LONG_S]
     worst = max(runs, key=lambda r: r["end"] - r["start"])
     ongoing = next((r for r in runs if r["ongoing"]), None)
+    now_s = now.timestamp() if hasattr(now, "timestamp") else now
 
     def stamp(t):
         return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%m-%d %H:%MZ")
 
-    if worst["ongoing"]:
-        tail = ", ongoing"
-    elif ongoing is not None:
-        tail = ", current run since %s" % stamp(ongoing["start"])
+    if ongoing is not None:
+        last_ok = ongoing["last_ok"]
+        if last_ok is not None and last_ok <= ongoing["start"]:
+            tail = (", current silence %s (from last ok sample %s; first non-ok row %s)"
+                    % (_gap_text(now_s - last_ok), stamp(last_ok), stamp(ongoing["start"])))
+        else:
+            tail = (", current non-ok run at least %s (from first non-ok row %s; "
+                    "no ok sample in 7d)"
+                    % (_gap_text(now_s - ongoing["start"]), stamp(ongoing["start"])))
     else:
         tail = ""
     return ("%s: %d non-ok runs in 7d, %d over 1 h; longest %.1f h (%s -> %s)%s"

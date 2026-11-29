@@ -359,8 +359,8 @@ def test_phone_outage_runs_measure_blocks_not_rows():
         {"t": base + 10200, "redmi10": {"status": "ok"}},
     ]
     runs = mt.phone_outage_runs(rows, NOW)
-    assert [(r["n"], r["end"] - r["start"], r["ongoing"]) for r in runs] == [
-        (2, 7200, False), (1, 0, False)]
+    assert [(r["n"], r["end"] - r["start"], r["ongoing"], r["last_ok"]) for r in runs] == [
+        (2, 7200, False, base), (1, 0, False, base + 9000)]
 
 
 def test_phone_outage_line_names_longest_block_and_ongoing(tmp_path):
@@ -378,7 +378,33 @@ def test_phone_outage_line_names_longest_block_and_ongoing(tmp_path):
     rows.append({"t": base + 9600, "redmi10": {"status": "stale"}})
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
     assert mt.phone_outage_line(str(tmp_path), NOW).endswith(
-        "current run since 11-13 20:30Z")
+        "current silence 3.5h (from last ok sample 11-13 20:20Z; first non-ok row 11-13 20:30Z)")
+
+def test_phone_outage_line_onset_is_last_ok_not_first_non_ok(tmp_path):
+    t = NOW.timestamp()
+    first_non_ok = t - 3 * 3600 - 600
+    for site, last_ok, expected in (
+            ("near", first_non_ok - 1800,
+             "current silence 3.7h (from last ok sample 11-13 20:10Z; first non-ok row 11-13 20:40Z)"),
+            ("far", first_non_ok - 3600,
+             "current silence 4.2h (from last ok sample 11-13 19:40Z; first non-ok row 11-13 20:40Z)")):
+        _write_phones(tmp_path / site, [
+            {"t": last_ok, "redmi10": {"status": "ok"}},
+            {"t": first_non_ok, "redmi10": {"status": "stale"}},
+        ])
+        line = mt.phone_outage_line(str(tmp_path / site), NOW)
+        assert expected in line, (site, line)
+
+
+def test_phone_outage_line_without_ok_sample_is_lower_bound(tmp_path):
+    t = NOW.timestamp()
+    _write_phones(tmp_path, [
+        {"t": t - 1800, "redmi10": {"status": "stale"}},
+        {"t": t + 600, "redmi10": {"status": "stale"}},  # future-dated: ignored
+    ])
+    line = mt.phone_outage_line(str(tmp_path), NOW)
+    assert ("current non-ok run at least 30 min (from first non-ok row 11-13 23:20Z; "
+            "no ok sample in 7d)") in line
 
 
 def _write_phones(site, rows):
@@ -390,9 +416,9 @@ def _write_phones(site, rows):
 
 def test_phone_outage_line_distinguishes_block_from_equal_share(tmp_path):
     t = NOW.timestamp()
-    blocky = [{"t": t - 7200 + i * 600,
+    blocky = [{"t": t - 13800 + i * 600,
                "redmi10": {"status": "stale" if i < 12 else "ok"}} for i in range(24)]
-    spread = [{"t": t - 7200 + i * 600,
+    spread = [{"t": t - 13800 + i * 600,
                "redmi10": {"status": "stale" if i % 2 else "ok"}} for i in range(24)]
     assert mt.phone_stability(blocky, NOW)[1:] == mt.phone_stability(spread, NOW)[1:]
     block_site, spread_site = tmp_path / "blocky", tmp_path / "spread"
