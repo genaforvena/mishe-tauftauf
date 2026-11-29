@@ -47,3 +47,11 @@ phone-stamp age within 120 seconds needs no clock correction. Outside that windo
 requires live-log evidence; an uncorrectable stale or future-dated row remains `UNKNOWN`. The dense-baseline
 delivery `break` uses the same accepted lag; without that live evidence it keeps the raw phone-stamp break. The exact
 freshness rules are in [Outer windows](outer-windows.md).
+
+When a phone is not current, the `signal ...` line quotes the producer's own reason. A Redmi10
+phone stamp can run a couple of minutes behind the host, so its stamp age is not the length of
+the outage. `stream stopped` leads with the host-measured age of the last log write and labels the
+larger number as a phone stamp; once the log has stopped there is no live cadence left to measure
+the offset. `stream stale` means the log was written recently but no live cadence proved the
+offset, and `stream future-dated` means the stamp is ahead of the host. In every case the newest
+values are kept only as labelled history, never as a current reading.

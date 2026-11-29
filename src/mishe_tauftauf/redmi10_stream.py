@@ -106,12 +106,21 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     if write_age is not None:
         timing["file_write_age_s"] = round(write_age, 1)
     if abs(age) > MAX_ROW_AGE_S:
-        write_note = (f"; file written {write_age:.0f}s ago" if write_age is not None
-                      else "; file write time unreadable")
-        return {**base, "state": "unknown",
-                "sample": (f"stream stale or future-dated: newest row {raw_age:.0f}s old{write_note}; "
-                           "last values are history only"),
-                "history": last, **timing}
+        write_note = (f"file written {write_age:.0f}s ago" if write_age is not None
+                      else "file write time unreadable")
+        if age < 0:
+            # Phone stamp ahead of host: a clock problem, not a stopped log.
+            sample = (f"stream future-dated: phone stamp {abs(raw_age):.0f}s ahead of host; "
+                      f"{write_note}; last values are history only")
+        elif write_age is not None and write_age > MAX_ROW_AGE_S:
+            # The log itself stopped. Its phone stamp is not host time and no live cadence remains
+            # to measure the offset, so name the wall-clock fact first and label the stamp as such.
+            sample = (f"stream stopped: {write_note}; newest phone stamp {raw_age:.0f}s old "
+                      "(offset unmeasured); last values are history only")
+        else:
+            sample = (f"stream stale: newest phone stamp {raw_age:.0f}s old; {write_note}; "
+                      "last values are history only")
+        return {**base, "state": "unknown", "sample": sample, "history": last, **timing}
     # Freshness is per quantity: a recent row of another kind must not make an old lux or battery value current.
     current = {name: value for name, value in last.items() if abs(now - value["epoch"] - (lag or 0.0)) <= MAX_ROW_AGE_S}
     history = {name: value for name, value in last.items() if name not in current}

@@ -209,3 +209,45 @@ def test_dead_file_says_how_long_since_last_write(tmp_path):
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
     assert "file written 3900s ago" in out["sample"]
+
+
+def test_stopped_log_leads_with_wall_clock_not_phone_stamp(tmp_path):
+    """A stopped log's two ages differ by the standing phone-clock skew. The reader
+    must name the host-measured write age as the outage, not the inflated stamp."""
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "stopped.log"
+    log.write_text(
+        f"1 {int(now - 318)} light lux=12.5\n"
+        f"2 {int(now - 318)} battery level=0.88 charging=false\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (now - 164, now - 164))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown"
+    assert out["sample"].startswith("stream stopped: file written 164s ago")
+    assert "newest phone stamp 318s old" in out["sample"]
+    assert "offset unmeasured" in out["sample"]
+    assert "future-dated" not in out["sample"]
+    assert out["file_write_age_s"] == 164
+
+
+def test_freshly_written_old_row_still_says_stale_not_stopped(tmp_path):
+    """Same 140 s stamp as the unproven-cadence case, but the log was written 1 s
+    ago: the reader must not claim the log stopped."""
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "stale-live.log"
+    log.write_text(
+        f"1 {int(now - 140)} light lux=12.5\n"
+        f"2 {int(now - 140)} battery level=0.88 charging=false\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (now - 1, now - 1))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown"
+    assert out["sample"].startswith("stream stale: newest phone stamp 140s old")
+    assert "file written 1s ago" in out["sample"]
+    assert "stopped" not in out["sample"]
