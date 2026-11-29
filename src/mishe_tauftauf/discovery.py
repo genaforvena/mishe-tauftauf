@@ -7820,8 +7820,17 @@ def scan(home: Path) -> Path:
         faulthandler.cancel_dump_traceback_later()
         if stack_file is not None:
             stack_file.close()
-            if stack_path.stat().st_size == 0:
-                stack_path.unlink(missing_ok=True)
+            try:
+                if stack_path.stat().st_size == 0:
+                    stack_path.unlink(missing_ok=True)
+                elif attempt.get("status") == "succeeded":
+                    # faulthandler labels its threshold dump "Timeout" even when the scan finishes.
+                    # Keep that evidence, but do not let a later reader mistake it for the producer's cut.
+                    with stack_path.open("a", encoding="utf-8") as handle:
+                        handle.write(f"\nScan {scan_id} completed successfully; this stack dump marks "
+                                     "the diagnostic threshold, not a producer timeout.\n")
+            except OSError:
+                pass  # annotating retained evidence must not change the scan's outcome
     return artifact
 
 

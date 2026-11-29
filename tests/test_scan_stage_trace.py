@@ -107,7 +107,10 @@ def test_slow_clean_scan_keeps_timing_and_trace_when_its_stack_dump_fired(tmp_pa
     text = traces[0].read_text(encoding="utf-8")
     assert "sample:start" in text and "sample:done" in text and "publication" in text
     stacks = sorted((tmp_path / "signals").glob("readings-scan-stack-*.txt"))
-    assert len(stacks) == 1 and "Timeout" in stacks[0].read_text(encoding="utf-8")
+    assert len(stacks) == 1
+    stack_text = stacks[0].read_text(encoding="utf-8")
+    assert "Timeout" in stack_text
+    assert "completed successfully; this stack dump marks the diagnostic threshold, not a producer timeout" in stack_text
     timing = (tmp_path / "signals" / "readings-scan-timing.jsonl").read_text(encoding="utf-8")
     lines = timing.splitlines()
     assert len(lines) == 1
@@ -156,3 +159,23 @@ def test_slow_clean_scan_keeps_its_stage_trace_and_fast_one_removes_it(tmp_path:
         scan(tmp_path)
     # Under the threshold: no new trace; the earlier slow one is still there.
     assert len(_traces(tmp_path)) == 1
+
+
+def test_failed_scan_after_stack_dump_does_not_claim_success(tmp_path: Path) -> None:
+    def slow_failure(home, trace=None):
+        trace("stage:snapshot:start")
+        time.sleep(0.2)
+        raise OSError("controlled failure after diagnostic dump")
+
+    with patch("mishe_tauftauf.discovery.SCAN_STACK_DUMP_S", 0.1), \
+            patch("mishe_tauftauf.discovery.sample", side_effect=slow_failure):
+        with pytest.raises(OSError, match="controlled failure after diagnostic dump"):
+            scan(tmp_path)
+
+    stacks = sorted((tmp_path / "signals").glob("readings-scan-stack-*.txt"))
+    assert len(stacks) == 1
+    stack_text = stacks[0].read_text(encoding="utf-8")
+    assert "Timeout" in stack_text
+    assert "completed successfully" not in stack_text
+    trace_text = _traces(tmp_path)[0].read_text(encoding="utf-8")
+    assert "failed OSError at acquisition" in trace_text
