@@ -21,6 +21,14 @@ decide from its evidence: `unit-restart-churn` needs a comparable earlier
 restart sample and declares its undecidable runs unobserved, so the previous
 reading ages out instead of passing).
 
+A signal that stays not clear is not left to one wake: when it declares a
+*reoffer*, the subscriber is offered the turn again at that interval until the
+reading clears. A *disposition* — a recorded answer with an owner and a recheck
+deadline — takes the place of that re-offer while it is current. An older answer
+cannot cover a newer reading, so a fresh fault still returns; an acknowledged
+incident wait has the same effect. The full settlement rule is in
+[Wall coordination](wall-coordination.md).
+
 Eight built-in signals are easy to misread from their names alone:
 
 - `dispatch` is RED when the recorded start of an agent turn (a *wake*, defined below) has stayed open longer than the larger of the engine's hard cap (the time the run is cut at, later only while it still produces output) and the wake's soft deadline (the time it is asked to finish by), plus five minutes. A wake that is still running inside that bound is GREEN.
