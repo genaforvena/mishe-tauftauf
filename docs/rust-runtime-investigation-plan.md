@@ -353,10 +353,8 @@ and the effect on the cache-state readings.
 
 ### 10.71 Every role cache is a hit-extend at 01:50Z (2026-11-25)
 
-10.70 left the cache-miss frequency UNKNOWN and named a role-cache miss counter as
-the safe trigger. A cheaper deterministic snapshot answers the narrower question
-first — is any role paying the cold full fold right now? — without a counter or a
-fold. The probe
+Section 10.70 left the cache-miss frequency UNKNOWN. A snapshot shows which
+persisted role caches the feed could use at one point in time. The probe
 `.mishe-tauftauf/artifacts/rust-plan-20261107/probe_role_cache_state.py` opens the
 live tape under the shared lock and calls `_load_role_cache` for each role, the
 same predicate `role_entries` uses, and classifies the result.
@@ -369,10 +367,8 @@ with `view equal`, against 3.547 reader + 3.336 children = 6.884 CPU-s for the
 forced fold over the same 2,156 entries. The cold full fold — the only path where a
 Rust seam could pay — is not being paid at this snapshot.
 
-What this settles: the live role read is on the extend path across all roles now,
-so the costliest seam is not the role read. What it does not settle: the frequency
-over time; one snapshot is not a rate. The 10.70 counter stays the trigger for the
-rate, and this probe is the bounded action that shows the current state is all-hit.
+The independent cache snapshot found that every role could use its persisted
+projection at 01:50 UTC. Cache-miss frequency across wakes remains UNKNOWN.
 
 ### 10.72 Sample the existing role cache before rebuilding it (2026-11-29)
 
