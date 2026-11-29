@@ -13,9 +13,9 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice, and the tracked shim parses a nameless tool (GREEN)
+  0  completion returned in time with a choice, and both the tracked and running shims parse a nameless tool (GREEN)
   2  no answer in time, a refused connection, a non-200 reply, or a shim crash on a nameless tool (RED)
-  3  undecidable: the reply body is not a chat completion, or the shim cannot be read (UNKNOWN)
+  3  undecidable: the reply body is not a chat completion, or a shim cannot be read (UNKNOWN)
 """
 from __future__ import annotations
 
@@ -39,11 +39,12 @@ RECENT_REPLY_S = 900.0
 # The model server's own log. A prefill of a long compaction prompt (18k+ tokens, 2026-11-29) keeps the proxy
 # quiet for 400 s+ while the server logs prefill progress; that is work, not a hang.
 SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log")
-# The guard checks the shim beside this check (or INKLING_PROXY_SOURCE when set), not the unit's ExecStart.
-# The live user unit has run /var/tmp/inkling2/proxy.py, so GREEN here does not prove the running shim has the
-# nameless-tool fix: compare the pin and the unit before a cutover. Review of release d5f0174 found that a
-# nameless declared tool raised TypeError in sorted(..., key=len) before the reply reached a client.
+# The tracked shim beside this check (or INKLING_PROXY_SOURCE when set) is not the unit's ExecStart: the live
+# user unit runs /var/tmp/inkling2/proxy.py, which the release does not install. Check both before calling the
+# route healthy. Review of release d5f0174 found that a nameless declared tool raised TypeError in sorted(...,
+# key=len) before the reply reached a client.
 PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
+LIVE_PROXY = os.environ.get("INKLING_LIVE_PROXY", "/var/tmp/inkling2/proxy.py")
 
 
 def server_log_age(path: str | None = None) -> float | None:
@@ -54,7 +55,7 @@ def server_log_age(path: str | None = None) -> float | None:
         return None
 
 def shim_guard(path: str | None = None) -> tuple[str, str] | None:
-    """Judge the installed shim's nameless-tool path without spending a completion or evicting a wake's context."""
+    """Judge a shim's nameless-tool path without spending a completion or evicting a wake's context."""
     source = path or PROXY_SOURCE or str(Path(__file__).resolve().parent.parent / "tools" / "inkling_proxy.py")
     try:
         spec = importlib.util.spec_from_file_location("_inkling_proxy_guard", source)
@@ -62,11 +63,11 @@ def shim_guard(path: str | None = None) -> tuple[str, str] | None:
         spec.loader.exec_module(module)
         content, calls = module.parse_calls("hello", {"bash", None})
     except (OSError, ValueError, SyntaxError, ImportError, AttributeError) as exc:
-        return "UNKNOWN", f"installed shim unreadable for the nameless-tool check: {exc}"
+        return "UNKNOWN", f"shim unreadable for the nameless-tool check: {exc}"
     except TypeError as exc:
-        return "RED", f"nameless declared tool crashes the installed shim: {exc}"
+        return "RED", f"nameless declared tool crashes the shim: {exc}"
     if content != "hello" or calls != []:
-        return "RED", "nameless declared tool changed the installed shim reply"
+        return "RED", "nameless declared tool changed the shim reply"
     return None
 
 
@@ -117,6 +118,10 @@ def probe(url: str, model: str, deadline: float, upstream_health: str | None = D
     guard = shim_guard()
     if guard:
         return guard
+    if Path(LIVE_PROXY).is_file():
+        guard = shim_guard(LIVE_PROXY)
+        if guard:
+            return guard
     if upstream_health:
         down = upstream_refused(upstream_health, deadline)
         if down:

@@ -16,6 +16,8 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-inference-probe.py"
 # Keep the live server log out of the drills: the probe reads it for prefill progress.
 os.environ["INKLING_SERVER_LOG"] = "/nonexistent/inkling-drill-server.log"
+# The real check also reads the unit's ExecStart file; drills must not inherit the host's copy.
+os.environ["INKLING_LIVE_PROXY"] = "/nonexistent/inkling-drill-proxy.py"
 
 
 def _load():
@@ -122,6 +124,30 @@ def test_a_crashing_installed_shim_is_red_before_any_completion(tmp_path, monkey
         server.server_close()
     assert verdict == "RED" and "nameless" in detail, detail
     assert posts == [], "a known-broken shim must not spend a completion before reporting RED"
+
+
+def test_a_crashing_running_shim_is_red_even_when_the_tracked_shim_is_fixed(tmp_path, monkeypatch):
+    """The unit runs /var/tmp/inkling2/proxy.py, not the release's tools/inkling_proxy.py."""
+    check = _load()
+    broken = tmp_path / "running_proxy.py"
+    broken.write_text("def parse_calls(text, tool_names):\n    return text, sorted(tool_names, key=len)\n")
+    monkeypatch.setattr(check, "LIVE_PROXY", str(broken))
+    posts = []
+
+    class Route(_Answer):
+        def do_POST(self):  # noqa: N802 - stdlib naming
+            posts.append(1)
+            super().do_POST()
+
+    server = _serve(Route)
+    try:
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                                      check.DEFAULT_MODEL, 5, None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert verdict == "RED" and "nameless" in detail, detail
+    assert posts == [], "a known-broken running shim must be reported without a completion"
 
 
 def test_non_completion_body_is_unknown():
