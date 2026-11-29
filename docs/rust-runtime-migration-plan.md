@@ -204,7 +204,7 @@ Reading:
 
 **Interface tests (must exist before cutover):**
 - Byte-identical outputs: `entries` and `role` against the Python implementation on the full 209 MB tape copy, all 298,161 entries, plus the existing fixture suite.
-- Malformed evidence: each malformed case in `feed.py:283-310` produces the same `FeedError` text on stderr and exit 2; the `meta.malformed` count written to the identity index (`feed.py:548`) is unchanged.
+- Malformed evidence: each malformed case in the framing error path (`_spawn_frames` and its `FeedError(err)` raise, `feed.py:303`, `:329`) produces the same `FeedError` text on stderr and exit 2; the `meta.malformed` count written to the identity index (`feed.py:548`) is unchanged.
 - Partial and truncated input: a tape cut inside an entry, a missing trailing newline, a bad envelope digest, an unknown verified-store row, a directory swap during the pass (`records.py:96` check).
 - Concurrency: a writer appending while the reader holds the captured size.
 - Exit-code and stream contract: stdout is only the payload; diagnostics only on stderr; killing the process mid-write leaves the verified store consistent (sqlite transactions).
@@ -236,8 +236,8 @@ Reading:
 | Child exit propagation | 0 ok, 2 refused, other unobserved | Producer convention | Fault injection |
 | stdout / stderr | Payload only on stdout; diagnostics on stderr | Producer detail file | For the new contract |
 | systemd SIGTERM / SIGKILL, descendants | Contained by `KillMode=control-group` | Yes, for producers and wakes | Under `mishe-tape` |
-| Lock lifetime | Caller holds shared lock during capture only (`feed.py:875-890`) | Yes | Across the subprocess call |
-| Partial, truncated, malformed input | Same `FeedError` text; exit 2; tape untouched | `feed.py:283-310` | Rust parity |
+| Lock lifetime | Caller holds shared lock during capture only (`LOCK_SH` at `feed.py:500`, checked at HEAD) | Yes | Across the subprocess call |
+| Partial, truncated, malformed input | Same `FeedError` text; exit 2; tape untouched | `_spawn_frames` (`feed.py:303`) | Rust parity |
 | Rename / fsync durability | Verified store committed by sqlite; no rename needed | sqlite durability | — |
 | Interrupted update of the binary | Old release stays pinned until promotion succeeds | Pin mechanism | Needs a test |
 
@@ -247,7 +247,7 @@ Reading:
 |---|---|---|---|
 | Termination before rename | Temporary file ignored | — | Needs test |
 | Termination after rename | Valid file or fallback | Process-local checkpoint validation (`Feed._read_checkpoint`) | Cross-process |
-| Partial or foreign file | Fall back to full scan; tape untouched | `FeedError` fallback (`feed.py:917-919`) | Cache-specific cases |
+| Partial or foreign file | Fall back to full scan; tape untouched | `FeedError` on corrupt index (`Feed._read_checkpoint`, raises at `feed.py:1080`); fallback path not re-verified at HEAD | Cache-specific cases |
 | Fsync and rename | Fsync temp file, then rename | Not present | Needs test |
 
 ### 4.3 Release and recovery (any boundary)
