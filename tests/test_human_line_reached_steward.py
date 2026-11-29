@@ -82,6 +82,20 @@ class HumanLineReachedStewardTests(unittest.TestCase):
         rc, _ = self.run_check(show_text=show, lines=[(OLD, "TEXT", "ok, do it")])
         self.assertEqual(rc, 0)
 
+    def test_one_addressed_line_cannot_cover_two_received_at_the_same_time(self):
+        show = inbox(("305900", "operator", f"[human TEXT {OLD}] first"))
+        for second in ("second", "first"):
+            with self.subTest(second=second):
+                rc, _ = self.run_check(show_text=show, lines=[(OLD, "TEXT", "first"),
+                                                               (OLD, "TEXT", second)])
+                self.assertEqual(rc, 2)
+
+    def test_recent_chat_repeat_does_not_count_as_a_second_addressed_line(self):
+        entry = ("305900", "operator", f"[human TEXT {OLD}] same")
+        show = inbox(entry) + "RECENT CHAT\n" + inbox(entry)
+        rc, _ = self.run_check(show_text=show, lines=[(OLD, "TEXT", "same")] * 2)
+        self.assertEqual(rc, 2)
+
     def test_relayed_line_with_no_inbox_entry_is_red(self):
         # Controlled failure: the relay wrote the line to a non-mind, so steward's inbox
         # holds only unrelated DMs. The check must go RED, not GREEN.
@@ -123,12 +137,30 @@ class HumanLineReachedStewardTests(unittest.TestCase):
                 f"    | [human TEXT {OLD}] x\n")
         self.assertEqual(self.run_full_window(tape, [(OLD, "TEXT", "x")]), 0)
 
+    def test_full_window_tape_accounts_for_each_line_at_the_same_time(self):
+        tape = ("v1 1 2026-11-28T17:30:00.000000Z operator ::\n    | history\n"
+                "v1 2 2026-11-28T17:45:00.000000Z operator ::\n    | [dm] to=steward\n"
+                f"    | [human TEXT {OLD}] first\n")
+        lines = [(OLD, "TEXT", "first"), (OLD, "TEXT", "second")]
+        self.assertEqual(self.run_full_window(tape, lines), 2)
+        tape += ("v1 3 2026-11-28T17:45:01.000000Z operator ::\n    | [dm] to=steward\n"
+                 f"    | [human TEXT {OLD}] second\n")
+        self.assertEqual(self.run_full_window(tape, lines), 0)
+
     def test_tape_marker_under_other_dm_header_does_not_count(self):
         tape = (f"v1 1 2026-11-28T17:30:00.000000Z operator ::\n    | [dm] to=operator\n"
                 f"    | [human TEXT {OLD}] x\n")
-        stamps, first = hlrs.tape_reached(tape)
-        self.assertEqual(stamps, set())
+        markers, first = hlrs.tape_reached(tape)
+        self.assertFalse(markers)
         self.assertEqual(first, hlrs.parse_at("2026-11-28T17:30:00Z"))
+
+    def test_tape_record_counts_its_first_marker_only(self):
+        marker = f"[human TEXT {OLD}] same"
+        tape = (f"v1 1 2026-11-28T17:45:00.000000Z operator ::\n"
+                f"    | [dm] to=steward\n    | {marker}\n"
+                f"    | [dm] to=steward\n    | {marker}\n")
+        markers, _ = hlrs.tape_reached(tape)
+        self.assertEqual(markers, {marker: 1})
 
     def test_wall_show_failure_is_unknown(self):
         rc, _ = self.run_check(show_text="", code=1, lines=[(OLD, "TEXT", "x")])

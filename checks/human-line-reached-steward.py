@@ -7,7 +7,8 @@ operator) is relayed and then never addressed to anyone (see wall_text.addressed
 This check looks at what steward can actually read. For every human line in
 voice-in.log that is older than the limit and newer than the window, it asks
 `mishe wall show --owner steward` for an addressed entry carrying the line's
-stamp (`[human TEXT|VOICE <stamp>]`). A line with no such entry is RED.
+complete relay marker (`[human TEXT|VOICE <stamp>] <text>`). A line with no
+such entry is RED. Each tape entry can account for only one receive-log line.
 
 Honest limits:
 - `wall show` lists only the last twelve addressed entries. If the list is full
@@ -39,11 +40,12 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s+(TEXT|VOICE)\s+(.*)$")
 MARK = re.compile(r"^\[human (TEXT|VOICE) (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\] ")
-DM_HEADER = re.compile(r"^\d+ \S+: \[dm\] to=steward$")
+DM_HEADER = re.compile(r"^(\d+) \S+: \[dm\] to=steward$")
 LIMIT_MIN = 10
 WINDOW_H = 2
 INBOX_WINDOW = 12
@@ -57,38 +59,44 @@ def parse_at(stamp):
 
 
 def human_lines(log_bytes, now):
-    """(stamp, kind) of each well-formed human line in the window."""
+    """(stamp, kind, receipt time, relay marker) for each line in the window."""
     out = []
     for raw in log_bytes.splitlines():
         m = LINE.match(raw.decode("utf-8", "replace"))
         if not m:
             continue
-        at = parse_at(m.group(1))
+        stamp, kind, text = m.groups()
+        at = parse_at(stamp)
         if now - at > WINDOW_H * 3600:
             continue
-        out.append((m.group(1), m.group(2), at))
+        out.append((stamp, kind, at, f"[human {kind} {stamp}] {text}"))
     return out
 
 
-def reached_stamps(show_text):
-    """Stamps of human lines carried by an entry addressed to steward.
+def inbox_messages(show_text):
+    """First body lines of steward DMs, keyed by their tape sequence.
 
-    `wall show` prints each addressed entry as a header line followed by its body;
-    the relay puts the marker on the body's first line after the `[dm] to=steward`
-    header. Only a marker that directly follows such a header counts.
+    `wall show` can print the same DM in both addressed messages and recent chat.
     """
-    stamps = set()
+    messages = {}
     lines = show_text.splitlines()
     for i, line in enumerate(lines[:-1]):
-        if DM_HEADER.match(line.strip()):
-            m = MARK.match(lines[i + 1])
-            if m:
-                stamps.add(m.group(2))
-    return stamps
+        header = DM_HEADER.match(line.strip())
+        if header:
+            messages[header.group(1)] = lines[i + 1]
+    return messages
 
 
-def inbox_entries(show_text):
-    return sum(1 for line in show_text.splitlines() if DM_HEADER.match(line.strip()))
+def missing_lines(judged, reached):
+    available = reached.copy()
+    missing = []
+    for line in judged:
+        marker = line[3]
+        if available[marker] > 0:
+            available[marker] -= 1
+        else:
+            missing.append(line)
+    return missing
 
 
 TAPE_HEADER = re.compile(r"^v1 \d+ (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
@@ -97,32 +105,32 @@ TAIL_BYTES = 8 * 1024 * 1024
 
 
 def tape_reached(tape_text):
-    """(stamps, first_at) read from raw chat.log tape text.
+    """(relay marker counts, first_at) read from raw chat.log tape text.
 
     Records are `v1 <seq> <stamp> <source> ::` followed by body lines prefixed
-    `    | `. A steward DM is a body line `[dm] to=steward` directly followed by a
-    `[human TEXT|VOICE <stamp>]` body line. first_at is the oldest record stamp
-    seen (epoch seconds), so the caller can tell whether the read covers a line.
+    `    | `. Only the first two body lines can supply the DM address and relay
+    marker. first_at is the oldest record stamp seen (epoch seconds), so the
+    caller can tell whether the read covers a line.
     """
-    stamps, first_at, prev = set(), None, None
+    reached, first_at = Counter(), None
+    address_next = marker_next = False
     for raw in tape_text.splitlines():
         h = TAPE_HEADER.match(raw)
         if h:
             if first_at is None:
                 first_at = parse_at(h.group(1) + "Z")
-            prev = None
+            address_next, marker_next = True, False
             continue
         b = TAPE_BODY.match(raw)
         if not b:
-            prev = None
+            address_next = marker_next = False
             continue
         body = b.group(1)
-        if prev == "[dm] to=steward":
-            m = MARK.match(body)
-            if m:
-                stamps.add(m.group(2))
-        prev = body
-    return stamps, first_at
+        if marker_next and MARK.match(body):
+            reached[body] += 1
+        marker_next = address_next and body == "[dm] to=steward"
+        address_next = False
+    return reached, first_at
 
 
 def read_tape_tail(path, nbytes=TAIL_BYTES):
@@ -173,8 +181,7 @@ def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run, voice_probe
         print(f"human-line-reached-steward: UNKNOWN log unreadable: {exc}", file=sys.stderr)
         return 3
 
-    judged = [(s, k, at) for s, k, at in human_lines(log_bytes, now)
-              if now - at > a.limit * 60]
+    judged = [line for line in human_lines(log_bytes, now) if now - line[2] > a.limit * 60]
     if not judged:
         print("human-line-reached-steward: GREEN no human line in the window is past the limit")
         return 0
@@ -193,26 +200,28 @@ def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run, voice_probe
         print(f"human-line-reached-steward: UNKNOWN wall show failed: {res.stderr.strip()[:200]}", file=sys.stderr)
         return 3
 
-    reached = reached_stamps(res.stdout)
-    missing = [(s, k, at) for s, k, at in judged if s not in reached]
+    inbox = inbox_messages(res.stdout)
+    reached = Counter(body for body in inbox.values() if MARK.match(body))
+    missing = missing_lines(judged, reached)
     if not missing:
         print(f"human-line-reached-steward: GREEN {len(judged)} human line(s) past {a.limit} min "
               "are addressed to steward")
         return 0
-    if inbox_entries(res.stdout) >= INBOX_WINDOW:
+    if len(inbox) >= INBOX_WINDOW:
         # The 12-entry window is full, so a miss may have scrolled out. Read the
         # raw tape tail instead; it must reach back to the oldest missing line.
         try:
-            tape_stamps, first_at = tape_reached(read_tape_tail(a.tape))
+            tape_markers, first_at = tape_reached(read_tape_tail(a.tape))
         except OSError as exc:
             print(f"human-line-reached-steward: UNKNOWN tape unreadable: {exc}", file=sys.stderr)
             return 3
-        oldest_missing = min(at for _, _, at in missing)
+        oldest_missing = min(line[2] for line in missing)
         if first_at is None or first_at > oldest_missing:
             print(f"human-line-reached-steward: UNKNOWN {len(missing)} human line(s) not in the "
                   "12-entry window and the tape tail does not reach back to them", file=sys.stderr)
             return 3
-        missing = [(s, k, at) for s, k, at in missing if s not in tape_stamps]
+        # The tape tail and rendered inbox can contain the same entries.
+        missing = missing_lines(judged, reached | tape_markers)
         if not missing:
             print(f"human-line-reached-steward: GREEN {len(judged)} human line(s) past {a.limit} min "
                   "are addressed to steward (tape tail)")
@@ -220,8 +229,8 @@ def main(argv=None, now=None, mishe_bin=None, runner=subprocess.run, voice_probe
     oldest = min(missing, key=lambda t: t[2])
     age = int((now - oldest[2]) / 60)
     print(f"human-line-reached-steward: RED {len(missing)} human line(s) reached no mind: "
-          f"oldest {oldest[1]} {oldest[0]} ({age} min old); the relay handed them off but "
-          "steward's addressed inbox has no entry carrying the stamp", file=sys.stderr)
+          f"oldest {oldest[1]} {oldest[0]} ({age} min old); "
+          "steward's addressed inbox lacks matching messages", file=sys.stderr)
     return 2
 
 
