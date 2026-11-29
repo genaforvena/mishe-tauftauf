@@ -13,13 +13,14 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice, and both the tracked and running shims parse a nameless tool (GREEN)
-  2  no answer in time, a refused connection, a non-200 reply, or a shim crash on a nameless tool (RED)
-  3  undecidable: the reply body is not a chat completion, or a shim cannot be read (UNKNOWN)
+  0  completion returned in time with a choice, both shims parse a nameless tool, and the running shim predates the process (GREEN)
+  2  no answer in time, a refused connection, a non-200 reply, a shim crash, or a shim written after the unit started (RED)
+  3  undecidable: the reply body is not a chat completion, a shim cannot be read, or the running bytes cannot be verified (UNKNOWN)
 """
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import importlib.util
 import json
 import os
@@ -47,32 +48,57 @@ SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log"
 # route healthy. Review of release d5f0174 found that a nameless declared tool raised TypeError in sorted(...,
 # key=len) before the reply reached a client.
 
-def resolve_live_proxy_path() -> str:
-    """Path the inkling-proxy unit actually runs, for the nameless-tool guard.
+PROXY_START_TOLERANCE_S = 2.0
 
-    Drills override via INKLING_LIVE_PROXY. Otherwise resolve from the unit's
-    ExecStart so a cutover that changes ExecStart is observed instead of the
-    stale /var/tmp copy. Falls back to the legacy path when systemctl is
-    unavailable.
+def resolve_live_proxy() -> tuple[str, float | None]:
+    """Path the unit runs and when its process started, for the shim guards.
+
+    Drills override with INKLING_LIVE_PROXY and INKLING_PROXY_STARTED. Otherwise resolve both from the unit's
+    ExecStart and ExecMainStartTimestamp, so a cutover that changes either is observed instead of the stale
+    /var/tmp copy. Falls back to the legacy path with an unknown start time when systemctl is unavailable.
     """
     override = os.environ.get("INKLING_LIVE_PROXY")
     if override:
-        return override
+        raw_start = os.environ.get("INKLING_PROXY_STARTED")
+        try:
+            started = float(raw_start) if raw_start else None
+        except ValueError:
+            started = None
+        return override, started
     try:
         out = subprocess.run(
-            ["systemctl", "--user", "show", "-p", "ExecStart", "inkling-proxy.service"],
+            ["systemctl", "--user", "show", "-p", "ExecStart", "-p", "ExecMainStartTimestamp",
+             "inkling-proxy.service"],
             capture_output=True, text=True, timeout=5.0,
         ).stdout
-        for token in out.split():
-            if token.endswith(".py"):
-                return token
     except (OSError, subprocess.TimeoutExpired):
-        pass
-    return "/var/tmp/inkling2/proxy.py"
+        return "/var/tmp/inkling2/proxy.py", None
+    path = "/var/tmp/inkling2/proxy.py"
+    for token in out.split():
+        if token.endswith(".py"):
+            path = token
+            break
+    started = None
+    for line in out.splitlines():
+        if line.startswith("ExecMainStartTimestamp="):
+            value = line.split("=", 1)[1].strip()
+            if value:
+                try:
+                    parsed = datetime.strptime(value, "%a %Y-%m-%d %H:%M:%S %Z")
+                    started = parsed.replace(tzinfo=timezone.utc).timestamp()
+                except ValueError:
+                    pass
+            break
+    return path, started
+
+
+def resolve_live_proxy_path() -> str:
+    """Path the unit actually runs, for callers that need only the path."""
+    return resolve_live_proxy()[0]
 
 
 PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
-LIVE_PROXY = resolve_live_proxy_path()
+LIVE_PROXY, LIVE_PROXY_STARTED = resolve_live_proxy()
 
 def server_log_age(path: str | None = None) -> float | None:
     """Seconds since the model server last wrote its log, or None when the log cannot be read."""
@@ -95,6 +121,23 @@ def shim_guard(path: str | None = None) -> tuple[str, str] | None:
         return "RED", f"nameless declared tool crashes the shim: {exc}"
     if content != "hello" or calls != []:
         return "RED", "nameless declared tool changed the shim reply"
+    return None
+
+def stale_running_bytes(path: str, started: float | None) -> tuple[str, str] | None:
+    """A shim written after the process started is not the code that process runs.
+
+    A file copy over ExecStart without a restart leaves the old code in memory, so a clean file read alone
+    cannot call the route GREEN. Without the unit's start time the running bytes stay UNKNOWN.
+    """
+    if started is None:
+        return "UNKNOWN", f"proxy start time unavailable; running shim bytes unverified at {path}"
+    try:
+        written = os.stat(path).st_mtime
+    except OSError as exc:
+        return "UNKNOWN", f"cannot stat running shim {path}: {exc}"
+    if written > started + PROXY_START_TOLERANCE_S:
+        return "RED", (f"shim at {path} written {written - started:.0f}s after the proxy started; "
+                       "running bytes are stale, restart the unit")
     return None
 
 
@@ -149,6 +192,9 @@ def probe(url: str, model: str, deadline: float, upstream_health: str | None = D
         guard = shim_guard(LIVE_PROXY)
         if guard:
             return guard
+        stale = stale_running_bytes(LIVE_PROXY, LIVE_PROXY_STARTED)
+        if stale:
+            return stale
     if upstream_health:
         down = upstream_refused(upstream_health, deadline)
         if down:

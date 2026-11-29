@@ -13,6 +13,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-inference-probe.py"
 # Keep the live server log out of the drills: the probe reads it for prefill progress.
@@ -160,12 +161,15 @@ def test_execstart_cutover_is_followed_while_the_stale_copy_stays_broken(tmp_pat
     stale.write_text("def parse_calls(text, tool_names):\n    return text, sorted(tool_names, key=len)\n")
 
     monkeypatch.delenv("INKLING_LIVE_PROXY", raising=False)
+    stamp = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%a %Y-%m-%d %H:%M:%S UTC")
     shown = ("ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -I "
-             f"{pinned} ; ignore_errors=no }}")
+             f"{pinned} ; ignore_errors=no }}\nExecMainStartTimestamp={stamp}\n")
     monkeypatch.setattr(check.subprocess, "run",
                         lambda *a, **kw: SimpleNamespace(stdout=shown, returncode=0))
-    assert check.resolve_live_proxy_path() == str(pinned)
-    monkeypatch.setattr(check, "LIVE_PROXY", check.resolve_live_proxy_path())
+    path, started = check.resolve_live_proxy()
+    assert path == str(pinned) and started > time.time()
+    monkeypatch.setattr(check, "LIVE_PROXY", path)
+    monkeypatch.setattr(check, "LIVE_PROXY_STARTED", started)
 
     posts = []
 
@@ -194,6 +198,46 @@ def test_no_execstart_read_falls_back_to_the_legacy_path(monkeypatch):
 
     monkeypatch.setattr(check.subprocess, "run", refuse)
     assert check.resolve_live_proxy_path() == "/var/tmp/inkling2/proxy.py"
+
+def test_a_shim_written_after_start_is_red_without_a_completion(tmp_path, monkeypatch):
+    """A file copy without a restart leaves old code running; the file alone must not read GREEN."""
+    shim = tmp_path / "proxy.py"
+    shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(shim))
+    monkeypatch.setenv("INKLING_PROXY_STARTED", str(time.time() - 60))
+    check = _load()
+    verdict, detail = check.probe("http://127.0.0.1:1/v1/chat/completions", check.DEFAULT_MODEL, 1, None)
+    assert verdict == "RED" and "stale" in detail, detail
+
+
+def test_unverifiable_running_bytes_are_unknown(tmp_path, monkeypatch):
+    """No start time means no claim about the bytes the process loaded."""
+    shim = tmp_path / "proxy.py"
+    shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(shim))
+    monkeypatch.delenv("INKLING_PROXY_STARTED", raising=False)
+    check = _load()
+    verdict, detail = check.probe("http://127.0.0.1:1/v1/chat/completions", check.DEFAULT_MODEL, 1, None)
+    assert verdict == "UNKNOWN" and "unverified" in detail, detail
+
+
+def test_a_shim_older_than_the_unit_start_reaches_the_route(tmp_path, monkeypatch):
+    """A clean, old-enough shim must not be called stale before the route is judged."""
+    shim = tmp_path / "proxy.py"
+    shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    started = time.time() - 60
+    os.utime(shim, (started - 10, started - 10))
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(shim))
+    monkeypatch.setenv("INKLING_PROXY_STARTED", str(started))
+    check = _load()
+    server = _serve(_Answer)
+    try:
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                                      check.DEFAULT_MODEL, 5, None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert verdict == "GREEN", detail
 
 
 def test_non_completion_body_is_unknown():
