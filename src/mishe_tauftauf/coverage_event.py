@@ -1,20 +1,20 @@
-"""Boundary adapter: the signal-coverage duty's declared event identity.
+"""Boundary adapter: declared signal event identities.
 
-Only the declaring duty (``DECLARING_DUTY``) may declare an event. Its check prints a final
-``signal-event: <digest>`` line; this adapter is the only place that reads that line, and
-every other duty's diagnostic text stays plain reason text that never moves a revision.
+Only named duties may declare an event. Their checks print a final
+``signal-event: <digest>`` line; this adapter is the only place that reads that line,
+and every other duty's diagnostic text stays plain reason text that never moves a revision.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-DECLARING_DUTY = "signal-coverage"
+DECLARING_DUTIES = frozenset({"signal-coverage", "wake-waste"})
 EVENT_MARK = "signal-event: "   # keep in step with checks/signal-coverage.py EVENT_MARK
 
 
 def declared_event(name: str, detail: Path) -> str | None:
-    """The declaring duty's event digest from the final detail line, or None for any other duty."""
-    if name != DECLARING_DUTY:
+    """A named duty's event digest from the final detail line, or None for any other duty."""
+    if name not in DECLARING_DUTIES:
         return None
     try:
         lines = Path(detail).read_text(encoding="utf-8", errors="replace").splitlines()

@@ -35,13 +35,13 @@ def test_old_loss_is_ignored(tmp_path):
 
 
 def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
-    code, msg = mod.evaluate([ev()], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([ev()], tmp_path, NOW)
     assert code == 2 and HARD in msg and "hard cap" in msg
 
 
 def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
     events = [ev(), ev(wake="w2"), ev(key=DEAD, role="docs", reason="exceeded 1800s (no output for 180s)")]
-    code, msg = mod.evaluate(events, tmp_path, NOW)
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
     assert code == 2 and msg.index(HARD) < msg.index(DEAD)
     assert "no output" in msg
 
@@ -49,7 +49,7 @@ def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
 def test_large_stream_without_yield_counts_even_without_timeout(tmp_path):
     (tmp_path / "wakes").mkdir()
     (tmp_path / "wakes" / "big.prompt.out.jsonl").write_bytes(b"x" * (mod.MIN_STREAM_BYTES + 1))
-    code, msg = mod.evaluate([ev(outcome="no yield (exit 0)", reason="", wake="big")], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([ev(outcome="no yield (exit 0)", reason="", wake="big")], tmp_path, NOW)
     assert code == 2 and "no yield" in msg
 
 
@@ -70,7 +70,7 @@ def test_short_stream_with_completed_tool_and_no_yield_is_red(tmp_path, key, too
     (tmp_path / "wakes").mkdir()
     path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
     path.write_text(json.dumps(tool_event) + "\n")
-    code, message = mod.evaluate([ev(key=key, outcome="no yield (exit 0)", reason="")], tmp_path, NOW)
+    code, message, _ = mod.evaluate([ev(key=key, outcome="no yield (exit 0)", reason="")], tmp_path, NOW)
     assert code == 2 and key in message and "no yield" in message
 
 
@@ -81,7 +81,7 @@ def test_short_stream_with_completed_tool_and_no_yield_is_red(tmp_path, key, too
 def test_short_omp_stream_with_incomplete_evidence_is_unknown(tmp_path, contents):
     (tmp_path / "wakes").mkdir()
     (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(contents)
-    code, message = mod.evaluate([ev(outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
+    code, message, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
     assert code == 3 and "UNKNOWN" in message and "w1" in message
 
 
@@ -116,7 +116,7 @@ def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label)
         "role": "assistant", "stopReason": "error", "errorMessage": error,
     }}
     path.write_bytes(b"x" * (3 * 1024 * 1024) + b"\n" + json.dumps(event).encode() + b"\n")
-    code, msg = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
     assert code == 2
     assert f"1x no yield: {label}" in msg
 
@@ -131,27 +131,57 @@ def test_opencode_loss_ignores_tool_output_and_errors_followed_by_another_turn(t
         {"type": "message_end", "message": {"role": "toolResult", **error}},
     ]
     path.write_text("x" * mod.MIN_STREAM_BYTES + "\n" + "\n".join(map(json.dumps, events)) + "\n")
-    code, msg = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
     assert code == 2
     assert "(1x no yield)" in msg
 
 
 def test_no_yield_with_missing_stream_is_unknown(tmp_path):
     missing = ev(key=GO, outcome="no yield (exit 1)", reason="", wake="missing")
-    code, msg = mod.evaluate([missing], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([missing], tmp_path, NOW)
     assert code == 3 and "UNKNOWN" in msg and "missing" in msg
-    code, msg = mod.evaluate([ev(), missing], tmp_path, NOW)
+    code, msg, _ = mod.evaluate([ev(), missing], tmp_path, NOW)
     assert code == 2 and "missing" in msg
 
 
 def test_large_json_stream_without_yield_counts(tmp_path):
     (tmp_path / "wakes").mkdir()
     (tmp_path / "wakes" / "w1.prompt.out.json").write_bytes(b"x" * mod.MIN_STREAM_BYTES)
-    code, _ = mod.evaluate([ev(key="claude:claude-haiku-5-5:-", outcome="no yield (exit 1)", reason="")],
-                           tmp_path, NOW)
+    code, _, _ = mod.evaluate([ev(key="claude:claude-haiku-5-5:-", outcome="no yield (exit 1)", reason="")],
+                              tmp_path, NOW)
     assert code == 2
 
 
 def test_rollup_names_age_of_most_recent_loss(tmp_path):
-    _, msg = mod.evaluate([ev(at=NOW - 180), ev(at=NOW - 60, wake="w2")], tmp_path, NOW)
+    _, msg, _ = mod.evaluate([ev(at=NOW - 180), ev(at=NOW - 60, wake="w2")], tmp_path, NOW)
     assert "most recent 1 min ago" in msg
+
+
+def test_incident_event_is_stable_across_age_and_ledger_order(tmp_path):
+    events = [ev(), ev(wake="w2", role="docs")]
+    code, _, event = mod.evaluate(events, tmp_path, NOW)
+    later_code, later_message, later_event = mod.evaluate(list(reversed(events)), tmp_path, NOW + 120)
+    assert code == later_code == 2
+    assert event and later_event == event
+    assert "most recent" in later_message
+
+
+def test_new_discard_changes_event_while_red_stays_red(tmp_path):
+    first = mod.evaluate([ev()], tmp_path, NOW)
+    second = mod.evaluate([ev(), ev(wake="w2", role="docs")], tmp_path, NOW)
+    assert first[0] == second[0] == 2
+    assert first[2] and second[2] != first[2]
+
+
+def test_incident_leaving_window_changes_event(tmp_path):
+    events = [ev(at=NOW), ev(wake="w2", role="docs", at=NOW - 60)]
+    first = mod.evaluate(events, tmp_path, NOW)
+    later = mod.evaluate([events[0]], tmp_path, NOW + mod.WINDOW_S)
+    assert first[0] == later[0] == 2
+    assert first[2] and later[2] != first[2]
+
+
+def test_green_and_unknown_have_no_incident_event(tmp_path):
+    assert mod.evaluate([], tmp_path, NOW)[2] is None
+    missing = ev(key=GO, outcome="no yield (exit 1)", reason="", wake="missing")
+    assert mod.evaluate([missing], tmp_path, NOW)[2] is None

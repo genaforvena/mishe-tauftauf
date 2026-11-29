@@ -84,6 +84,12 @@ When the retained routing ledger has a malformed row, `wake-waste` reports UNKNO
 unless there is a confirmed discard. A confirmed discard stays RED and the output
 also reports how many ledger rows could not be read.
 
+`wake-waste` declares a stable event identity over the discarded wakes currently in its
+two-hour window. Age and wording changes alone keep the same RED edge; a new discard or a
+change in window membership creates a new edge even while the verdict stays RED. The
+producer stores that identity with the reading, so subscribers can distinguish a fresh
+incident from an unchanged one.
+
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward
 over stored history and is never mixed into it. A scoreboard older than 45 minutes prints `STALE`; a missing one

@@ -236,8 +236,11 @@ def _attended(intervals: dict[str, list[tuple[float, float]]] | None,
     return any(end >= turn for role in owners for _, end in intervals.get(role, ()))
 
 
-def _dispositioned(home: Path, repo: Path, name: str, now: float):
-    """The unexpired disposition record for signal ``name``, else None. A role intentionally
+def _dispositioned(home: Path, repo: Path, name: str, now: float, observed_at=None):
+    """An unexpired answer for the current reading of ``name``, else None.
+
+    A signal-wide answer must not predate the reading it claims to answer: a later
+    event under the same RED is a new incident. A role intentionally
     absent (operator-parked, ``parked:<name>``) answers for its own signal too: its UNKNOWN is
     by design, not an ignored reading (audio-hint-livingroom, DM #300947). An unreadable
     store is None (the finding stays visible), never an implicit mute."""
@@ -247,19 +250,22 @@ def _dispositioned(home: Path, repo: Path, name: str, now: float):
         if src not in sys.path:
             sys.path.insert(0, src)
         from mishe_tauftauf import dispositions
-        return (dispositions.active(Path(home), name, now=now)
-                or dispositions.active(Path(home), "parked:" + name, now=now))
+        answer = dispositions.active(Path(home), name, now=now)
+        if answer is not None and (observed_at is None or answer["created"] >= observed_at):
+            return answer
+        return dispositions.active(Path(home), "parked:" + name, now=now)
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         return None
 
 
-def _lapsed_known_disposition(home: Path, repo: Path, name: str, now: float):
-    """The expired known disposition for ``name``, if any.
+def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, observed_at):
+    """A known disposition for ``name`` that cannot answer the current reading.
 
     ``active()`` deliberately returns None once the recheck is due, so the ignored
     cause cannot say who owed the answer or when it lapsed. Reading the record back
     from the listing keeps the finding actionable: a resolver and a deadline, not
-    just an age. A broken store still returns None; it never mutes the finding.
+    just an age. The same applies to an unexpired answer created before a newer RED
+    turn. A broken store still returns None; it never mutes the finding.
     """
     try:
         src = str(Path(repo) / "src")
@@ -268,7 +274,7 @@ def _lapsed_known_disposition(home: Path, repo: Path, name: str, now: float):
         from mishe_tauftauf import dispositions
         for row in dispositions.listing(Path(home), now=now):
             if (row.get("key") == name and row.get("kind") == "known"
-                    and row.get("expired") is True):
+                    and (row.get("expired") is True or row["created"] < observed_at)):
                 return row
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         pass
@@ -382,7 +388,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     identities.append(f"unattended-red:{name}")
                     continue
             if now - observed_at > bound:
-                answer = _dispositioned(home, repo, name, now)
+                answer = _dispositioned(home, repo, name, now, observed_at)
                 if answer is not None:
                     # The resolver's unexpired answer (SITE/dispositions) is the read-back
                     # the disposition store exists for; an expired one returns the finding.
@@ -401,12 +407,17 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                 cause = (f"ignored: {name} reading {value or state} unchanged "
                          f"{(now - observed_at) / 3600:.1f} h > bound {bound / 3600:.1f} h")
                 identity = f"ignored:{name}"
-                lapsed = _lapsed_known_disposition(home, repo, name, now)
-                if lapsed is not None and isinstance(lapsed.get("recheck_at"), (int, float)):
-                    due = datetime.fromtimestamp(lapsed["recheck_at"], timezone.utc)
-                    cause += (f"; known disposition by {lapsed.get('owner')} lapsed "
-                              f"{due:%H:%M:%SZ} — recheck that resolver")
-                    identity += f":lapsed:{lapsed.get('owner')}:{lapsed['recheck_at']:.0f}"
+                inactive = _inactive_known_disposition(home, repo, name, now, observed_at)
+                if inactive is not None and isinstance(inactive.get("recheck_at"), (int, float)):
+                    due = datetime.fromtimestamp(inactive["recheck_at"], timezone.utc)
+                    if inactive.get("expired") is True:
+                        cause += (f"; known disposition by {inactive.get('owner')} lapsed "
+                                  f"{due:%H:%M:%SZ} — recheck that resolver")
+                        identity += f":lapsed:{inactive.get('owner')}:{inactive['recheck_at']:.0f}"
+                    else:
+                        cause += (f"; known disposition by {inactive.get('owner')} predates "
+                                  "the current reading — recheck that resolver")
+                        identity += f":predates:{inactive.get('owner')}:{inactive['created']:.0f}"
                 causes.append(cause)
                 identities.append(identity)
                 continue

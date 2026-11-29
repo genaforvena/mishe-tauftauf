@@ -447,6 +447,11 @@ record how they will be reached and when they will recheck. For a shared upstrea
 outage, the subscriber can recheck the signal while the upstream resolver keeps
 their own recovery trigger.
 
+`signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
+the current reading's turn. A newer event under the same RED therefore needs a new answer;
+an older disposition cannot inherit the new incident. Operator-parked role records remain
+valid across turns because they describe continuing absence, not a one-incident answer.
+
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready
 lane. With no ready lane it returns in thirty minutes only when the yield settled with

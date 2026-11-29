@@ -12,6 +12,7 @@ Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (missing or malformed ledger 
 """
 import argparse
 import calendar
+import hashlib
 import json
 import stat
 import sys
@@ -21,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES
+from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 
 
@@ -88,9 +90,10 @@ def short_stream_work(stream, key):
 
 
 def evaluate(events, home, now):
-    """Return (exit_code, message).  events is the decoded ledger; home locates the wake streams."""
+    """Return (exit_code, message, stable incident digest) for decoded ledger events."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
                                    "bytes": 0, "newest_at": 0.0})
+    incidents = set()
     unavailable = []
     malformed = 0
     for ev in events:
@@ -133,13 +136,15 @@ def evaluate(events, home, now):
         slot["roles"].add(ev["role"])
         slot["bytes"] += size
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
+        incidents.add(json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
+                                 ensure_ascii=False, separators=(",", ":")))
     if malformed:
         unavailable.insert(0, f"malformed routing ledger records in retained tail: {malformed}")
     missing_detail = "; unclassified: " + "; ".join(unavailable) if unavailable else ""
     if not per_key:
         if unavailable:
-            return 3, "wake-waste: UNKNOWN" + missing_detail
-        return 0, "wake-waste: GREEN no timeout or no-yield wake with work evidence in the last 2 h"
+            return 3, "wake-waste: UNKNOWN" + missing_detail, None
+        return 0, "wake-waste: GREEN no timeout or no-yield wake with work evidence in the last 2 h", None
     ranked = sorted(per_key.items(), key=lambda kv: kv[1]["count"], reverse=True)
     parts = []
     for key, slot in ranked:
@@ -147,7 +152,8 @@ def evaluate(events, home, now):
         parts.append(f"{key}: {slot['count']} discarded wake(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago")
     total = sum(s["count"] for _, s in ranked)
-    return 2, f"wake-waste: {total} discarded wake(s) in the last 2 h -> " + "; ".join(parts) + missing_detail
+    event = hashlib.sha256("\n".join(sorted(incidents)).encode("utf-8")).hexdigest()[:16]
+    return 2, f"wake-waste: {total} discarded wake(s) in the last 2 h -> " + "; ".join(parts) + missing_detail, event
 
 
 def main(argv=None):
@@ -163,7 +169,9 @@ def main(argv=None):
     except (OSError, UnicodeError) as exc:
         print(f"wake-waste: ledger unreadable: {exc}", file=sys.stderr)
         return 3
-    code, message = evaluate(events, a.home, time.time())
+    code, message, event = evaluate(events, a.home, time.time())
+    if event:
+        message += f"\n{EVENT_MARK}{event}"
     print(message, file=sys.stderr if code else sys.stdout)
     return code
 

@@ -222,6 +222,34 @@ def test_servable_known_disposition_stays_only_a_note(tmp_path, monkeypatch):
     assert any("dispositioned known by steward" in n for n in report["counts"]["notes"])
 
 
+def test_disposition_before_current_red_turn_does_not_answer_it(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": {**register_entry(), "reoffer": 3600.0}})
+    turned = NOW - 3 * MAX_AGE
+    observed(sigdir, "phones", "RED", at=turned, seen=NOW - 60)
+    wake_file(home, "steward", turned + 60, yield_at=turned + 120)
+    dispositions.set_disposition(home, "phones", "known", "senses", "only the previous incident",
+                                 ttl=7200, now=turned - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: phones") and "predates the current reading" in c
+               for c in report["causes"])
+
+
+def test_parked_role_before_current_red_turn_still_answers_it(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"mic": {**register_entry(), "reoffer": 3600.0}})
+    turned = NOW - 3 * MAX_AGE
+    observed(sigdir, "mic", value=None, state="UNKNOWN", at=turned, seen=NOW - 60)
+    dispositions.park(home, "mic", "operator", "listener intentionally disabled",
+                      ttl=7200, now=turned - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 0
+    assert any("dispositioned parked by operator" in n for n in report["counts"]["notes"])
+
+
 def test_fresh_red_reading_is_pending_not_ignored(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"just-moved": register_entry()})
@@ -616,3 +644,12 @@ def test_gate_skips_unreadable_journal_is_unknown(monkeypatch):
 
     monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: Failed())
     assert mod._gate_skips("devto", 0, 10) is None
+
+
+def test_wake_waste_may_declare_a_stable_incident_event(tmp_path):
+    from mishe_tauftauf import coverage_event
+    detail = tmp_path / "wake-waste.detail"
+    detail.write_text("wake-waste: RED retained incident\nsignal-event: abc123def456aa11\n")
+    assert coverage_event.declared_event("wake-waste", detail) == "abc123def456aa11"
+    assert coverage_event.without_event("wake-waste: RED retained incident\nsignal-event: abc123def456aa11",
+                                        "abc123def456aa11") == "wake-waste: RED retained incident"
