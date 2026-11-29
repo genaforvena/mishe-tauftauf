@@ -53,6 +53,12 @@ launch and teardown overhead. Incomplete attempt evidence, including historical 
 a recorded ceiling, gives an UNKNOWN cap verdict unless another attempt proves an overrun.
 The maximum and the `>=20m00s` fence share still use the whole wake span, including fallbacks.
 With no paired wake span the length line is absent and the attribution reads UNKNOWN.
+The same line ends with a timeout tally for those long holders: how many ended by an engine
+`timeout` (split into no-output and hard-cap reasons), how many `yielded`, and how many are
+UNKNOWN. The verdict comes from each wake's last `outcome` in the retained routing ledger,
+not from how long the wake ran: a long holder that yielded is not a timeout, and a missing or
+unrecognised outcome is UNKNOWN, never zero timeouts. Read this to tell an engine timeout from
+a wake that simply ran long before yielding.
 
 The wrong-pin count includes failed promotions whose cause was an active or queued
 consumer on the wrong pin, including cases where the rollback probe failed. An
