@@ -56,6 +56,30 @@ RULES = (
     # answers (0.99, 0.73) chose delivery-path. Exact file, not a family: a mixed path set
     # with dispatch code still escalates.
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/retirement\.py\Z")),
+    # Exact-file lookups replayed from the 1603-row ledger on 2026-11-29. Every model
+    # answer on each path has one label (house_view 7/7, network_devices 7/7,
+    # rssi_motion 6/6, household_collector 5/5, rssi_text 4/4, code_map_experiment
+    # 4/4, camera_signature 3/3, house_predict 3/3, map_priors 3/3 ordinary;
+    # observer-checks 3/3 routine; repo_change_signal 4/4 dispatch-path at 0.70+).
+    # Replaying all eleven together settles 27 model rows with zero disagreement and
+    # 10 below-threshold escalations, with no flip on any of the 971 system0 rows.
+    # Reporting, sensing and map/prior tools; none changes a router, guard or pin.
+    ("ordinary", re.compile(r"^tools/house_view\.py\Z")),
+    ("ordinary", re.compile(r"^tools/network_devices\.py\Z")),
+    ("ordinary", re.compile(r"^tools/rssi_motion\.py\Z")),
+    ("ordinary", re.compile(r"^tools/household_collector\.py\Z")),
+    ("ordinary", re.compile(r"^tools/rssi_text\.py\Z")),
+    ("ordinary", re.compile(r"^tools/code_map_experiment\.py\Z")),
+    ("ordinary", re.compile(r"^tools/camera_signature\.py\Z")),
+    ("ordinary", re.compile(r"^tools/house_predict\.py\Z")),
+    ("ordinary", re.compile(r"^tools/map_priors\.py\Z")),
+    # The check runner lives beside checks/, which is already routine; its three
+    # model answers agree, and the two escalations are detector additions.
+    ("routine", re.compile(r"^checks-runner/observer-checks\.py\Z")),
+    # Signal producer that publishes repo-change edges to waking roles: the four
+    # model answers call it dispatch-path, the cautious label. Seven escalations
+    # on this file stay recorded; no model answer contradicted dispatch-path.
+    ("dispatch-path", re.compile(r"^src/mishe_tauftauf/repo_change_signal\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

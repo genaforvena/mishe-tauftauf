@@ -90,6 +90,33 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/retirement.py",
                                       "src/mishe_tauftauf/arm.py"]))
 
+    def test_ledger_backed_exact_lookups_decide_without_a_model(self):
+        checks = (
+            ("tools/house_view.py", "ordinary"),
+            ("tools/network_devices.py", "ordinary"),
+            ("tools/rssi_motion.py", "ordinary"),
+            ("tools/household_collector.py", "ordinary"),
+            ("tools/rssi_text.py", "ordinary"),
+            ("tools/code_map_experiment.py", "ordinary"),
+            ("tools/camera_signature.py", "ordinary"),
+            ("tools/house_predict.py", "ordinary"),
+            ("tools/map_priors.py", "ordinary"),
+            ("checks-runner/observer-checks.py", "routine"),
+            ("src/mishe_tauftauf/repo_change_signal.py", "dispatch-path"),
+        )
+        for path, label in checks:
+            with self.subTest(path=path):
+                self.assertEqual(cr.system0([path]), label)
+                self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
+                self.assertIsNone(cr.path_label(path + "\n"))
+                # Exact files, not families: an unmatched sibling stays residual.
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                result = cr.classify("unrelated subject", [path], None)
+                self.assertEqual((result["label"], result["source"]), (label, "system0"))
+        # The signal producer's cautious label still conflicts with delivery code.
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/repo_change_signal.py",
+                                      "src/mishe_tauftauf/release_promotion.py"]))
+
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,
         # release_promotion), not dispatch. Two confident model labels (1.0, 0.89) on
