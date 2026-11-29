@@ -255,15 +255,53 @@ def _git_with_origin_main(rc):
     return fake_git
 
 
-def test_run_does_not_promote_an_unpushed_head(monkeypatch):
+PUSHED = "c" * 40
+
+
+def _git_with_unpushed_head(pushed):
+    def fake_git(repo, *args):
+        if args[:1] == ("rev-parse",):
+            out = pushed if args[1:] == ("origin/main",) else HEAD
+            return subprocess.CompletedProcess(args, 0, out + "\n", "")
+        if args[:1] == ("merge-base",):
+            return subprocess.CompletedProcess(args, 1 if "origin/main" in args else 0, "", "")
+        if args[:1] == ("log",):
+            return subprocess.CompletedProcess(args, 0, "0\n", "")
+        if args[:1] == ("rev-list",):
+            return subprocess.CompletedProcess(args, 0, "2\n", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    return fake_git
+
+
+def test_unpushed_head_promotes_the_newest_pushed_tip(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
     monkeypatch.setattr(cadence, "gate_running", lambda home: False)
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
-    monkeypatch.setattr(cadence, "_git", _git_with_origin_main(1))
+    monkeypatch.setattr(cadence, "_git", _git_with_unpushed_head(PUSHED))
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(argv, 0, "started", "")
+
+    monkeypatch.setattr(cadence.subprocess, "run", fake_run)
+    assert cadence.run(tmp_path, tmp_path, now=10000) == 0
+    assert seen["env"]["TARGET_SHA"] == PUSHED, "the unpushed HEAD is never the promotion target"
+    assert cadence._read_state(tmp_path) == (PUSHED, 10000, "started")
+
+
+def test_unpushed_head_with_nothing_newer_pushed_does_not_launch(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_git", _git_with_unpushed_head(PIN))
     started = []
     monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: started.append(a))
-    assert cadence.run(Path("."), Path("."), now=0.0) == 0
-    assert started == [], "a commit origin/main does not hold is never released"
+    assert cadence.run(tmp_path, tmp_path, now=10000) == 0
+    assert started == []
+    assert "nothing newer is pushed" in capsys.readouterr().out
 
 
 def test_run_reports_unknown_when_origin_main_is_unreadable(monkeypatch):

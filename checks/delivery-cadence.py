@@ -191,12 +191,18 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
     # unpushed commit whose push is then rejected leaves the pin naming a commit main never contained
     # (2026-11-22: pin 406dffc7 was reset away by a non-fast-forward push).
     on_main = _git(repo, "merge-base", "--is-ancestor", head, "origin/main")
-    if on_main.returncode == 1:
-        _log(f"HEAD {head[:8]} is not on origin/main yet: not promoting an unpushed commit")
-        return 0
-    if on_main.returncode != 0:
+    if on_main.returncode not in (0, 1):
         _log(f"origin/main is unreadable (rc {on_main.returncode}): promotion outcome unknown")
         return 3
+    if on_main.returncode == 1:
+        # A peer's unpushed HEAD must not idle the cadence for a whole tick: origin/main
+        # already holds commits the pin lacks. Promote that tip, bound to TARGET_SHA;
+        # promote-head.sh honours it instead of re-reading the checkout's HEAD.
+        pushed = _git(repo, "rev-parse", "origin/main").stdout.strip()
+        if not pushed or pushed == pin:
+            _log(f"HEAD {head[:8]} is not on origin/main yet and nothing newer is pushed: not promoting an unpushed commit")
+            return 0
+        head = pushed
     newest = _git(repo, "log", "-1", "--format=%ct", head).stdout.strip()
     last = _read_state(home)
     refused = bool(last and last[0] == head and last[2] == "started"
