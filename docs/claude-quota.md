@@ -26,15 +26,19 @@ The producer in `src/mishe_tauftauf/claude_quota.py` runs this command with
 `TZ=UTC`, `LC_ALL=C.UTF-8`, `DISABLE_AUTOUPDATER=1` and a 45 second timeout.
 `python3 -m mishe_tauftauf.claude_quota_text --home "$MISHE_SEED_HOME"` parses
 the output in UTC. It accepts only a successful `local_command: usage` result
-with zero API time, turns, cost and token counts, and both subscription windows.
-Other output, malformed windows, invalid resets and timeouts become UNKNOWN.
+with zero API time, turns, cost and token counts. It requires a seven-day window
+and accepts a five-hour line with no reset only when it reports 0% used. Other
+output, malformed windows, invalid resets and timeouts become UNKNOWN.
 Hooks and automatic updates are disabled for this read. It reads no credentials.
 
 The result is `operator/budget/claude-native-quota.json`. Every attempt retains
 its original stdout/stderr and previous observation in `operator/budget/native-evidence/`.
-Failure publishes no current windows; last-good readings remain evidence and
-cannot establish budget readiness. The producer should run at least every ten minutes. The
-producer and the budget pane expire readings after fifteen minutes (`MAX_AGE_S`
+A failed read publishes no current windows into `engine/budget.json`: the budget producer
+reads windows only from a `FRESH` tap. The raw tap can still hold a readable seven-day
+window from an `UNKNOWN` sample, but it is not published as current. Last-good readings
+remain evidence and cannot establish budget readiness. The producer should run at least
+every ten minutes.
+The producer and the budget pane expire readings after fifteen minutes (`MAX_AGE_S`
 900 s). Senses owns acquisition failures. The `budget-claude` signal carries the
 verdict and names the window and rule that triggered a RED. The tracked publisher registers
 that signal with no subscribers, so a site that wants the verdict routed registers its own
@@ -60,6 +64,12 @@ beyond the window's own length is still inside it. A reset further in the past
 is expired, and the attempt becomes UNKNOWN. It is not an exact
 token allowance or a replacement forecast. The existing LOW and burn-rate rules
 remain in effect.
+
+Two reset-boundary `UNKNOWN` readings are known one-sample blips: a five-hour line
+of `0% used` with no reset yet, and a minute-rounded reset just outside the
+tolerance. The [budget contract](budget-json-contract.md#field-rules) names both,
+the escalation threshold, and why widening the tolerance would publish the
+previous window's usage as current.
 
 The budget producer calculates Claude burn from `operator/budget/claude-native-rate-history.jsonl`.
 The native collector appends only complete `/usage` observations. The earlier
