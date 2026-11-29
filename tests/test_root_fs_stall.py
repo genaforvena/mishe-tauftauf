@@ -7,6 +7,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 SPEC = importlib.util.spec_from_file_location("root_fs_stall", Path(__file__).parent.parent / "checks" / "root-fs-stall.py")
 mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
@@ -253,6 +255,23 @@ def test_foreign_probe_cannot_overwrite_local_stall_at_same_timestamp(tmp_path):
     stall = rec(event="slow", at=now - 60, total=9.9, source=own)
     foreign_stall = dict(stall, total=0.4, source=str(tmp_path / "other"))
     live.write_text("\n".join(map(json.dumps, (stall, foreign_stall, rec(at=now, source=own)))) + "\n")
+    assert mod.main(["--home", own, "--live-log", str(live)]) == 2
+
+
+@pytest.mark.parametrize("tagged_stall", [True, False])
+def test_same_timestamp_reports_from_local_and_legacy_writers_keep_the_stall(tmp_path, tagged_stall):
+    live = tmp_path / "live.jsonl"
+    mirror = tmp_path / "operator" / "dual-probe.jsonl"
+    mirror.parent.mkdir()
+    now = time.time()
+    own = str(tmp_path)
+    stall = rec(event="slow", at=now - 60, total=6.1)
+    quiet = dict(stall, total=0.4)
+    (stall if tagged_stall else quiet)["source"] = own
+
+    live.write_text("\n".join(map(json.dumps, (stall, rec(at=now, source=own)))) + "\n")
+    mirror.write_text(json.dumps(quiet) + "\n")
+
     assert mod.main(["--home", own, "--live-log", str(live)]) == 2
 
 

@@ -279,10 +279,10 @@ def is_rising(recent: int, baseline: float) -> bool:
 
 
 def load(paths: list[Path], *, source: str) -> list[dict]:
-    """Stream the root rows for this plant. A later readable file wins per (at, event)."""
-    records: dict[tuple[float, str], dict] = {}
+    """Stream local and legacy root reports, deduplicating mirror copies by provenance."""
+    records: dict[tuple[float, str, str | None], dict] = {}
     for path in paths:
-        file_records: dict[tuple[float, str], dict] = {}
+        file_records: dict[tuple[float, str, str | None], dict] = {}
         try:
             with path.open("rb") as stream:
                 for line in stream:
@@ -290,17 +290,20 @@ def load(paths: list[Path], *, source: str) -> list[dict]:
                         record = json.loads(line)
                     except ValueError:
                         continue
+                    if not isinstance(record, dict) or record.get("dir") != TARGET:
+                        continue
                     # Rows with no source tag come from a dual_probe.py that predates the tag
                     # (2026-11-29: 22 of 38 root cliffs >= 5 s in 24 h were untagged, and the
                     # filter dropped them). They time the same root device, so they count.
                     # Rows tagged with another home are still another plant's and stay out.
-                    if (not isinstance(record, dict) or record.get("dir") != TARGET
-                            or record.get("source") not in (None, source)):
+                    writer = record.get("source")
+                    if writer not in (None, source):
                         continue
                     at = record.get("at")
                     event = record.get("event")
                     if isinstance(at, (int, float)) and isinstance(event, str):
-                        file_records[at, event] = record
+                        # Different writers can report the same millisecond and event.
+                        file_records[at, event, writer] = record
         except OSError:
             continue
         records.update(file_records)
