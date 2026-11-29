@@ -8,7 +8,7 @@ without a yield, or a short OMP or Codex stream showing a completed tool without
 check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
 label no-yield cases.
 
-Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (ledger or stream evidence is unavailable).
+Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (missing or malformed ledger or stream evidence).
 """
 import argparse
 import calendar
@@ -92,8 +92,13 @@ def evaluate(events, home, now):
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
                                    "bytes": 0, "newest_at": 0.0})
     unavailable = []
+    malformed = 0
     for ev in events:
-        if not ev or ev["event"] != "outcome" or ev["outcome"] == "yielded" or not 0 <= now - ev["at"] <= WINDOW_S:
+        if ev is None:
+            # A rejected ledger row has no trusted timestamp or outcome to rule it out.
+            malformed += 1
+            continue
+        if ev["event"] != "outcome" or ev["outcome"] == "yielded" or not 0 <= now - ev["at"] <= WINDOW_S:
             continue
         timed_out = ev["outcome"].startswith("timeout")
         key = ev["key"]
@@ -128,6 +133,8 @@ def evaluate(events, home, now):
         slot["roles"].add(ev["role"])
         slot["bytes"] += size
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
+    if malformed:
+        unavailable.insert(0, f"malformed routing ledger records in retained tail: {malformed}")
     missing_detail = "; unclassified: " + "; ".join(unavailable) if unavailable else ""
     if not per_key:
         if unavailable:

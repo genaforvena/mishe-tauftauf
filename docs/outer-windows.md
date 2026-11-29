@@ -80,6 +80,10 @@ processes or pending reconciliation. A later yield can reconcile the dispatch wh
 stay RED until the incident ages out; a reported running job was running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
+When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
+unless there is a confirmed discard. A confirmed discard stays RED and the output
+also reports how many ledger rows could not be read.
+
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward
 over stored history and is never mixed into it. A scoreboard older than 45 minutes prints `STALE`; a missing one

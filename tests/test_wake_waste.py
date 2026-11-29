@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+from time import gmtime, strftime
 
 import pytest
 
@@ -88,6 +89,21 @@ def test_unreadable_ledger_is_unknown(tmp_path):
     assert mod.main(["--home", str(tmp_path)]) == 3
 
 
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_malformed_ledger_cannot_clear_the_window(tmp_path, monkeypatch, capsys, confirmed):
+    (tmp_path / "engine").mkdir()
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    at = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(NOW - 60))
+    outcome = dict(ev(outcome="timeout" if confirmed else "yielded"), at=at)
+    ledger.write_text(json.dumps(outcome) + '\n{"event":"outcome","outcome":"timeout"')
+    monkeypatch.setattr(mod.time, "time", lambda: NOW)
+
+    assert mod.main(["--home", str(tmp_path)]) == (2 if confirmed else 3)
+    detail = capsys.readouterr().err
+    assert "malformed routing ledger" in detail
+    assert ("hard cap" in detail) == confirmed
+
+
 @pytest.mark.parametrize(("error", "label"), [
     ("No API key for provider: opencode-go", "OpenCode Go API key missing"),
     ("403 An active OpenCode Go subscription is required to use OpenCode Go models.",
@@ -139,3 +155,25 @@ def test_large_json_stream_without_yield_counts(tmp_path):
 def test_rollup_names_age_of_most_recent_loss(tmp_path):
     _, msg = mod.evaluate([ev(at=NOW - 180), ev(at=NOW - 60, wake="w2")], tmp_path, NOW)
     assert "most recent 1 min ago" in msg
+
+
+def test_incident_event_is_stable_across_age_and_ledger_order(tmp_path):
+    events = [ev(), ev(wake="w2", role="docs")]
+    code, _, event = mod.evaluate(events, tmp_path, NOW)
+    later_code, later_message, later_event = mod.evaluate(list(reversed(events)), tmp_path, NOW + 120)
+    assert code == later_code == 2
+    assert event and later_event == event
+    assert "most recent" in later_message
+
+
+def test_new_discard_changes_event_while_red_stays_red(tmp_path):
+    first = mod.evaluate([ev()], tmp_path, NOW)
+    second = mod.evaluate([ev(), ev(wake="w2", role="docs")], tmp_path, NOW)
+    assert first[0] == second[0] == 2
+    assert first[2] and second[2] != first[2]
+
+
+def test_green_and_unknown_have_no_incident_event(tmp_path):
+    assert mod.evaluate([], tmp_path, NOW)[2] is None
+    missing = ev(key=GO, outcome="no yield (exit 1)", reason="", wake="missing")
+    assert mod.evaluate([missing], tmp_path, NOW)[2] is None
