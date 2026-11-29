@@ -315,3 +315,13 @@ def test_red_says_swap_is_unmeasured_without_a_bracketing_sample():
     stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2 and "swap-out: unmeasured" in lines[0]
+
+
+def test_red_names_the_swap_device_that_grew_in_the_window():
+    swaps = [rec(dir_=None, event="swap", at=NOW - 900, pswpout=1000, **{"swap_used:/swap.img": 10}),
+             rec(dir_=None, event="swap", at=NOW - 60, pswpout=251000,
+                 **{"swap_used:/swap.img": 10, "swap_used:/mnt/mishe-scratch/swap.img": 4000})]
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), stall] + swaps, NOW)
+    assert code == 2 and "device: mnt/mishe-scratch/swap.img" in lines[0]
+

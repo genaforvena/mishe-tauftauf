@@ -215,7 +215,7 @@ def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
 
     # Per-device attribution: find which swap device grew
     device_deltas = {}
-    for key in a:
+    for key in {*a, *b}:  # a swapfile activated inside the window exists only in the newest sample
         if key.startswith("swap_used:/"):
             a_val = a.get(key, 0)
             b_val = b.get(key, 0)
