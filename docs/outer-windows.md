@@ -129,9 +129,13 @@ stopped queue still reads `stale` rather than being excused by the correction.
 
 The dense baseline's `motion` percentage is the share of window rows carrying
 all three acceleration axes, not a measurement of person movement. When no row
-carries those values it reads `motion=UNKNOWN (no acceleration values; 0/N rows)`;
-light, charging and delivery can still be current. Missing acceleration is never
-displayed as `motion=0%`, which would imply measured stillness.
+carries those values it reads `motion=UNKNOWN`; light, charging and delivery can
+still be current. If the newest unavailable acceleration row names the phone's
+reason, the line says `acceleration stale` (or that source reason) rather than
+only `no acceleration values`. Its phone-reported `age_ms` stays in details as
+the age at collection, not receipt age. A row without a reason does not inherit
+an older row's cause. Missing acceleration is never displayed as `motion=0%`,
+which would imply measured stillness.
 
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the

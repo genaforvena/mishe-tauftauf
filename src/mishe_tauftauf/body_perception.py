@@ -2152,11 +2152,13 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     The acceleration channel is published with its run structure as well as
     its coverage. A percentage describes one window, not person movement. When
     no row carries all three axis values, the sample says UNKNOWN instead of
-    presenting missing data as measured stillness. The run counts say whether
-    values arrived in pieces at all, and the longest runs say how long the
-    silence lasted when they did not. A run is a stretch of consecutive
-    acceleration rows of one kind, timed from its first row to its last, so the
-    numbers describe this window and inherit its placement.
+    presenting missing data as measured stillness. If the newest unavailable
+    row names the producer's reason, the sample names that cause; otherwise it
+    does not invent one. The run counts say whether values arrived in pieces at
+    all, and the longest runs say how long the silence lasted when they did not.
+    A run is a stretch of consecutive acceleration rows of one kind, timed from
+    its first row to its last, so the numbers describe this window and inherit
+    its placement.
     """
     current = time.time() if now is None else _finite_number(now)
     if current is None:
@@ -2177,6 +2179,9 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     last_battery_epoch: int | None = None
     accel_count = 0
     motion_count = 0
+    last_accel_unavailable_reason: str | None = None
+    last_accel_unavailable_age_ms: float | None = None
+    last_accel_unavailable_epoch: int | None = None
     total_count = 0
     epochs: list[float] = []
     first_epoch: int | None = None
@@ -2246,6 +2251,19 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                                   for axis in ("x", "y", "z"))
             if carries_values:
                 motion_count += 1
+            else:
+                unavailable_reason = None
+                unavailable_age_ms = None
+                for part in parts[3:]:
+                    if part.startswith("reason="):
+                        unavailable_reason = part[7:] or None
+                    elif part.startswith("age_ms="):
+                        unavailable_age_ms = _finite_number(part[7:])
+                if unavailable_age_ms is not None and unavailable_age_ms < 0:
+                    unavailable_age_ms = None
+                last_accel_unavailable_reason = unavailable_reason
+                last_accel_unavailable_age_ms = unavailable_age_ms
+                last_accel_unavailable_epoch = epoch
             row_class = "value" if carries_values else "stale"
             if row_class != run_class:
                 _close_run()
@@ -2273,10 +2291,23 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     light_class = _dense_light_class(last_light_lux) if last_light_lux is not None else "unknown"
     light_text = f"{last_light_lux:g}lux {light_class}" if last_light_lux is not None else "unknown"
     charging_text = ("yes" if last_charging else "no") if last_charging is not None else "unknown"
-    motion_text = (f"UNKNOWN (no acceleration values; {motion_count}/{total_count} rows)"
-                   if motion_count == 0 else f"{motion_ratio:.0%} ({motion_count}/{total_count} rows)")
-    motion_coverage_text = ("UNKNOWN (no acceleration values)"
-                            if motion_count == 0 else f"{motion_ratio:.1%}")
+    unavailable_details = ""
+    if last_accel_unavailable_epoch is not None:
+        reason_text = last_accel_unavailable_reason or "unknown"
+        age_text = (f"{last_accel_unavailable_age_ms:.0f}"
+                    if last_accel_unavailable_age_ms is not None else "unknown")
+        unavailable_details = (f"newest-acceleration-unavailable={reason_text} "
+                               f"phone_age_ms={age_text} "
+                               f"at epoch {last_accel_unavailable_epoch}; ")
+    if motion_count == 0:
+        unavailable_text = (f"acceleration {last_accel_unavailable_reason}"
+                            if last_accel_unavailable_reason
+                            else "no acceleration values")
+        motion_text = f"UNKNOWN ({unavailable_text}; {motion_count}/{total_count} rows)"
+        motion_coverage_text = f"UNKNOWN ({unavailable_text})"
+    else:
+        motion_text = f"{motion_ratio:.0%} ({motion_count}/{total_count} rows)"
+        motion_coverage_text = f"{motion_ratio:.1%}"
     sample = (f"L={light_text} charging={charging_text} "
               f"motion={motion_text} "
               f"break={break_seconds:.0f}s{lag_note} "
@@ -2289,6 +2320,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                f"last-charging={charging_text} at epoch {last_battery_epoch}; "
                f"motion-coverage={motion_coverage_text} "
                f"(rows carrying x/y/z values); "
+               f"{unavailable_details}"
                f"delivery-coverage={accel_ratio:.1%} "
                f"(acceleration rows present, values or not); "
                f"break={break_seconds:.1f}s "
@@ -2314,6 +2346,9 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
             "charging": last_charging, "charging_epoch_s": last_battery_epoch,
             "accel_ratio": accel_ratio, "motion_ratio": motion_ratio,
             "motion_count": motion_count, "accel_count": accel_count,
+            "acceleration_unavailable_reason": last_accel_unavailable_reason,
+            "acceleration_unavailable_age_ms": last_accel_unavailable_age_ms,
+            "acceleration_unavailable_epoch_s": last_accel_unavailable_epoch,
             "break_seconds": break_seconds, "raw_break_seconds": raw_break,
             "phone_stamp_lag_s": lag, "file_write_age_s": write_age,
             "window_seconds": window_seconds, "row_count": total_count,

@@ -617,7 +617,7 @@ def test_dense_baseline_without_any_motion_values_reports_unknown(
     for index in range(20):
         epoch = int(now) - 100 + index * 5
         rows.append(f"{index} {epoch} light lux=5.0 accuracy=3 age_ms=10")
-        rows.append(f"{index} {epoch} acceleration unavailable reason=stale")
+        rows.append(f"{index} {epoch} acceleration unavailable reason=stale age_ms=45000")
         rows.append(f"{index} {epoch} battery level=0.5 charging=true")
         rows.append(f"{index} {epoch} wifi_link_rssi_dbm unavailable reason=disconnected")
     core, now = _dense_queue(tmp_path, rows)
@@ -626,11 +626,35 @@ def test_dense_baseline_without_any_motion_values_reports_unknown(
 
     assert row["motion_count"] == 0
     assert row["motion_ratio"] == 0.0
-    assert "motion=UNKNOWN (no acceleration values; 0/80 rows)" in row["sample"]
-    assert "motion-coverage=UNKNOWN" in row["details"]
+    assert "motion=UNKNOWN (acceleration stale; 0/80 rows)" in row["sample"]
+    assert "motion-coverage=UNKNOWN (acceleration stale)" in row["details"]
+    assert "newest-acceleration-unavailable=stale phone_age_ms=45000" in row["details"]
+    assert row["acceleration_unavailable_reason"] == "stale"
+    assert row["acceleration_unavailable_age_ms"] == 45000
     assert "motion=0%" not in row["sample"]
     # The delivery rate stays visible: rows arrived, but none carried motion.
     assert row["accel_ratio"] == pytest.approx(20 / 80)
+
+
+def test_dense_baseline_does_not_reuse_an_older_unavailable_reason(
+        tmp_path: Path) -> None:
+    """A newer row without a reason must not inherit the previous row's cause."""
+    now = 1_800_000_000.0
+    rows: list[str] = []
+    for index in range(2):
+        epoch = int(now) - 10 + index * 5
+        rows.append(f"{index} {epoch} light lux=5.0 accuracy=3")
+        reason = "reason=stale" if index == 0 else ""
+        rows.append(f"{index} {epoch} acceleration unavailable {reason} age_ms=45000")
+        rows.append(f"{index} {epoch} battery level=0.5 charging=true")
+    core, now = _dense_queue(tmp_path, rows)
+
+    row = body_perception.read_redmi10_dense_baseline(core, now=now + 1)
+
+    assert "motion=UNKNOWN (no acceleration values; 0/6 rows)" in row["sample"]
+    assert row["acceleration_unavailable_reason"] is None
+    assert row["acceleration_unavailable_age_ms"] == 45000
+    assert "newest-acceleration-unavailable=unknown phone_age_ms=45000" in row["details"]
 
 
 def _peer_report(hostname: str = "Redmi 10", *, online: bool = True,
