@@ -70,6 +70,9 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   records, `/swap.img` 7995808 KiB used, the nvme1 file 0). A future stall can
   therefore be read against swapout directly: pages charged to `/swap.img`
   support the hypothesis, a flat `/swap.img` beside pswpout growth does not.
+  The root-fs-stall RED now reports this directly: `swap-out N pages over M min
+  ending at the newest stall` (from `checks/root-fs-stall.py`, commit 85e056cb),
+  or `unmeasured` when no swap sample brackets the window or pswpout reset.
 
 ## Measured 2026-11-17 07:41-07:57Z: the root device itself is 20-100x slower
 
