@@ -1161,6 +1161,67 @@ def test_omitted_context_marks_the_request_incomplete(tmp_path, monkeypatch):
     assert "mishe_tauftauf.helper:nonblank" in seen["omitted"]
     assert seen["complete"] is False
 
+
+def test_review_prunes_low_priority_context_to_transport_budget(tmp_path, monkeypatch):
+    # Release 15a8b159 carried 2,408,326 request bytes: full patch evidence plus
+    # 640 KB of optional symbol context exceeded Claude's prompt limit. Keep
+    # callers first, drop later imports, and mark the evidence incomplete.
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "src/mishe_tauftauf/helper.py").write_text(
+        "def first(text):\n    return text.strip()\n\n"
+        "def second(text):\n    return text.lower()\n")
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text(
+        "from mishe_tauftauf.helper import first, second\n"
+        "value = (first(' x '), second(' Y '))\n")
+    (home / "patch-review.json").write_text(json.dumps(
+        {"command": [sys.executable, "-c", "pass"]}))
+    seen = []
+
+    def spy(command, encoded, timeout):
+        request = json.loads(encoded.decode())
+        seen.append((request, len(encoded)))
+        return json.dumps({"version": 1, "input_hash": request["input_hash"],
+                           "results": [{"id": "PATCH", "verdict": "unknown",
+                                        "reason": "measurement", "evidence": []}]}).encode()
+
+    monkeypatch.setattr(wall_patch, "_worker", spy)
+    wall_patch.check(home, "change", [sys.executable, "-c", "pass"])
+    wall_patch.review(home, wall_patch.status(home, "change"))
+    full_request, full_size = seen[-1]
+    modules = full_request["context"]["patch"]["context_modules"]["modules"]
+    assert len(modules) >= 2
+    first, last = list(modules)[0], list(modules)[-1]
+    cap = full_size - len(modules[last]["text"]) - 100
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", cap, raising=False)
+
+    wall_patch.review(home, wall_patch.status(home, "change"))
+    bounded_request, bounded_size = seen[-1]
+    context = bounded_request["context"]
+    bounded_modules = context["patch"]["context_modules"]
+    assert bounded_size <= cap
+    assert first in bounded_modules["modules"]
+    assert last not in bounded_modules["modules"]
+    assert last in bounded_modules["omitted_over_limit"]
+    assert context["context_complete"] is False
+
+
+def test_review_refuses_oversized_mandatory_evidence_before_worker(tmp_path, monkeypatch):
+    home, source, deployed = layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    (home / "patch-review.json").write_text(json.dumps(
+        {"command": [sys.executable, "-c", "pass"]}))
+    monkeypatch.setattr(wall_patch, "MAX_REVIEW_REQUEST_BYTES", 1, raising=False)
+    called = []
+    monkeypatch.setattr(wall_patch, "_worker", lambda *args: called.append(args))
+    wall_patch.check(home, "change", [sys.executable, "-c", "pass"])
+
+    with pytest.raises(ValueError, match="split the release"):
+        wall_patch.review(home, wall_patch.status(home, "change"))
+    assert not called
+
+
 def test_reexported_name_is_followed_to_its_definition(tmp_path):
     # `observations` re-exports a helper defined in `impl`; the reviewer must get
     # the definition, not an unresolved name.

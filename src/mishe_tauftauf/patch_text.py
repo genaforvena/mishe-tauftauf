@@ -4,6 +4,7 @@ Git's patch output is an external dialect. It is decoded here, once, so a
 reader consumes the added lines and line sets rather than diff syntax.
 """
 
+import json
 import re
 
 _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
@@ -174,3 +175,8 @@ def split_lines_keepends(text: str) -> list[str]:
 def last_segment(dotted: str) -> str:
     """The final dotted segment of a qualified name."""
     return dotted.rsplit(".", 1)[-1]
+
+
+def decode_review_response(raw):
+    """The JSON object a reviewer worker wrote; malformed bytes raise, never default."""
+    return json.loads(raw)

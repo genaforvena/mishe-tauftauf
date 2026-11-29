@@ -19,9 +19,9 @@ import subprocess
 
 from . import consumer_fence
 from .argv_text import decode_argv
-from .patch_text import (decode_b64_text, decode_lossy, import_candidates, in_package,
-                         is_python, last_segment, module_file, reviewable_text, source_parts,
-                         split_lines, split_lines_keepends)
+from .patch_text import (decode_b64_text, decode_lossy, decode_review_response,
+                         import_candidates, in_package, is_python, last_segment, module_file,
+                         reviewable_text, source_parts, split_lines, split_lines_keepends)
 from .git_base_text import committed_snapshot
 from .observations import validate_slug
 from .post_check import _save, _worker
@@ -315,6 +315,19 @@ def prepare(home, identity, paths, base=None):
 # definition is sent as bounded windows around its call sites.
 CONTEXT_EXCERPT_BYTES = 64_000  # at 12 000 twelve call-path modules were cut; at 48 000 wall.py still was
 CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
+MAX_REVIEW_REQUEST_BYTES = 1_750_000
+"""Complete JSON transport ceiling, including full patch evidence and context.
+
+Reconstructed from the retained 15a8b159 release bytes: 2,173,772 request bytes
+unbounded, 1,532,026 with only mandatory evidence; Claude rejected the real call
+at its 1M-token prompt limit. Optional context is pruned lowest-priority first
+(call sites before imports) and every omission is named. The same reconstruction
+at 2 MB was 1,978,003 bytes, estimated ~961k tokens after that call's ~412k
+system/tool overhead — only ~39k under the limit. At this ceiling the same
+reconstruction is 1,720,664 bytes (~889k tokens) with all five call-site
+excerpts kept and 114 optional imports named as omitted. Above the ceiling the
+gate raises before the model call rather than failing opaquely in the provider.
+"""
 CALLER_SITES = 60  # `check` has 18 sites and `main` 23; callers:UNKNOWN stayed truncated at 40
 CALLER_RADIUS = 2
 RESOLVE_HOPS = 2
@@ -752,6 +765,42 @@ def _reviewable_text(entry):
     return reviewable_text(base64.b64decode(entry["bytes"]))
 
 
+def _bounded_review_request(evidence, question):
+    """Build one complete request, dropping only low-priority context if needed.
+
+    ``symbol_context`` inserts changed-definition callers before imported
+    definitions. Popping from the end therefore preserves call sites first.
+    Every omitted excerpt is named and makes ``context_complete`` false, so a
+    smaller prompt cannot silently claim the evidence was complete.
+    """
+    reference = "exact scoped patch bytes and test result"
+
+    def encode():
+        body = json.dumps(evidence, sort_keys=True)
+        context = evidence["context_modules"]
+        complete = not (context["omitted_over_limit"] or context["truncated"] or context["unresolved"])
+        request = {"version": 1, "input_hash": hashlib.sha256(body.encode()).hexdigest(),
+                   "body": "Review the complete scoped patch and test evidence supplied in context.",
+                   "questions": [{"id": "PATCH", "question": question}],
+                   "context": {"context_complete": complete,
+                               "evidence_references": [reference], "patch": evidence}}
+        return request, json.dumps(request).encode()
+
+    request, encoded = encode()
+    context = evidence["context_modules"]
+    while len(encoded) > MAX_REVIEW_REQUEST_BYTES and context["modules"]:
+        label, _ = context["modules"].popitem()
+        context.get("budget", {}).pop(label, None)
+        context["omitted_over_limit"].append(label)
+        request, encoded = encode()
+    if len(encoded) > MAX_REVIEW_REQUEST_BYTES:
+        raise ValueError(
+            f"complete review request exceeds {MAX_REVIEW_REQUEST_BYTES}-byte budget "
+            "after optional context removal; split the release")
+    context["omitted_over_limit"] = sorted(set(context["omitted_over_limit"]))
+    return encode()
+
+
 def review(home, record):
     from .codex_review import validate_response
     config_path = home / "patch-review.json"
@@ -760,9 +809,7 @@ def review(home, record):
     evidence = {"runtime": record["runtime"], "phase": record["phase"], "test": record["test"],
                 "test_output": Path(record["test"]["log"]).read_text(), "files": {},
                 "context_modules": context}
-    # Omitted, truncated or unresolved modules mean the reviewer lacks evidence
-    # it needs; say so rather than claiming a complete context.
-    context_complete = not (context["omitted_over_limit"] or context["truncated"] or context["unresolved"])
+
     for name, values in record["files"].items():
         texts = {key: _reviewable_text(values[key]) for key in ("before", "after", "runtime_before")}
         # Full after-text for every manifest file: an unchanged dependency has an
@@ -790,15 +837,11 @@ def review(home, record):
         if isinstance(value, str) and value and not value.isspace():
             evidence["rationale"] = value
             break
-    body = json.dumps(evidence, sort_keys=True)
-    reference = "exact scoped patch bytes and test result"
-    request = {"version": 1, "input_hash": hashlib.sha256(body.encode()).hexdigest(), "body": "Review the complete scoped patch and test evidence supplied in context.",
-        "questions": [{"id": "PATCH", "question": review_question(record)}],
-        "context": {"context_complete": context_complete, "evidence_references": [reference], "patch": evidence}}
+    request, encoded = _bounded_review_request(evidence, review_question(record))
     # The outer budget must exceed the reviewer's own model-call budget, or the
     # gate kills a reviewer that would have finished and reports a false refusal.
     outer = _worker_timeout(config)
-    result = json.loads(_worker(config["command"], json.dumps(request).encode(), outer))
+    result = decode_review_response(_worker(config["command"], encoded, outer))
     validate_response(request, result)
     return {"clear": result["results"][0].get("verdict") == "clear", "request_hash": request["input_hash"], "response": result}
 
