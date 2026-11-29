@@ -7,7 +7,9 @@ measured weekly by running the suite under coverage.py). Each is a ratchet again
 someone lowers the baseline, and a missing tool or stale report is UNKNOWN, never green.
 The steward resolves them. CI runs the same script on one interpreter (Python 3.12).
 The coverage checker reports UNKNOWN if the report is unreadable or its total
-does not give a finite percentage from 0 to 100.
+does not give a finite percentage from 0 to 100. Run the lint facet before
+committing Python edits: one new finding fails CI and holds promotion of every
+commit behind it, not only the change that introduced it.
 The weekly producer runs from the live release. Its pytest subprocess imports
 from the measured checkout's `src/` so the tests and imports use the same tree.
 
