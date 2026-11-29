@@ -187,6 +187,19 @@ def test_fresh_redmi_stream_row_with_values_is_ok(tmp_path):
     assert out["status"] == "ok" and out["lux"] == 4.0 and out["battery_raw"] == 0.84
 
 
+def test_live_redmi_clock_skew_uses_effective_age(tmp_path):
+    import os
+
+    now = time.time()
+    log = _redmi_log(tmp_path, [(now - 145, "light lux=4.0 accuracy=3"),
+                                (now - 140, "battery level=0.84 charging=false")])
+    os.utime(log, (now - 1, now - 1))
+    out = hc.redmi_summary(str(tmp_path), now, log_path=log)
+    assert out["status"] == "ok" and out["lux"] == 4.0
+    assert out["raw_age_s"] > 120 and out["age_s"] < 120
+    assert 130 <= out["phone_stamp_lag_s"] <= 150
+
+
 def test_fresh_redmi_heartbeat_without_values_is_unknown(tmp_path):
     now = time.time()
     log = _redmi_log(tmp_path, [(now - 2, "ble_status source=androidbody_bluetooth_api api=33")])

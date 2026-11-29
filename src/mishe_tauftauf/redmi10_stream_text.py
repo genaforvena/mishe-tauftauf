@@ -1,8 +1,7 @@
 """Boundary adapter: decodes the Redmi10 observation stream's log text.
 
 redmi10_stream consumes decoded rows only. Each stream row is an external text
-representation ``<seq> <host_epoch_s> <kind> <key=value ...>``; the decoding of its
-bytes, lines and tokens happens here and nowhere else.
+representation ``<seq> <phone_epoch_s> <kind> <key=value ...>``; the decoding of its
 """
 from __future__ import annotations
 

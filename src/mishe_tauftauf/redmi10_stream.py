@@ -3,11 +3,12 @@
 The phone body appends one row per observation to a log file the host can read.
 This reader only reads the tail of that file. It never writes, never starts or
 signals the body, and never touches the perception unit. Each row is
-``<seq> <host_epoch_s> <kind> <key=value ...>``.
+``<seq> <phone_epoch_s> <kind> <key=value ...>``.
 
-Validity: the freshness of the stream is the age of its newest row. A missing,
-unreadable, unparseable or stale stream is UNKNOWN, and its last values are kept
-only as labelled history, never as current readings.
+Validity: the freshness of the stream is the age of its newest row. When the phone
+clock is demonstrably behind a live log, the per-run host write-time lag corrects
+that age; a stopped log or implausible skew remains UNKNOWN. Last values from an
+UNKNOWN stream are kept only as labelled history, never as current readings.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ SENSE_ID = "sense.body.redmi10.stream"
 DEFAULT_LOG = Path("/home/mesh-home/android-body/.mishe-tauftauf/body/queues/redmi10.observations.log")
 TAIL_BYTES = 65536
 MAX_ROW_AGE_S = 120.0
+MAX_PHONE_LAG_S = 600.0
 
 
 def _tail_lines(path: Path, limit: int = TAIL_BYTES) -> list[str]:
@@ -49,11 +51,28 @@ def _last_values(rows: list[dict]) -> dict[str, object]:
     return last
 
 
+def _live_clock_lag(path: Path, rows: list[dict], newest: float, now: float) -> tuple[float | None, float | None]:
+    """Return (phone stamp lag, file write age) only with live cadence evidence."""
+    try:
+        mtime = os.stat(path).st_mtime
+    except OSError:
+        return None, None
+    write_age = now - mtime
+    lag = mtime - newest
+    epochs = sorted({row["epoch"] for row in rows})
+    cadence = len(epochs) >= 2 and 0 <= epochs[-1] - epochs[-2] <= MAX_ROW_AGE_S
+    if abs(write_age) > MAX_ROW_AGE_S or not cadence or not 0 <= lag <= MAX_PHONE_LAG_S:
+        return None, write_age
+    return lag, write_age
+
+
 def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[str, object]:
     """Stream freshness plus the newest lux, battery and Wi-Fi RSSI values.
 
     Returns a discovery-shaped observation. UNKNOWN when the log cannot be read,
-    holds no parseable row, or its newest row is older than MAX_ROW_AGE_S.
+    holds no parseable row, or its newest row is stale without trustworthy live
+    phone-clock correction. ``row_age_s`` is the effective age; the uncorrected
+    phone-stamp age remains available as ``raw_row_age_s``.
     """
     base = {"id": SENSE_ID, "kind": "read", "source": str(path)}
     try:
@@ -64,26 +83,33 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     if not rows:
         return {**base, "state": "unknown", "sample": "no parseable row in the stream tail"}
     newest = max(row["epoch"] for row in rows)
-    age = now - newest
+    raw_age = now - newest
     last = _last_values(rows)
-    if age > MAX_ROW_AGE_S or age < -MAX_ROW_AGE_S:
-        # Say whether the file is still being written: rows stamped behind the clock on a live
-        # file are a different fault from a dead stream, and the window must tell them apart.
-        try:
-            write_age = f"; file written {now - os.stat(path).st_mtime:.0f}s ago"
-        except OSError:
-            write_age = "; file write time unreadable"
+    lag = 0.0
+    write_age = None
+    if abs(raw_age) > MAX_ROW_AGE_S:
+        lag, write_age = _live_clock_lag(Path(path), rows, newest, now)
+    age = raw_age - (lag or 0.0)
+    timing = {"last_row_epoch": newest, "raw_row_age_s": round(raw_age, 1)}
+    if lag is not None:
+        timing.update(phone_stamp_lag_s=round(lag, 1), row_age_s=round(max(0.0, age), 1),
+                      last_row_effective_epoch=newest + lag)
+    if write_age is not None:
+        timing["file_write_age_s"] = round(write_age, 1)
+    if abs(age) > MAX_ROW_AGE_S:
+        write_note = (f"; file written {write_age:.0f}s ago" if write_age is not None
+                      else "; file write time unreadable")
         return {**base, "state": "unknown",
-                "sample": (f"stream stale or future-dated: newest row {age:.0f}s old{write_age}; "
+                "sample": (f"stream stale or future-dated: newest row {raw_age:.0f}s old{write_note}; "
                            "last values are history only"),
-                "history": last, "last_row_epoch": newest}
+                "history": last, **timing}
     # Freshness is per quantity: a recent row of another kind must not make an old lux or battery value current.
-    current = {name: value for name, value in last.items() if abs(now - value["epoch"]) <= MAX_ROW_AGE_S}
+    current = {name: value for name, value in last.items() if abs(now - value["epoch"] - (lag or 0.0)) <= MAX_ROW_AGE_S}
     history = {name: value for name, value in last.items() if name not in current}
     missing = [name for name in ("lux", "battery", "wifi_rssi_dbm") if name not in current]
     if len(missing) == 3:
         return {**base, "state": "unknown", "sample": "fresh rows carry no current lux, battery or Wi-Fi value",
-                "last_row_epoch": newest, **({"history": history} if history else {})}
+                **timing, **({"history": history} if history else {})}
     parts = []
     if "lux" in current:
         parts.append(f"lux={current['lux']['value']:g}")
@@ -92,8 +118,9 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
         parts.append(f"battery={battery['level']:g} charging={'yes' if battery['charging'] else 'no'}")
     if "wifi_rssi_dbm" in current:
         parts.append(f"wifi_rssi={current['wifi_rssi_dbm']['value']:g}dBm")
+    lag_note = f" (phone stamp lag {lag:.0f}s)" if lag else ""
     return {**base, "state": "verified",
-            "sample": f"{' '.join(parts)} row_age={age:.0f}s"
+            "sample": f"{' '.join(parts)} row_age={max(0.0, age):.0f}s{lag_note}"
                       + (f" (no current {', '.join(missing)})" if missing else ""),
             "values": current, **({"history": history} if history else {}),
-            "last_row_epoch": newest, "row_age_s": round(age, 1)}
+            **timing, "row_age_s": round(max(0.0, age), 1)}

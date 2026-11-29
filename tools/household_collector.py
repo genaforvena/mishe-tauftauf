@@ -24,6 +24,7 @@ import datetime
 import glob
 import importlib.util
 import json
+import math
 import statistics
 import sys
 import time
@@ -248,16 +249,23 @@ def redmi_summary(site: str, now: float, log_path: str | None = None) -> dict:
     last = row.get("last_row_epoch")
     if not isinstance(last, (int, float)):
         return {"status": "unavailable", "reason": str(row.get("sample", "no Redmi10 stream row"))}
-    age = now - float(last)
+    raw_age = now - float(last)
+    reported_age = row.get("row_age_s")
+    age = (float(reported_age) if isinstance(reported_age, (int, float))
+           and math.isfinite(float(reported_age)) and float(reported_age) >= 0 else raw_age)
     v = row.get("values") or {}
-    out = {"age_s": round(age, 1),
+    out = {"age_s": round(age, 1), "raw_age_s": round(raw_age, 1),
            "lux": (v.get("lux") or {}).get("value"),
            "battery_raw": (v.get("battery") or {}).get("level")}
+    lag = row.get("phone_stamp_lag_s")
+    if isinstance(lag, (int, float)):
+        out["phone_stamp_lag_s"] = lag
     if age > REDMI_MAX_AGE_S or age < -REDMI_MAX_AGE_S:
         out["status"] = "stale"
         # The reader's 120 s gate decides freshness first; 900 s only labels a long outage as stale.
         # Naming both keeps phones.jsonl from implying that a 900 s old row was acceptable.
-        last_utc = datetime.datetime.fromtimestamp(float(last), datetime.timezone.utc).strftime("%H:%M:%SZ")
+        effective_last = row.get("last_row_effective_epoch", last)
+        last_utc = datetime.datetime.fromtimestamp(float(effective_last), datetime.timezone.utc).strftime("%H:%M:%SZ")
         out["reason"] = (f"Redmi10 phone last sent a row at {last_utc} ({age / 3600:.1f} h ago; "
                          f"row {age:.0f}s old, reader requires <={MAX_ROW_AGE_S:.0f}s, stale beyond {REDMI_MAX_AGE_S:.0f}s)")
     elif row.get("state") != "verified" or not v:

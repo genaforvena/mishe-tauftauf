@@ -99,6 +99,12 @@ from the `SOUND` rows below it: a stale sound row can mean a dead microphone or 
 never started, and the `LISTENER` line tells the two apart. It carries derived state only, never
 audio content.
 
+The Redmi10 phone age is measured against the host, not blindly against the phone's own drifting clock.
+The reader corrects that offset only when the log is still being written, contains recent row cadence, and
+the measured offset is plausible; it keeps the raw phone-stamp age for diagnosis. A stopped log, a lone
+old row, a future-dated row or an implausible offset remains `UNKNOWN`. Correction applies to each
+quantity separately, so a fresh heartbeat never makes an old light or Wi-Fi reading current.
+
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the
 `mishe-producer-map-render.timer` producer unit, and the `map-render` signal

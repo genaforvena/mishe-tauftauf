@@ -4,8 +4,11 @@ NOW = 1793964600.0
 
 
 def write(tmp_path, lines):
+    import os
+
     path = tmp_path / "redmi10.observations.log"
     path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    os.utime(path, (NOW, NOW))
     return path
 
 
@@ -110,25 +113,98 @@ def test_old_quantity_is_history_even_when_another_kind_is_fresh(tmp_path):
     assert out["values"]["wifi_rssi_dbm"]["value"] == -60.0
 
 
-def test_lagging_live_file_says_it_is_being_written(tmp_path):
+def test_live_file_corrects_phone_clock_lag_per_run(tmp_path):
     import os
 
-    log = tmp_path / "lag.log"
     now = 1_795_952_000.0
-    log.write_text(f"1 {int(now - 140)} lux lux=12.5\n")
-    os.utime(log, (now - 1, now - 1))  # written one second ago
+    for lag in (140, 170):
+        log = tmp_path / f"lag-{lag}.log"
+        log.write_text(
+            f"1 {int(now - lag)} light lux=12.5\n"
+            f"2 {int(now - lag + 5)} battery level=0.88 charging=false\n"
+            f"3 {int(now - lag + 5)} wifi_link_rssi_dbm=-44\n",
+            encoding="utf-8",
+        )
+        os.utime(log, (now - 1, now - 1))
+        out = read_redmi10_stream(log, now=now)
+        assert out["state"] == "verified"
+        assert out["values"]["lux"]["value"] == 12.5
+        assert out["raw_row_age_s"] == lag - 5
+        assert out["row_age_s"] == 1.0
+        assert out["phone_stamp_lag_s"] == lag - 6
+
+
+def test_clock_correction_preserves_per_quantity_age(tmp_path):
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "lag-quantity.log"
+    log.write_text(
+        f"1 {int(now - 340)} light lux=12.5\n"
+        f"2 {int(now - 145)} ble_scan_state windows=0 phase=none\n"
+        f"3 {int(now - 140)} battery level=0.88 charging=false\n"
+        f"4 {int(now - 140)} wifi_link_rssi_dbm=-44\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (now - 1, now - 1))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "verified"
+    assert "lux" not in out["values"] and "lux" in out["history"]
+    assert out["values"]["wifi_rssi_dbm"]["value"] == -44.0
+
+
+def test_lagging_single_old_row_is_not_enough_to_prove_live_cadence(tmp_path):
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "single-old.log"
+    log.write_text(f"1 {int(now - 140)} light lux=12.5\n", encoding="utf-8")
+    os.utime(log, (now - 1, now - 1))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
-    assert "140s old" in out["sample"]
-    assert "file written 1s ago" in out["sample"]
+    assert "140s old" in out["sample"] and "file written 1s ago" in out["sample"]
+
+
+def test_implausible_phone_clock_lag_stays_unknown(tmp_path):
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "implausible-lag.log"
+    log.write_text(
+        f"1 {int(now - 705)} light lux=12.5\n"
+        f"2 {int(now - 700)} battery level=0.88 charging=false\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (now - 1, now - 1))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown" and "history" in out
+
+
+def test_future_dated_phone_rows_stay_unknown(tmp_path):
+    import os
+
+    now = 1_795_952_000.0
+    log = tmp_path / "future.log"
+    log.write_text(
+        f"1 {int(now + 140)} light lux=12.5\n"
+        f"2 {int(now + 145)} battery level=0.88 charging=false\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (now - 1, now - 1))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown" and "future-dated" in out["sample"]
 
 
 def test_dead_file_says_how_long_since_last_write(tmp_path):
     import os
 
-    log = tmp_path / "dead.log"
     now = 1_795_952_000.0
-    log.write_text(f"1 {int(now - 4000)} lux lux=12.5\n")
+    log = tmp_path / "dead.log"
+    log.write_text(
+        f"1 {int(now - 4000)} light lux=12.5\n"
+        f"2 {int(now - 3995)} battery level=0.88 charging=false\n",
+        encoding="utf-8",
+    )
     os.utime(log, (now - 3900, now - 3900))
     out = read_redmi10_stream(log, now=now)
     assert out["state"] == "unknown"
