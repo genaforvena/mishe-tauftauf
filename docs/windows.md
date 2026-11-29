@@ -48,6 +48,13 @@ requires live-log evidence; an uncorrectable stale or future-dated row remains `
 delivery `break` uses the same accepted lag; without that live evidence it keeps the raw phone-stamp break. The exact
 freshness rules are in [Outer windows](outer-windows.md).
 
+`current silence N min (from last ok sample HH:MMZ)` measures the open gap from the last
+fresh collector row, not from the phone's last log row; those clocks can differ by a sampling
+interval. The comparison counts how many completed gaps that ended in the last seven days
+lasted at least as long, excluding the open gap itself. A silence longer than every recent
+gap reads `0/N`, and a silence with no completed gap to compare reads UNKNOWN. Missing or
+malformed history leaves the line out; none of this changes a phone verdict.
+
 When a phone is not current, the `signal ...` line quotes the producer's own reason. A Redmi10
 phone stamp can run a couple of minutes behind the host, so its stamp age is not the length of
 the outage. `stream stopped` leads with the host-measured age of the last log write and labels the
