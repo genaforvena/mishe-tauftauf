@@ -725,12 +725,12 @@ def test_a_rate_limited_candidate_falls_through_and_cools_the_role_only(routed):
     assert eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5) == 0
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     assert [e["event"] for e in events] == ["select", "fallback", "select", "outcome"]
-    assert events[1]["reason"].startswith("rate limited:") and events[1]["scope"] == "role"
+    assert events[1]["reason"].startswith("rate limited:") and events[1]["scope"] == "account"
     state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     key = router.candidate_key(GO)
-    # the cool-off belongs to the role that hit the limit, and it is short: not the 1800 s window
-    assert router.role_key("health", key) in state and key not in state
-    assert state[router.role_key("health", key)] == NOW_MS + router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000
+    # A provider retry-after on a shared free key cools the shared key, not one role.
+    assert key in state
+    assert state[key] == NOW_MS + router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000
 
 
 def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
@@ -755,11 +755,11 @@ def test_a_provider_retry_after_replaces_the_backoff(routed):
     key = router.candidate_key(GO)
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     fallback = events[1]
-    assert fallback["event"] == "fallback" and fallback["scope"] == "role"
+    assert fallback["event"] == "fallback" and fallback["scope"] == "account"
     # The provider asked for 6 h; the cool-off honors it instead of the 300 s backoff.
     assert fallback["cool_off_s"] == 21600.0
     state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
-    assert state[router.role_key("health", key)] == NOW_MS + 21600000
+    assert state[key] == NOW_MS + 21600000
 
 
 def test_a_retry_after_above_eight_hours_is_capped(routed):
@@ -768,10 +768,10 @@ def test_a_retry_after_above_eight_hours_is_capped(routed):
     eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5)
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     fallback = events[1]
-    assert fallback["event"] == "fallback" and fallback["scope"] == "role"
+    assert fallback["event"] == "fallback" and fallback["scope"] == "account"
     assert fallback["cool_off_s"] == router.MAX_RETRY_AFTER_COOL_OFF_S
     state = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
-    assert state[router.role_key("health", router.candidate_key(GO))] == NOW_MS + router.MAX_RETRY_AFTER_COOL_OFF_S * 1000
+    assert state[router.candidate_key(GO)] == NOW_MS + router.MAX_RETRY_AFTER_COOL_OFF_S * 1000
 
 
 def test_a_daily_free_cap_cools_the_account_for_the_stated_reset(routed):
@@ -827,7 +827,7 @@ def test_a_retry_after_without_the_provider_marker_keeps_the_backoff(routed):
     eng.run(routed / "p.md", env=_env(routed, "k30"), cwd=routed, timeout=5)
     events = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()]
     fallback = events[1]
-    assert fallback["event"] == "fallback" and fallback["scope"] == "role"
+    assert fallback["event"] == "fallback" and fallback["scope"] == "account"
     # No retry-after-ms in the refusal: the doubling backoff stays.
     assert fallback["cool_off_s"] == router.DEFAULT_RATE_LIMIT_COOL_OFF_S
 

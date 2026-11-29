@@ -865,10 +865,14 @@ class RoutedEngine:
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
                     off = self.rate_limit_cool_off_ms(self.role, key)
+                # A provider-stated retry-after on a shared free key is a refusal of the key, not
+                # of one role: every role selecting it within the window hits the same 429 (observed
+                # 2026-11-29: six roles within seconds). Cool the shared key so all roles skip rather
+                # than each paying the refusal. Evidence: analysis/steward-429-retry-after-scope-20261129.md.
                 record(self.home, {**attempt, "event": "fallback",
-                                   "reason": f"rate limited: {exc}", "scope": "role",
+                                   "reason": f"rate limited: {exc}", "scope": "account",
                                    "cool_off_s": off / 1000}, now_ms=now)
-                self._cool(cand, now, role_only=True, off_ms=off)
+                self._cool(cand, now, role_only=False, off_ms=off)
                 tried.add(key)
                 continue
             except EngineRejected as exc:
