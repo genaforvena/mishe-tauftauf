@@ -573,6 +573,16 @@ and one record decision. Limits: two samples on a busy host, so the ~1.6 CPU-s
 user portion is measured but its exact floor on a calm host is UNKNOWN; as in
 10.76, fold-specific peak RSS stays UNKNOWN.
 
+The scheduled producer then measured the same new pin at 19:30:37Z: senses
+forced 4.070 + 4.165 = 8.235 CPU-s (`mishe-records` 2.893, `mishe-tape` 1.272)
+and genome 3.853 + 4.005 = 7.858 (records 2.788, tape 1.217); both live reads
+0.179/0.322 CPU-s with equal view digests, `over: []`, memory pressure 0 and
+16.4 GB available. Its senses digest `cd5b6b52c50ba781` and 197,397 decisions
+match probe B exactly — independent same-pin agreement — while its child total
+is lower than probe B's 3.115 CPU-s, consistent with the system-time variance
+above. The producer's scheduled sample, not this wake's probe, is the detector
+observation for the new pin.
+
 Decision: no code slice from this variance. The next candidate is the
 `mishe-records` user-time portion only. Its golden differential contract is
 an identical forced-fold view digest and identical `V`/`N`/`S` record decisions
@@ -592,7 +602,7 @@ pin=$(readlink -f "$site/runtime/current")
 tmp=$(mktemp -d)
 for v in forced live; do
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$pin/src" PYTHONPYCACHEPREFIX="$tmp" \
-    .venv/bin/python "$site/artifacts/rust-plan-20261107/child-usertime-20261129.py" \
+    "$site/.venv/bin/python" "$site/artifacts/rust-plan-20261107/child-usertime-20261129.py" \
     "$site" senses "$v"
 done
 ```
