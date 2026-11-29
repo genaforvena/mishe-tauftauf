@@ -498,3 +498,45 @@ jq -r '[.role, .fold_path, ((.cpu_s//0)+(.children_cpu_s//0)|tostring)] | @tsv' 
   END {for(k in s) printf "%-24s n=%-4d total=%.2f mean=%.3f max=%.3f\n",
        k,n[k],s[k],s[k]/n[k],m[k]}' | sort
 ```
+
+### 10.76 Role cost is bytes folded, not a distinct seam (2026-11-29)
+
+The size confounder left open in 10.75 is decided. Comparing the cache sizes
+read at 18:41Z from `feed.role-cache/*.json` with the per-role mean `extend`
+CPU from 10.75 (18:39Z tally):
+
+| role | cache MB | mean extend CPU-s |
+| --- | ---: | ---: |
+| senses | 9.347 | 0.287 |
+| genome | 7.181 | 0.225 |
+| health | 6.865 | 0.217 |
+| pub | 5.851 | 0.190 |
+| field-review | 4.572 | 0.158 |
+| steward | 2.280 | 0.074 |
+| docs | 1.451 | 0.057 |
+| network | 0.463 | 0.025 |
+| rust-plan | 0.436 | 0.023 |
+| system1 | 0.426 | 0.026 |
+| operator | 0.423 | 0.027 |
+
+Least-squares fit across those 11 pairs: 0.0298 CPU-s per MB plus 0.0127 CPU-s
+fixed, r = 0.9991. The role differences are explained by how many view bytes
+the extension folds; no role has a distinct hot path worth a Rust slice. The
+largest live read, senses at 9.3 MB, still costs about 0.29 CPU-s against the
+7–9 CPU-s forced full fold measured in 10.70 and 10.72.
+
+Limits: cache sizes are present-day snapshots, means span six hours and 14
+releases, and this is cross-sectional, not a per-row regression. It does not
+give fold-specific peak RSS or a cold-fold CPU cost; those stay UNKNOWN.
+Standing answer unchanged: keep Python and the sampler; revisit only on the
+10.74 full-fold or failed-read trigger.
+
+Reproduce:
+
+```sh
+site=/home/mesh-home/mishe-tauftauf/.mishe-tauftauf
+ls -l "$site/feed.role-cache"/*.json \
+| awk '{printf "%-28s %.6f\n", $9, $5/1000000}'
+# Fit the MB column against the mean CPU-s column from 10.75 with awk:
+# slope=(n*sxy-sx*sy)/(n*sxx-sx*sx), intercept=(sy-slope*sx)/n
+```
