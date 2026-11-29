@@ -229,6 +229,13 @@ def main(argv=None) -> int:
             elif reread["below"]:
                 still_below.append(reread)
         suspects = still_below
+    if suspects:
+        # A confirmed low floor determines RED. Report it before another
+        # /proc scan for unreadable units can fail.
+        for row in suspects:
+            print(f"wake-memory-floor: RED {row['unit']} memory.high={row['high']} below the "
+                  f"declared floor {floor} for {args.persist:g}s", file=sys.stderr)
+        return 2
     if unreadable:
         # A oneshot whose last process exits between the /proc listing and the
         # memory.high read has no cgroup left to judge (2026-11-29 12:21Z: the
@@ -243,11 +250,6 @@ def main(argv=None) -> int:
         finished = {row["unit"] for row in unreadable if row["unit"] not in present_now}
         unreadable = [row for row in unreadable if row["unit"] not in finished]
         first = [row for row in first if row["unit"] not in finished]
-    if suspects:
-        for row in suspects:
-            print(f"wake-memory-floor: RED {row['unit']} memory.high={row['high']} below the "
-                  f"declared floor {floor} for {args.persist:g}s", file=sys.stderr)
-        return 2
     if unreadable:
         for row in unreadable:
             print(f"wake-memory-floor: {row['unit']} memory.high is unreadable while it has "

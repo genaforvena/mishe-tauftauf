@@ -148,6 +148,29 @@ def test_a_vanished_oneshot_does_not_hide_a_real_low_floor(check, monkeypatch, c
     assert "mishe-producer-ci.service" not in text
 
 
+def test_failed_unreadable_rescan_preserves_confirmed_low_floor(check, monkeypatch, capsys, tmp_path):
+    low_unit = "mishe-wake@health.service"
+    unreadable = tmp_path / "unreadable"
+    unreadable.mkdir()
+    leaves = {
+        low_unit: leaf(tmp_path, "low", 1073741824),
+        "mishe-producer-ci.service": unreadable,
+    }
+    scans = iter((leaves, leaves))
+
+    def guarded_leaves(root=check.PROC):
+        snapshot = next(scans, None)
+        if snapshot is None:
+            raise check.Undecidable("cannot enumerate /proc: simulated")
+        return snapshot
+
+    monkeypatch.setattr(check, "guarded_leaves", guarded_leaves)
+    code = check.main(["--floor", str(FLOOR), "--persist", "0"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert f"RED {low_unit} memory.high=1073741824" in captured.err
+
+
 def test_a_below_floor_oneshot_that_finishes_is_not_a_fault(check, monkeypatch, capsys, tmp_path):
     """A producer sampled below floor whose process exits during the confirmation
     window must not page health: its cgroup is gone, so no floor was violated. A
