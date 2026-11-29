@@ -39,3 +39,9 @@ has been scored against what the household actually says. Below the cameras are 
 sound level (no speech is kept), the daylight and a provisional daily rhythm:
 
 ![The senses window: coarse camera grids, phones, sound level, daylight and rhythm, and UNKNOWN where nothing is validated](screens/senses-window.png)
+
+The phone block can show two ages. `phone row N s old at reading` is the stream row's age when
+Mishe last read it; `reading N min old` is the age of that saved reading now. A delayed reader
+is not phone silence, and a newer row of one quantity does not refresh another. For Redmi10,
+host-time correction requires live-log evidence; future-dated or implausible rows remain
+`UNKNOWN`. The exact freshness rules are in [Outer windows](outer-windows.md).

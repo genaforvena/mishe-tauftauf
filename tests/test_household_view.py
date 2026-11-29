@@ -152,6 +152,14 @@ def test_phones_render_note3_sampler_and_redmi10_battery(tmp_path, monkeypatch):
     lines = hv.draw().splitlines()
     phones = [l for l in lines if l.startswith("  redmi10")]
     assert "  redmi10  battery=92%  charging=yes  (row 5s old)" in phones
+    # A fresh snapshot can still carry a phone-clock-skewed raw epoch. Prefer the
+    # stream reader's corrected row age even when the saved reading itself is new.
+    stream_row(row_age_s=5,
+               values={"battery": {"level": 0.92, "charging": True, "epoch": now - 605}})
+    lines = hv.draw().splitlines()
+    phones = [l for l in lines if l.startswith("  redmi10")]
+    assert "  redmi10  battery=92%  charging=yes  (row 5s old)" in phones
+    assert not any("row 605s old" in l for l in phones)
     # a lagging discovery snapshot must not be drawn as phone silence: the row was
     # 5s old when read 10 min ago, even though the battery epoch now looks 605s old
     import os

@@ -697,11 +697,14 @@ def draw():
         charging = "yes" if bat.get("charging") else "no"
         if current:
             fresh = redmi10_reading_freshness()
-            if fresh is not None and fresh[1] >= 120:
+            if fresh is not None:
                 row_age, snapshot_age = fresh
-                out.append(f"  redmi10  battery={pct}  charging={charging}  "
-                           f"(phone row {row_age:.0f}s old at reading; reading {snapshot_age/60:.0f} min old — "
-                           f"live row may be fresher)")
+                if snapshot_age >= 120:
+                    out.append(f"  redmi10  battery={pct}  charging={charging}  "
+                               f"(phone row {row_age:.0f}s old at reading; reading {snapshot_age/60:.0f} min old — "
+                               f"live row may be fresher)")
+                else:
+                    out.append(f"  redmi10  battery={pct}  charging={charging}  (row {row_age:.0f}s old)")
             else:
                 out.append(f"  redmi10  battery={pct}  charging={charging}  (row {age:.0f}s old)")
         else:
