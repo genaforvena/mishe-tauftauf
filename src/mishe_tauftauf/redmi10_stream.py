@@ -67,8 +67,15 @@ def read_redmi10_stream(path: Path | str = DEFAULT_LOG, *, now: float) -> dict[s
     age = now - newest
     last = _last_values(rows)
     if age > MAX_ROW_AGE_S or age < -MAX_ROW_AGE_S:
+        # Say whether the file is still being written: rows stamped behind the clock on a live
+        # file are a different fault from a dead stream, and the window must tell them apart.
+        try:
+            write_age = f"; file written {now - os.stat(path).st_mtime:.0f}s ago"
+        except OSError:
+            write_age = "; file write time unreadable"
         return {**base, "state": "unknown",
-                "sample": f"stream stale or future-dated: newest row {age:.0f}s old; last values are history only",
+                "sample": (f"stream stale or future-dated: newest row {age:.0f}s old{write_age}; "
+                           "last values are history only"),
                 "history": last, "last_row_epoch": newest}
     # Freshness is per quantity: a recent row of another kind must not make an old lux or battery value current.
     current = {name: value for name, value in last.items() if abs(now - value["epoch"]) <= MAX_ROW_AGE_S}

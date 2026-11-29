@@ -108,3 +108,28 @@ def test_old_quantity_is_history_even_when_another_kind_is_fresh(tmp_path):
     assert "lux" not in out["values"] and "lux" in out["history"]
     assert "lux=" not in out["sample"] and "no current lux" in out["sample"]
     assert out["values"]["wifi_rssi_dbm"]["value"] == -60.0
+
+
+def test_lagging_live_file_says_it_is_being_written(tmp_path):
+    import os
+
+    log = tmp_path / "lag.log"
+    now = 1_795_952_000.0
+    log.write_text(f"1 {int(now - 140)} lux lux=12.5\n")
+    os.utime(log, (now - 1, now - 1))  # written one second ago
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown"
+    assert "140s old" in out["sample"]
+    assert "file written 1s ago" in out["sample"]
+
+
+def test_dead_file_says_how_long_since_last_write(tmp_path):
+    import os
+
+    log = tmp_path / "dead.log"
+    now = 1_795_952_000.0
+    log.write_text(f"1 {int(now - 4000)} lux lux=12.5\n")
+    os.utime(log, (now - 3900, now - 3900))
+    out = read_redmi10_stream(log, now=now)
+    assert out["state"] == "unknown"
+    assert "file written 3900s ago" in out["sample"]
