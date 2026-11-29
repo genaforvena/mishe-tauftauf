@@ -486,3 +486,32 @@ def test_check_units_does_not_pass_a_reload_that_times_out(tmp_path, monkeypatch
 
     with pytest.raises(subprocess.TimeoutExpired):
         po.check_units(home, stable, show=show, sleep=lambda s: None, reload=reload, deadline=5.0)
+
+
+def test_drain_exempts_an_old_invocation_already_running_on_the_observed_pin(tmp_path):
+    # rollback: the restored pin's own consumer started before the rollback flip; it is not old
+    restored = tmp_path / "restored" / "src"
+    failed = tmp_path / "failed" / "src"
+    rows = {
+        "mishe-wake@genome.service": {"Environment": f"PYTHONPATH={restored}"},
+        "mishe-wake@steward.service": {"Environment": f"PYTHONPATH={failed}"},
+    }
+
+    def pending(record, inventory_rows):
+        return [{"unit": unit, "invocation": unit, "start_us": 1, "pids": [1]} for unit in rows]
+
+    with pytest.raises(ValueError) as caught:
+        po.drain_old(tmp_path, 5, timeout=0.0, sleep=lambda s: None, inventory=lambda h: rows,
+                     pending_old=pending, expected=restored)
+    message = str(caught.value)
+    assert "mishe-wake@steward.service" in message
+    assert "mishe-wake@genome.service" not in message.split("last_observed_pending")[0]
+
+
+def test_drain_returns_when_only_the_observed_pin_remains(tmp_path):
+    pin = tmp_path / "pin" / "src"
+    rows = {"mishe-wake@genome.service": {"Environment": f"PYTHONPATH={pin}"}}
+    assert po.drain_old(tmp_path, 5, timeout=0.0, sleep=lambda s: None, inventory=lambda h: rows,
+                        pending_old=lambda r, i: [{"unit": "mishe-wake@genome.service", "invocation": "x",
+                                                   "start_us": 1, "pids": [1]}],
+                        expected=pin) == 0

@@ -115,9 +115,22 @@ def check_wrappers(home: Path, stable: Path, sha: str) -> None:
             raise ValueError(f"operator wrapper {name} does not name the stable pointer alone")
 
 
+def _on_pin(row: dict, expected: Path) -> bool:
+    from .work_boundary import pythonpath_entries
+    pins = pythonpath_entries(row.get("Environment", ""))
+    return bool(pins) and all(Path(pin).resolve() == Path(expected).resolve() for pin in pins)
+
+
 def drain_old(home: Path, cutoff_us: int, *, timeout: float = DRAIN_TIMEOUT_S, sleep=time.sleep,
-              inventory=fence.inventory, pending_old=fence.pending_old, deadline=None) -> int:
-    """Wait until no pinned consumer invocation that started at or before the cutoff is still running."""
+              inventory=fence.inventory, pending_old=fence.pending_old, deadline=None,
+              expected: Path | None = None) -> int:
+    """Wait until no pinned consumer invocation that started at or before the cutoff is still running.
+
+    ``expected`` is the observed release's ``src``. An invocation already running on that pin is not
+    old: a rollback observes the restored pin, whose own consumers started before the rollback flip
+    and cannot overwrite it (2026-11-29 deliver-run-235105: the rollback probe waited on
+    mishe-wake@genome.service, which runs on the restored pin, and recorded UNKNOWN).
+    """
     record = {"cutoff_us": cutoff_us, "before": {}}
     until = time.monotonic() + timeout
     if deadline is not None:
@@ -127,7 +140,9 @@ def drain_old(home: Path, cutoff_us: int, *, timeout: float = DRAIN_TIMEOUT_S, s
     last_rows = None  # the most recent successful read that still held old invocations
     while True:
         try:
-            pending = [row for row in pending_old(record, inventory(home)) if not (own and row["invocation"] == own)]
+            rows = inventory(home)
+            pending = [row for row in pending_old(record, rows) if not (own and row["invocation"] == own)
+                       and not (expected is not None and _on_pin(rows.get(row["unit"], {}), expected))]
             if pending:
                 last_rows = pending
         except ValueError as exc:
@@ -178,7 +193,7 @@ def observe(home: Path, release: Path, *, cutoff_us: int | None,
     _check_deadline(deadline, "fixed checks")
     rearm = None
     if cutoff_us is not None:
-        drain_old(home, cutoff_us, deadline=deadline,
+        drain_old(home, cutoff_us, deadline=deadline, expected=stable / "src",
                   inventory=(lambda h: fence.inventory(h, deadline=deadline)))
         # ``arm.due`` re-arms the next-due timer when its handler exits, with the release that handler
         # runs. An old invocation that outlived the activation's own arm is therefore the last writer:
