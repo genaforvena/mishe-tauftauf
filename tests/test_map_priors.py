@@ -161,3 +161,36 @@ def test_per_hour_evidence_recorded_even_when_aggregate_not_adopted(tmp_path):
     assert cell["heldout_n"] == 1
     assert cell["brier_learned"] < cell["brier_hand_set"]
     assert cell["beats_hand_set"] is True
+
+
+def test_train_only_threshold_refuses_leaked_holdout_win(tmp_path):
+    # Counterexample: twelve quiet training hours at 0.2, twenty-four active held-out hours
+    # at 0.9. A median over both windows is 0.9, so both windows label quiet and the learned
+    # 0.0 prior "wins" the held-out night window. A training-only median of 0.2 labels the
+    # held-out hours active, so the same 0.0 prior loses and the hand-set value is kept.
+    rows = []
+    for d in (8, 9, 10):
+        for h in (0, 1, 2, 3):
+            rows.append(_row(d, h, 0.2))
+    for d in range(6):
+        for h in (0, 1, 2, 3):
+            rows.append(_row(d, h, 0.9))
+    out = mp.build(str(_site(tmp_path, rows)), datetime.datetime.now(UTC))
+    bedroom = out["rooms"]["bedroom"]
+    assert bedroom["median_motion"] == 0.2
+    assert bedroom["train_hours"] == 12
+    night = out["night_bedroom"]
+    assert night["heldout_n"] == 24
+    assert night["adopted"] is False
+    assert night["brier_learned"] > night["brier_hand_set"]
+    assert "hand-set" in night["reason"]
+
+
+def test_no_training_hours_keeps_hand_set_unknown(tmp_path):
+    # Every camera-available hour falls inside the holdout window: there is nothing to fit.
+    rows = [_row(d, h, 0.9) for d in range(6) for h in (0, 1, 2, 3)]
+    out = mp.build(str(_site(tmp_path, rows)), datetime.datetime.now(UTC))
+    night = out["night_bedroom"]
+    assert night["adopted"] is False
+    assert "training hours" in night["reason"]
+    assert "bedroom" not in out["rooms"]

@@ -4,7 +4,7 @@
 Reads SITE/features/house-hourly.jsonl (tools/household_features.py) and, for each room with
 bedroom camera motion, learns the probability that the room's "presence proxy" is active at each
 UTC hour of day. The proxy is deliberately crude and is named as such: an hour is active when the
-room's camera motion is above the median of all its observed hours. It is a stand-in for occupancy,
+room's camera motion is above the median of its training hours. It is a stand-in for occupancy,
 not occupancy; no labels and no people are involved.
 
 Training: hours before the cut (the last HOLDOUT_DAYS days are held out). Only hours whose
@@ -144,9 +144,16 @@ def build(site, now):
         out["night_bedroom"]["reason"] = ("newest camera-available hour is %.0f h old (limit %d h): "
                                           "feature store stale, hand-set %.1f kept" % (age_h, STALE_HOURS, HAND_NIGHT))
         return out
-    median = statistics.median(m for _, m in series)
     cut = series[-1][0] - dt.timedelta(days=HOLDOUT_DAYS)
-    train = [(t, 1 if m > median else 0) for t, m in series if t < cut]
+    train_raw = [(t, m) for t, m in series if t < cut]
+    if len(train_raw) < 2:
+        out["night_bedroom"]["reason"] = ("too few camera-available training hours (%d of %d): UNKNOWN"
+                                           % (len(train_raw), len(series)))
+        return out
+    # The threshold must come from training hours only: a median over train and held-out rows
+    # derives the scoring labels from the data they are scored on and can fake a held-out win.
+    median = statistics.median(m for _, m in train_raw)
+    train = [(t, 1 if m > median else 0) for t, m in train_raw]
     test = [(t, 1 if m > median else 0) for t, m in series if t >= cut]
 
     counts = {h: [0, 0] for h in range(24)}
