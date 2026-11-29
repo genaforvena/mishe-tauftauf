@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Detector: the root drive's sub-threshold band is rising (lead signal for root-fs-stall).
 
-root-fs-stall goes RED only on a probe >= 5 s. Its quiet line has shown, since 2026-11-24,
-that the rate of 1 s+ root probes climbs for a window or more before a 5 s cliff. This
-detector promotes that rise to its own verdict so it is not only visible on a quiet line.
+root-fs-stall goes RED only on a probe >= 5 s. A 2026-11-29 backtest over 9.31 days, using
+this check's reader and the same >= 1 s rate rule, measured a cliff in the next hour on
+45.7% of rising minutes versus a 24.0% base rate (3121 minutes, lift 1.90). Where a cliff
+episode was preceded by a rise, the median lead was 33 min. It is a partial lead, not a
+cliff detector: 14 of 68 cliff episodes had no rising minute in the prior hour, so
+root-fs-stall stays the RED for the cliff. This detector promotes the rise to its own
+verdict instead of leaving it on a quiet line. Earlier backtests that used the per-minute
+`slow` summary counted probes >= 0.3 s, not >= 1 s, and understated the lead.
 Its line also names the worst 1 s+ fsync in the window and how long ago it happened, so a reader
 can tell whether the rise is still live.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
