@@ -172,6 +172,46 @@ def test_phones_render_note3_sampler_and_redmi10_battery(tmp_path, monkeypatch):
     assert any("phone row 5s old at reading" in l and "reading 10 min old" in l for l in phones)
 
 
+
+
+def test_redmi10_acceleration_line_separates_channel_stop_from_stream_stop():
+    now = 1795993600.0
+    accel = {"acceleration_unavailable_reason": "stale",
+             "acceleration_unavailable_age_ms": 14_170_263.0,
+             "acceleration_unavailable_epoch_s": 1_795_991_039}
+    line = hv.redmi10_acceleration_line(accel, now=now)
+    assert line == ("  redmi10  acceleration stale (phone-reported 3.9h without usable values; "
+                    "rows to 22:23Z phone stamp)")
+    # The 3.9 h is the phone's acceleration count, not the age of the phone stream:
+    # rows still arrived at 22:23Z, 0.7 h before this draw.
+    assert "phone-age" not in line
+    assert now - accel["acceleration_unavailable_epoch_s"] < 3600
+
+    # A shorter count with the same last row must print a shorter silence.
+    accel["acceleration_unavailable_age_ms"] = 3_600_000.0
+    assert "phone-reported 1.0h without usable values" in hv.redmi10_acceleration_line(accel, now=now)
+
+
+def test_redmi10_acceleration_line_fails_closed():
+    base = {"acceleration_unavailable_reason": "stale",
+            "acceleration_unavailable_epoch_s": 1_795_991_039}
+    now = 1795993600.0
+    assert hv.redmi10_acceleration_line({"motion_ratio": 0.5}, now=now) is None
+    assert hv.redmi10_acceleration_line({**base, "acceleration_unavailable_reason": None}, now=now) is None
+
+    bad_age = hv.redmi10_acceleration_line({**base, "acceleration_unavailable_age_ms": -5}, now=now)
+    assert "without usable values" not in bad_age and "rows to 22:23Z" in bad_age
+    nan_age = hv.redmi10_acceleration_line({**base, "acceleration_unavailable_age_ms": float("nan")}, now=now)
+    assert "without usable values" not in nan_age
+
+    future = hv.redmi10_acceleration_line({**base, "acceleration_unavailable_epoch_s": now + 3600}, now=now)
+    assert "rows to" not in future
+    string_epoch = hv.redmi10_acceleration_line({**base, "acceleration_unavailable_epoch_s": "1795991039"}, now=now)
+    assert "rows to" not in string_epoch
+    assert hv.redmi10_acceleration_line({"acceleration_unavailable_reason": "stale"}, now=now) == (
+        "  redmi10  acceleration stale")
+
+
 def test_redmi10_reading_freshness_fails_closed_without_a_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "LATEST", tmp_path / "absent.json")
     assert hv.redmi10_reading_freshness(1794342600.0) is None

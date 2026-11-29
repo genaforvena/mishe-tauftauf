@@ -7,6 +7,7 @@ spatial/work/household/signatures.jsonl, and redraws a text/ASCII picture.
 Anything not measured or not validated is shown as UNKNOWN, never guessed as fact.
 """
 import hashlib
+import math
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
@@ -289,6 +291,34 @@ def redmi10_acceleration_status(now=None):
         return result
     except (OSError, ValueError, ImportError, AttributeError) as exc:
         return {"error": str(exc)[:100]}
+
+
+def redmi10_acceleration_line(accel, now=None):
+    """Describe a missing acceleration channel without merging two different stops.
+
+    ``age_ms`` is the producer's count since usable values, and the row epoch is
+    its own stamp; neither is a host wall-clock age. Naming both lets a reader see
+    that the acceleration channel can die hours before the phone stream stops.
+    Missing, non-finite or future-dated values are omitted, never guessed.
+    """
+    reason = accel.get("acceleration_unavailable_reason")
+    if not reason:
+        return None
+    now = time.time() if now is None else now
+    parts = []
+    age_ms = accel.get("acceleration_unavailable_age_ms")
+    if isinstance(age_ms, (int, float)) and math.isfinite(age_ms) and age_ms >= 0:
+        parts.append(f"phone-reported {age_ms / 3_600_000.0:.1f}h without usable values")
+    epoch = accel.get("acceleration_unavailable_epoch_s")
+    if isinstance(epoch, (int, float)) and math.isfinite(epoch) and 0 < epoch <= now + 300:
+        try:
+            stamp = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%H:%MZ")
+        except (ValueError, OverflowError, OSError):
+            stamp = None
+        if stamp:
+            parts.append(f"rows to {stamp} phone stamp")
+    suffix = f" ({'; '.join(parts)})" if parts else ""
+    return f"  redmi10  acceleration {reason}{suffix}"
 
 
 def _read_phone_rows():
@@ -774,15 +804,11 @@ def draw():
     if "error" in accel:
         out.append(f"  redmi10  acceleration UNKNOWN ({accel['error']})")
     elif "acceleration_unavailable_reason" in accel:
-        reason = accel["acceleration_unavailable_reason"]
-        age_ms = accel.get("acceleration_unavailable_age_ms")
-        if reason and age_ms is not None:
-            age_h = age_ms / 3_600_000.0
-            out.append(f"  redmi10  acceleration {reason} ({age_h:.1f}h phone-age)")
-        elif reason:
-            out.append(f"  redmi10  acceleration {reason}")
-        else:
+        line = redmi10_acceleration_line(accel)
+        if line is None:
             out.append(f"  redmi10  acceleration present (motion={accel.get('motion_ratio', 0):.1%})")
+        else:
+            out.append(line)
     else:
         out.append("  redmi10  acceleration UNKNOWN (no dense baseline)")
 
