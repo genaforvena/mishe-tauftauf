@@ -7,6 +7,8 @@ still owed. It reads the engine routing ledger and retained streams. A timeout, 
 without a yield, or a short OMP or Codex stream showing a completed tool without a yield can make the
 check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
 label no-yield cases.
+The declared event names the newest arrival, not the whole window: an older discard aging out leaves
+the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 
 Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (missing or malformed ledger or stream evidence).
 """
@@ -93,7 +95,7 @@ def evaluate(events, home, now):
     """Return (exit_code, message, stable incident digest) for decoded ledger events."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
                                    "bytes": 0, "newest_at": 0.0})
-    incidents = set()
+    incidents = {}
     unavailable = []
     malformed = 0
     for ev in events:
@@ -136,8 +138,9 @@ def evaluate(events, home, now):
         slot["roles"].add(ev["role"])
         slot["bytes"] += size
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
-        incidents.add(json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
-                                 separators=(",", ":")))
+        row = json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
+                         separators=(",", ":"))
+        incidents[row] = ev["at"]
     if malformed:
         unavailable.insert(0, f"malformed routing ledger records in retained tail: {malformed}")
     missing_detail = "; unclassified: " + "; ".join(unavailable) if unavailable else ""
@@ -152,7 +155,13 @@ def evaluate(events, home, now):
         parts.append(f"{key}: {slot['count']} discarded wake(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago")
     total = sum(s["count"] for _, s in ranked)
-    event = hashlib.sha256("\n".join(sorted(incidents)).encode("utf-8")).hexdigest()[:16]
+    if incidents:
+        # A new discard has a later timestamp; expirations of older rows leave the newest untouched.
+        newest_at = max(incidents.values())
+        arrivals = [row for row, at in incidents.items() if at == newest_at]
+        event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
+    else:
+        event = None
     return 2, f"wake-waste: {total} discarded wake(s) in the last 2 h -> " + "; ".join(parts) + missing_detail, event
 
 

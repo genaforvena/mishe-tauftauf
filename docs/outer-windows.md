@@ -91,9 +91,11 @@ unless there is a confirmed discard. A confirmed discard stays RED and the outpu
 also reports how many ledger rows could not be read.
 
 `wake-waste` identifies the set of discarded wakes currently in its two-hour window.
-The identity changes when a discard enters or leaves the set. An older discard aging
-out while others remain can therefore wake a subscriber on RED. A lower count can
-also hide a new arrival if several older discards left on the same run.
+Its declared event names the newest discard: a new arrival creates a new edge while an older
+discard aging out leaves the event alone even though the count falls. When the newest discard
+ages out, no confirmed incident remains and the reading goes GREEN.
+A lower count can still hide an unclassified arrival; compare the ledger and producer journal
+before treating a falling count as recovery.
 
 Recover the last investigated RED sample and its UTC time from the producer journal.
 Each run replaces the detail file, so use the journal for earlier samples.
