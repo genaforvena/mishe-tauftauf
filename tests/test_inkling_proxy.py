@@ -1,0 +1,88 @@
+"""Contract tests for the tracked Inkling OpenAI shim, without a live upstream."""
+from __future__ import annotations
+
+import http.client
+import json
+import threading
+
+import pytest
+
+from tools import inkling_proxy as proxy
+
+
+@pytest.fixture(autouse=True)
+def no_proxy_log(monkeypatch):
+    monkeypatch.setattr(proxy, "dbg", lambda *args: None)
+
+
+@pytest.fixture
+def local_proxy():
+    server = proxy.ThreadingHTTPServer(("127.0.0.1", 0), proxy.H)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_native_calls_are_normalized_and_finished():
+    msg = {"content": "", "reasoning_content": "thinking", "tool_calls": [
+        {"id": "call-1", "type": "function",
+         "function": {"name": "bash", "arguments": {"command": "echo OK"}}},
+        {"id": "call-2", "type": "function",
+         "function": {"name": "write", "arguments": '{"path":"wall.md","content":"done"}'}},
+        {"id": "call-3", "type": "function",
+         "function": {"name": "undeclared", "arguments": "{}"}},
+    ]}
+    expected = [
+        {"id": "call-1", "type": "function",
+         "function": {"name": "bash", "arguments": '{"command":"echo OK"}'}},
+        {"id": "call-2", "type": "function",
+         "function": {"name": "write", "arguments": '{"path":"wall.md","content":"done"}'}},
+    ]
+
+    assert proxy.native_tool_calls(msg, {"bash", "write"}) == expected
+    out, finish = proxy.finished(msg, {"bash", "write"}, "tool_calls")
+    assert finish == "tool_calls"
+    assert out == {"role": "assistant", "content": None, "reasoning_content": "thinking",
+                   "tool_calls": expected}
+
+
+def test_declared_tools_use_auto_tool_choice():
+    tools = [{"type": "function", "function": {"name": "bash"}}]
+    req = {"messages": [{"role": "user", "content": "go"}], "tools": tools, "stream": True}
+
+    body = json.loads(proxy.upstream_request(req, True).data)
+
+    assert body["tool_choice"] == "auto"
+    assert body["tools"] == tools
+    assert body["stream"] is True
+    assert body["stream_options"] == {"include_usage": True}
+
+
+@pytest.mark.parametrize("body", [b'{"messages":', b"not json", b'"unterminated'])
+def test_malformed_json_returns_400_without_upstream(local_proxy, monkeypatch, body):
+    upstream_calls = []
+
+    def unexpected_upstream(*args, **kwargs):
+        upstream_calls.append((args, kwargs))
+        raise AssertionError("malformed JSON reached the upstream")
+
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", unexpected_upstream)
+    conn = http.client.HTTPConnection("127.0.0.1", local_proxy, timeout=5)
+    try:
+        conn.request("POST", "/v1/chat/completions", body=body,
+                     headers={"Content-Type": "application/json", "Connection": "close"})
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+    finally:
+        conn.close()
+
+    assert response.status == 400
+    assert response.getheader("Content-Type") == "application/json"
+    assert payload == {"error": {"message": "invalid JSON body", "type": "invalid_request_error",
+                                 "param": None, "code": "invalid_json"}}
+    assert upstream_calls == []

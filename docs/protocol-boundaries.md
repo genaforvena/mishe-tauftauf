@@ -188,6 +188,13 @@ router consumes:
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
   (five-hour and seven-day windows, percentage used and reset times).
 
+`tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary. It
+decodes request JSON, declared tool names, server-sent event JSON, native and
+textual tool calls, and the two bounded harness markers used to stop repeated
+tool loops. Malformed request JSON returns HTTP 400 without contacting the
+upstream; malformed upstream events end the stream rather than inventing a call.
+Ordinary message prose stays opaque except for those named harness markers.
+
 `claude_quota_text.py` is the only one currently named in a shipped reader page
 (`docs/claude-quota.md`). The other three are not yet named in any shipped page.
 

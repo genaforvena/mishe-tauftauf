@@ -167,6 +167,10 @@ A missing log is UNKNOWN there, never an empty box, so nobody concludes "no cont
 a wall that was not rewritten. The approvals record is the site's
 `operator/standing-approvals.md`: what is covered there is already permitted, so it is done
 without asking again.
+Each approval names its scope, expiry, detector and undo. A mind uses that record
+instead of asking again; a stopped already-approved local service is recovered
+under the same scope, then checked through its detector. Only new scope needs an
+operator answer, and human-only actions stay outside the record.
 
 The live tmux views show the same information on screen while the plant runs. (tmux is a terminal
 multiplexer: one program that shows several terminal sessions on one screen, each session in its own

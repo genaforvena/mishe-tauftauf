@@ -105,6 +105,7 @@
     "tools/frame_label_tick.py",
     "tools/map_render.py",
     "tools/inference_budget_aggregate.py",
+    "tools/inkling_proxy.py",
     "tools/recovery-control.py",
     "tools/unit_psi_attribution.py",
     "tools/wake_cost_rows.py",
