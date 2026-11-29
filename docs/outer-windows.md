@@ -221,15 +221,17 @@ reached, the pane process cannot be read, or the view files cannot be read — a
 that cannot look is UNKNOWN, never a quiet pass. Comparing by content means
 committing unchanged code is not a false RED.
 
-Every other release-pinned view window is watched by the `outer-pane-code` duty
+Release-pinned view windows are watched by the `outer-pane-code` duty
 (`duties.json`, every 300 s, resolver `genome`), which runs
 `checks/outer-pane-code.py`. A long-lived pane keeps the code it started from:
 promoting the pin does not restart it. The check reads the pane's live cwd,
 finds the release it started in, and compares that view's bytes with the script
-at the current pin; RED names the window and the exact respawn command. An
-unchanged promotion is not a false RED, and a pane restored from the working
-tree is not release-pinned so it is not judged here. A missing or dead window
-belongs to `view-window-coverage`. If tmux or the pane evidence is unreadable,
+at the current pin. For `senses-map`, it also compares the imported
+`tools/map_tiles.py` and requires the pane to start from a committed site
+release. RED names the pane and gives its respawn command. Identical files pass
+across promotions. Checkout panes for other views are outside this check's
+scope. A missing or dead window belongs to `view-window-coverage`.
+If tmux or the pane evidence is unreadable,
 the check exits 3 and the producer logs the reason without refreshing the last
 reading. That reading expires 900 seconds after the last successful poll, and
 the expiry edge routes to Genome. To see the most recent poll outcome, run

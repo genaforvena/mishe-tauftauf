@@ -27,6 +27,7 @@ proc = load(REPO / "src" / "mishe_tauftauf" / "proc_table.py", "proc_table_under
 PIN = "a" * 40
 OLD = "b" * 40
 SCRIPT = "map_view.py"
+MAP_MODEL = "map_tiles.py"
 WINDOW = {
     "session": "outer", "name": "senses-map", "kind": "view",
     "command": ["python3", f"tools/{SCRIPT}"],
@@ -36,11 +37,14 @@ ROWS = {"senses-map": [("0", "1234")]}
 
 def write_scripts(tmp_path, pinned="pinned code", running="pinned code",
                   release=OLD, in_tree=False):
-    (tmp_path / "releases" / PIN / "tools").mkdir(parents=True)
-    (tmp_path / "releases" / PIN / "tools" / SCRIPT).write_text(pinned)
+    pinned_tools = tmp_path / "releases" / PIN / "tools"
+    pinned_tools.mkdir(parents=True)
+    (pinned_tools / SCRIPT).write_text(pinned)
+    (pinned_tools / MAP_MODEL).write_text("pinned map model")
     target = (tmp_path / "repo" / "tools") if in_tree else (tmp_path / "releases" / release / "tools")
     target.mkdir(parents=True, exist_ok=True)
     (target / SCRIPT).write_text(running)
+    (target / MAP_MODEL).write_text("pinned map model")
     return tmp_path
 
 
@@ -66,11 +70,47 @@ def test_identical_bytes_in_an_old_release_are_green(tmp_path):
     assert run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)}) == []
 
 
-def test_a_working_tree_pane_is_not_judged_here(tmp_path):
-    # delivery and wake-view are restored from the repo root by design; they
-    # are not release-pinned, so this detector must not mint a false RED
-    write_scripts(tmp_path, running="uncommitted code", in_tree=True)
-    assert run_check(tmp_path, {"1234": str(tmp_path / "repo")}) == []
+def test_working_tree_map_has_no_immutable_code_provenance(tmp_path):
+    write_scripts(tmp_path, in_tree=True)
+    findings = run_check(tmp_path, {"1234": str(tmp_path / "repo")})
+    assert [sev for sev, _ in findings] == [2]
+    assert "outside the site's releases" in findings[0][1]
+    assert f"MISHE_TAUFTAUF_HOME={tmp_path}" in findings[0][1]
+    assert "plants:senses-map.0" in findings[0][1]
+
+
+def test_other_checkout_views_still_use_their_existing_policy(tmp_path):
+    write_scripts(tmp_path, in_tree=True)
+    script = "delivery_view.py"
+    (tmp_path / "releases" / PIN / "tools" / script).write_text("pinned delivery view")
+    entry = {"name": "delivery", "command": ["python3", f"tools/{script}"]}
+    cwd = str(tmp_path / "repo")
+    assert check.evaluate(tmp_path, [entry], [script], {"delivery": ROWS["senses-map"]},
+                          {"1234": cwd}, PIN) == []
+
+
+def test_same_map_entrypoint_with_changed_model_is_red(tmp_path):
+    write_scripts(tmp_path)
+    (tmp_path / "releases" / OLD / "tools" / MAP_MODEL).write_text("old map model")
+    findings = run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)})
+    assert [sev for sev, _ in findings] == [2]
+    assert MAP_MODEL in findings[0][1]
+
+
+def test_missing_map_model_is_unknown(tmp_path):
+    write_scripts(tmp_path)
+    (tmp_path / "releases" / OLD / "tools" / MAP_MODEL).unlink()
+    findings = run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)})
+    assert [sev for sev, _ in findings] == [3]
+    assert MAP_MODEL in findings[0][1]
+
+
+def test_missing_pinned_map_model_is_unknown(tmp_path):
+    write_scripts(tmp_path)
+    (tmp_path / "releases" / PIN / "tools" / MAP_MODEL).unlink()
+    findings = run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)})
+    assert [sev for sev, _ in findings] == [3]
+    assert MAP_MODEL in findings[0][1]
 
 def test_unreadable_pane_cwd_is_unknown_not_green(tmp_path):
     write_scripts(tmp_path)
@@ -111,6 +151,7 @@ def site_for_main(tmp_path):
     (tmp_path / "runtime").mkdir(parents=True)
     (tmp_path / "releases" / PIN / "tools").mkdir(parents=True)
     (tmp_path / "releases" / PIN / "tools" / SCRIPT).write_text("pinned code")
+    (tmp_path / "releases" / PIN / "tools" / MAP_MODEL).write_text("pinned map model")
     (tmp_path / "runtime" / "current").symlink_to(tmp_path / "releases" / PIN)
     (tmp_path / "operator" / "window-registry.json").write_text(
         '{"windows": [' + json.dumps(WINDOW) + ']}')
@@ -131,6 +172,21 @@ def test_dead_tmux_server_is_unknown_not_green(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "tmux server unreachable; cannot tell" in err
     assert "GREEN" not in err
+
+
+def test_missing_pin_is_unknown_even_before_a_pane_is_found(tmp_path, monkeypatch, capsys):
+    repo = site_for_main(tmp_path)
+    (tmp_path / "runtime" / "current").unlink()
+    monkeypatch.setattr(check.subprocess, "run", _tmux_run("can't find window: senses-map"))
+    assert check.main(["--home", str(tmp_path), "--repo", str(repo)]) == 3
+    assert "pin unreadable" in capsys.readouterr().err
+
+
+def test_malformed_registry_is_unknown(tmp_path, capsys):
+    repo = site_for_main(tmp_path)
+    (tmp_path / "operator" / "window-registry.json").write_text('{"windows": {}}')
+    assert check.main(["--home", str(tmp_path), "--repo", str(repo)]) == 3
+    assert "malformed" in capsys.readouterr().err
 
 
 def test_error_connecting_tmux_is_unknown(tmp_path, monkeypatch):

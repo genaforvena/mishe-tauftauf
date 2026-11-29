@@ -6,12 +6,12 @@ pane keeps the code it started with: promoting the pin does not restart it.
 Senses found `plants:senses-map` running tools/map_view.py from an old release
 for days through several promotions (DM 303596, 2026-11-20). For every
 registered outer window whose command runs a tools/*_view.py, this check reads
-the live pane's cwd through the process boundary, finds the release it started
-from, and compares that script's bytes with the script at the current pin.
-Comparison is by content: a promotion that did not change the script is not a
-false RED. A pane started from the working tree is not release-pinned and is
-not judged here; nor is a missing or dead window, which view-window-coverage
-owns. Unreadable tmux, registry, cwd, pin or code is UNKNOWN, not a quiet pass.
+the live pane's cwd through the process boundary and compares its release's
+code with the current pin. The map requires a release cwd so the code loaded
+by its long-running process can be identified, including the imported map
+model. Other checkout panes keep their existing policy. Comparison is by
+content, so unchanged promotions pass. Missing or dead windows belong to
+view-window-coverage. Unreadable tmux, registry, cwd, pin or code is UNKNOWN.
 Exit codes: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ from mishe_tauftauf.proc_table import (  # noqa: E402
 from mishe_tauftauf.state_files import read_json  # noqa: E402
 
 SESSION = "plants"
+RELEASE_COMPANIONS = {"map_view.py": ("map_tiles.py",)}
 
 
 def views(repo: Path) -> list[str]:
@@ -63,12 +64,22 @@ def digest(path: Path) -> bytes | None:
         return None
 
 
+def respawn_command(home: Path, pin_dir: Path, entry: dict, index: str) -> str:
+    target = f"{SESSION}:{entry['name']}.{index}"
+    return shlex.join([
+        "tmux", "respawn-pane", "-k", "-c", str(pin_dir), "-t", target,
+        "env", f"MISHE_TAUFTAUF_HOME={home.absolute()}", *entry["command"],
+    ])
+
+
 def evaluate(home: Path, entries: list[dict], view_names: list[str],
              pids: dict[str, list[tuple[str, str]]], cwds: dict[str, str],
              pin: str) -> list[tuple[int, str]]:
     """Return (severity, sentence) for each finding; ``pids`` maps window name to
     (pane_index, pane_pid) rows already decoded by the boundary."""
     findings: list[tuple[int, str]] = []
+    release_dir = (home / "releases").resolve()
+    pin_dir = release_dir / pin
     for entry in entries:
         script = script_of(entry, view_names)
         if script is None:
@@ -77,37 +88,42 @@ def evaluate(home: Path, entries: list[dict], view_names: list[str],
         rows = pids.get(name)
         if not rows:
             continue  # no live window: view-window-coverage reports that gap
-        pin_dir = (home / "releases" / pin).resolve()
-        expected = pin_dir / "tools" / script
-        want = digest(expected)
-        if want is None:
-            findings.append((3, f"{name}: pinned script {expected} unreadable; cannot tell"))
+        files = (script, *RELEASE_COMPANIONS.get(script, ()))
+        expected = {file: digest(pin_dir / "tools" / file) for file in files}
+        unreadable = [file for file, value in expected.items() if value is None]
+        if unreadable:
+            findings.append((3, f"{name}: pinned code unreadable in {pin_dir}/tools "
+                             f"({', '.join(unreadable)}); cannot tell"))
             continue
-        for _, pid in rows:
+        for index, pid in rows:
             cwd = cwds.get(pid, "")
             if not cwd:
                 findings.append((3, f"{name}: pane {pid} cwd unreadable; cannot tell"))
                 continue
             releases = release_names(cwd)
-            if not releases:
-                continue  # a working-tree pane is not release-pinned; other checks own it
             if len(releases) > 1:
                 findings.append((3, f"{name}: pane {pid} names several releases; cannot tell"))
                 continue
-            running = home / "releases" / releases[0] / "tools" / script
-            where = f"release {releases[0]}"
-            have = digest(running)
-            if have is None:
-                findings.append((3, f"{name}: pane {pid} script {running} unreadable; cannot tell"))
+            running_dir = release_dir / releases[0] if releases else None
+            if script in RELEASE_COMPANIONS and running_dir is None:
+                findings.append((2, f"{name}: pane {pid} started outside the site's releases at "
+                                 f"{cwd}; respawn with: {respawn_command(home, pin_dir, entry, index)}"))
                 continue
-            if have != want:
-                command = shlex.join(entry["command"]) if isinstance(entry.get("command"), list) else ""
-                findings.append((
-                    2,
-                    f"{name}: pane {pid} runs tools/{script} from {where}, not pin {pin}; "
-                    f"respawn with: tmux respawn-pane -k -c {pin_dir} "
-                    f"-t {SESSION}:{name} {command!r}",
-                ))
+            if running_dir is None:
+                continue
+            if script in RELEASE_COMPANIONS and Path(cwd) != running_dir:
+                findings.append((3, f"{name}: pane {pid} cwd {cwd} does not identify "
+                                 "a site release root; cannot tell"))
+                continue
+            for file, want in expected.items():
+                running = running_dir / "tools" / file
+                have = digest(running)
+                if have is None:
+                    findings.append((3, f"{name}: pane {pid} code {running} unreadable; cannot tell"))
+                elif have != want:
+                    findings.append((2, f"{name}: pane {pid} runs tools/{file} from release "
+                                     f"{running_dir.name}, which differs from pin {pin}; "
+                                     f"respawn with: {respawn_command(home, pin_dir, entry, index)}"))
     return findings
 
 
@@ -126,18 +142,22 @@ def main(argv=None) -> int:
         print("outer-pane-code: window registry missing; cannot tell", file=sys.stderr)
         return 3
     windows = registry.get("windows") if isinstance(registry, dict) else registry
+    if not isinstance(windows, list):
+        print("outer-pane-code: window registry malformed; cannot tell", file=sys.stderr)
+        return 3
     entries = [w for w in windows if isinstance(w, dict) and w.get("session") == "outer"]
     view_names = views(a.repo)
     if not view_names:
         print("outer-pane-code: no tools/*_view.py found; cannot tell", file=sys.stderr)
         return 3
     try:
-        pin = (a.home / "runtime" / "current").resolve().name
-    except OSError as exc:
+        pin_dir = (a.home / "runtime" / "current").resolve(strict=True)
+        release_dir = (a.home / "releases").resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
         print(f"outer-pane-code: pin unreadable ({exc}); cannot tell", file=sys.stderr)
         return 3
-    if not pin:
-        print("outer-pane-code: pin missing; cannot tell", file=sys.stderr)
+    if pin_dir.parent != release_dir or not pin_dir.is_dir() or release_names(str(pin_dir)) != [pin_dir.name]:
+        print("outer-pane-code: pin does not name a site release directory; cannot tell", file=sys.stderr)
         return 3
 
     pids: dict[str, list[tuple[str, str]]] = {}
@@ -177,14 +197,14 @@ def main(argv=None) -> int:
 
     live_pids = [pid for rows in pids.values() for _, pid in rows]
     cwds = {pid: read_pane_cwd(pid) for pid in live_pids}
-    findings = evaluate(a.home, entries, view_names, pids, cwds, pin)
+    findings = evaluate(a.home, entries, view_names, pids, cwds, pin_dir.name)
     for severity, text in findings:
         print(f"outer-pane-code: {text}", file=sys.stderr)
     if any(sev == 2 for sev, _ in findings):
         return 2
     if findings:
         return 3
-    print(f"outer-pane-code: GREEN ({len(view_names)} views running their pinned script bytes)")
+    print("outer-pane-code: GREEN (required release provenance and watched code match)")
     return 0
 
 
