@@ -68,6 +68,20 @@ preventing a fresh Codex reading from being recorded. A stale or absent Codex re
 row, so its burn is not measured until a fresh reading arrives, and the window-elapsed estimate
 applies meanwhile; a missing row is not a zero burn.
 
+Codex quota comes from the CLI's own session rollouts. `budget-produce` can run a
+quota probe when the latest reading is at least eight minutes old or missing. An
+attempt that produces no newer reading starts a 30-minute probe cooldown. The
+next eligible producer tick can try again. The router still requires a fresh
+reading after the reported quota reset passes.
+
+When `budget-codex` reports UNKNOWN around a reset, steward can compare the
+reset time in the quota history with the user journal for
+`mishe-producer-budget.service` and the attempt timestamp and `reading` flag in
+`engine/codex-probe.json`. Capture that file while diagnosing the delay because
+each attempt overwrites it. If the file has already been overwritten, look for
+the relevant CLI rollout metadata with a `codex-probe-*` working directory and
+compare its quota errors and reading timestamps to the journal ticks.
+
 ## Problem (state before the 2026-11-12 cutover)
 
 The budget window had three independent writers and a viewer that carried its own
