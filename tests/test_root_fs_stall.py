@@ -226,15 +226,24 @@ def test_main_reads_the_live_log(tmp_path):
     assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 2
 
 
-def test_main_ignores_another_plants_rows(tmp_path):
-    # Another plant's probe (its own source, or the old unstamped format) must not make this plant RED.
+def test_main_ignores_another_plants_tagged_rows(tmp_path):
+    # Another plant's probe carrying its own source tag must not make this plant RED.
     live = tmp_path / "live.jsonl"
     now = time.time()
     other = os.path.realpath(tmp_path / "other-plant")
     live.write_text(json.dumps({"dir": "root", "event": "slow", "at": now - 60, "total": 9.9, "source": other}) + "\n"
-                    + json.dumps({"dir": "root", "event": "slow", "at": now - 30, "total": 9.9}) + "\n"
                     + json.dumps({"dir": "root", "event": "minute", "at": now, "total": 1.0, "source": os.path.realpath(tmp_path)}) + "\n")
     assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 0
+
+
+def test_main_counts_unstamped_root_probe_from_legacy_writer(tmp_path):
+    # 2026-11-29: a dual_probe.py that predates the source tag wrote root cliffs that were dropped
+    # (6.1 s at 13:02Z read GREEN). An unstamped row times the same root device, so it counts.
+    live = tmp_path / "live.jsonl"
+    now = time.time()
+    live.write_text(json.dumps({"dir": "root", "event": "slow", "at": now - 30, "total": 6.1}) + "\n"
+                    + json.dumps({"dir": "root", "event": "minute", "at": now, "total": 1.0, "source": os.path.realpath(tmp_path)}) + "\n")
+    assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 2
 
 
 def test_foreign_probe_cannot_overwrite_local_stall_at_same_timestamp(tmp_path):

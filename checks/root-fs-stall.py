@@ -290,8 +290,12 @@ def load(paths: list[Path], *, source: str) -> list[dict]:
                         record = json.loads(line)
                     except ValueError:
                         continue
-                    if (not isinstance(record, dict) or record.get("source") != source
-                            or record.get("dir") != TARGET):
+                    # Rows with no source tag come from a dual_probe.py that predates the tag
+                    # (2026-11-29: 22 of 38 root cliffs >= 5 s in 24 h were untagged, and the
+                    # filter dropped them). They time the same root device, so they count.
+                    # Rows tagged with another home are still another plant's and stay out.
+                    if (not isinstance(record, dict) or record.get("dir") != TARGET
+                            or record.get("source") not in (None, source)):
                         continue
                     at = record.get("at")
                     event = record.get("event")
