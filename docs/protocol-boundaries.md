@@ -129,7 +129,11 @@ paths' bytes and bounded caller/import excerpts from the reviewed tree; on its
 own a changed page describing a rule implemented elsewhere lacks that
 implementation, leaving the reviewer unable to trace it. This composer closes
 the gap: it adds at most `DESCRIBED_PATH_MAX` (12) described files, each at most
-256 000 bytes and 320 000 bytes in total, as unchanged review entries. The
+256 000 bytes and 320 000 bytes in total, as unchanged review entries. Under
+byte pressure those added entries are pruned first, in reverse order, before
+symbol excerpts; each omission is named in `omitted_over_limit` and makes
+`context_complete` false, so the review stays inconclusive rather than claiming
+complete evidence. The
 reviewer is an external model, so an added file must stay inside the release
 tree: a token that resolves outside it (a
 spelled `..` segment, which the adapter permits) or that does not resolve to a
@@ -145,6 +149,8 @@ cf64f762). Measured cause: the docs releases
 `checks/network-care.py`'s RED/UNKNOWN arms, which the reviewer never received.
 `tests/test_release_promotion.py::test_ordinary_review_supplies_a_file_the_changed_document_describes`
 pins the supply behaviour,
+`::test_ordinary_review_can_omit_large_unchanged_document_reference` pins the
+over-budget pruning and inconclusive verdict,
 `::test_described_paths_cannot_escape_the_release_tree` pins the containment rule
 and `::test_ordinary_review_drops_a_described_file_that_is_not_utf8` pins the
 UTF-8 rule.
