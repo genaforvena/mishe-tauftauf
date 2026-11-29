@@ -92,10 +92,22 @@ also reports how many ledger rows could not be read.
 
 `wake-waste` identifies the set of discarded wakes currently in its two-hour window.
 The identity changes when a discard enters or leaves the set. An older discard aging
-out while others remain can therefore wake a subscriber on RED. To tell whether a new
-discard needs investigation, compare the non-yield outcomes in
-`engine/routing-ledger.jsonl` with the last investigated producer run. A lower count
-can also hide a new arrival if several older discards left on the same run.
+out while others remain can therefore wake a subscriber on RED. A lower count can
+also hide a new arrival if several older discards left on the same run.
+
+Recover the last investigated RED sample and its UTC time from the producer journal.
+Each run replaces the detail file, so use the journal for earlier samples.
+
+```sh
+journalctl --user -u mishe-producer-wake-waste.service --since '3 hours ago' \
+  --grep 'wake-waste: exit=2 detail=' -o short-iso-precise --no-pager
+```
+
+Check for newer `outcome` rows in the current two-hour window of
+`engine/routing-ledger.jsonl`. A timeout confirms a discard. A wake without a yield
+qualifies with at least 1 MB of retained output, or with a completed tool recorded by
+OMP or Codex. Recheck any outcome the prior sample listed as unclassified if its
+stream is now available.
 
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward

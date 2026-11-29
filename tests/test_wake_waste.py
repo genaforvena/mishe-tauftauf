@@ -187,10 +187,11 @@ def test_new_discard_changes_event_while_red_stays_red(tmp_path):
 
 
 def test_incident_leaving_window_changes_event(tmp_path):
-    events = [ev(at=NOW), ev(wake="w2", role="docs", at=NOW - 60)]
+    events = [ev(at=NOW), ev(wake="w2", role="docs", at=NOW - mod.WINDOW_S)]
     first = mod.evaluate(events, tmp_path, NOW)
-    later = mod.evaluate([events[0]], tmp_path, NOW + mod.WINDOW_S)
+    later = mod.evaluate(events, tmp_path, NOW + 0.01)
     assert first[0] == later[0] == 2
+    assert "2 discarded" in first[1] and "1 discarded" in later[1]
     assert first[2] and later[2] != first[2]
 
 
