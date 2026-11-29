@@ -90,11 +90,12 @@ When the retained routing ledger has a malformed row, `wake-waste` reports UNKNO
 unless there is a confirmed discard. A confirmed discard stays RED and the output
 also reports how many ledger rows could not be read.
 
-`wake-waste` declares a stable event identity over the discarded wakes currently in its
-two-hour window. Age and wording changes alone keep the same RED edge; a new discard or a
-change in window membership creates a new edge even while the verdict stays RED. The
-producer stores that identity with the reading, so subscribers can distinguish a fresh
-incident from an unchanged one.
+`wake-waste` identifies the set of discarded wakes currently in its two-hour window.
+The identity changes when a discard enters or leaves the set. An older discard aging
+out while others remain can therefore wake a subscriber on RED. To tell whether a new
+discard needs investigation, compare the non-yield outcomes in
+`engine/routing-ledger.jsonl` with the last investigated producer run. A lower count
+can also hide a new arrival if several older discards left on the same run.
 
 The `house` window shows the prediction log's scoreboard (`tools/house_view.py`, refreshed each minute). Its
 `LIVE` table counts only forecasts written before their hour; the `REPLAY` table is a retrospective walk-forward
@@ -158,9 +159,12 @@ The `phone outages` line says what the seven-day fresh share hides: those rows a
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
 names how many spanned an hour or more, and gives the first and last row time of the longest
 run; the span is a lower bound because the gap between collector rows is not measured. A
-run still open at the draw is named as the current run, so a phone that has just recovered
-does not erase the outage behind it. Missing, malformed or empty history reads `phone outages
-UNKNOWN`, and a window with no non-ok rows reads `phone outages: none in 7d`. The line changes
+run still open at the draw is named as `current silence`, counted from the last `ok` row —
+the same onset the `senses` window uses — and names the first non-ok row too, so the sampling
+gap between them is visible. With no ok row in the seven-day window it says `at least` from
+the first non-ok row; a future-dated row never starts a run. A recovered phone does not erase
+the outage behind it. Missing, malformed or empty history reads `phone outages UNKNOWN`,
+and a window with no non-ok rows reads `phone outages: none in 7d`. The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
 
