@@ -195,8 +195,8 @@ Reading:
 - `Feed.role_entries()` (`feed.py:1266`), via `role` subcommand, for `wall.py:927`, `wall.py:1012`, `wake.py:136`, `migrate.py:29` (re-checked at deac4dd1).
 
 **Predecessor retired in the same release:**
-- `feed.py:149` `_iter_streamed_feed`, `:259` `iter_feed_entries`, `:398` `_iter_text_lines`, `:742` `_verify_records`, `:444` `_role_fold`, `:53` `_ROLE_ENTRIES_CACHE`, `:862-930` `role_entries` body (replaced by a subprocess wrapper), `records.py:229-323` verified-store logic (`VerifiedStore`, `lookup`, `store`, `cached_payload`, `verified_store`), `feed.py:610-614` whole-tape `read_bytes` path used by `entries()`.
-- Kept (not part of the slice): the Python `Feed` class's locking, checkpoint index, identity index (`feed.py:527-576`), and writers (`Feed.append*`). Retiring any of these needs a later slice.
+- In `feed.py`: `_iter_streamed_feed`, `iter_feed_entries`, `_iter_text_lines`, `_verify_records`, `_role_fold`, `_ROLE_ENTRIES_CACHE`, and the `role_entries` body (replaced by a subprocess wrapper). In `records.py`: the verified-store logic (`VerifiedStore` and its `lookup`/`store`/`cached_payload` methods; `VerifiedStore` no longer exists at HEAD). Also the whole-tape `read_bytes` path used by `entries()`. Names are cited instead of line numbers because these are retired and the line numbers rot.
+- Kept (not part of the slice): the Python `Feed` class's locking, checkpoint index, identity index, and writers (`Feed.append*`). Retiring any of these needs a later slice.
 
 **Obsolete paths that must be deleted, so one authoritative implementation survives:** the Python framing and verification functions above, and the tests that exercise them only through the deleted functions (rewritten against the Rust contract). No Python verifier may remain callable from production code after the cutover. Temporary isolated validation (a fixture harness calling both implementations) is allowed under the brief, but not in the live path.
 
@@ -246,7 +246,7 @@ Reading:
 | Case | Expected behaviour | Exists today | Unproven |
 |---|---|---|---|
 | Termination before rename | Temporary file ignored | — | Needs test |
-| Termination after rename | Valid file or fallback | Process-local checkpoint validation (`feed.py:653`) | Cross-process |
+| Termination after rename | Valid file or fallback | Process-local checkpoint validation (`Feed._read_checkpoint`) | Cross-process |
 | Partial or foreign file | Fall back to full scan; tape untouched | `FeedError` fallback (`feed.py:917-919`) | Cache-specific cases |
 | Fsync and rename | Fsync temp file, then rename | Not present | Needs test |
 
