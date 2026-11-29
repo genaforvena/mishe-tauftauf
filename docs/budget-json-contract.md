@@ -286,19 +286,29 @@ only that file and computes nothing itself.
 ## `budget-consistency` check
 
 Command: `{python} {repo}/checks/budget-consistency.py --home {home}`.
-Exit codes: 0 GREEN, 2 RED, 3 cannot decide (ages to UNKNOWN). Its own `--max-age` default
-is 900 s.
+Exit 0 means GREEN, exit 2 means RED, and exit 3 means the check cannot decide.
+Its own `--max-age` default is 900 s.
 
 The checkout declares a `budget-consistency` duty in `duties.json`: every 300 s, timeout
-60 s, signal max age 900 s, resolver **steward**. Exit 2 routes RED and exit 3 records UNKNOWN
-immediately, and a missing or stale observation is UNKNOWN. The check exercises the pinned
-wake caller against three synthetic RED-budget cases. It expects a paid-only role to stay
+60 s, signal max age 900 s, resolver **steward**. Exit 2 publishes RED. Exit 3 replaces the
+previous reading with UNKNOWN immediately and fails the unit, so the failure hook routes
+the incident to Steward. A missing or stale observation also reads UNKNOWN. The check exercises
+the pinned wake caller against three synthetic RED-budget cases. It expects a paid-only role to stay
 idle, a mixed roster to select its free route and a free refusal to end without a paid call.
 The duty covers budget-account states, freshness, paid pacing and those idle-routing scenarios.
 It also gives the pinned budget producer a shared history with an interleaved collector row and
 checks that a fresh Codex reading is retained exactly once at its observation time. The
 `mishe-producer-budget-consistency.timer` fires every 300 s, the unit runs the check from the
-pinned release and publishes the verdict as `budget-consistency`. The `budget` duty publishes the readings it judges.
+pinned release and publishes the verdict as `budget-consistency`. The `budget` duty publishes
+the measurements it judges.
+
+After a containment pause, the independently scheduled consistency check can run before
+the budget producer refreshes `engine/budget.json`. If the journal says the snapshot is
+older than 900 s, look for a later budget write and a successful scheduled consistency run.
+Check `mishe signal show budget-consistency` for GREEN and
+`mishe signal show failed-mishe-producer-budget-consistency-service` for automatic clearance
+by `work-watch`. Investigate if the writer misses its next scheduled run or the check still
+returns RED or UNKNOWN against a fresh snapshot.
 
 Rules 1–3 remain `not_checked` by this duty. Rule 4 applies to each production snapshot.
 
