@@ -93,3 +93,35 @@ def test_nameless_declared_tool_does_not_break_parsing():
     out, finish = proxy.finished({"content": "hello"}, {"bash", None}, "stop")
     assert out == {"role": "assistant", "content": "hello"}
     assert finish == "stop"
+
+
+def test_nameless_declaration_returns_a_completion_over_http(local_proxy, monkeypatch):
+    """The review's crash dropped a non-stream connection; the consumer path must return a chat completion."""
+    class Upstream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"index": 0, "message": {"role": "assistant", "content": "hello"},
+                                            "finish_reason": "stop"}]}).encode()
+
+    def fake_urlopen(request, timeout=None):
+        return Upstream()
+
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", fake_urlopen)
+    body = json.dumps({"model": "inkling-2-mini", "messages": [{"role": "user", "content": "go"}],
+                       "tools": [{"type": "function", "function": {"name": "bash"}},
+                                 {"type": "function", "function": {}}], "stream": False}).encode()
+    conn = http.client.HTTPConnection("127.0.0.1", local_proxy, timeout=5)
+    try:
+        conn.request("POST", "/v1/chat/completions", body=body,
+                     headers={"Content-Type": "application/json", "Connection": "close"})
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+    finally:
+        conn.close()
+    assert response.status == 200, payload
+    assert payload["choices"][0]["message"] == {"role": "assistant", "content": "hello"}

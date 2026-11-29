@@ -13,13 +13,14 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice (GREEN)
-  2  no answer in time, a refused connection, or a non-200 reply (RED)
-  3  undecidable: the reply body is not a chat completion (UNKNOWN)
+  0  completion returned in time with a choice, and the installed shim parses a nameless tool (GREEN)
+  2  no answer in time, a refused connection, a non-200 reply, or a shim crash on a nameless tool (RED)
+  3  undecidable: the reply body is not a chat completion, or the installed shim cannot be read (UNKNOWN)
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import socket
@@ -27,6 +28,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 DEFAULT_URL = "http://127.0.0.1:8081/v1/chat/completions"
 DEFAULT_MODEL = "inkling-2-mini"
@@ -37,6 +39,9 @@ RECENT_REPLY_S = 900.0
 # The model server's own log. A prefill of a long compaction prompt (18k+ tokens, 2026-11-29) keeps the proxy
 # quiet for 400 s+ while the server logs prefill progress; that is work, not a hang.
 SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log")
+# The shim beside this check is the code the live proxy actually runs. Review of release d5f0174 found that a
+# nameless declared tool raised TypeError in sorted(..., key=len) before the reply reached a client.
+PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
 
 
 def server_log_age(path: str | None = None) -> float | None:
@@ -45,6 +50,22 @@ def server_log_age(path: str | None = None) -> float | None:
         return max(0.0, time.time() - os.stat(path or SERVER_LOG).st_mtime)
     except OSError:
         return None
+
+def shim_guard(path: str | None = None) -> tuple[str, str] | None:
+    """Judge the installed shim's nameless-tool path without spending a completion or evicting a wake's context."""
+    source = path or PROXY_SOURCE or str(Path(__file__).resolve().parent.parent / "tools" / "inkling_proxy.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_inkling_proxy_guard", source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        content, calls = module.parse_calls("hello", {"bash", None})
+    except (OSError, ValueError, SyntaxError, ImportError, AttributeError) as exc:
+        return "UNKNOWN", f"installed shim unreadable for the nameless-tool check: {exc}"
+    except TypeError as exc:
+        return "RED", f"nameless declared tool crashes the installed shim: {exc}"
+    if content != "hello" or calls != []:
+        return "RED", "nameless declared tool changed the installed shim reply"
+    return None
 
 
 def from_activity(url: str, deadline: float) -> tuple[str, str] | None:
@@ -91,6 +112,9 @@ def upstream_refused(health_url: str, deadline: float) -> str | None:
 
 def probe(url: str, model: str, deadline: float, upstream_health: str | None = DEFAULT_UPSTREAM_HEALTH) -> tuple[str, str]:
     """Return (verdict, detail) with verdict in {"GREEN", "RED", "UNKNOWN"}."""
+    guard = shim_guard()
+    if guard:
+        return guard
     if upstream_health:
         down = upstream_refused(upstream_health, deadline)
         if down:

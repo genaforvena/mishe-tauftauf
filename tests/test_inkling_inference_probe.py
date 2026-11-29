@@ -100,6 +100,30 @@ def test_http_error_is_red():
     assert verdict == "RED" and "500" in detail, detail
 
 
+def test_a_crashing_installed_shim_is_red_before_any_completion(tmp_path, monkeypatch):
+    """The 2026-11-29 review found a TypeError in the pinned shim that this probe never exercised."""
+    check = _load()
+    broken = tmp_path / "inkling_proxy.py"
+    broken.write_text("def parse_calls(text, tool_names):\n    return text, sorted(tool_names, key=len)\n")
+    monkeypatch.setattr(check, "PROXY_SOURCE", str(broken))
+    posts = []
+
+    class Route(_Answer):
+        def do_POST(self):  # noqa: N802 - stdlib naming
+            posts.append(1)
+            super().do_POST()
+
+    server = _serve(Route)
+    try:
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                                      check.DEFAULT_MODEL, 5, None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert verdict == "RED" and "nameless" in detail, detail
+    assert posts == [], "a known-broken shim must not spend a completion before reporting RED"
+
+
 def test_non_completion_body_is_unknown():
     class Odd(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
