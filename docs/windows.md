@@ -44,5 +44,6 @@ The phone block can show two ages. `phone row N s old at reading` is the stream 
 Mishe last read it; `reading N min old` is the age of that saved reading now. A delayed reader
 is not phone silence, and a newer row of one quantity does not refresh another. For Redmi10, a raw
 phone-stamp age within 120 seconds needs no clock correction. Outside that window, host-time correction
-requires live-log evidence; an uncorrectable stale or future-dated row remains `UNKNOWN`. The exact
+requires live-log evidence; an uncorrectable stale or future-dated row remains `UNKNOWN`. The dense-baseline
+delivery `break` uses the same accepted lag; without that live evidence it keeps the raw phone-stamp break. The exact
 freshness rules are in [Outer windows](outer-windows.md).
