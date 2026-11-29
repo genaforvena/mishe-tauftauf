@@ -99,10 +99,10 @@ mishe signal show NAME                      # one signal: its value, source, sta
 mishe pain read ROLE --launcher dashboard   # a read-only evidence view for one role
 ```
 
-A signal is a named live reading. A failed unit turns its signal RED and sends a message to the
-role that resolves it. `observed_at` is the time a value last CHANGED, not the time of the last
-check; to tell whether a monitor is alive, read `state`: a reading older than its `max_age` is
-read back as UNKNOWN.
+A signal is a named live reading. A failed unit turns its signal RED and wakes the role that
+resolves it; it does not write that role a message (a DM, one addressed entry on the shared tape).
+`observed_at` is the time a value last CHANGED, not the time of the last check; to tell whether a
+monitor is alive, read `state`: a reading older than its `max_age` is read back as UNKNOWN.
 
 ## The minds
 
