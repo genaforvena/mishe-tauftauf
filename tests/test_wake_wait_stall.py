@@ -1,4 +1,4 @@
-"""wake-wait-stall: a hard-cap wake cut with a still-running subagent wait goes RED; quiet windows stay GREEN."""
+"""A hard-cap wake cut during a wait with a running job goes RED."""
 from __future__ import annotations
 
 import importlib.util
@@ -82,8 +82,20 @@ def test_aborted_wait_with_running_job_is_red_and_names_the_job(tmp_path):
     code, msg = mod.evaluate([ev()], tmp_path, NOW)
     assert code == 2
     assert "senses" in msg and WAKE in msg
-    assert "MapBudgetProducer" in msg and MODEL in msg
+    assert "subagent task MapBudgetProducer" in msg and MODEL in msg
     assert "hard cap" in msg and "still running" in msg
+
+
+def test_aborted_wait_with_running_shell_command_is_red_and_names_its_kind(tmp_path):
+    wake = "wake-genome-replay"
+    shell = {"id": "bg_3", "type": "bash", "status": "running",
+             "label": "python3 -c 'import dual_probe'", "durationMs": 196789}
+    stream(tmp_path, [update("wait-1", [shell]), end("wait-1")], name=wake)
+    code, msg = mod.evaluate([ev(wake=wake, role="genome")], tmp_path, NOW)
+    assert code == 2
+    assert "bash command bg_3" in msg
+    assert shell["label"] in msg and "197s" in msg
+    assert "subagent" not in msg
 
 
 def test_wait_still_in_progress_at_the_cap_is_red(tmp_path):

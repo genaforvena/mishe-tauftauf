@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""Detector: a hard-cap wake cut while a subagent wait still held a running job.
+"""Detector for hard-cap wakes cut during a wait with a running job.
 
-``wake-waste`` already reports a lost wake and its cause class, but it never opens the retained
-stream, so a hard cap caused by a subagent that never answered stays UNKNOWN until someone reads
-the stream by hand.  This reads the routing ledger for hard-cap outcomes in the last two hours and,
-for each one, a bounded tail of that wake's retained stream.  It flags the case where the last
-``wait`` tool call still showed a job with status ``running``, naming the job and model so the
-resolver can route a recurrence to the wait path instead of the generic work-lost signal.
+``wake-waste`` reports lost wakes. This check reads the routing ledger for hard-cap outcomes in
+the last two hours and looks at the bounded tail of each wake's retained stream. It flags the
+case where the last ``wait`` still showed a running job. It reports the job kind, identity and
+observed runtime so the resolver can tell a shell command from a subagent task.
 
 The tail bound (4 MB) is deliberate: the Senses 2026-11-19 wake held the relevant wait updates in
 its last 2 MB, and a producer must not have to page in a 44 MB stream to answer.  This detector only
 observes; it does not change any engine timeout or wait cap.
 
-Exit: 0 GREEN, 2 RED (a hard-cap wake in the window was cut with a still-running subagent wait),
+Exit: 0 GREEN, 2 RED (a hard-cap wake in the window was cut during a wait with a running job),
 3 UNKNOWN (the routing ledger or a required wake stream cannot be read).
 """
 import argparse
@@ -24,6 +22,7 @@ from pathlib import Path
 
 WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
+JOB_KINDS = {"bash": "bash command", "task": "subagent task"}
 
 
 def decode(line):
@@ -123,13 +122,16 @@ def evaluate(events, home, now):
     if not hits:
         if unavailable:
             return 3, "wake-wait-stall: UNKNOWN" + missing_detail
-        return 0, "wake-wait-stall: GREEN no hard-cap wake in the last 2 h was cut with a still-running subagent wait"
+        return 0, "wake-wait-stall: GREEN no hard-cap wake in the last 2 h was cut during a wait with a running job"
     parts = []
     for ev, job in hits:
         duration = f"{job['duration_ms'] / 1000:.0f}s" if isinstance(job["duration_ms"], (int, float)) else "?"
-        parts.append(f"{ev['role']} {ev['wake']}: wait on {job['label']} ({job['id']}, {job['type']}, "
-                     f"{job['model']}) still running after {duration} when `{ev['reason']}`")
-    return 2, (f"wake-wait-stall: {len(hits)} hard-cap wake(s) held by a still-running subagent wait -> "
+        kind = JOB_KINDS.get(job["type"], f"{job['type']} job")
+        model = f" ({job['model']})" if job["model"] != "?" else ""
+        label = f". Job label: {job['label']}" if job["label"] != job["id"] else ""
+        parts.append(f"{ev['role']} {ev['wake']}: {kind} {job['id']}{model} still running after "
+                     f"{duration} when `{ev['reason']}`{label}")
+    return 2, (f"wake-wait-stall: {len(hits)} hard-cap wake(s) cut during a wait with a running job -> "
                + "; ".join(parts) + missing_detail)
 
 
