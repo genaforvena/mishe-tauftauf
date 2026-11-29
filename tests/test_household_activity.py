@@ -97,6 +97,43 @@ def test_rhythm_line_with_unusable_date_makes_no_new_claim():
     assert "lights out 02:44Z;" in ha.rhythm_line(summary, T0)
 
 
+def test_summary_dates_the_longest_quiet_block():
+    from datetime import datetime
+    lamp_off = T0 + 3000
+    lr = _frames("living room", T0, lamp_off + 6 * 3600, lambda t: 80 if t < lamp_off else 40,
+                 moving_at=lambda t: t < T0 + 2000)
+    recs, _ = ha.frame_records(lr)
+    quiet = ha.summarize((recs, []), ([], []))["longest_quiet_block_living_room"]
+    assert quiet["from_iso"] and quiet["to_iso"]
+    assert ha.hhmm(datetime.fromisoformat(quiet["from_iso"]).timestamp()) == quiet["from_utc"]
+    assert ha.hhmm(datetime.fromisoformat(quiet["to_iso"]).timestamp()) == quiet["to_utc"]
+
+
+def test_rhythm_line_dates_a_quiet_block_from_a_different_night():
+    from datetime import datetime, timezone
+    summary = {"lights_out_utc": "02:44Z", "lights_out_iso": "2026-11-10T02:44:41+00:00",
+               "first_activity_after_lights_out_utc": "08:53Z",
+               "longest_quiet_block_living_room": {
+                   "from_utc": "18:02Z", "to_utc": "10:41Z", "minutes": 999,
+                   "from_iso": "2026-11-22T18:02:26+00:00", "to_iso": "2026-11-23T10:41:32+00:00"}}
+    now = datetime(2026, 11, 29, 23, 30, tzinfo=timezone.utc).timestamp()
+    line = ha.rhythm_line(summary, now)
+    assert "lights out 02:44Z on 2026-11-10 (19d ago, not last night)" in line
+    assert ("longest quiet block 18:02Z on 2026-11-22 to 10:41Z on 2026-11-23 "
+            "(999 min; 7d ago, not last night)") in line
+
+
+def test_rhythm_line_keeps_an_undated_or_unreadable_quiet_block_time_only():
+    summary = {"lights_out_utc": "02:44Z", "lights_out_iso": "not-a-date",
+               "longest_quiet_block_living_room": {
+                   "from_utc": "18:02Z", "to_utc": "10:41Z", "minutes": 999,
+                   "from_iso": "not-a-date", "to_iso": "also-not-a-date"}}
+    line = ha.rhythm_line(summary, T0)
+    assert "lights out 02:44Z;" in line
+    assert "longest quiet block 18:02Z to 10:41Z (999 min)" in line
+    assert "2026-" not in line
+
+
 def test_sound_is_bucketed_by_utc_hour_of_day():
     rows = [{"t": T0 + k, "room": "livingroom", "rms": v} for k, v in ((0, 100), (30, 300), (60, 500))]
     rows.append({"t": "bad", "room": "livingroom", "rms": 1})

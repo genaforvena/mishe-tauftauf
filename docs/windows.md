@@ -62,3 +62,10 @@ larger number as a phone stamp; once the log has stopped there is no live cadenc
 the offset. `stream stale` means the log was written recently but no live cadence proved the
 offset, and `stream future-dated` means the stamp is ahead of the host. In every case the newest
 values are kept only as labelled history, never as a current reading.
+
+The rhythm line is provisional and dates each part it can. Lights-out, the first living-room
+activity after it and the longest quiet block are measured over all retained days, so they need
+not come from the same night: a lamp step from one date and a long quiet block from another are
+printed with their own dates and ages. A quiet block with no readable date keeps its time of day
+only, never an invented one; a gap where the camera was unreachable reads UNKNOWN, not dark or
+quiet.

@@ -281,6 +281,7 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
             for a, b in both_rooms_settled_runs(lall, ltimes, brecs)],
         "longest_quiet_block_living_room": (
             {"from_utc": hhmm(longest[0]), "to_utc": hhmm(longest[1]),
+             "from_iso": iso_utc(longest[0]), "to_iso": iso_utc(longest[1]),
              "minutes": round((longest[1] - longest[0]) / 60)} if longest else None),
         "thresholds": {"pair_max_gap_s": PAIR_MAX_GAP, "activity_window_s": ACT_WINDOW, "quiet": QUIET,
                        "luma_step": LUMA_STEP, "event_gap_s": EVENT_GAP,
@@ -289,26 +290,51 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
     }
 
 
+def _parsed_iso(value):
+    """A dated summary field, or None: an unreadable date must never become a claim."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _age_days(dt, now):
+    return None if dt is None or now is None else int((now - dt.timestamp()) // 86400)
+
+
+def _age_suffix(days):
+    if days is None:
+        return ""
+    return " (today)" if days <= 0 else f" ({days}d ago, not last night)"
+
+
+def _quiet_age_suffix(days):
+    if days is None:
+        return ""
+    return "; today" if days <= 0 else f"; {days}d ago, not last night"
+
+
 def rhythm_line(summary: dict, now: float | None = None) -> str:
     """One plain line for the household window; missing parts read UNKNOWN.
 
-    The summary names the night by time of day only. When it also carries the absolute
-    date, say so: a freshly rewritten file can still describe a night days ago.
+    The night, its first activity and the longest quiet block can come from different
+    dates. Date each part the summary actually dates; never imply one night from a
+    shared time of day.
     """
     quiet = summary.get("longest_quiet_block_living_room")
-    quiet_text = (f"{quiet['from_utc']} to {quiet['to_utc']} ({quiet['minutes']} min)" if quiet else "UNKNOWN")
-    when = ""
-    lo_iso = summary.get("lights_out_iso")
-    if isinstance(lo_iso, str):
-        try:
-            lo_dt = datetime.datetime.fromisoformat(lo_iso)
-        except ValueError:
-            lo_dt = None
-        if lo_dt is not None:
-            when = " on " + lo_dt.date().isoformat()
-            if now is not None:
-                age_days = int((now - lo_dt.timestamp()) // 86400)
-                when += " (today)" if age_days <= 0 else f" ({age_days}d ago, not last night)"
+    if quiet:
+        q_from, q_to = _parsed_iso(quiet.get("from_iso")), _parsed_iso(quiet.get("to_iso"))
+        start = quiet["from_utc"] + (" on " + q_from.date().isoformat() if q_from else "")
+        end = quiet["to_utc"] + (" on " + q_to.date().isoformat() if q_to else "")
+        age = _quiet_age_suffix(_age_days(q_from, now))
+        quiet_text = f"{start} to {end} ({quiet['minutes']} min{age})"
+    else:
+        quiet_text = "UNKNOWN"
+    lo_dt = _parsed_iso(summary.get("lights_out_iso"))
+    when = ("" if lo_dt is None else " on " + lo_dt.date().isoformat()
+            + _age_suffix(_age_days(lo_dt, now)))
     return ("RHYTHM (provisional): lights out " + (summary.get("lights_out_utc") or "UNKNOWN") + when
             + "; first living-room activity after that "
             + (summary.get("first_activity_after_lights_out_utc") or "UNKNOWN")
