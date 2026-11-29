@@ -13,6 +13,11 @@ commit behind it, not only the change that introduced it.
 The weekly producer runs from the live release. Its pytest subprocess imports
 from the measured checkout's `src/` so the tests and imports use the same tree.
 
+Tests that measure host-wide process discovery must pin that input explicitly.
+A subprocess otherwise inherits the real process table and can mistake another
+xdist worker's disposable release for a live publishing root. Keep the check's
+behavior under test, but inject its discovered-root set in the test process.
+
 Set `site` to the absolute path of your site home. From the repository root, create
 the tool environment with the same Python version and tool versions as CI.
 

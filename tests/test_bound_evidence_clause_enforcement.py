@@ -250,8 +250,13 @@ def test_absent_root_is_a_failure(tmp_path):
     assert str(bad_root) in result.stdout
 
 
-def test_standing_loss_is_decided_when_the_clause_commit_is_unreadable(tmp_path):
+def test_standing_loss_is_decided_when_the_clause_commit_is_unreadable(tmp_path, monkeypatch, capsys):
     """A fresh clone has no 3c22087 (unreachable from every ref): the recorded date decides."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("clause_check_date_fallback", str(CHECK))
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
     pin = _make_root(tmp_path, "pin-date", WALL_SOURCE)
     home = _make_site(tmp_path, pin=pin, cli=pin)
     target = home / "artifacts" / "kept.md"
@@ -260,11 +265,16 @@ def test_standing_loss_is_decided_when_the_clause_commit_is_unreadable(tmp_path)
     _write_record(home, "r.json", target, _digest(target))
     not_a_repo = tmp_path / "not-a-repo"
     not_a_repo.mkdir()
-    result = _run(home, not_a_repo)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "standing loss since the clause" in result.stdout
-    assert "clause commit 3c22087 could not be read" not in result.stdout
-    assert "recorded 2026-10-06T16:22:11Z" in result.stdout
+    # The delivery suite can run beside another pytest worker's disposable
+    # release. The date fallback is about Git evidence, not the host's process
+    # table, so keep the real check but make its live-root input explicit.
+    monkeypatch.setattr(mod, "live_roots", lambda: {pin: 1})
+    rc = mod.main(["--home", str(home), "--repo", str(not_a_repo)])
+    output = capsys.readouterr().out
+    assert rc == 0, output
+    assert "standing loss since the clause" in output
+    assert "clause commit 3c22087 could not be read" not in output
+    assert "recorded 2026-10-06T16:22:11Z" in output
 
 
 def test_recorded_clause_date_matches_the_commit_when_readable():
