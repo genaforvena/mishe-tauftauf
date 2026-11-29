@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 import time
@@ -33,6 +34,17 @@ DEFAULT_DEADLINE = 20.0
 DEFAULT_UPSTREAM_HEALTH = "http://127.0.0.1:8080/health"
 SILENT_LIMIT_S = 170.0   # a full re-read of a large prompt is silent for about 90 s
 RECENT_REPLY_S = 900.0
+# The model server's own log. A prefill of a long compaction prompt (18k+ tokens, 2026-11-29) keeps the proxy
+# quiet for 400 s+ while the server logs prefill progress; that is work, not a hang.
+SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log")
+
+
+def server_log_age(path: str | None = None) -> float | None:
+    """Seconds since the model server last wrote its log, or None when the log cannot be read."""
+    try:
+        return max(0.0, time.time() - os.stat(path or SERVER_LOG).st_mtime)
+    except OSError:
+        return None
 
 
 def from_activity(url: str, deadline: float) -> tuple[str, str] | None:
@@ -44,7 +56,14 @@ def from_activity(url: str, deadline: float) -> tuple[str, str] | None:
         busy, quiet, since = doc["busy"], doc["quiet_s"], doc["since_agent_reply_s"]
         if busy:
             if float(quiet) >= SILENT_LIMIT_S:
-                return "RED", f"busy and silent for {float(quiet):.0f}s"
+                # Silent at the proxy but the server still logs progress: a long prefill, GREEN.
+                # A hung server writes nothing, so it stays RED (the 2026-11-27 failure mode).
+                age = server_log_age()
+                if age is not None and age < SILENT_LIMIT_S:
+                    return "GREEN", (f"busy in a long prefill: proxy quiet {float(quiet):.0f}s, "
+                                     f"server log written {age:.0f}s ago")
+                log = "server log unreadable" if age is None else f"server log idle {age:.0f}s"
+                return "RED", f"busy and silent for {float(quiet):.0f}s ({log})"
             return "GREEN", f"busy, last output {float(quiet):.0f}s ago"
         if since is not None and float(since) < RECENT_REPLY_S:
             return "GREEN", f"answered an agent {float(since):.0f}s ago; not pinging, to keep its cached context"

@@ -6,12 +6,16 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import socket
+import time
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-inference-probe.py"
+# Keep the live server log out of the drills: the probe reads it for prefill progress.
+os.environ["INKLING_SERVER_LOG"] = "/nonexistent/inkling-drill-server.log"
 
 
 def _load():
@@ -45,7 +49,7 @@ def test_live_answer_is_green():
     check = _load()
     server = _serve(_Answer)
     try:
-        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0)
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0, None)
     finally:
         server.shutdown()
         server.server_close()
@@ -59,7 +63,7 @@ def test_silent_route_is_red_within_the_deadline():
     silent.bind(("127.0.0.1", 0))
     silent.listen(1)
     try:
-        verdict, detail = check.probe(f"http://127.0.0.1:{silent.getsockname()[1]}/v1/chat/completions", "m", 1.0)
+        verdict, detail = check.probe(f"http://127.0.0.1:{silent.getsockname()[1]}/v1/chat/completions", "m", 1.0, None)
     finally:
         silent.close()
     assert verdict == "RED", detail
@@ -72,7 +76,7 @@ def test_refused_connection_is_red():
     probe_sock.bind(("127.0.0.1", 0))
     port = probe_sock.getsockname()[1]
     probe_sock.close()  # nothing listens on this port now
-    verdict, detail = check.probe(f"http://127.0.0.1:{port}/v1/chat/completions", "m", 2.0)
+    verdict, detail = check.probe(f"http://127.0.0.1:{port}/v1/chat/completions", "m", 2.0, None)
     assert verdict == "RED", detail
 
 
@@ -89,7 +93,7 @@ def test_http_error_is_red():
     check = _load()
     server = _serve(Broken)
     try:
-        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0)
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0, None)
     finally:
         server.shutdown()
         server.server_close()
@@ -111,7 +115,7 @@ def test_non_completion_body_is_unknown():
     check = _load()
     server = _serve(Odd)
     try:
-        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0)
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0, None)
     finally:
         server.shutdown()
         server.server_close()
@@ -143,7 +147,7 @@ def _judge(reading):
     check, pinged = _load(), []
     server = _activity_server(reading, pinged)
     try:
-        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0)
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions", "m", 5.0, None)
     finally:
         server.shutdown()
         server.server_close()
@@ -159,6 +163,25 @@ def test_a_route_busy_and_producing_is_green_without_a_ping():
 def test_a_route_busy_and_silent_too_long_is_red():
     verdict, detail, pinged = _judge({"busy": True, "quiet_s": 200.0, "since_agent_reply_s": 900.0})
     assert (verdict, pinged) == ("RED", False) and "silent" in detail, detail
+
+
+def test_a_busy_silent_route_whose_server_still_logs_progress_is_green(tmp_path):
+    """A long prefill (18k+ tokens) is silent at the proxy for 400 s while the server logs its progress."""
+    module = _load()
+    log = tmp_path / "server.log"
+    log.write_text("prefill->decode: released 360 MiB\n")
+    module.SERVER_LOG = str(log)
+    server = _activity_server({"busy": True, "quiet_s": 400.0, "since_agent_reply_s": 900.0}, [])
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+        verdict, detail = module.from_activity(url, 20.0)
+        assert verdict == "GREEN" and "prefill" in detail, detail
+        old = time.time() - 600
+        os.utime(log, (old, old))
+        verdict, detail = module.from_activity(url, 20.0)
+        assert verdict == "RED" and "silent" in detail, detail
+    finally:
+        server.shutdown()
 
 
 def test_a_recent_agent_reply_is_evidence_and_the_cached_context_is_left_alone():
