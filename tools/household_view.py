@@ -503,8 +503,15 @@ def audio_listener_line(now):
     age = max(0, int(now - mtime))
     if age > 120:
         return "  LISTENER: UNKNOWN (heartbeat %d min old — not reporting)" % (age // 60)
+    cov_state = data.get("coverage_state", "?")
+    if cov_state == "WARMING":
+        # A restart reads UNKNOWN until 600 s of listening is measured: say so, with the progress.
+        wall = data.get("wall_s")
+        progress = ("; %d of 600 s listened" % wall) if isinstance(wall, (int, float)) else ""
+        return "  LISTENER: %s, coverage warming up%s (heartbeat %ds old)" % (
+            data.get("state", "?"), progress, age)
     return "  LISTENER: %s, coverage %s (heartbeat %ds old)" % (
-        data.get("state", "?"), data.get("coverage_state", "?"), age)
+        data.get("state", "?"), cov_state, age)
 
 
 def sound_lines(now):
