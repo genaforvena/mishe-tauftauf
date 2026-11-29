@@ -424,5 +424,7 @@ The hourly probe can still refresh its two role caches, which matters when
 interpreting how often those particular wakes rebuild.
 
 Wait for a running release to emit these rows before reporting a measured
-rate. Use the time span covered by the rows and sum the two CPU fields for
-full fold attempts before revisiting the next Rust slice.
+rate. Report the time span and observed counts for each path. Sum the two CPU
+fields per row and report rebuild and fallback totals separately before
+revisiting the next Rust slice. A fallback total includes the work discarded
+when the suffix fold failed. It bounds the measured CPU of the full retry.
