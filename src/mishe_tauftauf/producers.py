@@ -349,8 +349,9 @@ def footprint(home, *, now: float, **_) -> str:
 def disk_budget(home, *, now: float, **_):
     """GREEN while the disks Mishe needs have room and what it owns is within its limits.
 
-    Also reclaims unreferenced release worktrees when their tree is over its ceiling. An unreadable
-    disk or size raises, so the signal ages to UNKNOWN, never GREEN.
+    Every run reclaims unreferenced release worktrees beyond the live set plus the newest eight;
+    the 2 GiB tree ceiling is an alarm, not the trigger. An unreadable disk or size raises, so
+    the signal ages to UNKNOWN, never GREEN.
     """
     from . import disk_budget as budget
     return budget.run(home, now=now)
