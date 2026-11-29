@@ -193,6 +193,9 @@ def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
     The genome asked (2026-11-29) whether swap drove a root stall; a RED that names fsync and PSI
     alone cannot say. Delta = pswpout at the last sample <= (first stall - SWAP_LEAD_S) to pswpout
     at the last sample <= (newest stall). Counters are cumulative, so a drop means a reset: unmeasured.
+
+    Also attributes the swap to the specific device (root vs scratch) by comparing
+    swap_used:/swap.img and swap_used:/mnt/mishe-scratch/swap.img deltas.
     """
     swaps = sorted((r for r in records if r.get("event") == "swap"
                     and isinstance(r.get("at"), (int, float)) and isinstance(r.get("pswpout"), (int, float))),
@@ -209,7 +212,24 @@ def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
     delta = b["pswpout"] - a["pswpout"]
     if delta < 0:
         return "; swap-out: unmeasured (pswpout counter reset inside the window)"
+
+    # Per-device attribution: find which swap device grew
+    device_deltas = {}
+    for key in a:
+        if key.startswith("swap_used:/"):
+            a_val = a.get(key, 0)
+            b_val = b.get(key, 0)
+            if isinstance(a_val, (int, float)) and isinstance(b_val, (int, float)):
+                d = b_val - a_val
+                if d > 0:
+                    device_deltas[key] = d
+
     span_min = (b["at"] - a["at"]) / 60
+    if device_deltas:
+        # Report the device with the largest delta
+        top_device = max(device_deltas.items(), key=lambda x: x[1])
+        device_name = top_device[0].replace("swap_used:/", "")
+        return f"; swap-out {delta:.0f} pages over {span_min:.0f} min ending at the newest stall (device: {device_name}, delta {top_device[1]:.0f} pages)"
     return f"; swap-out {delta:.0f} pages over {span_min:.0f} min ending at the newest stall"
 
 
