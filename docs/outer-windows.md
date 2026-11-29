@@ -151,6 +151,16 @@ hours in the median would let the data being scored define its own labels and ma
 a win. With fewer than two camera-available training hours, the producer keeps the hand-set
 prior and records UNKNOWN.
 
+The `learned night prior` line reports why the renderer still uses its hand-set value:
+the largest per-hour held-out count in `priors.json`, the renderer's 20-hour gate and
+the aggregate night count, plus whether the aggregate was adopted. A six-day holdout
+over a store with one row per UTC hour can put at most six or seven rows in any
+hour cell, so no cell can clear a 20-row gate even when the aggregate adopts a
+prior; the line then says `none usable, hand-set kept`. Lowering that gate would
+change which placements are trusted, not just how they are described, and needs a
+scored prior from a longer holdout or a finer source first. A missing, stale
+(over 48 h), future-dated or malformed artifact reads `UNKNOWN`, never a zero.
+
 The `network` window is watched by its own duty: `network-window`
 (`duties.json`, every 300 s, `max_age` 900 s, resolver `network`) runs
 `checks/network-care.py window`. It is RED when the `plants:network` window is

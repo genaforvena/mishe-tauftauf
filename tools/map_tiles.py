@@ -41,6 +41,10 @@ PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliabili
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
+# The renderer only uses a learned hour when that hour has this many held-out
+# samples; mirrors map_render.MIN_HELDOUT so the status line measures the same gate.
+LEARNED_PRIOR_MIN_HELDOUT = 20
+LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
 GHOST_BELOW = 0.3     # a guess under this number is shown as a ghost, not a letter
@@ -751,6 +755,54 @@ def night_prior_line(site, state, now):
     return _night_prior_text(daylight, daylight_age, activity, activity_age, state)
 
 
+def learned_prior_line(site, now):
+    """Report the renderer's held-out gate from the published priors artifact.
+
+    A cell below the gate cannot supply a learned hour whatever the artifact's
+    adoption verdict says. Missing, stale or malformed evidence stays UNKNOWN.
+    """
+    prefix = "learned night prior"
+    path = os.path.join(site, "senses", "map", "priors.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return prefix + " UNKNOWN (priors artifact missing or unreadable)"
+    if not isinstance(doc, dict):
+        return prefix + " UNKNOWN (priors artifact is not an object)"
+    generated = doc.get("generated_utc")
+    if not isinstance(generated, str) or not generated:
+        return prefix + " UNKNOWN (priors artifact undated)"
+    try:
+        stamp = datetime.datetime.fromisoformat(generated)
+    except ValueError:
+        return prefix + " UNKNOWN (priors artifact time malformed)"
+    if stamp.tzinfo is None:
+        return prefix + " UNKNOWN (priors artifact time UNKNOWN)"
+    age_s = (now - stamp).total_seconds()
+    if age_s < -60 or age_s > LEARNED_PRIOR_MAX_AGE_S:
+        return prefix + " UNKNOWN (priors artifact %s old, outside the 48h gate)" % _age_text(abs(age_s))
+    rooms = doc.get("rooms")
+    bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
+    cells = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
+    counts = []
+    if isinstance(cells, dict):
+        counts = [c.get("heldout_n") for c in cells.values()
+                  if isinstance(c, dict) and _num(c.get("heldout_n"))]
+    if not counts:
+        return prefix + " UNKNOWN (no held-out counts in priors artifact)"
+    largest = max(counts)
+    night = doc.get("night_bedroom")
+    adopted = night.get("adopted") if isinstance(night, dict) else None
+    adopted_text = {True: "adopted", False: "not adopted"}.get(adopted, "adoption UNKNOWN")
+    aggregate = night.get("heldout_n") if isinstance(night, dict) else None
+    aggregate_text = str(aggregate) if _num(aggregate) else "UNKNOWN"
+    verdict = "none usable, hand-set kept" if largest < LEARNED_PRIOR_MIN_HELDOUT \
+        else "an hour clears the gate"
+    return ("%s: %s; held-out hour %d/%d, night %s — %s"
+            % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT, aggregate_text, verdict))
+
+
 # The camera's "busiest room" feeds every best guess, but it may be nearly
 # constant. Measure it from the retained 15-min buckets before a reader treats
 # it as evidence that locates a person.
@@ -862,6 +914,7 @@ def derived_status_lines(site, state, now):
     """The derived status lines both the saved map twin and the terminal view draw."""
     return [
         night_prior_line(site, state, now),
+        learned_prior_line(site, now),
         camera_room_bias_line(site, now),
         audio_room_line(site, now),
     ]

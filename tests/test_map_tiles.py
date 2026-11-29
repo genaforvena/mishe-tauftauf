@@ -419,6 +419,77 @@ def test_missing_site_adds_unknown_night_prior_line(tmp_path):
     assert "night prior 21-05Z:" in mt.frame(model, NOW)
 
 
+def _priors_site(tmp_path, largest=5, adopted=False, aggregate=7,
+                 generated="2026-11-13T23:00:00+00:00"):
+    site = tmp_path / "site"
+    path = site / "senses" / "map" / "priors.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = {
+        "generated_utc": generated,
+        "night_bedroom": {"adopted": adopted, "heldout_n": aggregate},
+        "rooms": {"bedroom": {"by_hour_utc": {
+            "23": {"heldout_n": largest, "p_active": 0.9, "beats_hand_set": True}}}},
+    }
+    path.write_text(json.dumps(doc))
+    return str(site), path
+
+
+def test_learned_prior_line_names_gate_even_when_aggregate_adopts(tmp_path):
+    site, _ = _priors_site(tmp_path, largest=5, adopted=True, aggregate=30)
+    line = mt.learned_prior_line(site, NOW)
+    assert "learned night prior: adopted; held-out hour 5/20, night 30" in line
+    assert "none usable, hand-set kept" in line
+    assert len(line) <= 96             # the plain frame truncates past 100 columns
+
+
+def test_learned_prior_line_reports_the_live_shape(tmp_path):
+    site, _ = _priors_site(tmp_path)
+    line = mt.learned_prior_line(site, NOW)
+    assert "not adopted; held-out hour 5/20, night 7 — none usable, hand-set kept" in line
+
+
+def test_learned_prior_line_says_when_a_cell_can_clear_the_gate(tmp_path):
+    site, path = _priors_site(tmp_path, largest=25)
+    assert "an hour clears the gate" in mt.learned_prior_line(site, NOW)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["heldout_n"] = "many"
+    path.write_text(json.dumps(doc))
+    assert "no held-out counts" in mt.learned_prior_line(site, NOW)
+
+
+def test_learned_prior_line_fails_closed(tmp_path):
+    site, path = _priors_site(tmp_path)
+    path.unlink()
+    assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
+    path.write_text("not json")
+    assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
+    path.write_text("[]")
+    assert "not an object" in mt.learned_prior_line(site, NOW)
+    doc = json.loads((_priors_site(tmp_path)[1]).read_text())
+    doc.pop("generated_utc")
+    path.write_text(json.dumps(doc))
+    assert "undated" in mt.learned_prior_line(site, NOW)
+    doc["generated_utc"] = "2026-11-13T23:00:00"
+    path.write_text(json.dumps(doc))
+    assert "time UNKNOWN" in mt.learned_prior_line(site, NOW)
+    doc["generated_utc"] = "yesterday"
+    path.write_text(json.dumps(doc))
+    assert "time malformed" in mt.learned_prior_line(site, NOW)
+    doc["generated_utc"] = "2026-11-11T23:00:00+00:00"
+    path.write_text(json.dumps(doc))
+    assert "outside the 48h gate" in mt.learned_prior_line(site, NOW)
+    doc["generated_utc"] = "2026-11-14T00:00:00+00:00"
+    path.write_text(json.dumps(doc))
+    assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
+
+
+def test_model_from_site_draws_learned_prior_gate_line(tmp_path):
+    site, _ = _priors_site(tmp_path)
+    model = mt.model_from_site(site, NOW)
+    assert any(s.startswith("learned night prior:") for s in model["status"])
+    assert "none usable, hand-set kept" in mt.frame(model, NOW, color=False)
+
+
 def _bias_slots(hour, count):
     """Unique past timestamps in one UTC hour, spreading across days (4 per day)."""
     return [datetime.datetime(2026, 11, 13 - i // 4, hour, (i % 4) * 15, tzinfo=UTC)
