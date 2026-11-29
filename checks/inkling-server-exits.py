@@ -10,7 +10,8 @@ non-zero status inside a sliding window, so each exit is observed directly.
 Exit status:
   0  no unexpected exit inside --window minutes (GREEN)
   2  at least one unexpected exit inside the window (RED), naming the count, the last exit time and, when the
-     server log shows them, the CUDA out-of-memory lines in its recent tail
+     server log shows them, the CUDA out-of-memory lines plus the free VRAM and prefill peak measured just
+     before each OOM
   3  undecidable: journalctl failed or reported a diagnostic without evidence of an exit (UNKNOWN)
 
 Only stdlib is used. Read-only: it touches no unit and no file except its own output.
@@ -45,6 +46,28 @@ def unexpected_exits(journal_text: str):
 def oom_count(log_tail: str) -> int:
     return sum(1 for line in log_tail.splitlines() if "CUDA out of memory" in line)
 
+CUDA_FREE_RE = re.compile(r"(\d+(?:\.\d+)?)\s+MiB CUDA free")
+PREFILL_PEAK_RE = re.compile(r"prefill workspace: chunk \d+, mapped \d+ MiB, peak (\d+) MiB")
+OOM_LOOKBACK = 12
+
+
+def oom_headroom(log_tail: str, lookback: int = OOM_LOOKBACK):
+    """Free VRAM and prefill peak reported just before each OOM; (None, None) when unmeasured."""
+    lines = log_tail.splitlines()
+    free, peak = [], []
+    for index, line in enumerate(lines):
+        if "CUDA out of memory" not in line:
+            continue
+        window = lines[max(0, index - lookback):index]
+        for entry in window:
+            match = CUDA_FREE_RE.search(entry)
+            if match:
+                free.append(float(match.group(1)))
+            match = PREFILL_PEAK_RE.search(entry)
+            if match:
+                peak.append(int(match.group(1)))
+    return (int(min(free)) if free else None, max(peak) if peak else None)
+
 
 def evaluate(journal_text: str, log_tail: str | None, window: int):
     """Pure function of its inputs: (exit code, report lines)."""
@@ -54,7 +77,13 @@ def evaluate(journal_text: str, log_tail: str | None, window: int):
     last = exits[-1].split(" systemd[", 1)[0].strip()
     lines = [f"{UNIT}: {len(exits)} unexpected exit(s) in {window} min; last: {last}"]
     if log_tail is not None:
-        lines.append(f"server log tail: {oom_count(log_tail)} 'CUDA out of memory' line(s)")
+        detail = f"server log tail: {oom_count(log_tail)} 'CUDA out of memory' line(s)"
+        free_mib, peak_mib = oom_headroom(log_tail)
+        if free_mib is not None:
+            detail += f"; lowest CUDA free before an OOM {free_mib} MiB"
+        if peak_mib is not None:
+            detail += f"; largest prefill peak before an OOM {peak_mib} MiB"
+        lines.append(detail)
     return 2, lines
 
 

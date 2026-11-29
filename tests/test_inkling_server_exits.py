@@ -51,6 +51,37 @@ def test_status_one_exit_is_red_and_names_oom_from_log_tail():
     assert "1 unexpected exit(s) in 60 min" in lines[0]
     assert "2 'CUDA out of memory' line(s)" in lines[1]
 
+def test_oom_reason_reports_measured_headroom():
+    """The RED reason names the free VRAM and prefill peak measured just before the OOM."""
+    mod = _load()
+    tail = "\n".join([
+        "prefill workspace: chunk 925, mapped 612 MiB, peak 1932 MiB",
+        "sliding K/V: reserve 74 MiB, 404 MiB CUDA free",
+        "CUDA out of memory at ink2_engine.cu:5420",
+    ]) + "\n"
+    code, lines = mod.evaluate(STARTED + "\n" + EXIT_LINE + "\n", tail, 60)
+    assert code == 2
+    assert "lowest CUDA free before an OOM 404 MiB" in lines[1]
+    assert "largest prefill peak before an OOM 1932 MiB" in lines[1]
+
+
+def test_oom_without_headroom_measurement_stays_unknown():
+    """An OOM with no measured free VRAM does not get an invented headroom number."""
+    mod = _load()
+    tail = "CUDA out of memory at ink2_engine.cu:5420\n"
+    _, lines = mod.evaluate(EXIT_LINE + "\n", tail, 60)
+    assert "CUDA out of memory" in lines[1]
+    assert "CUDA free before an OOM" not in lines[1]
+
+
+def test_headroom_outside_oom_lookback_is_not_attributed():
+    """A free-VRAM reading far from the OOM is not reported as the OOM's headroom."""
+    mod = _load()
+    tail = "sliding K/V: reserve 74 MiB, 9000 MiB CUDA free\n" + "noise\n" * 20
+    tail += "CUDA out of memory at ink2_engine.cu:5420\n"
+    _, lines = mod.evaluate(EXIT_LINE + "\n", tail, 60)
+    assert "CUDA free before an OOM" not in lines[1]
+
 
 def test_red_without_log_still_reports_exit():
     mod = _load()
