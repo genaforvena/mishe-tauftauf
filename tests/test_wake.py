@@ -10,7 +10,8 @@ import pytest
 
 from mishe_tauftauf import arm, engine_router as router, engines, intentions, owed, signal_store as store, wake, yielding
 from mishe_tauftauf.core.state import DispatchStore
-from mishe_tauftauf.state_files import write_json
+from mishe_tauftauf.state_files import read_json_lines, write_json
+from tests.tape_binary import pin_tape_binary  # noqa: F401 - pytest fixture
 
 ROLES = ["genome", "health", "docs"]
 NOW = 1000.0
@@ -147,6 +148,89 @@ def test_owed_wake_runs_engine_with_dossier_and_yield_completes(home):
     assert DispatchStore(home / "dispatch").read("genome").state.name == "completed"
     assert owed.check(home, "genome", now=NOW).reasons == []          # cursor advanced
     assert [i["id"] for i in intentions.list_(home, "genome")] == ["idle-initiative"]
+    assert not (home / "decision-log" / "wake-mail.jsonl").exists()
+
+
+@pytest.mark.usefixtures("pin_tape_binary")
+@pytest.mark.parametrize("scenario", [
+    "ordinary", "reconcile", "failed", "no-tape", "log-unavailable", "clocks-unavailable",
+])
+def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario):
+    tape = wake.feed.Feed(home)
+    mail_path = home / "decision-log" / "wake-mail.jsonl"
+    if scenario != "no-tape":
+        tape.append("operator", "[dm] to=genome\nfirst")
+    owed.touch_inbox(home, "genome")
+
+    def run(engine, now):
+        return wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=now,
+                             starter=lambda _: None)
+
+    if scenario == "reconcile":
+        assert run(FakeEngine(lambda p, e: 0), NOW - 1).outcome == "unknown"
+        tape.append("operator", "[dm] to=genome\nsecond")
+
+    if scenario == "failed":
+        tape.role_entries("genome")
+        tape.append("operator", "[dm] to=genome\nsecond")
+
+        def fail_stream(*args, **kwargs):
+            raise wake.feed.FeedError("controlled stream failure")
+
+        monkeypatch.setattr(wake.feed, "_iter_streamed_feed", fail_stream)
+
+    if scenario == "log-unavailable":
+        append = wake.wake_gate_log._append
+
+        def fail_mail_log(path, row):
+            if row["kind"] == "mail-read":
+                raise OSError("controlled log failure")
+            append(path, row)
+
+        monkeypatch.setattr(wake.wake_gate_log, "_append", fail_mail_log)
+
+    if scenario == "clocks-unavailable":
+        monkeypatch.setattr(wake.wake_gate_log, "_mail_read_clocks", lambda: None)
+
+    def yield_after_mail_observed(prompt, env):
+        if scenario != "log-unavailable":
+            samples = read_json_lines(mail_path)
+            assert samples and samples[-1]["key"] == env["MISHE_WAKE_KEY"]
+        return do_yield(prompt, env)
+
+    engine = FakeEngine(yield_after_mail_observed)
+    if scenario == "failed":
+        with pytest.raises(wake.feed.FeedError, match="controlled stream failure"):
+            run(engine, NOW)
+        assert engine.calls == []
+    else:
+        expected = "reconciled" if scenario == "reconcile" else "completed"
+        assert run(engine, NOW).outcome == expected
+
+    rows = wake.wake_gate_log._rows(home)
+    mail_reads = read_json_lines(mail_path)
+    assert not any(row["kind"] == "mail-read" for row in rows)
+    if scenario == "log-unavailable":
+        assert not mail_reads
+        assert any(row["kind"] == "start" for row in rows)
+        return
+    assert len(mail_reads) == (2 if scenario == "reconcile" else 1)
+    sample = mail_reads[-1]
+    assert sample["fold_path"] == {"reconcile": "extend", "failed": "fallback",
+                                   "no-tape": None}.get(scenario, "rebuild")
+    assert sample["state"] == ("failed" if scenario == "failed" else "returned")
+    assert sample["role"] == "genome"
+    assert Path(sample["feed_source"]) == Path(wake.feed.__file__).resolve()
+    for field in ("cpu_s", "children_cpu_s", "elapsed_s"):
+        if scenario == "clocks-unavailable":
+            assert sample[field] is None
+        else:
+            assert sample[field] >= 0
+    starts = [row for row in rows if row["kind"] == "start" and row["key"] == sample["key"]]
+    if scenario == "failed":
+        assert not starts
+    else:
+        assert len(starts) == 1
 
 
 def test_wake_engine_env_excludes_the_site_home_from_ripgrep(home):

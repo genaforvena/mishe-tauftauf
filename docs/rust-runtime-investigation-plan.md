@@ -395,3 +395,34 @@ read's verifier decisions, child CPU and pressure because the ordinary read
 can warm the verified-record store before the forced fold. Compare both
 readings when attributing new verification. The hourly probe samples senses
 and genome. The miss frequency across actual wakes remains UNKNOWN.
+
+### 10.73 Observe fold attempts in wake mail (2026-11-29)
+
+A controlled extension failure read tape offsets 209 and 0 and returned the
+same role view as an explicit full fold. The old checker called that path a
+cache hit. When both reads failed, the exception propagated before the wake
+recorded its start.
+
+The production mail reader now writes a `mail-read` row to
+`decision-log/wake-mail.jsonl` before a wake or reconciliation starts its engine.
+The row carries the wake key, completion time, resolved source path, reader and
+reaped-child CPU, elapsed time, and whether the mail read returned or failed.
+`hit` reuses the projection, `extend` folds the suffix, `rebuild` starts from the
+beginning, and `fallback` tries the full fold after an extension fails. Count both
+`rebuild` and `fallback` as full fold attempts, including failed reads. A null path
+means the read did not establish a fold path. The feed can also identify an
+explicit `forced` fold. The hourly probe and other direct feed reads never emit
+these wake rows.
+
+The CPU fields cover the wake process and children reaped during the read.
+Fold-specific peak RSS needs its own measurement. Compare wake keys with `start` rows
+from `decision-log/wake-gate.jsonl` to detect a dropped sample from a successful
+read. Report missing or unclassified evidence as UNKNOWN, and describe counts
+as observed attempts.
+An abrupt process exit or a log failure can leave a failed read without a row.
+The hourly probe can still refresh its two role caches, which matters when
+interpreting how often those particular wakes rebuild.
+
+Wait for a running release to emit these rows before reporting a measured
+rate. Use the time span covered by the rows and sum the two CPU fields for
+full fold attempts before revisiting the next Rust slice.

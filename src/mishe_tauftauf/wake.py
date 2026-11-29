@@ -132,9 +132,18 @@ def _start_outcome(starter, role: str) -> str:
     return "accepted"
 
 
-def default_mail_reader(home, role: str, after: int) -> list:
-    return [(e.sequence, e.body) for e in feed.Feed(Path(home)).role_entries(role)
-            if e.sequence > after and addressed(e, role)]
+def default_mail_reader(home, role: str, after: int, *, _fold_observation=None) -> list:
+    entries = feed.Feed(Path(home)).role_entries(role, _fold_observation=_fold_observation)
+    return [(e.sequence, e.body) for e in entries if e.sequence > after and addressed(e, role)]
+
+
+def _read_mail(home, role: str, key: str, reader) -> list:
+    after = owed.tape_cursor(home, role)
+    if reader is not default_mail_reader:
+        return reader(home, role, after)
+    fold = feed.RoleFoldObservation()
+    with wake_gate_log.observe_mail_read(home, role, key, fold=fold, feed_source=feed.__file__):
+        return reader(home, role, after, _fold_observation=fold)
 
 
 def next_role(home, roles, *, now: float, exclude: str | None = None) -> str | None:
@@ -441,7 +450,7 @@ class _Worker:
         snap = owed.check(self.home, role, now=self.now)
         if not snap.reasons:
             return WorkerResult("skipped", "nothing owed")
-        mail = self.mail_reader(self.home, role, owed.tape_cursor(self.home, role))
+        mail = _read_mail(self.home, role, key, self.mail_reader)
         state, detail = _execute(self.home, role, key, engine=self.engine, now=self.now, snap=snap,
                                  mail=mail, reconcile_of=None, repo=self.repo, timeout=self.timeout,
                                  on_start=dispatch.payload.get("publish_pid"))
@@ -524,8 +533,8 @@ def _reconcile(home, role, record, supervisor, engine, now, mail_reader, repo, t
         if record.pid is not None and process_alive(record.pid):
             return WakeResult("blocked", f"worker pid {record.pid} still alive")
         snap = owed.check(home, role, now=now)
-        mail = mail_reader(home, role, owed.tape_cursor(home, role))
         key = _key(role, int(now * 1e9) + os.getpid())
+        mail = _read_mail(home, role, key, mail_reader)
         state, detail = _execute(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
                                  reconcile_of=record, repo=repo, timeout=timeout,
                                  on_start=lambda pid: store.write(DispatchRecord(

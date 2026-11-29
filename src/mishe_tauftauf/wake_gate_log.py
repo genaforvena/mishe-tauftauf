@@ -1,9 +1,11 @@
 """Shadow log of wake starts: what a wake gate would have seen, before any gate exists.
 
 One ``start`` row per wake, written before the engine runs, and one ``end`` row once the
-engine has settled, in ``decision-log/wake-gate.jsonl``. Nothing here decides anything:
-``wake._execute`` calls these functions and ignores their failures, so a broken log can
-never stop, delay or change a wake.
+engine has settled, in ``decision-log/wake-gate.jsonl``.
+The wake calls these functions for observation and ignores their failures.
+
+``decision-log/wake-mail.jsonl`` records the default reader's path and CPU
+before the engine starts. It also records reads that fail before a start.
 
 The dossier hash covers derived inputs only (owed reasons, signal revisions, mail sequence
 numbers, held and consumed intentions). It holds no message bodies and no timestamps, so
@@ -20,7 +22,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import resource
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import state_files, yielding
@@ -65,8 +69,7 @@ def _torn_tail(path: Path) -> bool:
         return False
 
 
-def _append(home, row: dict) -> None:
-    path = log_path(home)
+def _append(path: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # A torn earlier write leaves a fragment with no newline; close it first so the new
     # row starts on its own line instead of being concatenated onto the fragment.
@@ -94,6 +97,37 @@ def same_dossier_verdict(rows: list, role: str, digest: str) -> bool:
     return False
 
 
+def _mail_read_clocks() -> tuple[float, float, float] | None:
+    try:
+        children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    except OSError:
+        return None
+    return time.perf_counter(), time.process_time(), children.ru_utime + children.ru_stime
+
+
+@contextmanager
+def observe_mail_read(home, role: str, key: str, *, fold, feed_source: str):
+    """Record the read even if it raises, without changing its result."""
+    start = _mail_read_clocks()
+    state = "failed"
+    try:
+        yield
+        state = "returned"
+    finally:
+        try:
+            end = _mail_read_clocks()
+            elapsed_s = cpu_s = children_cpu_s = None
+            if start is not None and end is not None:
+                elapsed_s, cpu_s, children_cpu_s = (round(b - a, 6) for a, b in zip(start, end))
+            _append(Path(home) / "decision-log" / "wake-mail.jsonl", {
+                "kind": "mail-read", "role": role, "key": key, "ts": int(time.time()),
+                "state": state, "fold_path": fold.path, "feed_source": str(Path(feed_source).resolve()),
+                "elapsed_s": elapsed_s, "cpu_s": cpu_s, "children_cpu_s": children_cpu_s,
+            })
+        except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
+            pass
+
+
 def record_start(home, role: str, key: str, *, snap, mail, now: float) -> None:
     """Append the start row. Never raises: this is shadow data only."""
     try:
@@ -101,7 +135,7 @@ def record_start(home, role: str, key: str, *, snap, mail, now: float) -> None:
         digest = dossier_hash(inputs)
         rows = _rows(home)
         trigger = (snap.reasons[0] if snap.reasons else "none")
-        _append(home, {
+        _append(log_path(home), {
             "kind": "start", "role": role, "key": key, "ts": int(now),
             "trigger": trigger,
             "reasons": inputs["reasons"], "dossier_hash": digest,
@@ -119,7 +153,7 @@ def record_end(home, role: str, key: str, *, state: str, detail: str) -> None:
         receipt = state_files.read_json(yielding.receipt_path(home, key))
         if receipt is not None:
             result = receipt.get("result")
-        _append(home, {"kind": "end", "role": role, "key": key, "ts": int(time.time()),
-                       "state": state, "result": result, "detail": (detail or "")[:200]})
+        _append(log_path(home), {"kind": "end", "role": role, "key": key, "ts": int(time.time()),
+                                 "state": state, "result": result, "detail": (detail or "")[:200]})
     except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
         return

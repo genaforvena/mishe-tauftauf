@@ -870,6 +870,13 @@ def _role_view(row):
     return [selected[n] for n in sorted(selected)]
 
 
+@dataclass
+class RoleFoldObservation:
+    """The selected read path, which may still fail after it is selected."""
+
+    path: str | None = None
+
+
 class Feed:
     """Observation-driven coordination substrate — Pugachev 2025 CodeCRDT §3.2.
 
@@ -1256,14 +1263,18 @@ class Feed:
         except OSError:
             pass  # the cache only saves work; failing to write it loses nothing
 
-    def role_entries(self, role: str, *, _force_full=False, _fold_diagnostics: dict | None = None):
+    def role_entries(self, role: str, *, _force_full=False, _fold_diagnostics: dict | None = None,
+                     _fold_observation: RoleFoldObservation | None = None):
         """Verified role control/view projection, without retaining the whole tape.
 
         Every captured record is verified before pruning. Keep the role's full
         lifecycle, unknown seed evidence, twelve addressed/recent messages and
         global activity witnesses. Full history remains available via entries().
         The scheduled full fold can opt into diagnostics for the pass it ran.
+        Wakes can observe the chosen path without counting each verified record.
         """
+        if _fold_observation is not None:
+            _fold_observation.path = None
         validate_slug(role)
         key = (str(self.path), role)
         if not self.path.exists():
@@ -1286,6 +1297,8 @@ class Feed:
                             if _fold_diagnostics is not None:
                                 _fold_diagnostics.update(role_cache_miss=False,
                                                          checkpoint_rebuilt=False)
+                            if _fold_observation is not None:
+                                _fold_observation.path = "hit"
                             return list(cached["view"])
                     if cached is not None and valid and cached["metadata"] == metadata:
                         _ROLE_ENTRIES_CACHE.move_to_end(key)
@@ -1295,6 +1308,8 @@ class Feed:
                         if _fold_diagnostics is not None:
                             _fold_diagnostics.update(role_cache_miss=False,
                                                      checkpoint_rebuilt=False)
+                        if _fold_observation is not None:
+                            _fold_observation.path = "hit"
                         return list(cached["view"])
                 extending = (cached is not None and valid and cached["metadata"][0] == metadata[0]
                              and cached["metadata"][1] < metadata[1])
@@ -1328,6 +1343,11 @@ class Feed:
             # the cold read. The rules are unchanged: every record reference
             # is verified, and the pass fails closed on a replaced records
             # directory.
+            if _fold_observation is not None:
+                if extending:
+                    _fold_observation.path = "extend"
+                else:
+                    _fold_observation.path = "forced" if _force_full else "rebuild"
             decision_counts = Counter(V=0, N=0, S=0) if _fold_diagnostics is not None else None
             verification = _VerificationPass(decision_counts=decision_counts)
             retry = False
@@ -1344,6 +1364,8 @@ class Feed:
             finally:
                 verification.close()
             if retry:
+                if _fold_observation is not None:
+                    _fold_observation.path = "fallback"
                 return self.role_entries(role, _force_full=True, _fold_diagnostics=_fold_diagnostics)
             if valid and tail != checkpoint["sequence"]:
                 raise FeedError("role view disagrees with canonical checkpoint")

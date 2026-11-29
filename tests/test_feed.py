@@ -308,6 +308,58 @@ class FeedTests(unittest.TestCase):
             self.assertIs(warm["role_cache_miss"], False)
 
     @requires_tape_binary
+    def test_role_fold_path_matches_the_fold_attempted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            observation = feed_module.RoleFoldObservation()
+
+            def read(path, *, forced=False):
+                view = feed.role_entries("health", _force_full=forced,
+                                         _fold_observation=observation)
+                self.assertEqual(observation.path, path)
+                return view
+
+            feed.append("operator", "[dm] to=health\nfirst")
+            self.assertEqual(read("rebuild"), read("hit"))
+            # A new wake process reads the on-disk projection.
+            feed_module._ROLE_ENTRIES_CACHE.clear()
+            read("hit")
+            feed.append("operator", "[dm] to=health\nsecond")
+            self.assertEqual(read("extend"), read("forced", forced=True))
+            feed.append("operator", "[dm] to=health\nthird")
+            original = feed_module._iter_streamed_feed
+            offsets = []
+
+            def fail_extension(handle, **kwargs):
+                offsets.append(kwargs["offset"])
+                if kwargs["offset"]:
+                    raise FeedError("extension failed")
+                return original(handle, **kwargs)
+
+            with patch.object(feed_module, "_iter_streamed_feed", fail_extension):
+                recovered = read("fallback")
+            first_offset, fallback_offset = offsets
+            self.assertGreater(first_offset, 0)
+            self.assertEqual(fallback_offset, 0)
+            self.assertEqual(recovered, read("forced", forced=True))
+
+            feed.append("operator", "[dm] to=health\nfourth")
+            with patch.object(feed_module, "_iter_streamed_feed",
+                              side_effect=[FeedError("extension failed"), FeedError("retry failed")]):
+                with self.assertRaisesRegex(FeedError, "retry failed"):
+                    read("fallback")
+            self.assertEqual(observation.path, "fallback")
+
+            feed.index_path.write_text("{}")
+            with self.assertRaisesRegex(FeedError, "corrupt feed index"):
+                read(None)
+            self.assertIsNone(observation.path)
+
+            feed.path.unlink()
+            feed.index_path.unlink()
+            self.assertEqual(read(None), [])
+
+    @requires_tape_binary
     def test_extended_role_view_equals_full_fold_over_mixed_tape(self):
         # Differential: after every append, the incremental (extend) read must
         # equal a forced full fold, for several roles, with source rows replaced,
