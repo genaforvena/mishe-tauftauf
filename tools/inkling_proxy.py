@@ -11,7 +11,7 @@ calling when available and supports Inkling's text syntax as a fallback:
 Listens on 127.0.0.1:8081 and serialises requests (the engine runs one at a time).
 """
 import hashlib
-import json, os, re, select, socket, threading, time, uuid, urllib.request, urllib.error
+import json, re, select, socket, threading, time, uuid, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = "http://127.0.0.1:8080"
