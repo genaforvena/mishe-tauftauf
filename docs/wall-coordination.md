@@ -139,8 +139,9 @@ A commit on `main` reaches GitHub through two independent paths. The checkout's
 post-commit hook, `tools/post-commit-push.sh` (installed by
 `tools/install-post-commit-push.sh`), re-runs itself as a transient user unit so
 the push outlives the committing wake, settles thirty seconds first, and appends
-one line to `SITE_HOME/push-hook.log`. It always exits 0, so a rejected push is
-silent in the log.
+one line to `SITE_HOME/push-hook.log`. It always exits 0, so a rejected push does
+not fail the commit, but it is not silent: the log records `FAILED`, the exit
+code and captured output.
 
 The `main-publication` duty (`checks/main-publication.py`, every 300 s, resolver
 genome) is the bounded fallback under it: it fetches and fast-forwards
