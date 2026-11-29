@@ -229,6 +229,20 @@ def main(argv=None) -> int:
             elif reread["below"]:
                 still_below.append(reread)
         suspects = still_below
+    if unreadable:
+        # A oneshot whose last process exits between the /proc listing and the
+        # memory.high read has no cgroup left to judge (2026-11-29 12:21Z: the
+        # host-capacity oneshot exited mid-check and read as unreadable). Re-enumerate
+        # and drop only units that have left /proc; one still running with an
+        # unreadable memory.high stays UNKNOWN.
+        try:
+            present_now = guarded_leaves()
+        except Undecidable as exc:
+            print(f"wake-memory-floor: {exc}", file=sys.stderr)
+            return 3
+        finished = {row["unit"] for row in unreadable if row["unit"] not in present_now}
+        unreadable = [row for row in unreadable if row["unit"] not in finished]
+        first = [row for row in first if row["unit"] not in finished]
     if suspects:
         for row in suspects:
             print(f"wake-memory-floor: RED {row['unit']} memory.high={row['high']} below the "

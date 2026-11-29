@@ -95,6 +95,24 @@ def test_present_cgroup_with_missing_memory_high_is_unknown(check, monkeypatch, 
     assert "unreadable" in text
 
 
+def test_oneshot_exiting_during_the_read_is_finished_not_unknown(check, monkeypatch, capsys, tmp_path):
+    """Observed 2026-11-29 12:21Z: the host-capacity oneshot was enumerated, its cgroup
+    lost memory.high mid-check, and the unit left /proc. Finished, so GREEN, not UNKNOWN."""
+    directory = tmp_path / "exiting"
+    directory.mkdir()  # present, but its memory.high is already gone
+    calls = {"n": 0}
+
+    def shrinking(root=check.PROC):
+        calls["n"] += 1
+        return {"mishe-producer-host-capacity.service": directory} if calls["n"] == 1 else {}
+
+    monkeypatch.setattr(check, "guarded_leaves", shrinking)
+    code = check.main(["--floor", str(FLOOR), "--persist", "0"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "GREEN 0 guarded unit(s)" in captured.out
+
+
 def test_missing_file_with_unstatable_cgroup_is_unknown(check, monkeypatch, capsys, tmp_path):
     directory = tmp_path / "present"
     directory.mkdir()
