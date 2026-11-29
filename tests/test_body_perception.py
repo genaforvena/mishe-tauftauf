@@ -557,9 +557,9 @@ def test_dense_baseline_publishes_the_acceleration_run_structure(
     whether the channel was present in pieces at all.
 
     A reader who saw ``motion=0%`` could not tell a momentary zero from a
-    channel that never delivered in that window. The run counts and the
-    longest runs answer that, and they carry the window's placement with
-    them because they are measured inside it.
+    channel that never delivered in that window. The sample now says UNKNOWN
+    when no values arrived; the run counts and longest runs describe any
+    partial delivery and carry the window's placement with them.
     """
     now = 1_800_000_000.0
     rows: list[str] = []
@@ -609,9 +609,9 @@ def test_dense_baseline_run_structure_reports_a_channel_that_never_delivered(
     assert "runs=value:0/stale:1" in row["sample"]
 
 
-def test_dense_baseline_without_any_motion_values_reports_zero_motion_coverage(
+def test_dense_baseline_without_any_motion_values_reports_unknown(
         tmp_path: Path) -> None:
-    """A stream that delivers no motion rows at all must not read as motion."""
+    """No valid acceleration values mean UNKNOWN, not measured stillness."""
     now = 1_800_000_000.0
     rows: list[str] = []
     for index in range(20):
@@ -626,7 +626,9 @@ def test_dense_baseline_without_any_motion_values_reports_zero_motion_coverage(
 
     assert row["motion_count"] == 0
     assert row["motion_ratio"] == 0.0
-    assert "motion=0%" in row["sample"]
+    assert "motion=UNKNOWN (no acceleration values; 0/80 rows)" in row["sample"]
+    assert "motion-coverage=UNKNOWN" in row["details"]
+    assert "motion=0%" not in row["sample"]
     # The delivery rate stays visible: rows arrived, but none carried motion.
     assert row["accel_ratio"] == pytest.approx(20 / 80)
 

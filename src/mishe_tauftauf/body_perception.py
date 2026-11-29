@@ -2150,13 +2150,13 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     re-read (the discovery scan renewal), not from the scan corpus.
 
     The acceleration channel is published with its run structure as well as
-    its coverage: the coverage percentage describes one window, and a reader
-    who saw ``motion=0%`` could not tell a momentary zero from a channel
-    that never delivered in that window. The run counts say whether values
-    arrived in pieces at all, and the longest runs say how long the silence
-    lasted when they did not. A run is a stretch of consecutive acceleration
-    rows of one kind, timed from its first row to its last, so the numbers
-    describe this window and inherit its placement.
+    its coverage. A percentage describes one window, not person movement. When
+    no row carries all three axis values, the sample says UNKNOWN instead of
+    presenting missing data as measured stillness. The run counts say whether
+    values arrived in pieces at all, and the longest runs say how long the
+    silence lasted when they did not. A run is a stretch of consecutive
+    acceleration rows of one kind, timed from its first row to its last, so the
+    numbers describe this window and inherit its placement.
     """
     current = time.time() if now is None else _finite_number(now)
     if current is None:
@@ -2273,8 +2273,12 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     light_class = _dense_light_class(last_light_lux) if last_light_lux is not None else "unknown"
     light_text = f"{last_light_lux:g}lux {light_class}" if last_light_lux is not None else "unknown"
     charging_text = ("yes" if last_charging else "no") if last_charging is not None else "unknown"
+    motion_text = (f"UNKNOWN (no acceleration values; {motion_count}/{total_count} rows)"
+                   if motion_count == 0 else f"{motion_ratio:.0%} ({motion_count}/{total_count} rows)")
+    motion_coverage_text = ("UNKNOWN (no acceleration values)"
+                            if motion_count == 0 else f"{motion_ratio:.1%}")
     sample = (f"L={light_text} charging={charging_text} "
-              f"motion={motion_ratio:.0%} ({motion_count}/{total_count} rows) "
+              f"motion={motion_text} "
               f"break={break_seconds:.0f}s{lag_note} "
               f"window={window_seconds}s rows={total_count} "
               f"runs=value:{value_runs}/stale:{stale_runs} "
@@ -2283,7 +2287,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                f"tail-bytes={DENSE_TAIL_BYTES} window-rows={total_count}; "
                f"last-light={light_text} at epoch {last_light_epoch}; "
                f"last-charging={charging_text} at epoch {last_battery_epoch}; "
-               f"motion-coverage={motion_ratio:.1%} "
+               f"motion-coverage={motion_coverage_text} "
                f"(rows carrying x/y/z values); "
                f"delivery-coverage={accel_ratio:.1%} "
                f"(acceleration rows present, values or not); "

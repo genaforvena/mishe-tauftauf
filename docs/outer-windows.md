@@ -127,6 +127,12 @@ same accepted lag to report delivery break: its `break` is the corrected age and
 the phone-stamp lag and raw break. Without accepted evidence the raw phone-stamp break stands, so a
 stopped queue still reads `stale` rather than being excused by the correction.
 
+The dense baseline's `motion` percentage is the share of window rows carrying
+all three acceleration axes, not a measurement of person movement. When no row
+carries those values it reads `motion=UNKNOWN (no acceleration values; 0/N rows)`;
+light, charging and delivery can still be current. Missing acceleration is never
+displayed as `motion=0%`, which would imply measured stillness.
+
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the
 `mishe-producer-map-render.timer` producer unit, and the `map-render` signal
