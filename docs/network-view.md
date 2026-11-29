@@ -292,7 +292,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   title; nothing is truncated. The listing is read over ssh and nothing is written; the MAC the
   router prints is mapped to the same short hash the router row stores and never shown. A band the
   listing did not show (its radio gave nothing) is named `UNKNOWN` there, so a silent 5 GHz radio
-  is not read as "0 clients on 5 GHz".
+  is not read as "0 clients on 5 GHz". During a router self-limit hold the line does not run another
+  listing pass: it shows the last good recorded clients, says `live listing held while router is
+  busy`, and gives that recorded read's age. No recorded listing means UNKNOWN, not a cached calm
+  line. The hold ends automatically when the producer's 15-minute cooldown ends.
 - `WI-FI RADIO`: each known radio's channel, frequency and noise floor from the read-only router
   pass, with the age of the reading; UNKNOWN when the sub-reading is absent, STALE past 15 minutes.
   The router has one access point per band (`ra0` on 2.4 GHz, `rax0` on 5 GHz), so a band the newest

@@ -26,7 +26,7 @@ SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_
 LOG_NAME = "router.jsonl"
 KEEP_S = 2 * 86400
 TIMEOUT_S = 20
-COOLDOWN_S = 900  # after a read over the router self-limit, do not ssh the router again for this long
+COOLDOWN_S = 900  # after an over-limit full read, do not run this full router pass again for this long
 BANDS = dict(nb.RADIO_BANDS)  # radio name -> GHz; ra0 is the 2.4 GHz radio, rax0 the 5 GHz one
 REMOTE = (
     'echo "UPTIME $(cut -d" " -f1 /proc/uptime)"; '

@@ -40,7 +40,7 @@ USUAL_RECENT = 10          # "now" is the median of the last ten web samples
 USUAL_EXCLUDE = 60         # keep recent samples out of the baseline so a spike cannot inflate it
 USUAL_BUCKETS = 40         # width of the trend sparkline
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
-_wifi = {"at": 0.0, "text": None, "weak": False}
+_wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
 WEAK_WIFI_DBM = -75
 WEAK_WIFI_NAMES = 3      # at most this many weak devices are named on the WI-FI line
 REPO = Path(__file__).resolve().parent.parent
@@ -497,33 +497,13 @@ def client_names():
     return names
 
 
-def wifi_facts():
-    """(text, weak) for the home Wi-Fi from a read-only router listing; (None, False) when it cannot be read.
-
-    The healthy line names only the weakest device. When any device is below WEAK_WIFI_DBM, the line
-    names every weak device with its band (capped at WEAK_WIFI_NAMES), so a second weak client on the
-    other band is not hidden behind the global minimum. Names come from the recorded router reads;
-    the live listing supplies signal values and client counts.
-    """
-    if time.time() - _wifi["at"] < ROUTER_EVERY_S:
-        return _wifi["text"], _wifi["weak"]
-    _wifi["at"] = time.time()
-    _wifi["text"], _wifi["weak"] = None, False
-    cmd = ("for d in $(iwinfo | awk '/ESSID: \"/{print $1}'); do "
-           "echo \"BAND $(iwinfo $d info | grep -o '[0-9.]* GHz' | head -1 | cut -d' ' -f1)\"; "
-           "iwinfo $d assoclist; done")
-    try:
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", cmd],
-                           capture_output=True, text=True, timeout=12)
-        bands = nb.decode_wifi_ids(r.stdout, network_router.client_id)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None, False
-    names = client_names()
+def _wifi_listing(bands, names):
+    """Plain Wi-Fi listing from band -> [(client id, dBm)] and the recorded household names."""
     parts, weakest, weakest_band, weakest_name = [], None, None, None
     weak_clients = []
     for band in sorted(set(bands) | set(nb.EXPECTED_BANDS)):
         clients = bands.get(band)
-        if clients is None:  # the router has this band, the live listing did not show its radio
+        if clients is None:  # the router has this band, the listing did not show its radio
             parts.append(f"{band} GHz UNKNOWN")
             continue
         parts.append(f"{band} GHz {len(clients)}")
@@ -537,8 +517,9 @@ def wifi_facts():
     total = sum(len(v) for v in bands.values())
     weak = bool(weak_clients)
     if weak:
-        # "who is weak?" is plural: name every weak device, on its own band, not just the global
-        # minimum. Cap the line so a suddenly crowded band cannot push the readings off the pane.
+        # "who is weak?" is plural: name every weak device, on its own band instead of hiding
+        # the others behind one global minimum. Cap the line so a suddenly crowded band cannot
+        # push the readings off the pane.
         weak_clients.sort(key=lambda item: item[0])
         listed = ", ".join(f"{(nm + ' ') if nm else ''}{dbm} dBm on {band} GHz"
                            for dbm, band, nm in weak_clients[:WEAK_WIFI_NAMES])
@@ -548,17 +529,64 @@ def wifi_facts():
     else:
         who = f"{weakest_name} " if weakest_name else ""
         tail = f", weakest {who}{weakest} dBm on {weakest_band} GHz" if weakest is not None else ""
-    _wifi["text"] = f"{total} clients ({'; '.join(parts)}){tail}" + ("  WEAK SIGNAL" if weak else "")
-    _wifi["weak"] = weak
-    return _wifi["text"], weak
+    return f"{total} clients ({'; '.join(parts)}){tail}" + ("  WEAK SIGNAL" if weak else ""), weak
+
+
+def wifi_facts():
+    """(text, weak) for the home Wi-Fi from a read-only router listing; (None, False) when it cannot be read.
+
+    The healthy line names only the weakest device. When any device is below WEAK_WIFI_DBM, the line
+    names every weak client with its band (capped at WEAK_WIFI_NAMES), so a second weak client on the
+    other band is not hidden behind one global minimum. Names come from the recorded router reads.
+    Once a cached live listing expires during the router self-limit hold, use the last good recorded
+    listing instead of running another iwinfo/assoclist pass; its real age and the hold stay visible.
+    """
+    now = time.time()
+    if now - _wifi["at"] < ROUTER_EVERY_S:
+        return _wifi["text"], _wifi["weak"]
+    rows_ = router_rows()
+    if network_router.backoff_reason(rows_, now):
+        good = next((r for r in reversed(rows_) if r.get("ok") and isinstance(r.get("clients"), list)), None)
+        _wifi["held"] = True
+        if good is None:
+            _wifi["text"], _wifi["weak"] = None, False
+            return None, False
+        bands = {radio.get("band"): [] for radio in good.get("radios") or []
+                 if isinstance(radio, dict) and radio.get("band") in nb.EXPECTED_BANDS}
+        for client in good["clients"]:
+            if not isinstance(client, dict):
+                continue
+            band, dbm = client.get("band"), client.get("dbm")
+            if band in nb.EXPECTED_BANDS and isinstance(dbm, (int, float)):
+                bands.setdefault(band, []).append((client.get("id"), dbm))
+        _wifi["at"] = good["ts"]
+        _wifi["text"], _wifi["weak"] = _wifi_listing(bands, client_names())
+        return _wifi["text"], _wifi["weak"]
+    _wifi["held"] = False
+    _wifi["at"] = now
+    _wifi["text"], _wifi["weak"] = None, False
+    cmd = ("for d in $(iwinfo | awk '/ESSID: \"/{print $1}'); do "
+           "echo \"BAND $(iwinfo $d info | grep -o '[0-9.]* GHz' | head -1 | cut -d' ' -f1)\"; "
+           "iwinfo $d assoclist; done")
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", cmd],
+                           capture_output=True, text=True, timeout=12)
+        bands = nb.decode_wifi_ids(r.stdout, network_router.client_id)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, False
+    _wifi["text"], _wifi["weak"] = _wifi_listing(bands, client_names())
+    return _wifi["text"], _wifi["weak"]
 
 
 def wifi_line():
     """The WI-FI line: the live listing with its age (it is cached for ROUTER_EVERY_S), or UNKNOWN."""
     text, _weak = wifi_facts()
     if text is None:
+        if _wifi["held"]:
+            return "UNKNOWN (router busy; no recorded Wi-Fi listing to show)"
         return "UNKNOWN (router Wi-Fi listing could not be read)"
-    return f"{text}; read {time.time() - _wifi['at']:.0f} s ago"
+    held = "; live listing held while router is busy" if _wifi["held"] else ""
+    return f"{text}{held}; read {time.time() - _wifi['at']:.0f} s ago"
 
 
 def wifi_pane_rows(text, note, width=172):
@@ -2144,7 +2172,7 @@ def draw():
     out.extend(outage_lines(data, containment_pause))
     # A long device name or several weak clients must not wrap the row and push the frame's header
     # off the pane; wifi_pane_rows moves the overflow to an indented continuation row.
-    wifi_note = f"   (read-only live read; weak below {WEAK_WIFI_DBM} dBm; names recorded)"
+    wifi_note = f"   (read-only; weak below {WEAK_WIFI_DBM} dBm; names recorded)"
     out.extend(wifi_pane_rows(wifi_line(), wifi_note))
     out.append("  WI-FI RADIO   " + wifi_radio_line() + "   (read-only iwinfo on the router)")
     quality = wifi_quality_line().split("\n")

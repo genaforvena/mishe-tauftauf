@@ -58,16 +58,22 @@ per device per day.
   (vnstat: same pattern with its service name). Its data directory is removed with it on request.
 - **Monitoring read-only cannot give:** per-device daily volume, and the trend of the WAN counters.
 
-## Self-limit for any read (already in the window)
+## Self-limit for full router reads
 
 The network window's ROUTER LOAD line shows the 5-minute load average and free RAM from the last
 router read and whether that read was over or within the self-limit (limit: load 1, free RAM
 120 MB); when it is over, the line also says for how long the breach has lasted and, under 30
-minutes, when the alarm would fire. Reads stay at one per 5 minutes (duty `network-router`). While
-the last real read was over
-the self-limit, the probe itself holds off: it skips the ssh for 15 minutes and records a skipped
-row instead, so a busy router is not hammered while the window still shows the last real reading.
-The gate reads the 5-minute average, not a single 1-minute burst.
+minutes, when the alarm would fire. The recorded full pass stays at one per 5 minutes
+(duty `network-router`). While the last real read was over the self-limit, that producer skips
+its ssh for 15 minutes and records a skipped row. The live WI-FI line then uses the last good
+recorded client listing, labels it as held, and shows that reading's real age instead of running
+another `iwinfo`/`assoclist` pass.
+
+The hold is not a claim that every router-derived reading stops. The small ROUTER line still reads
+uptime, load and WAN state once a minute; the sing-box stream collector reads logs with `nice` every
+two minutes; the home internet probes run independently from this machine. Those existing checks
+cover reachability during a full-read hold, so no second router polling duty is needed. The gate
+reads the 5-minute average, not a single 1-minute burst.
 
 The window's HOST GUARD line reads two plain stats: the older bare trip marker
 (`/var/lib/mishe-containment/tripped`) and the newest `tripped-*.json` trip record beside it (the

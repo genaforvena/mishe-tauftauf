@@ -145,6 +145,64 @@ def test_live_wifi_line_keeps_single_weakest_wording_when_all_devices_are_strong
     assert "weakest -42 dBm on 5 GHz" in text and "weak devices" not in text
     assert weak is False and "WEAK SIGNAL" not in text
 
+def test_live_wifi_uses_recorded_listing_during_router_self_limit(tmp_path, monkeypatch):
+    now = 1_800_000_000.0
+    good = {"ts": now - 300, "ok": True, "clients": [
+        {"id": "client1", "name": "iMac-Rozalia", "band": "2.4", "dbm": -81}],
+        "radios": [{"band": "2.4"}, {"band": "5"}],
+        "router_load": {"load_1m": 2.0, "load_5m": 1.8, "mem_available_mb": 150.0}}
+    skip = {"ts": now, "ok": False, "error": "skipped: router over its self-limit"}
+    _router_log(tmp_path, monkeypatch, [good, skip])
+    monkeypatch.setattr(view.time, "time", lambda: now)
+    monkeypatch.setitem(view._wifi, "at", now - view.ROUTER_EVERY_S - 1)
+    monkeypatch.setitem(view._wifi, "text", "cached live listing that must not mask the hold")
+    monkeypatch.setitem(view._wifi, "held", False)
+
+    def no_ssh(*args, **kwargs):
+        raise AssertionError("the live Wi-Fi listing must not ssh during the self-limit hold")
+
+    monkeypatch.setattr(view.subprocess, "run", no_ssh)
+    line = view.wifi_line()
+    assert "2.4 GHz 1" in line and "5 GHz 0" in line
+    assert "iMac-Rozalia -81 dBm on 2.4 GHz" in line
+    assert "live listing held while router is busy" in line
+    assert "read 300 s ago" in line and "cached live listing" not in line
+
+
+def test_live_wifi_hold_without_a_recorded_listing_is_unknown(tmp_path, monkeypatch):
+    now = 1_800_000_000.0
+    loaded = {"ts": now - 300, "ok": True,
+              "router_load": {"load_1m": 2.0, "load_5m": 1.8, "mem_available_mb": 150.0}}
+    skip = {"ts": now, "ok": False, "error": "skipped: router over its self-limit"}
+    _router_log(tmp_path, monkeypatch, [loaded, skip])
+    monkeypatch.setattr(view.time, "time", lambda: now)
+
+    def no_ssh(*args, **kwargs):
+        raise AssertionError("the live Wi-Fi listing must not ssh during the self-limit hold")
+
+    monkeypatch.setattr(view.subprocess, "run", no_ssh)
+    assert view.wifi_line() == "UNKNOWN (router busy; no recorded Wi-Fi listing to show)"
+
+
+def test_live_wifi_listing_resumes_after_router_self_limit(tmp_path, monkeypatch):
+    now = 1_800_000_000.0
+    good = {"ts": now - view.network_router.COOLDOWN_S - 1, "ok": True, "clients": [],
+            "router_load": {"load_1m": 2.0, "load_5m": 1.8, "mem_available_mb": 150.0}}
+    _router_log(tmp_path, monkeypatch, good)
+    monkeypatch.setattr(view.time, "time", lambda: now)
+    calls = []
+
+    def ssh(*args, **kwargs):
+        calls.append(args)
+        return view.subprocess.CompletedProcess(args, 0, "BAND 2.472\nBAND 5.200\n", "")
+
+    monkeypatch.setattr(view.subprocess, "run", ssh)
+    monkeypatch.setitem(view._wifi, "at", 0.0)
+    monkeypatch.setitem(view._wifi, "held", True)
+    line = view.wifi_line()
+    assert len(calls) == 1
+    assert "live listing held" not in line and "read 0 s ago" in line
+
 
 def test_wifi_line_fits_one_pane_row_even_with_a_long_device_name(monkeypatch):
     # The note beside the line grew a threshold legend once and wrapped the WI-FI row, pushing the
