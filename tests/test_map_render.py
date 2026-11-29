@@ -489,27 +489,64 @@ def test_fingerprint_that_is_a_list_is_unknown_and_render_completes(tmp_path):
 
 
 def test_night_prior_uses_learned_hour_only_when_adopted_and_heldout_wins(tmp_path):
+    now = _now()
     site = Path(_site(tmp_path, _activity({})))
-    mr.configure(str(site))
+    mr.configure(str(site), now)
     assert mr.night_bedroom_prior(23) == (mr.NIGHT_BEDROOM, "hand-set prior %.1f" % mr.NIGHT_BEDROOM)
     priors = site / "senses/map/priors.json"
     priors.parent.mkdir(parents=True, exist_ok=True)
     cell = {"p_active": 0.9, "n": 30, "heldout_n": 25, "beats_hand_set": True}
-    doc = {"night_bedroom": {"adopted": False}, "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+    doc = {"generated_utc": _iso(now),
+           "night_bedroom": {"adopted": False, "heldout_n": 7,
+                             "reason": "held-out night hours 7 < 20: hand-set 0.4 kept"},
+           "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
     priors.write_text(json.dumps(doc))
-    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # not adopted: hand-set kept
-    doc["night_bedroom"]["adopted"] = True
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "7 < 20" in note  # not adopted: reason shown
+    doc["night_bedroom"].update(adopted=True, heldout_n=25)
     priors.write_text(json.dumps(doc))
     assert mr.night_bedroom_prior(23)[0] == 0.9
     cell["heldout_n"] = 5
     priors.write_text(json.dumps(doc))
-    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # thin held-out: hand-set kept
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "5 held-out hours < 20" in note and "aggregate 25" in note
     cell["heldout_n"] = 25
     cell["beats_hand_set"] = False
     priors.write_text(json.dumps(doc))
-    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # held-out does not beat hand-set: hand-set kept
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "did not beat" in note
     priors.write_text("not json")
     assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # unreadable: hand-set kept
     for non_object in ("[]", "null", "3", '{"night_bedroom": {"adopted": true}, "rooms": []}'):
         priors.write_text(non_object)
         assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # valid JSON, not a usable object: hand-set kept
+
+
+def test_night_prior_rejects_stale_undated_and_future_evidence(tmp_path):
+    now = _now()
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    cell = {"p_active": 0.9, "n": 30, "heldout_n": 25, "beats_hand_set": True}
+    doc = {"generated_utc": _iso(now), "night_bedroom": {"adopted": True},
+           "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+
+    doc["generated_utc"] = _iso(now - datetime.timedelta(hours=mr.PRIOR_STALE_HOURS, minutes=1))
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "stale" in note
+
+    del doc["generated_utc"]
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "undated" in note
+
+    doc["generated_utc"] = "not-a-time"
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    doc["generated_utc"] = _iso(now + datetime.timedelta(minutes=2))
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "future-dated" in note
