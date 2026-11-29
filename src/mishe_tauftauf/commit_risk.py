@@ -11,11 +11,11 @@ from code with source ``system0``. A residual commit whose subject names its are
 else is the residual: the decision provider picks one label from the criteria, or the escape
 option, and the answer is kept only if its confidence clears the threshold.
 
-The class is advisory. It is written to a ledger for later ground truth (``outcome`` is
-computed read-only from git history by ``commit_risk_outcomes.py`` and paired in the same
-hourly duty pass); it never gates delivery, review or promotion. A missing or failing
-decision service yields the label ``None`` with source ``escalate``, so a mind reads the
-commit instead.
+The class is advisory. Answered commits are written to a ledger for later ground truth
+(``outcome`` is computed read-only from git history by ``commit_risk_outcomes.py`` and paired in
+the same hourly duty pass); it never gates delivery, review or promotion. ``classify`` returns
+the label ``None`` with source ``escalate`` when no decision service answers, so a mind reads the
+commit instead. ``record_new`` does not write that unanswerable row: a later pass asks again.
 """
 from __future__ import annotations
 
