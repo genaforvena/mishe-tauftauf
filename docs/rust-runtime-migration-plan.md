@@ -51,14 +51,14 @@ Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that a
 | Signal observation | `runtime_cli.py:177` (`signal` subparsers), `:190` (`signal run` parser), `:217` (`run`), `signal_store.py` (`observe`) | |
 | Tape framing (header/body validation) | `feed.py:194` (`parse_feed`), `:303` (`_spawn_frames`), `:333` (`_iter_streamed_feed`); `FeedError` raised at `feed.py:92`, `:329` | Framing is done by a helper binary spawned from `_spawn_frames`. Raises at the first fault. |
 | Streamed tape reader | `feed.py:333` (`_iter_streamed_feed`), `:489` (`iter_feed_file`) | Bounded memory. |
-| Whole-tape reader | `feed.py:992` (`read_bytes`), `:1406` (`Feed.entries`) | Reads and parses the whole tape. |
-| Record envelope verification | `feed.py:1125` (`_verify_records`), `:1259` (`role_entries`) | Calls `records.py`. |
+| Whole-tape reader | `feed.py:999` (`read_bytes`), `:1428` (`Feed.entries`) | Reads and parses the whole tape. |
+| Record envelope verification | `feed.py:1132` (`_verify_records`), `:1266` (`role_entries`) | Calls `records.py`. |
 | Record envelope sha256 and kind index | `records.py:180` (sha256 check in `envelope`), `:203` (`KindIndex`), `:231` (commit), `:291` (`executemany`) | At deac4dd1, the names `VerifiedStore`, `lookup`, `cached_payload` no longer exist under `records.py`. The verified store now lives in Rust: `rust/mishe-records/src/store.rs` (`Store::lookup`, `Store::insert`), reached through `feed.py` `_VerificationPass` (line 739), which runs the `mishe-records` child and fails closed rather than falling back to Python. `records.KindIndex` (`outcome_events.py:117`) is a separate Python cache of each record's kind, keyed by file identity, and `records.record_head` (`store_census.py:93`) is an uncached head read. The old sqlite size note (544 MB) is not re-measured. |
-| Role projection | `feed.py:508` (`_role_fold`), `feed.py:49` (`_ROLE_ENTRIES_CACHE`, process-local), `feed.py:1259` (`role_entries`) | Cache is in process; cold CLI processes always rescan. |
-| Checkpoint index | `feed.py:25` (`INDEX_STRIDE = 128`), `:1035` (`_read_checkpoint`), `:1099` (`_publish_checkpoint`) | Used to validate cache, not to skip the scan. |
-| Identity index | `feed.py:909` (`_malformed_receipt`, `meta.malformed` count) | sqlite `feed.identities.sqlite3` (23.5 MB, not re-measured). |
+| Role projection | `feed.py:508` (`_role_fold`), `feed.py:49` (`_ROLE_ENTRIES_CACHE`, process-local), `feed.py:1266` (`role_entries`) | Cache is in process; cold CLI processes always rescan. |
+| Checkpoint index | `feed.py:25` (`INDEX_STRIDE = 128`), `:1042` (`_read_checkpoint`), `:1106` (`_publish_checkpoint`) | Used to validate cache, not to skip the scan. |
+| Identity index | `feed.py:916` (`_malformed_receipt`, `meta.malformed` count) | sqlite `feed.identities.sqlite3` (23.5 MB, not re-measured). |
 | Wall context | `wall.py:912` (`context`), `:927`, `:1012` | Calls `role_entries`. |
-| Wake dossier | `wake.py:127` (`role_entries`) | One process per wake. |
+| Wake dossier | `wake.py:136` (`role_entries`) | One process per wake. |
 | Migration | `migrate.py:29` (`role_entries`) | |
 | Discovery scan | `discovery.py:7658` (`scan`), `discovery.py:4858` (`iter_feed_file` call; imported at `:62`) | Module is 8,172 lines. |
 | CLI | `cli.py:172-175` (`cmd_wall show`), `:276-280` (`cmd_feed`, whole tape), `:141-146` (`_require_site_role`) | |
@@ -66,7 +66,7 @@ Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that a
 ### 1.3 Tape scale and fan-out
 
 - Tape: `chat.log`, 209,420,968 bytes at 23:34Z (`feed.py:517` selects it). 298,161 entries (profile count of `_verify_records` calls).
-- `Feed.entries()` callers: 44 across 13 modules. `role_entries()` callers: 4 (`wall.py:927`, `:1012`, `wake.py:127`, `migrate.py:29`).
+- `Feed.entries()` callers: 44 across 13 modules. `role_entries()` callers: 4 (`wall.py:927`, `:1012`, `wake.py:136`, `migrate.py:29`).
 - `observer-checks` does not read the tape directly (no `chat`, `Feed`, `entries` reference in its site-local program, which the public tree excludes). It does run `cli append` (line 314), which writes to the tape, and runs configured check programs (line 256). Whether those child programs read the tape is UNKNOWN; the list of them was not traced.
 
 ### 1.4 Constraints, history and incidents
@@ -151,7 +151,7 @@ Reading:
 - `mishe feed` (`cli.py:276-280`, whole-tape parse and print): not run. Trigger: loadavg < 2, MemAvailable > 8 GB, no containment trip for 24 h, and a preserved tape copy rather than live `chat.log`.
 - Scaling of parse and verify against tape size: UNKNOWN. Needs a preserved-copy series (25/50/100/200 MB prefixes, one repetition each) under the same trigger.
 - Cold-page-cache `wall show`: UNKNOWN. Cache dropping is forbidden.
-- Number of cold tape scans per wake: UNKNOWN. Hypothesis: each wake process pays one cold scan through `wake.py:127`. Settle it by reading one wake's journal or tracing `openat` on a copy.
+- Number of cold tape scans per wake: UNKNOWN. Hypothesis: each wake process pays one cold scan through `wake.py:136`. Settle it by reading one wake's journal or tracing `openat` on a copy.
 - `discover scan` profile (tape iteration at `discovery.py:4858` versus scanner logic): UNKNOWN. Writes a snapshot, so it is not a read-only baseline.
 - Serialization cost of handing ~300k parsed entries from a Rust process to Python (for `entries()` callers): UNKNOWN. This decides whether the single-authority slice is viable (section 6).
 
@@ -191,8 +191,8 @@ Reading:
 - Writes: none to the tape. The verified-store updates are the only writes, performed with the same batching semantics and directory-identity check as the store they replace (the old `records.py:299` and `:96` references moved; see 1.2).
 
 **Authoritative consumers that call it:**
-- `Feed.entries()` (`feed.py:1406`), via `entries` subcommand, for all 44 callers (count not re-checked).
-- `Feed.role_entries()` (`feed.py:1259`), via `role` subcommand, for `wall.py:927`, `wall.py:1012`, `wake.py:127`, `migrate.py:29` (re-checked at deac4dd1).
+- `Feed.entries()` (`feed.py:1428`), via `entries` subcommand, for all 44 callers (count not re-checked).
+- `Feed.role_entries()` (`feed.py:1266`), via `role` subcommand, for `wall.py:927`, `wall.py:1012`, `wake.py:136`, `migrate.py:29` (re-checked at deac4dd1).
 
 **Predecessor retired in the same release:**
 - `feed.py:149` `_iter_streamed_feed`, `:259` `iter_feed_entries`, `:398` `_iter_text_lines`, `:742` `_verify_records`, `:444` `_role_fold`, `:53` `_ROLE_ENTRIES_CACHE`, `:862-930` `role_entries` body (replaced by a subprocess wrapper), `records.py:229-323` verified-store logic (`VerifiedStore`, `lookup`, `store`, `cached_payload`, `verified_store`), `feed.py:610-614` whole-tape `read_bytes` path used by `entries()`.
