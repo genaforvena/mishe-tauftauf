@@ -35,14 +35,14 @@ def test_old_loss_is_ignored(tmp_path):
 
 def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
     code, msg = mod.evaluate([ev()], tmp_path, NOW)
-    assert code == 2 and HARD in msg and "hard cap" in msg and "1 wake(s) lost" in msg
+    assert code == 2 and HARD in msg and "hard cap" in msg and "1 wake(s) to reconcile" in msg
 
 
 def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
     events = [ev(), ev(wake="w2"), ev(key=DEAD, role="docs", reason="exceeded 1800s (no output for 180s)")]
     code, msg = mod.evaluate(events, tmp_path, NOW)
     assert code == 2
-    assert "2 wake(s) lost" in msg and msg.index(HARD) < msg.index(DEAD)
+    assert "2 wake(s) to reconcile" in msg and msg.index(HARD) < msg.index(DEAD)
     assert "no output" in msg
 
 
@@ -55,8 +55,34 @@ def test_large_stream_without_yield_counts_even_without_timeout(tmp_path):
 
 def test_small_stream_without_yield_is_ignored(tmp_path):
     (tmp_path / "wakes").mkdir()
-    (tmp_path / "wakes" / "tiny.prompt.out.jsonl").write_bytes(b"x")
+    (tmp_path / "wakes" / "tiny.prompt.out.jsonl").write_text(
+        json.dumps({"type": "message_end", "message": {"content": [{"type": "toolCall"}]}}) + "\n"
+        + json.dumps({"type": "agent_end"}) + "\n"
+    )
     assert mod.evaluate([ev(outcome="no yield (exit 0)", reason="", wake="tiny")], tmp_path, NOW)[0] == 0
+
+
+@pytest.mark.parametrize(("key", "tool_event"), [
+    (HARD, {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"}),
+    ("codex:gpt-5.5:-", {"type": "item.completed", "item": {"type": "command_execution"}}),
+])
+def test_short_stream_with_completed_tool_and_no_yield_is_red(tmp_path, key, tool_event):
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    path.write_text(json.dumps(tool_event) + "\n")
+    code, message = mod.evaluate([ev(key=key, outcome="no yield (exit 0)", reason="")], tmp_path, NOW)
+    assert code == 2 and key in message and "no yield" in message
+
+
+@pytest.mark.parametrize("contents", [
+    '{"type":"agent_start"}\n',
+    '{"type":\n{"type":"agent_end"}\n',
+])
+def test_short_omp_stream_with_incomplete_evidence_is_unknown(tmp_path, contents):
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(contents)
+    code, message = mod.evaluate([ev(outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
+    assert code == 3 and "UNKNOWN" in message and "w1" in message
 
 
 def test_unreadable_ledger_is_unknown(tmp_path):

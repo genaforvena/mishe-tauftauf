@@ -31,12 +31,13 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def stream_events(path: Path):
+def stream_events(path: Path, *, malformed: list[int] | None = None):
     """Yield the decoded events of an engine JSON-lines stream, oldest first.
 
     A line that is not a JSON object is not an event: it is skipped, so a
     truncated or interleaved stream yields the events it does hold. A missing
-    stream yields no events. The engine envelope is read here, once.
+    stream yields no events. When requested, malformed also receives the line
+    numbers of rejected JSON-shaped rows. Plain startup diagnostics are omitted.
 
     The events are yielded as they are decoded: an engine stream runs to tens
     of megabytes, and a caller that stops at the first tool call must not pay
@@ -45,13 +46,15 @@ def stream_events(path: Path):
     if not path.exists():
         return
     with path.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
+        for number, line in enumerate(lines, 1):
             try:
                 event = json.loads(line)
             except ValueError:
-                continue
+                event = None
             if isinstance(event, dict):
                 yield event
+            elif malformed is not None and line.lstrip().startswith(("{", "[")):
+                malformed.append(number)
 
 
 def opencode_go_terminal_error(path: Path) -> str | None:

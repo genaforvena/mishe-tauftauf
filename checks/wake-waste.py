@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Detector: wakes that did real work and were thrown away.
+"""Detector: wakes that may need work reconciled after a timeout or missing yield.
 
-A wake that ends by timeout or without a yield, after a long stream of tool calls, loses what it learned:
-no wall update, no yield, no result.  This reads the engine routing ledger (select/outcome events) and
-the retained stream sizes, and says RED while such a wake is recent.  The message rolls the losses up
-per candidate so the resolver can see *which* engine/model/account is the offender and how often it
-wasted work. Known terminal OpenCode Go errors add a reason to the no-yield count.
+A wake that ends by timeout or without a yield can leave work to reconcile. This reads the engine
+routing ledger and the retained streams. A timeout, a megabyte of output without a yield, or a short
+OMP or Codex stream showing a completed tool without a yield can make the check RED. The message
+rolls these cases up per engine/model/account. Known terminal OpenCode Go errors label no-yield cases.
 
-Exit: 0 GREEN, 2 RED (a wake in the window ended in timeout/no-yield with real work),
-3 UNKNOWN (unreadable ledger or no-yield stream needed to measure work).
+Exit: 0 GREEN, 2 RED (a timeout or evidence of work without a yield),
+3 UNKNOWN (ledger or stream evidence is unavailable).
 """
 import argparse
 import calendar
@@ -20,7 +19,8 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf.router_text import opencode_go_terminal_error
+from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES
+from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 
 
 WINDOW_S = 2 * 3600
@@ -65,6 +65,27 @@ def stream_size(home, wake):
     raise FileNotFoundError("no retained engine output")
 
 
+def short_stream_work(stream, key):
+    """True for a completed tool, None for incomplete evidence on a supported engine."""
+    if not isinstance(key, str) or not key.startswith(("omp:", "codex:")):
+        return False
+    omp = key.startswith("omp:")
+    terminal_events = ("agent_end",) if omp else ("turn.completed", "turn.failed")
+    ended = False
+    malformed = []
+    for event in stream_events(stream, malformed=malformed):
+        kind = event.get("type")
+        if omp and kind == "tool_execution_end":
+            return True
+        if not omp and kind == "item.completed":
+            item = event.get("item")
+            if isinstance(item, dict) and isinstance(item.get("type"), str) and item["type"] in EFFECT_ITEM_TYPES:
+                return True
+        if kind in terminal_events:
+            ended = True
+    return False if ended and not malformed else None
+
+
 def evaluate(events, home, now):
     """Return (exit_code, message).  events is the decoded ledger; home locates the wake streams."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
@@ -74,6 +95,7 @@ def evaluate(events, home, now):
         if not ev or ev["event"] != "outcome" or ev["outcome"] == "yielded" or not 0 <= now - ev["at"] <= WINDOW_S:
             continue
         timed_out = ev["outcome"].startswith("timeout")
+        key = ev["key"]
         try:
             stream, size = stream_size(home, ev["wake"])
         except OSError:
@@ -82,9 +104,15 @@ def evaluate(events, home, now):
                 continue
             stream, size = None, 0
         if not timed_out and size < MIN_STREAM_BYTES:
-            continue
+            try:
+                worked = short_stream_work(stream, key)
+            except OSError:
+                worked = None
+            if worked is None:
+                unavailable.append(f"{ev['role']} {ev['wake']}: short stream lacks readable tool or completion evidence")
+            if not worked:
+                continue
         cause = classify(ev)
-        key = ev["key"]
         if cause == "no yield" and isinstance(key, str) and key.startswith("omp:opencode-go/"):
             try:
                 provider_error = opencode_go_terminal_error(stream)
@@ -103,15 +131,15 @@ def evaluate(events, home, now):
     if not per_key:
         if unavailable:
             return 3, "wake-waste: UNKNOWN" + missing_detail
-        return 0, "wake-waste: GREEN no timed-out or yield-less wake with real work in the last 2 h"
+        return 0, "wake-waste: GREEN no timeout or no-yield wake with work evidence in the last 2 h"
     ranked = sorted(per_key.items(), key=lambda kv: kv[1]["count"], reverse=True)
     parts = []
     for key, slot in ranked:
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
-        parts.append(f"{key}: {slot['count']} wake(s) lost ({classes}) for {','.join(sorted(slot['roles']))}, "
+        parts.append(f"{key}: {slot['count']} wake(s) to reconcile ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago")
     total = sum(s["count"] for _, s in ranked)
-    return 2, f"wake-waste: {total} wake(s) threw away work in the last 2 h -> " + "; ".join(parts) + missing_detail
+    return 2, f"wake-waste: {total} wake(s) to reconcile in the last 2 h -> " + "; ".join(parts) + missing_detail
 
 
 def main(argv=None):
