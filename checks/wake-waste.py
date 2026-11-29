@@ -122,7 +122,7 @@ def evaluate(events, home, now):
             if not worked:
                 continue
         cause = classify(ev)
-        if cause == "no yield" and isinstance(key, str) and key.startswith("omp:opencode-go/"):
+        if cause == "no yield" and isinstance(key, str) and key.startswith("omp:"):
             try:
                 provider_error = opencode_go_terminal_error(stream)
             except OSError:

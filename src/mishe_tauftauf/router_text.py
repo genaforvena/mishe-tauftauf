@@ -58,7 +58,11 @@ def stream_events(path: Path, *, malformed: list[int] | None = None):
 
 
 def opencode_go_terminal_error(path: Path) -> str | None:
-    """Read a bounded Omp stream tail and label the last completed assistant error."""
+    """Read a bounded Omp stream tail and label the last completed assistant error.
+
+    Labels cover provider refusals seen on any OMP candidate, not only OpenCode Go:
+    a missing key, a missing subscription and HTTP 429.
+    """
     tail_bytes = 2 * 1024 * 1024
     with path.open("rb") as stream:
         end = stream.seek(0, 2)
@@ -87,6 +91,8 @@ def opencode_go_terminal_error(path: Path) -> str | None:
             return "OpenCode Go API key missing"
         if isinstance(error, str) and error.startswith("403 An active OpenCode Go subscription is required"):
             return "OpenCode Go subscription required"
+        if isinstance(error, str) and "429" in error:
+            return "HTTP 429"
         return None
     return None
 

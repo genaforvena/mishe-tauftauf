@@ -108,6 +108,7 @@ def test_malformed_ledger_cannot_clear_the_window(tmp_path, monkeypatch, capsys,
     ("No API key for provider: opencode-go", "OpenCode Go API key missing"),
     ("403 An active OpenCode Go subscription is required to use OpenCode Go models.",
      "OpenCode Go subscription required"),
+    ("429 Rate limit exceeded. Please try again later. retry-after-ms=11494000", "HTTP 429"),
 ])
 def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label):
     (tmp_path / "wakes").mkdir()
@@ -121,10 +122,22 @@ def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label)
     assert f"1x no yield: {label}" in msg
 
 
+def test_non_opencode_omp_loss_names_terminal_429(tmp_path):
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    event = {"type": "message_end", "message": {
+        "role": "assistant", "stopReason": "error",
+        "errorMessage": '429 {"status":429,"title":"Too Many Requests"}',
+    }}
+    path.write_text("x" * mod.MIN_STREAM_BYTES + "\n" + json.dumps(event) + "\n")
+    code, msg, _ = mod.evaluate([ev(key=DEAD, outcome="no yield (exit 1)", reason="")], tmp_path, NOW)
+    assert code == 2 and "1x no yield: HTTP 429" in msg
+
+
 def test_opencode_loss_ignores_tool_output_and_errors_followed_by_another_turn(tmp_path):
     (tmp_path / "wakes").mkdir()
     path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
-    error = {"stopReason": "error", "errorMessage": "No API key for provider: opencode-go"}
+    error = {"stopReason": "error", "errorMessage": "429 Rate limit exceeded"}
     events = [
         {"type": "message_end", "message": {"role": "assistant", **error}},
         {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse"}},
