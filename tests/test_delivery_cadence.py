@@ -304,6 +304,42 @@ def test_unpushed_head_with_nothing_newer_pushed_does_not_launch(monkeypatch, tm
     assert "nothing newer is pushed" in capsys.readouterr().out
 
 
+def _git_with_pushed_behind_pin(rc=0, out="0\n"):
+    base = _git_with_unpushed_head(PUSHED)
+
+    def fake_git(repo, *args):
+        if args[:1] == ("rev-list",):
+            return subprocess.CompletedProcess(args, rc, out, "")
+        return base(repo, *args)
+
+    return fake_git
+
+
+def test_unpushed_head_behind_pin_does_not_launch(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_git", _git_with_pushed_behind_pin())
+    started = []
+    monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: started.append(a))
+    assert cadence.run(tmp_path, tmp_path, now=10000) == 0
+    assert started == []
+    assert cadence._read_state(tmp_path) is None
+    assert "holds no commit beyond pin" in capsys.readouterr().out
+
+
+def test_unpushed_head_with_unreadable_ahead_count_is_unknown(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_git", _git_with_pushed_behind_pin(rc=128, out=""))
+    started = []
+    monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: started.append(a))
+    assert cadence.run(tmp_path, tmp_path, now=10000) == 3
+    assert started == []
+    assert "promotion outcome unknown" in capsys.readouterr().out
+
+
 def test_run_reports_unknown_when_origin_main_is_unreadable(monkeypatch):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
     monkeypatch.setattr(cadence, "gate_running", lambda home: False)

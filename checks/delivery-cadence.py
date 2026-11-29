@@ -202,6 +202,13 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
         if not pushed or pushed == pin:
             _log(f"HEAD {head[:8]} is not on origin/main yet and nothing newer is pushed: not promoting an unpushed commit")
             return 0
+        ahead = _git(repo, "rev-list", "--count", f"{pin}..{pushed}")
+        if ahead.returncode != 0:
+            _log(f"cannot count commits beyond the pin (rc {ahead.returncode}): promotion outcome unknown")
+            return 3
+        if (ahead.stdout.strip() or "0") == "0":
+            _log(f"origin/main {pushed[:8]} holds no commit beyond pin {pin[:8]}: not promoting a tip behind the pin")
+            return 0
         head = pushed
     newest = _git(repo, "log", "-1", "--format=%ct", head).stdout.strip()
     last = _read_state(home)
