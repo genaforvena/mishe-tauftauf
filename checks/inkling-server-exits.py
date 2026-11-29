@@ -69,7 +69,10 @@ def main(argv=None) -> int:
         return 3
     log_tail = None
     try:
-        log_tail = run(["tail", "-n", "5000", args.log]).stdout
+        tail = run(["tail", "-n", "5000", args.log])
+        # A missing or unreadable log leaves stdout empty; that is not "0 OOM lines".
+        if tail.returncode == 0:
+            log_tail = tail.stdout
     except (OSError, subprocess.SubprocessError):
         log_tail = None
     code, lines = evaluate(res.stdout, log_tail, args.window)

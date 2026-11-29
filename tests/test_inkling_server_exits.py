@@ -54,3 +54,22 @@ def test_red_without_log_still_reports_exit():
     code, lines = mod.evaluate(EXIT_LINE + "\n", None, 60)
     assert code == 2
     assert len(lines) == 1
+
+
+def test_unreadable_log_is_not_reported_as_zero_oom(monkeypatch, capsys):
+    """A failing `tail` leaves stdout empty; the report must omit the OOM count, not claim 0."""
+    import subprocess
+
+    mod = _load()
+
+    def fake_run(args, **_kw):
+        if args[0] == "journalctl":
+            return subprocess.CompletedProcess(args, 0, EXIT_LINE + "\n", "")
+        return subprocess.CompletedProcess(args, 1, "", "tail: cannot open log")
+
+    monkeypatch.setattr(mod, "run", fake_run)
+    code = mod.main(["--log", "/nonexistent/server.log"])
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "1 unexpected exit(s)" in out
+    assert "'CUDA out of memory'" not in out
