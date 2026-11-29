@@ -423,6 +423,7 @@ def _command(*argv: str, cwd: Path | None = None, attempts: int = _COMMAND_ATTEM
             if attempt + 1 >= attempts:
                 raise
             time.sleep(_COMMAND_RETRY_SECONDS)
+    raise RuntimeError(f"no command attempts for {' '.join(argv)}")
 
 
 def failed_step(reading: dict[str, str]) -> str:
@@ -462,12 +463,12 @@ def read(home: Path, *, workspace: Path | None = None, sha: str | None = None,
          required_workflows: tuple[str, ...] = ()) -> dict[str, str]:
     workspace = workspace or home.parent
     try:
-        repository = json.loads(_command("gh", "repo", "view", *([repository] if repository else []),
-                                         "--json", "nameWithOwner,defaultBranchRef",
-                                         cwd=workspace))
-        default_branch = repository["defaultBranchRef"]["name"]
+        repo_info = json.loads(_command("gh", "repo", "view", *([repository] if repository else []),
+                                        "--json", "nameWithOwner,defaultBranchRef",
+                                        cwd=workspace))
+        default_branch = repo_info["defaultBranchRef"]["name"]
         sha = sha or _command("git", "-C", str(workspace), "rev-parse", f"origin/{default_branch}")
-        rows = json.loads(_command("gh", "run", "list", "--repo", repository["nameWithOwner"],
+        rows = json.loads(_command("gh", "run", "list", "--repo", repo_info["nameWithOwner"],
             "--commit", sha, "--limit", "50", "--json",
             "databaseId,headSha,status,conclusion,url,workflowName,event,headBranch",
             *(["--branch", branch, "--event", "push"] if branch else []), cwd=workspace))
@@ -487,7 +488,7 @@ def read(home: Path, *, workspace: Path | None = None, sha: str | None = None,
         if missing:
             return {"state": "unknown", "sha": sha, "run": "none", "url": "none",
                     "detail": f"required push workflows missing: {','.join(sorted(missing))}"}
-        return dict(_state_for(list(current.values()), sha), repository=repository["nameWithOwner"])
+        return dict(_state_for(list(current.values()), sha), repository=repo_info["nameWithOwner"])
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         return {"state": "unknown", "sha": "unknown", "run": "none", "url": "none", "detail": str(exc)[:200]}
 
@@ -503,11 +504,11 @@ def read_completed(home: Path, *, workspace: Path | None = None,
     """
     workspace = workspace or home.parent
     try:
-        repository = json.loads(_command("gh", "repo", "view", *([repository] if repository else []),
-                                         "--json", "nameWithOwner,defaultBranchRef",
-                                         cwd=workspace))
-        default_branch = repository["defaultBranchRef"]["name"]
-        rows = json.loads(_command("gh", "run", "list", "--repo", repository["nameWithOwner"],
+        repo_info = json.loads(_command("gh", "repo", "view", *([repository] if repository else []),
+                                        "--json", "nameWithOwner,defaultBranchRef",
+                                        cwd=workspace))
+        default_branch = repo_info["defaultBranchRef"]["name"]
+        rows = json.loads(_command("gh", "run", "list", "--repo", repo_info["nameWithOwner"],
             "--branch", default_branch, "--event", "push", "--limit", "100", "--json",
             "headSha,databaseId,status,conclusion,url,workflowName,event,headBranch", cwd=workspace))
         matches = [row for row in rows if row.get("event") == "push" and row.get("headBranch") == default_branch]
@@ -528,7 +529,7 @@ def read_completed(home: Path, *, workspace: Path | None = None,
             return {"state": "pending", "sha": "none", "run": "none", "url": "none",
                     "detail": f"no completed push run on {default_branch}"}
         group = max(finished, key=lambda rows_: max(int(row["databaseId"]) for row in rows_))
-        return dict(_state_for(group, str(group[0]["headSha"])), repository=repository["nameWithOwner"])
+        return dict(_state_for(group, str(group[0]["headSha"])), repository=repo_info["nameWithOwner"])
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         return {"state": "unknown", "sha": "unknown", "run": "none", "url": "none", "detail": str(exc)[:200]}
 
