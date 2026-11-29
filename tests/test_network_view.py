@@ -394,6 +394,31 @@ def test_uplink_line_failed_read_is_unknown_not_zero(tmp_path, monkeypatch):
     assert line.startswith("UNKNOWN") and "rx errors" not in line
 
 
+def test_uplink_line_keeps_last_good_counters_during_a_self_limit_hold(tmp_path, monkeypatch):
+    good = {"ts": 1_000_000.0, "ok": True, "clients": [],
+            "uplink": {"device": "eth0", "rx_errors": 7, "rx_dropped": 42, "tx_errors": 3, "tx_dropped": 5}}
+    skip = {"ts": 1_000_300.0, "ok": False,
+            "error": "skipped: router over its self-limit at the last read (load 1.65 (5 min), free RAM 135.6 MB)"}
+    _router_log(tmp_path, monkeypatch, good)
+    with open(view.ROUTER_LOG, "a") as fh:
+        fh.write(json.dumps(skip) + "\n")
+    line = view.uplink_line(1_000_300.0)
+    assert line.startswith("UNKNOWN") and "skipped: router over its self-limit" in line
+    assert "last good: eth0: rx errors 7, dropped 42; tx errors 3, dropped 5" in line
+    assert "read 300 s ago" in line and "STALE" not in line
+
+
+def test_uplink_line_hides_old_counters_after_a_real_read_failure(tmp_path, monkeypatch):
+    good = {"ts": 1_000_000.0, "ok": True, "clients": [],
+            "uplink": {"device": "eth0", "rx_errors": 7, "rx_dropped": 42, "tx_errors": 3, "tx_dropped": 5}}
+    failed = {"ts": 1_000_300.0, "ok": False, "error": "ssh exit 255"}
+    _router_log(tmp_path, monkeypatch, good)
+    with open(view.ROUTER_LOG, "a") as fh:
+        fh.write(json.dumps(failed) + "\n")
+    line = view.uplink_line(1_000_300.0)
+    assert line.startswith("UNKNOWN") and "rx errors" not in line
+
+
 def _uplink_read(ts, uptime, rx_dropped):
     return {"ts": ts, "ok": True, "uptime_s": uptime, "clients": [],
             "uplink": {"device": "eth0", "rx_errors": 0, "rx_dropped": rx_dropped, "tx_errors": 0, "tx_dropped": 0}}

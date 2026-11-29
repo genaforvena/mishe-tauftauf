@@ -658,7 +658,13 @@ def recorded_clients_line(now=None):
 
 
 def uplink_line(now=None):
-    """WAN link errors and drops since the router booted, from the last recorded router read."""
+    """WAN link errors and drops since the router boot, from the last recorded router read.
+
+    A self-limit skip is not a failed measurement of the counters: the last good read still has
+    something to say, but it is old. Show those numbers as explicitly LAST GOOD under UNKNOWN,
+    with both ages, so the hold does not hide the errors or make an old read look current. A real
+    read failure keeps the stronger UNKNOWN with no numbers.
+    """
     now = time.time() if now is None else now
     rows_ = router_rows()
     if not rows_:
@@ -666,7 +672,18 @@ def uplink_line(now=None):
     last = rows_[-1]
     ago = now - last["ts"]
     if not last.get("ok"):
-        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {last.get('error', 'no reason recorded')})"
+        reason = str(last.get("error", "no reason recorded"))
+        if reason.startswith("skipped:"):
+            good = next((r for r in reversed(rows_) if r.get("ok") and r.get("uplink")), None)
+            if good:
+                up = good["uplink"]
+                good_ago = now - good["ts"]
+                stale = "  STALE" if good_ago > STALE_ROUTER_S else ""
+                return (f"UNKNOWN (no new read {ago:.0f} s ago: {reason}; "
+                        f"last good: {up['device']}: rx errors {up['rx_errors']}, "
+                        f"dropped {up['rx_dropped']}; tx errors {up['tx_errors']}, "
+                        f"dropped {up['tx_dropped']}; read {good_ago:.0f} s ago{stale})")
+        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {reason})"
     up = last.get("uplink")
     if not up:
         return f"UNKNOWN (WAN counters not in the read {ago:.0f} s ago)"
