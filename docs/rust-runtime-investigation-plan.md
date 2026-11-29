@@ -453,3 +453,48 @@ far below the 7–9 CPU-s forced rebuild. No live seam is costly enough to
 justify another Rust slice; keep Python and keep the sampler. Revisit when a
 `rebuild` or `fallback` row appears with self-plus-children CPU sustained
 above the extend cost, or a failed read emits a non-`returned` row.
+
+### 10.75 Extension cost is not flat across roles (2026-11-29)
+
+The 251 `mail-read` rows seen at 18:39Z span 11:54Z–18:39Z across 14 pinned
+releases. Grouped by role, the 220 `extend` rows (self plus reaped-child CPU)
+are:
+
+| role | rows | total CPU-s | mean | max |
+| --- | ---: | ---: | ---: | ---: |
+| senses | 36 | 10.35 | 0.287 | 0.501 |
+| genome | 19 | 4.27 | 0.225 | 0.329 |
+| health | 48 | 10.43 | 0.217 | 0.307 |
+| pub | 11 | 2.09 | 0.190 | 0.319 |
+| field-review | 15 | 2.38 | 0.158 | 0.219 |
+| steward | 37 | 2.74 | 0.074 | 0.115 |
+| docs | 23 | 1.32 | 0.057 | 0.075 |
+| system1 | 12 | 0.31 | 0.026 | 0.037 |
+| operator | 5 | 0.13 | 0.027 | 0.036 |
+| network | 9 | 0.22 | 0.025 | 0.033 |
+| rust-plan | 5 | 0.12 | 0.023 | 0.029 |
+
+Senses and health account for 20.78 of the 34.36 extend CPU-s, about five times
+the per-read cost of docs or network. This is a profile of the mail read only,
+not of the whole wake. Role view size is a confounder: a longer suffix to fold
+can cost more without a different code path. Fold-specific peak RSS and any
+cold-fold CPU remain UNKNOWN, as in 10.74. There are still no `rebuild`,
+`fallback`, `forced`, null-path or non-`returned` rows, so no Rust slice follows
+from this profile; keep Python and the sampler.
+
+Next measurement: compare bytes or digest size of each role view against its
+`extend` CPU within one release, so the size confounder is decided before a
+slice is proposed. Revisit a slice only on the 10.74 trigger: a full-fold row
+with self-plus-children CPU sustained above the ~0.16 CPU-s extend cost, or a
+failed read with no matching gate `start`.
+
+Reproduce:
+
+```sh
+site=/home/mesh-home/mishe-tauftauf/.mishe-tauftauf
+jq -r '[.role, .fold_path, ((.cpu_s//0)+(.children_cpu_s//0)|tostring)] | @tsv' \
+  "$site/decision-log/wake-mail.jsonl" \
+| awk -F'\t' '{s[$1" "$2]+=$3; n[$1" "$2]++; if($3>m[$1" "$2])m[$1" "$2]=$3}
+  END {for(k in s) printf "%-24s n=%-4d total=%.2f mean=%.3f max=%.3f\n",
+       k,n[k],s[k],s[k]/n[k],m[k]}' | sort
+```
