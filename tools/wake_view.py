@@ -178,6 +178,20 @@ def fmt_s(seconds: float | None) -> str:
     return f"{int(seconds // 60)}m{int(seconds % 60):02d}s"
 
 
+def routed_keys(home: Path) -> set[str] | None:
+    """Candidate keys selectable by the live routes file, or None when it is unreadable."""
+    try:
+        routes = json.loads((Path(home) / "engine" / "routes.json").read_text())
+        roles = routes["roles"]
+        if not isinstance(roles, dict):
+            return None
+        return {f"{c['engine']}:{c['model']}:{c.get('account') or '-'}"
+                for candidates in roles.values() if isinstance(candidates, list)
+                for c in candidates if isinstance(c, dict)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def render(home: Path, window_s: float, now: float,
            events: list[dict] | None = None, s: dict | None = None) -> str:
     if events is None:
@@ -188,6 +202,11 @@ def render(home: Path, window_s: float, now: float,
         s = evaluate(events, now, window_s)
     if not s["outcomes"]:
         return "wake-view: UNKNOWN: no wake outcomes in window"
+    routed = routed_keys(home)
+
+    def mark(key: str) -> str:
+        return " [not routed]" if routed is not None and key not in routed else ""
+
     stamp = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime(now))
     d = s["durations"]
     lines = [f"Wake-time report  {stamp}",
@@ -205,12 +224,12 @@ def render(home: Path, window_s: float, now: float,
         lines.append(f"  {label}: " + (", ".join(parts) if parts else "UNKNOWN"))
     keys = sorted(s["by_key"].items(), key=lambda kv: -(kv[1]["mean"] * kv[1]["n"]))[:6]
     lines.append("  wake-seconds by candidate: " + (", ".join(
-        f"{k} {fmt_s(v['mean'])} mean ({v['n']})" for k, v in keys) if keys else "UNKNOWN"))
+        f"{k} {fmt_s(v['mean'])} mean ({v['n']}){mark(k)}" for k, v in keys) if keys else "UNKNOWN"))
     longest = sorted((r for r in s["rows"] if r["duration_s"] is not None),
                      key=lambda r: -r["duration_s"])[:5]
     if longest:
         lines.append("  longest finished wakes: " + "; ".join(
-            f"{fmt_s(r['duration_s'])} {r['role']} {r['class']} {r['key']}" for r in longest))
+            f"{fmt_s(r['duration_s'])} {r['role']} {r['class']} {r['key']}{mark(r['key'])}" for r in longest))
     return "\n".join(lines)
 
 

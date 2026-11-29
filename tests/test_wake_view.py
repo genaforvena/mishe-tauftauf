@@ -159,6 +159,29 @@ def test_longest_finished_wakes_are_sorted_by_duration_not_recency():
     assert line.index("3m20s") < line.index("1m40s")
 
 
+def test_retired_candidate_is_marked_not_routed(tmp_path):
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    (engine / "routes.json").write_text(json.dumps({
+        "version": 1,
+        "roles": {"docs": [{"engine": "omp", "model": "opencode-go/hy4-flash-free", "account": None}]},
+    }))
+    key = "omp:inkling-local/inkling-2-mini:-"
+    events = [ev("select", NOW - 600, "retired", key=key),
+              ev("outcome", NOW, "retired", outcome="yielded", key=key)]
+    text = view.render(tmp_path, 86400, NOW, events, view.evaluate(events, NOW, 86400))
+    assert f"{key} 10m00s mean (1) [not routed]" in text
+
+
+def test_unreadable_routes_leave_live_status_unknown(tmp_path):
+    key = "omp:inkling-local/inkling-2-mini:-"
+    events = [ev("select", NOW - 600, "old", key=key),
+              ev("outcome", NOW, "old", outcome="yielded", key=key)]
+    text = view.render(tmp_path, 86400, NOW, events, view.evaluate(events, NOW, 86400))
+    assert f"{key} 10m00s mean (1)" in text
+    assert "[not routed]" not in text
+
+
 def test_wake_intervals_pair_both_ends_and_drop_a_torn_wake():
     events = [ev("select", 100.0, "w1"), ev("outcome", 200.0, "w1"),
               ev("select", 150.0, "w2")]
