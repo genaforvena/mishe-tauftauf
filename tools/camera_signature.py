@@ -98,6 +98,10 @@ class DeviceUnreachable(RuntimeError):
     """The Mac did not answer: a failed or timed-out ssh/scp step, or ssh's own exit 255."""
 
 
+class DeviceNoCamera(RuntimeError):
+    """The Mac answered but has no usable camera device (mac_camera_snap.swift exits 2 with "nodevice")."""
+
+
 class DeviceBusy(RuntimeError):
     """The local webcam input stayed held by another process across every bounded attempt."""
 
@@ -121,6 +125,9 @@ def _capture_mac(out: Path, host: str) -> None:
                 # 2026-11-27: rc=2 with empty stderr left the RED unit bare; fall back to the stdout tail.
                 text = (run.stderr or "").strip() or (run.stdout or "").strip()
                 tail = " | ".join(text.splitlines()[-3:])[-300:]
+                if run.returncode == 2 and "nodevice" in text:
+                    # The Mac is reachable but has no camera (AVCaptureDevice nil): device-side, not a crash.
+                    raise DeviceNoCamera(f"Mac has no camera device: {tail}"[:300])
                 raise RuntimeError(f"remote capture failed rc={run.returncode}" + (f": {tail}" if tail else ""))
             subprocess.run(["scp", "-q", "-o", "BatchMode=yes", f"{host}:{remote}.jpg", str(out)],
                            check=True, timeout=60)
@@ -156,6 +163,9 @@ def run(source: str, host: str | None, device: str, frame: Path | None) -> dict:
         return {**record, "status": "ok", **capture, **signature(image)}
     except DeviceUnreachable as exc:
         return {**record, **capture, "status": "unavailable", "reason_code": "mac_unreachable",
+                "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    except DeviceNoCamera as exc:
+        return {**record, **capture, "status": "unavailable", "reason_code": "mac_no_camera",
                 "reason": f"{type(exc).__name__}: {exc}"[:300]}
     except DeviceBusy as exc:
         return {**record, **capture, "status": "unavailable", "reason_code": "device_busy",

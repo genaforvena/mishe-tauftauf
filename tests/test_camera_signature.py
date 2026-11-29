@@ -278,3 +278,17 @@ def test_remote_capture_failure_with_empty_stderr_keeps_the_stdout_tail(monkeypa
     out = cam.run("mac", "ilya@192.168.8.214", "", None)
     assert out["status"] == "unavailable" and "reason_code" not in out
     assert "remote capture failed rc=2" in out["reason"] and "camera refused" in out["reason"]
+
+
+def test_mac_without_camera_device_is_no_camera_not_a_crash(monkeypatch):
+    # 2026-11-29: the Mac answered but AVCaptureDevice was nil (mac_camera_snap.swift rc=2 "nodevice").
+    # Device-side missing input carries its own code so the collector exits UNKNOWN, not a crash.
+    monkeypatch.setattr(cam.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+
+    def no_device(args, **kwargs):
+        return subprocess.CompletedProcess(args, 2, "", "nodevice\n")
+
+    monkeypatch.setattr(cam.subprocess, "run", no_device)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["status"] == "unavailable" and out["reason_code"] == "mac_no_camera"
+    assert "grid" not in out and "nodevice" in out["reason"]

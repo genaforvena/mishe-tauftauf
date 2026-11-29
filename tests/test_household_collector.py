@@ -415,3 +415,10 @@ def test_redmi_ok_with_current_wifi_rssi_has_no_presence_note(tmp_path):
     out = hc.redmi_summary(str(tmp_path), now, log_path=log)
     assert out["status"] == "ok"
     assert "note" not in out
+
+
+def test_mac_without_camera_device_is_unknown_not_a_crash(tmp_path, monkeypatch):
+    # 2026-11-29: the reachable Mac has no camera device; that is missing input, exit 4.
+    no_camera = {"status": "unavailable", "reason_code": "mac_no_camera",
+                 "reason": "DeviceNoCamera: Mac has no camera device: nodevice"}
+    assert _mac_exit(monkeypatch, tmp_path, no_camera) == 4

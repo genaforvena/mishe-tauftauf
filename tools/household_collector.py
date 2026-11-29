@@ -154,7 +154,7 @@ def _input_missing(row) -> bool:
     # device_busy when every bounded webcam attempt found the V4L2 input held by another process.
     # Config errors ("mac needs USER@HOST") and a missing ffmpeg carry no code and stay crashes (exit 1).
     code = row.get("reason_code")
-    return (row.get("source") == "mac" and code == "mac_unreachable") or \
+    return (row.get("source") == "mac" and code in ("mac_unreachable", "mac_no_camera")) or \
            (row.get("source") == "webcam" and code == "device_busy")
 
 
