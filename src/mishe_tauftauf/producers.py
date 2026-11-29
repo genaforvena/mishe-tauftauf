@@ -217,11 +217,16 @@ def _ci_cause(reading: dict, *, superseded_by: dict | None = None) -> str:
     """Name the Actions run behind a ci reading, so a woken resolver need not re-query GitHub.
 
     The reader already carries the run's id, commit, url and detail; the signal used to store only
-    "RED", so every wake spent calls on ``gh run list`` to learn which commit failed and why. The
-    formatting (and the collapse of raw error text to one line) lives in the ci boundary.
+    "RED", so every wake spent calls on ``gh run list`` to learn which commit failed and why. When
+    the reader also knows the repository, ask the boundary for the failed job/step before formatting,
+    so the cause names the check that broke. Formatting stays in the ci boundary.
     """
-    from .ci_watch import cause_line
-    return cause_line(reading, superseded_by=superseded_by)
+    from .ci_watch import cause_line, failed_step
+    enriched = dict(reading)
+    step = failed_step(enriched)
+    if step:
+        enriched["step"] = step
+    return cause_line(enriched, superseded_by=superseded_by)
 
 
 def ci(home, *, now: float, read=None, completed=None) -> "str | tuple[str, str] | None":

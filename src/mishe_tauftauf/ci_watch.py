@@ -381,7 +381,8 @@ def cause_line(reading: dict[str, str], *, superseded_by: dict[str, str] | None 
     finished* result. Without it a RED for a commit whose fix is already pushed and running reads as a
     live breakage of main: 2026-11-18 the cloud docs RUN failed on two ignored ``artifacts/`` paths,
     the repair reached the branch six minutes later, and the standing RED still named the repaired
-    commit for the length of the new run. The suffix states what the reader already knew.
+    commit for the length of the new run. The suffix states what the reader already knew; ``step``
+    names the failed Actions job/step when the reader looked it up.
     """
     state = reading.get("state") or "unknown"
     sha = reading.get("sha") or "unknown"
@@ -400,25 +401,60 @@ def cause_line(reading: dict[str, str], *, superseded_by: dict[str, str] | None 
         suffix = (f"; a newer run {newer.get('run')} for {newer_sha} is still going"
                   if (newer.get("run") or "none") != "none"
                   else f"; a newer commit {newer_sha} has no run registered yet")
-    text = text[:max(0, CAUSE_MAX - len(suffix))]
-    return " ".join((text + suffix).split())[:CAUSE_MAX]
+    step = str(reading.get("step") or "")[:120]
+    step_text = f"; failing check: {step}" if step else ""
+    text = text[:max(0, CAUSE_MAX - len(suffix) - len(step_text))]
+    return " ".join((text + step_text + suffix).split())[:CAUSE_MAX]
 
 
-def _command(*argv: str, cwd: Path | None = None) -> str:
+def _command(*argv: str, cwd: Path | None = None, attempts: int = _COMMAND_ATTEMPTS,
+             timeout: float = 25.0) -> str:
     # A nonzero exit is how ``gh`` reports a transport failure (the EOF/TLS text
     # lands in stderr), so both it and an OS-level spawn/timeout error are
     # retried. A persistent failure still raises after the bounded attempts and
     # read() keeps returning UNKNOWN, as does a legitimate empty run list.
-    for attempt in range(_COMMAND_ATTEMPTS):
+    for attempt in range(attempts):
         try:
-            result = subprocess.run(argv, capture_output=True, text=True, timeout=25, cwd=cwd)
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd)
             if result.returncode:
                 raise RuntimeError(result.stderr.strip() or f"{' '.join(argv)} failed")
             return result.stdout.strip()
         except (OSError, subprocess.TimeoutExpired, RuntimeError):
-            if attempt + 1 >= _COMMAND_ATTEMPTS:
+            if attempt + 1 >= attempts:
                 raise
             time.sleep(_COMMAND_RETRY_SECONDS)
+
+
+def failed_step(reading: dict[str, str]) -> str:
+    """Name the failed job and step of a run, or '' when the structured jobs read is unavailable.
+
+    ``read`` and ``read_completed`` put the repository name on their readings; injected test and
+    internal readings do not, so this stays a no-op without I/O for them. The failed check is the
+    first actionable line for a CI RED: 2026-11-29 four consecutive pushes failed the same lint
+    ratchet and finding that took a separate ``gh run view`` call after the wake.
+    """
+    run = str(reading.get("run") or "")
+    repository = str(reading.get("repository") or "")
+    if not run.isdigit() or not repository:
+        return ""
+    try:
+        payload = json.loads(_command("gh", "run", "view", run, "--repo", repository,
+                                      "--json", "jobs", attempts=1, timeout=8))
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        return ""
+    jobs = payload.get("jobs") if isinstance(payload, dict) else []
+    if not isinstance(jobs, list):
+        return ""
+    for job in jobs:
+        if job.get("conclusion") != "failure":
+            continue
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            if step.get("conclusion") == "failure":
+                return f"{job.get('name') or 'job'}: {step.get('name') or 'step'}"[:120]
+    return ""
 
 
 def read(home: Path, *, workspace: Path | None = None, sha: str | None = None,
@@ -451,7 +487,7 @@ def read(home: Path, *, workspace: Path | None = None, sha: str | None = None,
         if missing:
             return {"state": "unknown", "sha": sha, "run": "none", "url": "none",
                     "detail": f"required push workflows missing: {','.join(sorted(missing))}"}
-        return _state_for(list(current.values()), sha)
+        return dict(_state_for(list(current.values()), sha), repository=repository["nameWithOwner"])
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         return {"state": "unknown", "sha": "unknown", "run": "none", "url": "none", "detail": str(exc)[:200]}
 
@@ -492,7 +528,7 @@ def read_completed(home: Path, *, workspace: Path | None = None,
             return {"state": "pending", "sha": "none", "run": "none", "url": "none",
                     "detail": f"no completed push run on {default_branch}"}
         group = max(finished, key=lambda rows_: max(int(row["databaseId"]) for row in rows_))
-        return _state_for(group, str(group[0]["headSha"]))
+        return dict(_state_for(group, str(group[0]["headSha"])), repository=repository["nameWithOwner"])
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         return {"state": "unknown", "sha": "unknown", "run": "none", "url": "none", "detail": str(exc)[:200]}
 

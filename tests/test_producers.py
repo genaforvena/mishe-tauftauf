@@ -417,3 +417,15 @@ def test_a_green_run_that_explains_a_skip_leaves_its_reason_in_the_journal(home,
     assert producers.run(home, "devto", [PY, "-c", "print('pin is HEAD: nothing to do')"], now=NOW, timeout=10) == 0
     err = capsys.readouterr().err
     assert "devto: exit=0 pin is HEAD: nothing to do" in err
+
+
+def test_ci_red_reason_names_the_failed_check_from_the_reader(tmp_path, monkeypatch):
+    store.register(tmp_path, "ci", max_age=900, subscribers=["genome"])
+    from mishe_tauftauf import ci_watch
+    monkeypatch.setattr(ci_watch, "failed_step", lambda reading: "core (3.12): Lint and type ratchets")
+    sha = "a" * 40
+    failing = {"state": "fail", "sha": sha, "run": "42", "url": "https://example/run/42",
+               "repository": "o/r"}
+    assert producers.produce(tmp_path, "ci", now=NOW, read=lambda h: failing) == "RED"
+    reason = store.read(tmp_path, "ci", now=NOW).reason
+    assert "failing check: core (3.12): Lint and type ratchets" in reason

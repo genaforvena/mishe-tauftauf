@@ -242,3 +242,30 @@ def test_cause_line_names_only_a_different_commit_as_the_newer_run():
     long = dict(failed, url="https://example/" + "u" * 400)
     assert len(ci_watch.cause_line(long, superseded_by=later)) <= ci_watch.CAUSE_MAX
     assert ci_watch.cause_line(long, superseded_by=later).endswith("is still going")
+
+
+def test_failed_step_names_the_broken_check_and_stays_bounded():
+    jobs = {"jobs": [{"name": "core (3.12)", "conclusion": "failure", "steps": [
+        {"name": "Set up job", "conclusion": "success"},
+        {"name": "Lint and type ratchets", "conclusion": "failure"}]}]}
+    with patch.object(ci_watch, "_command", return_value=json.dumps(jobs)) as command:
+        step = ci_watch.failed_step({"run": "42", "repository": "o/r"})
+    assert step == "core (3.12): Lint and type ratchets"
+    assert command.call_args.args[:4] == ("gh", "run", "view", "42")
+    assert command.call_args.args[-2:] == ("--json", "jobs")
+    assert command.call_args.kwargs == {"attempts": 1, "timeout": 8}
+    # Injected/internal readings cannot reach the network; a transport failure names nothing.
+    with patch.object(ci_watch, "_command", side_effect=AssertionError("network")):
+        assert ci_watch.failed_step({"run": "42"}) == ""
+    with patch.object(ci_watch, "_command", side_effect=RuntimeError("gh: EOF")):
+        assert ci_watch.failed_step({"run": "42", "repository": "o/r"}) == ""
+
+
+def test_cause_line_keeps_the_failing_check_and_the_superseded_suffix():
+    failed = {"state": "fail", "sha": "c" * 40, "run": "10", "url": "https://example/run/10",
+              "step": "core (3.12): Lint and type ratchets"}
+    later = {"state": "pending", "sha": "d" * 40, "run": "11"}
+    line = ci_watch.cause_line(failed, superseded_by=later)
+    assert "failing check: core (3.12): Lint and type ratchets" in line
+    assert "newer run 11 for " + "d" * 40 + " is still going" in line
+    assert len(line) <= ci_watch.CAUSE_MAX
