@@ -1,20 +1,27 @@
 """Ground truth for commit-risk rows: did a later fix or revert touch the same paths?
 
-Read-only measurement. It reads the commit-risk ledger and the git history of the
-checkout and reports, for every ledger row whose commit is at least ``WINDOW`` old,
-whether a later commit within that window was a fix or a revert on one of the same
-paths. It writes nothing and never gates delivery.
+By default a read-only measurement. It reads the commit-risk ledger and the git
+history of the checkout and reports, for every ledger row whose commit is at least
+``WINDOW`` old, whether a later commit within that window was a fix or a revert on one
+of the same paths. With ``--write`` it also fills ``outcome`` on those scored rows,
+pairing each decision answer with a later observation; missing, pending and unscored
+rows stay null so an unknown outcome is never turned into a pass. It never gates
+delivery.
 
 The proxy is weak on purpose: a fix-up is a sign that a commit needed follow-up work,
-not proof that it was risky. A row whose commit is missing from git, or a window that
-has not yet elapsed, is counted as missing or pending, never as clean. With no aged row
-the state is UNKNOWN.
+not proof that it was risky. Every written row carries ``outcome_basis`` so a later
+calibration can tell this proxy from a stronger outcome. A row whose commit is missing
+from git, or a window that has not yet elapsed, is counted as missing or pending, never
+as clean. With no aged row the state is UNKNOWN.
 
 Parsing (ledger JSON, ``git log`` output, command-line flags) lives in
-``commit_risk_text``; this module works on plain values only.
+``commit_risk_text``; this module works on plain values and owns the ledger rewrite.
 """
+
 from __future__ import annotations
 
+import json
+import pathlib
 import sys
 import time
 
@@ -22,6 +29,9 @@ from mishe_tauftauf import commit_risk_text as text
 
 WINDOW = 72 * 3600
 
+
+SCORED = ("clean", "followed")
+OUTCOME_BASIS = "fix-or-revert-on-same-paths-within-72h"
 
 def follow_ups(rows: list[dict], commits: list[dict], now: float, *, window: int = WINDOW) -> list[dict]:
     """Classify each ledger row as ``missing``, ``pending``, ``clean``, ``followed`` or ``unscored``."""
@@ -51,6 +61,44 @@ def follow_ups(rows: list[dict], commits: list[dict], now: float, *, window: int
         results.append({"sha": sha, "status": "followed" if hit else "clean", "fix": hit})
     return results
 
+def fill_outcomes(rows: list[dict], results: list[dict]) -> tuple[list[dict], int]:
+    """Pair decisions with scored outcomes; leave missing, pending and unscored rows alone.
+
+    Pure and idempotent: a second fill of the same rows changes nothing. A row that
+    already carries a stronger outcome's basis is left alone. Order and every other
+    field are preserved so the rewrite cannot rewrite history.
+    """
+    by_sha = {r["sha"]: r["status"] for r in results if r["status"] in SCORED}
+    filled = []
+    count = 0
+    for row in rows:
+        status = by_sha.get(row.get("sha"))
+        if row.get("outcome_basis") not in (None, OUTCOME_BASIS):
+            filled.append(row)
+            continue
+        if status is not None and row.get("outcome") != status:
+            row = dict(row, outcome=status, outcome_basis=OUTCOME_BASIS)
+            count += 1
+        filled.append(row)
+    return filled, count
+
+
+def write_outcomes(ledger: pathlib.Path, results: list[dict]) -> int:
+    """Re-read the ledger, fill scored outcomes and replace it atomically.
+
+    Returns the number of rows changed. Nothing is written when no row scores, so a
+    read-only run cannot alter the ledger. Re-reading before the write keeps an
+    advisory duty's append between observation and rewrite from being lost.
+    """
+    rows = text.load_rows(ledger)
+    filled, count = fill_outcomes(rows, results)
+    if not count:
+        return 0
+    tmp = ledger.with_name(ledger.name + ".tmp")
+    tmp.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in filled), encoding="utf-8")
+    tmp.replace(ledger)
+    return count
+
 
 def summary(results: list[dict]) -> tuple[str, str]:
     """Return (state, one line). UNKNOWN when no row is aged or any row lacks its commit."""
@@ -73,6 +121,13 @@ def main(argv=None) -> int:
     results = follow_ups(text.load_rows(args.ledger), text.git_commits(args.repo), now)
     state, line = summary(results)
     print(f"commit-risk-outcomes: {state} {line}")
+    if args.write:
+        try:
+            count = write_outcomes(args.ledger, results)
+        except OSError as exc:
+            print(f"commit-risk-outcomes: write failed, ledger unchanged: {exc}", file=sys.stderr)
+            return 1
+        print(f"commit-risk-outcomes: filled {count} of {len(results)} rows")
     return 0
 
 

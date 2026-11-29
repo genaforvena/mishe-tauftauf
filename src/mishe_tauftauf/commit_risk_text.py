@@ -185,10 +185,11 @@ def git_commits(repo: pathlib.Path) -> list[dict]:
 
 
 def outcome_args(argv=None):
-    """The measurement's flags: --repo CHECKOUT and --ledger PATH (both required), optional --now."""
+    """The measurement's flags: --repo CHECKOUT and --ledger PATH (both required), optional --now and --write."""
     import argparse
-    parser = argparse.ArgumentParser(description="Read-only commit-risk ground-truth measurement.")
+    parser = argparse.ArgumentParser(description="Commit-risk ground-truth measurement; read-only unless --write.")
     parser.add_argument("--repo", required=True, type=pathlib.Path)
     parser.add_argument("--ledger", required=True, type=pathlib.Path)
     parser.add_argument("--now", type=float, default=None)
+    parser.add_argument("--write", action="store_true", help="fill scored outcomes in the ledger (opt-in)")
     return parser.parse_args(argv)

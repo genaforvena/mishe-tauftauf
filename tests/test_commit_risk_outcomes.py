@@ -1,3 +1,7 @@
+import pathlib
+
+import pytest
+
 from mishe_tauftauf import commit_risk_outcomes as cro
 from mishe_tauftauf import commit_risk_text as crt
 
@@ -90,3 +94,68 @@ def test_merge_without_paths_is_unscored_not_clean():
     results = cro.follow_ups([{"sha": "m"}], commits, NOW)
     assert results[0]["status"] == "unscored"
     assert cro.summary(results)[0] == "UNKNOWN"
+
+
+def test_fill_outcomes_pairs_only_scored_rows_without_mutating_input():
+    rows = [
+        {"sha": "a", "outcome": None, "source": "system1", "confidence": 0.8},
+        {"sha": "b", "outcome": None},
+        {"sha": "c", "outcome": None},
+        {"sha": "d", "outcome": None},
+    ]
+    results = [
+        {"sha": "a", "status": "followed", "fix": "f"},
+        {"sha": "b", "status": "missing", "fix": None},
+        {"sha": "c", "status": "pending", "fix": None},
+        {"sha": "d", "status": "unscored", "fix": None},
+    ]
+    filled, count = cro.fill_outcomes(rows, results)
+    assert count == 1
+    assert [r["sha"] for r in filled] == ["a", "b", "c", "d"]
+    assert filled[0]["outcome"] == "followed"
+    assert filled[0]["outcome_basis"] == cro.OUTCOME_BASIS
+    assert filled[0]["source"] == "system1" and filled[0]["confidence"] == 0.8
+    assert all(r["outcome"] is None for r in filled[1:])
+    assert rows[0]["outcome"] is None
+
+
+def test_fill_outcomes_is_idempotent():
+    rows = [{"sha": "a", "outcome": None}]
+    results = [{"sha": "a", "status": "clean", "fix": None}]
+    filled, count = cro.fill_outcomes(rows, results)
+    assert count == 1
+    again, second = cro.fill_outcomes(filled, results)
+    assert second == 0 and again == filled
+
+
+def test_write_outcomes_writes_only_when_a_row_scores(tmp_path):
+    ledger = tmp_path / "commit-risk.jsonl"
+    before = '{"sha": "a", "outcome": null}\n{"sha": "b", "outcome": null}\n'
+    ledger.write_text(before, encoding="utf-8")
+    assert cro.write_outcomes(ledger, [{"sha": "a", "status": "pending"}]) == 0
+    assert ledger.read_text(encoding="utf-8") == before
+    assert cro.write_outcomes(ledger, [{"sha": "a", "status": "clean"}]) == 1
+    rows = crt.load_rows(ledger)
+    assert rows[0]["outcome"] == "clean" and rows[1]["outcome"] is None
+    assert not (tmp_path / "commit-risk.jsonl.tmp").exists()
+
+
+def test_write_failure_leaves_the_ledger_unchanged(tmp_path, monkeypatch):
+    ledger = tmp_path / "commit-risk.jsonl"
+    before = '{"sha": "a", "outcome": null}\n'
+    ledger.write_text(before, encoding="utf-8")
+
+    def fail_replace(self, target):
+        raise OSError("simulated disk full")
+
+    monkeypatch.setattr(pathlib.Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="simulated disk full"):
+        cro.write_outcomes(ledger, [{"sha": "a", "status": "clean"}])
+    assert ledger.read_text(encoding="utf-8") == before
+
+
+def test_fill_outcomes_does_not_overwrite_a_stronger_outcome():
+    rows = [{"sha": "a", "outcome": "clean", "outcome_basis": "human-review"}]
+    results = [{"sha": "a", "status": "followed", "fix": "f"}]
+    filled, count = cro.fill_outcomes(rows, results)
+    assert count == 0 and filled == rows

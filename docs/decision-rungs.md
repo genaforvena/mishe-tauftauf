@@ -11,7 +11,7 @@ Terms used below:
 - **Residual**: a case that no System 0 rule settles.
 - **Escalate**: hand a case to a mind (System 2) instead of answering it with a model.
 - **Ledger**: an append-only JSON-lines log, one row per answer, in `.mishe-tauftauf/decision-log/`.
-- **Outcome**: a later measured result joined to a ledger row. It stays null until one exists.
+- **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, `--write` joins a fix/revert proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).
 - **Yield**: the last step of a wake, which records its result (`changed`, `verified` or `blocked`).
 - **Changed rate**: the share of yielded wakes whose result is `changed`.
@@ -42,7 +42,7 @@ The System 0 path rules are the `RULES` table in `src/mishe_tauftauf/commit_risk
 - Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release` (`delivery-cadence:` and `release review:` both match) is `delivery-path`. It requires the colon, so free prose stays with the model. There is no `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a `dispatch-path` commit must never be hidden behind a prefix shortcut.
 - Residual that stays with the model: `tools/root-migration-flip.sh` and `duties.json`. A `duties.json` change follows which duty changed, not the file, so no path regex can classify it.
 
-Threshold: 0.7, not calibrated. Below it a commit escalates to a mind. The ledger's `outcome` field is still null. `src/mishe_tauftauf/commit_risk_outcomes.py` scores rows with a git-history proxy (a later fix or revert on the same paths within 72 h). That proxy measures fix-ups, not classification correctness, so it cannot set the threshold. Current reading: follow-up tracks the commit's label, not the model's confidence, and no aged model-labelled row fell below 0.7. The threshold stays 0.7 until an outcome that measures a wrong decision exists.
+Threshold: 0.7, not calibrated. Below it a commit escalates to a mind. `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history proxy (a later fix or revert on the same paths within 72 h). `commit-risk-outcomes --repo … --ledger … --write` joins that score as `outcome` (`clean` or `followed`) with `outcome_basis`; missing, pending and unscored rows stay null, and a stronger basis is never overwritten. On 2026-11-29, 1528 of 1616 rows were paired (140 followed); a second run filled none. The proxy measures fix-ups, not classification correctness: follow-up tracks the commit's label, not the model's confidence, and no aged model-labelled row fell below 0.7. The threshold stays 0.7 until an outcome that measures a wrong decision exists.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
@@ -76,6 +76,8 @@ The `commit-risk` duty (hourly, `duties.json`) runs the advisory pass over recen
 - UNKNOWN: the decision provider is not configured or unreadable, or residual commits stay unanswered while the daily cap has room (the service is failing).
 
 The signal is advisory. A missing or failing decision service never stops work: the commit is read by a mind instead.
+
+Outcome write-back is opt-in (`--write`) and is not part of this duty; the duty stays read-only. Without a scheduled writer, new rows arrive with `outcome: null` until someone runs the measurement with `--write`.
 
 ## Measured saving
 
