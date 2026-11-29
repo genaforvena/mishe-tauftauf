@@ -5,9 +5,15 @@ Simulated, not live: a fake systemctl stands in for the host, so no real unit is
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
-CHECK = Path(__file__).resolve().parent.parent / "checks" / "unit-restart-churn.py"
+import pytest
+
+from mishe_tauftauf import duties, owed, producers, signal_store
+
+REPO = Path(__file__).resolve().parents[1]
+CHECK = REPO / "checks" / "unit-restart-churn.py"
 
 
 def _load():
@@ -35,7 +41,7 @@ def test_steady_unit_stays_green_and_loop_goes_red():
     host = _Host()
     state, now = {}, 1000.0
     code, _, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3)
-    assert code == 0  # baseline
+    assert code == 3  # one count cannot measure churn
     host.count = 1
     code, _, state = mod.evaluate(state, ["u.service"], now + 300, host.run, 900, 3)
     assert code == 0  # one restart in 5 min is not a loop
@@ -53,7 +59,37 @@ def test_window_slides_and_manual_reset_restarts_baseline():
     _, _, state = mod.evaluate(state, ["u.service"], now + 100, host.run, 900, 3)
     host.count = 0  # stopped and started by hand: counter went down
     code, lines, state = mod.evaluate(state, ["u.service"], now + 200, host.run, 900, 3)
+    assert code == 3, lines
+    assert state["u.service"] == [[now + 200, 0]]
+    code, lines, _ = mod.evaluate(state, ["u.service"], now + 300, host.run, 900, 3)
     assert code == 0, lines
+
+
+@pytest.mark.parametrize("prior_time", [None, 99.0, 1000.0, 1001.0])
+def test_unusable_baseline_is_unknown_until_the_next_comparison(prior_time):
+    mod = _load()
+    host = _Host()
+    host.count = 1
+    unit = "probe.service"
+    state = {} if prior_time is None else {unit: [[prior_time, 0]]}
+    thresholds = {unit: 1}
+    code, lines, state = mod.evaluate(state, [unit], 1000.0, host.run, 900, 3, thresholds)
+    assert code == 3, lines
+    assert state[unit] == [[1000.0, 1]]
+    code, lines, _ = mod.evaluate(state, [unit], 1120.0, host.run, 900, 3, thresholds)
+    assert code == 0, lines
+
+
+def test_confirmed_restart_is_red_while_another_unit_records_its_baseline():
+    mod = _load()
+    host = _Host()
+    host.count = 1
+    state = {"probe.service": [[1000.0, 0]]}
+    code, lines, _ = mod.evaluate(state, ["new.service", "probe.service"], 1120.0,
+                                  host.run, 900, 3, {"probe.service": 1})
+    assert code == 2, lines
+    assert any("probe.service: 1 restart(s)" in line for line in lines), lines
+    assert any("new.service: baseline recorded" in line for line in lines), lines
 
 
 def test_unreadable_unit_is_unknown():
@@ -105,3 +141,47 @@ def test_per_unit_threshold_turns_one_restart_red_for_the_probe_only():
     host.count = 1
     code, lines, state = mod.evaluate(state, ["lcm.service"], now + 120, host.run, 900, 3, thresholds)
     assert code == 0, lines  # lcm alone: one restart is under its threshold of 3
+
+
+def test_duty_routes_a_restart_to_health_without_refreshing_an_incomplete_reading(tmp_path, monkeypatch):
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text(r'''#!/bin/sh
+printf 'ActiveState=active\n'
+case "$3" in
+    mishe-dual-probe.service) printf 'NRestarts=%s\n' "$RESTART_CHURN_COUNT" ;;
+    *) printf 'NRestarts=0\n' ;;
+esac
+''')
+    systemctl.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("RESTART_CHURN_COUNT", "0")
+
+    name = "unit-restart-churn"
+    now = 10_000.0
+    duty = next(item for item in duties.declared(REPO, tmp_path) if item["name"] == name)
+    signal_store.register(tmp_path, name, now=now, **duty["signal"])
+
+    def run(at):
+        assert producers.run(tmp_path, name, duty["command"], now=at, timeout=duty["timeout"],
+                             red_codes=tuple(duty["red_codes"]), unknown_codes=tuple(duty["unknown_codes"])) == 0
+        return signal_store.read(tmp_path, name, now=at)
+
+    assert run(now).state == "UNKNOWN"
+    now += duty["every"]
+    assert run(now).value == "GREEN"
+    owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=now))
+
+    monkeypatch.setenv("RESTART_CHURN_COUNT", "1")
+    now += duty["every"]
+    red = run(now)
+    assert red.value == "RED"
+    assert "mishe-dual-probe.service: 1 restart(s)" in red.reason
+    assert f"signal:{name}" in owed.check(tmp_path, "health", now=now).reasons
+    owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=now))
+
+    (tmp_path / "unit-restart-churn.json").unlink()
+    assert run(now + duty["every"]).observed_at == red.observed_at
+    late = now + duty["signal"]["max_age"] + 1
+    assert signal_store.expire(tmp_path, now=late) == [name]
+    assert signal_store.read(tmp_path, name, now=late).state == "UNKNOWN"
+    assert f"signal:{name}" in owed.check(tmp_path, "health", now=late).reasons

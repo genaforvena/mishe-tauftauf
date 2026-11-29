@@ -11,13 +11,12 @@ For each --unit (default light-cycle-monitor.service):
   * churn = NRestarts now minus the oldest sample inside the window (--window seconds, default 900);
   * churn >= --threshold (default 3) is RED (exit 2), naming the unit, its churn and its ActiveState;
   * ActiveState "failed" (start limit reached, counter frozen) is RED (exit 2) whatever the churn window says;
-  * a counter that goes down (the unit was stopped and started by hand) restarts the baseline, not a RED;
-  * the first sample of a unit is a baseline: GREEN with "baseline recorded".
+  * the first sample after a gap or counter reset establishes a baseline and leaves churn UNKNOWN.
 
 Only stdlib is used. Exit status:
-  0  no unit is churning (or baseline recorded)
-  2  at least one unit restarted at least --threshold times inside the window (RED)
-  3  undecidable: systemctl could not be read or the state file could not be saved (UNKNOWN)
+  0  each unit has a comparable baseline and is below its threshold (GREEN)
+  2  at least one unit is failed or crossed its restart threshold (RED)
+  3  undecidable: baseline missing, systemctl unreadable, or state file could not be saved (UNKNOWN)
 """
 from __future__ import annotations
 
@@ -68,20 +67,22 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None):
     ``thresholds`` maps a unit to its own restart threshold (the root-fs probe restarts once and must go RED on it).
     """
     thresholds = thresholds or {}
-    lines, churning, errors = [], [], []
+    lines, churning, unobserved = [], [], []
     new_state = {}
     for name in units:
         unit_threshold = thresholds.get(name, threshold)
         try:
             count, active = unit_counts(run, name)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-            errors.append(f"{name}: {exc}")
+            unobserved.append(name)
+            lines.append(f"{name}: {exc}")
             if name in state:
                 new_state[name] = state[name]
             continue
-        # A counter that went down means the unit was reset by hand: every older sample then has a higher count
-        # and is dropped, so the window restarts from this sample as the baseline.
-        samples = [s for s in state.get(name, []) if now - s[0] <= window and s[1] <= count]
+        samples = [s for s in state.get(name, []) if 0 < now - s[0] <= window]
+        # A decrease from the last count invalidates every comparison across the reset.
+        if samples and samples[-1][1] > count:
+            samples = []
         samples.append([now, count])
         new_state[name] = samples[-200:]
         # A unit that hit its start limit sits in "failed" and its counter stops growing, so the churn
@@ -93,7 +94,8 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None):
             churning.append(line)
             continue
         if len(samples) == 1:
-            lines.append(f"{name}: baseline recorded (NRestarts={count}, {active})")
+            unobserved.append(name)
+            lines.append(f"{name}: baseline recorded (NRestarts={count}, {active}); no comparable prior sample")
             continue
         churn = count - samples[0][1]
         span_min = (now - samples[0][0]) / 60
@@ -101,12 +103,12 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None):
         lines.append(line)
         if churn >= unit_threshold:
             churning.append(line)
-    if errors:
-        return 3, [f"cannot observe {len(errors)} unit(s): " + "; ".join(errors)] + lines, new_state
     if churning:
         return 2, [f"restart loop or failed unit: {len(churning)} unit(s) at or over their threshold in "
                     f"{window // 60} min, or failed"] + lines, \
             new_state
+    if unobserved:
+        return 3, ["cannot observe restart churn for " + ", ".join(unobserved)] + lines, new_state
     return 0, [f"restart churn: 0 unit(s) at or over their threshold in {window // 60} min"] + lines, new_state
 
 

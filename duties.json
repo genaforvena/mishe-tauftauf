@@ -958,7 +958,7 @@
       "unknown_codes": [
         3
       ],
-      "covers": "watched user units restarting in a loop before systemd's start limit trips: light-cycle-monitor.service RED at 3 restarts within 15 min; mishe-dual-probe.service (root-fs stall probe, Restart=always) RED at 1 restart within 15 min, since a crash restarts it without entering failed so OnFailure never fires (2026-11-29: TypeError at 17:18Z went unseen); GREEN otherwise; UNKNOWN when systemctl cannot be read or the state cannot be saved"
+      "covers": "watched user units restarting before systemd's start limit trips. RED when a unit is failed or reaches its threshold in 15 min (3 restarts for light-cycle-monitor.service, 1 for mishe-dual-probe.service). The root filesystem probe needs the lower threshold because a single crash can restart it without OnFailure (2026-11-29 17:18Z TypeError). GREEN requires a comparable prior sample for each unit. Without a verdict, the duty leaves the previous signal to expire."
     },
     {
       "name": "inkling-server-exits",
