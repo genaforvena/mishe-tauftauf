@@ -11,7 +11,7 @@ Exit status:
   0  no unexpected exit inside --window minutes (GREEN)
   2  at least one unexpected exit inside the window (RED), naming the count, the last exit time and, when the
      server log shows them, the CUDA out-of-memory lines in its recent tail
-  3  undecidable: journalctl could not be read (UNKNOWN)
+  3  undecidable: journalctl failed or reported a diagnostic without evidence of an exit (UNKNOWN)
 
 Only stdlib is used. Read-only: it touches no unit and no file except its own output.
 """
@@ -64,8 +64,11 @@ def main(argv=None) -> int:
     parser.add_argument("--log", default=SERVER_LOG, help="server log whose tail names the cause")
     args = parser.parse_args(argv)
     res = run(["journalctl", "--user", "-u", UNIT, "--since", f"{args.window} min ago", "--no-pager"])
-    if res.returncode != 0:
-        print(f"{UNIT}: cannot read journal: {res.stderr.strip()}")
+    diagnostic = res.stderr.strip()
+    # Journalctl can exit 0 even when no journal files were available.
+    if res.returncode != 0 or (diagnostic and not unexpected_exits(res.stdout)):
+        detail = diagnostic or f"journalctl exited {res.returncode}"
+        print(f"{UNIT}: cannot read journal: {detail}")
         return 3
     log_tail = None
     try:
@@ -76,6 +79,8 @@ def main(argv=None) -> int:
     except (OSError, subprocess.SubprocessError):
         log_tail = None
     code, lines = evaluate(res.stdout, log_tail, args.window)
+    if diagnostic:
+        lines.append(f"journal diagnostic: {diagnostic}")
     print("\n".join(lines))
     return code
 

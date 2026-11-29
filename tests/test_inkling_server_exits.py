@@ -5,7 +5,10 @@ Pure: the journal text and log tail are fixtures, so no unit is touched.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
+
+import pytest
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-server-exits.py"
 
@@ -56,10 +59,31 @@ def test_red_without_log_still_reports_exit():
     assert len(lines) == 1
 
 
+@pytest.mark.parametrize(
+    ("journal_output", "diagnostic", "expected_code", "expected_detail"),
+    [
+        ("-- No entries --\n", "", 0, "0 unexpected exit(s)"),
+        ("-- No entries --\n", "No journal files were found.\n", 3, "No journal files were found."),
+        (EXIT_LINE + "\n", "Some journal files were not opened.\n", 2, "Some journal files were not opened."),
+    ],
+)
+def test_journal_diagnostics_cannot_establish_a_clean_window(
+    monkeypatch, capsys, journal_output, diagnostic, expected_code, expected_detail
+):
+    mod = _load()
+
+    def fake_run(args):
+        if args[0] == "journalctl":
+            return subprocess.CompletedProcess(args, 0, journal_output, diagnostic)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(mod, "run", fake_run)
+    assert mod.main([]) == expected_code
+    assert expected_detail in capsys.readouterr().out
+
+
 def test_unreadable_log_is_not_reported_as_zero_oom(monkeypatch, capsys):
     """A failing `tail` leaves stdout empty; the report must omit the OOM count, not claim 0."""
-    import subprocess
-
     mod = _load()
 
     def fake_run(args, **_kw):
