@@ -132,6 +132,14 @@ def test_default_drain_window_covers_longest_pinned_producer_run():
     assert fence.DRAIN_TIMEOUT_S >= fence.CONSUMER_MAX_RUN_S + fence.DRAIN_MARGIN_S
 
 
+def test_drain_window_covers_a_full_wake_to_the_hard_cap():
+    """Regression (moving-pin-235105): four old-pin wakes ran past the 420 s window and the delivery rolled back.
+    A wake may run to the engine hard cap plus stall slack; the drain must outlast that plus the margin."""
+    from mishe_tauftauf import engine_router, discovery
+    assert fence.WAKE_MAX_RUN_S >= engine_router.DEFAULT_HARD_TIMEOUT_S + discovery.LOOP_STALL_SLACK_SECONDS
+    assert fence.DRAIN_TIMEOUT_S >= fence.WAKE_MAX_RUN_S + fence.DRAIN_MARGIN_S
+
+
 def test_old_invocation_running_300s_drains_under_default_window(tmp_path, monkeypatch):
     transition(tmp_path)
     clock = {'now': 0.0}

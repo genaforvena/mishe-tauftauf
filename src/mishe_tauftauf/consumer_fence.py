@@ -18,8 +18,14 @@ RETRY_INTERVAL_S = 2
 # producer's engine --timeout + 30 (producers.load): readings 300 s -> 330 s. The drain window must cover that
 # plus a margin; 150 s cut a legitimately running 300 s consumer (2026-11-13 moving-pin ca3952a6 revert).
 CONSUMER_MAX_RUN_S = 330
+# A wake is a pinned consumer too (mishe-wake@ROLE). A productive wake runs to the engine's hard cap
+# (engine_router.DEFAULT_HARD_TIMEOUT_S = 3600 s) plus the stall slack (discovery.LOOP_STALL_SLACK_SECONDS
+# = 300 s). A 420 s drain cut four old-pin wakes still running (moving-pin-235105 rolled back 2026-11-29
+# with rollback_failed_at set), so the drain must cover the longest legitimate wake. Constants are
+# literal here to keep this low-level module free of the engine import; test_consumer_fence pins them.
+WAKE_MAX_RUN_S = 3600 + 300
 DRAIN_MARGIN_S = 90
-DRAIN_TIMEOUT_S = CONSUMER_MAX_RUN_S + DRAIN_MARGIN_S
+DRAIN_TIMEOUT_S = max(CONSUMER_MAX_RUN_S, WAKE_MAX_RUN_S) + DRAIN_MARGIN_S
 
 
 def is_transient(error):
