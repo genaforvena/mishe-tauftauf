@@ -372,6 +372,15 @@ def rssi_evidence():
             and isinstance(n_labels, int) and n_labels >= 2):
         loo_txt += " (all %d labels %.0f dBm, no room spread)" % (n_labels, same)
     live = doc.get("live") or {}
+    eff = live.get("effective_age_s")
+    lag = live.get("phone_stamp_lag_s")
+    raw = live.get("rssi_age_s")
+    age_txt = ""
+    if (isinstance(eff, (int, float)) and not isinstance(eff, bool)
+            and isinstance(lag, (int, float)) and not isinstance(lag, bool)):
+        age_txt = ", measured %.0f s ago (phone stamp %.0f s behind host%s)" % (
+            max(eff, 0.0), lag,
+            ", raw stamp age %.0f s" % raw if isinstance(raw, (int, float)) else "")
     if live.get("state") != "fresh":
         return {"state": "UNKNOWN", "text": "rssi (Redmi10): UNKNOWN, %s; %s"
                 % (live.get("reason", "no live vector"), loo_txt)}
@@ -380,8 +389,8 @@ def rssi_evidence():
         where = "tie between %s" % " and ".join(est.get("tied_rooms") or ["?"])
     else:
         where = "nearest %s" % est["room"]
-    return {"state": "fresh", "text": "rssi (Redmi10): %.0f dBm, %s at %s dB; %s; not a room claim"
-            % (live["dbm"], where, est.get("distance_dbm"), loo_txt)}
+    return {"state": "fresh", "text": "rssi (Redmi10): %.0f dBm%s, %s at %s dB; %s; not a room claim"
+            % (live["dbm"], age_txt, where, est.get("distance_dbm"), loo_txt)}
 
 
 def add_guesses(rows, activity):
@@ -497,10 +506,17 @@ def fingerprint_footer():
     loo = doc.get("loo") if isinstance(doc.get("loo"), dict) else {}
     live = doc.get("live") if isinstance(doc.get("live"), dict) else {}
     age = live.get("rssi_age_s")
-    return ("Leave-one-out: %s/%s correct, majority baseline %s; one feature, not a room claim. "
-            "Live Redmi10 vector age %s s."
-            % (loo.get("correct"), loo.get("n"), loo.get("majority_baseline_accuracy"),
-               "%.0f" % age if isinstance(age, (int, float)) else "UNKNOWN"))
+    eff = live.get("effective_age_s")
+    lag = live.get("phone_stamp_lag_s")
+    raw_txt = "%.0f" % age if isinstance(age, (int, float)) and not isinstance(age, bool) else "UNKNOWN"
+    if (isinstance(eff, (int, float)) and not isinstance(eff, bool)
+            and isinstance(lag, (int, float)) and not isinstance(lag, bool)):
+        live_txt = ("Live Redmi10 vector measured %.0f s ago (phone stamp %.0f s behind host; "
+                    "raw stamp age %s s)." % (max(eff, 0.0), lag, raw_txt))
+    else:
+        live_txt = "Live Redmi10 raw stamp age %s s (clock correction UNKNOWN)." % raw_txt
+    return ("Leave-one-out: %s/%s correct, majority baseline %s; one feature, not a room claim. %s"
+            % (loo.get("correct"), loo.get("n"), loo.get("majority_baseline_accuracy"), live_txt))
 
 
 def rssi_history_footer():

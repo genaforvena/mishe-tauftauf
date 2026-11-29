@@ -284,7 +284,8 @@ def test_rssi_fresh_live_without_labels_is_unknown_not_a_tie(tmp_path):
     mapdir.mkdir(parents=True, exist_ok=True)
     stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
     (mapdir / "rssi-table.json").write_text(json.dumps(
-        {"generated_at": stamp, "vantages": [{"vantage": "redmi10", "rssi": -60.0, "rssi_age_s": 1}]}))
+        {"generated_at": stamp, "vantages": [{"vantage": "redmi10", "rssi": -60.0, "rssi_age_s": 1,
+                                               "phone_stamp_lag_s": 0}]}))
     (mapdir / "label-rssi-vectors.json").write_text(json.dumps({"moments": []}))
     state, _ = _render(site)
     assert state["rssi"]["state"] == "UNKNOWN"
@@ -297,7 +298,8 @@ def _rssi_inputs(site, moments, dbm=-44.0):
     mapdir.mkdir(parents=True, exist_ok=True)
     stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
     (mapdir / "rssi-table.json").write_text(json.dumps(
-        {"generated_at": stamp, "vantages": [{"vantage": "redmi10", "rssi": dbm, "rssi_age_s": 1}]}))
+        {"generated_at": stamp, "vantages": [{"vantage": "redmi10", "rssi": dbm, "rssi_age_s": 1,
+                                               "phone_stamp_lag_s": 0}]}))
     (mapdir / "label-rssi-vectors.json").write_text(json.dumps({"moments": moments}))
 
 
@@ -550,3 +552,60 @@ def test_night_prior_rejects_stale_undated_and_future_evidence(tmp_path):
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
     assert value == mr.NIGHT_BEDROOM and "future-dated" in note
+
+
+def _write_rssi_table(site, **vantage):
+    mapdir = Path(site) / "senses" / "map"
+    mapdir.mkdir(parents=True, exist_ok=True)
+    stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    row = {"vantage": "redmi10", "rssi": -48.0}
+    row.update(vantage)
+    (mapdir / "rssi-table.json").write_text(json.dumps(
+        {"generated_at": stamp, "vantages": [row]}))
+    (mapdir / "label-rssi-vectors.json").write_text(json.dumps(
+        {"moments": [_moment("ilya", "bedroom", -45.0), _moment("rozalia", "kitchen_stall", -55.0)]}))
+
+
+def test_rssi_age_uses_phone_clock_lag_not_raw_stamp(tmp_path):
+    # raw 200 s > the 180 s gate, but the phone stamp is 152 s behind: the vector is 48 s old
+    site = _site(tmp_path, _activity({}))
+    _write_rssi_table(site, rssi_age_s=200, phone_stamp_lag_s=152)
+    state, _ = _render(site)
+    assert state["rssi"]["state"] == "fresh"
+    txt = state["rssi"]["text"]
+    assert "measured 48 s ago" in txt
+    assert "phone stamp 152 s behind host" in txt
+    assert "raw stamp age 200 s" in txt
+    twin = (Path(site) / "senses" / "map" / "apartment-map.txt").read_text()
+    assert "measured 48 s ago" in twin
+
+
+def test_rssi_without_usable_lag_is_unknown_not_a_guess(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    for row in ({"rssi_age_s": 1}, {"rssi_age_s": 1, "phone_stamp_lag_s": 900},
+                {"rssi_age_s": 400, "phone_stamp_lag_s": 152}):
+        _write_rssi_table(site, **row)
+        state, _ = _render(site)
+        assert state["rssi"]["state"] == "UNKNOWN"
+        assert "phone clock lag" in state["rssi"]["text"] or "stale" in state["rssi"]["text"]
+
+
+def test_fingerprint_footer_names_measured_age_and_raw_stamp(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+    fp = Path(site) / "senses" / "map" / "rssi-fingerprint.json"
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    doc = {"loo": {"correct": 0, "n": 3, "majority_baseline_accuracy": 0.67},
+           "live": {"state": "fresh", "dbm": -48.0, "rssi_age_s": 155.0,
+                    "phone_stamp_lag_s": 152.5, "effective_age_s": 2.5}}
+    fp.write_text(json.dumps(doc))
+    footer = mr.fingerprint_footer()
+    assert "measured 2 s ago" in footer
+    assert "phone stamp 152 s behind host" in footer
+    assert "raw stamp age 155 s" in footer
+
+    doc["live"] = {"state": "fresh", "dbm": -48.0, "rssi_age_s": 155.0}
+    fp.write_text(json.dumps(doc))
+    footer = mr.fingerprint_footer()
+    assert "clock correction UNKNOWN" in footer
+    assert "raw stamp age 155 s" in footer

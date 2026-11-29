@@ -24,6 +24,7 @@ Rules:
 import datetime
 import importlib.util
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -36,6 +37,8 @@ parse_iso = rt.parse_iso
 
 ROOMS = {"living_room", "hallway", "bedroom", "balcony", "wardrobe", "kitchen_stall"}
 STALE_S = 180
+# A phone clock offset this large is not a usable correction; rssi_table.py uses the same bound.
+MAX_PHONE_LAG_S = 600
 
 
 def load_moments(path):
@@ -52,6 +55,14 @@ def load_moments(path):
 
 
 def live_vector(path, now):
+    """Newest Redmi10 RSSI, judged on the phone's real age rather than its skewed stamp.
+
+    rssi_table.py has already measured the phone clock lag (host write time minus
+    the newest phone stamp, about 152 s on 2026-11-29). Judging the raw stamp age
+    against STALE_S alone would call a live vector stale once the offset plus
+    processing time crossed 180 s. Without a usable lag, freshness is UNKNOWN.
+    The raw age stays in the result beside the corrected age and the lag.
+    """
     unknown = {"state": "UNKNOWN", "dbm": None}
     try:
         doc = rt.read_json(path)
@@ -67,11 +78,18 @@ def live_vector(path, now):
     if phone is None or not isinstance(phone.get("rssi"), (int, float)):
         return dict(unknown, reason="no redmi10 rssi in rssi-table.json")
     age_rssi = phone.get("rssi_age_s")
-    if age_gen > STALE_S or age_gen < -60 or not isinstance(age_rssi, (int, float)) or age_rssi > STALE_S:
-        return dict(unknown, reason="stale: table %.0f s old, rssi %s s old (limit %d s)"
-                    % (age_gen, age_rssi, STALE_S), dbm=float(phone["rssi"]))
+    lag = phone.get("phone_stamp_lag_s")
+    if (not isinstance(age_rssi, (int, float)) or isinstance(age_rssi, bool)
+            or not math.isfinite(age_rssi)
+            or not isinstance(lag, (int, float)) or isinstance(lag, bool)
+            or not math.isfinite(lag) or lag < 0 or lag > MAX_PHONE_LAG_S):
+        return dict(unknown, reason="rssi age or phone clock lag unreadable; freshness not judged")
+    effective = round(age_rssi - lag, 1)
+    if age_gen > STALE_S or age_gen < -60 or effective > STALE_S or effective < -60:
+        return dict(unknown, reason="stale: table %.0f s old, rssi %.0f s old after %.0f s phone clock lag (limit %d s)"
+                    % (age_gen, effective, lag, STALE_S), dbm=float(phone["rssi"]))
     return {"state": "fresh", "dbm": float(phone["rssi"]), "generated_at": gen,
-            "rssi_age_s": age_rssi}
+            "rssi_age_s": age_rssi, "phone_stamp_lag_s": lag, "effective_age_s": effective}
 
 
 def nearest(dbm, train):
