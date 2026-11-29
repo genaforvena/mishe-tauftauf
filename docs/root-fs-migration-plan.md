@@ -67,12 +67,14 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
 - The probe now also logs `{"event": "swap"}` every 10 s with `pswpin`,
   `pswpout`, `swap_free_kib` and each swap file's used KiB
   (`operator/dual_probe.py` in the site home, restarted 07:27:42Z, verified: two
-  records, `/swap.img` 7995808 KiB used, the nvme1 file 0). A future stall can
-  therefore be read against swapout directly: pages charged to `/swap.img`
-  support the hypothesis, a flat `/swap.img` beside pswpout growth does not.
-  The root-fs-stall RED now reports this directly: `swap-out N pages over M min
-  ending at the newest stall` (from `checks/root-fs-stall.py`, commit 85e056cb),
-  or `unmeasured` when no swap sample brackets the window or pswpout reset.
+  records, `/swap.img` 7995808 KiB used, the nvme1 file 0). The root-fs-stall
+  RED reports global swap-out across samples close to the first stalled probe's
+  start and the last probe's completion. Zero rules out new swap-out across
+  that measured interval. A positive count can include activity between
+  stalls. If a nearby sample is missing or the counter drops, the delta is
+  unmeasured. The full detail also gives the longer lead-up and the largest
+  rise in net used KiB on a swap file. Net use alone cannot establish the
+  destination of each swap write.
 
 ## Measured 2026-11-17 07:41-07:57Z: the root device itself is 20-100x slower
 

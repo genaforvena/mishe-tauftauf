@@ -56,9 +56,11 @@ changing the signal value, its thresholds or its window.
 """
 
 import argparse
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timezone
 import json
 import os
+from operator import itemgetter
 import statistics
 import sys
 import time
@@ -185,35 +187,48 @@ def burst_suffix(eps: list[list[dict]], *, with_newest: bool = True) -> str:
 
 SWAP_LEAD_S = 600.0
 """How far before the first stall the swap-out delta starts (2026-11-29: the 14:07-14:10 burst had no swap line)."""
+SWAP_BRACKET_S = 20.0
+"""Allow up to two 10-second sampling intervals outside either end of the stall span."""
 
 
-def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
-    """Pages swapped out across the stall window, from the probe's own 'swap' samples.
+def stall_span_swap_out(swaps: list[dict], start: float, end: float) -> str:
+    """Bound the global counter delta from first probe start through last completion."""
+    at = itemgetter("at")
+    left = bisect_right(swaps, start, key=at) - 1
+    right = bisect_left(swaps, end, key=at)
+    if (left < 0 or right == len(swaps)
+            or start - swaps[left]["at"] > SWAP_BRACKET_S
+            or swaps[right]["at"] - end > SWAP_BRACKET_S):
+        return "; swap-out across stalls: unmeasured (no nearby bracketing samples)"
+    span = swaps[left:right + 1]
+    if any(a["pswpout"] > b["pswpout"] for a, b in zip(span, span[1:])):
+        return "; swap-out across stalls: unmeasured (counter reset)"
+    pages = span[-1]["pswpout"] - span[0]["pswpout"]
+    seconds = span[-1]["at"] - span[0]["at"]
+    return f"; swap-out across stalls: {pages:.0f} pages over {seconds:.0f}s"
 
-    The genome asked (2026-11-29) whether swap drove a root stall; a RED that names fsync and PSI
-    alone cannot say. Delta = pswpout at the last sample <= (first stall - SWAP_LEAD_S) to pswpout
-    at the last sample <= (newest stall). Counters are cumulative, so a drop means a reset: unmeasured.
 
-    Also attributes the swap to the specific device (root vs scratch) by comparing
-    swap_used:/swap.img and swap_used:/mnt/mishe-scratch/swap.img deltas.
-    """
+def swap_out_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[str, str]:
+    """Return the nearby swap-out delta and the longer lead-up for context."""
     swaps = sorted((r for r in records if r.get("event") == "swap"
-                    and isinstance(r.get("at"), (int, float)) and isinstance(r.get("pswpout"), (int, float))),
+                    and isinstance(r.get("at"), (int, float)) and r["at"] <= now
+                    and isinstance(r.get("pswpout"), (int, float))),
                    key=lambda r: r["at"])
-    if not stalls:
-        return ""
-    lo = min(r["at"] for r in stalls) - SWAP_LEAD_S
+    first_start = min(r["at"] for r in stalls)
+    last_completion = max(r["at"] + r["total"] for r in stalls)
+    nearby = stall_span_swap_out(swaps, first_start, last_completion)
+    lo = first_start - SWAP_LEAD_S
     hi = max(r["at"] for r in stalls)
     start = [r for r in swaps if r["at"] <= lo]
     end = [r for r in swaps if r["at"] <= hi]
     if not start or not end or end[-1]["at"] <= start[-1]["at"]:
-        return "; swap-out: unmeasured (no swap sample bracketing the stall window)"
+        return nearby, "; lead-up swap-out: unmeasured (missing samples)"
     a, b = start[-1], end[-1]
     delta = b["pswpout"] - a["pswpout"]
     if delta < 0:
-        return "; swap-out: unmeasured (pswpout counter reset inside the window)"
+        return nearby, "; lead-up swap-out: unmeasured (counter reset)"
 
-    # Per-device attribution: find which swap device grew
+    # /proc/swaps Used is net occupancy in KiB. pswpout counts whole-host pages.
     device_deltas = {}
     for key in {*a, *b}:  # a swapfile activated inside the window exists only in the newest sample
         if key.startswith("swap_used:/"):
@@ -225,12 +240,11 @@ def swap_out_suffix(records: list[dict], stalls: list[dict]) -> str:
                     device_deltas[key] = d
 
     span_min = (b["at"] - a["at"]) / 60
+    context = f"; lead-up swap-out {delta:.0f} pages over {span_min:.0f} min up to newest probe start"
     if device_deltas:
-        # Report the device with the largest delta
-        top_device = max(device_deltas.items(), key=lambda x: x[1])
-        device_name = top_device[0].replace("swap_used:/", "")
-        return f"; swap-out {delta:.0f} pages over {span_min:.0f} min ending at the newest stall (device: {device_name}, delta {top_device[1]:.0f} pages)"
-    return f"; swap-out {delta:.0f} pages over {span_min:.0f} min ending at the newest stall"
+        device, growth = max(device_deltas.items(), key=lambda item: (item[1], item[0]))
+        context += f" (net swap use {device.removeprefix('swap_used:')} +{growth:.0f} KiB)"
+    return nearby, context
 
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
@@ -246,14 +260,15 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         worst = max(stalls, key=lambda r: r["total"])
         eps = episodes(stalls)
         if len(eps) < len(stalls):
-            lead = (f"{len(eps)} root-filesystem stall episode(s) >= {STALL_S:.0f}s in the last "
-                    f"{WINDOW_S:.0f}s ({len(stalls)} near-simultaneous probe reports)")
+            lead = (f"{len(eps)} root-filesystem stall episode(s) >= {STALL_S:.0f}s in "
+                    f"{WINDOW_S:.0f}s ({len(stalls)} probe reports)")
         else:
             lead = (f"{len(stalls)} root-filesystem stall(s) >= {STALL_S:.0f}s in the last "
                     f"{WINDOW_S:.0f}s")
+        nearby_swap, lead_up_swap = swap_out_suffix(records, stalls, now)
         return 2, [f"{lead}; worst {worst['total']:.1f}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
-                   f"{burst_suffix(eps)}{swap_out_suffix(records, stalls)}"]
+                   f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S
                   and (r.get("total") or 0) >= STALL_S]
     line = f"root probe fresh ({now - newest:.0f}s) with no stall >= {STALL_S:.0f}s in {WINDOW_S:.0f}s"

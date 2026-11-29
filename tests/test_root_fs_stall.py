@@ -75,7 +75,7 @@ def test_one_cliff_seen_by_three_probes_is_one_episode():
     code, lines = mod.evaluate([rec()] + stalls, NOW)
     assert code == 2
     assert "1 root-filesystem stall episode(s)" in lines[0]
-    assert "3 near-simultaneous probe reports" in lines[0]
+    assert "3 probe reports" in lines[0]
     assert "worst 7.2s" in lines[0]
 
 
@@ -323,5 +323,41 @@ def test_red_names_the_swap_device_that_grew_in_the_window():
                  **{"swap_used:/swap.img": 10, "swap_used:/mnt/mishe-scratch/swap.img": 4000})]
     stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
     code, lines = mod.evaluate([rec(), stall] + swaps, NOW)
-    assert code == 2 and "device: mnt/mishe-scratch/swap.img" in lines[0]
+    assert code == 2 and "net swap use /mnt/mishe-scratch/swap.img +4000 KiB" in lines[0]
+
+
+def test_red_distinguishes_stall_span_swap_out_from_earlier_swap_out():
+    swaps = [
+        rec(dir_=None, event="swap", at=NOW - 900, pswpout=1000),
+        rec(dir_=None, event="swap", at=NOW - 62, pswpout=10054),
+        rec(dir_=None, event="swap", at=NOW - 52, pswpout=10054),
+        rec(dir_=None, event="swap", at=NOW - 42, pswpout=10054),
+    ]
+    stalls = [
+        rec(event="slow", at=NOW - 60, total=6.0),
+        rec(event="slow", at=NOW - 50, total=6.0),
+    ]
+    code, lines = mod.evaluate([rec(), *swaps, *stalls], NOW)
+    assert code == 2
+    assert "swap-out across stalls: 0 pages over 20s" in lines[0]
+    assert "swap-out 9054 pages" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("after_offset", "counters", "expected"),
+    [
+        (-42, (60, 60, 75), "15 pages over 20s"),
+        (-42, (60, 59, 75), "unmeasured (counter reset)"),
+        (-15, (60, 75, 75), "unmeasured (no nearby bracketing samples)"),
+    ],
+)
+def test_red_brackets_the_whole_probe_or_reports_unmeasured(after_offset, counters, expected):
+    swaps = [
+        rec(dir_=None, event="swap", at=NOW + offset, pswpout=counter)
+        for offset, counter in zip((-62, -52, after_offset), counters)
+    ]
+    stall = rec(event="slow", at=NOW - 60, total=9.9)
+    code, lines = mod.evaluate([rec(), stall, *swaps], NOW)
+    assert code == 2
+    assert f"swap-out across stalls: {expected}" in lines[0]
 
