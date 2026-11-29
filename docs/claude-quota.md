@@ -84,6 +84,15 @@ Read `burn_source` in `engine/budget.json` to see how the current forecast was
 calculated. Once the native history spans 25 minutes for that reset, the producer
 labels the measured rate `history`.
 
+The Claude account is shared with the operator's own Claude Code session. A rising used share is
+context, not an attribution of one mind's routing: it mixes the plant's traffic with the human's.
+Judge an offload from the ledger's `select` rows for the displaced candidate and the `outcome`
+rows of the admitted replacements — zero paid-safety-net selections while admitted free candidates
+yield is the measurable shape. The [budget contract](budget-json-contract.md) names the field rules;
+the site-home note `analysis/steward-free-offload-measurement-20261129.md` records a 7d share rising
+97%→100% while the plant made no Haiku selections, so a quota saving from a route change stays
+UNKNOWN at whole-percent resolution.
+
 References: [native commands](https://code.claude.com/docs/en/commands),
 [status line data](https://code.claude.com/docs/en/statusline). Observed native
 contract: Claude Code 2.1.319 on 2026-11-06; unsupported future formats fail closed.
