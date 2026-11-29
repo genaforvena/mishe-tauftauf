@@ -4,6 +4,8 @@
 root-fs-stall goes RED only on a probe >= 5 s. Its quiet line has shown, since 2026-11-24,
 that the rate of 1 s+ root probes climbs for a window or more before a 5 s cliff. This
 detector promotes that rise to its own verdict so it is not only visible on a quiet line.
+Its line also names the worst 1 s+ fsync in the window and how long ago it happened, so a reader
+can tell whether the rise is still live.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
 twice the 6 h median and at least 5. It is stateless: each run decides from the window.
@@ -27,6 +29,18 @@ stall = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(stall)
 
 
+def band_detail(seen: list[dict], now: float) -> str:
+    """Worst and newest 1 s+ root fsync inside the rate window, for lead-time reading."""
+    slow = [r for r in seen if r.get("event") == "slow"
+            and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
+            and now - r["at"] < stall.RATE_WINDOW_S]
+    if not slow:
+        return ""
+    worst = max(r["total"] for r in slow)
+    last = max(r["at"] for r in slow)
+    return f"; worst {worst:.2f}s, most recent {(now - last) / 60:.0f} min ago"
+
+
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))]
     if not seen:
@@ -36,7 +50,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {stall.STALE_S:.0f}s)"]
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
-            f"vs 6 h median {baseline:g}")
+            f"vs 6 h median {baseline:g}" + band_detail(seen, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]

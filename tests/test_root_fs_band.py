@@ -37,7 +37,16 @@ def baseline_quiet():
 
 def test_no_probes_in_the_last_hour_is_not_rising():
     code, lines = mod.evaluate([minute()], NOW)
-    assert code == 0 and "not rising" in lines[0]
+    assert code == 0 and "not rising" in lines[0] and "worst" not in lines[0]
+
+
+def test_red_line_names_worst_fsync_and_its_age():
+    recent = [slow(NOW - 360 - k, total=1.5) for k in range(5)]
+    records = [minute()] + baseline_quiet() + recent + [slow(NOW - 400, total=2.75)]
+    code, lines = mod.evaluate(records, NOW)
+    assert code == 2
+    assert "worst 2.75s" in lines[0]
+    assert "most recent 6 min ago" in lines[0]
 
 
 def test_rise_to_twelve_against_flat_median_is_red():
