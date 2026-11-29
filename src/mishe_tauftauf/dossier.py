@@ -222,9 +222,12 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
             "Previous Git anchor UNKNOWN; showing only an initial five-commit view." if rows and not since else "",
             git_delta(repo, since), "",
             "## Ending the wake", "",
-            "Finish by running `mishe yield --result changed|verified|blocked` with your updated wall on stdin "
-            "(add `--continue`, `--again 2h` or `--when signal:NAME=VALUE` for follow-ups). "
-            "A wake that ends without a yield is treated as having an unknown effect.",
+            "Finish by running `mishe yield --result changed|verified|blocked` with your updated wall "
+            "on `yield`'s own stdin: `mishe yield --result changed <<'EOF' ... EOF` works. "
+            "Never pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc then "
+            "feeds the last pipeline command, `yield` reads empty stdin, and the wake ends with no "
+            "receipt (health wake 21:06Z). Add `--continue`, `--again 2h` or `--when signal:NAME=VALUE` "
+            "for follow-ups. A wake that ends without a yield is treated as having an unknown effect.",
             "This engine is one-shot: a command the harness backgrounds keeps running only while this run "
             "does, and its output is never delivered after the reply ends. Never let a background job be "
             "the last thing you do; run `mishe yield` whether or not its output arrived.",

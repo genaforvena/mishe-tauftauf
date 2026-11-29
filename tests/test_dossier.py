@@ -260,6 +260,14 @@ def test_ending_names_the_one_hour_red_reoffer_default(tmp_path):
     assert "15 minutes" not in ending
 
 
+def test_ending_warns_that_a_piped_heredoc_starves_yield(tmp_path):
+    """Health wake 21:06Z called `yield` but piped it, leaving its heredoc on `tail`."""
+    out = dossier.build(tmp_path, "health", owed.Snapshot(), key="example", now=100, mail=[])
+    ending = out[out.index("## Ending the wake"):]
+    assert "<<'EOF'" in ending and "empty stdin" in ending
+    assert "pipe" in ending.lower()
+
+
 def test_dossier_carries_the_resolved_site_home_for_file_tools(tmp_path):
     """A woken mind must not have to expand `$MISHE_SEED_HOME` itself.
 
