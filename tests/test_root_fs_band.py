@@ -64,6 +64,21 @@ def test_four_is_below_the_floor_and_not_rising():
     records = [minute()] + baseline_quiet() + probes_in_window(0, 4)
     assert mod.evaluate(records, NOW)[0] == 0
 
+def test_sub_one_second_probes_do_not_make_the_band_rise():
+    # The probe logs SLOW from 0.3 s; only >= 1 s belongs to this detector's rate.
+    recent = [slow(NOW - 1 - k, total=0.5) for k in range(12)]
+    baseline = [slow(NOW - W * i - 1, total=0.5)
+                for i in range(1, stall.RATE_BASELINE_WINDOWS + 1)]
+    code, lines = mod.evaluate([minute()] + baseline + recent, NOW)
+    assert code == 0 and "not rising" in lines[0]
+    assert "worst" not in lines[0]
+
+
+def test_one_second_is_inside_the_rate_population():
+    recent = [slow(NOW - 360 - k, total=1.0) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2 and "rising" in lines[0] and "worst 1.00s" in lines[0]
+
 
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
