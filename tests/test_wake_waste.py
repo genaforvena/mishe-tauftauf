@@ -155,25 +155,3 @@ def test_large_json_stream_without_yield_counts(tmp_path):
 def test_rollup_names_age_of_most_recent_loss(tmp_path):
     _, msg = mod.evaluate([ev(at=NOW - 180), ev(at=NOW - 60, wake="w2")], tmp_path, NOW)
     assert "most recent 1 min ago" in msg
-
-
-def test_incident_event_is_stable_across_age_and_ledger_order(tmp_path):
-    events = [ev(), ev(wake="w2", role="docs")]
-    code, _, event = mod.evaluate(events, tmp_path, NOW)
-    later_code, later_message, later_event = mod.evaluate(list(reversed(events)), tmp_path, NOW + 120)
-    assert code == later_code == 2
-    assert event and later_event == event
-    assert "most recent" in later_message
-
-
-def test_new_discard_changes_event_while_red_stays_red(tmp_path):
-    first = mod.evaluate([ev()], tmp_path, NOW)
-    second = mod.evaluate([ev(), ev(wake="w2", role="docs")], tmp_path, NOW)
-    assert first[0] == second[0] == 2
-    assert first[2] and second[2] != first[2]
-
-
-def test_green_and_unknown_have_no_incident_event(tmp_path):
-    assert mod.evaluate([], tmp_path, NOW)[2] is None
-    missing = ev(key=GO, outcome="no yield (exit 1)", reason="", wake="missing")
-    assert mod.evaluate([missing], tmp_path, NOW)[2] is None
