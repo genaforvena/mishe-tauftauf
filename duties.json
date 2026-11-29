@@ -1692,7 +1692,7 @@
         3
       ],
       "resolver": "steward",
-      "covers": "the human's own inbound lines reach the operator chat: the mishe-human-inbound-relay timer relays each new line of voice-in.log from a byte cursor; RED when an unrelayed human line is older than the limit (relay stopped), UNKNOWN when the log, cursor or voice receiver cannot be read; this duty only observes, the timer does the relay",
+      "covers": "the committed Telegram relay hands each new voice-in.log line to Steward through wall dm and advances its byte cursor. This check reports RED when an unrelayed line is past the limit, and UNKNOWN when the log, cursor or receiver is unavailable. The timer runs the relay and the separate human-line-reached-steward duty checks addressed receipts.",
       "replaces": []
     },
     {
@@ -1711,7 +1711,7 @@
         3
       ],
       "resolver": "steward",
-      "covers": "a human line the relay sent reached a mind: for each voice-in.log line older than 10 min and newer than 2 h, steward's addressed inbox (mishe wall show --owner steward) must carry its [human TEXT|VOICE stamp] marker directly after a [dm] to=steward header; RED when a line reached no addressed entry in a window that is not full; UNKNOWN when the inbox window is full, wall show fails or the log is unreadable. Observes only; the human-inbound-relayed duty and its timer do the relay",
+      "covers": "each Telegram line in voice-in.log between 10 minutes and 2 hours old must have its own Steward DM carrying the timestamp, kind and full line. The check uses the addressed inbox first and reads the tape tail when the inbox window is full. An absent receipt or inactive receiver is RED. Unreadable evidence or a tape tail that does not reach back to the missing line is UNKNOWN.",
       "replaces": []
     },
     {

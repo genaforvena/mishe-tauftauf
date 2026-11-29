@@ -5,19 +5,27 @@ from pathlib import Path
 
 
 def owned_runtime_units(home, unit_dir):
-    """The runtime marker plus this exact site's environment or watched paths."""
+    """Generated units for this site and the legacy Telegram relay they replace."""
     from .units import MARKER
+    home = Path(home).resolve()
+    site_env = f"Environment=MISHE_SEED_HOME={home}"
+    relay_service = "mishe-human-inbound-relay.service"
+    relay_timer = "mishe-human-inbound-relay.timer"
     texts = {}
     for path in Path(unit_dir).glob("mishe-*.*"):
         if path.suffix not in (".service", ".timer", ".path") or path.is_symlink() or not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
-        if text.startswith(MARKER):
+        # Save the handwritten pair before activation overwrites it. The timer is owned
+        # only if it targets this site's relay service, as with generated timers below.
+        if (text.startswith(MARKER)
+                or (path.name == relay_service and site_env in text.splitlines())
+                or (path.name == relay_timer and f"Unit={relay_service}" in text.splitlines())):
             texts[path] = text
     owned = {p for p, text in texts.items() if
-             f"Environment=MISHE_SEED_HOME={Path(home).resolve()}\n" in text or
+             f"{site_env}\n" in text or
              any(line.startswith(("PathChanged=", "PathModified=")) and
-                 Path(line.split("=", 1)[1]).is_relative_to(Path(home).resolve()) for line in text.splitlines())}
+                 Path(line.split("=", 1)[1]).is_relative_to(home) for line in text.splitlines())}
     owned.update(p for p in texts if p.suffix == ".timer" and p.with_suffix(".service") in owned)
     return sorted(owned)
 

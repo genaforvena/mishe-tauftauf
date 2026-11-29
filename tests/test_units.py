@@ -120,6 +120,22 @@ def test_typed_relay_units_run_the_pinned_check(cfg):
     assert "Unit=mishe-human-typed-relay.service" in timer
 
 
+def test_inbound_relay_units_run_the_pinned_check_where_the_duty_is_declared(cfg):
+    source = Path(cfg.pythonpath).resolve().parent
+    (source / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    service = "mishe-human-inbound-relay.service"
+    assert service not in units.render(cfg, ROLES)
+
+    duty = units.Producer(name="human-inbound-relayed", command=["/bin/true"], every_seconds=120)
+    files = units.render(cfg, ROLES, producers=[duty])
+    assert f"ExecStart={cfg.python} -I {source}/checks/human-inbound-relayed.py --home {cfg.home} --relay" in files[service]
+    assert f"Environment=PYTHONPATH={cfg.pythonpath}" in files[service]
+    assert "TimeoutStartSec=60" in files[service]
+    timer = files["mishe-human-inbound-relay.timer"]
+    assert "OnBootSec=60" in timer and "OnUnitActiveSec=300" in timer
+    assert f"Unit={service}" in timer
+
+
 def test_dual_probe_is_a_durable_restarting_monitor_routed_to_failure(cfg):
     svc = units.render(cfg, ROLES)["mishe-dual-probe.service"]
     for needle in ("Type=simple", "Restart=always", "RestartSec=60", "WantedBy=default.target",

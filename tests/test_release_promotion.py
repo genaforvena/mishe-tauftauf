@@ -1135,6 +1135,80 @@ def test_config_inventory_excludes_host_guards_and_other_sites(tmp_path):
     assert {p.name for p in owned_runtime_units(h,unitdir)}=={"mishe-owned.service","mishe-owned.timer"}
 
 
+def test_inbound_relay_activation_rollback_and_reapply_preserve_the_legacy_timer(tree, monkeypatch):
+    from mishe_tauftauf import runtime_cli, units
+    from mishe_tauftauf.release_boundary import owned_runtime_units
+
+    repo, home, old, _ = tree
+    (repo / "duties.json").write_text('{"duties": []}')
+    (repo / "checks").mkdir()
+    script = "checks/human-inbound-relayed.py"
+    (repo / script).write_text("print('released relay')\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "release the inbound relay")
+    sha = git(repo, "rev-parse", "HEAD")
+    (repo / script).write_text("print('checkout relay')\n")
+    old_source = p.materialize(home, repo, old)
+    p.point(home, old_source)
+    (home / "bin").mkdir()
+    unit_dir = home / "unit-fixture"
+    unit_dir.mkdir()
+    service = unit_dir / "mishe-human-inbound-relay.service"
+    timer = unit_dir / "mishe-human-inbound-relay.timer"
+    original_service = (f"[Service]\nType=oneshot\nEnvironment=MISHE_SEED_HOME={home}\n"
+                        f"ExecStart={sys.executable} -I {repo / script} --home {home} --relay\n")
+    original_timer = f"[Timer]\nOnUnitActiveSec=300\nUnit={service.name}\n"
+    service.write_text(original_service)
+    timer.write_text(original_timer)
+    assert owned_runtime_units(home.parent / "different-plant", unit_dir) == []
+
+    monkeypatch.setattr(p, "config_paths", lambda site: owned_runtime_units(site, unit_dir))
+    monkeypatch.setattr(p, "reload_units", lambda: None)
+    monkeypatch.setattr(runtime_cli, "default_pythonpath", lambda: str(p.current_link(home) / "src"))
+    monkeypatch.setattr(p.boundary, "invoke_arm_consumer", lambda *args: {"result": "success"})
+    duty = units.Producer(name="human-inbound-relayed", command=["/bin/true"], every_seconds=120)
+
+    def sync(args, site, now):
+        cfg = units.Config(site, repo, sys.executable, args.pythonpath, unit_dir)
+        # Isolate the two relay files; other runtime units are exercised separately.
+        files = units.render(cfg, [], producers=[duty])
+        for path in (service, timer):
+            path.write_text(files[path.name])
+
+    monkeypatch.setattr(runtime_cli, "run_units", sync)
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        if argv[:2] == ["systemctl", "--user"]:
+            pytest.fail(f"existing inbound timer enablement was changed: {argv}")
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    calls = []
+
+    def probe(argv, *, cwd, **kwargs):
+        import shlex
+
+        assert p.current_link(home).resolve() == cwd
+        command = next(line.removeprefix("ExecStart=") for line in service.read_text().splitlines()
+                       if line.startswith("ExecStart="))
+        output = subprocess.check_output(shlex.split(command), text=True).strip()
+        calls.append(output)
+        if cwd == old_source:
+            assert service.read_text() == original_service
+            assert timer.read_text() == original_timer
+        return {"code": int(len(calls) == 1), "output": output}
+
+    def promote():
+        return p.promote(home, repo, sha, previous=old, check=[sys.executable, "-c", "pass"],
+                         observe=["probe"], probe=probe, reviewer=lambda *args: None,
+                         closure=lambda *args: None)
+
+    assert promote()["phase"] == "rolled-back"
+    assert promote()["phase"] == "delivered"
+    assert calls == ["released relay", "checkout relay", "released relay"]
+
+
 @pytest.mark.parametrize("prior_phase", ["reverted", "reverting", "UNKNOWN"])
 def test_reapply_same_sha_reuses_independent_review_for_new_delivery(tree,monkeypatch,prior_phase):
     from mishe_tauftauf.state_files import write_json

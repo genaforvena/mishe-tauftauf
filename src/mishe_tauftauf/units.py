@@ -184,6 +184,7 @@ def failure_watch(cfg: Config, roles, producers, resolvers=None) -> dict:
 
 def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     from .delivery_requests import admission_path
+    producers = tuple(producers)
     p = cfg.prefix
     failed = f"OnFailure={p}-failed@%n.service"
     files = {}
@@ -283,6 +284,18 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         "[Unit]\nDescription=Relay human typed lines every 5 minutes",
         f"[Timer]\nOnBootSec=90\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-typed-relay.service",
         "[Install]\nWantedBy=timers.target")
+    # Replace the handwritten checkout caller under the same unit names, so its timer keeps its schedule.
+    if any(prod.name == "human-inbound-relayed" for prod in producers):
+        relay = source / "checks" / "human-inbound-relayed.py"
+        files[f"{p}-human-inbound-relay.service"] = _file(
+            "[Unit]\nDescription=Relay human Telegram lines to Steward",
+            "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
+            + f"ExecStart={_exec_word(str(cfg.python))} -I {_exec_word(str(relay))}"
+            + f" --home {_exec_word(str(cfg.home))} --relay\nTimeoutStartSec=60\n")
+        files[f"{p}-human-inbound-relay.timer"] = _file(
+            "[Unit]\nDescription=Relay human Telegram lines every 5 minutes",
+            f"[Timer]\nOnBootSec=60\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-inbound-relay.service",
+            "[Install]\nWantedBy=timers.target")
     # The root-fs stall probe is a long-running monitor, not a timer: it must come back after a
     # reboot or crash by itself (a transient unit does neither). Restart=always, because a clean
     # exit from a monitor would otherwise end the stall record silently.
