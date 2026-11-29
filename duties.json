@@ -957,6 +957,27 @@
       "covers": "a watched user unit (light-cycle-monitor.service) restarting in a loop before systemd's start limit trips: RED when it restarted at least 3 times within 15 min (Restart=always, a SIGKILL never enters failed so OnFailure does not fire); GREEN otherwise; UNKNOWN when systemctl cannot be read or the state cannot be saved"
     },
     {
+      "name": "inkling-server-exits",
+      "command": [
+        "{python}",
+        "{repo}/checks/inkling-server-exits.py",
+        "--window",
+        "60"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 300,
+      "resolver": "health",
+      "replaces": [],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "covers": "the local Inkling server unit (inkling-server.service, Restart=no, revived by a path that leaves NRestarts at 0): RED when its journal shows a non-zero main-process exit within 60 min (2026-11-29: two status=1 exits, CUDA OOM, unseen by unit-restart-churn and the failed-unit signals); GREEN otherwise; UNKNOWN when journalctl cannot be read"
+    },
+    {
       "name": "inkling-upstream-timeout",
       "command": [
         "{python}",
