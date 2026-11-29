@@ -844,8 +844,9 @@ class RoutedEngine:
                 continue
             except EngineRateLimited as exc:
                 # A rate limit is refusal-class: no tool call ran, so the wake falls through at once.
-                # The cool-off is short and role-scoped: the provider may serve another role minutes
-                # later, and a quota window on the shared key would idle every role for it.
+                # The cool-off is short. When a retry-after is present it cools the shared key for
+                # every role (a provider-stated refusal of the key, not one role); otherwise the
+                # cool-off stays role-scoped, since another role may be served minutes later.
                 now = time.time() * 1000
                 parsed = retry_after_ms(exc)
                 if parsed is not None and is_daily_free_cap(exc):
