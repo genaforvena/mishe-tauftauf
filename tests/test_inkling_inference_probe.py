@@ -172,3 +172,69 @@ def test_an_idle_route_is_still_pinged():
                     {"busy": False, "quiet_s": None, "since_agent_reply_s": None}, {"unexpected": 1}, None):
         verdict, detail, pinged = _judge(reading)
         assert (verdict, pinged) == ("GREEN", True), (reading, detail)
+
+
+def _proxy_stub(reading):
+    """A proxy stub: /activity returns the reading; any completion counts as a ping and fails the test."""
+    pings = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = json.dumps(reading).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):  # noqa: N802
+            pings.append(self.path)
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+            self.send_response(502)
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    return _serve(Proxy), pings
+
+
+def test_a_busy_or_recently_answered_proxy_is_red_when_its_upstream_is_refused():
+    """2026-11-29 01:19-01:22Z: the proxy said busy/recent while the model server was down; the probe stayed GREEN."""
+    module = _load()
+    server, _ = _proxy_stub({"busy": False, "quiet_s": None, "since_agent_reply_s": 300.0})
+    try:
+        proxy = f"http://127.0.0.1:{server.server_address[1]}/v1/chat/completions"
+        dead = socket.socket()
+        dead.bind(("127.0.0.1", 0))
+        dead_port = dead.getsockname()[1]
+        dead.close()  # nothing listens here: connection refused
+        verdict, detail = module.probe(proxy, "m", 5.0, f"http://127.0.0.1:{dead_port}/health")
+        assert verdict == "RED" and "upstream" in detail, detail
+    finally:
+        server.shutdown()
+
+
+def test_a_live_upstream_keeps_the_activity_shortcut_without_a_ping():
+    module = _load()
+    server, pings = _proxy_stub({"busy": False, "quiet_s": None, "since_agent_reply_s": 300.0})
+    class Upstream(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    upstream = _serve(Upstream)
+    try:
+        port = server.server_address[1]
+        up_port = upstream.server_address[1]
+        verdict, detail = module.probe(f"http://127.0.0.1:{port}/v1/chat/completions", "m", 5.0,
+                                       f"http://127.0.0.1:{up_port}/health")
+        assert verdict == "GREEN" and pings == [], (verdict, detail, pings)
+    finally:
+        server.shutdown()
+        upstream.shutdown()

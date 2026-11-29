@@ -30,6 +30,7 @@ import urllib.request
 DEFAULT_URL = "http://127.0.0.1:8081/v1/chat/completions"
 DEFAULT_MODEL = "inkling-2-mini"
 DEFAULT_DEADLINE = 20.0
+DEFAULT_UPSTREAM_HEALTH = "http://127.0.0.1:8080/health"
 SILENT_LIMIT_S = 170.0   # a full re-read of a large prompt is silent for about 90 s
 RECENT_REPLY_S = 900.0
 
@@ -52,8 +53,29 @@ def from_activity(url: str, deadline: float) -> tuple[str, str] | None:
     return None
 
 
-def probe(url: str, model: str, deadline: float) -> tuple[str, str]:
+def upstream_refused(health_url: str, deadline: float) -> str | None:
+    """A free liveness read of the model server behind the proxy; a reason string when it is down, else None.
+
+    Why: the proxy keeps answering /activity while its upstream model server is dead, and the activity shortcut
+    trusts a recent agent reply (or busy output) and never reaches the upstream. On 2026-11-29 the upstream was
+    down about 01:19-01:22Z and this probe stayed GREEN. A GET /health costs no completion and evicts no context.
+    """
+    try:
+        with urllib.request.urlopen(health_url, timeout=min(deadline, 5.0)) as resp:
+            resp.read()
+            return None
+    except urllib.error.HTTPError as exc:
+        return f"upstream health HTTP {exc.code}"
+    except (OSError, ValueError) as exc:
+        return f"upstream health unreachable: {getattr(exc, 'reason', exc)}"
+
+
+def probe(url: str, model: str, deadline: float, upstream_health: str | None = DEFAULT_UPSTREAM_HEALTH) -> tuple[str, str]:
     """Return (verdict, detail) with verdict in {"GREEN", "RED", "UNKNOWN"}."""
+    if upstream_health:
+        down = upstream_refused(upstream_health, deadline)
+        if down:
+            return "RED", down
     seen = from_activity(url, deadline)
     if seen:
         return seen
@@ -95,8 +117,10 @@ def main(argv=None) -> int:
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--deadline", type=float, default=DEFAULT_DEADLINE)
+    parser.add_argument("--upstream-health", default=DEFAULT_UPSTREAM_HEALTH,
+                        help="model server health URL checked first ('' to skip)")
     args = parser.parse_args(argv)
-    verdict, detail = probe(args.url, args.model, args.deadline)
+    verdict, detail = probe(args.url, args.model, args.deadline, args.upstream_health or None)
     print(f"inkling-inference-probe: {verdict} {detail}")
     return {"GREEN": 0, "RED": 2}.get(verdict, 3)
 
