@@ -3625,8 +3625,8 @@ from the child's decision line.
 Why deleting the call is not the fix. `classify_outcomes` needs the payload,
 not only the kind, for role, text, evidence and supersedes; the facts line
 carries no payload. The child can emit the verified payload with `--payloads`
-and `_RecordsChild` already fills a caller sink (`feed.py:643-661`), but no
-caller passes one. The publication path is stricter: `wall.py:649` streams
+and `_RecordsChild` already fills a caller sink (`feed.py:662-664`), but no
+caller passes one. The publication path is stricter: `wall.py:645` streams
 `outcome_events.parse_feed` (`iter_feed_file`) with no verification pass and no
 facts, so at line 204 the Python `records.envelope` is the **only** verification
 on that path today. Dropping it without routing those entries through
