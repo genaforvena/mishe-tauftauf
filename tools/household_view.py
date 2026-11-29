@@ -737,7 +737,7 @@ def draw():
         else:
             out.append(f"  redmi10  acceleration present (motion={accel.get('motion_ratio', 0):.1%})")
     else:
-        out.append(f"  redmi10  acceleration UNKNOWN (no dense baseline)")
+        out.append("  redmi10  acceleration UNKNOWN (no dense baseline)")
 
     phone_rows = _read_phone_rows()
     stability = redmi10_stability(time.time(), rows=phone_rows)
