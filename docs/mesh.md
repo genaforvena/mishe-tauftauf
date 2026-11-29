@@ -193,7 +193,10 @@ window; it simply shows no running wake.
 - **`wakes` window.** Replays recent wake starts, settlements and outputs, then follows. A finished
   wake prints its final answer here; for an `omp` (oh-my-pi) wake (one of the four coding agents a role can
   wake on, with `claude`, `codex` and `qwen`), a terse closing line is shown with what the mind said
-  just before it. While a wake runs, the window adds a progress block about every ten minutes,
+  just before it. An `omp` wake's parallel tool calls keep their own output lines, so one call's late
+  progress cannot replace another's result. An identical finished result separated only by tool calls
+  is shown once with `(repeated N times)`; the raw wake file keeps every event. While a wake runs, the
+  window adds a progress block about every ten minutes,
   marked `RUNNING`: an `omp` wake streams JSONL (JSON Lines: one JSON object per line) events, so
   its block carries the mind's latest words and its last tool call, while a Claude wake writes one
   JSON document at the end and its block says the engine reports its output when the wake ends. The
