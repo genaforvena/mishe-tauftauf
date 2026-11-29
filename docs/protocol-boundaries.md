@@ -177,8 +177,9 @@ router consumes:
   files: retry-after-ms extraction, JSON-lines event streams, routing ledger events,
   cooling-key splitting, and the model-id provider prefix (`opencode-go/x` ->
   `opencode-go`) that the engine router uses to cool a provider. It also reads the last terminal assistant error from a
-  bounded tail of an OMP stream, so `wake-waste` can name an OpenCode Go key or
-  subscription failure. When the tail cannot be read, the wake still counts as a
+  bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
+  on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
+  subscription, or HTTP 429. When the tail cannot be read, the wake still counts as a
   yield-less wake without the provider label, and the message names the missing detail
   as unclassified rather than inventing a cause. For short OMP and Codex streams,
   `wake-waste` reads the decoded events for completed tools. Without a completed
