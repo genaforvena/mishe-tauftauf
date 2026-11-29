@@ -211,6 +211,14 @@ only that file and computes nothing itself.
   never a headroom claim. `routing.state` is `UNKNOWN` when a windowed candidate's
   account row is missing or non-`FRESH` (the Claude safety net reads no window and is not
   counted), so missing collector output cannot read as GREEN.
+  Two native-tap `UNKNOWN` shapes are known single-tick reset-boundary blips, not accounting
+  failures: `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
+  `0% used` with no reset just after a reset) and `quota reset is expired or outside its window`
+  (the minute-rounded reset stamp falls just outside the 60 s tolerance). Both clear on the next
+  sample. The seven-day value is readable in the native text but is deliberately not published
+  from an untrusted sample. Escalate only on more than two consecutive `UNKNOWN` samples, or a
+  missing seven-day value in an otherwise readable sample; widening the reset tolerance or the
+  trust rule to erase the blip would publish the previous window's usage as current.
 - **`free_models`** are the `routes.json` candidates with `free: true` / `account: null`.
   They get their own rows and MUST NOT be summed into any paid account window. Their
   verdict is `FREE` with `no limit known`, plus turns/h and last outcome. A free row's
