@@ -483,6 +483,53 @@ def redmi10_daily_lines(now, rows=None):
     ]
 
 
+def redmi10_silence_line(now, rows=None):
+    """Current redmi10 silence against completed gaps, from collector rows.
+
+    A silence runs from the last ok row to now while the newest row is unknown
+    or stale. Completed gaps are ok -> non-ok -> ok runs ending in the trailing
+    7d; the ongoing one is excluded from the comparison. Missing, unreadable,
+    malformed, future-dated or no comparable gap is UNKNOWN, never "normal".
+    Pass rows to reuse an already-read history, so a draw reads the file once.
+    """
+    if rows is None:
+        rows = _read_phone_rows()
+    if not rows:
+        return None
+    seq = []
+    for r in rows:
+        t = r.get("t")
+        status = (r.get("redmi10") or {}).get("status")
+        if isinstance(t, (int, float)) and status in ("ok", "stale", "unknown") and t <= now:
+            seq.append((t, status))
+    if not seq:
+        return None
+    seq.sort(key=lambda pair: pair[0])
+    last_ok = None
+    gap_start = None
+    gaps = []
+    for t, status in seq:
+        if status == "ok":
+            if last_ok is not None and gap_start is not None:
+                gaps.append((last_ok, t))
+            gap_start = None
+            last_ok = t
+        elif gap_start is None and last_ok is not None:
+            gap_start = t
+    if seq[-1][1] == "ok" or gap_start is None or last_ok is None or now <= last_ok:
+        return None
+    current = now - last_ok
+    since = time.strftime("%H:%MZ", time.gmtime(last_ok))
+    current_text = (f"{current / 60:.0f} min" if current < 7200 else
+                    f"{current / 3600:.1f}h" if current < 86400 else f"{current / 86400:.1f}d")
+    recent = [b - a for a, b in gaps if b >= now - STABILITY_WINDOW_S]
+    prefix = f"  redmi10  current silence {current_text} (from last ok sample {since})"
+    if not recent:
+        return prefix + "; no completed gaps in 7d to compare (UNKNOWN)"
+    at_least = sum(1 for length in recent if length >= current)
+    return (prefix + f"; {at_least}/{len(recent)} completed gaps in 7d "
+            "lasted at least this long")
+
 def read_rows(path, limit=400):
     try:
         lines = path.read_text().splitlines()[-limit:]
@@ -747,6 +794,9 @@ def draw():
         drops, fresh, total = stability
         out.append(f"  redmi10  history: {drops} drop onsets in 7d, "
                    f"fresh in {100 * fresh // total}% of {total} samples")
+    silence = redmi10_silence_line(time.time(), rows=phone_rows)
+    if silence is not None:
+        out.append(silence)
     out += redmi10_daily_lines(time.time(), rows=phone_rows)
     out.append("  position of phones: only as the household states it")
     out.append("")

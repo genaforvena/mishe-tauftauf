@@ -268,6 +268,46 @@ def test_redmi10_daily_shape_fails_closed(tmp_path, monkeypatch):
     assert hv.redmi10_hourly() is None
 
 
+def test_redmi10_silence_line_compares_the_ongoing_gap():
+    now = 1795992000.0
+
+    def row(offset, status):
+        return {"t": now + offset, "redmi10": {"status": status}}
+
+    rows = [row(-60000, "ok"), row(-50000, "stale"), row(-20000, "ok"),
+            row(-19000, "ok"), row(-18000, "stale"), row(-6500, "ok"),
+            row(-6000, "ok"), row(-5000, "stale"), row(-4000, "unknown")]
+    line = hv.redmi10_silence_line(now, rows=rows)
+    assert "current silence 100 min" in line
+    assert "2/2 completed gaps in 7d lasted at least this long" in line
+    assert "last ok sample" in line
+    assert hv.redmi10_silence_line(now, rows=list(reversed(rows))) == line
+
+    # Current silence longer than every completed gap: say so, don't call it normal.
+    short = [row(-60000, "ok"), row(-59000, "stale"), row(-58000, "ok"),
+             row(-6000, "ok"), row(-5000, "stale")]
+    assert "0/1 completed gaps in 7d lasted at least this long" in (
+        hv.redmi10_silence_line(now, rows=short))
+
+
+def test_redmi10_silence_line_fails_closed(tmp_path, monkeypatch):
+    now = 1795992000.0
+    monkeypatch.setattr(hv, "PHONES_FILE", tmp_path / "absent.jsonl")
+    assert hv.redmi10_silence_line(now) is None
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text("{broken json\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", bad)
+    assert hv.redmi10_silence_line(now) is None
+
+    def row(offset, status):
+        return {"t": now + offset, "redmi10": {"status": status}}
+
+    assert hv.redmi10_silence_line(now, rows=[row(-10, "ok"), row(-5, "ok")]) is None
+    assert hv.redmi10_silence_line(now, rows=[row(-10, "ok"), row(+5, "stale")]) is None
+    line = hv.redmi10_silence_line(now, rows=[row(-900, "ok"), row(-800, "stale")])
+    assert line.endswith("no completed gaps in 7d to compare (UNKNOWN)")
+
+
 def test_budget_forecast_line_names_the_margin(tmp_path, monkeypatch):
     import json
     now = 1795129932.0
