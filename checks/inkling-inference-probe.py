@@ -13,9 +13,9 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice, and the installed shim parses a nameless tool (GREEN)
+  0  completion returned in time with a choice, and the tracked shim parses a nameless tool (GREEN)
   2  no answer in time, a refused connection, a non-200 reply, or a shim crash on a nameless tool (RED)
-  3  undecidable: the reply body is not a chat completion, or the installed shim cannot be read (UNKNOWN)
+  3  undecidable: the reply body is not a chat completion, or the shim cannot be read (UNKNOWN)
 """
 from __future__ import annotations
 
@@ -39,7 +39,9 @@ RECENT_REPLY_S = 900.0
 # The model server's own log. A prefill of a long compaction prompt (18k+ tokens, 2026-11-29) keeps the proxy
 # quiet for 400 s+ while the server logs prefill progress; that is work, not a hang.
 SERVER_LOG = os.environ.get("INKLING_SERVER_LOG", "/var/tmp/inkling2/server.log")
-# The shim beside this check is the code the live proxy actually runs. Review of release d5f0174 found that a
+# The guard checks the shim beside this check (or INKLING_PROXY_SOURCE when set), not the unit's ExecStart.
+# The live user unit has run /var/tmp/inkling2/proxy.py, so GREEN here does not prove the running shim has the
+# nameless-tool fix: compare the pin and the unit before a cutover. Review of release d5f0174 found that a
 # nameless declared tool raised TypeError in sorted(..., key=len) before the reply reached a client.
 PROXY_SOURCE = os.environ.get("INKLING_PROXY_SOURCE")
 
