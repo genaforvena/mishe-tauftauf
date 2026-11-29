@@ -125,10 +125,13 @@ from pathlib import Path
 # Popen reaps children with os.waitpid, which discards their rusage. wait4
 # returns the same wait result plus the reaped child's rusage: capture pid ->
 # executable at spawn and fold each child's CPU into that executable's bucket.
+# Keep user and system time separate: the cold fold's child swings were mostly
+# kernel time, and only a user-time change can justify spending a slice here.
 # Popen serialises reaping under its own waitpid lock, so one child is handled
-# at a time and the dict needs no second lock.
+# at a time and the dicts need no second lock.
 _exe_of_pid = {}
 _child_cpu_by_exe = {}
+_child_cpu_split_by_exe = {}
 _popen_init = subprocess.Popen.__init__
 
 def _recording_popen_init(self, args, *a, **kw):
@@ -143,6 +146,10 @@ def _wait4(pid, options):
         if name is not None:
             _child_cpu_by_exe[name] = (_child_cpu_by_exe.get(name, 0.0)
                                        + usage.ru_utime + usage.ru_stime)
+            split = _child_cpu_split_by_exe.setdefault(
+                name, {"user": 0.0, "system": 0.0})
+            split["user"] += usage.ru_utime
+            split["system"] += usage.ru_stime
     return got, status
 
 if hasattr(os, "wait4"):
@@ -215,6 +222,10 @@ print(json.dumps({
     "children_cpu_s": round(k1 - k0, 3),
     "child_cpu_by_exe": ({k: round(v, 3) for k, v in sorted(_child_cpu_by_exe.items())}
                          if hasattr(os, "wait4") else None),
+    "child_cpu_split_by_exe": (
+        {name: {part: round(secs, 3) for part, secs in split.items()}
+         for name, split in sorted(_child_cpu_split_by_exe.items())}
+        if hasattr(os, "wait4") else None),
     "record_decisions": diagnostics.get("record_decisions"),
     "checkpoint_rebuilt": diagnostics.get("checkpoint_rebuilt"),
     "role_cache_miss": diagnostics.get("role_cache_miss"),
@@ -551,8 +562,13 @@ def main(argv: list[str] | None = None) -> int:
                         f", cache {_cache_state(r['live']['role_cache_miss'])}"
                         for r in readings)
     by_exe = "; ".join(
-        f"{r['role']}: " + ", ".join(f"{name} {secs:g}" for name, secs in r["child_cpu_by_exe"].items())
-        for r in readings if r.get("child_cpu_by_exe"))
+        f"{r['role']}: " + ", ".join(
+            f"{name} {secs:g}"
+            + (f" ({split[name]['user']:g}u/{split[name]['system']:g}s)"
+               if name in split else "")
+            for name, secs in r["child_cpu_by_exe"].items())
+        for r, split in ((r, r.get("child_cpu_split_by_exe") or {}) for r in readings)
+        if r.get("child_cpu_by_exe"))
     if by_exe:
         summary += f" [child cpu: {by_exe}]"
     drift = provenance["drift"]

@@ -4341,3 +4341,35 @@ on the installed verifier. The live cost of the sync-mode change and its
 effect on root filesystem stalls remain UNKNOWN. Use the hourly detector's
 next positive-`N` sample to compare verifier CPU and pressure against a
 comparable old-binary fold before attributing a live effect.
+
+### 10.78 Child CPU is now split into user and system time (2026-11-29)
+
+§10.77 attributed the cold fold's variable child cost to the two Rust
+executables but summed `ru_utime` and `ru_stime`. A forced-pair probe on pin
+`15a8b159` (site-local
+`artifacts/rust-plan-20261107/child-usertime-20261129.py`) split the
+`mishe-records` child into 1.680 user / 2.092 system and 1.575 user / 1.540
+system CPU-s over ~197,400 decisions: user moved 6%, system 36%. That is why
+the fold swings were not treated as a migration target. The hourly checker
+now records the same split for every child as `child_cpu_split_by_exe`, keeps
+`child_cpu_by_exe` as the unchanged total, and prints `user/system` beside each
+child in the GREEN summary. Only the checker changed: no Rust source, unit or
+pin moved. The `mishe-records` child is already a Rust v0.4 executable with
+its own byte-level differential contract in `rust/mishe-records/CONTRACT.md`;
+there is no Python records implementation left to migrate. A future slice on
+this seam would optimize Rust, not replace it with Rust.
+
+The differential contract extends §10.75: for each executable, rounded user
+plus system must equal its rounded total, and both must sum to the
+independently measured `children_cpu_s`. A hermetic fold with two children and
+a fold with none assert both identities. A missing split stays absent only
+where `wait4` is unavailable; it is never silently reported as zero.
+
+This closes the ad-hoc probe's sampling gap: the next calm-host fold can be
+read from the hourly history without a separate run. Decision: still no
+`mishe-records` slice. Falsifier: on two same-pin folds with equal decisions
+and CPU/IO `some avg10` under 10, `mishe-records` user time moves more than
+20%, or a full-fold wake-mail row appears. Detector: hourly
+`rust-measurement` history; resolver rust-plan; one hourly sample, escalate
+after two correlated samples. The calm user-time floor and fold-specific peak
+RSS stay UNKNOWN until those samples exist.

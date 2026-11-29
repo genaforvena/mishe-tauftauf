@@ -152,6 +152,7 @@ def test_artifact_records_the_reading(tmp_path):
     assert reading["checkpoint_rebuilt"] is None
     assert reading["live"]["record_decisions"] is None
     assert reading["live"]["child_cpu_by_exe"] == {}
+    assert reading["live"]["child_cpu_split_by_exe"] == {}
     assert data["triggers"]["cpu_s"] == 1000.0
     assert data["over"] == [], data["over"]
     # The reading is only auditable if the guard facts it was taken under are kept.
@@ -616,6 +617,13 @@ def test_child_cpu_is_attributed_to_each_executable(tmp_path):
     assert set(by_exe) == {os.path.basename(sys.executable), "sh"}, by_exe
     assert any(secs > 0 for secs in by_exe.values()), by_exe
     assert abs(sum(by_exe.values()) - reading["children_cpu_s"]) < 0.05, reading
+    split = reading["child_cpu_split_by_exe"]
+    assert set(split) == set(by_exe), split
+    for name, parts in split.items():
+        assert parts["user"] >= 0 and parts["system"] >= 0, parts
+        assert abs(parts["user"] + parts["system"] - by_exe[name]) < 0.01, (name, parts, by_exe)
+    assert abs(sum(p["user"] + p["system"] for p in split.values())
+               - reading["children_cpu_s"]) < 0.05, reading
     assert reading["cpu_pressure_some_avg10_before"] is not None
     assert reading["cpu_pressure_some_avg10_after"] is not None
 
@@ -630,6 +638,7 @@ def test_child_cpu_breakdown_is_empty_when_no_child_ran(tmp_path):
     reading = _child_reading(tmp_path, source)
     assert reading["child_cpu_by_exe"] == {}
     assert reading["children_cpu_s"] == 0.0
+    assert reading["child_cpu_split_by_exe"] == {}
 
 
 @pytest.mark.usefixtures("pin_records_binary", "pin_tape_binary")
