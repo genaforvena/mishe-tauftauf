@@ -5,10 +5,11 @@ This reader only reads the tail of that file. It never writes, never starts or
 signals the body, and never touches the perception unit. Each row is
 ``<seq> <phone_epoch_s> <kind> <key=value ...>``.
 
-Validity: the freshness of the stream is the age of its newest row. When the phone
-clock is demonstrably behind a live log, the per-run host write-time lag corrects
-that age; a stopped log or implausible skew remains UNKNOWN. Last values from an
-UNKNOWN stream are kept only as labelled history, never as current readings.
+Validity: the freshness of the stream is the age of its newest row. A raw phone-stamp age within
+MAX_ROW_AGE_S is already usable without checking file liveness. Outside that window, when the phone
+clock is demonstrably behind a live log, the per-run host write-time lag corrects that age; missing
+cadence, a stopped log or implausible skew remains UNKNOWN. Last values from an UNKNOWN stream are
+kept only as labelled history, never as current readings.
 """
 from __future__ import annotations
 

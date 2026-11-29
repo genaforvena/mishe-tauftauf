@@ -100,10 +100,14 @@ never started, and the `LISTENER` line tells the two apart. It carries derived s
 audio content.
 
 The Redmi10 phone age is measured against the host, not blindly against the phone's own drifting clock.
-The reader corrects that offset only when the log is still being written, contains recent row cadence, and
-the measured offset is plausible; it keeps the raw phone-stamp age for diagnosis. A stopped log, a lone
-old row, a future-dated row or an implausible offset remains `UNKNOWN`. Correction applies to each
-quantity separately, so a fresh heartbeat never makes an old light or Wi-Fi reading current.
+A raw phone-stamp age within 120 seconds is already usable: the reader neither requires live-log evidence
+nor checks when the file was last written, so a stopped file can remain current until that window expires.
+Outside that window, correction requires the file's write time to be within 120 seconds of the host clock,
+at least two distinct row timestamps no more than 120 seconds apart, and a nonnegative phone-clock lag no
+greater than 600 seconds. The reader keeps the raw phone-stamp age for diagnosis. Without that evidence,
+or when the corrected age is still outside the 120-second window, the stream is `UNKNOWN` and its last
+values are history only. Correction applies to each quantity separately, so a fresh heartbeat never makes
+an old light or Wi-Fi reading current.
 
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the
