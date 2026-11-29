@@ -16,7 +16,10 @@ changes. The periodic check that writes a signal is a *duty*, declared in
 when the reading is not OK or its verdict is RED or UNKNOWN. A reading older
 than its declared age is `UNKNOWN`, not a pass. A signal's verdict is one of
 `GREEN` (the reading passes), `RED` (it fails, with its cause) or `UNKNOWN`
-(there is no current reading, or the source could not be read).
+(no current reading, an unreadable source, or a check that ran but could not
+decide from its evidence: `unit-restart-churn` needs a comparable earlier
+restart sample and declares its undecidable runs unobserved, so the previous
+reading ages out instead of passing).
 
 Eight built-in signals are easy to misread from their names alone:
 
