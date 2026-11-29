@@ -247,15 +247,22 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
             from . import work_state, dispositions
             acknowledged = work_state.incident_wait(home, role, name, now=now, repo=Path(home).parent)
             known = dispositions.active(home, name, now=now)
-            if known and known["kind"] == "known":
+            reading = signal_store.recorded(home, name) or {}
+            observed_at = reading.get("observed_at")
+            current_answer = (known and known["kind"] == "known"
+                              and (not isinstance(observed_at, (int, float))
+                                   or known["created"] >= observed_at))
+            if current_answer:
                 intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"], note="Known incident disposition expires; choose action")
                 intentions.remove(home, role, f"reoffer-{name}")
             elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
+                intentions.remove(home, role, f"disposition-{name}")
                 if not acknowledged:
                     intentions.add(home, role, f"reoffer-{name}", due=now + entry["reoffer"],
                                    note=f"signal {name} is still not clear; investigate or disposition it")
             else:                                             # clear again: the re-offer is residue, not a standing fault
                 intentions.remove(home, role, f"reoffer-{name}")
+                intentions.remove(home, role, f"disposition-{name}")
     intentions.add(home, role, IDLE_ID, note="idle initiative: look for useful work",
                    due=now + idle, spontaneous=True)
     from . import work_state

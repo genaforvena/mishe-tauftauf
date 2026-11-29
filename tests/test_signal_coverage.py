@@ -250,6 +250,19 @@ def test_parked_role_before_current_red_turn_still_answers_it(tmp_path, monkeypa
     assert any("dispositioned parked by operator" in n for n in report["counts"]["notes"])
 
 
+def test_non_parked_record_under_parked_key_cannot_answer_signal(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"mic": {**register_entry(), "reoffer": 3600.0}})
+    turned = NOW - 3 * MAX_AGE
+    observed(sigdir, "mic", value=None, state="UNKNOWN", at=turned, seen=NOW - 60)
+    dispositions.set_disposition(home, "parked:mic", "known", "operator", "not a parked record",
+                                 ttl=7200, now=turned - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("ignored: mic") for c in report["causes"])
+
+
 def test_fresh_red_reading_is_pending_not_ignored(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"just-moved": register_entry()})

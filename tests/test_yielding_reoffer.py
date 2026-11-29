@@ -82,6 +82,18 @@ def test_expired_disposition_brings_the_reoffer_back(tmp_path):
     assert "disposition-standing-fault" not in ids
 
 
+
+def test_new_red_event_does_not_inherit_old_known_disposition(tmp_path):
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "wake-waste", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "wake-waste", "RED", now=10, source="test", event="first")
+    dispositions.set_disposition(home, "wake-waste", "known", "resolver", "first only", ttl=3600, now=20)
+    signal_store.observe(home, "wake-waste", "RED", now=30, source="test", event="second")
+    _open(home, "genome", "wake-g-2"); _settle(home, "genome", "wake-g-2", 40)
+    ids = _ids(home, "genome")
+    assert "reoffer-wake-waste" in ids
+    assert "disposition-wake-waste" not in ids
+
 def _budget(home, now, remaining=0.9, age=0, reset_at=None):
     reset_at = now + 3600 if reset_at is None else reset_at
     w = {n: dict(state="FRESH", observed_at=now - age, remaining=remaining, reset_at=reset_at) for n in ("5h", "7d")}

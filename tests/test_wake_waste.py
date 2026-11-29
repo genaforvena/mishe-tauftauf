@@ -185,3 +185,8 @@ def test_green_and_unknown_have_no_incident_event(tmp_path):
     assert mod.evaluate([], tmp_path, NOW)[2] is None
     missing = ev(key=GO, outcome="no yield (exit 1)", reason="", wake="missing")
     assert mod.evaluate([missing], tmp_path, NOW)[2] is None
+
+
+def test_surrogate_in_incident_identity_does_not_crash_digest(tmp_path):
+    code, _, event = mod.evaluate([ev(key="omp:fixture\\ud800")], tmp_path, NOW)
+    assert code == 2 and event

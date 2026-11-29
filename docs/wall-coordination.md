@@ -450,7 +450,8 @@ their own recovery trigger.
 `signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
 the current reading's turn. A newer event under the same RED therefore needs a new answer;
 an older disposition cannot inherit the new incident. Operator-parked role records remain
-valid across turns because they describe continuing absence, not a one-incident answer.
+valid across turns because they describe continuing absence, not a one-incident answer. Yield
+settlement applies the same rule before replacing a fresh reoffer with a disposition recheck.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready

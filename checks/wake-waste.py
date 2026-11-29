@@ -137,7 +137,7 @@ def evaluate(events, home, now):
         slot["bytes"] += size
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
         incidents.add(json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
-                                 ensure_ascii=False, separators=(",", ":")))
+                                 separators=(",", ":")))
     if malformed:
         unavailable.insert(0, f"malformed routing ledger records in retained tail: {malformed}")
     missing_detail = "; unclassified: " + "; ".join(unavailable) if unavailable else ""

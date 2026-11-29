@@ -253,7 +253,8 @@ def _dispositioned(home: Path, repo: Path, name: str, now: float, observed_at=No
         answer = dispositions.active(Path(home), name, now=now)
         if answer is not None and (observed_at is None or answer["created"] >= observed_at):
             return answer
-        return dispositions.active(Path(home), "parked:" + name, now=now)
+        parked = dispositions.active(Path(home), "parked:" + name, now=now)
+        return parked if parked and parked.get("kind") == "parked" else None
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         return None
 
