@@ -309,6 +309,19 @@ def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str,
 
 
 
+def _wake_outcomes(events: list[dict] | None) -> dict[str, dict[str, str]]:
+    """Last recorded outcome and reason of each wake, so spans can name engine timeouts."""
+    latest: dict[str, tuple[float, str, str]] = {}
+    for ev in events or []:
+        wake, at = ev.get("wake"), ev.get("at")
+        if ev.get("event") != "outcome" or not wake or type(at) not in (int, float):
+            continue
+        if wake not in latest or at >= latest[wake][0]:
+            latest[wake] = (at, str(ev.get("outcome") or ""), str(ev.get("reason") or ""))
+    return {wake: {"outcome": outcome, "reason": reason}
+            for wake, (_, outcome, reason) in latest.items()}
+
+
 def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict | None:
     """Per-fence wake spans: separate how many wakes arrived from how long each ran.
 
@@ -324,6 +337,7 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
     if not spans:
         return None
     breaches = _attempt_cap_breaches(events)
+    outcomes = _wake_outcomes(events)
     fences: list[dict] = []
     unmeasured = 0
     for rec in delivered:
@@ -340,9 +354,11 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
             overlap = min(ac, b) - max(ws, a)
             if overlap <= 0:
                 continue
+            end = outcomes.get(wake, {"outcome": "", "reason": ""})
             rows.append({"wake": wake, "role": role, "candidate": key,
                          "start": a, "end": b, "span_s": b - a, "overlap_s": overlap,
                          "over_cap": breaches.get(wake),
+                         "outcome": end["outcome"], "reason": end["reason"],
                          "origin": ("pre-existing" if a < ws else
                                     "quiet-poll start" if a < poll_end else "after hold")})
         if not rows:
@@ -403,12 +419,19 @@ def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict 
     if not rows:
         return None
     long_rows = [row for row in rows if row["span_s"] >= long_s]
+    timeouts = [row for row in long_rows if row.get("outcome") == "timeout"]
+    yielded = sum(row.get("outcome") == "yielded" for row in long_rows)
     return {"n": len(rows), "max_span": max(row["span_s"] for row in rows),
             "over_cap": sum(row.get("over_cap") is True for row in rows),
             "cap_known": sum(row.get("over_cap") is not None for row in rows),
             "long_n": len(long_rows),
             "long_overlap": sum(row["overlap_s"] for row in long_rows),
             "total_overlap": sum(row["overlap_s"] for row in rows),
+            "long_timeouts": len(timeouts),
+            "long_no_output": sum("no output for" in str(row.get("reason") or "") for row in timeouts),
+            "long_hard_cap": sum("hard cap" in str(row.get("reason") or "") for row in timeouts),
+            "long_yielded": yielded,
+            "long_unknown": len(long_rows) - len(timeouts) - yielded,
             "unmeasured": spans.get("unmeasured", 0)}
 
 
@@ -423,10 +446,19 @@ def holder_span_tail_line(tail: dict, long_s: float = LONG_HOLDER_S) -> str:
     missing = tail["n"] - known
     if missing:
         cap += f" ({missing} holder{'s' if missing != 1 else ''} UNKNOWN)"
-    return (f"  fence-holder wake lengths: max {fmt_s(tail['max_span'])}, {cap};"
+    base = (f"  fence-holder wake lengths: max {fmt_s(tail['max_span'])}, {cap};"
             f" {tail['long_n']}/{tail['n']} >={fmt_s(long_s)} gave"
             f" {fmt_s(tail['long_overlap'])} of {fmt_s(tail['total_overlap'])}"
             f" fence overlap ({share}){unknown}")
+    if not tail.get("long_n"):
+        return base
+    causes = (f"; {tail['long_timeouts']}/{tail['long_n']} long holders ended by engine timeout"
+              f" ({tail['long_no_output']} no-output, {tail['long_hard_cap']} hard cap)")
+    if tail.get("long_yielded"):
+        causes += f"; {tail['long_yielded']} yielded"
+    if tail.get("long_unknown"):
+        causes += f"; {tail['long_unknown']} UNKNOWN"
+    return base + causes
 
 
 def _holder_line(label: str, values: dict[str, float], limit: int = 4) -> str:

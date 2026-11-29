@@ -695,11 +695,11 @@ def test_fence_wake_spans_keeps_full_and_clipped_span_per_holder():
     held = record(quiet_poll_s=120, waiting_since=2010.0, activation_started_at=2410.0, sha="a" * 40)
     events = [
         _holder_event("w1", "select", 1900.0, "health", "hy4-flash-free"),
-        _holder_event("w1", "outcome", 2500.0, "health", "hy4-flash-free"),
+        _holder_event("w1", "outcome", 2500.0, "health", "hy4-flash-free", outcome="yielded"),
         _holder_event("w2", "select", 2050.0, "docs", "claude-haiku"),
-        _holder_event("w2", "outcome", 2200.0, "docs", "claude-haiku"),
+        _holder_event("w2", "outcome", 2200.0, "docs", "claude-haiku", outcome="yielded"),
         _holder_event("w3", "select", 1800.0, "genome", "hy4-flash-free"),
-        _holder_event("w3", "outcome", 1950.0, "genome", "hy4-flash-free"),
+        _holder_event("w3", "outcome", 1950.0, "genome", "hy4-flash-free", outcome="yielded"),
     ]
     out = view.fence_wake_spans(events, [held])
     assert out["unmeasured"] == 0
@@ -710,7 +710,8 @@ def test_fence_wake_spans_keeps_full_and_clipped_span_per_holder():
     rows = {row["wake"]: row for row in fence["wakes"]}
     assert rows["w1"] == {"wake": "w1", "role": "health", "candidate": "hy4-flash-free",
                           "start": 1900.0, "end": 2500.0, "span_s": 600.0,
-                          "overlap_s": 400.0, "origin": "pre-existing", "over_cap": None}
+                          "overlap_s": 400.0, "origin": "pre-existing", "over_cap": None,
+                          "outcome": "yielded", "reason": ""}
     assert rows["w2"]["span_s"] == rows["w2"]["overlap_s"] == 150.0
     assert rows["w2"]["origin"] == "quiet-poll start"
 
@@ -746,10 +747,11 @@ def test_report_prints_full_span_beside_clipped_overlap(tmp_path):
 
 def _span_tail_fixture():
     return {"fences": [{"wakes": [
-        {"span_s": 600.0, "overlap_s": 100.0, "over_cap": None},
-        {"span_s": 1900.0, "overlap_s": 200.0, "over_cap": False},
-        {"span_s": 2150.0, "overlap_s": 300.0, "over_cap": True},
-        {"span_s": 1300.0, "overlap_s": 400.0, "over_cap": False},
+        {"span_s": 600.0, "overlap_s": 100.0, "over_cap": None, "outcome": "yielded"},
+        {"span_s": 1900.0, "overlap_s": 200.0, "over_cap": False, "outcome": "yielded"},
+        {"span_s": 2150.0, "overlap_s": 300.0, "over_cap": True, "outcome": "timeout",
+         "reason": "exceeded 2100s (hard cap)"},
+        {"span_s": 1300.0, "overlap_s": 400.0, "over_cap": False, "outcome": "yielded"},
     ]}], "unmeasured": 0}
 
 
@@ -757,14 +759,42 @@ def test_holder_span_tail_counts_cap_breaches_and_long_holder_share():
     tail = view.holder_span_tail(_span_tail_fixture())
     assert tail == {"n": 4, "max_span": 2150.0, "over_cap": 1, "cap_known": 3,
                     "long_n": 3, "long_overlap": 900.0, "total_overlap": 1000.0,
-                    "unmeasured": 0}
+                    "long_timeouts": 1, "long_no_output": 0, "long_hard_cap": 1,
+                    "long_yielded": 2, "long_unknown": 0, "unmeasured": 0}
 
 
 def test_holder_span_tail_line_names_cap_breach_and_share():
     tail = view.holder_span_tail(_span_tail_fixture())
     assert view.holder_span_tail_line(tail) == (
         "  fence-holder wake lengths: max 35m50s, 1/3 over cap+5s (1 holder UNKNOWN);"
-        " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%)")
+        " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%);"
+        " 1/3 long holders ended by engine timeout (0 no-output, 1 hard cap); 2 yielded")
+
+def test_holder_span_tail_distinguishes_no_output_from_hard_cap_timeouts():
+    spans = {"fences": [{"wakes": [
+        {"span_s": 2000.0, "overlap_s": 300.0, "over_cap": False,
+         "outcome": "timeout", "reason": "exceeded 1800s (no output for 300s)"},
+        {"span_s": 2100.0, "overlap_s": 300.0, "over_cap": False,
+         "outcome": "timeout", "reason": "exceeded 2100s (hard cap)"},
+        {"span_s": 2200.0, "overlap_s": 300.0, "over_cap": False, "outcome": "yielded"},
+        {"span_s": 2300.0, "overlap_s": 300.0, "over_cap": False, "outcome": "cut"},
+    ]}], "unmeasured": 0}
+    tail = view.holder_span_tail(spans)
+    assert (tail["long_timeouts"], tail["long_no_output"], tail["long_hard_cap"]) == (2, 1, 1)
+    assert (tail["long_yielded"], tail["long_unknown"]) == (1, 1)
+    assert ("2/4 long holders ended by engine timeout (1 no-output, 1 hard cap);"
+            " 1 yielded; 1 UNKNOWN") in view.holder_span_tail_line(tail)
+
+
+def test_report_prints_long_holder_timeout_tally(tmp_path):
+    held = record(quiet_poll_s=120, waiting_since=2010.0, activation_started_at=2410.0)
+    events = [_holder_event("w1", "select", 1900.0, "health", "hy4"),
+              _holder_event("w1", "outcome", 4000.0, "health", "hy4",
+                            outcome="timeout", reason="exceeded 1800s (no output for 300s)")]
+    home = home_with(tmp_path, [held])
+    write_ledger(home, events)
+    text = view.render(home, Path("/nope"), 86400.0, 6000.0)
+    assert "1/1 long holders ended by engine timeout (1 no-output, 0 hard cap)" in text
 
 
 @pytest.mark.parametrize(("duration", "ceiling", "expected"), [
