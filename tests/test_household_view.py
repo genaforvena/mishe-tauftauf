@@ -588,3 +588,48 @@ def test_phones_signal_lines_name_redmi_presence_gap_beside_ok(tmp_path, monkeyp
                                   "redmi10": {"status": "ok", "note": note}}))
     assert hv.phones_signal_lines() == [
         "  signal   redmi10 ok, but " + note[:160]]
+
+
+def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeypatch):
+    import json
+    now = 1795994000.0
+    household = tmp_path / "spatial" / "work" / "household"
+    household.mkdir(parents=True)
+    (household / "note3_samples_run1.jsonl").write_text(
+        json.dumps({"wall_ts": now - 44, "battery": {"level_pct": 100}}) + "\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    reason = "Note3 body-app stream silent 46.7 days (light and RSSI)"
+    detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": {
+        "status": "silent", "reason": reason}}}))
+
+    line = hv.note3_lines(now)[0]
+    assert line == "  NOTE3 sampler: last raw sample 44s ago; body app silent: " + reason
+    assert "sensor feed" not in line
+
+    # a live body-app receipt adds no silence claim
+    detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": {"status": "live"}}}))
+    assert hv.note3_lines(now) == ["  NOTE3 sampler: last raw sample 44s ago"]
+
+
+def test_note3_line_fails_closed_when_body_app_detail_is_unreadable(tmp_path, monkeypatch):
+    import json
+    now = 1795994000.0
+    household = tmp_path / "spatial" / "work" / "household"
+    household.mkdir(parents=True)
+    (household / "note3_samples_run1.jsonl").write_text(
+        json.dumps({"wall_ts": now - 44}) + "\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+
+    for body in (None, "{not json", json.dumps({"redmi10": {"status": "stale"}})):
+        if body is None:
+            detail.unlink(missing_ok=True)
+        else:
+            detail.write_text(body)
+        line = hv.note3_lines(now)[0]
+        assert line == ("  NOTE3 sampler: last raw sample 44s ago"
+                        "; body app validity UNKNOWN (detail unreadable)")
+        assert "sensor feed" not in line

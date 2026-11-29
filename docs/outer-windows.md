@@ -133,6 +133,13 @@ from the `SOUND` rows below it: a stale sound row can mean a dead microphone or 
 never started, and the `LISTENER` line tells the two apart. It carries derived state only, never
 audio content.
 
+The `NOTE3 sampler` line in the `senses` window counts rows from the local sampler, not receipts
+from the phone's body app. When the `household-phones` detail says that body-app stream is silent,
+the line prints that reason beside the raw sample age; an unreadable detail reads `body app validity
+UNKNOWN` instead of implying live sensing. Fresh raw light is not verified lux: the same detail
+marks the lux channel unverified and says the raw values come from the sampler only. The line names
+what was sampled; it claims no presence or live phone link.
+
 The Redmi10 phone age is measured against the host, not blindly against the phone's own drifting clock.
 A raw phone-stamp age within 120 seconds is already usable: the reader neither requires live-log evidence
 nor checks when the file was last written, so a stopped file can remain current until that window expires.

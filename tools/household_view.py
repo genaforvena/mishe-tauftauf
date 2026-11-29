@@ -214,6 +214,43 @@ def phones_signal_lines():
     return lines
 
 
+def note3_body_app_status():
+    """Note3 body-app validity from the household-phones detail, or None if unreadable."""
+    try:
+        data = json.loads(PHONES_DETAIL.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    part = data.get("note3")
+    if not isinstance(part, dict) or not isinstance(part.get("body_app"), dict):
+        return None
+    return part["body_app"]
+
+
+def note3_lines(now):
+    newest = None
+    for f in sorted(SITE.glob(NOTE3_GLOB))[-3:]:
+        rows = read_rows(f, 5) or []
+        if rows:
+            newest = rows[-1]
+    if newest is None:
+        return ["  NOTE3 sampler: UNKNOWN (no samples)"]
+    t = newest.get("wall_ts") or newest.get("t")
+    age = int(now - t) if isinstance(t, (int, float)) else None
+    body_app = note3_body_app_status()
+    if body_app is None:
+        qualifier = "; body app validity UNKNOWN (detail unreadable)"
+    elif body_app.get("status") in ("silent", "unknown"):
+        reason = str(body_app.get("reason") or "no receipt")[:120]
+        qualifier = "; body app %s: %s" % (body_app.get("status"), reason)
+    else:
+        qualifier = ""
+    return ["  NOTE3 sampler: last raw sample %s ago%s%s" % (
+        "?" if age is None else "%ds" % age, qualifier,
+        "  STALE (UNKNOWN)" if age is None or age > 300 else "")]
+
+
 def note3_battery():
     """Newest battery block from the note3 sampler, with row age; None without a row."""
     newest = None
@@ -701,20 +738,6 @@ def voice_lines():
     state = "OK" if (size == XTTS_SIZE and unit in ("active", "inactive") and live) else "RED"
     return ["  VOICE clone: %s  (%s, unit %s, socket %s)  synth probe not wired yet" %
             (state, model, unit, "present" if live else "absent")]
-
-
-def note3_lines(now):
-    newest = None
-    for f in sorted(SITE.glob(NOTE3_GLOB))[-3:]:
-        rows = read_rows(f, 5) or []
-        if rows:
-            newest = rows[-1]
-    if newest is None:
-        return ["  NOTE3 sensor feed: UNKNOWN (no samples)"]
-    t = newest.get("wall_ts") or newest.get("t")
-    age = int(now - t) if isinstance(t, (int, float)) else None
-    return ["  NOTE3 sensor feed: last sample %s ago%s" % (
-        "?" if age is None else "%ds" % age, "  STALE (UNKNOWN)" if age is None or age > 300 else "")]
 
 
 def box(title, lines, width):
