@@ -103,7 +103,7 @@ def test_trigger_hit_is_red(tmp_path):
     # distinguishes contention from a regression without opening the history.
     assert "[context:" in proc.stderr, proc.stderr
     assert "fold " in proc.stderr and "s load1 " in proc.stderr, proc.stderr
-    assert "cpu psi " in proc.stderr and "io psi " in proc.stderr, proc.stderr
+    assert all(label in proc.stderr for label in ("cpu psi ", "io psi ", "mem psi ")), proc.stderr
     assert "V/N/S " in proc.stderr, proc.stderr
 
 
@@ -632,6 +632,24 @@ def test_child_cpu_is_attributed_to_each_executable(tmp_path):
                - reading["children_cpu_s"]) < 0.05, reading
     assert reading["cpu_pressure_some_avg10_before"] is not None
     assert reading["cpu_pressure_some_avg10_after"] is not None
+    assert reading["io_pressure_some_avg10_before"] is not None
+    assert reading["io_pressure_some_avg10_after"] is not None
+
+
+def test_fold_context_publishes_io_and_memory_pressure_separately():
+    # The 10.77 calm-host bar needs IO pressure. A context that prints memory
+    # PSI under the `io psi` label hides contention and is not a detector.
+    mod = check_module()
+    reading = {
+        "role": "senses", "elapsed_s": 12.5,
+        "cpu_pressure_some_avg10_before": 1.0, "cpu_pressure_some_avg10_after": 2.0,
+        "io_pressure_some_avg10_before": 3.0, "io_pressure_some_avg10_after": 4.0,
+        "memory_pressure_some_avg10_before": 5.0, "memory_pressure_some_avg10_after": 6.0,
+        "record_decisions": {"V": 7, "N": 0, "S": 0},
+    }
+    text = mod._fold_context([reading], {"load1": 2.5})
+    assert "cpu psi 1->2 io psi 3->4 mem psi 5->6" in text, text
+    assert "load1 2.5" in text and "V/N/S 7/0/0" in text, text
 
 
 def test_child_cpu_breakdown_is_empty_when_no_child_ran(tmp_path):

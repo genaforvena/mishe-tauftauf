@@ -609,3 +609,28 @@ for v in forced live; do
     "$site" senses "$v"
 done
 ```
+
+### 10.78 The published IO pressure was memory pressure (2026-11-29)
+
+The 21:35:29Z scheduled sample was GREEN on `a56bbc42` (the pin then live):
+senses 4.723 + 6.747 = 11.469 CPU-s / 112 MB, genome 4.167 + 8.230 =
+12.397 CPU-s / 107 MB, `over: []`, all 8 binaries checked, live views equal at
+0.232 and 0.176 CPU-s. `wake-mail.jsonl` holds 337 rows, all `returned`, so
+neither 10.77 falsifier fired. The records child reported 2.219u/3.103s for
+senses and 4.019u/3.014s for genome, but those folds are not a calm pair:
+decisions were 197435 V against 181648 V + 15787 N, and CPU `some avg10` moved
+3.87->16.11 and 15.91->3.96. No records user-time regression is established.
+
+Reviewing that sample exposed a detector defect: the summary's `io psi` field
+printed *memory* PSI, and no IO PSI was sampled at all. The 10.77 calm-host bar
+requires CPU and IO `some avg10 < 10`, so the signal could not show whether a
+fold met it. `checks/rust-measurement.py` now samples `/proc/pressure/io`
+before and after each fold, publishes `io_pressure_some_avg10_before/after`,
+and labels memory PSI as `mem psi`; unreadable PSI stays UNKNOWN. The detector
+test drives the formatter with distinct values so a swapped label fails.
+
+The 22:32Z scheduled sample is the first one expected to carry real IO PSI.
+Two calm same-pin folds with equal record decisions and >20% records user-time
+gap, or a full-fold/failed-read row in `wake-mail.jsonl`, still open the slice;
+the 21:48Z host (load1 12.12) was not calm enough to force folds inside the
+wake, so the calm pair remains UNKNOWN here.

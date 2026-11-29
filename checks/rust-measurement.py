@@ -163,23 +163,13 @@ def child_cpu():
     u = resource.getrusage(resource.RUSAGE_CHILDREN)
     return u.ru_utime + u.ru_stime
 
-def cpu_pressure_some():
-    # PSI's `some avg10` is the percent of the last 10 s CPUs were contended.
-    # Coarse beside one fold, but it separates a spike that rode host load from
-    # one on a quiet host, which the pre-run guard alone cannot show.
+def pressure_some(name):
+    # PSI's `some avg10` is the percent of the last 10 s a resource was
+    # contended. Coarse beside one fold, but it separates a spike that rode
+    # host load from one on a quiet host, which the pre-run guard alone cannot
+    # show. An unreadable file stays None, never a fabricated quiet reading.
     try:
-        for line in open("/proc/pressure/cpu"):
-            if line.startswith("some "):
-                return float(line.split("avg10=", 1)[1].split()[0])
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
-
-def memory_pressure_some():
-    # Same PSI shape for memory. A CPU-time reading cannot show that reclaim or
-    # swap-in stalled the fold, so the record keeps both sides of the fold.
-    try:
-        for line in open("/proc/pressure/memory"):
+        for line in open(f"/proc/pressure/{name}"):
             if line.startswith("some "):
                 return float(line.split("avg10=", 1)[1].split()[0])
     except (OSError, ValueError, IndexError):
@@ -201,13 +191,15 @@ def peak_rss_kb():
 home, role = Path(sys.argv[1]), sys.argv[2]
 forced = (sys.argv[3] if len(sys.argv) > 3 else "forced") == "forced"
 diagnostics = {}
-p0 = cpu_pressure_some()
-m0 = memory_pressure_some()
+p0 = pressure_some("cpu")
+m0 = pressure_some("memory")
+i0 = pressure_some("io")
 c0 = time.process_time(); k0 = child_cpu(); t0 = time.perf_counter()
 rows = Feed(home).role_entries(role, _force_full=forced, _fold_diagnostics=diagnostics)
 c1 = time.process_time(); k1 = child_cpu(); t1 = time.perf_counter()
-p1 = cpu_pressure_some()
-m1 = memory_pressure_some()
+p1 = pressure_some("cpu")
+m1 = pressure_some("memory")
+i1 = pressure_some("io")
 # The digest is taken after the timed window: hashing 36k rows is not fold work,
 # and the two variants are compared by this value.
 digest = hashlib.sha256("\n".join(
@@ -231,6 +223,8 @@ print(json.dumps({
     "role_cache_miss": diagnostics.get("role_cache_miss"),
     "cpu_pressure_some_avg10_before": p0,
     "cpu_pressure_some_avg10_after": p1,
+    "io_pressure_some_avg10_before": i0,
+    "io_pressure_some_avg10_after": i1,
     "memory_pressure_some_avg10_before": m0,
     "memory_pressure_some_avg10_after": m1,
     "fold_cpu_s": round((c1 - c0) + (k1 - k0), 3),
@@ -469,6 +463,21 @@ def _fmt_decisions(counts) -> str:
     return "/".join(str(counts.get(name, 0)) for name in ("V", "N", "S"))
 
 
+def _fold_context(readings, guard) -> str:
+    """The published quiet-host discriminators, with each PSI source labelled."""
+    return "; ".join(
+        f"{r['role']} fold {r['elapsed_s']:g}s "
+        f"load1 {_fmt_pressure(guard.get('load1'))} "
+        f"cpu psi {_fmt_pressure(r.get('cpu_pressure_some_avg10_before'))}->"
+        f"{_fmt_pressure(r.get('cpu_pressure_some_avg10_after'))} "
+        f"io psi {_fmt_pressure(r.get('io_pressure_some_avg10_before'))}->"
+        f"{_fmt_pressure(r.get('io_pressure_some_avg10_after'))} "
+        f"mem psi {_fmt_pressure(r.get('memory_pressure_some_avg10_before'))}->"
+        f"{_fmt_pressure(r.get('memory_pressure_some_avg10_after'))} "
+        f"V/N/S {_fmt_decisions(r.get('record_decisions'))}"
+        for r in readings)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", required=True, type=Path)
@@ -581,16 +590,7 @@ def main(argv: list[str] | None = None) -> int:
         if r.get("child_cpu_by_exe"))
     if by_exe:
         summary += f" [child cpu: {by_exe}]"
-    context = "; ".join(
-        f"{r['role']} fold {r['elapsed_s']:g}s "
-        f"load1 {_fmt_pressure(guard.get('load1'))} "
-        f"cpu psi {_fmt_pressure(r.get('cpu_pressure_some_avg10_before'))}->"
-        f"{_fmt_pressure(r.get('cpu_pressure_some_avg10_after'))} "
-        f"io psi {_fmt_pressure(r.get('memory_pressure_some_avg10_before'))}->"
-        f"{_fmt_pressure(r.get('memory_pressure_some_avg10_after'))} "
-        f"V/N/S {_fmt_decisions(r.get('record_decisions'))}"
-        for r in readings)
-    summary += f" [context: {context}]"
+    summary += f" [context: {_fold_context(readings, guard)}]"
     drift = provenance["drift"]
     broken = provenance["broken"]
     unknown = "; ".join(filter(None, (provenance["unknown"], release_error))) or None
