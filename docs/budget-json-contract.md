@@ -236,6 +236,13 @@ only that file and computes nothing itself.
   plants on the same credential. `budget-consistency` rule 2 catches a free
   model *booked under* a paid account, not this shared-quota case; the drop in
   the provider quota history is the detector.
+- A window on an account shared with the operator's own session is context, not an
+  attribution of one mind's routing. Judge an offload from the ledger's `select` rows
+  for the displaced candidate and the `outcome` rows of the admitted replacements: a
+  shared percentage can keep rising while the plant's own selections of a paid
+  candidate are zero (2026-11-29 17:48–22:3xZ: zero Haiku selects while the Claude 7d
+  window rose 97%→100% with Ilya's Claude Code on the same account). Detail in
+  `analysis/steward-free-offload-measurement-20261129.md` under the site home.
 - **`paid_models`** are candidates with an account. Their spend is the ledger's, not a
   share of the account window. **Exception (steward decision, DM 300199):** the Claude
   subscription safety net is listed here with `account: null`, `in_routes: true` and an
