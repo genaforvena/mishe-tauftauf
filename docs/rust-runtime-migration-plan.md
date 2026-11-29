@@ -1188,7 +1188,9 @@ so it is a strong change (both are named in `parsing-policy.json`):
   distinct digests, and 23,515 of the repeats fall inside a 500-entry window.
 
 **Tests.** `tests/test_records_verified_store.py` gains three tests, each red
-on the old code and green on the new:
+on the old code and green on the new. (Retired: that file and the Python store
+it tested are gone since the slice B cutover, §10.17; the file no longer
+exists at HEAD.)
 
 - `test_the_role_read_verifies_the_whole_tape_in_one_pass` — the old code
   opened the records directory once per record (6 opens for 6 records); the new
