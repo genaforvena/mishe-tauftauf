@@ -183,7 +183,9 @@ operator answer, and human-only actions stay outside the record.
 
 A *permission request* is a record a mind writes when an action needs a decision the
 standing approvals do not cover. It names the owner, the task, the capability asked for
-and the paths it would unblock; the operator answers it on the chat tape. Its state is
+and the paths it would unblock. The operator answers with `mishe access grant ID` or
+`mishe access revoke ID`; that command appends the decision to the chat tape from
+`operator/permissions`, the only source the access record reads as a decision. Its state is
 `pending` until then, and `granted` or `revoked` afterwards.
 
 A recovery resolved through an alternative retires its permission request. `mishe access list`
