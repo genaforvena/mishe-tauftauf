@@ -52,6 +52,15 @@ def _byte_value(path: Path, name: str) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+def own_control_dir() -> tuple[str, Path] | None:
+    """The calling guarded unit's name and cgroup control directory, or None."""
+    found = _own_cgroup()
+    if found is None:
+        return None
+    unit, path = found
+    return unit, Path(CGROUP_ROOT) / path.lstrip("/")
+
+
 def raise_own_floor() -> dict:
     """Raise the calling unit's ``memory.high`` to the floor when it sits below.
 

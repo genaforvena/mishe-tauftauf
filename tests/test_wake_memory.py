@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+import pytest
 
-from mishe_tauftauf import wake_memory
+from mishe_tauftauf import early_floor, wake_memory
 
 FLOOR = wake_memory.WAKE_MEMORY_HIGH_BYTES
 
@@ -34,6 +35,37 @@ class FakeCgroup:
 
 def install(monkeypatch, fake):
     monkeypatch.setattr(wake_memory, "memory_high_path", lambda unit: fake.dir)
+
+
+def test_own_cgroup_is_resolved_without_a_systemd_lookup(monkeypatch, tmp_path):
+    """A reload burst can hold `systemctl show` for seconds; the own cgroup is local.
+
+    Three delivery reloads at 2026-11-30 11:41:17-28Z rewrote two producers' 1G and
+    wake-memory-floor saw it for 3 s while their guards had a systemd lookup to make.
+    """
+    unit = "mishe-producer-devto-article-duplication.service"
+    relative = f"/mishe.slice/mishe-plants.slice/{unit}"
+    control = tmp_path / relative.lstrip("/")
+    control.mkdir(parents=True)
+    (control / "memory.high").write_text(str(FLOOR), encoding="utf-8")
+    monkeypatch.setattr(early_floor, "CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(early_floor, "_own_cgroup", lambda: (unit, relative))
+    monkeypatch.setattr(wake_memory.work_boundary, "unit_properties",
+                        lambda *args, **kwargs: pytest.fail("systemd lookup in the guard path"))
+    assert wake_memory.memory_high_path(unit) == control
+
+
+def test_another_unit_still_uses_the_systemd_main_pid(monkeypatch, tmp_path):
+    from mishe_tauftauf import proc_table
+
+    relative = "/mishe.slice/mishe-plants.slice/mishe-producer-other.service"
+    control = tmp_path / relative.lstrip("/")
+    monkeypatch.setattr(early_floor, "_own_cgroup",
+                        lambda: ("mishe-producer-devto-article-duplication.service", relative))
+    monkeypatch.setattr(wake_memory.work_boundary, "unit_properties",
+                        lambda unit, *names: {"MainPID": "4242"})
+    monkeypatch.setattr(proc_table, "cgroup_dir", lambda pid: control)
+    assert wake_memory.memory_high_path("mishe-producer-other.service") == control
 
 
 def test_a_throttled_unit_is_raised_to_the_floor(monkeypatch, tmp_path):

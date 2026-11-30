@@ -50,8 +50,7 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
-
-from . import work_boundary
+from . import early_floor, work_boundary
 from .units import WAKE_MEMORY_HIGH_BYTES
 
 # How often a running unit re-reads its own ``memory.high``. A reload rewrites the file within
@@ -149,8 +148,15 @@ def memory_high_path(unit: str) -> Path | None:
     """The cgroup path of ``unit``'s memory controls, or None when unreadable.
 
     Used by the wake's own evidence to record the throttle it ran under, so a
-    future failure can be told apart from a plain slow engine.
+    future failure can be told apart from a plain slow engine. When the caller
+    runs inside ``unit``, read its own cgroup directly: a delivery's repeated
+    ``daemon-reload`` can hold a ``systemctl show MainPID`` for seconds, during
+    which the guard cannot repair the host drop-in's 1G (2026-11-30 11:41Z RED).
+    Other units still use systemd's MainPID.
     """
+    own = early_floor.own_control_dir()
+    if own is not None and own[0] == unit:
+        return own[1]
     from .proc_table import cgroup_dir
     pid = work_boundary.unit_properties(unit, "MainPID").get("MainPID", "")
     if not pid.isdigit() or pid == "0":
