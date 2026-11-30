@@ -122,6 +122,34 @@ def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label)
     assert f"1x no yield: {label}" in msg
 
 
+def test_codex_no_yield_names_spent_quota(tmp_path):
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    events = [
+        {"type": "item.completed", "item": {"type": "command_execution", "command": "date"}},
+        {"type": "error", "message": "You've hit your usage limit. Try again at 2:56 AM."},
+        {"type": "turn.failed", "error": {"message": "You've hit your usage limit. Try again at 2:56 AM."}},
+    ]
+    path.write_text("\n".join(map(json.dumps, events)) + "\n")
+    code, msg, _ = mod.evaluate(
+        [ev(key="codex:gpt-6.2-sol:codex-a", outcome="no yield (exit 0)", reason="")], tmp_path, NOW)
+    assert code == 2 and "1x no yield: codex quota spent" in msg
+
+
+def test_codex_no_yield_without_quota_error_keeps_plain_class(tmp_path):
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    events = [
+        {"type": "item.completed", "item": {"type": "command_execution", "command": "date"}},
+        {"type": "turn.failed", "error": {
+            "message": "model is not supported when using codex with a chatgpt account"}},
+    ]
+    path.write_text("\n".join(map(json.dumps, events)) + "\n")
+    code, msg, _ = mod.evaluate(
+        [ev(key="codex:gpt-6.2-sol:codex-a", outcome="no yield (exit 0)", reason="")], tmp_path, NOW)
+    assert code == 2 and "(1x no yield)" in msg and "quota" not in msg
+
+
 def test_non_opencode_omp_loss_names_terminal_429(tmp_path):
     (tmp_path / "wakes").mkdir()
     path = tmp_path / "wakes" / "w1.prompt.out.jsonl"

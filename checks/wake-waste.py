@@ -23,7 +23,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES
+from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 
@@ -132,6 +132,14 @@ def evaluate(events, home, now):
                 unavailable.append(f"{ev['role']} {ev['wake']}: provider detail unavailable")
             if provider_error:
                 cause = f"{cause}: {provider_error}"
+        if cause == "no yield" and isinstance(key, str) and key.startswith("codex:"):
+            try:
+                quota_error = spent_quota_after_effect(stream)
+            except OSError:
+                quota_error = None
+                unavailable.append(f"{ev['role']} {ev['wake']}: quota detail unavailable")
+            if quota_error:
+                cause = f"{cause}: codex quota spent"
         slot = per_key[key]
         slot["count"] += 1
         slot["classes"][cause] += 1
