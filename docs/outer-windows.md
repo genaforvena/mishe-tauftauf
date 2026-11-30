@@ -147,6 +147,17 @@ The `budget` window runs `operator/budget/budget_pane.sh` (site-local, under `SI
 `budget_view.py` every 20 s and clears the screen between frames, so the registry's
 command and the table's tool name the same view.
 
+The health window's `VERDICT` line is never trimmed by the window fit, and it carries the
+signal totals beside the verdict word so a crowded `SIGNALS` block cannot hide a count:
+`Why:` names how many signals are GREEN of how many registered (for example `79 of 85
+signal(s) GREEN`), plus a count for every other state that appeared — `2 signal(s) RED`,
+`N signal(s) UNKNOWN (not measured, not GREEN)`, `N signal(s) STALE (last value too old,
+not GREEN)`, `N signal(s) INFO (descriptive, not GREEN)` and `N signal(s) OTHER
+(unrecognised state)` — and repeats the `accounted:` line when the pass printed one.
+Only a zero count is left out. These counts are the pass's own classification of the
+registered signals, not a freshness verdict on its own: an INFO or OTHER signal is not a
+RED one, and the GREEN share says nothing about whether any given reading is current.
+
 The `senses` window's `LISTENER` line reports the audio listener process from its own heartbeat,
 not from the audio log. A fresh heartbeat names the process state and coverage (live pane,
 2026-11-20 17:19Z: `LISTENER: LISTENING, coverage GREEN (heartbeat 7s old)`); a missing, malformed
