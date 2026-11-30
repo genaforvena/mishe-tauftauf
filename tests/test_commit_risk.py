@@ -128,6 +128,24 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/repo_change_signal.py",
                                       "src/mishe_tauftauf/release_promotion.py"]))
 
+    def test_read_only_observation_lookups_decide_without_a_model(self):
+        checks = (
+            ("src/mishe_tauftauf/body_perception.py", "ordinary"),
+            ("src/mishe_tauftauf/redmi10_stream.py", "ordinary"),
+            ("tools/wake_view.py", "ordinary"),
+            ("tools/household_features.py", "ordinary"),
+        )
+        for path, label in checks:
+            with self.subTest(path=path):
+                self.assertEqual(cr.system0([path]), label)
+                self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
+                self.assertIsNone(cr.path_label(path + "\n"))
+                # Exact files, not families: a sibling stays residual.
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                result = cr.classify("unrelated subject", [path], None)
+                self.assertEqual((result["label"], result["source"]), (label, "system0"))
+
+
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,
         # release_promotion), not dispatch. Two confident model labels (1.0, 0.89) on

@@ -94,6 +94,16 @@ RULES = (
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/engines\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/model_policy\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/router_text\.py\Z")),
+    # Four read-only observation/report paths, each with two unanimous `ordinary`
+    # answers in the 1758-row ledger: body_perception 0.94/0.85, redmi10_stream
+    # 0.92/0.76, wake_view 0.76/0.92 and household_features 0.98/1.0. Replaying
+    # all four together settles 6 model rows and 4 below-threshold escalations
+    # with zero disagreement, zero flips, zero stale rows and zero missing commits.
+    # Exact files, not families: none writes a router, guard, pin or wake state.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/body_perception\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/redmi10_stream\.py\Z")),
+    ("ordinary", re.compile(r"^tools/wake_view\.py\Z")),
+    ("ordinary", re.compile(r"^tools/household_features\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
