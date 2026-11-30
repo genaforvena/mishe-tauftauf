@@ -99,7 +99,9 @@ before treating a falling count as recovery.
 
 The RED message names a cause for each discard: `hard cap` (the recorded cap), `silent stall` (a
 childless engine silent for 600 seconds before its soft deadline), `no output` (the idle-gap
-watchdog past the deadline), `timeout` (another timeout) or `no yield` (work evidence but no
+watchdog past the deadline), `context overflow` (an Inkling wake whose estimated prompt exceeds
+the local context window, named from the upstream `exceeds the available context size` error),
+`timeout` (another timeout) or `no yield` (work evidence but no
 yield). These say which boundary ended the wake, not why the engine went quiet; read the wake's
 work record and stream for that.
 
