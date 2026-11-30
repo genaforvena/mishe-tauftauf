@@ -17,7 +17,7 @@ from pathlib import Path
 from . import codex_text, engine_process
 from .engine_omp import is_quota_error, is_rate_limit_error
 from .model_policy import refuse_banned_model
-from .wake import EngineExhausted, EngineRateLimited, EngineRejected
+from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
 
 SANDBOX = "danger-full-access"
 """Sandbox passed as ``-s``: the operator's decision (2026-11-18); workspace-write was too narrow for minds."""

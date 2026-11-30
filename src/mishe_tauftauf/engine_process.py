@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import engine_boundary, proc_table
-from .wake import EngineNotStarted, EngineTimeout
+from .engine_errors import EngineNotStarted, EngineTimeout
 
 IDLE_GAP_S = 300.0
 """How long the output may stay unchanged, past the soft deadline, before the run is cut.

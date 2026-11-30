@@ -25,7 +25,7 @@ from . import coverage_event, signal_store, units, wake_memory
 from .core.state import DispatchStore
 from .engine_process import run_bounded
 from .state_files import detail_brief, read_json, write_json
-from .wake import EngineNotStarted, EngineTimeout
+from .engine_errors import EngineNotStarted, EngineTimeout
 
 DECLARED_REOFFER_SECONDS = 3600
 

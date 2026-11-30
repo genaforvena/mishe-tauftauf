@@ -53,8 +53,8 @@ from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap,
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
-from .wake import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected, EngineTimeout,
-                   EngineUnavailable)
+from .engine_errors import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
+                            EngineTimeout, EngineUnavailable)
 
 ROUTES = "routes.json"
 STATE = "routing-state.json"

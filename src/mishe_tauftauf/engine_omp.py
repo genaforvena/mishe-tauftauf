@@ -6,7 +6,7 @@ from pathlib import Path
 from . import engine_process
 from .model_policy import refuse_banned_model
 from .router_text import stream_events
-from .wake import EngineExhausted, EngineRateLimited, EngineRejected
+from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
 
 
 # omp's own default thinking is high: a wake on longcat-2.5-free spent 19k thinking deltas against 165 of text

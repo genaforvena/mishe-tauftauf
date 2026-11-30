@@ -7,7 +7,7 @@ from pathlib import Path
 from . import claude_error_text
 from . import engine_process
 from .model_policy import refuse_banned_model
-from .wake import EngineExhausted, EngineRateLimited, EngineRejected
+from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
 
 ALLOW = ("Bash", "Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Agent")
 APPEND = "You are a Mishe mind, woken for one turn. Follow AGENTS.md in the working directory. End by running `mishe yield`."

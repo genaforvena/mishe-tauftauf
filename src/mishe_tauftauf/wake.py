@@ -14,7 +14,13 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import delivery_requests, dm_triage, dossier, engine_boundary, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import delivery_requests, dm_triage, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from .engine_errors import (EngineExhausted as EngineExhausted,
+                            EngineNotStarted as EngineNotStarted,
+                            EngineRateLimited as EngineRateLimited,
+                            EngineRejected as EngineRejected,
+                            EngineTimeout as EngineTimeout,
+                            EngineUnavailable as EngineUnavailable)
 from .wall import addressed
 from .core.dispatch_record import process_alive
 from .core.interfaces import RECONCILED, STARTED, UNKNOWN, WorkerResult
@@ -49,48 +55,6 @@ START_WRITE_AHEAD_SECONDS = START_REQUEST_TIMEOUT_SECONDS + START_LAUNCH_SLACK_S
 # 2026-11-16). The config is a deterministic guard that does not depend on a mind reading its
 # dossier warning.
 RIPGREP_CONFIG_NAME = "ripgreprc"
-
-
-class EngineNotStarted(Exception):
-    """The engine command never started, so it had no effect."""
-
-
-class EngineRejected(EngineNotStarted):
-    """The engine ran, but its model refused before any tool call: no effect, and the candidate is unusable now."""
-
-
-class EngineUnavailable(EngineNotStarted):
-    """No routed candidate is currently admitted; the owed wake must wait."""
-
-
-class EngineExhausted(EngineRejected):
-    """The account behind the candidate is out of quota (HTTP 402, insufficient balance, usage limit).
-
-    Not a per-model refusal: every role and model on that account fails the same way until its window resets,
-    so the router cools the account, not just the candidate for the role.
-    """
-
-
-class EngineRateLimited(EngineRejected):
-    """The provider refused with a rate limit (HTTP 429) before any tool call.
-
-    No effect happened, so the wake falls through to the next candidate at once. The cool-off it
-    leaves is short and scoped to the role that hit the limit: the same provider may serve
-    another role minutes later, and a quota window would be the wrong remedy (operator DM 299311).
-    """
-
-
-class EngineTimeout(Exception):
-    """The engine ran past its bound; its effect is unknown.
-
-    ``cut`` names the bound that ended the run (soft_deadline, idle_gap, stall, hard_cap or
-    first_output) and ``cut_at`` is the UTC epoch second of the decision, so the work record can
-    tell a cut from a clean finish.
-    """
-
-    def __init__(self, message: str = "", *, cut: str | None = None, cut_at: float | None = None):
-        super().__init__(message)
-        self.cut, self.cut_at = cut, cut_at
 
 
 @dataclass
@@ -280,7 +244,7 @@ def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
     requesting a wake unit. A start inside the spacing is also not sent. Returns "start",
     "wait" or "refused".
     """
-    from . import engines
+
     engine = engines.for_role(home, role)
     snap = owed.check(home, role, now=clock())
     if _defer_unavailable_engine(home, role, engine, now=clock(),
@@ -307,7 +271,7 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     """
     starter = systemd_starter if starter is None else starter
     sleep(window)
-    from . import engines
+
     engine = engines.for_role(home, role)
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(owed.check(home, role, now=clock()),
