@@ -1,0 +1,140 @@
+"""Detector: engine candidates still routed to but absent from the live omp catalogue."""
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("engine_roster_health", ROOT / "checks/engine-roster-health.py")
+erh = importlib.util.module_from_spec(spec)
+sys.modules["engine_roster_health"] = erh
+spec.loader.exec_module(erh)
+
+
+def _routes(tmp_path, dead=(), live=("opencode-go/hy4-flash",), retired=("codex:gpt-6.1-terra",)):
+    """One routes.json: `live` resolve in the catalogue, `dead` never does."""
+    path = tmp_path / "routes.json"
+    path.write_text(json.dumps({
+        "version": 1, "cool_off_s": 1800, "env": {},
+        "roles": {"docs": [{"engine": "omp", "model": m, "account": None} for m in list(live) + list(dead)],
+                  "health": [{"engine": "omp", "model": m, "account": None} for m in list(dead)]},
+        "retired": [{"engine": r.split(":")[0], "model": r.split(":", 1)[1], "account": None} for r in retired],
+    }), encoding="utf-8")
+    return path
+
+
+CATALOGUE = {"opencode-go/hy4-flash", "hy4-flash", "nvidia/stepfun-ai/step-5-preview"}
+
+
+def test_a_withdrawn_name_routed_for_a_role_is_red(tmp_path):
+    path = _routes(tmp_path, dead=["opencode-go/hungerg-free"])
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 2 and "RED:" in lines[0]
+    assert "opencode-go/hungerg-free" in lines[0] and "2 role(s)" in lines[0]
+    assert "docs, health" in lines[0]
+
+
+def test_a_candidate_the_catalogue_lists_is_green(tmp_path):
+    path = _routes(tmp_path)
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 0 and lines[0].startswith("GREEN:")
+
+
+def test_a_retired_candidate_is_not_reported_dead(tmp_path):
+    # retirement keeps the row for the budget ledger; it must not read as a routed dead start
+    path = _routes(tmp_path, retired=["omp:opencode-go/hungerg-free"])
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 0 and "opencode-go/hungerg-free" not in lines[0]
+
+
+def test_a_provider_qualified_id_resolves_against_its_provider_block(tmp_path):
+    # omp lists "stepfun-ai/step-5-preview" under provider nvidia, so the roster's
+    # "nvidia/stepfun-ai/step-5-preview" resolves; a bare suffix match would pass a
+    # different provider's model and a strict prefix match would fail this one.
+    path = _routes(tmp_path, live=["nvidia/stepfun-ai/step-5-preview"])
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 0
+
+
+def test_a_local_engine_is_out_of_catalogue_scope(tmp_path):
+    path = _routes(tmp_path, live=["inkling-local/inkling-2-mini"])
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 0 and "local engine" in lines[0]
+
+
+def test_no_omp_candidate_is_unknown_never_green(tmp_path):
+    path = tmp_path / "routes.json"
+    path.write_text(json.dumps({"version": 1, "roles": {"docs": [{"engine": "codex", "model": "gpt-6-luna"}]}}),
+                    encoding="utf-8")
+    code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
+    assert code == 3 and lines[0].startswith("UNKNOWN:")
+
+
+def test_a_missing_routes_file_is_unknown(tmp_path):
+    with pytest.raises(ValueError, match="does not exist"):
+        erh.run(tmp_path / "absent.json")
+
+
+def test_an_undecodable_routes_file_is_unknown(tmp_path):
+    # the 2026-11-30 01:21Z torn edit: a mid-write file must not read GREEN
+    path = tmp_path / "routes.json"
+    path.write_text('{"version": 1, "roles": {"docs": [{"engine"', encoding="utf-8")
+    with pytest.raises(ValueError, match="unreadable"):
+        erh.run(path)
+
+
+def test_a_routes_file_without_roles_is_unknown(tmp_path):
+    path = tmp_path / "routes.json"
+    path.write_text(json.dumps({"version": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="no roles map"):
+        erh.run(path)
+
+
+def test_an_unreadable_catalogue_is_unknown_not_green(tmp_path, monkeypatch):
+    # a failed `omp models` is not evidence that every candidate lives
+    def boom():
+        raise ValueError("omp models exited 1: no catalogue")
+
+    monkeypatch.setattr(erh, "catalogue", boom)
+    with pytest.raises(ValueError, match="no catalogue"):
+        erh.run(_routes(tmp_path))
+
+
+def test_catalogue_parsing_keeps_both_bare_and_provider_qualified_ids(monkeypatch):
+    listing = "\n".join([
+        "opencode-go (2)",
+        "┌────────┐", "│ model  │", "├────────┤",
+        "│ hy4    │", "│ hy4-flash │", "└────────┘",
+        "nvidia (1)", "│ model │", "│ stepfun-ai/step-5-preview │",
+        "~anthropic (1)", "│ model │", "│ claude-haiku-5-5 │",
+    ])
+    proc = subprocess.CompletedProcess(["omp", "models"], 0, listing, "")
+    monkeypatch.setattr(erh.subprocess, "run", lambda *a, **k: proc)
+    found = erh.catalogue()
+    assert {"hy4", "opencode-go/hy4", "hy4-flash", "opencode-go/hy4-flash",
+            "stepfun-ai/step-5-preview", "nvidia/stepfun-ai/step-5-preview",
+            "claude-haiku-5-5", "~anthropic/claude-haiku-5-5"} <= found
+    assert "model" not in found and "└────────┘" not in found
+
+
+def test_catalogue_failure_raises_for_the_caller(monkeypatch):
+    def boom(*a, **k):
+        raise OSError("omp is not on PATH")
+
+    monkeypatch.setattr(erh.subprocess, "run", boom)
+    with pytest.raises(ValueError, match="unreadable"):
+        erh.catalogue()
+
+
+def test_the_cli_prints_unknown_and_exits_3_on_an_unreadable_catalogue(tmp_path, monkeypatch, capsys):
+    # the duty runner maps exit 3 to UNKNOWN; a crash (exit 1) also ages UNKNOWN, but a
+    # catalogue that could not be read must print its reason rather than die silently
+    def boom(*a, **k):
+        raise OSError("omp is not on PATH")
+
+    monkeypatch.setattr(erh.subprocess, "run", boom)
+    assert erh.main(["--routes", str(_routes(tmp_path))]) == 3
+    assert capsys.readouterr().out.startswith("UNKNOWN: omp models is unreadable")

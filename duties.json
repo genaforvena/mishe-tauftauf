@@ -1261,6 +1261,29 @@
       "replaces": []
     },
     {
+      "name": "engine-roster-health",
+      "command": [
+        "{python}",
+        "{repo}/checks/engine-roster-health.py",
+        "--routes",
+        "{home}/engine/routes.json",
+        "--state",
+        "{home}/health/engine-roster-health.json"
+      ],
+      "every": 900,
+      "timeout": 90,
+      "max_age": 1800,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "covers": "every omp candidate in engine/routes.json still resolves in the live omp catalogue; a withdrawn model routed for a role is RED, because omp starts, writes only \"Model ... not found\" and no JSON event, so the router records no refusal, cools it for cool_off_s and offers it again (field-review/system1/rust-plan each burned a 116-byte stream on 2026-11-30); an unreadable catalogue, routes file or roles map is UNKNOWN, never GREEN",
+      "replaces": []
+    },
+    {
       "name": "household-daylight",
       "command": [
         "{python}",
