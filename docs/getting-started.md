@@ -178,7 +178,7 @@ That touches genome's inbox (the mail file that role is triggered by); its path 
 
 ```sh
 journalctl --user -u mishe-wake@genome.service -f
-ls SITE_HOME/wakes/ ; cat SITE_HOME/dispatch/genome.json   # the role's dispatch file (defined below)
+ls "$MISHE_SEED_HOME/wakes/" ; cat "$MISHE_SEED_HOME/dispatch/genome.json"   # the role's dispatch file (defined below)
 ```
 
 A *dispatch* is one durable record per role (`SITE_HOME/dispatch/ROLE.json`): `started`, `completed`, `unknown`, `reconciled`, …, written as the role's wake runs.
