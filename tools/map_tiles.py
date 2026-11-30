@@ -909,10 +909,37 @@ def learned_prior_line(site, now):
                  and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True)
     verdict = ("hand-set only" if not usable else
                "%dh usable, rest hand-set" % usable)
-    return ("%s: %s; best %dh/%d %dd/%d, night %dh/%dd (need %dd) — %s"
-            % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT,
-               largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS,
-               aggregate, aggregate_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS, verdict))
+    ceiling = _supply_ceiling(doc, aggregate_days)
+    # One status line bounded to the pane width: when the ceiling rides in the
+    # gate clause, drop the "best" clause, which restates the aggregate's
+    # mechanism, rather than overflow the line.
+    best = ("" if ceiling else
+            "best %dh/%d %dd/%d, " % (largest, LEARNED_PRIOR_MIN_HELDOUT,
+                                     largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS))
+    return ("%s: %s; %snight %dh/%dd (need %dd%s) — %s"
+            % (prefix, adopted_text, best,
+               aggregate, aggregate_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS,
+               ceiling, verdict))
+
+
+def _supply_ceiling(doc, aggregate_days):
+    """Name the sensor ceiling behind a day count below the gate.
+
+    A short day count can mean weak validation or blocked sensors; only the
+    second is repaired by collecting more data, and the two read the same in the
+    count. The aggregate night gate runs on camera-available night hours, so an
+    independent date exists only where the bedroom camera produced at least one
+    usable night hour. When the artifact holds fewer such dates than the gate,
+    the day gate is capped by unreachable camera nights rather than by the fit —
+    a reader must see which. Silent (and the count clause unchanged) when the
+    artifact carries no camera-availability count or the gate is not short.
+    """
+    night_dates = doc.get("camera_night_dates") if isinstance(doc, dict) else None
+    if (not isinstance(night_dates, int) or night_dates < 0
+            or aggregate_days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS
+            or night_dates >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
+        return ""
+    return ", camera %dd" % night_dates
 
 
 def learned_prior_brier_line(site, now):

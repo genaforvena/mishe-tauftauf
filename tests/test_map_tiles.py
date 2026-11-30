@@ -520,7 +520,7 @@ def test_missing_site_adds_unknown_night_prior_line(tmp_path):
 
 
 def _priors_site(tmp_path, largest=5, days=5, adopted=False, aggregate=7,
-                 beats=True, generated="2026-11-13T23:00:00+00:00"):
+                 beats=True, generated="2026-11-13T23:00:00+00:00", camera_night_dates=None):
     site = tmp_path / "site"
     path = site / "senses" / "map" / "priors.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -533,8 +533,26 @@ def _priors_site(tmp_path, largest=5, days=5, adopted=False, aggregate=7,
             "23": {"heldout_n": largest, "heldout_days": days,
                    "p_active": 0.9, "beats_hand_set": beats}}}},
     }
+    if camera_night_dates is not None:
+        doc["camera_night_dates"] = camera_night_dates
     path.write_text(json.dumps(doc))
     return str(site), path
+
+
+def test_learned_prior_line_names_the_camera_supply_ceiling(tmp_path):
+    """A short day gate capped by unreachable camera nights is not a weak fit."""
+    site, _ = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=67,
+                           camera_night_dates=19)
+    line = mt.learned_prior_line(site, NOW)
+    assert line == ("learned night prior: not adopted; night 67h/19d "
+                    "(need 20d, camera 19d) — hand-set only")
+    assert len(line) <= 96
+
+
+def test_learned_prior_line_stays_silent_without_a_supply_count(tmp_path):
+    """No camera-availability count cannot be turned into a ceiling claim."""
+    site, _ = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=63)
+    assert "camera" not in mt.learned_prior_line(site, NOW)
 
 
 def test_learned_prior_line_names_both_gates_even_when_aggregate_adopts(tmp_path):

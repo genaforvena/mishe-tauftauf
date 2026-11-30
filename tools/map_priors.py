@@ -137,10 +137,17 @@ def build(site, now):
         out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable}
         return out
     by_day = {}
+    night_dates = {t.date() for t, _ in series if in_night(t.hour)}
     for t, motion in series:
         by_day.setdefault(t.date(), []).append((t, motion))
     out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable,
                             "usable_days": len(by_day)}
+    # The night gate's independent-date ceiling: a date can only contribute a
+    # held-out night hour where the camera produced at least one usable night
+    # hour. Whole unreachable nights (the mac's scp failing overnight) cap the
+    # gate at this date count, which is why more data alone cannot close the
+    # remaining day shortfall.
+    out["camera_night_dates"] = len(night_dates)
     # The cut is relative to the newest row, so a stalled feature store would otherwise
     # score weeks-old data as current. Refuse when stale.
     age_h = (now - series[-1][0]).total_seconds() / 3600
