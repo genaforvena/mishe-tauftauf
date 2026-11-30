@@ -38,3 +38,29 @@ def test_thin_hour_is_unknown_and_marks_start_as_at_least():
 
 def test_no_rows_is_unknown():
     assert view.slow_since_line([]).startswith("UNKNOWN")
+
+
+def test_gap_before_slow_run_is_named_with_earlier_slow_state():
+    data = hour_rows(7, 780, n=6) + hour_rows(11, 800) + hour_rows(12, 820)
+    line = view.slow_since_line(data)
+    assert "since at least 2026-11-27 11:00Z" in line
+    assert "no probes 11-27 07:50Z–11:00Z" in line
+    assert "earlier slow too" in line
+    assert len(line) <= 172  # the pane is 172 columns
+
+
+def test_gap_before_slow_run_does_not_call_an_earlier_fast_hour_slow():
+    data = hour_rows(7, 280, n=6) + hour_rows(11, 800) + hour_rows(12, 820)
+    line = view.slow_since_line(data)
+    assert "no probes 11-27 07:50Z–11:00Z" in line
+    assert "earlier not slow" in line
+
+
+def test_thin_hour_without_a_gap_names_no_gap():
+    # one measured row in 08Z, but other probes ran that hour: thin, not silent
+    data = hour_rows(8, 700, n=1)
+    data += [{"at": f"2026-11-27T08:{m:02d}:00Z", "internet": {}} for m in (10, 20, 30, 40, 50)]
+    data += hour_rows(9, 700) + hour_rows(10, 720)
+    line = view.slow_since_line(data)
+    assert "since at least 2026-11-27 09:00Z" in line
+    assert "no probes" not in line

@@ -1849,19 +1849,39 @@ SLOW_HANDSHAKE_MS = 600      # the secure handshake is about 280 ms when healthy
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 
+def _preceding_probe_gap(stamps, hour):
+    """(before, after) stamps of a probe silence ending in UTC `hour`, or None.
+
+    A gap is not evidence that the slowdown began when probes resumed, so a slow run whose start
+    follows a silence must say so instead of letting the resume time read as the onset.
+    """
+    lo, hi = hour * 3600, (hour + 1) * 3600
+    for before, after in zip(stamps, stamps[1:]):
+        try:
+            a, b = nb.utc_epoch(before), nb.utc_epoch(after)
+        except ValueError:
+            continue
+        if a is not None and b is not None and lo <= b < hi and b - a > PROBE_GAP_S:
+            return before, after
+    return None
+
+
 def slow_since_line(data):
     """Since when the secure handshake has stayed above SLOW_HANDSHAKE_MS, counted in whole UTC hours.
 
     Walks back from the newest hour while each hour's median handshake stays slow. An hour with too
-    few measured rows is UNKNOWN and ends the run, so the start is then only "at least" that hour;
-    so does the start of the window. Says nothing when the newest hour is not slow.
+    few measured rows is UNKNOWN and ends the run, so the start is then only "at least"; a probe gap
+    just before that start is named too, with what the earlier measured hours showed. The start of
+    the window also ends the run. Says nothing when the newest hour is not slow.
     """
     hours = {}
+    stamps = []
     for row in data:
         try:
             epoch = nb.utc_epoch(row["at"])
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
+        stamps.append((epoch, row["at"]))
         v = _sample_mean(row, "handshake_ms")
         if v is not None:
             hours.setdefault(int(epoch // 3600), []).append(v)
@@ -1885,9 +1905,19 @@ def slow_since_line(data):
             break
         start -= 1
     edge = "at least " if start == earliest or median_of(start - 1) is None else ""
+    gap_note = ""
+    if edge:
+        gap = _preceding_probe_gap([stamp for _, stamp in stamps], start)
+        if gap:
+            earlier = [h for h in hours if h < start]
+            prev = max(earlier) if earlier else None
+            prev_med = median_of(prev) if prev is not None else None
+            state = ("earlier UNKNOWN" if prev_med is None else
+                     "earlier slow too" if prev_med > SLOW_HANDSHAKE_MS else "earlier not slow")
+            gap_note = f" (no probes {at_short(gap[0])}–{hhmm(nb.utc_epoch(gap[1]))}Z; {state})"
     since = time.strftime("%Y-%m-%d %H:%M", time.gmtime(start * 3600))
     hours_slow = newest - start + 1
-    return (f"handshake slow ({SLOW_HANDSHAKE_MS} ms+) since {edge}{since}Z, "
+    return (f"handshake slow ({SLOW_HANDSHAKE_MS} ms+) since {edge}{since}Z{gap_note}, "
             f"{hours_slow} hour{'s' if hours_slow != 1 else ''}; newest hour median {latest:.0f} ms")
 
 
