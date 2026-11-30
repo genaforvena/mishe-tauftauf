@@ -1087,5 +1087,44 @@ def test_an_http_error_is_an_answer_and_a_dropped_connection_is_a_transport_erro
     assert scan._CONNECTION["conn"] is None
 
 
+def test_a_429_is_retried_until_it_answers_and_other_codes_are_not():
+    """2026-11-30: the --all run hit DEV's per-minute rate limit and 30-52 items
+    went UNKNOWN on _read_error=HTTPError; only a 429 waits out the window."""
+    from unittest import mock
+    scan = load_scan()
+    answers = [_FakeResponse(429, b"{}"), _FakeResponse(200, b"[{\"id\": 1}]")]
+
+    class Throttled(_FakeConnection):
+        def getresponse(self):
+            return answers.pop(0)
+
+    scan._CONNECTION["conn"] = None
+    with mock.patch.object(scan.http.client, "HTTPSConnection", Throttled), \
+            mock.patch.object(scan.time, "sleep") as sleep:
+        assert scan.get("/articles/me?per_page=1", "k") == [{"id": 1}]
+    assert sleep.call_count == 1
+    scan._CONNECTION["conn"] = None
+
+
+def test_a_429_that_never_clears_raises_after_the_backoff_runs_out():
+    from unittest import mock
+    scan = load_scan()
+
+    class AlwaysThrottled(_FakeConnection):
+        def getresponse(self):
+            return _FakeResponse(429, b"{}")
+
+    scan._CONNECTION["conn"] = None
+    with mock.patch.object(scan.http.client, "HTTPSConnection", AlwaysThrottled), \
+            mock.patch.object(scan.time, "sleep") as sleep:
+        try:
+            scan.get("/articles/1", "k")
+            raise AssertionError("a persistent 429 must raise HTTPError")
+        except urllib.error.HTTPError as err:
+            assert err.code == 429
+    assert sleep.call_count == 4
+    scan._CONNECTION["conn"] = None
+
+
 if __name__ == "__main__":
     sys.exit(0)

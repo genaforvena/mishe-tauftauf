@@ -355,12 +355,18 @@ def get(path: str, key: str | None = None):
     # Retries for a transient transport failure (2026-11-22: an SSL
     # UNEXPECTED_EOF left 4 live items UNKNOWN in one run, and one retry at 2 s
     # still left 5 UNKNOWN at 13:01Z).  Three attempts with growing backoff.
-    # HTTP errors are not retried: a 4xx is an answer, not a dropped connection.
-    delays = (2, 5)
+    # A 429 is also retried, with a longer backoff: measured 2026-11-30, the
+    # ~300-request --all run hit DEV's per-minute rate limit and 30-52 items
+    # went UNKNOWN on _read_error=HTTPError, so a 2 s or 5 s pause does not
+    # clear the minute window.  Other HTTP errors are answers, not drops.
+    delays = (2, 5, 30, 65)
     for attempt in range(len(delays) + 1):
         try:
             return json.loads(_fetch(path, headers))
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as err:
+            if err.code == 429 and attempt < len(delays):
+                time.sleep(delays[attempt])
+                continue
             raise
         except urllib.error.URLError:
             if attempt == len(delays):
