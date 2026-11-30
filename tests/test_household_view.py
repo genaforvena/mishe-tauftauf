@@ -720,3 +720,28 @@ def test_phone_body_coverage_line_fails_closed(tmp_path, monkeypatch):
     line = hv.phone_body_coverage_line(now, detail, [
         {"t": now - 10, "redmi10": 7}, {"t": now - 20, "redmi10": {"status": "ok"}}])
     assert "fresh in 50% of 2 samples in 24h" in line
+def test_redmi10_clock_line_names_offset_and_drift():
+    now = 1796002000.0
+    rows = [
+        {"t": now - 18000, "redmi10": {"phone_stamp_lag_s": 145.2}},
+        {"t": now - 60, "redmi10": {"phone_stamp_lag_s": 159.5}},
+    ]
+    assert hv.redmi10_clock_line(now, rows) == (
+        "  redmi10  clock: 160s behind host (drift +14s over 5.0h; "
+        "correction fails closed above 600s)")
+
+
+def test_redmi10_clock_line_fails_closed_on_bad_or_old_lags():
+    now = 1796002000.0
+    assert "UNKNOWN" in hv.redmi10_clock_line(now, [])
+    assert "UNKNOWN" in hv.redmi10_clock_line(now, [
+        {"t": now - 10, "redmi10": {"phone_stamp_lag_s": 145}}])
+    assert "UNKNOWN" in hv.redmi10_clock_line(now, [
+        {"t": now - 100000, "redmi10": {"phone_stamp_lag_s": 145}},
+        {"t": now - 10, "redmi10": {"phone_stamp_lag_s": 150}}])
+    assert "UNKNOWN" in hv.redmi10_clock_line(now, [
+        {"t": now - 10, "redmi10": {"phone_stamp_lag_s": 601}},
+        {"t": now - 20, "redmi10": {"phone_stamp_lag_s": 150}}])
+    assert "UNKNOWN" in hv.redmi10_clock_line(now, [
+        {"t": now - 10, "redmi10": 7},
+        {"t": now - 20, "redmi10": {"phone_stamp_lag_s": "150"}}])

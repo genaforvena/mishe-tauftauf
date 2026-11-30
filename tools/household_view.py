@@ -320,6 +320,38 @@ def redmi10_reading_freshness(now=None):
     return None
 
 
+def redmi10_clock_line(now=None, rows=None):
+    """Phone clock offset from the host and its drift over the trailing 24 h.
+
+    The stream reader accepts an offset only while it is 0-600 s beside a freshly
+    written log with two recent row stamps, and reports the corrected row age.
+    Name the offset so a reader can see why the phone's own stamp trails that age.
+    """
+    now = time.time() if now is None else now
+    if rows is None:
+        rows = _read_phone_rows()
+    samples = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        t, phone = row.get("t"), row.get("redmi10")
+        lag = phone.get("phone_stamp_lag_s") if isinstance(phone, dict) else None
+        if (isinstance(t, (int, float)) and math.isfinite(t)
+                and now - 86400 <= t <= now + 60
+                and isinstance(lag, (int, float)) and math.isfinite(lag)
+                and 0 <= lag <= 600):
+            samples.append((t, float(lag)))
+    if len(samples) < 2:
+        return "  redmi10  clock: UNKNOWN (no recent lag samples)"
+    samples.sort()
+    first_t, first = samples[0]
+    last_t, last = samples[-1]
+    drift = last - first
+    span_h = (last_t - first_t) / 3600
+    return (f"  redmi10  clock: {last:.0f}s behind host "
+            f"(drift {drift:+.0f}s over {span_h:.1f}h; correction fails closed above 600s)")
+
+
 def redmi10_acceleration_status(now=None):
     """Read dense baseline acceleration availability from body_perception."""
     now = time.time() if now is None else now
@@ -915,6 +947,7 @@ def draw():
     else:
         out.append("  redmi10  acceleration UNKNOWN (no dense baseline)")
 
+    out.append(redmi10_clock_line(time.time(), rows=phone_rows))
     stability = redmi10_stability(time.time(), rows=phone_rows)
     if stability is None:
         out.append("  redmi10  history: UNKNOWN (no collector rows in 7d window)")
