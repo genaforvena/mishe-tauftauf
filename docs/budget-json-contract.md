@@ -295,8 +295,9 @@ The checkout declares a `budget-consistency` duty in `duties.json`: every 300 s,
 previous reading with UNKNOWN immediately and fails the unit, so the failure hook routes
 the incident to Steward. A missing or stale observation also reads UNKNOWN. The check exercises
 the pinned wake caller against three synthetic RED-budget cases. It expects a paid-only role to stay
-idle, a mixed roster to select its free route and a free refusal to end without a paid call.
-The duty covers budget-account states, freshness, paid pacing and those idle-routing scenarios.
+idle, a mixed roster to select its free route and a free refusal to wait for any candidate instead
+of ending without a paid call. The duty covers budget-account states, freshness, paid pacing and
+those idle-routing scenarios.
 It also gives the pinned budget producer a shared history with an interleaved collector row and
 checks that a fresh Codex reading is retained exactly once at its observation time. The
 `mishe-producer-budget-consistency.timer` fires every 300 s, the unit runs the check from the
