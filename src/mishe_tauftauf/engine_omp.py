@@ -19,11 +19,18 @@ FIRST_OUTPUT_S = 120.0
 INKLING_SILENCE_GAP_S = 900.0
 """Local Inkling handoff prefills measured 760 s; allow that work without changing the hard cap."""
 
+INKLING_FIRST_OUTPUT_S = 300.0
+"""Cold Inkling prefills measured 136 s for 21k tokens; allow that work before the first token."""
 
-def _silence_gap_kwargs(model: str | None) -> dict:
+INKLING_CONFIG = Path(__file__).resolve().parents[2] / "engine" / "inkling-omp.yml"
+"""Earlier compaction keeps local handoff prompts below the measured 75k-token failure."""
+
+
+def _runtime_kwargs(model: str | None) -> dict:
     if model == "inkling-local/inkling-2-mini":
-        return {"idle_gap": INKLING_SILENCE_GAP_S, "stall_gap": INKLING_SILENCE_GAP_S}
-    return {}
+        return {"first_output_s": INKLING_FIRST_OUTPUT_S,
+                "idle_gap": INKLING_SILENCE_GAP_S, "stall_gap": INKLING_SILENCE_GAP_S}
+    return {"first_output_s": FIRST_OUTPUT_S}
 
 PROVIDER_EVENT_TYPES = frozenset({"text_start", "thinking_start", "toolcall_start"})
 """The ``assistantMessageEvent`` kinds that mean the provider is producing output."""
@@ -35,6 +42,8 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
            "--mode", "json", "--thinking", level, "--cwd", str(cwd)]
     if model:
         cmd += ["--model", model]
+    if model == "inkling-local/inkling-2-mini":
+        cmd += ["--config", str(INKLING_CONFIG)]
     return cmd + [f"@{prompt_file}"]
 
 
@@ -143,8 +152,7 @@ class OmpEngine:
         code = engine_process.run_bounded(
             command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
             cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
-            first_output_s=FIRST_OUTPUT_S, first_event=lambda: saw_provider_output(stream),
-            **_silence_gap_kwargs(self.model))
+            first_event=lambda: saw_provider_output(stream), **_runtime_kwargs(self.model))
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
             raise EngineExhausted(f"account out of quota before any tool call: {error}")

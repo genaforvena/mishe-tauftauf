@@ -79,8 +79,9 @@ it for every role from the first occurrence. A repeat of either failure doubles
 the wait and cools the candidate for every role, up to four base windows. A
 silent stall (a childless engine silent for 600 seconds before its soft deadline)
 cools the candidate for every role on the first occurrence. Local Inkling is the exception:
-its OMP runner allows 900 seconds of silence because measured handoff prefills took 760 seconds;
-the hard cap still applies. A
+its OMP runner allows 300 seconds for the first provider event and 900 seconds of silence,
+because measured cold prefills took 136 seconds for 21k tokens and 760 seconds for a 75k handoff.
+It also compacts at 32k tokens to keep handoff prompts smaller. The hard cap still applies. A
 yield resets the repeat count. Roles absent from that file keep using
 `engines/ROLE.json`.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
