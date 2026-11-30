@@ -540,22 +540,23 @@ def _priors_site(tmp_path, largest=5, days=5, adopted=False, aggregate=7,
 def test_learned_prior_line_names_both_gates_even_when_aggregate_adopts(tmp_path):
     site, _ = _priors_site(tmp_path, largest=5, days=5, adopted=True, aggregate=30)
     line = mt.learned_prior_line(site, NOW)
-    assert line == ("learned night prior: adopted; hours 5h/20, days 5d/20, night 30 "
-                    "— hand-set only")
+    assert line == ("learned night prior: adopted; best 5h/20 5d/20, night 30h/5d "
+                    "(need 20d) — hand-set only")
     assert len(line) <= 96
 
 
 def test_learned_prior_line_reports_the_live_shape(tmp_path):
     site, _ = _priors_site(tmp_path)
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: not adopted; hours 5h/20, days 5d/20, night 7 — hand-set only")
+        "learned night prior: not adopted; best 5h/20 5d/20, night 7h/5d "
+        "(need 20d) — hand-set only")
 
 
 def test_learned_prior_line_says_when_a_cell_can_clear_both_gates(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=30)
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; hours 25h/20, days 25d/20, night 30 "
-        "— 1h usable, rest hand-set")
+        "learned night prior: adopted; best 25h/20 25d/20, night 30h/25d "
+        "(need 20d) — 1h usable, rest hand-set")
     doc = json.loads(path.read_text())
     doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["beats_hand_set"] = False
     path.write_text(json.dumps(doc))
@@ -571,7 +572,8 @@ def test_learned_prior_line_pairs_largest_hour_count_with_its_day_count(tmp_path
     }
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; hours 25h/20, days 5d/20, night 30 — hand-set only")
+        "learned night prior: adopted; best 25h/20 5d/20, night 30h/5d "
+        "(need 20d) — hand-set only")
 
 
 def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path):
@@ -585,13 +587,32 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     }
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: not adopted; hours 40h/20, days 10d/20, night 80 — hand-set only")
+        "learned night prior: not adopted; best 40h/20 10d/20, night 80h/25d "
+        "(need 20d) — hand-set only")
     doc["night_bedroom"]["adopted"] = True
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; hours 40h/20, days 10d/20, night 80 "
-        "— 2h usable, rest hand-set")
+        "learned night prior: adopted; best 40h/20 10d/20, night 80h/25d "
+        "(need 20d) — 2h usable, rest hand-set")
 
+
+def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"]["heldout_days"] = 19
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert line == ("learned night prior: not adopted; best 20h/20 20d/20, night 63h/19d "
+                    "(need 20d) — hand-set only")
+    assert len(line) <= 96
+
+
+def test_learned_prior_line_fails_closed_on_missing_night_day_count(tmp_path):
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"].pop("heldout_days")
+    path.write_text(json.dumps(doc))
+    assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
 
 def test_learned_prior_line_fails_closed(tmp_path):
     site, path = _priors_site(tmp_path)
@@ -646,8 +667,8 @@ def test_model_from_site_draws_learned_prior_gate_line(tmp_path):
     site, _ = _priors_site(tmp_path)
     model = mt.model_from_site(site, NOW)
     assert any(s.startswith("learned night prior:") for s in model["status"])
-    assert ("learned night prior: not adopted; hours 5h/20, days 5d/20, night 7 "
-            "— hand-set only") in mt.frame(model, NOW, color=False)
+    assert ("learned night prior: not adopted; best 5h/20 5d/20, night 7h/5d "
+            "(need 20d) — hand-set only") in mt.frame(model, NOW, color=False)
 
 
 def _bias_slots(hour, count):

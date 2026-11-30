@@ -226,14 +226,15 @@ and its per-hour rates without any row from the day being scored; including held
 in either fit would manufacture a win. The deployed prior uses all camera-available hours.
 This is leave-one-day-out evidence, not a prospective trial.
 
-The `learned night prior` line reports the largest per-hour held-out hour and independent-day
-counts, the renderer's 20-hour/20-day gates, the aggregate night count, and whether the
-aggregate was adopted. Only an adopted aggregate and an hour with at least 20 held-out hours
-from 20 distinct dates that beats the hand-set Brier score can supply a learned value. All
-other hours keep the hand-set prior. The counts prevent many repeated hours from a few days
-from looking like broad evidence. Legacy artifacts without the validation marker or day
-counts, and missing, stale (over 48 h), future-dated or malformed artifacts, read `UNKNOWN`
-or keep the hand-set value, never a zero.
+The `learned night prior` line separates the best per-hour cell from the night aggregate: `best
+20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)` counts the
+aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and the aggregate's
+adoption state are shown, so a cell that clears a gate cannot make a thin aggregate look adopted.
+Only an adopted aggregate and an hour with at least 20 held-out hours from 20 distinct dates that
+beats the hand-set Brier score can supply a learned value. All other hours keep the hand-set
+prior. The counts prevent many repeated hours from a few days from looking like broad evidence.
+Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
+future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`

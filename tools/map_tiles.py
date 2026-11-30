@@ -890,15 +890,18 @@ def learned_prior_line(site, now):
     adopted = night.get("adopted") if isinstance(night, dict) else None
     adopted_text = {True: "adopted", False: "not adopted"}.get(adopted, "adoption UNKNOWN")
     aggregate = night.get("heldout_n") if isinstance(night, dict) else None
-    aggregate_text = str(aggregate) if _num(aggregate) else "UNKNOWN"
+    aggregate_days = night.get("heldout_days") if isinstance(night, dict) else None
+    if not _num(aggregate) or not _num(aggregate_days):
+        return prefix + " UNKNOWN (night held-out hour/day counts missing)"
     usable = sum(1 for hours, days, wins in counts
                  if adopted is True and hours >= LEARNED_PRIOR_MIN_HELDOUT
                  and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True)
     verdict = ("hand-set only" if not usable else
                "%dh usable, rest hand-set" % usable)
-    return ("%s: %s; hours %dh/%d, days %dd/%d, night %s — %s"
+    return ("%s: %s; best %dh/%d %dd/%d, night %dh/%dd (need %dd) — %s"
             % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT,
-               largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS, aggregate_text, verdict))
+               largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS,
+               aggregate, aggregate_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS, verdict))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly
