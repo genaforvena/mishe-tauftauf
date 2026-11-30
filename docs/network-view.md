@@ -196,6 +196,15 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   as answering. The five-minute
   `network-device-reach` duty logs the same problems and lets its last GREEN expire 15 minutes
   after the last usable observation.
+
+  When a device has at least three answered spaced passes in the last hour, the line adds
+  `spaced trend` beside the newest average: those averages as a sparkline, how many of the period's
+  readings answered (`6 of the last 19 readings`) and the largest of them (`max 21 ms`), so a reader
+  can judge "was it worse than usual?" without a threshold. Readings whose spaced pass did not
+  answer count as readings without the answer, not as fast ones, and a producer gap longer than
+  15 minutes ends the trend there: the older readings are not drawn as one series. Below three
+  answered readings no trend is drawn at all and the newest number stands alone, because two
+  samples are not a baseline.
 - `router (LAN)` (in the reachability table): the newest probe's latency, loss and jitter beside a
   sparkline, then the worst packet loss across all loaded probe rows. That worst spans the whole
   loaded window, not the 40 probes in the sparkline next to it, so the line names its span

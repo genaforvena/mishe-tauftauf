@@ -1003,6 +1003,8 @@ def router_health_line(now=None):
 
 
 DEVICES_LOG = SITE / "network" / "devices.jsonl"
+DEVICE_TREND_S = 3600    # "was it worse than usual?" for the spaced pass, over the last hour
+DEVICE_TREND_POINTS = 30  # the devices producer runs about 12 times an hour; a hour fits
 
 
 def devices_line(now=None):
@@ -1047,6 +1049,9 @@ def devices_line(now=None):
             if steady is None:
                 plain += (f", {result['steady_avg_ms']:.0f} ms avg when spaced out"
                           f" (burst up to {result['steady_max_ms']:.0f} ms)")
+                trend = device_steady_trend_text(rows, name, now)
+                if trend:
+                    plain += f"; {trend}"
             else:
                 # A spaced pass that did not answer is a reading we do not have, never a fast link.
                 plain += f", steady pass {steady} (UNKNOWN)"
@@ -1057,6 +1062,27 @@ def devices_line(now=None):
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]
     hist_txt = f"; {'; '.join(history)}" if history else ""
     return status + "; ".join(parts) + hist_txt + f"; read {age / 60:.0f} min ago"
+
+
+def device_steady_trend(rows, name, now):
+    """The last hour of spaced-pass averages for one device, oldest first, with None where the
+    spaced pass did not answer. Breaks the series across a producer gap, so a timed-out probe
+    reads as a missing reading rather than a calm one."""
+    return nb.device_ping_steady_history(rows, name, now, horizon=DEVICE_TREND_S)
+
+
+def device_steady_trend_text(rows, name, now):
+    """The trend phrase for the window: a sparkline beside the newest spaced reading, and how
+    many of the last hour's readings it is drawn from. Without enough answered readings it says
+    so instead of drawing a pretty line from one sample."""
+    series = device_steady_trend(rows, name, now)
+    answered = [v for _, v, _ in series if v is not None]
+    if len(answered) < 3:
+        return None  # nothing honest to draw yet: the newest number on its line is still true
+    values = [v for _, v, _ in series]
+    return (f"spaced trend {spark(values, DEVICE_TREND_POINTS)}"
+            f" ({len(answered)} of the last {len(series)} readings, max "
+            f"{max(answered):.0f} ms)")
 
 
 def _data_size(n):

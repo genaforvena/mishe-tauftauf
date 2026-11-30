@@ -259,3 +259,63 @@ def test_silent_steady_pass_keeps_the_loss_history(monkeypatch, tmp_path):
     assert "iMac-Rozalia not answering the LAN (no ARP answer)" in line
     assert "ms burst avg" not in line
     assert line.startswith("UNKNOWN")
+
+
+def spaced_rows(now, count, values, gap=60.0):
+    """`count` rows `gap` seconds apart ending at `now`; None values are rows without the pass."""
+    return [{"ts": now - (count - 1 - i) * gap,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 **({} if v is None else {"steady_loss_pct": 0.0, "steady_avg_ms": v,
+                                          "steady_max_ms": v * 2.0})}}}
+            for i, v in enumerate(values)]
+
+
+def test_spaced_trend_answers_was_it_worse_than_usual(monkeypatch, tmp_path):
+    """Measured 2026-11-30: four spaced samples 19.9-26.9 ms. The window shows that band as a
+    sparkline beside the newest number, and names how many readings it comes from."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, spaced_rows(now, 4, [19.9, 26.9, 20.7, 21.2]))
+    line = view.devices_line(now=now)
+    assert "spaced trend " in line
+    assert "4 of the last 4 readings" in line
+    assert "max 27 ms" in line
+
+
+def test_spaced_trend_is_not_drawn_from_too_few_readings(monkeypatch, tmp_path):
+    """Two readings across one span is not a baseline: no sparkline, but the newest number stays."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, spaced_rows(now, 2, [19.9, 21.2]))
+    line = view.devices_line(now=now)
+    assert "spaced trend" not in line
+    assert "21 ms avg when spaced out" in line
+
+
+def test_spaced_trend_counts_a_missing_pass_as_missing(monkeypatch, tmp_path):
+    """A row whose spaced pass did not answer is a reading we do not have, not a fast number."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, spaced_rows(now, 5, [19.9, None, 20.7, None, 21.2]))
+    line = view.devices_line(now=now)
+    assert "spaced trend " in line
+    assert "3 of the last 5 readings" in line
+
+
+def test_spaced_trend_breaks_across_a_producer_gap(monkeypatch, tmp_path):
+    """A quiet host leaves a gap longer than the run interval; that is a new series, so the older
+    readings are left out rather than drawn as one calm trend."""
+    now = 10_000.0
+    old = spaced_rows(now - 4000.0, 3, [19.9, 20.0, 20.1])
+    fresh = spaced_rows(now, 3, [110.0, 120.0, 115.0])
+    point_at(monkeypatch, tmp_path, old + fresh)
+    line = view.devices_line(now=now)
+    assert "3 of the last 3 readings" in line
+    assert "max 120 ms" in line
+
+
+def test_spaced_trend_is_absent_for_a_device_without_the_pass(monkeypatch, tmp_path):
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, spaced_rows(now, 5, [None] * 5))
+    line = view.devices_line(now=now)
+    assert "spaced trend" not in line
+    assert "steady pass no steady pass (UNKNOWN)" in line

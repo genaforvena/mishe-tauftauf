@@ -683,6 +683,38 @@ def device_ping_steady_fields(decoded):
     }
 
 
+def device_ping_steady_history(rows, name, now, horizon=3600.0, gap=None):
+    """One device's spaced-pass averages over the last horizon, oldest first, with None gaps.
+
+    The spaced pass answers once per producer run, so a row that ran without it is a measurement
+    we do not have: it records None rather than being dropped, and the window can then say how many
+    readings it is looking at instead of flattening a timed-out probe into a fast number. A gap
+    longer than `gap` between two rows means the producer was not running (a quiet host, a paused
+    plant), so the rows on either side are not one series and the older one is left out.
+    """
+    gap = DEVICE_GAP_S if gap is None else gap
+    usable = [row for row in rows
+              if isinstance(row, dict) and _nonnegative_number(row.get("ts"))
+              and row["ts"] <= now and now - row["ts"] <= horizon]
+    if not usable:
+        return []
+    newest = max(row["ts"] for row in usable)
+    values, previous = [], None
+    for row in sorted(usable, key=lambda row: row["ts"]):
+        if previous is not None and row["ts"] - previous > gap:
+            break  # the series restarted: readings before the break are not this one
+        previous = row["ts"]
+        result = (row.get("devices") or {}).get(name)
+        result = result if isinstance(result, dict) else {}
+        value = result.get("steady_avg_ms")
+        if device_ping_steady_problem(result) is None and _nonnegative_number(value):
+            # Keep the max spike beside it so a slow reading is never hidden by a good average.
+            values.append((row["ts"], value, result.get("steady_max_ms")))
+        else:
+            values.append((row["ts"], None, None))
+    return [v for v in values if newest - v[0] <= horizon]
+
+
 def device_ping_steady_problem(result):
     """Why the steady pass is unusable, or None when it is a usable measurement.
 
