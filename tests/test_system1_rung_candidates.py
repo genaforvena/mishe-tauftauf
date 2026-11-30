@@ -199,6 +199,51 @@ def test_evaluate_reports_full_ledger_effect(monkeypatch, tmp_path):
     assert "full ledger: 0 System 0 flips, 3 escalations settled, 0 stale, 0 missing" in reason
 
 
+def test_full_ledger_audit_reads_a_rewound_commit_by_sha(monkeypatch, tmp_path):
+    """A commit rewound out of refs is still auditable when its object is present."""
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    table = {sha: paths for sha, _, paths in triples}
+
+    def changed_paths(repo, sha):
+        return "fixture", table[sha]
+
+    def git_commits(repo):
+        return [{"sha": sha, "subject": "fixture", "paths": set(paths)}
+                for sha, paths in list(table.items())[1:]]
+
+    monkeypatch.setattr(check.text, "changed_paths", changed_paths)
+    monkeypatch.setattr(check.text, "git_commits", git_commits)
+    rows = _rows(*triples) + [dict(row, source="escalate", label=None) for row in _rows(*triples)]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "full ledger: 0 System 0 flips, 3 escalations settled, 0 stale, 0 missing" in reason
+
+
+def test_full_ledger_audit_stays_unknown_when_rewound_commit_is_unreadable(monkeypatch, tmp_path):
+    """A rewound commit whose object is gone leaves the audit UNKNOWN, not certified."""
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in (1, 2)]
+    table = {sha: paths for sha, _, paths in triples}
+
+    def changed_paths(repo, sha):
+        if sha == "s0":
+            raise subprocess.CalledProcessError(128, "git show")
+        return "fixture", table[sha]
+
+    def git_commits(repo):
+        return [{"sha": sha, "subject": "fixture", "paths": set(paths)}
+                for sha, paths in table.items()]
+
+    monkeypatch.setattr(check.text, "changed_paths", changed_paths)
+    monkeypatch.setattr(check.text, "git_commits", git_commits)
+    rows = _rows(*triples) + [{"sha": "s0", "source": "escalate", "label": None}]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger, min_rows=2)
+    assert status == 2 and "full-ledger audit" in reason and "1 missing" in reason
+
+
 def test_evaluate_is_unknown_when_full_ledger_audit_has_a_missing_row(monkeypatch, tmp_path):
     triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
     _paths(monkeypatch, triples)

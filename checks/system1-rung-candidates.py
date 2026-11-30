@@ -135,6 +135,27 @@ def replay(rows, repo, *, min_rows=MIN_ROWS):
     return {"decided": decided, "paths": len(samples_by_path), "merges": merges, "missing": missing,
             "candidates": candidates}
 
+def _audit_index(repo, rows, commits):
+    """Add ledger commits outside every ref but still readable by SHA.
+
+    A rollback rewind leaves a commit behind HEAD, so ``git log --all`` no longer
+    lists it even though its object and changed paths remain. Read those directly
+    instead of calling the full-ledger replay UNKNOWN. An absent or unreadable
+    object stays missing: a partial audit must not certify a rule as safe.
+    """
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sha = row.get("sha")
+        if not isinstance(sha, str) or not sha or sha in commits:
+            continue
+        try:
+            subject, paths = text.changed_paths(repo, sha)
+        except (subprocess.CalledProcessError, OSError, UnicodeError, ValueError, KeyError, TypeError):
+            continue
+        commits[sha] = (subject, sorted(paths))
+    return commits
+
 
 def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
     """(0 | 2, reason) for a checkout and a ledger; never raises."""
@@ -153,8 +174,8 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
         detail = (f"{report['decided']} decided rows over {report['paths']} paths, "
                   f"{len(found)} uncovered single-label candidate(s) at >= {min_rows} rows")
         if found:
-            commits = {c["sha"]: (c["subject"], sorted(c["paths"]))
-                       for c in text.git_commits(repo)}
+            commits = _audit_index(repo, rows, {c["sha"]: (c["subject"], sorted(c["paths"]))
+                                                for c in text.git_commits(repo)})
             effects = [full_ledger_effect(rows, commits, c["path"], c["label"]) for c in found]
             missing_full = sum(effect["missing"] for effect in effects)
             detail += ": " + ", ".join(
