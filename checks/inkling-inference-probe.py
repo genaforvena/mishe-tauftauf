@@ -13,14 +13,13 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice, both shims parse a nameless tool, and the running shim predates the process (GREEN)
-  2  no answer in time, a refused connection, a non-200 reply, a shim crash, or a shim written after the unit started (RED)
+  0  completion returned in time with a choice, both shims parse a nameless tool, and ExecStart's import predates the process (GREEN)
+  2  no answer in time, a refused connection, a non-200 reply, a shim crash, or ExecStart imported after the unit started (RED)
   3  undecidable: the reply body is not a chat completion, a shim cannot be read, or the running bytes cannot be verified (UNKNOWN)
 """
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import importlib.util
 import json
 import os
@@ -53,8 +52,15 @@ def resolve_live_proxy() -> tuple[str, float | None]:
     """Path the unit runs and when its process started, for the shim guards.
 
     Drills override with INKLING_LIVE_PROXY and INKLING_PROXY_STARTED. Otherwise resolve both from the unit's
-    ExecStart and ExecMainStartTimestamp, so a cutover that changes either is observed instead of the stale
-    /var/tmp copy. Falls back to the legacy path with an unknown start time when systemctl is unavailable.
+    ExecStart and its MainPID's own start time in /proc, so a cutover that changes either is observed
+    instead of the stale /var/tmp copy. Falls back to the legacy path with an unknown start time when the
+    process start time cannot be read.
+
+    The start time comes from the process, not from ExecMainStartTimestamp: the delivery path repoints
+    runtime/current (an atomic symlink swap) without restarting the unit, so the file at ExecStart is
+    rewritten after the process started while the running bytes never change. systemd's timestamp is
+    also wall-clock and only second-granular, so a promotion inside the same second is indistinguishable
+    from a stale restart.
     """
     override = os.environ.get("INKLING_LIVE_PROXY")
     if override:
@@ -66,29 +72,44 @@ def resolve_live_proxy() -> tuple[str, float | None]:
         return override, started
     try:
         out = subprocess.run(
-            ["systemctl", "--user", "show", "-p", "ExecStart", "-p", "ExecMainStartTimestamp",
+            ["systemctl", "--user", "show", "-p", "ExecStart", "-p", "MainPID",
              "inkling-proxy.service"],
             capture_output=True, text=True, timeout=5.0,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "/var/tmp/inkling2/proxy.py", None
     path = "/var/tmp/inkling2/proxy.py"
+    pid = "0"
     for token in out.split():
         if token.endswith(".py"):
             path = token
             break
-    started = None
     for line in out.splitlines():
-        if line.startswith("ExecMainStartTimestamp="):
-            value = line.split("=", 1)[1].strip()
-            if value:
-                try:
-                    parsed = datetime.strptime(value, "%a %Y-%m-%d %H:%M:%S %Z")
-                    started = parsed.replace(tzinfo=timezone.utc).timestamp()
-                except ValueError:
-                    pass
+        if line.startswith("MainPID="):
+            pid = line.split("=", 1)[1].strip()
             break
-    return path, started
+    return path, process_started(pid)
+
+
+def process_started(pid: str) -> float | None:
+    """When the running process began, from its own start time against boot time, or None.
+
+    Mirrors checks/guard-bytes-drift.py's _process_started: field 22 of /proc/<pid>/stat in clock ticks
+    after /proc/stat's btime. None when the pid is absent or unreadable, so the freshness guard reports
+    UNKNOWN rather than asserting a start time it does not have.
+    """
+    if not pid.isdecimal() or int(pid) <= 0:
+        return None
+    try:
+        raw = (Path("/proc") / pid / "stat").read_text()
+        start_ticks = int(raw.rsplit(") ", 1)[1].split()[19])
+        boot_line = next(row for row in (Path("/proc") / "stat").read_text().splitlines()
+                         if row.startswith("btime "))
+        boot_time = int(boot_line.split()[1])
+        ticks = os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+    return boot_time + start_ticks / ticks
 
 
 def resolve_live_proxy_path() -> str:
@@ -107,7 +128,11 @@ def server_log_age(path: str | None = None) -> float | None:
         return None
 
 def shim_guard(path: str | None = None) -> tuple[str, str] | None:
-    """Judge a shim's nameless-tool path without spending a completion or evicting a wake's context."""
+    """Judge a shim's nameless-tool path without spending a completion or evicting a wake's context.
+
+    Bounds the whole module read to 5 s: a hung interpreter on this shim must not spend the check's
+    timeout budget before the route is judged.
+    """
     source = path or PROXY_SOURCE or str(Path(__file__).resolve().parent.parent / "tools" / "inkling_proxy.py")
     try:
         spec = importlib.util.spec_from_file_location("_inkling_proxy_guard", source)
@@ -122,11 +147,19 @@ def shim_guard(path: str | None = None) -> tuple[str, str] | None:
         return "RED", "nameless declared tool changed the shim reply"
     return None
 
-def stale_running_bytes(path: str, started: float | None) -> tuple[str, str] | None:
-    """A shim written after the process started is not the code that process runs.
+def shim_freshness(path: str, started: float | None) -> tuple[str, str] | None:
+    """Is the shim the running process loaded older than that process itself?
 
-    A file copy over ExecStart without a restart leaves the old code in memory, so a clean file read alone
-    cannot call the route GREEN. Without the unit's start time the running bytes stay UNKNOWN.
+    The delivery path is atomic: it writes a release, renames it into place, then repoints
+    `runtime/current` to it. The unit imports ExecStart at start time, so a promotion replaces the file
+    the *next* start would read without touching the bytes this process loaded. Only a shim rewritten
+    in place after the process started can leave older code running, so the mtime rule is kept and the
+    comparison point moves from systemd's ExecMainStartTimestamp to the process's own start time.
+
+    The process start comes from /proc (see resolve_live_proxy), not systemd's timestamp: systemd's is
+    wall-clock and second-granular, and a promotion in the same second as the start would be
+    indistinguishable from a stale restart. Without a readable start time the running bytes stay
+    UNKNOWN, as before.
     """
     if started is None:
         return "UNKNOWN", f"proxy start time unavailable; running shim bytes unverified at {path}"
@@ -136,7 +169,7 @@ def stale_running_bytes(path: str, started: float | None) -> tuple[str, str] | N
         return "UNKNOWN", f"cannot stat running shim {path}: {exc}"
     if written > started + PROXY_START_TOLERANCE_S:
         return "RED", (f"shim at {path} written {written - started:.0f}s after the proxy started; "
-                       "running bytes are stale, restart the unit")
+                       "restart the unit")
     return None
 
 
@@ -191,7 +224,7 @@ def probe(url: str, model: str, deadline: float, upstream_health: str | None = D
         guard = shim_guard(LIVE_PROXY)
         if guard:
             return guard
-        stale = stale_running_bytes(LIVE_PROXY, LIVE_PROXY_STARTED)
+        stale = shim_freshness(LIVE_PROXY, LIVE_PROXY_STARTED)
         if stale:
             return stale
     if upstream_health:

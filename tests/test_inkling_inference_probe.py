@@ -13,7 +13,6 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from datetime import datetime, timedelta, timezone
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "inkling-inference-probe.py"
 # Keep the live server log out of the drills: the probe reads it for prefill progress.
@@ -161,13 +160,15 @@ def test_execstart_cutover_is_followed_while_the_stale_copy_stays_broken(tmp_pat
     stale.write_text("def parse_calls(text, tool_names):\n    return text, sorted(tool_names, key=len)\n")
 
     monkeypatch.delenv("INKLING_LIVE_PROXY", raising=False)
-    stamp = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime("%a %Y-%m-%d %H:%M:%S UTC")
-    shown = ("ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -I "
-             f"{pinned} ; ignore_errors=no }}\nExecMainStartTimestamp={stamp}\n")
+    started = time.time() - 600
+    os.utime(pinned, (started - 10, started - 10))
+    shown = (f"ExecStart={{ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -I {pinned} ; "
+             f"ignore_errors=no }}\nMainPID={os.getpid()}\n")
     monkeypatch.setattr(check.subprocess, "run",
                         lambda *a, **kw: SimpleNamespace(stdout=shown, returncode=0))
-    path, started = check.resolve_live_proxy()
-    assert path == str(pinned) and started > time.time()
+    monkeypatch.setattr(check, "process_started", lambda pid: started)
+    path, resolved = check.resolve_live_proxy()
+    assert path == str(pinned) and resolved == started
     monkeypatch.setattr(check, "LIVE_PROXY", path)
     monkeypatch.setattr(check, "LIVE_PROXY_STARTED", started)
 
@@ -199,15 +200,59 @@ def test_no_execstart_read_falls_back_to_the_legacy_path(monkeypatch):
     monkeypatch.setattr(check.subprocess, "run", refuse)
     assert check.resolve_live_proxy_path() == "/var/tmp/inkling2/proxy.py"
 
+
+def test_a_dead_main_pid_leaves_the_process_start_unknown(monkeypatch):
+    """No running process means no claim about which bytes it loaded: UNKNOWN, not stale.
+
+    A promotion repoints the symlink and the unit keeps running; a stopped unit has no start time to
+    compare the shim against, and that is undecidable rather than a fault.
+    """
+    check = _load()
+    monkeypatch.delenv("INKLING_LIVE_PROXY", raising=False)
+    shown = "ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 -I /shim.py }}\nMainPID=0\n"
+    monkeypatch.setattr(check.subprocess, "run",
+                        lambda *a, **kw: SimpleNamespace(stdout=shown, returncode=0))
+    assert check.resolve_live_proxy()[1] is None
+    assert check.process_started("") is None
+    assert check.process_started("not-a-pid") is None
+
+
 def test_a_shim_written_after_start_is_red_without_a_completion(tmp_path, monkeypatch):
-    """A file copy without a restart leaves old code running; the file alone must not read GREEN."""
+    """A shim rewritten in place after the process started leaves older code running: not GREEN."""
     shim = tmp_path / "proxy.py"
     shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
     monkeypatch.setenv("INKLING_LIVE_PROXY", str(shim))
     monkeypatch.setenv("INKLING_PROXY_STARTED", str(time.time() - 60))
     check = _load()
     verdict, detail = check.probe("http://127.0.0.1:1/v1/chat/completions", check.DEFAULT_MODEL, 1, None)
-    assert verdict == "RED" and "stale" in detail, detail
+    assert verdict == "RED" and "restart the unit" in detail, detail
+
+
+def test_a_promoted_symlink_swaps_bytes_without_pausing_running_code(tmp_path, monkeypatch):
+    """Delivery renames a new release and repoints runtime/current; the file mtime then postdates the
+    process start while the running bytes are exactly what the process imported. That must reach the route.
+
+    Evidence 2026-11-30 14:02Z: inkling-inference-probe read RED, "shim at .../runtime/current/tools/
+    inkling_proxy.py written 8895s after the proxy started", while the unit's ExecStart and its process
+    were both healthy; the promotion at 13:51:48Z came 8883 s after the unit's 11:23:34Z start.
+    """
+    release = tmp_path / "release"
+    release.mkdir()
+    shim = release / "proxy.py"
+    shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    started = time.time()
+    (tmp_path / "current").symlink_to(release, target_is_directory=True)
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(tmp_path / "current" / "proxy.py"))
+    monkeypatch.setenv("INKLING_PROXY_STARTED", str(started))
+    check = _load()
+    server = _serve(_Answer)
+    try:
+        verdict, detail = check.probe(f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+                                      check.DEFAULT_MODEL, 5, None)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert verdict == "GREEN", detail
 
 
 def test_unverifiable_running_bytes_are_unknown(tmp_path, monkeypatch):
@@ -222,7 +267,7 @@ def test_unverifiable_running_bytes_are_unknown(tmp_path, monkeypatch):
 
 
 def test_a_shim_older_than_the_unit_start_reaches_the_route(tmp_path, monkeypatch):
-    """A clean, old-enough shim must not be called stale before the route is judged."""
+    """A clean, written-before-start shim must not be called stale before the route is judged."""
     shim = tmp_path / "proxy.py"
     shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
     started = time.time() - 60
