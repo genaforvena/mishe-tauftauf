@@ -19,9 +19,43 @@ LOCK = threading.Lock()
 ALLOWED = {"max_tokens", "temperature", "top_p", "top_k", "min_p", "stop", "seed"}
 END = "<|end_message|>"
 KEEPALIVE_S = 30
+# Context window for inkling-2-mini direct mode (llama.cpp server n_ctx_slot)
+INKLING_CONTEXT_WINDOW = 100096
+# Reserve tokens for output (max_tokens default 2048 + headroom)
+INKLING_MAX_INPUT_TOKENS = INKLING_CONTEXT_WINDOW - 4096
 # What the health probe needs to judge the route without sending a request of its own (a probe evicts the cached
 # context of a running wake, and waits behind it in LOCK).
 ACTIVITY = {"busy": False, "progress": 0.0, "agent_reply": 0.0}
+
+
+def estimate_tokens(text: str | int) -> int:
+    """Rough token estimate: ~4 chars per token for English. Overestimates to be safe."""
+    if isinstance(text, int):
+        return max(1, text // 4)
+    return max(1, len(text) // 4)
+
+
+def estimate_messages_tokens(messages: list[dict]) -> int:
+    """Estimate tokens in a message list (including tool calls, names, etc.)."""
+    total_chars = 0
+    for m in messages:
+        # role + content
+        total_chars += len(m.get("role", ""))
+        content = m.get("content")
+        if isinstance(content, str):
+            total_chars += len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    total_chars += len(part.get("text", ""))
+        # tool_calls
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            total_chars += len(fn.get("name", ""))
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                total_chars += len(args)
+    return estimate_tokens(total_chars)
 
 
 def activity(now=None):
@@ -239,6 +273,14 @@ def upstream_request(req, stream):
     body["messages"] = fix_messages(req.get("messages", []))
     tools = harden_tools(req.get("tools") or [])
     sign_as_self(body["messages"])
+    
+    # Check input token estimate against context window
+    est_tokens = estimate_messages_tokens(body["messages"])
+    if est_tokens > INKLING_MAX_INPUT_TOKENS:
+        dbg("context_overflow", {"est_tokens": est_tokens, "max": INKLING_MAX_INPUT_TOKENS})
+        # We still forward; the upstream will reject with a clear error.
+        # This logs the condition so wake-waste can name it.
+    
     looping = repeats(req.get("messages", []))
     circle = circling(req.get("messages", []))
     if looping >= NUDGE_AT or circle:

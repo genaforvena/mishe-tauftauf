@@ -73,6 +73,8 @@ def classify(ev):
         # Naming that class in the signal lets a reader see the cause without opening the transcript
         # (docs wake 2026-11-30 01:22Z: inkling-2-mini discarded after a 30-minute slot).
         return "silent stall"
+    if "context overflow" in reason or "exceeds the available context" in reason:
+        return "context overflow"
     if ev["outcome"].startswith("timeout"):
         return "timeout"
     return "no yield"

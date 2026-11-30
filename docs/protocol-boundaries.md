@@ -188,13 +188,13 @@ router consumes:
   on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
   subscription, or HTTP 429. When the tail cannot be read, the wake still counts as a
   yield-less wake without the provider label, and the message names the missing detail
-  as unclassified rather than inventing a cause. For short OMP and Codex streams,
-  `wake-waste` reads the decoded events for completed tools. Without a completed
   tool, a missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.
   For a Codex no-yield wake, `wake-waste` also reads the stream for a spent quota
   (`engine_codex.py`'s `spent_quota_after_effect`) and names it `codex quota spent`;
   when the quota detail cannot be read, the wake still counts as a yield-less wake and
   the message names the missing detail as unclassified.
+  For an Inkling wake that exceeds the local context window, `wake-waste` names the
+  cause `context overflow` from the upstream `exceeds the available context size` error.
   `load_json` decodes the route table at every wake start. It retries a torn in-place edit for up
   to 30 seconds (`ROUTE_TORN_READ_RETRY_S`, 250 ms poll), then fails with a `ValueError` naming
   `routes.json`; other JSON readers fail on the first bad decode. A table that stays invalid
