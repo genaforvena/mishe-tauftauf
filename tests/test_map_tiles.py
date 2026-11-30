@@ -88,8 +88,25 @@ def test_measured_room_size_raises_confidence_without_a_label_or_door():
     model = _model(_state({}), floor=floor)
     assert model["confidence"]["level"] == "MEDIUM"
     lines = [line.strip() for line in model["status"]]
+    assert "rooms measured 1 of 2 (1 room size still assumed)" in lines
     assert "door position UNKNOWN" in lines
     assert "people with a fresh label 0 of 3" in lines
+    assert ("remaining geometry: measure 1 more room's width and depth; "
+            "labels/doors do not change it") in lines
+    assert not any("to raise LOW" in line or "sizes are assumed" in line for line in lines)
+
+
+def test_fully_measured_confidence_names_complete_geometry_without_a_false_next_level():
+    floor = json.loads(json.dumps(FLOOR))
+    for room in floor["rooms"]:
+        room["width_m"]["provenance"] = "measured"
+        room["depth_m"]["provenance"] = "measured"
+    model = _model(_state({}), floor=floor)
+    assert model["confidence"]["level"] == "MEDIUM"
+    lines = [line.strip() for line in model["status"]]
+    assert "rooms measured 2 of 2 (all sizes measured)" in lines
+    assert "all drawn room sizes measured; labels/doors do not change the level" in lines
+    assert not any("remaining geometry" in line or "to raise LOW" in line for line in lines)
 
 
 def test_assumed_geometry_is_dashed_and_has_no_solid_wall():

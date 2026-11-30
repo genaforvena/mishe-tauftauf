@@ -581,10 +581,25 @@ def _map_confidence(m, floor, state):
                      for d in doors)
     fresh = sum(1 for p in PEOPLE if (m.get("person", {}).get(p) or {}).get("kind") == "fresh")
     level = "LOW" if measured == 0 else "MEDIUM"
-    why = ["rooms measured %d of %d (sizes are assumed)" % (measured, len(rooms)),
+    remaining = len(rooms) - measured
+    if measured == 0:
+        sizes = "sizes are assumed"
+    elif remaining:
+        sizes = "%d room size%s still assumed" % (remaining, "" if remaining == 1 else "s")
+    else:
+        sizes = "all sizes measured"
+    if level == "LOW":
+        hint = "to raise LOW: measure one room's width and depth; labels/doors do not change it"
+    elif remaining:
+        hint = ("remaining geometry: measure %d more room%s width and depth; "
+                "labels/doors do not change it" % (
+                    remaining, "'s" if remaining == 1 else "s'"))
+    else:
+        hint = "all drawn room sizes measured; labels/doors do not change the level"
+    why = ["rooms measured %d of %d (%s)" % (measured, len(rooms), sizes),
            "door position %s" % ("known" if door_known else "UNKNOWN"),
            "people with a fresh label %d of %d" % (fresh, len(PEOPLE)),
-           "to raise LOW: measure one room's width and depth; labels/doors do not change it"]
+           hint]
     return {"level": level, "why": why}
 
 
