@@ -103,6 +103,12 @@ watchdog past the deadline), `timeout` (another timeout) or `no yield` (work evi
 yield). These say which boundary ended the wake, not why the engine went quiet; read the wake's
 work record and stream for that.
 
+For each candidate the message also carries the router's latest recorded recovery state when the
+ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
+count. A first timeout cools one role only, so another role can still select the candidate; a repeat
+cools it for every role with a doubled wait. The note describes what the router recorded, not proof
+that the model is healthy when the wait ends.
+
 Recover the last investigated RED sample and its UTC time from the producer journal.
 Each run replaces the detail file, so use the journal for earlier samples.
 

@@ -7,6 +7,9 @@ still owed. It reads the engine routing ledger and retained streams. A timeout, 
 without a yield, or a short OMP or Codex stream showing a completed tool without a yield can make the
 check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
 and a spent Codex quota label no-yield cases.
+For each candidate the message also carries the router's latest recorded cool-off scope, duration and
+repeat count when the ledger has them: a reader can tell whether a bad candidate is cooled for every
+role or only for the one that failed.
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 
@@ -37,9 +40,24 @@ def decode(line):
         ev = json.loads(line)
         at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
-                "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at}
+                "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at,
+                "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats")}
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def recovery_note(ev):
+    """Router cool-off recorded with a discard: scope, duration and repeat count, or empty."""
+    scope = ev.get("scope")
+    off = ev.get("cool_off_s")
+    if scope not in ("role", "all", "account") or isinstance(off, bool) or not isinstance(off, (int, float)) or off <= 0:
+        return ""
+    who = "all roles" if scope == "all" else f"role {ev.get('role', '?')}" if scope == "role" else "account"
+    note = f"cooled {who} for {off:g}s"
+    repeats = ev.get("repeats")
+    if isinstance(repeats, int) and not isinstance(repeats, bool) and repeats > 0:
+        note += f" (repeat {repeats})"
+    return note
 
 
 def classify(ev):
@@ -100,7 +118,7 @@ def short_stream_work(stream, key):
 def evaluate(events, home, now):
     """Return (exit_code, message, stable incident digest) for decoded ledger events."""
     per_key = defaultdict(lambda: {"count": 0, "classes": defaultdict(int), "roles": set(),
-                                   "bytes": 0, "newest_at": 0.0})
+                                   "bytes": 0, "newest_at": 0.0, "recovery": ""})
     incidents = {}
     unavailable = []
     malformed = 0
@@ -151,6 +169,8 @@ def evaluate(events, home, now):
         slot["classes"][cause] += 1
         slot["roles"].add(ev["role"])
         slot["bytes"] += size
+        if ev["at"] >= slot["newest_at"]:
+            slot["recovery"] = recovery_note(ev)
         slot["newest_at"] = max(slot["newest_at"], ev["at"])
         row = json.dumps([ev["role"], ev["wake"], ev["at"], ev["key"], ev["outcome"]],
                          separators=(",", ":"))
@@ -167,7 +187,8 @@ def evaluate(events, home, now):
     for key, slot in ranked:
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
         parts.append(f"{key}: {slot['count']} discarded wake(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
-                     f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago")
+                     f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
+                     + (f"; recovery: {slot['recovery']}" if slot["recovery"] else ""))
     total = sum(s["count"] for _, s in ranked)
     if incidents:
         # A new discard has a later timestamp; expirations of older rows leave the newest untouched.

@@ -1635,7 +1635,7 @@
         "subscribers": ["health"],
         "wake_on": "state"
       },
-      "covers": "a wake in the last two hours ended by timeout, or without a yield after a stream of a megabyte or more or with a completed tool in an OMP or Codex stream; RED rolls these discarded wakes up per candidate (engine/model/account) with cause class, count, roles, minutes and size for attribution and follow-up, and declares a stable event from the newest discard so a new arrival under an existing RED creates a new edge while an older discard aging out does not; UNKNOWN when the ledger, a required stream, or short OMP or Codex completion evidence is unavailable and there is no confirmed case",
+      "covers": "a wake in the last two hours ended by timeout, or without a yield after a stream of a megabyte or more or with a completed tool in an OMP or Codex stream; RED rolls these discarded wakes up per candidate (engine/model/account) with cause class, count, roles, minutes and size for attribution and follow-up, plus the router's recorded cool-off scope, duration and repeat count for the newest discard so a reader can see recovery readiness, and declares a stable event from the newest discard so a new arrival under an existing RED creates a new edge while an older discard aging out does not; UNKNOWN when the ledger, a required stream, or short OMP or Codex completion evidence is unavailable and there is no confirmed case",
       "replaces": []
     },
     {

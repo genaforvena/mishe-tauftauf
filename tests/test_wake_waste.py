@@ -18,8 +18,9 @@ DEAD = "omp:nvidia/nvidia/nemotron-3-ultra-550b-a55b:-"
 GO = "omp:opencode-go/hy4-flash-free:-"
 
 
-def ev(key=HARD, role="pub", outcome="timeout", reason="exceeded 2100s (hard cap)", at=NOW - 60, wake="w1"):
-    return {"event": "outcome", "outcome": outcome, "reason": reason, "role": role, "key": key, "wake": wake, "at": at}
+def ev(key=HARD, role="pub", outcome="timeout", reason="exceeded 2100s (hard cap)", at=NOW - 60, wake="w1", **extra):
+    return {"event": "outcome", "outcome": outcome, "reason": reason, "role": role, "key": key, "wake": wake, "at": at,
+            **extra}
 
 
 def test_empty_window_is_green(tmp_path):
@@ -45,6 +46,30 @@ def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     assert code == 2 and "silent stall" in msg
     _, hard_msg, _ = mod.evaluate([ev(wake="hard")], tmp_path, NOW)
     assert "silent stall" not in hard_msg
+
+def test_repeat_cool_off_names_recovery_scope_after_two_losses(tmp_path):
+    # 2026-11-30: a docs silent stall cooled only its role; genome reused the candidate 2.5 min later.
+    first = ev(wake="stall", at=NOW - 600, reason="silent 600s before the 1800s deadline (no live child)",
+               scope="role", cool_off_s=1800, repeats=1)
+    second = ev(wake="watchdog", at=NOW - 60, role="genome", reason="exceeded 1800s (no output for 300s)",
+                scope="all", cool_off_s=3600, repeats=2)
+    code, msg, _ = mod.evaluate([first, second], tmp_path, NOW)
+    assert code == 2 and "silent stall" in msg and "no output" in msg
+    assert "recovery: cooled all roles for 3600s (repeat 2)" in msg
+
+
+def test_first_role_scoped_cool_off_is_named(tmp_path):
+    loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
+    _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
+    assert "recovery: cooled role docs for 1800s (repeat 1)" in msg
+    assert "cooled all" not in msg
+
+
+def test_invalid_cool_off_fields_do_not_add_a_recovery_claim(tmp_path):
+    loss = {**ev(), "scope": "all", "cool_off_s": "unknown", "repeats": None}
+    _, msg, _ = mod.evaluate([loss], tmp_path, NOW)
+    assert "recovery:" not in msg
+
 
 
 def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
