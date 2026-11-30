@@ -6,7 +6,7 @@ reconcile. This reports the retained two-hour history; it does not assert that l
 still owed. It reads the engine routing ledger and retained streams. A timeout, a megabyte of output
 without a yield, or a short OMP or Codex stream showing a completed tool without a yield can make the
 check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
-label no-yield cases.
+and a spent Codex quota label no-yield cases.
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 

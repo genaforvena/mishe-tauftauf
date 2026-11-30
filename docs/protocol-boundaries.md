@@ -190,6 +190,10 @@ router consumes:
   as unclassified rather than inventing a cause. For short OMP and Codex streams,
   `wake-waste` reads the decoded events for completed tools. Without a completed
   tool, a missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.
+  For a Codex no-yield wake, `wake-waste` also reads the stream for a spent quota
+  (`engine_codex.py`'s `spent_quota_after_effect`) and names it `codex quota spent`;
+  when the quota detail cannot be read, the wake still counts as a yield-less wake and
+  the message names the missing detail as unclassified.
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
