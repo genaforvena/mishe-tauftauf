@@ -272,6 +272,7 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   the line names the measured count and the span of those rows, for example `5 of last 10 probes
   (14 min) measured`: the minutes come from the five phase-measured probes, not all ten web-good
   probes that supplied the web median.
+- `SLOW SINCE`: since when the secure handshake has stayed above 600 ms (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the newest hour while each hour's median stays slow; an hour with fewer than three measured rows is UNKNOWN and ends the run, so the start is then only `at least`, and the start of the loaded window also ends it. When the newest hour is not slow it says `not slow in the newest hour (median N ms)`; with no measured rows, or too few in the newest hour, it says UNKNOWN. When a probe silence longer than 15 minutes (`PROBE_GAP_S`) sits just before that start, the line names the gap (`no probes 11-29 07:16Z–11:09Z`) and what the earlier measured hours showed — `earlier slow too`, `earlier not slow` or `earlier UNKNOWN`. The resume time is not the onset: a gap must not be read as a fresh start of the slowdown.
 - `USUAL`: is the web slower than usual? The recent figure is the **median of the last ten web
   samples**, and the line names that window — `last 10 probes (31 min)` — because at the current
   cadence it covers about half an hour, not the instant: the `gstatic.com` and `cloudflare.com`
