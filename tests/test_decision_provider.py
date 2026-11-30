@@ -166,12 +166,15 @@ class ProviderTests(unittest.TestCase):
         decision = dp.decide(self.provider(), "q", "pick", "state", CRITERIA, threshold=0.8, post=fake)
         self.assertIsNone(decision.choice)
         self.assertIn("escalate to a mind", decision.reason)
+        self.assertEqual(decision.proposed, "alpha")
+        self.assertAlmostEqual(decision.probabilities["alpha"], 0.5)
 
     def test_escape_option_is_a_non_decision(self):
         fake = _Fake(_answer("q", "unclear", {"alpha": 0.1, "beta": 0.1, "unclear": 0.8}, 0.9))
         decision = dp.decide(self.provider(), "q", "pick", "state", CRITERIA, threshold=0.5, post=fake)
         self.assertFalse(decision.decided)
         self.assertEqual(decision.choice, dp.UNCLEAR)
+        self.assertEqual(decision.proposed, dp.UNCLEAR)
 
     def test_malformed_answers_are_unknown_with_a_reason(self):
         cases = {
@@ -186,6 +189,7 @@ class ProviderTests(unittest.TestCase):
                 decision = dp.decide(self.provider(), "q", "pick", "state", CRITERIA, threshold=0.5, post=_Fake(body))
                 self.assertIsNone(decision.choice)
                 self.assertIn(expected, decision.reason)
+                self.assertIsNone(decision.proposed)
 
     def test_bad_inputs_never_reach_the_transport(self):
         fake = _Fake(b"{}")

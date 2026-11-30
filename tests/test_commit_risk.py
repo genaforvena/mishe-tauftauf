@@ -219,14 +219,18 @@ class CommitRiskTests(unittest.TestCase):
     def test_low_confidence_or_escape_escalates(self):
         low = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root), post=_post("routine", 0.4))
         self.assertEqual((low["label"], low["source"]), (None, "escalate"))
+        self.assertEqual(low["proposed_label"], "routine")
+        self.assertEqual(low["probabilities"]["routine"], 1.0)
         escape = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root),
                              post=_post(dp.UNCLEAR, 0.95))
         self.assertEqual((escape["label"], escape["source"]), (None, "escalate"))
+        self.assertEqual(escape["proposed_label"], dp.UNCLEAR)
 
     def test_failure_drill_missing_provider_escalates_not_defaults(self):
         result = cr.classify("x", ["src/mishe_tauftauf/feed.py"], None)
         self.assertEqual((result["label"], result["source"]), (None, "escalate"))
         self.assertEqual(result["reason"], "no decision provider")
+        self.assertNotIn("proposed_label", result)
 
     def test_missing_key_file_is_unknown_and_escalates(self):
         result = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root, key=False))

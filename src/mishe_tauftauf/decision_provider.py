@@ -100,13 +100,17 @@ class Provider:
 
 @dataclass(frozen=True)
 class Decision:
-    """One choice answer. choice is None when the rung cannot decide."""
+    """One choice answer. choice is None when the rung cannot decide.
+
+    proposed keeps the offered answer in that case. Callers may log it as evidence, but must not act on it.
+    """
 
     question: str
     choice: str | None
     probabilities: dict[str, float] = field(default_factory=dict)
     confidence: float | None = None
     reason: str = ""
+    proposed: str | None = None
 
     @property
     def decided(self) -> bool:
@@ -429,10 +433,12 @@ def decide(provider: Provider, question: str, instructions: str, state: str, cri
         return Decision(question, None, reason=reason)
     choice, probabilities, confidence = answer["choice"], answer["probabilities"], answer["confidence"]
     if choice == UNCLEAR:
-        return Decision(question, UNCLEAR, probabilities, confidence, "model chose the escape option")
+        return Decision(question, UNCLEAR, probabilities, confidence, "model chose the escape option",
+                        proposed=choice)
     if confidence < threshold:
         return Decision(question, None, probabilities, confidence,
-                        f"confidence {confidence:.2f} below threshold {threshold:.2f}; escalate to a mind")
+                        f"confidence {confidence:.2f} below threshold {threshold:.2f}; escalate to a mind",
+                        proposed=choice)
     return Decision(question, choice, probabilities, confidence, "decided")
 
 

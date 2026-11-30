@@ -24,7 +24,7 @@ Terms used below:
 
 Each System 1 decision has a registry entry: its question, its criteria text, the model, a confidence threshold, and a log of every answer. The log keeps `outcome` null until a later real outcome is joined, so the threshold is calibrated from evidence, not assumed.
 
-Commit-risk is the only live System 1 entry. It is advisory: it never gates delivery. A missing or failing decision service degrades to the mind path and leaves the signal UNKNOWN, but no `escalate` row is written for a commit it did not answer: `record_new` leaves that commit out of the ledger so a later pass asks again. Work does not stop.
+Commit-risk is the only live System 1 entry. It is advisory: it never gates delivery. A missing or failing decision service degrades to the mind path and leaves the signal UNKNOWN, but no `escalate` row is written for a commit it did not answer: `record_new` leaves that commit out of the ledger so a later pass asks again. Work does not stop. When the service answers but stays below the threshold, or picks the escape option, the row keeps `label: null` and records the offered answer as `proposed_label` with its `probabilities`; a mind still reads the commit. Escalation rows written before 2026-11-30 lack those fields.
 
 ## Commit-risk: question, criteria and threshold
 
@@ -43,6 +43,7 @@ The System 0 path rules are the `RULES` table in `src/mishe_tauftauf/commit_risk
 - Residual that stays with the model: `tools/root-migration-flip.sh` and `duties.json`. A `duties.json` change follows which duty changed, not the file, so no path regex can classify it.
 
 Threshold: 0.7, not calibrated. Below it a commit escalates to a mind. `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history proxy (a later fix or revert on the same paths within 72 h). The hourly `commit-risk` duty calls that measurement on its own ledger and fills scored rows as `outcome` (`clean` or `followed`) with `outcome_basis`; it does not fill missing, pending or unscored rows, and it leaves a row with a different non-null `outcome_basis` unchanged. `commit-risk-outcomes --repo … --ledger … --write` remains an opt-in standalone backfill for an existing ledger. On 2026-11-29, 1528 of 1616 rows were paired (140 followed); a second run filled none. The proxy measures fix-ups, not classification correctness: follow-up tracks the commit's label, not the model's confidence, and no aged model-labelled row fell below 0.7. The threshold stays 0.7 until an outcome that measures a wrong decision exists.
+From 2026-11-30 onward, escalated rows also keep the model's offered answer as `proposed_label` and its `probabilities`; that evidence is never acted on, so the threshold above remains uncalibrated.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 

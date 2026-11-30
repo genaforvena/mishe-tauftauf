@@ -81,7 +81,13 @@ def classify(subject: str, paths: list[str], provider: dp.Provider | None, *, po
     if decision.decided:
         return {"label": decision.choice, "source": "system1", "confidence": decision.confidence,
                 "reason": decision.reason}
-    return {"label": None, "source": "escalate", "confidence": decision.confidence, "reason": decision.reason}
+    result = {"label": None, "source": "escalate", "confidence": decision.confidence,
+              "reason": decision.reason}
+    if decision.proposed is not None:
+        # Evidence for threshold calibration only: the commit still goes to a mind.
+        result["proposed_label"] = decision.proposed
+        result["probabilities"] = dict(decision.probabilities)
+    return result
 
 
 def record(home: pathlib.Path, sha: str, result: dict, *, now: float | None = None) -> None:
