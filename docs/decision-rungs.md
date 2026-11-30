@@ -46,6 +46,8 @@ Threshold: 0.7, not calibrated. Below it a commit escalates to a mind. `src/mish
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
+Rung search is a System 0 replay, not a hand-done mind task: `checks/system1-rung-candidates.py --repo . --home SITE` reads the decided rows of this ledger, replays their changed paths from git, and reports any path a new `RULES` entry could settle — an uncovered path with at least three decided answers, one label and no disagreement. Escalations have no label and pathless merges have no paths, so neither is tallied; a decided row whose commit is missing makes the check UNKNOWN, never "no candidate". On 2026-11-30 the replay read 359 decided rows over 343 paths and found 0 candidates. A candidate is evidence for a rule change, not an automatic edit: the proposed rule is replayed against the ledger before it lands.
+
 ## Retired System 1 entries
 
 ### DM triage

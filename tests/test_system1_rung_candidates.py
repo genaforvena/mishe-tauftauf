@@ -1,0 +1,126 @@
+"""Controlled-failure tests for checks/system1-rung-candidates.py (stdlib only)."""
+import importlib.util
+import subprocess
+from pathlib import Path
+
+import pytest
+
+CHECK = Path(__file__).resolve().parents[1] / "checks" / "system1-rung-candidates.py"
+spec = importlib.util.spec_from_file_location("system1_rung_candidates", CHECK)
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+
+def _rows(*triples):
+    """(sha, label, paths) triples as decided ledger rows."""
+    return [{"sha": sha, "source": "system1", "label": label} for sha, label, _ in triples]
+
+
+def _paths(monkeypatch, triples):
+    table = {sha: paths for sha, _, paths in triples}
+
+    def changed_paths(repo, sha):
+        return "", table[sha]
+
+    monkeypatch.setattr(check.text, "changed_paths", changed_paths)
+
+
+def test_three_consistent_uncovered_rows_are_a_candidate(monkeypatch):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    report = check.replay(_rows(*triples), Path("."))
+    assert report["candidates"] == [{"path": "tools/new_tool.py", "label": "ordinary", "rows": 3}]
+    assert report["decided"] == 3 and not report["missing"]
+
+
+def test_two_rows_stay_below_the_bar(monkeypatch):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(2)]
+    _paths(monkeypatch, triples)
+    assert check.replay(_rows(*triples), Path("."))["candidates"] == []
+
+
+def test_disagreement_is_not_a_candidate(monkeypatch):
+    triples = [("s1", "ordinary", ["tools/new_tool.py"]),
+               ("s2", "delivery-path", ["tools/new_tool.py"]),
+               ("s3", "ordinary", ["tools/new_tool.py"])]
+    _paths(monkeypatch, triples)
+    assert check.replay(_rows(*triples), Path("."))["candidates"] == []
+
+
+def test_a_ruled_path_is_already_settled(monkeypatch):
+    triples = [(f"s{i}", "delivery-path", ["src/mishe_tauftauf/release_promotion.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    assert check.replay(_rows(*triples), Path("."))["candidates"] == []
+
+
+def test_escalations_and_merges_do_not_count(monkeypatch):
+    _paths(monkeypatch, [("s1", "ordinary", [])])
+    rows = [{"sha": "s1", "source": "escalate", "label": None},
+            {"sha": "missing", "source": "escalate", "label": None},
+            {"sha": "s1", "source": "system1", "label": None}]
+    report = check.replay(rows, Path("."))
+    assert report["decided"] == 0 and report["merges"] == 0 and not report["missing"]
+
+
+def test_merge_with_no_paths_is_counted_not_a_candidate(monkeypatch):
+    triples = [(f"s{i}", "ordinary", []) for i in range(3)]
+    _paths(monkeypatch, triples)
+    report = check.replay(_rows(*triples), Path("."))
+    assert report["merges"] == 3 and report["candidates"] == []
+
+
+def test_missing_commit_is_reported_not_dropped(monkeypatch):
+    def missing(repo, sha):
+        raise subprocess.CalledProcessError(128, "git show")
+
+    monkeypatch.setattr(check.text, "changed_paths", missing)
+    rows = [{"sha": "gone", "source": "system1", "label": "ordinary"}]
+    report = check.replay(rows, Path("."))
+    assert report["missing"] == ["gone"] and report["candidates"] == []
+
+
+def test_evaluate_is_unknown_when_a_decided_sha_is_missing(monkeypatch, tmp_path):
+    def missing(repo, sha):
+        raise subprocess.CalledProcessError(128, "git show")
+
+    monkeypatch.setattr(check.text, "changed_paths", missing)
+    ledger = tmp_path / "decision-log" / "commit-risk.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text('{"sha":"gone","source":"system1","label":"ordinary"}\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 2 and "gone" in reason
+
+
+def test_evaluate_done_with_no_candidate(monkeypatch, tmp_path):
+    _paths(monkeypatch, [("s", "ordinary", ["src/mishe_tauftauf/release_promotion.py"])])
+    ledger = tmp_path / "decision-log" / "commit-risk.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text('{"sha":"s","source":"system1","label":"routine"}\n', encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0 and "0 uncovered" in reason
+
+
+@pytest.mark.parametrize("reason", ["repo", "ledger", "empty"])
+def test_evaluate_unknown_on_unreadable_or_empty_inputs(tmp_path, reason):
+    ledger = tmp_path / "decision-log" / "commit-risk.jsonl"
+    if reason != "ledger":
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text("" if reason == "empty" else '{"sha":"s"}\n', encoding="utf-8")
+    repo = tmp_path if reason != "repo" else tmp_path / "missing"
+    assert check.evaluate(repo, ledger)[0] == 2
+
+
+def test_main_exit_codes_and_reasons(tmp_path, monkeypatch, capsys):
+    _paths(monkeypatch, [("s", "routine", ["src/mishe_tauftauf/release_promotion.py"])])
+    home = tmp_path / "home"
+    ledger = home / "decision-log" / "commit-risk.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text('{"sha":"s","source":"system1","label":"routine"}\n', encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    assert check.main(["--repo", str(repo), "--home", str(home)]) == 0
+    assert "DONE" in capsys.readouterr().out
+    assert check.main(["--repo", str(repo), "--home", str(tmp_path / "none")]) == 2
+    assert "UNKNOWN" in capsys.readouterr().out
