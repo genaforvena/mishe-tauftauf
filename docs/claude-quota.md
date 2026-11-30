@@ -34,10 +34,12 @@ Hooks and automatic updates are disabled for this read. It reads no credentials.
 The result is `operator/budget/claude-native-quota.json`. Every attempt retains
 its original stdout/stderr and previous observation in `operator/budget/native-evidence/`.
 A failed read publishes no current windows into `engine/budget.json`: the budget producer
-reads windows only from a `FRESH` tap. The raw tap can still hold a readable seven-day
-window from an `UNKNOWN` sample, but it is not published as current. Last-good readings
-remain evidence and cannot establish budget readiness. The producer should run at least
-every ten minutes.
+judges each window by its own numeric fields, not the tap's overall state (2026-11-30). A
+sample whose five-hour window reports no reset is genuinely unmeasured for that window, but
+its seven-day reading still publishes, and the account is labelled `STALE` rather than
+`FRESH` while any window is unproven. A window that maps never fabricates a reading from a
+0% sample. Last-good readings remain evidence and cannot establish budget readiness. The
+producer should run at least every ten minutes.
 The producer and the budget pane expire readings after fifteen minutes (`MAX_AGE_S`
 900 s). Senses owns acquisition failures. The `budget-claude` signal carries the
 verdict and names the window and rule that triggered a RED. The tracked publisher registers

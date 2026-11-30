@@ -216,10 +216,13 @@ only that file and computes nothing itself.
   failures: `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
   `0% used` with no reset just after a reset) and `quota reset is expired or outside its window`
   (the minute-rounded reset stamp falls just outside the 60 s tolerance). Both clear on the next
-  sample. The seven-day value is readable in the native text but is deliberately not published
-  from an untrusted sample. Escalate only on more than two consecutive `UNKNOWN` samples, or a
-  missing seven-day value in an otherwise readable sample; widening the reset tolerance or the
-  trust rule to erase the blip would publish the previous window's usage as current.
+sample. With per-window mapping (2026-11-30) the seven-day value IS published from such a
+sample: the producer judges each window by its own numeric fields, publishes the seven-day
+reading, and keeps the account `STALE` (not `FRESH`) while the five-hour window is unproven,
+so a missing window never masquerades as fully measured. Escalate only on more than two
+consecutive `UNKNOWN` samples, or a missing seven-day value in an otherwise readable sample;
+widening the reset tolerance or the trust rule to erase the blip would publish the previous
+window's usage as current.
 - **`free_models`** are the `routes.json` candidates with `free: true` / `account: null`.
   They get their own rows and MUST NOT be summed into any paid account window. Their
   verdict is `FREE` with `no limit known`, plus turns/h and last outcome. A free row's
