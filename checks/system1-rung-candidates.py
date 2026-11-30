@@ -62,13 +62,15 @@ def full_ledger_effect(rows, commits, path, label):
     ``commits`` maps a SHA to ``(subject, changed paths)`` from one git log.
     System 0 labels are compared before and after the rule, so a rule added
     since a row was recorded does not look like a flip; stale rows are counted
-    separately. An escalation that becomes decided is a saving, not a flip.
+    separately. An escalation that becomes decided is a saving, not a flip;
+    ones where the model chose the escape option are counted apart, because a
+    rule cannot claim the model agreed with that decision.
     """
     def proposed_label(changed_path):
         return label if changed_path == path else text.path_label(changed_path)
 
     counts = {"system0_flips": 0, "escalations_settled": 0,
-              "stale_system0": 0, "missing": 0}
+              "escape_settled": 0, "stale_system0": 0, "missing": 0}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("sha"), str):
             counts["missing"] += 1
@@ -88,6 +90,8 @@ def full_ledger_effect(rows, commits, path, label):
                 counts["system0_flips"] += 1
         elif source == "escalate" and before is None and after is not None:
             counts["escalations_settled"] += 1
+            if "escape" in str(row.get("reason") or "").lower():
+                counts["escape_settled"] += 1
     return counts
 
 
@@ -182,7 +186,8 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
                 f"{c['disagreements']} disagreements) [full ledger: "
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
-                f"{e['stale_system0']} stale, {e['missing']} missing]"
+                f"{e['stale_system0']} stale, {e['missing']} missing, "
+                f"{e['escape_settled']} model escape choices]"
                 for c, e in zip(found, effects)
             )
             if missing_full:

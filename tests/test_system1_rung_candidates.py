@@ -164,7 +164,7 @@ def test_full_ledger_audit_counts_a_subject_rule_flip():
     commits = {"s": ("delivery: fixture", ["tools/new_tool.py", "docs/notes.md"])}
     rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]
     effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
-    assert effect == {"system0_flips": 1, "escalations_settled": 0,
+    assert effect == {"system0_flips": 1, "escalations_settled": 0, "escape_settled": 0,
                       "stale_system0": 0, "missing": 0}
 
 
@@ -173,6 +173,31 @@ def test_full_ledger_audit_counts_newly_settled_escalation():
     rows = [{"sha": "s", "source": "escalate", "label": None}]
     effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
     assert effect["escalations_settled"] == 1 and effect["system0_flips"] == 0
+
+
+def test_full_ledger_audit_separates_escape_choices_from_settlements():
+    commits = {"escape": ("fixture", ["tools/new_tool.py"]),
+               "low": ("fixture", ["tools/new_tool.py"])}
+    rows = [
+        {"sha": "escape", "source": "escalate", "label": None,
+         "reason": "model chose the escape option"},
+        {"sha": "low", "source": "escalate", "label": None,
+         "reason": "confidence 0.4 below threshold 0.70; escalate to a mind"},
+    ]
+    effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
+    assert effect["escalations_settled"] == 2 and effect["escape_settled"] == 1
+
+
+def test_evaluate_reports_escape_choices_separately(monkeypatch, tmp_path):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    rows = _rows(*triples) + [dict(row, source="escalate", label=None,
+                                  reason="model chose the escape option") for row in _rows(*triples)]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "3 escalations settled, 0 stale, 0 missing, 3 model escape choices" in reason
 
 
 def test_full_ledger_audit_separates_stale_labels_from_flips():
