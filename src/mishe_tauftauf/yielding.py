@@ -253,7 +253,9 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
                               and (not isinstance(observed_at, (int, float))
                                    or known["created"] >= observed_at))
             if current_answer:
-                intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"], note="Known incident disposition expires; choose action")
+                intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
+                               note=f"Known disposition for {name} expires; in the wake that carries this "
+                                    f"intention re-read `mishe signal show {name}` and renew or clear it before yielding")
                 intentions.remove(home, role, f"reoffer-{name}")
             elif sig.state != "OK" or sig.value == "RED":       # level: a standing fault returns
                 intentions.remove(home, role, f"disposition-{name}")

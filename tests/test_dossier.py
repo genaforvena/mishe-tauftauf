@@ -251,6 +251,20 @@ def test_detail_is_bounded_to_its_tail(tmp_path):
     assert "TAIL-LINE" in out and "HEAD" not in out and "(truncated)" in out
 
 
+def test_due_disposition_recheck_shows_its_deadline_and_action(tmp_path):
+    """Health's 2026-11-30 finding: a consumed recheck intention was left unacted on for hours."""
+    from mishe_tauftauf import intentions
+    intentions.add(tmp_path, "steward", "disposition-budget-codex",
+                   note="Known disposition for budget-codex expires; re-read signal and renew or clear it",
+                   due=1000)
+    snap = owed.Snapshot(consumed=["disposition-budget-codex"])
+    out = dossier.build(tmp_path, "steward", snap, key="k", now=1000, mail=[])
+    assert "disposition-budget-codex (due 1970-01-01T00:16Z)" in out
+    assert "renew or clear" in out and "due disposition recheck is work for this wake" in out
+    clean = dossier.build(tmp_path, "steward", owed.Snapshot(), key="k", now=1000, mail=[])
+    assert "due disposition recheck is work" not in clean
+
+
 def test_ending_names_the_one_hour_red_reoffer_default(tmp_path):
     (tmp_path / "walls").mkdir()
     out = dossier.build(tmp_path, "genome", owed.Snapshot(), key="example", now=100, mail=[])

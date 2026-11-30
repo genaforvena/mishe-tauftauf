@@ -216,8 +216,16 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
     if not snap.signal_revs:
         out.append("(none)")
     out += ["", "## Due intentions", ""]
-    notes = {i["id"]: i["note"] for i in intentions.list_(home, role)}
-    out += [f"- {i}: {notes.get(i, '')}" for i in snap.consumed] or ["(none)"]
+    entries = {i["id"]: i for i in intentions.list_(home, role)}
+    for i in snap.consumed:
+        due = entries.get(i, {}).get("due")
+        at = f" (due {time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(due))})" if isinstance(due, (int, float)) else ""
+        out.append(f"- {i}{at}: {entries.get(i, {}).get('note', '')}")
+    if not snap.consumed:
+        out.append("(none)")
+    if any("disposition-" in i for i in snap.consumed):
+        out += ["", "A due disposition recheck is work for this wake: re-read the named signal, "
+                "then renew or clear that disposition before you yield.", ""]
     out += ["", "## Repository since your last wake", "",
             "Previous Git anchor UNKNOWN; showing only an initial five-commit view." if rows and not since else "",
             git_delta(repo, since), "",

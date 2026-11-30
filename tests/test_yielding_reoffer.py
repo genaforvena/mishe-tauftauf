@@ -67,6 +67,8 @@ def test_known_disposition_swaps_the_reoffer_for_its_recheck(tmp_path):
     assert "reoffer-standing-fault" not in _ids(home, "genome")
     due = {e["id"]: e["due"] for e in intentions.list_(home, "genome") if "due" in e}
     assert due["disposition-standing-fault"] == 20 + 3600
+    note = {e["id"]: e["note"] for e in intentions.list_(home, "genome")}["disposition-standing-fault"]
+    assert "standing-fault" in note and "renew or clear" in note and "signal show standing-fault" in note
 
 
 def test_expired_disposition_brings_the_reoffer_back(tmp_path):
