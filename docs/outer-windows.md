@@ -213,25 +213,21 @@ The `audio livingroom` line is a derived freshness, not a person or transcript c
 The `night prior 21-05Z` line checks the assumed sleep window against measured hourly living-room light and camera movement. It reads `matches` only when both the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with the measured hours and numbers. It prints `timing UNKNOWN` when either hourly curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and `UNKNOWN (renderer publishes a different window)` when a renderer marker carries a different sleep window — so no window is judged that nobody agreed on. The saved map file and the terminal `senses-map` pane draw their derived status lines from one shared builder, so a reader sees the same lines and the same fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses the learned value only when the prior file has a timezone-aware `generated_utc` no more than 48 hours old and not future-dated, the aggregate `night_bedroom` gate is adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`), and the learned value beats the hand-set prior; otherwise the map keeps the hand-set prior and its label says so (`hand-set prior`). The label includes the retained adoption reason when available, or names thin per-hour evidence and a held-out loss, so a reader can tell why a learned value was withheld. A stopped feature-update chain therefore cannot leave an old learned value presented as current.
 
 That prior uses a crude activity proxy, not an occupancy claim: an hour is active when its
-camera-motion reading is above the median of its training hours. Validation holds out one
-UTC date at a time and fits on every other date. Each fold therefore chooses both its median
-and its per-hour rates without any row from the day being scored; including held-out hours
-in either fit would manufacture a win. The deployed prior uses all camera-available hours.
-This is leave-one-day-out evidence, not a prospective trial.
+camera-motion reading is above the median from training hours only: the available hours
+before the final six-day holdout. The same threshold labels both periods. Including held-out
+hours in the median would let the data being scored define its own labels and manufacture
+a win. With fewer than two camera-available training hours, the producer keeps the hand-set
+prior and records UNKNOWN.
 
-The `learned night prior` line reports the largest per-hour held-out hour and independent-day
-counts, the renderer's 20-hour/20-day gates, the aggregate night count, and whether the
-aggregate was adopted. Only an adopted aggregate and an hour with at least 20 held-out hours
-from 20 distinct dates that beats the hand-set Brier score can supply a learned value. All
-other hours keep the hand-set prior. The counts prevent many repeated hours from a few days
-from looking like broad evidence. Legacy artifacts without the validation marker or day
-counts, and missing, stale (over 48 h), future-dated or malformed artifacts, read `UNKNOWN`
-or keep the hand-set value, never a zero.
-
-The existing `household-features` duty refreshes `priors.json` after every successful hourly
-store update, using the same clock. A learner failure fails that producer with `priors_error`
-instead of leaving an old artifact looking fresh; the map's 48-hour gate remains the outer
-freshness bound.
+The `learned night prior` line reports why the renderer still uses its hand-set value:
+the largest per-hour held-out count in `priors.json`, the renderer's 20-hour gate and
+the aggregate night count, plus whether the aggregate was adopted. A six-day holdout
+over a store with one row per UTC hour can put at most six or seven rows in any
+hour cell, so no cell can clear a 20-row gate even when the aggregate adopts a
+prior; the line then says `none usable, hand-set kept`. Lowering that gate would
+change which placements are trusted, not just how they are described, and needs a
+scored prior from a longer holdout or a finer source first. A missing, stale
+(over 48 h), future-dated or malformed artifact reads `UNKNOWN`, never a zero.
 
 The `network` window is watched by its own duty: `network-window`
 (`duties.json`, every 300 s, `max_age` 900 s, resolver `network`) runs
