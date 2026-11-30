@@ -96,3 +96,40 @@ watchdog can skip its check. A working reader can still show UNKNOWN after ten
 minutes. Check `signals/pin-delivery.json` for the expiry edge and the
 `mishe-wake@genome.service` journal for an engine start. The wake and its path
 debounce can share the damaged entry point.
+
+## When `moving-pin-delivery` says `delivery-busy`
+
+`moving-pin-delivery` describes the promotion attempt, not the `pin-delivery`
+checker above. A release record with `phase: delivery-busy` and
+`failure: dispatch lock still held after a 2400s activation hold` means the
+check passed but no promotion could take the dispatch lock. Delivery waits for
+every running wake: a wake holds that lock shared for its whole run. Read the
+record before changing anything:
+
+```sh
+HOME_DIR="$MISHE_SEED_HOME"  # or the site's resolved absolute home
+jq -c '{phase, failure, waiting_since, held_delivery_lock_holder,
+        check_code: .check.code}' "$HOME_DIR"/work/releases/"$SHA"*.json
+mishe signal show moving-pin-delivery
+readlink "$HOME_DIR"/runtime/current
+```
+
+The record names the lock holder's pid and argv. Compare its elapsed time with
+its own `--timeout`: a wake still running well past that deadline holds the
+lock and can stall promotions until it ends. The routing ledger shows whether
+the selected engine has a history of timeouts; the release record alone does
+not say why the wake is slow.
+
+```sh
+ps -p "$PID" -o pid,etime,stat,args
+jq -c 'select(.wake == "$WAKE") | {event, at, outcome, reason}' \
+  "$HOME_DIR"/engine/routing-ledger.jsonl | tail
+```
+
+Do not flip `runtime/current` by hand: only the delivery path owns the pin.
+Once the holder settles, the next promotion cadence retries. Route a wake that
+repeatedly exceeds its deadline to the engine-route owner (steward) with the
+ledger's outcome rates; route a lock that survives a finished wake to the
+dispatch owner (genome). A `review_pending` record with a `wall_review` error
+such as a provider weekly limit is a separate asynchronous-review failure: it
+has its own retry ladder and is not a cause of `delivery-busy`.
