@@ -71,8 +71,10 @@ exit codes mapped to the bus: exit 2 is RED, exit 3 is UNKNOWN. A scan that
 cannot read its input stays UNKNOWN rather than passing; the scanner publishes
 its own verdict to the bus, so the timer run and a hand run leave the same
 reading. A dropped connection is retried before it counts as UNKNOWN: the privacy
-scan makes three attempts (after 2 s, then 5 s), the account-count check makes two
-(one retry after 2 s). An HTTP error is an answer and is not retried.
+scan makes five attempts (after 2 s, 5 s, 30 s, then 65 s), the account-count check
+makes two (one retry after 2 s). An HTTP 429 (the per-minute rate limit) is also
+retried with that longer backoff, because a 2 s or 5 s pause does not clear the
+minute window; every other HTTP error is an answer and is not retried.
 
 The check is a committed file, not a site-local script. A reviewer can only
 judge bytes it is given, so a check whose contract lives outside the repository
