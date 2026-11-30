@@ -163,3 +163,24 @@ dispatch owner (genome) only when the lock stays busy after all overlapping
 wakes have ended. Never flip `runtime/current` by hand. What would change this
 reading: a long `wait` with no overlapping wake, or a growing `activate` or
 `review` stage — re-read the release record before assigning an owner.
+
+## Confirming a retired permission request is live
+
+A request can be `retired` on `main` while the running release still shows it
+`pending`. The pin is the boundary: `mishe access list` reads the installed
+CLI's own state, so run it through the pinned wrapper after the pin moves, not
+from a source checkout.
+
+```sh
+mishe signal show moving-pin-delivery
+readlink "$MISHE_SEED_HOME"/runtime/current
+mishe access list | grep retired
+```
+
+On 2026-11-30 the promotion carrying `27120e7` (retired rows in `access list`)
+and `cc8f2327a` (the wake-memory fix) reached `8483ec40`. The pinned CLI then
+printed `discover-host-advertise-leak-64945 retired owner=discover ...`; that
+observation, not a GREEN `pin-delivery` sample, closes the retirement. If the
+row is absent the change is committed but not delivered: wait for the next
+`moving-pin-delivery=VERIFIED`, or read the release record, rather than asking
+for a new grant.
