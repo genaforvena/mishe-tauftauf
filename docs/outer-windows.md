@@ -176,6 +176,12 @@ so it counts only when the detail says its body app is live; Redmi10 counts when
 same population as the seven-day stability line. It is a base rate, not a claim about who is home.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
+The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
+budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
+reason from the same view — an unreadable budget, a stale or missing 7d row, unreadable
+forecast fields, or a fully spent window (`100% used; no burn forecast, reset <time>`) —
+so an exhausted quota window is not misread as a broken tap.
+
 The Redmi10 phone age is measured against the host, not blindly against the phone's own drifting clock.
 A raw phone-stamp age within 120 seconds is already usable: the reader neither requires live-log evidence
 nor checks when the file was last written, so a stopped file can remain current until that window expires.
