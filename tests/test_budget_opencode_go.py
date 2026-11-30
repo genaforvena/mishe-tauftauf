@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 SPEC = importlib.util.spec_from_file_location(
     "budget_opencode_go", Path(__file__).parent.parent / "checks" / "budget-opencode-go.py")
 mod = importlib.util.module_from_spec(SPEC)
@@ -22,7 +24,8 @@ def budget(state="FRESH", used=0.34, **windows):
     rows = {"5h": win("5h", used=0.04, reset_at=NOW + 4 * 3600),
             "7d": win("7d"), "monthly": win("monthly", used=0.17, reset_at=NOW + 600 * 3600)}
     rows.update({name: win(name, **kw) for name, kw in windows.items()})
-    return {"accounts": {"go-a": {"provider": "opencode-go", "state": state, "windows": rows}}}
+    return {"schema": 1, "produced_at": NOW,
+            "accounts": {"go-a": {"provider": "opencode-go", "state": state, "windows": rows}}}
 def ledger(counts=0):
     return {"1h": 0, "24h": counts, "models": {"glm-5.3": counts} if counts else {},
             "coverage_s": None, "complete": True}
@@ -40,6 +43,24 @@ def test_unmeasured_weekly_is_unknown_never_admitted():
     code, line = mod.evaluate(payload, ledger(), NOW)
     assert code == 3
     assert "unmeasured" in line
+
+
+@pytest.mark.parametrize("expired", ["publication", "observation", "weekly reset"])
+def test_run_rejects_expired_budget_with_fresh_labels(tmp_path, expired):
+    payload = budget()
+    weekly = payload["accounts"]["go-a"]["windows"]["7d"]
+    if expired == "publication":
+        payload["produced_at"] = NOW - 3600
+    elif expired == "observation":
+        weekly["observed_at"] = NOW - 3600
+    else:
+        weekly.update(used=1.0, reset_at=NOW)
+    budget_path = tmp_path / "budget.json"
+    budget_path.write_text(json.dumps(payload))
+
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == mod.UNKNOWN
+    assert report["verdict"] == "UNKNOWN"
 
 
 def test_missing_account_and_unreadable_file_are_unknown(tmp_path):

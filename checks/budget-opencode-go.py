@@ -5,8 +5,7 @@ are measured, safe, and counted beside the ledger that selects them.
 engine/budget.json is the one budget source (docs/budget-json-contract.md, produced by
 ``budget-produce`` every budget tick); its go-a account carries the provider's own
 windows (5h, 7d weekly, monthly) with remaining/used, burn_h and eta_s. This check
-judges only FRESH windows and mirrors the two existing quota rules written from the raw
-fields (as budget-consistency does, not via the shared helpers): LOW on a spent window
+rechecks snapshot and window freshness at run time. It reports LOW on a spent window
 (used > 0.9) and RUNS OUT BEFORE RESET when the burn ETA lands inside the window. The
 weekly (7d) window is the allowance Ilya named, so an unmeasured 7d is UNKNOWN, never
 admitted. Selection counts come from the routing ledger tail (go-a candidates only);
@@ -27,6 +26,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf import budget_producer, state_files
+
 GREEN, RED, UNKNOWN = 0, 2, 3
 ACCOUNT = "go-a"
 PROVIDER_PREFIX = "omp:opencode-go/"
@@ -39,6 +41,11 @@ USD_FILE = "engine/go-a-weekly-usd"   # site-local allowance in USD; fractions o
 
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _fresh_window(window, now: float) -> bool:
+    return (isinstance(window, dict) and window.get("state") == "FRESH"
+            and budget_producer.window_fresh_at(window.get("observed_at"), window.get("reset_at"), now))
 
 
 def _window_verdict(w: dict, now: float, name: str) -> tuple[str, str] | None:
@@ -142,12 +149,15 @@ def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[i
     if not isinstance(windows, dict) or not windows:
         return UNKNOWN, f"{ACCOUNT} carries no windows (unmeasured)"
     weekly = windows.get("7d")
-    if not isinstance(weekly, dict) or weekly.get("state") != "FRESH":
-        return UNKNOWN, f"{ACCOUNT} 7d weekly window unmeasured (state {weekly.get('state') if isinstance(weekly, dict) else 'absent'!r})"
+    weekly_state = weekly.get("state") if isinstance(weekly, dict) else "absent"
+    if weekly_state != "FRESH":
+        return UNKNOWN, f"{ACCOUNT} 7d weekly window unmeasured (state {weekly_state!r})"
+    if not _fresh_window(weekly, now):
+        return UNKNOWN, f"{ACCOUNT} 7d weekly observation or reset expired or invalid"
     parts = [f"{ACCOUNT} 7d {_fmt_window(weekly)}"]
     for name in ("5h", "monthly"):
         w = windows.get(name)
-        if isinstance(w, dict) and w.get("state") == "FRESH":
+        if _fresh_window(w, now):
             parts.append(f"{name} {_fmt_window(w)}")
     used = weekly.get("used")
     if weekly_usd and _num(used):
@@ -166,7 +176,7 @@ def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[i
     # false RED came from (used 0.01 gave eta ~52 h against a ~161 h reset).
     for name in ("5h", "7d"):
         w = windows.get(name)
-        if not isinstance(w, dict) or w.get("state") != "FRESH":
+        if not _fresh_window(w, now):
             continue
         verdict, why = _window_verdict(w, now, name)
         if verdict is None:
@@ -186,11 +196,16 @@ def _weekly_usd(home: Path):
 
 def run(home: Path, now: float, path: Path | None = None) -> tuple[int, dict]:
     budget_path = path or home / "engine" / "budget.json"
-    ledger = _ledger_selections(home / "engine" / "routing-ledger.jsonl", now)
     try:
-        budget = json.loads(budget_path.read_text())
+        budget = state_files.read_json(budget_path)
     except (OSError, ValueError) as exc:
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": f"engine budget unreadable: {exc}"}
+    if not isinstance(budget, dict):
+        return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget unreadable: missing or not an object"}
+    produced_at = budget.get("produced_at")
+    if not _num(produced_at) or not now - budget_producer.MAX_AGE_S <= produced_at <= now + 5:
+        return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget publication time expired or invalid"}
+    ledger = _ledger_selections(home / "engine" / "routing-ledger.jsonl", now)
     code, line = evaluate(budget, ledger, now, weekly_usd=_weekly_usd(home))
     state = {GREEN: "GREEN", RED: "RED", UNKNOWN: "UNKNOWN"}[code]
     return code, {"verdict": state, "account": ACCOUNT, "cause": line if code != GREEN else "",
