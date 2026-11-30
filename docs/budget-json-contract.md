@@ -203,6 +203,8 @@ only that file and computes nothing itself.
   window state is a legitimate non-admitting state, never a malformed file. An account is
   `FRESH` only when every window is `FRESH`; `UNREADABLE` with no windows or with a malformed
   window (one the producer cannot read a number from); otherwise `STALE`.
+  A source `reason` can identify a window that was not publishable at all: remaining windows
+  may each be `FRESH` while the account stays `STALE` because that diagnosed window is unproven.
   Provenance is the engine's own `observed_at` (window, else account); a window with no
   observation time is dropped, never stamped with the collection time. A missing or unreadable
   account is `UNREADABLE`, never OK. An account with no windows carries the source's own

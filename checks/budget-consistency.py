@@ -134,6 +134,10 @@ def check_accounts(data: dict, produced_at: float, max_age: float) -> tuple[list
             # the producer marks an account with a malformed window UNREADABLE even when other
             # windows read fine (budget_producer.build_budget): non-admitting, never FRESH
             expect = "UNREADABLE"
+        # A source diagnosis can describe a window it could not publish at all. In that case
+        # the remaining windows may all be FRESH while the account correctly remains STALE.
+        elif isinstance(row.get("reason"), str) and row["reason"].strip():
+            expect = "STALE"
         elif all(s == "FRESH" for s in shown):
             expect = "FRESH"
         else:
