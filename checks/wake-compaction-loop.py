@@ -16,6 +16,7 @@ Exit: 0 GREEN, 2 RED (a recent unclosed stream overflowed without a yield comman
 (the wake directory or a relevant stream or receipt could not be read).
 """
 import argparse
+import json
 import math
 import re
 import sys
@@ -58,10 +59,27 @@ def _tail_text(path):
 
 
 def scan(path):
-    """Return counts for one stream tail: (length_turns, compactions, handoffs, yielded, gave_up)."""
+    """Return (length_turns, compactions, handoffs, yielded, gave_up, engine) for one stream tail.
+
+    ``engine`` is the provider/model of the first assistant turn in the tail, or "". A reader
+    triaging a RED has to see that the loop is on a candidate already known to discard wakes;
+    the 2026-11-30 senses wake ran 43 min on inkling-2-mini after two earlier hard caps on it.
+    """
     length_turns = compactions = handoffs = gave_up = 0
     yielded = False
+    engine = ""
     for line in _tail_text(path).splitlines():
+        if not engine and '"type":"message_start"' in line:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                ev = None
+            if isinstance(ev, dict):
+                msg = ev.get("message")
+                if isinstance(msg, dict) and msg.get("role") == "assistant":
+                    provider, model = msg.get("provider"), msg.get("model")
+                    if isinstance(provider, str) and isinstance(model, str):
+                        engine = f"{provider}/{model}"
         if LENGTH_TURN_RE.match(line):
             length_turns += 1
         elif COMPACT_RE.match(line):
@@ -72,11 +90,25 @@ def scan(path):
             gave_up += 1
         if not yielded and YIELD_RE.search(line):
             yielded = True
-    return length_turns, compactions, handoffs, yielded, gave_up
+    return length_turns, compactions, handoffs, yielded, gave_up, engine
 
 
 def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
     return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS or gave_up > 0
+
+
+def wake_elapsed(key, now, fallback):
+    """Wake duration from the epoch-nanosecond key, or stream staleness for synthetic keys.
+
+    Stream mtime says how recently the tail was written, not how long the wake has been running:
+    at the 2026-11-30 senses RED onset the tail was seconds old while the wake was 43 min in.
+    """
+    stamp = key.rpartition("-")[2]
+    if len(stamp) != 19 or not stamp.isdigit():
+        return fallback
+    started = int(stamp) / 1e9
+    elapsed = now - started
+    return elapsed if 0 <= elapsed <= 24 * 3600 else fallback
 
 
 def completion(path, key):
@@ -109,7 +141,7 @@ def evaluate(wakes_dir, now):
             age = abs(now - path.stat().st_mtime)
             if age > WINDOW_S:
                 continue
-            length_turns, compactions, handoffs, yield_command, gave_up = scan(path)
+            length_turns, compactions, handoffs, yield_command, gave_up, engine = scan(path)
             if not is_overflowing(length_turns, compactions, handoffs, gave_up):
                 continue
             record = completion(path, key)
@@ -117,7 +149,10 @@ def evaluate(wakes_dir, now):
             unavailable.append(f"{key}: {exc}")
             continue
         role = key.removeprefix("wake-").rpartition("-")[0] or "?"
-        wake = f"{role} {key}"
+        elapsed = wake_elapsed(key, now, age)
+        age_label = f", {elapsed / 60:.0f} min old"
+        engine_label = f", {engine}" if engine else ""
+        wake = f"{role} {key}{age_label}{engine_label}"
         counts = (f"{length_turns} length-stopped turn(s), {compactions} context-full compaction(s), "
                   f"{handoffs} handoff(s), {gave_up} length-recovery give-up(s)")
         if record is not None:

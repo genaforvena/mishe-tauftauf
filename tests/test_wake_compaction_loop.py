@@ -170,6 +170,29 @@ def test_running_handoff_loop_without_yield_is_red(wakes):
     assert "4 handoff(s)" in message
 
 
+WAKE_START_NS = str(int((NOW - 43 * 60) * 1_000_000_000))
+ASSISTANT = ('{"type":"message_start","message":{"role":"assistant","provider":"inkling-local",'
+             '"model":"inkling-2-mini"}}\n')
+
+
+def test_running_overflow_names_age_and_engine(wakes):
+    # 2026-11-30 senses wake 1796038932785759792: RED at 12:25Z, hard cap at 12:52Z on this model.
+    module = load()
+    write_wake(wakes, WAKE_START_NS, "senses", ASSISTANT + HANDOFF * 3, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert f"senses wake-senses-{WAKE_START_NS}, 43 min old, inkling-local/inkling-2-mini" in message
+
+
+def test_finished_overflow_keeps_age_and_engine_in_history(wakes):
+    module = load()
+    path = write_wake(wakes, WAKE_START_NS, "senses", ASSISTANT + HANDOFF * 3, age_s=43 * 60)
+    write_completion(path, result=None)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert f"senses wake-senses-{WAKE_START_NS}, 43 min old, inkling-local/inkling-2-mini" in message
+
+
 def test_running_two_handoffs_without_yield_is_not_red(wakes):
     module = load()
     write_wake(wakes, "778", "docs", HANDOFF * 2, age_s=60)
