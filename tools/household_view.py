@@ -394,6 +394,49 @@ def redmi10_stability(now, window_s=None, rows=None):
     return drops, fresh, len(statuses)
 
 
+def phone_body_coverage_line(now=None, detail=None, rows=None):
+    """Joint body-sense coverage: how many phones are current, and redmi10's 24h base rate.
+
+    A note3 collector row marked `ok` is a sampler reading, not a body-app
+    receipt; only the producer's detail says whether that body app is live.
+    The redmi10 fraction comes from the same collector rows as
+    `redmi10_stability`. Unreadable detail or no rows in 24h is UNKNOWN.
+    """
+    now = time.time() if now is None else now
+    if detail is None:
+        try:
+            raw = PHONES_DETAIL.read_text()
+        except OSError:
+            return "  phone bodies: UNKNOWN (no readable phone detail)"
+        try:
+            detail = json.loads(raw)
+        except ValueError:
+            return "  phone bodies: UNKNOWN (malformed phone detail)"
+    if not isinstance(detail, dict):
+        return "  phone bodies: UNKNOWN (malformed phone detail)"
+    note3 = detail.get("note3")
+    redmi = detail.get("redmi10")
+    app = note3.get("body_app") if isinstance(note3, dict) else None
+    if not isinstance(app, dict) or not isinstance(redmi, dict):
+        return "  phone bodies: UNKNOWN (missing body detail)"
+    app_status = str(app.get("status") or "unknown")
+    redmi_status = str(redmi.get("status") or "unknown")
+    current = int(app_status == "live") + int(redmi_status == "ok")
+    if rows is None:
+        rows = _read_phone_rows()
+    if not rows:
+        return "  phone bodies: UNKNOWN (no collector rows)"
+    window = [r for r in rows
+              if isinstance(r.get("t"), (int, float)) and r["t"] >= now - 86400]
+    if not window:
+        return "  phone bodies: UNKNOWN (no collector rows in 24h)"
+    parts = [p if isinstance(p, dict) else {} for p in (r.get("redmi10") for r in window)]
+    fresh = sum(1 for p in parts if p.get("status") == "ok")
+    return (f"  phone bodies: {current} of 2 current (note3 body app {app_status}, "
+            f"redmi10 {redmi_status}) — redmi10 fresh in {100 * fresh // len(parts)}% "
+            f"of {len(parts)} samples in 24h")
+
+
 def signal_stability(name, now, window_s=None):
     """Verdict flips and GREEN fraction for one signal over a trailing window.
 
@@ -821,8 +864,10 @@ def draw():
         out += side_by_side(pair[0], pair[1]) if len(pair) == 2 else pair[0]
     out.append("")
     ph = phones()
+    phone_rows = _read_phone_rows()
     out.append("PHONES")
     out += phones_signal_lines()
+    out.append(phone_body_coverage_line(time.time(), rows=phone_rows))
     note3 = note3_battery()
     if note3 is None:
         out.append("  note3    UNKNOWN (no sampler row)")
@@ -870,7 +915,6 @@ def draw():
     else:
         out.append("  redmi10  acceleration UNKNOWN (no dense baseline)")
 
-    phone_rows = _read_phone_rows()
     stability = redmi10_stability(time.time(), rows=phone_rows)
     if stability is None:
         out.append("  redmi10  history: UNKNOWN (no collector rows in 7d window)")

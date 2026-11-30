@@ -153,6 +153,13 @@ UNKNOWN` instead of implying live sensing. Fresh raw light is not verified lux: 
 marks the lux channel unverified and says the raw values come from the sampler only. The line names
 what was sampled; it claims no presence or live phone link.
 
+The `phone bodies` line answers the joint question the two separate rows leave open: how many
+phones can supply a current body reading. A note3 collector row marked `ok` is a sampler reading,
+so it counts only when the detail says its body app is live; Redmi10 counts when its detail says
+`ok`. The trailing percentage is Redmi10's fresh-row share over 24 hours of collector rows, the
+same population as the seven-day stability line. It is a base rate, not a claim about who is home.
+Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
+
 The Redmi10 phone age is measured against the host, not blindly against the phone's own drifting clock.
 A raw phone-stamp age within 120 seconds is already usable: the reader neither requires live-log evidence
 nor checks when the file was last written, so a stopped file can remain current until that window expires.

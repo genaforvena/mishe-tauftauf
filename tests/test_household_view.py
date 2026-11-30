@@ -670,3 +670,53 @@ def test_note3_line_fails_closed_when_body_app_detail_is_unreadable(tmp_path, mo
         assert line == ("  NOTE3 sampler: last raw sample 44s ago"
                         "; body app validity UNKNOWN (detail unreadable)")
         assert "sensor feed" not in line
+
+
+def test_phone_body_coverage_line_names_joint_blackout_and_base_rate():
+    now = 1796000000.0
+    detail = {"note3": {"status": "ok", "body_app": {"status": "silent"}},
+              "redmi10": {"status": "stale"}}
+    rows = [{"t": now - 100000, "redmi10": {"status": "ok"}},  # outside 24h
+            {"t": now - 80000, "redmi10": {"status": "ok"}},
+            {"t": now - 70000, "redmi10": {"status": "stale"}},
+            {"t": now - 60000, "redmi10": {"status": "ok"}}]
+    assert hv.phone_body_coverage_line(now, detail, rows) == (
+        "  phone bodies: 0 of 2 current (note3 body app silent, redmi10 stale) — "
+        "redmi10 fresh in 66% of 3 samples in 24h")
+
+
+def test_phone_body_coverage_line_counts_only_body_app_as_note3_current():
+    now = 1796000000.0
+    rows = [{"t": now - 100, "redmi10": {"status": "ok"}}]
+    live = {"note3": {"status": "ok", "body_app": {"status": "live"}},
+            "redmi10": {"status": "ok"}}
+    assert "2 of 2 current" in hv.phone_body_coverage_line(now, live, rows)
+    sampler_only = {"note3": {"status": "ok", "body_app": {"status": "silent"}},
+                    "redmi10": {"status": "ok"}}
+    assert "1 of 2 current (note3 body app silent, redmi10 ok)" in (
+        hv.phone_body_coverage_line(now, sampler_only, rows))
+
+
+def test_phone_body_coverage_line_fails_closed(tmp_path, monkeypatch):
+    import json
+    now = 1796000000.0
+    detail = {"note3": {"body_app": {"status": "silent"}}, "redmi10": {"status": "stale"}}
+    path = tmp_path / "detail.json"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", path)
+    assert hv.phone_body_coverage_line(now) == (
+        "  phone bodies: UNKNOWN (no readable phone detail)")
+    path.write_text("{broken")
+    assert hv.phone_body_coverage_line(now) == (
+        "  phone bodies: UNKNOWN (malformed phone detail)")
+    path.write_text(json.dumps({"note3": {"status": "ok"}, "redmi10": {"status": "stale"}}))
+    assert hv.phone_body_coverage_line(now) == (
+        "  phone bodies: UNKNOWN (missing body detail)")
+    assert hv.phone_body_coverage_line(now, detail, []) == (
+        "  phone bodies: UNKNOWN (no collector rows)")
+    assert hv.phone_body_coverage_line(now, detail, [
+        {"t": now - 100000, "redmi10": {"status": "ok"}}]) == (
+        "  phone bodies: UNKNOWN (no collector rows in 24h)")
+    # a malformed redmi10 entry is one non-fresh sample, never a crash or a zero denominator
+    line = hv.phone_body_coverage_line(now, detail, [
+        {"t": now - 10, "redmi10": 7}, {"t": now - 20, "redmi10": {"status": "ok"}}])
+    assert "fresh in 50% of 2 samples in 24h" in line
