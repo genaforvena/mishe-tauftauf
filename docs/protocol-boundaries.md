@@ -179,9 +179,10 @@ router consumes:
 - `omp_usage_text.py` — one OMP wake's per-message usage records from
   `wake-<key>.prompt.out.jsonl`; decides whether a `message_end` record is countable
   and with what token values.
-- `router_text.py` — the engine router's own stream and the wake-concurrency JSON
-  files: retry-after-ms extraction, JSON-lines event streams, routing ledger events,
-  cooling-key splitting, and the model-id provider prefix (`opencode-go/x` ->
+- `router_text.py` — the engine router's own stream, the wake-concurrency JSON
+  files and the route table `engine/routes.json`: retry-after-ms extraction, JSON-lines
+  event streams, routing ledger events, cooling-key splitting, and the model-id provider
+  prefix (`opencode-go/x` ->
   `opencode-go`) that the engine router uses to cool a provider. It also reads the last terminal assistant error from a
   bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
   on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
@@ -194,6 +195,10 @@ router consumes:
   (`engine_codex.py`'s `spent_quota_after_effect`) and names it `codex quota spent`;
   when the quota detail cannot be read, the wake still counts as a yield-less wake and
   the message names the missing detail as unclassified.
+  `load_json` decodes the route table at every wake start. It retries a torn in-place edit for up
+  to 30 seconds (`ROUTE_TORN_READ_RETRY_S`, 250 ms poll), then fails with a `ValueError` naming
+  `routes.json`; other JSON readers fail on the first bad decode. A table that stays invalid
+  still fails closed.
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
