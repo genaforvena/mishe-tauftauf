@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import sys
 import time
 
 ROUTE_TORN_READ_RETRY_S = 30.0
@@ -40,17 +41,25 @@ def load_json(path: Path, *, retry_s: float = 0.0):
 
     ``retry_s`` is opt-in: the route table is edited in place by humans and minds,
     so only its reader waits out a short torn window. Other callers, whose writers
-    already use ``os.replace``, keep failing on the first bad decode.
+    already use ``os.replace``, keep failing on the first bad decode. A read that
+    recovers after a retry reports it on stderr: retry is a bounded recovery,
+    not evidence that in-place route edits have stopped.
     """
     deadline = time.monotonic() + retry_s
+    attempts = 0
     while True:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if attempts:
+                print(f"warning: {path.name} decoded after {attempts} torn read(s); the writer still edits it in place",
+                      file=sys.stderr)
+            return value
         except ValueError as exc:
             # 2026-11-30 01:21Z: a mid-edit engine/routes.json killed three CLI calls with a bare
             # "Expecting ',' delimiter", hiding which state file was being written.
             if retry_s <= 0 or time.monotonic() >= deadline:
                 raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
+            attempts += 1
             time.sleep(min(ROUTE_TORN_READ_POLL_S, deadline - time.monotonic()))
 
 

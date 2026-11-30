@@ -53,7 +53,7 @@ def test_load_json_names_the_file_when_a_write_is_torn(tmp_path):
         load_json(path)
 
 
-def test_load_json_waits_out_a_torn_then_completed_write(tmp_path):
+def test_load_json_waits_out_a_torn_then_completed_write(tmp_path, capsys):
     path = tmp_path / "routes.json"
     path.write_text('{"roles": {,}}', encoding="utf-8")
     complete = '{"roles": {"genome": []}}\n'
@@ -61,6 +61,7 @@ def test_load_json_waits_out_a_torn_then_completed_write(tmp_path):
     timer.start()
     try:
         assert load_json(path, retry_s=2.0) == {"roles": {"genome": []}}
+        assert "routes.json decoded after" in capsys.readouterr().err
     finally:
         timer.join()
 
@@ -70,3 +71,10 @@ def test_load_json_still_names_a_file_that_stays_torn(tmp_path):
     path.write_text('{"roles": {,}}', encoding="utf-8")
     with pytest.raises(ValueError, match=r"routes\.json is not valid JSON"):
         load_json(path, retry_s=0.2)
+
+
+def test_load_json_does_not_warn_on_a_clean_read(tmp_path, capsys):
+    path = tmp_path / "routes.json"
+    path.write_text('{"roles": {"genome": []}}', encoding="utf-8")
+    assert load_json(path, retry_s=2.0) == {"roles": {"genome": []}}
+    assert capsys.readouterr().err == ""
