@@ -424,15 +424,16 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
                                         reconcile_of=reconcile_of, repo=repo, timeout=timeout), encoding="utf-8")
         records_started = True
 
-    if not routed:
-        begin_records()
     floor = _restore_memory_floor(home, role, key)
     guard = _start_memory_guard(floor)
     # Everything after the guard starts is inside the try: a dossier build or prompt write that
     # fails before the engine runs must still stop the guard thread, or it keeps re-writing the
-    # unit's memory.high until the process exits.
+    # unit's memory.high until the process exits. The non-routed dossier build moved here in
+    # 9e146a51f; the routed path calls begin_records from engine.run's on_select, inside the try.
     engine_started: float | None = None
     try:
+        if not routed:
+            begin_records()
         env = dict(os.environ, MISHE_SEED_HOME=str(home), MISHE_ROLE=role, MISHE_WAKE_KEY=key,
                    RIPGREP_CONFIG_PATH=str(_ripgrep_guard(home)))
         engine_started = time.monotonic()
