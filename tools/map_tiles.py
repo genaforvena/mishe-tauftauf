@@ -179,6 +179,12 @@ def phone_outage_runs(rows, now, window_s=None):
     not measured, so its span is a lower bound. These are the collector's own
     statuses, not the phone's body log. Missing, malformed or empty history is
     None (UNKNOWN), never an invented zero outage.
+
+    A run whose first non-ok row is the window's oldest row is marked
+    ``open_at_start``: its onset predates the window, so the reliability line's
+    drop count (an ok-to-non-ok transition inside the window) cannot see it.
+    Counting only that run, without saying so, would make the two phone counts
+    disagree with no reader-visible reason.
     """
     if not rows:
         return None
@@ -199,7 +205,8 @@ def phone_outage_runs(rows, now, window_s=None):
         if status != "ok":
             if cur is None:
                 cur = {"start": row["t"], "end": row["t"], "n": 1,
-                       "ongoing": False, "last_ok": last_ok}
+                       "ongoing": False, "last_ok": last_ok,
+                       "open_at_start": row is window[0]}
             else:
                 cur["end"] = row["t"]
                 cur["n"] += 1
@@ -228,6 +235,10 @@ def phone_outage_line(site, now):
     The ongoing run's length is measured from the last ok collector row, the
     same onset the senses window uses. The first non-ok row is shown too, so a
     reader can see the sampling gap. Collector statuses are not a person claim.
+
+    A run already non-ok at the window's oldest row has its onset before the
+    window; it is named on the line so the count does not silently disagree
+    with the reliability line's drop count.
     """
     prefix = "phone outages"
     rows = read_phone_history(os.path.join(site, "spatial", "work", "household", "phones.jsonl"))
@@ -254,7 +265,15 @@ def phone_outage_line(site, now):
                     "no ok sample in 7d)"
                     % (_gap_text(now_s - ongoing["start"]), stamp(ongoing["start"])))
     else:
-        tail = ""
+        edge = next((r for r in runs if r.get("open_at_start")), None)
+        if edge is not None:
+            # The same silence the reliability line cannot count as a drop onset:
+            # its ok-to-non-ok transition predates the 7d window.
+            tail = ("; oldest one was already non-ok at the 7d window edge "
+                    "(from %s), so the drop count is 1 short"
+                    % stamp(edge["start"]))
+        else:
+            tail = ""
     return ("%s: %d non-ok runs in 7d, %d over 1 h; longest %.1f h (%s -> %s)%s"
             % (prefix, len(runs), len(long_runs), (worst["end"] - worst["start"]) / 3600,
                stamp(worst["start"]), stamp(worst["end"]), tail))

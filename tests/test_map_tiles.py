@@ -6,7 +6,6 @@ versus ghost people, UNKNOWN for missing or stale files, and the 100-column limi
 import datetime
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -446,6 +445,45 @@ def test_phone_outage_line_fails_closed(tmp_path):
 def _write_site_with_ok(site):
     _write_phones(site, [{"t": NOW.timestamp(), "redmi10": {"status": "ok"}}])
     return site
+
+
+def test_phone_outage_run_at_window_edge_is_marked_not_counted():
+    t = NOW.timestamp()
+    edge = t - 7 * 24 * 3600
+    rows = [
+        {"t": edge, "redmi10": {"status": "stale"}},          # non-ok at the window's oldest row
+        {"t": edge + 600, "redmi10": {"status": "unknown"}},
+        {"t": edge + 1200, "redmi10": {"status": "ok"}},
+        {"t": edge + 1800, "redmi10": {"status": "stale"}},   # onset inside the window
+        {"t": edge + 2400, "redmi10": {"status": "ok"}},
+    ]
+    runs = mt.phone_outage_runs(rows, NOW, window_s=7 * 24 * 3600)
+    assert [r["open_at_start"] for r in runs] == [True, False]
+    assert mt.phone_stability(rows, NOW)[0] == 1   # only the inside onset is a drop
+
+
+def test_phone_outage_line_names_the_edge_run_the_drop_count_misses(tmp_path):
+    t = NOW.timestamp()
+    edge = t - 7 * 24 * 3600
+    _write_phones(tmp_path, [
+        {"t": edge - 1200, "redmi10": {"status": "ok"}},       # outside the window
+        {"t": edge, "redmi10": {"status": "stale"}},
+        {"t": edge + 600, "redmi10": {"status": "stale"}},
+        {"t": edge + 1200, "redmi10": {"status": "ok"}},
+    ])
+    line = mt.phone_outage_line(str(tmp_path), NOW)
+    assert ("oldest one was already non-ok at the 7d window edge (from 11-06 23:50Z), "
+            "so the drop count is 1 short") in line
+
+
+def test_phone_outage_line_is_silent_when_no_run_starts_at_the_edge(tmp_path):
+    t = NOW.timestamp()
+    _write_phones(tmp_path, [
+        {"t": t - 600, "redmi10": {"status": "ok"}},
+        {"t": t - 500, "redmi10": {"status": "stale"}},
+        {"t": t - 400, "redmi10": {"status": "ok"}},
+    ])
+    assert "window edge" not in mt.phone_outage_line(str(tmp_path), NOW)
 
 
 def test_model_from_site_adds_phone_history_line(tmp_path):
