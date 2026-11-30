@@ -10,7 +10,8 @@ account (`5h` or `7d`). Each window and each account is labelled `FRESH`, `STALE
 `UNKNOWN` or `UNREADABLE`; anything other than `FRESH` means the router does not admit
 that account, never that it is empty. A *candidate* is one `engine:model:account` route
 the router may select for a role, and a *steward* is the role that owns budget allocation
-(see [mesh](mesh.md)). `budget-consistency` is the check that judges the file.
+(see [mesh](mesh.md)). `budget-consistency` judges the file's internal consistency;
+`budget-opencode-go` watches the opencode-go allowance window (both below).
 
 Paths written as `operator/…` or `producers/…` below are in the site home
 (`$MISHE_SEED_HOME`), not in the git clone; they are untracked, so a clone cannot open them.
@@ -302,6 +303,17 @@ checks that a fresh Codex reading is retained exactly once at its observation ti
 pinned release and publishes the verdict as `budget-consistency`. The `budget` duty publishes
 the measurements it judges.
 
+A second budget duty, `budget-opencode-go` (`checks/budget-opencode-go.py`, every 600 s,
+signal max age 1800 s, resolver **steward**), watches only the opencode-go allowance (go-a).
+It reads the same `engine/budget.json` and a bounded tail of the routing ledger, and grades
+the weekly (7d) window: LOW on a spent window and RUNS OUT BEFORE RESET when the burn ETA
+falls inside it, with the 50% count-above line as detail rather than a signal state. It
+rechecks the file's `produced_at` and each window's observation and reset time at detector
+time, so a saved `FRESH` label cannot renew an expired reading; an unmeasured or expired
+7d window is UNKNOWN, never a pass. Selection counts name go-a candidates only, and token
+spend stays unattributed — the provider credential is shared, so per-wake tokens are not
+guessed from it.
+
 After a containment pause, the independently scheduled consistency check can run before
 the budget producer refreshes `engine/budget.json`. If the journal says the snapshot is
 older than 900 s, look for a later budget write and a successful scheduled consistency run.
@@ -324,7 +336,8 @@ Rules 1–3 remain `not_checked` by this duty. Rule 4 applies to each production
    `MAX_AGE_S`, reset still ahead). A window whose reset merely passes while the file ages is not a
    violation, because the producer period (600 s) is longer than the time to a reset it captured
    close to the boundary and every consumer re-ages the window against its own clock
-   (`yielding.spare_budget`, `engine_router.live_status`, `provider_budget.rows_from_engine_budget`);
+   (`yielding.spare_budget`, `engine_router.live_status`, `provider_budget.rows_from_engine_budget`,
+   and `budget-opencode-go`, which also rejects an expired file publication time);
    the whole file is still rejected as UNKNOWN once `produced_at` is older than `MAX_AGE_S`.
 
 ## `budget-view-mapping` check
