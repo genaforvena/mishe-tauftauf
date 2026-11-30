@@ -86,6 +86,8 @@ processes or pending reconciliation. A later yield can reconcile the dispatch wh
 stay RED until the incident ages out; a reported running job was running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
+`wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
+
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
 unless there is a confirmed discard. A confirmed discard stays RED and the output
 also reports how many ledger rows could not be read.
