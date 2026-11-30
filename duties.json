@@ -931,7 +931,7 @@
       "unknown_codes": [
         3
       ],
-      "covers": "enabled mishe-* units left dead after a containment trip: RED with the names and minutes dead while the tripped latch is absent (the drop-in's ConditionPathExists skips a restart that would otherwise succeed once the latch clears); with --act each dead unit is started once per dead episode after a 120 s grace; GREEN while the latch is present or no enabled unit is dead; UNKNOWN when systemctl or journalctl cannot be read"
+      "covers": "enabled mishe-* units left dead after a containment trip, including the standing-approved audio listener but excluding the deliberately stopped host guard: RED with the names and minutes dead while the tripped latch is absent (the drop-in's ConditionPathExists skips a restart that would otherwise succeed once the latch clears); with --act each dead unit is started once per dead episode after a 120 s grace; GREEN while the latch is present or no enabled unit is dead; UNKNOWN when systemctl or journalctl cannot be read"
     },
     {
       "name": "unit-restart-churn",

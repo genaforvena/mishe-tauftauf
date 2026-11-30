@@ -40,9 +40,9 @@ SKIP_MARK = "unmet condition check"
 LATCH_CONDITION = "ConditionPathExists=!"
 LATCH_NAME = "tripped"
 START_MARK = "Started "
-# mishe-audio-listener records a living-room microphone with no standing grant: it starts only on the operator's
-# recorded yes, so a dead-after-trip revival must never bring it back (2026-11-13: revived unasked at 10:33Z).
-DELIBERATE = frozenset({"mishe-host-guard.service", "mishe-audio-listener.service"})
+# The host guard is stopped by design. The audio listener is not excluded: Ilya's 2026-11-15
+# "enable" grant and the 2026-11-20 restart disposition cover restarting the already-enabled unit.
+DELIBERATE = frozenset({"mishe-host-guard.service"})
 GRACE_SECONDS = 120
 STATE_NAME = "units-after-trip.json"
 
