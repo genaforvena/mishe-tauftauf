@@ -103,6 +103,21 @@ def test_no_source_files_is_unknown_not_green(tmp_path):
     assert code == 4 and "no household source file" in detail["reason"]
 
 
+def test_note3_ok_rows_never_carry_lux_mean_while_redmi10_rows_do(tmp_path):
+    # The reader page claims Note3's phone row cannot carry lux_mean at all, because the collector
+    # records its light as light_raw and never as a lux value. Without this pin, a doc correction
+    # could read "no lux_mean" as a transient gap and invite a reader to wait for a key that never comes.
+    home, d = site(tmp_path)
+    note3 = {"status": "ok", "accel": [0.0, 0.0, 10.0], "battery_pct": 80,
+             "light_raw": [0.0, 2300.0, 0.0], "light_note": "raw channels; lux channel not verified"}
+    put(d / "phones.jsonl", [{"t": H0 + 10, "note3": note3, "redmi10": {"status": "ok", "lux": 40.0}}])
+    hf.run(home, H0 + 3601)
+    p = store_rows(tmp_path)[0]["phones"]
+    assert "lux_mean" not in p["note3"]
+    assert p["note3"]["ok"] == 1
+    assert p["redmi10"]["lux_mean"] == 40.0
+
+
 def test_successful_feature_run_refreshes_leave_one_day_out_priors(tmp_path):
     home, d = site(tmp_path)
     put(d / "signatures.jsonl", [sig(H0 + 10, 70.0, [1, 2], room="bedroom")])

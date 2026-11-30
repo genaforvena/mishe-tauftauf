@@ -13,14 +13,18 @@ phone samplers:
 - audio: how many listening windows, the median and 90th-percentile loudness, and a count of
   each classification the listener gave (silent, no speech, no hint, hint, ...)
 - phones: counts of good, stale and unknown readings per device, motion of the device, battery,
-  and light where the phone reports it
+  and a mean light reading (`lux_mean`) where the device's stream reports `lux` — Redmi10's does,
+  Note3's never does (see below)
 
 **A phone has two paths.** One is the sampler that reads the phone over adb; the other is the
 phone's own body app, which delivers its light and link readings to `SITE/body/space.json`. The
 sampler can stay fresh for weeks while the body app is silent, and the row still counts every
 sampler reading as `ok`. So a `phones` row says nothing by itself about which path was read:
-`note3` with `ok` counts and no `lux_mean` is a sampler-only hour, not a dark hour, and the
-lux channel is unverified wherever it appears (raw sampler values). The `note3-body-app` duty
+`note3` with `ok` counts is a sampler-only hour, not a dark hour. Note3's rows cannot carry
+`lux_mean` at all — the collector records its light as `light_raw` and never as a `lux` value,
+so an absent `lux_mean` for note3 is the channel's permanent state, not a dark room and not
+a stopped sampler. Redmi10's row does carry `lux_mean`, because its stream log reports a
+`lux` value directly. The `note3-body-app` duty
 reports the other path and goes RED when its own receipts are older than an hour; read it beside
 the store, as the senses window does in [Outer windows](outer-windows.md).
 
