@@ -26,9 +26,9 @@ code alone. A candidate that does not start falls through to the next one within
 the same wake (no effect happened). A candidate whose wake times out, exits
 without a yield, or leaves no receipt cools off for ``cool_off_s``. The first
 timeout is role-scoped, except a silent stall (no live child before the deadline),
-which cools the candidate globally on first occurrence. An exit without a yield cools the candidate globally
-wait (up to four windows) and cools it globally. A yield clears the repeat
-count. A provider rate limit (HTTP 429) before any tool
+which cools the candidate globally on first occurrence. An exit without a yield
+also cools the candidate globally, and a repeat of either doubles the wait (up
+to four windows). A yield clears the repeat count. A provider rate limit (HTTP 429) before any tool
 call is refusal-class: the wake falls through at once and the candidate cools off
 for that role only, for ``rate_limit_cool_off_s`` (doubling on repeats), because
 a rate limit is a transient provider condition and not a quota window. Every
