@@ -19,8 +19,8 @@ Rules (the point of the store is later pattern work, so these are not negotiable
 * Malformed and unusable lines are counted in the state file and the printed detail, never repaired.
 * The store is a long-lived record: checks/retention-apply.py refuses features/ (see docs/household-features.md).
 
-usage: household_features.py --site SITE [--now EPOCH]
-Exit codes (duty runner): 0 fresh and valid, 4 UNKNOWN (no source file readable), 1 crash.
+After a successful run it refreshes senses/map/priors.json with the same clock. A learner
+failure fails the producer with priors_error; an UNKNOWN source read does not refresh.
 One JSON line is printed on stdout and becomes the duty detail.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ import json
 import math
 import os
 import statistics
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -252,6 +253,21 @@ def run(site: Path, now: float) -> tuple[int, dict]:
     detail["last_hour"] = iso_hour(max(by_hour)) if lines else (iso_hour(done) if done else None)
     detail["malformed"] = dict(state["malformed"])
     detail["unusable"] = dict(state["unusable"])
+    # The existing hourly feature duty also refreshes the map's derived priors. A failed
+    # learner is a failed producer, never a silent claim that the map learned fresh data.
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).with_name("map_priors.py")),
+             "--site", str(site), "--now", str(now)],
+            capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail["priors_error"] = str(exc)
+        return 1, detail
+    if result.returncode != 0:
+        detail["priors_error"] = (result.stderr.strip() or result.stdout.strip()
+                                  or "exit %d" % result.returncode)
+        return 1, detail
+    detail["priors_refreshed"] = True
     return 0, detail
 
 

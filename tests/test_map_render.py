@@ -490,49 +490,97 @@ def test_fingerprint_that_is_a_list_is_unknown_and_render_completes(tmp_path):
     assert "Leave-one-out: UNKNOWN" in svg
 
 
-def test_night_prior_uses_learned_hour_only_when_adopted_and_heldout_wins(tmp_path):
-    now = _now()
+def _night_prior_doc(now):
+    cell = {"p_active": 0.9, "n": 30, "heldout_n": 20,
+            "heldout_days": 20, "beats_hand_set": True}
+    return {"v": 2, "validation": "leave-one-day-out", "generated_utc": _iso(now),
+            "night_bedroom": {"adopted": True, "heldout_n": 20, "heldout_days": 20,
+                              "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"},
+            "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+
+
+def test_night_prior_uses_exact_twenty_hour_and_day_cell_only_when_adopted(tmp_path):
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
     site = Path(_site(tmp_path, _activity({})))
     mr.configure(str(site), now)
-    assert mr.night_bedroom_prior(23) == (mr.NIGHT_BEDROOM, "hand-set prior %.1f" % mr.NIGHT_BEDROOM)
     priors = site / "senses/map/priors.json"
     priors.parent.mkdir(parents=True, exist_ok=True)
-    cell = {"p_active": 0.9, "n": 30, "heldout_n": 25, "beats_hand_set": True}
-    doc = {"generated_utc": _iso(now),
-           "night_bedroom": {"adopted": False, "heldout_n": 7,
-                             "reason": "held-out night hours 7 < 20: hand-set 0.4 kept"},
-           "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+    assert mr.night_bedroom_prior(23) == (mr.NIGHT_BEDROOM, "hand-set prior %.1f" % mr.NIGHT_BEDROOM)
+
+    doc = _night_prior_doc(now)
+    doc["night_bedroom"]["adopted"] = False
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
-    assert value == mr.NIGHT_BEDROOM and "7 < 20" in note  # not adopted: reason shown
-    doc["night_bedroom"].update(adopted=True, heldout_n=25)
+    assert value == mr.NIGHT_BEDROOM and "beats hand-set" in note
+
+    doc["night_bedroom"]["adopted"] = True
     priors.write_text(json.dumps(doc))
-    assert mr.night_bedroom_prior(23)[0] == 0.9
-    cell["heldout_n"] = 5
+    assert mr.night_bedroom_prior(23)[0] == 0.9  # exactly 20 held-out hours over 20 dates
+
+    cell = doc["rooms"]["bedroom"]["by_hour_utc"]["23"]
+    cell.update(heldout_n=5, heldout_days=5)
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
-    assert value == mr.NIGHT_BEDROOM and "5 held-out hours < 20" in note and "aggregate 25" in note
-    cell["heldout_n"] = 25
+    assert value == mr.NIGHT_BEDROOM and "5 held-out hours < 20" in note and "aggregate 20" in note
+
+    cell.update(heldout_n=20, heldout_days=19)
+    priors.write_text(json.dumps(doc))
+    value, note = mr.night_bedroom_prior(23)
+    assert value == mr.NIGHT_BEDROOM and "19 held-out days < 20" in note
+
+    cell["heldout_days"] = 20
     cell["beats_hand_set"] = False
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
     assert value == mr.NIGHT_BEDROOM and "did not beat" in note
-    priors.write_text("not json")
-    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # unreadable: hand-set kept
-    for non_object in ("[]", "null", "3", '{"night_bedroom": {"adopted": true}, "rooms": []}'):
-        priors.write_text(non_object)
-        assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM  # valid JSON, not a usable object: hand-set kept
+
+    cell["beats_hand_set"] = True
+    cell["p_active"] = "0.9"
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    cell["p_active"] = 0.9
+    cell["heldout_n"] = "20"
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
 
 
-def test_night_prior_rejects_stale_undated_and_future_evidence(tmp_path):
-    now = _now()
+def test_night_prior_rejects_legacy_validation_and_missing_day_count(tmp_path):
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
     site = Path(_site(tmp_path, _activity({})))
     mr.configure(str(site), now)
     priors = site / "senses/map/priors.json"
     priors.parent.mkdir(parents=True, exist_ok=True)
-    cell = {"p_active": 0.9, "n": 30, "heldout_n": 25, "beats_hand_set": True}
-    doc = {"generated_utc": _iso(now), "night_bedroom": {"adopted": True},
-           "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+    doc = _night_prior_doc(now)
+    cell = doc["rooms"]["bedroom"]["by_hour_utc"]["23"]
+
+    del doc["validation"]
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    doc["validation"] = "final-six-day-holdout"
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    doc["validation"] = "leave-one-day-out"
+    del cell["heldout_days"]
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+    # A legacy v1 artifact has neither the validation marker nor independent-day evidence.
+    doc["v"] = 1
+    del doc["validation"]
+    priors.write_text(json.dumps(doc))
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+
+
+def test_night_prior_rejects_stale_undated_and_future_evidence(tmp_path):
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    doc = _night_prior_doc(now)
 
     doc["generated_utc"] = _iso(now - datetime.timedelta(hours=mr.PRIOR_STALE_HOURS, minutes=1))
     priors.write_text(json.dumps(doc))
@@ -552,6 +600,19 @@ def test_night_prior_rejects_stale_undated_and_future_evidence(tmp_path):
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
     assert value == mr.NIGHT_BEDROOM and "future-dated" in note
+
+
+def test_night_prior_malformed_documents_fail_closed(tmp_path):
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    priors.write_text("not json")
+    assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
+    for non_object in ("[]", "null", "3", '{"night_bedroom": {"adopted": true}, "rooms": []}'):
+        priors.write_text(non_object)
+        assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
 
 
 def _write_rssi_table(site, **vantage):

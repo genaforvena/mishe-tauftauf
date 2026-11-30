@@ -30,6 +30,10 @@ hour that is over, and rows are never rewritten.
 not valid, or has no usable time, is counted in `features/house-hourly.state.json` and the duty
 detail, not repaired.
 
+**Map learning.** After a successful update the same duty reruns `tools/map_priors.py` and
+atomically refreshes `senses/map/priors.json`. The map reads only that derived artifact; a
+learner failure makes the duty RED with `priors_error`, so stale learning cannot look fresh.
+
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.
 

@@ -1,6 +1,7 @@
 """household_features: hourly house-level store; only complete hours, no zero-fill, idempotent, evidence kept."""
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("household_features", Path(__file__).resolve().parents[1] / "tools" / "household_features.py")
@@ -100,6 +101,29 @@ def test_phones_are_per_device_with_stale_counted_and_no_person_keys(tmp_path):
 def test_no_source_files_is_unknown_not_green(tmp_path):
     code, detail = hf.run(tmp_path, H0)
     assert code == 4 and "no household source file" in detail["reason"]
+
+
+def test_successful_feature_run_refreshes_leave_one_day_out_priors(tmp_path):
+    home, d = site(tmp_path)
+    put(d / "signatures.jsonl", [sig(H0 + 10, 70.0, [1, 2], room="bedroom")])
+    code, detail = hf.run(home, H0 + 3601)
+    assert code == 0 and detail["priors_refreshed"] is True
+    priors = json.loads((tmp_path / "senses" / "map" / "priors.json").read_text())
+    assert priors["validation"] == "leave-one-day-out"
+
+
+def test_learner_failure_fails_the_producer_without_claiming_refresh(tmp_path, monkeypatch):
+    home, d = site(tmp_path)
+    put(d / "signatures.jsonl", [sig(H0 + 10, 70.0, [1, 2], room="bedroom")])
+
+    def fail_learner(*args, **kwargs):
+        return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="controlled learner failure")
+
+    monkeypatch.setattr(hf.subprocess, "run", fail_learner)
+    code, detail = hf.run(home, H0 + 3601)
+    assert code == 1
+    assert detail["priors_error"] == "controlled learner failure"
+    assert "priors_refreshed" not in detail
 
 
 def test_retention_apply_refuses_the_feature_store_under_every_spelling(tmp_path, capsys):

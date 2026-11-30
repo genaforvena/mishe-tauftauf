@@ -42,9 +42,10 @@ PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
-# The renderer only uses a learned hour when that hour has this many held-out
-# samples; mirrors map_render.MIN_HELDOUT so the status line measures the same gate.
+# The renderer only uses a learned hour with this many held-out hours from this many
+# independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
+LEARNED_PRIOR_MIN_HELDOUT_DAYS = 20
 LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
@@ -860,6 +861,8 @@ def learned_prior_line(site, now):
         return prefix + " UNKNOWN (priors artifact missing or unreadable)"
     if not isinstance(doc, dict):
         return prefix + " UNKNOWN (priors artifact is not an object)"
+    if doc.get("validation") != "leave-one-day-out":
+        return prefix + " UNKNOWN (priors validation missing or unsupported)"
     generated = doc.get("generated_utc")
     if not isinstance(generated, str) or not generated:
         return prefix + " UNKNOWN (priors artifact undated)"
@@ -877,20 +880,25 @@ def learned_prior_line(site, now):
     cells = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
     counts = []
     if isinstance(cells, dict):
-        counts = [c.get("heldout_n") for c in cells.values()
-                  if isinstance(c, dict) and _num(c.get("heldout_n"))]
+        counts = [(c.get("heldout_n"), c.get("heldout_days"), c.get("beats_hand_set"))
+                  for c in cells.values() if isinstance(c, dict)
+                  and _num(c.get("heldout_n")) and _num(c.get("heldout_days"))]
     if not counts:
-        return prefix + " UNKNOWN (no held-out counts in priors artifact)"
-    largest = max(counts)
+        return prefix + " UNKNOWN (no held-out hour/day counts in priors artifact)"
+    largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))
     night = doc.get("night_bedroom")
     adopted = night.get("adopted") if isinstance(night, dict) else None
     adopted_text = {True: "adopted", False: "not adopted"}.get(adopted, "adoption UNKNOWN")
     aggregate = night.get("heldout_n") if isinstance(night, dict) else None
     aggregate_text = str(aggregate) if _num(aggregate) else "UNKNOWN"
-    verdict = "none usable, hand-set kept" if largest < LEARNED_PRIOR_MIN_HELDOUT \
-        else "an hour clears the gate"
-    return ("%s: %s; held-out hour %d/%d, night %s — %s"
-            % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT, aggregate_text, verdict))
+    usable = sum(1 for hours, days, wins in counts
+                 if adopted is True and hours >= LEARNED_PRIOR_MIN_HELDOUT
+                 and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True)
+    verdict = ("hand-set only" if not usable else
+               "%dh usable, rest hand-set" % usable)
+    return ("%s: %s; hours %dh/%d, days %dd/%d, night %s — %s"
+            % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT,
+               largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS, aggregate_text, verdict))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly

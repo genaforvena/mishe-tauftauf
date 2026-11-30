@@ -6,18 +6,18 @@ bedroom camera motion, learns the probability that the room's "presence proxy" i
 UTC hour of day. The proxy is deliberately crude and is named as such: an hour is active when the
 room's camera motion is above the median of its training hours. It is a stand-in for occupancy,
 not occupancy; no labels and no people are involved.
+Training: the final per-hour prior uses all camera-available hours. Validation holds out
+one UTC date at a time and fits on every other date, so repeated hours from a few days
+cannot satisfy the independent-day gate. Only hours whose bedroom camera frames were
+available enter the series — an hour with every frame unavailable carries no motion
+reading even when the producer writes a number. A learned hour needs at least MIN_N
+training samples, otherwise it stays null and the renderer falls back.
 
-Training: hours before the cut (the last HOLDOUT_DAYS days are held out). Only hours whose
-bedroom camera frames were available enter the series — an hour with every frame unavailable
-carries no motion reading even when the producer writes a number. A learned hour needs at
-least MIN_N training samples, otherwise it stays null and the renderer falls back.
-
-Scoring: per-hour Brier score on held-out hours (every UTC hour, not just night), learned per-hour
-prior against the hand-set constant, recorded per hour in priors.json so the published priors carry
-their own held-out evidence. The learned prior is ADOPTED only on the aggregate night-hours window
-(the same window the renderer's hand-set night prior covers): it must beat the hand-set constant on
-held-out night hours and have enough held-out samples; otherwise map_render keeps its hand-set value.
-Adoption is recorded in priors.json, never assumed.
+Scoring: each held-out day's labels use that fold's training-only median. Per-hour Brier
+scores compare the learned prior (or hand-set fallback) with the hand-set constant.
+Adoption requires both MIN_HELDOUT night hours and MIN_HELDOUT_DAYS distinct held-out
+dates, then a strict aggregate Brier win. This is leave-one-day-out evidence, not a
+prospective trial; the renderer keeps the hand-set prior for every thin or losing hour.
 
 Writes SITE/senses/map/priors.json (derived numbers only; never committed).
 
@@ -32,9 +32,9 @@ import os
 import statistics
 import sys
 
-HOLDOUT_DAYS = 6
 MIN_N = 3
 MIN_HELDOUT = 20
+MIN_HELDOUT_DAYS = 20
 STALE_HOURS = 48
 HAND_NIGHT = 0.4
 NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
@@ -108,7 +108,8 @@ def describe(rows):
 def build(site, now):
     path = os.path.join(site, "features", "house-hourly.jsonl")
     rows = load_rows(path)
-    out = {"v": 1, "generated_utc": now.strftime("%Y-%m-%dT%H:%MZ"), "source": "features/house-hourly.jsonl",
+    out = {"v": 2, "generated_utc": now.strftime("%Y-%m-%dT%H:%MZ"), "source": "features/house-hourly.jsonl",
+           "validation": "leave-one-day-out",
            "proxy": "camera motion above the room's median hour (crude presence proxy, not occupancy)",
            "rooms": {}, "night_bedroom": {"adopted": False, "reason": "not evaluated"}}
     if rows is None or not rows:
@@ -135,82 +136,95 @@ def build(site, now):
                                            % (len(series), hours_total))
         out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable}
         return out
-    out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable}
+    by_day = {}
+    for t, motion in series:
+        by_day.setdefault(t.date(), []).append((t, motion))
+    out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable,
+                            "usable_days": len(by_day)}
     # The cut is relative to the newest row, so a stalled feature store would otherwise
-    # "hold out" weeks-old data and adopt a prior with no freshness signal. Refuse when stale.
+    # score weeks-old data as current. Refuse when stale.
     age_h = (now - series[-1][0]).total_seconds() / 3600
     out["bedroom_hours"]["newest_age_hours"] = round(age_h, 1)
     if age_h > STALE_HOURS:
         out["night_bedroom"]["reason"] = ("newest camera-available hour is %.0f h old (limit %d h): "
                                           "feature store stale, hand-set %.1f kept" % (age_h, STALE_HOURS, HAND_NIGHT))
         return out
-    cut = series[-1][0] - dt.timedelta(days=HOLDOUT_DAYS)
-    train_raw = [(t, m) for t, m in series if t < cut]
-    if len(train_raw) < 2:
-        out["night_bedroom"]["reason"] = ("too few camera-available training hours (%d of %d): UNKNOWN"
-                                           % (len(train_raw), len(series)))
+    if len(by_day) < 2:
+        out["night_bedroom"]["reason"] = ("too few camera-available days (%d): UNKNOWN"
+                                           % len(by_day))
         return out
-    # The threshold must come from training hours only: a median over train and held-out rows
-    # derives the scoring labels from the data they are scored on and can fake a held-out win.
-    median = statistics.median(m for _, m in train_raw)
-    train = [(t, 1 if m > median else 0) for t, m in train_raw]
-    test = [(t, 1 if m > median else 0) for t, m in series if t >= cut]
 
+    # Fit the deployed prior on all usable hours. Validation below refits each fold
+    # without its held-out date; no held-out row chooses a threshold or per-hour rate.
+    median = statistics.median(m for _, m in series)
     counts = {h: [0, 0] for h in range(24)}
-    for t, y in train:
-        counts[t.hour][0] += y
+    for t, m in series:
+        counts[t.hour][0] += 1 if m > median else 0
         counts[t.hour][1] += 1
     learned = {h: (round(c[0] / c[1], 3) if c[1] >= MIN_N else None) for h, c in counts.items()}
     out["rooms"]["bedroom"] = {
         "median_motion": round(median, 5),
-        "train_hours": len(train),
+        "train_hours": len(series),
         "by_hour_utc": {str(h): {"p_active": learned[h], "n": counts[h][1]} for h in range(24)},
     }
 
     out["descriptive"] = describe(rows)
 
-    # Per-hour held-out evidence: for every UTC hour, the Brier of the learned prior (or the
-    # hand-set fallback when the hour has too few training samples) against the hand-set constant
-    # on the held-out hours at that hour. Recorded per hour so the published priors carry their own
-    # evidence; the adoption gate below stays the aggregate night-hours one.
-    fallback = HAND_NIGHT
-    held_by_hour = {}
-    for t, y in test:
-        held_by_hour.setdefault(t.hour, []).append(y)
+    predictions = []
+    for held_day, held_rows in sorted(by_day.items()):
+        train_raw = [(t, m) for day, rows_for_day in by_day.items()
+                     if day != held_day for t, m in rows_for_day]
+        if len(train_raw) < 2:
+            continue
+        fold_median = statistics.median(m for _, m in train_raw)
+        fold_counts = {h: [0, 0] for h in range(24)}
+        for t, m in train_raw:
+            fold_counts[t.hour][0] += 1 if m > fold_median else 0
+            fold_counts[t.hour][1] += 1
+        for t, m in held_rows:
+            active, n = fold_counts[t.hour]
+            pred = round(active / n, 3) if n >= MIN_N else HAND_NIGHT
+            predictions.append((t, pred, 1 if m > fold_median else 0))
+
+    held_by_hour = {h: [] for h in range(24)}
+    for t, pred, y in predictions:
+        held_by_hour[t.hour].append((t, pred, y))
     for h in range(24):
         cell = out["rooms"]["bedroom"]["by_hour_utc"][str(h)]
-        ys = held_by_hour.get(h)
-        if not ys:
-            cell["heldout_n"] = 0
-            cell["brier_learned"] = None
-            cell["brier_hand_set"] = None
-            cell["beats_hand_set"] = None
+        held = held_by_hour[h]
+        if not held:
+            cell.update(heldout_n=0, heldout_days=0, brier_learned=None,
+                        brier_hand_set=None, beats_hand_set=None)
             continue
-        pred = learned[h] if learned[h] is not None else fallback
-        b_learn = sum((pred - y) ** 2 for y in ys) / len(ys)
-        b_hand = sum((fallback - y) ** 2 for y in ys) / len(ys)
-        cell["heldout_n"] = len(ys)
-        cell["brier_learned"] = round(b_learn, 4)
-        cell["brier_hand_set"] = round(b_hand, 4)
-        cell["beats_hand_set"] = b_learn < b_hand
+        b_learn = sum((pred - y) ** 2 for _, pred, y in held) / len(held)
+        b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, y in held) / len(held)
+        cell.update(heldout_n=len(held), heldout_days=len({t.date() for t, _, _ in held}),
+                    brier_learned=round(b_learn, 4), brier_hand_set=round(b_hand, 4),
+                    beats_hand_set=b_learn < b_hand)
 
-    held = [(t.hour, y) for t, y in test if in_night(t.hour)]
+    held = [(t, pred, y) for t, pred, y in predictions if in_night(t.hour)]
     n = len(held)
-    if n < MIN_HELDOUT:
-        out["night_bedroom"]["reason"] = "held-out night hours %d < %d: hand-set %.1f kept" % (n, MIN_HELDOUT, HAND_NIGHT)
-        out["night_bedroom"]["heldout_n"] = n
-        return out
-    b_hand = sum((fallback - y) ** 2 for _, y in held) / n
-    b_learn = sum(((learned[h] if learned[h] is not None else fallback) - y) ** 2 for h, y in held) / n
-    adopted = b_learn < b_hand
+    days = len({t.date() for t, _, _ in held})
+    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, y in held) / n if n else None
+    b_learn = sum((pred - y) ** 2 for _, pred, y in held) / n if n else None
     out["night_bedroom"] = {
-        "adopted": adopted,
+        "adopted": False,
         "heldout_n": n,
-        "brier_learned": round(b_learn, 4),
-        "brier_hand_set": round(b_hand, 4),
-        "reason": ("learned hour prior beats hand-set %.1f on held-out night hours" % HAND_NIGHT) if adopted
-        else ("learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept" % HAND_NIGHT),
+        "heldout_days": days,
+        "brier_learned": round(b_learn, 4) if b_learn is not None else None,
+        "brier_hand_set": round(b_hand, 4) if b_hand is not None else None,
+        "reason": "not evaluated",
     }
+    if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
+        out["night_bedroom"]["reason"] = (
+            "held-out night hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
+            % (n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
+        return out
+    adopted = b_learn < b_hand
+    out["night_bedroom"]["adopted"] = adopted
+    out["night_bedroom"]["reason"] = (
+        ("learned hour prior beats hand-set %.1f on held-out night hours" % HAND_NIGHT) if adopted
+        else ("learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept" % HAND_NIGHT))
     return out
 
 

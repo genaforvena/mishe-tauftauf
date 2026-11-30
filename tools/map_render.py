@@ -246,6 +246,7 @@ def markers(any_, room):
 NIGHT_UTC = (21, 5)
 NIGHT_BEDROOM = 0.4   # night prior for the two humans, bedroom only
 MIN_HELDOUT = 20   # same held-out gate as tools/map_priors.py; per-hour cells must clear it
+MIN_HELDOUT_DAYS = 20  # independent UTC dates; mirrors tools/map_priors.py
 PRIOR_STALE_HOURS = 48  # same source-freshness limit as tools/map_priors.py
 FLOOR = 0.15          # last known room never decays below this
 PHONE_MAX_AGE_S = 120
@@ -260,10 +261,10 @@ def night_bedroom_prior(hour):
     """Learned bedroom night prior for this UTC hour, or the hand-set one.
 
     SITE/senses/map/priors.json is written by tools/map_priors.py. The learned value is used only when
-    its generated_utc is present, timezone-aware, no more than PRIOR_STALE_HOURS old and not
-    future-dated; the aggregate night_bedroom gate is adopted; and this hour's held-out evidence beats
-    the hand-set constant with enough held-out samples (heldout_n >= MIN_HELDOUT). Anything else
-    (missing, stale, thin, not adopted) keeps NIGHT_BEDROOM.
+    its leave-one-day-out validation marker is present, generated_utc is timezone-aware and fresh,
+    the aggregate night_bedroom gate is adopted; and this hour's held-out evidence beats the hand-set
+    constant with at least MIN_HELDOUT hours from MIN_HELDOUT_DAYS distinct dates. Anything else
+    (missing, stale, thin, legacy, not adopted) keeps NIGHT_BEDROOM.
     """
     try:
         with open(os.path.join(SITE, "senses", "map", "priors.json"), encoding="utf-8") as fh:
@@ -287,21 +288,30 @@ def night_bedroom_prior(hour):
         bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
         by_hour = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
         cell = by_hour.get(str(hour)) if isinstance(by_hour, dict) else None
+        if doc.get("validation") != "leave-one-day-out":
+            return NIGHT_BEDROOM, "hand-set prior %.1f (learned validation UNKNOWN)" % NIGHT_BEDROOM
         if isinstance(night, dict) and night.get("adopted") is True and isinstance(cell, dict):
             heldout_n = cell.get("heldout_n", 0)
             if not isinstance(heldout_n, (int, float)):
                 return NIGHT_BEDROOM, "hand-set prior %.1f (hour held-out count UNKNOWN)" % NIGHT_BEDROOM
+            heldout_days = cell.get("heldout_days")
+            if not isinstance(heldout_days, (int, float)):
+                return NIGHT_BEDROOM, "hand-set prior %.1f (hour held-out day count UNKNOWN)" % NIGHT_BEDROOM
             if heldout_n < MIN_HELDOUT:
                 return NIGHT_BEDROOM, (
                     "hand-set prior %.1f (learned hour withheld: %s held-out hours < %d, aggregate %s)"
                     % (NIGHT_BEDROOM, heldout_n, MIN_HELDOUT, night.get("heldout_n", "UNKNOWN")))
+            if heldout_days < MIN_HELDOUT_DAYS:
+                return NIGHT_BEDROOM, (
+                    "hand-set prior %.1f (learned hour withheld: %s held-out days < %d, aggregate %s)"
+                    % (NIGHT_BEDROOM, heldout_days, MIN_HELDOUT_DAYS, night.get("heldout_days", "UNKNOWN")))
             if cell.get("beats_hand_set") is not True:
                 return NIGHT_BEDROOM, (
                     "hand-set prior %.1f (learned hour withheld: held-out did not beat hand-set)"
                     % NIGHT_BEDROOM)
             if isinstance(cell.get("p_active"), (int, float)):
-                return float(cell["p_active"]), "learned prior %.2f (n=%d, heldout_n=%d)" % (
-                    cell["p_active"], cell.get("n", 0), heldout_n)
+                return float(cell["p_active"]), "learned prior %.2f (n=%d, heldout_n=%d, heldout_days=%d)" % (
+                    cell["p_active"], cell.get("n", 0), heldout_n, heldout_days)
         if isinstance(night, dict) and night.get("adopted") is not True:
             reason = night.get("reason")
             if isinstance(reason, str) and reason:
