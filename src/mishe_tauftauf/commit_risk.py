@@ -27,6 +27,7 @@ from collections.abc import Callable
 from typing import Any
 from . import decision_provider as dp
 from . import commit_risk_outcomes as outcomes
+from . import state_files
 from . import commit_risk_text as text
 from .commit_risk_text import changed_paths, path_label  # changed_paths is re-exported for callers
 
@@ -97,6 +98,38 @@ def record(home: pathlib.Path, sha: str, result: dict, *, now: float | None = No
     row = dict(sha=sha, at=time.time() if now is None else now, outcome=None, **result)
     with ledger.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, sort_keys=True) + "\n")
+
+
+def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float | None = None) -> bool:
+    """Pair a mind's final label with an escalation that kept its model proposal.
+
+    Only a post-cutoff escalation with ``label: null`` and a ``proposed_label`` can be
+    paired: that is the row a later threshold calibration can actually use. Returns
+    True when a row was changed, False when the same label was already recorded.
+    A missing row, missing proposal or a conflicting label raises ValueError instead
+    of overwriting evidence. The rewrite preserves every other field and row order.
+    """
+    if label not in CRITERIA:
+        raise ValueError(f"unknown commit-risk label {label!r}")
+    ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
+    rows = text.load_rows(ledger)
+    matches = [index for index, row in enumerate(rows) if row.get("sha") == sha]
+    if not matches:
+        raise ValueError(f"no commit-risk row for {sha}")
+    if len(matches) != 1:
+        raise ValueError(f"duplicate commit-risk rows for {sha}")
+    index = matches[0]
+    row = rows[index]
+    if row.get("source") != "escalate" or row.get("label") is not None or not isinstance(row.get("proposed_label"), str):
+        raise ValueError(f"{sha} is not an escalation with a proposed label")
+    prior = row.get("final_label")
+    if prior is not None:
+        if prior == label:
+            return False
+        raise ValueError(f"{sha} already carries final_label {prior!r}")
+    rows[index] = dict(row, final_label=label, final_label_at=time.time() if now is None else now)
+    state_files.write_text_atomic(ledger, "".join(json.dumps(item, sort_keys=True) + "\n" for item in rows))
+    return True
 
 
 def recorded_shas(home: pathlib.Path) -> set[str]:

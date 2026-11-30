@@ -233,3 +233,14 @@ def outcome_args(argv=None):
     parser.add_argument("--now", type=float, default=None)
     parser.add_argument("--write", action="store_true", help="fill scored outcomes in the ledger (opt-in)")
     return parser.parse_args(argv)
+
+
+
+def final_label_args(argv=None):
+    """The final-label recorder's flags: --home SITE, --sha and --label (all required)."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Record a mind's final label for a commit-risk escalation.")
+    parser.add_argument("--home", required=True, type=pathlib.Path)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--label", required=True)
+    return parser.parse_args(argv)

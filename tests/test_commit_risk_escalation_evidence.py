@@ -45,6 +45,12 @@ def test_escape_answer_is_valid_evidence(tmp_path):
 
 
 
+def test_final_label_is_counted_and_bad_final_label_fails(tmp_path):
+    code, detail = check.evaluate(_home(tmp_path, _escalation(final_label="routine")))
+    assert code == 0 and "1 paired" in detail
+    code, detail = check.evaluate(_home(tmp_path, _escalation(final_label="  ")))
+    assert code == 2 and "final_label" in detail
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})

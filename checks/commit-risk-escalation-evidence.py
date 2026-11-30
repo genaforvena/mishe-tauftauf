@@ -75,6 +75,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 selected.append((row, at))
     except (OSError, ValueError) as exc:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
+    calibrated = 0
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -90,10 +91,15 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         probabilities = row.get("probabilities")
         if not isinstance(probabilities, dict) or not probabilities:
             return FAIL, f"{sha}: escalation row has no probabilities record; threshold calibration loses this answer"
+        final_label = row.get("final_label")
+        if final_label is not None:
+            if not isinstance(final_label, str) or not final_label.strip():
+                return FAIL, f"{sha}: final_label is not a label string; calibration loses this outcome"
+            calibrated += 1
 
     newest = max(at for _, at in selected)
     return OK, (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
-                f"and probabilities; newest {newest:.3f}")
+                f"and probabilities; {calibrated} paired with a mind's final label; newest {newest:.3f}")
 
 
 def main(argv: list[str] | None = None) -> int:

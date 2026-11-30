@@ -471,5 +471,69 @@ class OutcomePairingDutyTest(unittest.TestCase):
         self.assertNotIn("unavailable", output)
 
 
+class FinalLabelTest(unittest.TestCase):
+    """A mind's final label must join the model proposal without rewriting it."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = pathlib.Path(self._tmp.name)
+        self.ledger = self.home / "decision-log" / "commit-risk.jsonl"
+        self.ledger.parent.mkdir(parents=True)
+        self.rows = [
+            {"sha": "aaa", "at": 1.0, "outcome": None, "label": None, "source": "escalate",
+             "confidence": 0.42, "reason": "low", "proposed_label": "routine",
+             "probabilities": {"routine": 0.42}},
+            {"sha": "bbb", "at": 2.0, "outcome": None, "label": "ordinary", "source": "system1",
+             "confidence": 0.9, "reason": "decided"},
+        ]
+        self._write(self.rows)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _write(self, rows):
+        self.ledger.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows), encoding="utf-8")
+
+    def _read(self):
+        return [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines() if line]
+
+    def test_pairs_a_mind_label_without_touching_model_evidence(self):
+        self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path", now=3.0))
+        rows = self._read()
+        self.assertEqual([row["sha"] for row in rows], ["aaa", "bbb"])
+        self.assertEqual((rows[0]["final_label"], rows[0]["final_label_at"]), ("dispatch-path", 3.0))
+        self.assertEqual(rows[0]["proposed_label"], "routine")
+        self.assertEqual(rows[0]["probabilities"], {"routine": 0.42})
+        self.assertIsNone(rows[0]["label"])
+        self.assertEqual(rows[1], self.rows[1])
+        self.assertFalse(cr.record_final_label(self.home, "aaa", "dispatch-path", now=4.0))
+        self.assertEqual(self._read()[0]["final_label_at"], 3.0)
+
+    def test_refuses_missing_wrong_and_conflicting_rows(self):
+        self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path"))
+        before = self.ledger.read_text(encoding="utf-8")
+        for sha, label in (("zzz", "routine"), ("aaa", "not-a-label"), ("bbb", "routine"), ("aaa", "ordinary")):
+            with self.assertRaises(ValueError):
+                cr.record_final_label(self.home, sha, label)
+            self.assertEqual(self.ledger.read_text(encoding="utf-8"), before)
+        rows = self._read()
+        rows[0].pop("proposed_label")
+        self._write(rows)
+        with self.assertRaises(ValueError):
+            cr.record_final_label(self.home, "aaa", "routine")
+
+    def test_cli_records_and_reports_failure(self):
+        from mishe_tauftauf import commit_risk_final
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = commit_risk_final.main(["--home", str(self.home), "--sha", "aaa", "--label", "ordinary"])
+        self.assertEqual((code, self._read()[0]["final_label"]), (0, "ordinary"))
+        self.assertIn("recorded aaa ordinary", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = commit_risk_final.main(["--home", str(self.home), "--sha", "bbb", "--label", "ordinary"])
+        self.assertEqual(code, 2)
+        self.assertIn("FAIL", out.getvalue())
+
 if __name__ == "__main__":
     unittest.main()

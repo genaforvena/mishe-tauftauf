@@ -47,6 +47,15 @@ From 2026-11-30 onward, escalated rows also keep the model's offered answer as `
 
 `checks/commit-risk-escalation-evidence.py --home SITE` watches that contract for rows stamped after the first release that wrote them (8078708e, delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escalation row keeps `label: null` with a `proposed_label` and `probabilities`; it reports FAIL naming the commit when one loses them, and UNKNOWN when there is no post-cutoff escalation row or the ledger cannot be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data a later calibration needs.
 
+A mind that settles an escalation records the label it actually chose in the same ledger row:
+`env PYTHONPATH=src .venv/bin/python -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
+The recorder accepts only an escalation whose `label` is null and whose `proposed_label` is a string;
+repeating the same label is a no-op, while a missing row, a decided row, a row without the model
+proposal or a conflicting label is refused. It never rewrites the model's label, its probabilities
+or the later outcome. `checks/commit-risk-escalation-evidence.py` reports how many escalation rows
+are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
+uncalibrated, and a row without the proposal cannot be paired.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
 `checks/system1-rung-candidates.py --repo . --home SITE` reads the decided model rows and their changed paths from Git. It proposes an exact-path rule when an uncovered path occurs in at least three rows and every model answer chose the same label. For each proposal, it applies the production path decision to the full changed path set in those commits. “Newly settled” counts decisions that match the historical model label, and “disagreements” counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all votes unresolved if another file still lacks a rule or has a conflicting label.
