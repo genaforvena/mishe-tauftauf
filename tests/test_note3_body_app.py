@@ -13,11 +13,19 @@ spec.loader.exec_module(nb)
 NOW = 1_700_000_000.0
 
 
-def _boundary(tmp_path, node="note3", light=None, rssi=None, nodes=None):
+def _boundary(tmp_path, node="note3", light=None, rssi=None, nodes=None,
+              delivery=None, node_state=None, cursor=None):
     if nodes is None:
-        nodes = [{"node": node,
-                  "light": {} if light is None else {"consumer_receipt_epoch_s": light},
-                  "wifi_link_rssi": {} if rssi is None else {"consumer_receipt_epoch_s": rssi}}]
+        entry = {"node": node,
+                 "light": {} if light is None else {"consumer_receipt_epoch_s": light},
+                 "wifi_link_rssi": {} if rssi is None else {"consumer_receipt_epoch_s": rssi}}
+        if cursor is not None:
+            entry["cursor"] = cursor
+        if delivery is not None:
+            entry["channel_delivery"] = delivery
+        if node_state is not None:
+            entry["node_state"] = node_state
+        nodes = [entry]
     path = tmp_path / "space.json"
     path.write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
     return path
@@ -95,6 +103,49 @@ def test_main_writes_the_state_file_and_returns_red(tmp_path):
     stored = json.loads(state.read_text())
     assert stored["state"] == "RED" and stored["boundary"].endswith("body/space.json")
     assert not state.with_suffix(".json.tmp").exists()   # written through a rename, not in place
+
+
+def test_a_frozen_cursor_is_named_when_the_stream_is_red(tmp_path):
+    # the real 2026-11-30 case: the app stopped sending samples at all, and the
+    # boundary's own channel_delivery block says the cursor froze
+    path = _boundary(tmp_path, light=NOW - 47.6 * 86400, rssi=NOW - 47.6 * 86400,
+                     cursor=265956,
+                     delivery={"reason": "cursor-freeze", "cursor_age_seconds": 46.1 * 86400})
+    code, lines = nb.evaluate(path, NOW)
+    assert code == 2
+    assert "cursor froze at 265956" in lines[0] and "46.1 days ago" in lines[0]
+    assert "stopped sending" in lines[0]
+
+
+def test_a_stale_node_state_is_unknown_not_off_in_the_red_reason(tmp_path):
+    # the durable-state record is 32 days old here: the verdict must not claim OFF
+    path = _boundary(tmp_path, light=NOW - 47.6 * 86400, rssi=NOW - 47.6 * 86400,
+                     node_state={"mode": "UNKNOWN", "status": "stale",
+                                 "reason": "node-state-stale",
+                                 "observed_at_epoch_s": NOW - 32 * 86400})
+    code, lines = nb.evaluate(path, NOW)
+    assert code == 2
+    assert "durable-state record is stale" in lines[0]
+    assert "UNKNOWN, not OFF" in lines[0]
+    assert "ON_COLLECT_ONLY" not in lines[0] and "app is OFF" not in lines[0]
+
+
+def test_a_fresh_collect_only_observation_is_named(tmp_path):
+    # a fresh record that says the app is deliberately not delivering HTTP
+    path = _boundary(tmp_path, light=NOW - 47.6 * 86400, rssi=NOW - 47.6 * 86400,
+                     node_state={"mode": "ON_COLLECT_ONLY", "status": "fresh",
+                                 "observed_at_epoch_s": NOW - 600})
+    code, lines = nb.evaluate(path, NOW)
+    assert code == 2
+    assert "ON_COLLECT_ONLY" in lines[0]
+    assert "stale" not in lines[0]
+
+
+def test_no_delivery_block_still_ages_the_stream(tmp_path):
+    # a boundary with only receipts must not depend on the new blocks to be RED
+    path = _boundary(tmp_path, light=NOW - 2 * 86400, rssi=NOW - 2 * 86400)
+    code, lines = nb.evaluate(path, NOW)
+    assert code == 2 and "2.0 days old" in lines[0]
 
 
 def test_the_duty_is_declared_with_bounded_timing():

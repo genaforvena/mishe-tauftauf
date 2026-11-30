@@ -20,6 +20,12 @@ receipt is present and dated.  An unreadable, malformed, or receipt-less
 boundary file is UNKNOWN - never GREEN, and never RED, since no positive
 observation supports it.
 
+The RED verdict also names, from the same boundary file alone, the observations
+that separate "the app is alive but not delivering" from "the app stopped long
+ago": a frozen cursor (the server stopped advancing the app's sequence) and the
+freshness of the durable node-state record, whose staleness is UNKNOWN rather
+than a claimed OFF.
+
 Exit codes: 0 GREEN, 2 RED, 3 UNKNOWN.  The duty runner maps these to the
 same words; a crash of this script is exit 1 and ages the signal UNKNOWN.
 """
@@ -80,6 +86,71 @@ def receipt_ages(boundary: Path, node: str = NODE) -> tuple[dict, list]:
     return ages, []
 
 
+def node_observations(boundary: Path, node: str = NODE) -> tuple[dict, list]:
+    """Return (observations, reasons) for one node in the body boundary file.
+
+    The observations a RED verdict can name without leaving the boundary file:
+    the frozen cursor, the last sample the app itself delivered, and the durable
+    node-state record the host last published.  They are the difference between
+    "the app is alive but not delivering" and "the app stopped long ago", which
+    a reader cannot tell from a receipt age alone.
+    """
+    try:
+        data = json.loads(boundary.read_text(encoding="utf-8"))
+        node_data = next(n for n in data["nodes"] if n.get("node") == node)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return {}, [f"UNKNOWN: {boundary} does not name {node}; no observation to report"]
+    if not isinstance(node_data, dict):
+        return {}, [f"UNKNOWN: {boundary} has a malformed {node} node"]
+
+    out: dict = {}
+    cursor = node_data.get("cursor")
+    out["cursor"] = cursor if isinstance(cursor, int) else None
+    delivery = node_data.get("channel_delivery")
+    out["delivery"] = delivery if isinstance(delivery, dict) else None
+    state = node_data.get("node_state")
+    out["node_state"] = state if isinstance(state, dict) else None
+    return out, []
+
+
+def node_comments(boundary: Path, now: float, node: str = NODE) -> list:
+    """Boundary-file observations that qualify a RED verdict, in plain words.
+
+    Two facts, each read from the same single boundary file:
+
+    * a frozen cursor: the server stopped advancing the app's sequence, which
+      happens when the app stops sending samples at all, not when it merely
+      stops delivering them; and
+    * the durable node-state record the host last published (OFF/ON_*/UNKNOWN),
+      which is only meaningful while it is fresh — a stale one is reported as
+      UNKNOWN, never as a broken app, because no fresh observation supports it.
+    """
+    observations, _ = node_observations(boundary, node)
+    comments = []
+
+    delivery = observations.get("delivery") or {}
+    cursor = observations.get("cursor")
+    if delivery.get("reason") == "cursor-freeze" and isinstance(cursor, int):
+        age = delivery.get("cursor_age_seconds")
+        when = (f"{age / 86400:.1f} days ago" if isinstance(age, (int, float)) and age >= 0
+                else "at an unknown time")
+        comments.append(f"the cursor froze at {cursor}, {when}: the app stopped sending "
+                        "samples, not just delivering them")
+
+    state = observations.get("node_state") or {}
+    status = str(state.get("status") or "")
+    if status == "stale" or not isinstance(state.get("observed_at_epoch_s"), (int, float)):
+        why = state.get("reason") or "node-state-stale"
+        comments.append(f"its durable-state record is stale ({why}), so whether the app is "
+                        "installed, enabled and collecting is UNKNOWN, not OFF")
+    else:
+        mode = str(state.get("mode") or "UNKNOWN")
+        if mode in ("ON_COLLECT_ONLY", "ON_NOT_RUNNING"):
+            comments.append(f"the last durable-state observation named {mode}")
+
+    return comments
+
+
 def evaluate(boundary: Path, now: float | None = None,
              max_age: float = MAX_AGE_S) -> tuple[int, list]:
     """Return (exit code, lines) for the Note3 body-app stream's freshness."""
@@ -107,10 +178,16 @@ def evaluate(boundary: Path, now: float | None = None,
         line += "; " + ", ".join(f"{c} {age:.0f}s" for c, age in sorted(other.items()))
 
     if worst_age > max_age:
-        return 2, [f"RED: {line}, bound {int(max_age)}s. The body app stopped delivering "
-                   f"its own perception stream; a fresh adb sampler row is a different path and "
-                   f"does not answer for it. Resolver senses: check the app's cursor state in "
-                   f"{boundary} and whether the app is installed, enabled and foregroundable."]
+        red = (f"RED: {line}, bound {int(max_age)}s. The body app stopped delivering its own "
+               f"perception stream; a fresh adb sampler row is a different path and does not "
+               f"answer for it.")
+        comments = node_comments(boundary, now)
+        if comments:
+            red += " Also seen in the same boundary file: " + "; ".join(comments) + "."
+        else:
+            red += (" Resolver senses: check the app's cursor state in "
+                    f"{boundary} and whether the app is installed, enabled and foregroundable.")
+        return 2, [red]
     return 0, [f"GREEN: {line}, bound {int(max_age)}s"]
 
 
