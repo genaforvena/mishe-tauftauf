@@ -136,6 +136,13 @@ INVENTORY = (
     # persistence window so a guard repair in progress is not a fault.  Plant
     # level.  Revert: remove this row.
     ("wake-memory-floor.py", False, False, (), None),
+    # engine/routes.json is hand-edited by humans and minds; the reader retries a
+    # torn read for 30 s, which a ~4-minute in-place edit outlasts (2026-11-30
+    # producer TimeoutStartSec=90 mid-load_routes).  This watches the writer
+    # side: RED when the table stays undecodable past the reader's own bound or
+    # an abandoned .routes.json.*.tmp sibling names an in-place rewrite.  Plant
+    # level.  Revert: remove this row.
+    ("routes-atomic-edit.py", False, False, (), None),
 )
 
 # Checks that exist and are not scheduled, with the measured reason.  Recorded

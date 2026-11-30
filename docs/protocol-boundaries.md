@@ -200,7 +200,14 @@ router consumes:
   `routes.json`; other JSON readers fail on the first bad decode. A table that stays invalid
   still fails closed. A read that decodes only after a retry prints one stderr warning naming the
   file and the retry count: the recovery is bounded, not evidence that in-place route edits have
-  stopped; clean reads stay quiet.
+  stopped; clean reads stay quiet. The writer-side contract — every edit of
+  `engine/routes.json` is atomic (write a temp sibling, `os.replace`), never a
+  rewrite of the target in place — is watched by `checks/routes-atomic-edit.py`,
+  scheduled by the observer-checks runner: it is RED when the table stays
+  undecodable past the reader's own 30 s bound (measured 2026-11-30, when a
+  ~4-minute in-place edit outlasted the retry and the savings producer hit its
+  TimeoutStartSec mid-`load_routes`) or when an abandoned `.routes.json.*.tmp`
+  sibling names an in-place rewrite that a cut wake left behind.
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
