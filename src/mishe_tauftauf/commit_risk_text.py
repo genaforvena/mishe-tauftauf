@@ -242,5 +242,5 @@ def final_label_args(argv=None):
     parser = argparse.ArgumentParser(description="Record a mind's final label for a commit-risk escalation.")
     parser.add_argument("--home", required=True, type=pathlib.Path)
     parser.add_argument("--sha", required=True)
-    parser.add_argument("--label", required=True)
+    parser.add_argument("--label", required=True, help="one of the four commit-risk labels or unclear")
     return parser.parse_args(argv)
