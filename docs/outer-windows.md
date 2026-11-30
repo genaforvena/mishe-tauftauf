@@ -135,6 +135,11 @@ from the `SOUND` rows below it: a stale sound row can mean a dead microphone or 
 never started, and the `LISTENER` line tells the two apart. It carries derived state only, never
 audio content.
 
+When the heartbeat is stale and a recorded guard trip falls inside the gap, a second line names
+its time and reason (`listener gap: containment trip 23:29Z (...); guard owner`). It is a validity
+clue, not a permission: the guard stays human-only, and the restart of an already-enabled listener
+follows the standing approval. A trip outside the gap, or unreadable trip records, produces no line.
+
 The `NOTE3 sampler` line in the `senses` window counts rows from the local sampler, not receipts
 from the phone's body app. When the `household-phones` detail says that body-app stream is silent,
 the line prints that reason beside the raw sample age; an unreadable detail reads `body app validity

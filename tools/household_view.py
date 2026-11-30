@@ -30,6 +30,7 @@ NOTE3_GLOB = "spatial/work/household/note3_samples_run*.jsonl"
 PHONES_FILE = SITE / "spatial/work/household/phones.jsonl"
 PHONES_DETAIL = SITE / "signals" / "household-phones.detail"
 SIGNALS_EDGES = SITE / "signals" / "edges.jsonl"
+CONTAINMENT_DIR = Path(os.environ.get("MISHE_CONTAINMENT_DIR", "/var/lib/mishe-containment"))
 BUDGET_FILE = SITE / "engine" / "budget.json"
 MAP_STATE_FILE = SITE / "senses" / "map" / "map-state.json"
 RSSI_FP_FILE = SITE / "senses" / "map" / "rssi-fingerprint.json"
@@ -641,14 +642,48 @@ def audio_listener_line(now):
         data.get("state", "?"), cov_state, age)
 
 
+def containment_trip_line(now, heartbeat_mtime):
+    """Name a guard trip inside a listener gap; never infer a cause from silence alone."""
+    if heartbeat_mtime is None or heartbeat_mtime > now:
+        return None
+    try:
+        paths = sorted(CONTAINMENT_DIR.glob("tripped-*.json"))[-64:]
+    except OSError:
+        return None
+    for path in reversed(paths):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        at, reason = record.get("at"), record.get("reason")
+        if not isinstance(at, (int, float)) or not isinstance(reason, str):
+            continue
+        if not heartbeat_mtime - 60 <= at <= now:
+            continue
+        return "  listener gap: containment trip %sZ (%s); guard owner" % (
+            time.strftime("%H:%M:%S", time.gmtime(at)), reason[:80])
+    return None
+
+
+
 def sound_lines(now):
     listener = audio_listener_line(now)
+    out = [listener]
+    if listener.startswith("  LISTENER: UNKNOWN"):
+        try:
+            heartbeat_mtime = AUDIO_STATUS.stat().st_mtime
+        except OSError:
+            heartbeat_mtime = None
+        cause = containment_trip_line(now, heartbeat_mtime)
+        if cause:
+            out.append(cause)
     rows = read_rows(AUDIO)
     if rows is None:
-        return [listener, "  SOUND: UNKNOWN (no audio log at all)"]
+        out.append("  SOUND: UNKNOWN (no audio log at all)")
+        return out
     if not rows:
-        return [listener, "  SOUND: UNKNOWN (audio log empty)"]
-    out = [listener]
+        out.append("  SOUND: UNKNOWN (audio log empty)")
+        return out
     mics = {}
     for r in rows:
         mics.setdefault(r.get("room", "?") + " / " + str(r.get("source", "?")), []).append(r)

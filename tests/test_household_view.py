@@ -515,6 +515,43 @@ def test_audio_listener_line_fails_closed(tmp_path, monkeypatch):
     assert "UNKNOWN" in hv.audio_listener_line(now)
 
 
+def test_containment_trip_line_names_a_trip_inside_the_gap(tmp_path, monkeypatch):
+    import json
+    now = 1795998000.0
+    directory = tmp_path / "containment"
+    directory.mkdir()
+    (directory / "tripped-100.json").write_text(json.dumps({"at": now - 3600, "reason": "old trip"}))
+    (directory / "tripped-200.json").write_text(json.dumps({"at": now - 600, "reason": "SSH listener unavailable"}))
+    monkeypatch.setattr(hv, "CONTAINMENT_DIR", directory)
+    line = hv.containment_trip_line(now, now - 900)
+    assert "containment trip" in line and "SSH listener unavailable" in line
+    assert "guard owner" in line and "old trip" not in line
+    assert hv.containment_trip_line(now, now - 300) is None  # trip predates the heartbeat
+    assert hv.containment_trip_line(now, None) is None
+    (directory / "tripped-200.json").write_text("{broken\n")
+    assert hv.containment_trip_line(now, now - 900) is None  # unreadable trip, fail closed
+
+
+def test_sound_lines_show_trip_cause_only_for_a_stale_listener(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795998000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    os.utime(status, (now - 900, now - 900))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    monkeypatch.setattr(hv, "AUDIO", tmp_path / "absent.jsonl")
+    directory = tmp_path / "containment"
+    directory.mkdir()
+    (directory / "tripped-200.json").write_text(json.dumps({"at": now - 600, "reason": "SSH listener unavailable"}))
+    monkeypatch.setattr(hv, "CONTAINMENT_DIR", directory)
+    lines = hv.sound_lines(now)
+    assert lines[0].startswith("  LISTENER: UNKNOWN")
+    assert "containment trip" in lines[1]
+    os.utime(status, (now - 5, now - 5))
+    assert not any("containment trip" in line for line in hv.sound_lines(now))
+
+
 def test_sound_lines_show_listener_state_even_without_a_log(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "AUDIO", tmp_path / "absent.jsonl")
     monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "absent.json")
