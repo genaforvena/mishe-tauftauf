@@ -16,6 +16,14 @@ nothing, and neither does a builtin such as `print(...)` or a method on a
 literal such as `''.join([])`; a name the module binds itself (for example
 `from .cli import help`) is a real call. A missing or unreadable pointer yields
 no fresh observation.
+
+`pin-delivery=GREEN` means the pin check is healthy, not that the candidate promotion
+has finished. During `checking`, `waiting-for-wakes` or another in-flight phase, the
+detail names that phase while `runtime/current` still names the previous release.
+For a wake that must observe completed delivery, wait for
+`moving-pin-delivery=VERIFIED`, then confirm that `runtime/current` names the
+delivered release and exercise the changed consumer through the pinned CLI. A
+GREEN `pin-delivery` sample alone cannot close that observation.
 Genome subscribes to changes in `pin-delivery`. If a healthy sample arrives
 during Genome's 120-second wake debounce (`wake_debounce_seconds`), Genome's
 dossier, read when the wake starts, can show GREEN. Each sample replaces the
