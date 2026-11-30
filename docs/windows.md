@@ -17,6 +17,12 @@ one is `genome`, running on a Claude model):
 The wake log has no mind. It shows every role's wakes as they start, settle and report, whichever
 engine and model ran them:
 
+A `WAKE` line keeps the model selection visible when that block first appeared. If routing falls
+through before the engine runs, the tape appends a `MODEL` line with the current state, including
+`model: none ran` when every candidate was refused. `SETTLED` and `OUTPUT` name the last model that
+actually ran, or `none ran`. The budget window's `running now` column is the live per-role open
+selection; its `next wake (router)` column is a forecast from the last budget snapshot, not another run.
+
 ![The wake log: wake, settled and output blocks for several roles](screens/wakes-window.png)
 
 ## The budget window

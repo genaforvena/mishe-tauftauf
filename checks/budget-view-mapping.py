@@ -13,8 +13,8 @@ Two of its columns come from different clocks, so they are judged separately:
    candidate the file's own ``trail`` marks eligible. A view that fell back to
    the first candidate of ``routes.json`` (or to ``engines/ROLE.json``) breaks
    one of the two.
-2. ``running`` is the engine occupied right now: the latest ``select`` with no
-   ``outcome`` after it in ``engine/routing-ledger.jsonl``. Read live on both
+2. ``running`` is the engine occupied right now: the latest ``select`` whose matching
+   ``fallback`` or ``outcome`` has not closed it in ``engine/routing-ledger.jsonl``. Read live on both
    sides (the view's and this check's), so it is a same-clock comparison.
 
 It must NOT be compared against the first candidate of ``routes.json`` or
@@ -134,23 +134,32 @@ def disagreements(view: dict, published: dict, running: dict) -> list[str]:
 
 
 def ledger_running(home: Path) -> tuple[dict | None, str | None]:
-    """Per-role engine running now: latest select with no outcome after it."""
+    """Per-role engine running now: an open select, closed by its matching fallback or outcome."""
     path = home / "engine" / "routing-ledger.jsonl"
     try:
         lines = path.read_text().splitlines()[-600:]
     except OSError as exc:
         return None, f"ledger unreadable: {exc}"
-    running: dict[str, str] = {}
+    running: dict[str, tuple[str | None, str]] = {}
     for line in lines:
         try:
             ev = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(ev, dict) or not isinstance(ev.get("role"), str):
+            continue
+        role = ev["role"]
         if ev.get("event") == "select":
-            running[ev["role"]] = ev["key"]
-        elif ev.get("event") == "outcome":
-            running.pop(ev.get("role"), None)
-    return running, None
+            key = ev.get("key")
+            if isinstance(key, str):
+                wake = ev.get("wake") if isinstance(ev.get("wake"), str) else None
+                running[role] = (wake, key)
+        elif ev.get("event") in ("fallback", "outcome"):
+            key = ev.get("key")
+            wake = ev.get("wake") if isinstance(ev.get("wake"), str) else None
+            if running.get(role) == (wake, key):
+                running.pop(role, None)
+    return {role: key for role, (_wake, key) in running.items()}, None
 
 
 def main(argv: list[str]) -> int:

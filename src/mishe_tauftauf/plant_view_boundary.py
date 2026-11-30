@@ -746,11 +746,12 @@ def salvage_text(path: Path, *, tools: int = 8, limit: int = 4000) -> str:
 LEDGER_TAIL_BYTES = 400_000
 
 
-def wake_models(home) -> dict[str, str]:
-    """Per wake id, the model that actually ran, from the router's own ledger (never the configured model).
+def wake_model_states(home) -> dict[str, dict]:
+    """Per wake id, the router's current selection and the last model that actually ran.
 
-    The text is ``engine model`` for the last candidate selected for the wake, plus ``after: <model> <why>`` for each
-    candidate it fell through. A wake with no select event is absent: the caller shows that as pending or UNKNOWN.
+    ``key`` is the open ``select`` candidate, or ``None`` after its matching fallback or outcome.
+    ``text`` names the last candidate that reached an outcome, plus every earlier refusal. A wake
+    whose candidates all fell back says ``model: none ran``; a wake with no routing event is absent.
     """
     path = Path(home) / 'engine' / 'routing-ledger.jsonl'
     try:
@@ -761,7 +762,8 @@ def wake_models(home) -> dict[str, str]:
             raw = handle.read().decode('utf-8', 'replace')
     except OSError:
         return {}
-    ran: dict[str, str] = {}
+    selected: dict[str, str | None] = {}
+    ran: dict[str, str | None] = {}
     fell: dict[str, list[str]] = {}
 
     def name(key: str) -> str:
@@ -776,10 +778,22 @@ def wake_models(home) -> dict[str, str]:
             continue   # the first line of the tail can be cut; a malformed row is not shown
         if not isinstance(event, dict) or not isinstance(event.get('wake'), str) or not isinstance(event.get('key'), str):
             continue
-        wake = event['wake']
+        wake, key = event['wake'], event['key']
         if event.get('event') == 'select':
-            ran[wake] = name(event['key'])
+            selected[wake] = key
+            ran[wake] = key
         elif event.get('event') == 'fallback':
             why = str(event.get('reason', '')).split(':', 1)[0].strip()[:40] or 'refused'
-            fell.setdefault(wake, []).append(f"{name(event['key']).split(' ', 1)[1]} {why}")
-    return {wake: text + ''.join(f' (after: {f})' for f in fell.get(wake, [])) for wake, text in ran.items()}
+            fell.setdefault(wake, []).append(f"{name(key).split(' ', 1)[1]} {why}")
+            ran.setdefault(wake, None)
+            if selected.get(wake) == key:
+                selected[wake] = None
+                ran[wake] = None
+        elif event.get('event') == 'outcome':
+            if selected.get(wake) in (None, key):
+                ran[wake] = key
+            if selected.get(wake) == key:
+                selected[wake] = None
+    return {wake: {'key': selected.get(wake), 'ran': ran.get(wake),
+                   'text': (name(key) if key else 'model: none ran') + ''.join(f' (after: {f})' for f in fell.get(wake, []))}
+            for wake, key in ran.items()}

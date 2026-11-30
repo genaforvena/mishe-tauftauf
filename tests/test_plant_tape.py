@@ -138,6 +138,53 @@ def test_wake_blocks_show_the_model_that_ran_and_the_fall_through(tmp_path):
     assert 'SETTLED docs · model UNKNOWN' in text             # never the configured model
 
 
+def test_running_wake_appends_the_latest_model_after_fallback(tmp_path):
+    import json
+    root = tmp_path / 'wakes'
+    root.mkdir()
+    (tmp_path / 'engine').mkdir()
+    key = 'wake-genome-4'
+    write_json(root / f'{key}.snapshot.json', {'role': 'genome', 'snapshot': {'reasons': ['inbox']}})
+    write_json(root / f'{key}.work-start.json', {'role': 'genome'})
+    ledger = tmp_path / 'engine' / 'routing-ledger.jsonl'
+    ledger.write_text('')
+
+    cursor, text = plant_tape.wakes_step(tmp_path, None)
+    assert 'WAKE genome · model: not selected yet' in text
+
+    ledger.write_text(json.dumps({'event': 'select', 'key': 'omp:provider/first:-',
+                                  'role': 'genome', 'wake': key}) + '\n')
+    cursor, text = plant_tape.wakes_step(tmp_path, cursor)
+    assert 'MODEL genome · omp provider/first' in text
+
+    rows = [
+        {'event': 'fallback', 'key': 'omp:provider/first:-', 'role': 'genome', 'wake': key,
+         'reason': 'refused: provider refused before any tool call'},
+    ]
+    with ledger.open('a') as handle:
+        handle.write(''.join(json.dumps(row) + '\n' for row in rows))
+    cursor, text = plant_tape.wakes_step(tmp_path, cursor)
+    assert 'MODEL genome · model: none ran (after: provider/first refused)' in text
+    assert plant_tape.wakes_step(tmp_path, cursor) == (cursor, '')
+
+    with ledger.open('a') as handle:
+        handle.write(json.dumps({'event': 'select', 'key': 'omp:provider/second:-',
+                                 'role': 'genome', 'wake': key}) + '\n')
+    cursor, text = plant_tape.wakes_step(tmp_path, cursor)
+    assert 'MODEL genome · omp provider/second (after: provider/first refused)' in text
+    assert plant_tape.wakes_step(tmp_path, cursor) == (cursor, '')
+
+    with ledger.open('a') as handle:
+        handle.write(json.dumps({'event': 'outcome', 'key': 'omp:provider/second:-',
+                                 'role': 'genome', 'wake': key, 'outcome': 'yielded'}) + '\n')
+    assert plant_tape.wakes_step(tmp_path, cursor) == (cursor, '')
+
+    write_json(root / f'{key}.work.json', {'role': 'genome'})
+    write_json(root / f'{key}.yield.json', {'role': 'genome', 'result': 'changed'})
+    _, text = plant_tape.wakes_step(tmp_path, cursor)
+    assert 'SETTLED genome · omp provider/second (after: provider/first refused)' in text
+
+
 def test_record_names_name_their_kind_and_skip_files_that_are_not_records():
     # The wakes pane reads records, and a file that names no record is not one.
     # A name that ends with a record suffix is that record, and the kind must

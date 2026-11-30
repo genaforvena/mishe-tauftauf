@@ -120,6 +120,36 @@ def test_main_fails_when_the_window_hides_a_running_wake(tmp_path):
     assert mod.main(["budget-view-mapping.py", "--home", str(home)]) == 2
 
 
+def test_ledger_running_closes_a_refused_candidate(tmp_path):
+    home = tmp_path / "site"
+    (home / "engine").mkdir(parents=True)
+    _ledger(home, [
+        {"event": "select", "role": "genome", "key": "hy4"},
+        {"event": "fallback", "role": "genome", "key": "hy4"},
+    ])
+    assert mod.ledger_running(home) == ({}, None)
+
+
+def test_main_holds_when_a_refused_candidate_is_not_running(tmp_path):
+    home = _site(tmp_path, {"genome": {"running": None, "next": "hy4"}})
+    _ledger(home, [
+        {"event": "select", "role": "genome", "key": "hy4", "wake": "wake-genome-1"},
+        {"event": "fallback", "role": "genome", "key": "hy4", "wake": "wake-genome-1"},
+    ])
+    assert mod.main(["budget-view-mapping.py", "--home", str(home)]) == 0
+
+
+def test_ledger_running_keeps_the_new_selection_after_an_older_outcome(tmp_path):
+    home = tmp_path / "site"
+    (home / "engine").mkdir(parents=True)
+    _ledger(home, [
+        {"event": "select", "role": "genome", "key": "same", "wake": "wake-genome-1"},
+        {"event": "select", "role": "genome", "key": "same", "wake": "wake-genome-2"},
+        {"event": "outcome", "role": "genome", "key": "same", "wake": "wake-genome-1"},
+    ])
+    assert mod.ledger_running(home) == ({"genome": "same"}, None)
+
+
 def test_main_cannot_decide_without_the_window_module(tmp_path):
     home = _site(tmp_path, {})
     (home / "operator" / "budget" / "budget_view.py").unlink()
