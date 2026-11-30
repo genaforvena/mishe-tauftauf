@@ -50,6 +50,38 @@ def test_not_ambiguous(tmp_path):
     assert fl.decide(tmp_path, cand(probs={"ilya": 0.95, "rozalia": 0.05}, hypotheses_disagree=True))["send"]
 
 
+def test_nobody_only_answers_do_not_label_a_room(tmp_path):
+    fl._append(tmp_path, {"ev": "label", "room": fl.LIVING, "label": "nobody", "det": "n1", "t": 1})
+    fl._append(tmp_path, {"ev": "label", "room": fl.LIVING, "label": "unknown", "det": "n2", "t": 2})
+    rows = fl.read_ledger(tmp_path)
+    assert fl.person_labelled_rooms(rows) == set()
+    # The tick sends empty probs; a 'nobody'-only room must still reach THRESHOLD.
+    assert fl.ambiguity(cand(room=fl.LIVING, probs={}), rows) >= fl.THRESHOLD
+    assert fl.decide(tmp_path, cand(room=fl.LIVING, probs={}))["send"]
+
+
+def test_one_person_answer_labels_a_room_again(tmp_path):
+    fl._append(tmp_path, {"ev": "label", "room": fl.LIVING, "label": "nobody", "det": "n1", "t": 1})
+    fl._append(tmp_path, {"ev": "label", "room": fl.LIVING, "label": "ilya", "det": "p1", "t": 2})
+    rows = fl.read_ledger(tmp_path)
+    assert fl.person_labelled_rooms(rows) == {fl.LIVING}
+    # With no classifier scores the margin term vanishes, so the room is no longer
+    # ambiguous; only a confident miss (small margin) or disagreeing hypotheses qualify.
+    conf = {"ilya": 0.95, "rozalia": 0.05}
+    assert fl.ambiguity(cand(room=fl.LIVING, probs=conf), rows) < fl.THRESHOLD
+    assert fl.ambiguity(cand(room=fl.LIVING, probs={}, hypotheses_disagree=True), rows) >= fl.THRESHOLD
+    assert not fl.decide(tmp_path, cand(room=fl.LIVING, probs=conf))["send"]
+
+
+def test_empty_probs_stay_unlabelled_but_do_not_block_a_room(tmp_path):
+    # A correction that trails a label is applied before scoring (append-only ledger).
+    fl._append(tmp_path, {"ev": "label", "room": fl.BEDROOM, "label": "unknown", "det": "u", "t": 1})
+    fl._append(tmp_path, {"ev": "label_correction", "det": "u", "label": "nobody", "why": "parser", "t": 2})
+    rows = fl.read_ledger(tmp_path)
+    assert [e["label"] for e in fl.effective_labels(rows)] == ["nobody"]
+    assert fl.ambiguity(cand(room=fl.BEDROOM, probs={}), rows) >= fl.THRESHOLD
+
+
 def test_reply_scores_and_deletes(tmp_path):
     f = tmp_path / "f.jpg"; f.write_bytes(b"x")
     assert fl.reserve(tmp_path, cand("d1", probs={"ilya": 0.6, "rozalia": 0.4}, frame=str(f)), 10.0)

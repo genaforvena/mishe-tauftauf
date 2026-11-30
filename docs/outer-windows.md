@@ -191,6 +191,16 @@ so it counts only when the detail says its body app is live; Redmi10 counts when
 same population as the seven-day stability line. It is a base rate, not a claim about who is home.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
+The silence of the Note3 body app is also a duty, not only a line in this pane. The
+`note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
+node in `body/space.json` and goes RED when the newest of them is older than an hour: a
+receipt that exists and is dated is a stream that stopped, not an absent measurement, so a
+missing, unreadable or receipt-less boundary file is UNKNOWN and never RED. The `household-phones`
+producer records the same silence in its detail, but its verdict is GREEN whenever the adb sampler
+is fresh — which is exactly the case that went unnoticed for 47.6 days (last receipt
+2026-10-14T06:13:52Z), so the two duties must both be read. The adb sampler and the body app are
+two different paths; a fresh raw light sample from one never answers for the other.
+
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
 reason from the same view — an unreadable budget, a stale or missing 7d row, unreadable
@@ -361,7 +371,12 @@ answer that the current parser would read differently is a stale label: the
 duty exits RED while any stale label stays uncorrected, so the recurrence is
 routed instead of sitting in the label record. Frames are deleted once used,
 and the household's consent decides
-which room may be asked at all.
+which room may be asked at all. Only an answer that names a person (`ilya`,
+`rozalia`, `bruno`, `other`) counts as labelling a room: `nobody` proves a frame
+was seen and empty, and cannot settle who is in the room, so a room whose answers
+are all `nobody` stays unlabelled and a noticeable camera change there still
+asks the question. The cap of three photos per eight hours and the 45-minute
+spacing bound how often a room may be asked.
 
 The floor plan (`SITE/senses/map/floorplan.json`, in the ignored site home, not in git) labels every value with where it
 came from. The file's own `provenance_kinds` key defines the five words:

@@ -147,12 +147,23 @@ def reserved(rows: list[dict], now: float) -> list[dict]:
             and now - r["t"] < WINDOW_S]
 
 
+def person_labelled_rooms(rows: list[dict]) -> set[str]:
+    """Rooms where at least one applied answer named a person (never 'nobody').
+
+    A 'nobody' answer proves the frame was seen and empty; it says nothing about who
+    is in the room when someone is. Measured on the live plant 2026-11-30: every label
+    the ledger carried was 'nobody', so 'unknown'/'nobody'-only rooms read as labelled
+    and the ask stopped firing there permanently -- zero questions for 19 days.
+    """
+    return {r["room"] for r in effective_labels(rows)
+            if r.get("label") in ("ilya", "rozalia", "bruno", "other")}
+
+
 def ambiguity(c: dict, rows: list[dict]) -> float:
     p = sorted((c.get("probs") or {}).values(), reverse=True)
     margin = (p[0] - p[1]) if len(p) >= 2 else 1.0
     s = 1.0 - margin
-    labelled_rooms = {r["room"] for r in effective_labels(rows) if r.get("label") != "unknown"}
-    if c["room"] not in labelled_rooms:
+    if c["room"] not in person_labelled_rooms(rows):
         s += 0.5
     if c.get("hypotheses_disagree"):
         s += 0.5
