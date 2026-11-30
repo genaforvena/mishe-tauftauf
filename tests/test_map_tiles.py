@@ -607,6 +607,46 @@ def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(
     assert len(line) <= 96
 
 
+def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path):
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=64)
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"].update(brier_learned=0.2866, brier_hand_set=0.2444)
+    path.write_text(json.dumps(doc))
+    assert "(need 20d)" in mt.learned_prior_line(site, NOW)
+    line = mt.learned_prior_brier_line(site, NOW)
+    assert line == "learned Brier: 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept"
+    assert len(line) <= 96
+
+
+def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"].update(brier_learned=0.18, brier_hand_set=0.2444)
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_brier_line(site, NOW) == (
+        "learned Brier: 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
+
+
+def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_path):
+    site, path = _priors_site(tmp_path)
+    assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)  # fixture has no scores
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"].update(brier_learned="0.1", brier_hand_set=0.2444)
+    path.write_text(json.dumps(doc))
+    assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)
+    path.unlink()
+    assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)
+
+
+def test_model_from_site_draws_learned_brier_line(tmp_path):
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["night_bedroom"].update(brier_learned=0.2866, brier_hand_set=0.2444)
+    path.write_text(json.dumps(doc))
+    model = mt.model_from_site(site, NOW)
+    assert any(s.startswith("learned Brier: 0.287") for s in model["status"])
+    assert "learned Brier: 0.287" in mt.frame(model, NOW, color=False)
+
 def test_learned_prior_line_fails_closed_on_missing_night_day_count(tmp_path):
     site, path = _priors_site(tmp_path)
     doc = json.loads(path.read_text())

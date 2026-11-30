@@ -846,6 +846,36 @@ def night_prior_line(site, state, now):
     return _night_prior_text(daylight, daylight_age, activity, activity_age, state)
 
 
+def _priors_artifact(site, now):
+    """Read a fresh, validated priors artifact; return (doc, None) or (None, reason).
+
+    Shared by the count and Brier status lines so both fail closed on the same gates.
+    """
+    path = os.path.join(site, "senses", "map", "priors.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return None, "UNKNOWN (priors artifact missing or unreadable)"
+    if not isinstance(doc, dict):
+        return None, "UNKNOWN (priors artifact is not an object)"
+    if doc.get("validation") != "leave-one-day-out":
+        return None, "UNKNOWN (priors validation missing or unsupported)"
+    generated = doc.get("generated_utc")
+    if not isinstance(generated, str) or not generated:
+        return None, "UNKNOWN (priors artifact undated)"
+    try:
+        stamp = datetime.datetime.fromisoformat(generated)
+    except ValueError:
+        return None, "UNKNOWN (priors artifact time malformed)"
+    if stamp.tzinfo is None:
+        return None, "UNKNOWN (priors artifact time UNKNOWN)"
+    age_s = (now - stamp).total_seconds()
+    if age_s < -60 or age_s > LEARNED_PRIOR_MAX_AGE_S:
+        return None, ("UNKNOWN (priors artifact %s old, outside the 48h gate)"
+                      % _age_text(abs(age_s)))
+    return doc, None
+
 def learned_prior_line(site, now):
     """Report the renderer's held-out gate from the published priors artifact.
 
@@ -853,28 +883,9 @@ def learned_prior_line(site, now):
     adoption verdict says. Missing, stale or malformed evidence stays UNKNOWN.
     """
     prefix = "learned night prior"
-    path = os.path.join(site, "senses", "map", "priors.json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return prefix + " UNKNOWN (priors artifact missing or unreadable)"
-    if not isinstance(doc, dict):
-        return prefix + " UNKNOWN (priors artifact is not an object)"
-    if doc.get("validation") != "leave-one-day-out":
-        return prefix + " UNKNOWN (priors validation missing or unsupported)"
-    generated = doc.get("generated_utc")
-    if not isinstance(generated, str) or not generated:
-        return prefix + " UNKNOWN (priors artifact undated)"
-    try:
-        stamp = datetime.datetime.fromisoformat(generated)
-    except ValueError:
-        return prefix + " UNKNOWN (priors artifact time malformed)"
-    if stamp.tzinfo is None:
-        return prefix + " UNKNOWN (priors artifact time UNKNOWN)"
-    age_s = (now - stamp).total_seconds()
-    if age_s < -60 or age_s > LEARNED_PRIOR_MAX_AGE_S:
-        return prefix + " UNKNOWN (priors artifact %s old, outside the 48h gate)" % _age_text(abs(age_s))
+    doc, problem = _priors_artifact(site, now)
+    if problem:
+        return prefix + " " + problem
     rooms = doc.get("rooms")
     bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
     cells = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
@@ -902,6 +913,24 @@ def learned_prior_line(site, now):
             % (prefix, adopted_text, largest, LEARNED_PRIOR_MIN_HELDOUT,
                largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS,
                aggregate, aggregate_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS, verdict))
+
+
+def learned_prior_brier_line(site, now):
+    """Name the held-out accuracy gate the count line cannot fit; fail closed."""
+    prefix = "learned Brier"
+    doc, problem = _priors_artifact(site, now)
+    if problem:
+        return prefix + " " + problem
+    night = doc.get("night_bedroom")
+    learned = night.get("brier_learned") if isinstance(night, dict) else None
+    hand = night.get("brier_hand_set") if isinstance(night, dict) else None
+    if not _num(learned) or not _num(hand):
+        return prefix + " UNKNOWN (held-out Brier scores missing)"
+    if learned < hand:
+        return ("%s: %.3f vs hand-set %.3f — learned more accurate on held-out night hours"
+                % (prefix, learned, hand))
+    return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
+            % (prefix, learned, hand))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly
@@ -1016,6 +1045,7 @@ def derived_status_lines(site, state, now):
     return [
         night_prior_line(site, state, now),
         learned_prior_line(site, now),
+        learned_prior_brier_line(site, now),
         camera_room_bias_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),

@@ -241,6 +241,12 @@ beats the hand-set Brier score can supply a learned value. All other hours keep 
 prior. The counts prevent many repeated hours from a few days from looking like broad evidence.
 Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
 future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
+The next line, `learned Brier`, names the accuracy gate the count line cannot fit: it prints the
+artifact's held-out Brier score against the hand-set one (`learned Brier: 0.287 vs hand-set
+0.244 — learned less accurate, hand-set kept`), so a reader can see that clearing 20 days alone
+would not adopt a less accurate prior. A better learned score says so. It reads the same fresh,
+validated artifact as the count line and reads `UNKNOWN` when either score is missing or not a
+number; it does not change the renderer or the gate.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`
