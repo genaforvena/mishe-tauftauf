@@ -43,12 +43,18 @@ def decode(line):
 
 
 def classify(ev):
-    """Short cause class for a discarded wake: hard cap, no-output watchdog, or other."""
+    """Short cause class for a discarded wake: hard cap, silent stall, no-output watchdog, or other."""
     reason = ev["reason"]
     if "hard cap" in reason:
         return "hard cap"
     if "no output" in reason:
         return "no output"
+    if "silent" in reason and "deadline" in reason:
+        # The wrapper cuts a childless engine that has been quiet for 600 s before its soft deadline,
+        # while a hard cap and the post-deadline no-output watchdog run to a different boundary.
+        # Naming that class in the signal lets a reader see the cause without opening the transcript
+        # (docs wake 2026-11-30 01:22Z: inkling-2-mini discarded after a 30-minute slot).
+        return "silent stall"
     if ev["outcome"].startswith("timeout"):
         return "timeout"
     return "no yield"

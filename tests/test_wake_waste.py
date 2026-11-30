@@ -38,6 +38,14 @@ def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
     code, msg, _ = mod.evaluate([ev()], tmp_path, NOW)
     assert code == 2 and HARD in msg and "hard cap" in msg
 
+def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
+    # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
+    reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
+    code, msg, _ = mod.evaluate([ev(wake="stall", reason=reason)], tmp_path, NOW)
+    assert code == 2 and "silent stall" in msg
+    _, hard_msg, _ = mod.evaluate([ev(wake="hard")], tmp_path, NOW)
+    assert "silent stall" not in hard_msg
+
 
 def test_losses_are_rolled_up_per_candidate_and_ranked(tmp_path):
     events = [ev(), ev(wake="w2"), ev(key=DEAD, role="docs", reason="exceeded 1800s (no output for 180s)")]
