@@ -3,19 +3,22 @@
 
 ``wake-waste`` reports lost wakes. This check reads the routing ledger for hard-cap outcomes in
 the last two hours and looks at the bounded tail of each wake's retained stream. It flags the
-case where the last ``wait`` still showed a running job. It reports the job kind, identity and
-observed runtime so the resolver can tell a shell command from a subagent task.
+case where the last ``wait`` still showed a running job, and the case where a foreground
+``bash sleep`` was still pending at the cap (the 2026-11-30 field-review wake polled a delivery
+fence this way). It reports the job kind, identity and observed runtime so the resolver can tell
+a shell command from a subagent task.
 
 The tail bound (4 MB) is deliberate: the Senses 2026-11-19 wake held the relevant wait updates in
 its last 2 MB, and a producer must not have to page in a 44 MB stream to answer.  This detector only
 observes; it does not change any engine timeout or wait cap.
 
-Exit: 0 GREEN, 2 RED (a hard-cap wake in the window was cut during a wait with a running job),
-3 UNKNOWN (the routing ledger or a required wake stream cannot be read).
+Exit: 0 GREEN, 2 RED (a hard-cap wake in the window was cut during a wait with a running job or
+a foreground sleep), 3 UNKNOWN (the routing ledger or a required wake stream cannot be read).
 """
 import argparse
 import calendar
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -23,6 +26,7 @@ from pathlib import Path
 WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 JOB_KINDS = {"bash": "bash command", "task": "subagent task"}
+SLEEP_RE = re.compile(r"^\s*sleep\s+\d+(?:\.\d+)?\s*$")
 
 
 def decode(line):
@@ -53,8 +57,9 @@ def last_wait_job(path):
     """The running job in the last wait, or None after reading a usable tail.
 
     A wait that ended normally resolved its jobs; only an aborted wait or one with no end event
-    can be the thing the hard cap cut.  Concurrent waits are disambiguated by tool call id and the
-    call with the most recent event wins, so a completed earlier wait cannot mask the last one.
+    can be the thing the hard cap cut. A foreground ``bash sleep`` is the same wait without a job
+    list; its command is the job identity. Concurrent waits are disambiguated by tool call id and
+    the call with the most recent event wins, so a completed earlier wait cannot mask the last one.
     """
     calls = {}
     seq = 0
@@ -67,19 +72,28 @@ def last_wait_job(path):
         if not isinstance(ev, dict) or not isinstance(ev.get("type"), str):
             continue
         has_event = True
-        if ev["type"] not in ("tool_execution_update", "tool_execution_end"):
+        if ev["type"] not in ("tool_execution_start", "tool_execution_update", "tool_execution_end"):
             continue
-        if ev.get("toolName") != "wait":
+        tool = ev.get("toolName")
+        call_id = str(ev.get("toolCallId", ""))
+        args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
+        command = args.get("command")
+        sleep = tool == "bash" and isinstance(command, str) and SLEEP_RE.match(command)
+        # Engine end events omit `args`; the call id carries the sleep classification forward.
+        if tool != "wait" and not sleep and call_id not in calls:
             continue
-        call = calls.setdefault(str(ev.get("toolCallId", "")), {"jobs": [], "end": None, "seq": 0})
+        call = calls.setdefault(call_id, {"jobs": [], "end": None, "seq": 0})
         seq += 1
         call["seq"] = seq
+        if sleep:
+            call["jobs"] = [{"id": command, "label": str(ev.get("intent") or command),
+                             "type": "bash", "status": "running"}]
         if ev["type"] == "tool_execution_update":
             details = (ev.get("partialResult") or {}).get("details") or {}
             jobs = details.get("jobs")
             if isinstance(jobs, list):
                 call["jobs"] = jobs
-        else:
+        elif ev["type"] == "tool_execution_end":
             content = (ev.get("result") or {}).get("content") or []
             text = " ".join(str(c.get("text", "")) for c in content if isinstance(c, dict))
             call["end"] = (bool(ev.get("isError")), text.lower())

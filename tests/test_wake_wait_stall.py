@@ -134,3 +134,37 @@ def test_tail_bound_ignores_a_wait_outside_the_tail(tmp_path, monkeypatch):
 
 def test_unreadable_ledger_is_unknown(tmp_path):
     assert mod.main(["--home", str(tmp_path)]) == 3
+
+
+def bash_start(cid, command="sleep 120", intent="Wait for bg_24 result"):
+    return {"type": "tool_execution_start", "toolCallId": cid, "toolName": "bash",
+            "args": {"command": command}, "intent": intent}
+
+
+def bash_end(cid, text="Command aborted", error=True):
+    return {"type": "tool_execution_end", "toolCallId": cid, "toolName": "bash",
+            "result": {"content": [{"type": "text", "text": text}]}, "isError": error}
+
+
+def test_aborted_foreground_sleep_is_red_and_names_the_command(tmp_path):
+    stream(tmp_path, [bash_start("bash-1"), bash_end("bash-1")])
+    code, msg = mod.evaluate([ev()], tmp_path, NOW)
+    assert code == 2
+    assert "bash command sleep 120" in msg and "Wait for bg_24 result" in msg
+    assert "hard cap" in msg and "still running" in msg
+
+
+def test_foreground_sleep_pending_at_the_cap_is_red(tmp_path):
+    stream(tmp_path, [bash_start("bash-1")])
+    assert mod.evaluate([ev()], tmp_path, NOW)[0] == 2
+
+
+def test_completed_foreground_sleep_is_green(tmp_path):
+    stream(tmp_path, [bash_start("bash-1"),
+                      bash_end("bash-1", text="sleep finished", error=False)])
+    assert mod.evaluate([ev()], tmp_path, NOW)[0] == 0
+
+
+def test_aborted_foreground_work_command_is_not_a_wait_stall(tmp_path):
+    stream(tmp_path, [bash_start("bash-1", command="pytest -q"), bash_end("bash-1")])
+    assert mod.evaluate([ev()], tmp_path, NOW)[0] == 0
