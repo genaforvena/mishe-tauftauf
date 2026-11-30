@@ -115,6 +115,11 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/disk_budget\.py\Z")),
     ("ordinary", re.compile(r"^tools/network_speed\.py\Z")),
     ("ordinary", re.compile(r"^tools/rssi_fingerprint\.py\Z")),
+    # early_floor.py guards the memory floor that bounds wake and dispatch work.
+    # Two unanimous dispatch-path model answers: 0.99 on 9d07bf0c and 0.91 on
+    # Health's fresh 0942b570. Replaying with this exact file settles both model
+    # rows with 0 System 0 flips, 0 stale rows and 0 new disagreements.
+    ("dispatch-path", re.compile(r"^src/mishe_tauftauf/early_floor\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

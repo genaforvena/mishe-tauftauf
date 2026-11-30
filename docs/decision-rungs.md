@@ -59,6 +59,8 @@ A later pass the same day added four read-only observation paths, each with two 
 
 A further pass the same day added four stable helper paths, each with two unanimous `ordinary` answers in the 1771-row ledger: `src/mishe_tauftauf/claude_quota_text.py` (0.92/1.0), `disk_budget.py` (0.99/1.0), `tools/network_speed.py` (0.95/0.94) and `rssi_fingerprint.py` (0.90/0.91). The full-ledger replay with all four together newly settles 5 model rows and 1 below-threshold escalation, with 0 new disagreements, 0 System 0 flips, 0 stale rows and 0 missing commits. Each is an exact file computing text, budget or sensing values; none writes a router, guard, pin or wake state. Nine of the original 17 two-vote paths remain with the model. At the default three-row bar the replay still finds 0 candidates; at two rows it drops from 13 to 9.
 
+A further pass the same day settled `src/mishe_tauftauf/early_floor.py` as `dispatch-path` after Health's fresh commit `0942b570` gave it a second unanimous vote (0.99 on `9d07bf0c`, 0.91 on `0942b570`). The full-ledger replay newly settles 2 model rows and 0 escalations, with 0 System 0 flips, 0 stale rows and 0 new disagreements. That file bounds wake and dispatch memory, so the cautious dispatch label applies; the rule is exact, not a family. The fresh vote raised the uncovered two-vote count from nine to ten, and settling this file returns it to nine. At the default three-row bar the replay still finds 0 candidates; at two rows it drops from 10 to 9.
+
 ## Retired System 1 entries
 
 ### DM triage

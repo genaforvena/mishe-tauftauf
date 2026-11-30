@@ -162,6 +162,18 @@ class CommitRiskTests(unittest.TestCase):
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
 
+    def test_early_floor_lookup_decides_without_a_model(self):
+        # Two unanimous dispatch-path answers: 0.99 (9d07bf0c) and 0.91 (0942b570).
+        path = "src/mishe_tauftauf/early_floor.py"
+        result = cr.classify("unrelated subject", [path], None)
+        self.assertEqual((result["label"], result["source"]), ("dispatch-path", "system0"))
+        self.assertIsNone(cr.path_label(path + "\n"))
+        # Exact file, not a family: an unruled sibling stays with the model.
+        self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+        # The fresh health commit's other paths already have rules, so it settles.
+        self.assertEqual(cr.system0([path, "src/mishe_tauftauf/wake_memory.py",
+                                     "tests/test_wake_memory.py"]), "dispatch-path")
+
 
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,
