@@ -1238,6 +1238,29 @@
       "replaces": []
     },
     {
+      "name": "note3-body-app",
+      "command": [
+        "{python}",
+        "{repo}/checks/note3-body-app.py",
+        "--home",
+        "{home}",
+        "--state",
+        "{home}/health/note3-body-app.json"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "senses",
+      "covers": "the Note3 body app's own perception stream (light and wifi_link_rssi receipts in body/space.json); a receipt older than 3600 s is RED (the stream stopped while the adb sampler may stay fresh, so household-phones cannot see it), an unreadable or receipt-less boundary is UNKNOWN",
+      "replaces": []
+    },
+    {
       "name": "household-daylight",
       "command": [
         "{python}",
