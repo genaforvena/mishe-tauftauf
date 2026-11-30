@@ -110,6 +110,9 @@ class CommitRiskTests(unittest.TestCase):
             ("tools/map_priors.py", "ordinary"),
             ("checks-runner/observer-checks.py", "routine"),
             ("src/mishe_tauftauf/repo_change_signal.py", "dispatch-path"),
+            ("src/mishe_tauftauf/engines.py", "dispatch-path"),
+            ("src/mishe_tauftauf/model_policy.py", "dispatch-path"),
+            ("src/mishe_tauftauf/router_text.py", "dispatch-path"),
             ("tools/delivery_view.py", "delivery-path"),
         )
         for path, label in checks:
