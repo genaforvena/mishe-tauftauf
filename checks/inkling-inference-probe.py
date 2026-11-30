@@ -148,12 +148,14 @@ def shim_guard(path: str | None = None) -> tuple[str, str] | None:
         return "RED", "nameless declared tool changed the shim reply"
     return None
 
-def repointed_after_start(path: str, started: float) -> str | None:
-    """A symlink component replaced after the process started, or None.
+def repointed_after_start(path: str, written: float, tolerance: float = PROXY_START_TOLERANCE_S) -> str | None:
+    """A symlink component replaced at or after `written`, or None.
 
     Delivery writes a release, renames it into place, then atomically repoints `runtime/current`. That
     replacement gives the symlink a new mtime; the running unit keeps the bytes it imported at start,
-    so a newer file reached through the link is the next start's code, not stale running code.
+    so a file reached through a later repoint is the next start's code, not stale running code. A file
+    rewritten after the repoint is strictly newer than the link and stays RED. Equality counts as a
+    promotion: a release write and its repoint can share one filesystem timestamp tick.
     """
     target = Path(path).absolute()
     for ancestor in (target, *target.parents):
@@ -161,7 +163,7 @@ def repointed_after_start(path: str, started: float) -> str | None:
             info = os.lstat(ancestor)
         except OSError:
             continue
-        if stat.S_ISLNK(info.st_mode) and info.st_mtime > started + PROXY_START_TOLERANCE_S:
+        if stat.S_ISLNK(info.st_mode) and info.st_mtime >= written + tolerance:
             return str(ancestor)
     return None
 
@@ -169,10 +171,10 @@ def repointed_after_start(path: str, started: float) -> str | None:
 def shim_freshness(path: str, started: float | None) -> tuple[str, str] | None:
     """Is a shim rewritten in place after the process started, leaving older code running?
 
-    A file mtime newer than the process start only proves staleness when the path the unit runs was
-    stable. A delivery promotion repoints a symlink (see repointed_after_start) without touching the
-    imported bytes, so it must reach the route instead of demanding a restart. The process start comes
-    from /proc (see resolve_live_proxy); without one the running bytes stay UNKNOWN.
+    A file mtime newer than the process start is excused only when a symlink component was repointed
+    after that file was written: a delivery promotion swaps in the next start's code without touching
+    the bytes this process loaded. A rewrite after the repoint is still stale running code. The process
+    start comes from /proc (see resolve_live_proxy); without one the running bytes stay UNKNOWN.
     """
     if started is None:
         return "UNKNOWN", f"proxy start time unavailable; running shim bytes unverified at {path}"
@@ -182,7 +184,7 @@ def shim_freshness(path: str, started: float | None) -> tuple[str, str] | None:
         return "UNKNOWN", f"cannot stat running shim {path}: {exc}"
     if written <= started + PROXY_START_TOLERANCE_S:
         return None
-    if repointed_after_start(path, started):
+    if repointed_after_start(path, written, tolerance=0.0):
         return None
     return "RED", (f"shim at {path} written {written - started:.0f}s after the proxy started; "
                    "restart the unit")

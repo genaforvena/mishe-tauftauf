@@ -267,6 +267,33 @@ def test_a_promoted_symlink_swaps_bytes_without_pausing_running_code(tmp_path, m
         server.server_close()
     assert verdict == "GREEN", detail
 
+def test_a_rewrite_after_a_promotion_is_red(tmp_path):
+    """A promoted file rewritten in place later leaves stale running code, despite the repoint."""
+    old = tmp_path / "release-old"
+    old.mkdir()
+    (old / "proxy.py").write_text("x = 1\n")
+    new = tmp_path / "release-new"
+    new.mkdir()
+    shim = new / "proxy.py"
+    shim.write_text("x = 1\n")
+    started = time.time() - 600
+    os.utime(shim, (started + 10, started + 10))
+    link = tmp_path / "current"
+    link.symlink_to(old, target_is_directory=True)
+    staged = tmp_path / "current.next"
+    staged.symlink_to(new, target_is_directory=True)
+    os.replace(staged, link)
+    assert link.lstat().st_mtime > shim.stat().st_mtime
+    check = _load()
+    assert check.shim_freshness(str(link / "proxy.py"), started) is None
+
+    shim.write_text("x = 2\n")
+    after_repoint = link.lstat().st_mtime + 10
+    os.utime(shim, (after_repoint, after_repoint))
+    assert shim.stat().st_mtime > link.lstat().st_mtime
+    verdict, detail = check.shim_freshness(str(link / "proxy.py"), started)
+    assert verdict == "RED" and "restart the unit" in detail, detail
+
 
 def test_an_in_place_rewrite_through_a_stable_symlink_is_red(tmp_path, monkeypatch):
     """A stable link means the path the unit imported was rewritten: its running bytes are stale."""
