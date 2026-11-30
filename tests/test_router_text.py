@@ -1,6 +1,8 @@
 import json
 
-from mishe_tauftauf.router_text import stream_events
+import pytest
+
+from mishe_tauftauf.router_text import load_json, stream_events
 
 
 def test_stream_events_yields_decoded_objects_in_order(tmp_path):
@@ -41,3 +43,10 @@ def test_stream_events_does_not_read_the_whole_file_before_the_first_event(tmp_p
     events = stream_events(stream)
     assert next(events)["type"] == "agent_start"
     assert next(events)["type"] == "tool_execution_start"
+
+
+def test_load_json_names_the_file_when_a_write_is_torn(tmp_path):
+    path = tmp_path / "routes.json"
+    path.write_text('{"roles": {,}}', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"routes\.json is not valid JSON"):
+        load_json(path)

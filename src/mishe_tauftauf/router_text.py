@@ -27,8 +27,13 @@ def is_daily_free_cap(text) -> bool:
 
 
 def load_json(path: Path):
-    """Decode a UTF-8 JSON file; raises OSError/ValueError like json.loads."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Decode a UTF-8 JSON file; ValueError names the file so a torn write is attributable."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        # 2026-11-30 01:21Z: a mid-edit engine/routes.json killed three CLI calls with a bare
+        # "Expecting ',' delimiter", hiding which state file was being written.
+        raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
 
 
 def stream_events(path: Path, *, malformed: list[int] | None = None):
