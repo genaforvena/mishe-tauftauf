@@ -141,3 +141,25 @@ ledger's outcome rates; route a lock that survives a finished wake to the
 dispatch owner (genome). A `review_pending` record with a `wall_review` error
 such as a provider weekly limit is a separate asynchronous-review failure: it
 has its own retry ladder and is not a cause of `delivery-busy`.
+
+## When the `wait` stage dominates
+
+`mishe check pin-delivery` splits a promotion into `check`, `wait`, `activate`
+and delivery. A long `wait` followed by a short `activate` is not a delivery
+failure: the promote takes the dispatch lock exclusively only after every
+running wake releases its shared hold, so the wait tracks the longest wake
+still in flight. Measured on 2026-11-30 over the last 12 delivered release
+records in `work/releases/*.json`, `created_at` to `activation_started_at` was
+18.4–42.1 min, while activation to `delivered_at` took 0.3–0.9 min. In 6 of
+those 12 windows the longest overlapping wake ended on its hard cap; the wait
+differed from that wake's overlap by 3.4 min on average.
+
+To attribute a wait, read the release record's `created_at` and
+`activation_started_at`, then find wakes whose `started_at`/`ended_at` cover
+that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
+`cut.kind == "hard_cap"`. A capped wake is a wake-outcome problem for the
+engine-route owner (steward), not evidence of a dispatch defect. Route to the
+dispatch owner (genome) only when the lock stays busy after all overlapping
+wakes have ended. Never flip `runtime/current` by hand. What would change this
+reading: a long `wait` with no overlapping wake, or a growing `activate` or
+`review` stage — re-read the release record before assigning an owner.
