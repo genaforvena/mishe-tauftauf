@@ -231,7 +231,14 @@ the same onset the `senses` window uses — and names the first non-ok row too, 
 gap between them is visible. With no ok row in the seven-day window it says `at least` from
 the first non-ok row; a future-dated row never starts a run. A recovered phone does not erase
 the outage behind it. Missing, malformed or empty history reads `phone outages UNKNOWN`,
-and a window with no non-ok rows reads `phone outages: none in 7d`. The line changes
+and a window with no non-ok rows reads `phone outages: none in 7d`. A run whose first non-ok
+row is the window's oldest row began outside the seven-day window, so the line names it:
+`oldest one was already non-ok at the 7d window edge (from T), so the drop count is 1 short`.
+Its onset is earlier than that run's own first row, and the same pane's
+`phone history: N drop onsets in 7d` line counts only ok-to-non-ok transitions inside the
+window, so it cannot see that onset at all. Read the two counts with that difference in
+mind: the run count can be one higher than the drop count for this reason and no bug, and
+the named start time is a lower bound on the outage, not its true beginning. The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
 
