@@ -75,7 +75,9 @@ You need:
 - optionally the GitHub CLI (`gh`) with access to the repository; without it the CI signal stays UNKNOWN
 
 Mishe supplies neither the model nor the credentials, and agent use counts against your provider's
-limits. A plant routes each role through its site-local `engine/routes.json`.
+limits. A fresh plant wakes each role on `claude`; write the site's `engines/ROLE.json` to change
+one. A site that needs ordered candidates or several accounts lists them per role in the site's
+`engine/routes.json`. [Choose engines](docs/getting-started.md#3-choose-engines) explains both files.
 
 ```bash
 git clone https://github.com/genaforvena/mishe-tauftauf.git
