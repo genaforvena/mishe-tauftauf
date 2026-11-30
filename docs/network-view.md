@@ -235,11 +235,14 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   that moves from one host to the other between probes is therefore variance on that one proxy
   leg, not a routing split between hosts. Both hosts slow in one row means the shared leg was slow
   right then; one host slow alone means that single request was slow.
-  It also gives the handshake's usual median over the loaded rows and, when both have at least
-  `PHASE_BASELINE_MIN` rows, the medians for overnight (00:00–05:59) and the busy hours
-  (16:00–20:59). Those hours are named because the web checks and the handshake are elevated there
-  in the loaded window (16/17/18h medians 609/671/562 ms for web, 475/520/411 ms for the handshake,
-  against about 350/210 ms overnight); 21:00 sits near the daytime baseline. The line says where
+  It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
+  weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
+  cannot set its own reference. The displayed span names the baseline rows actually used; the other
+  network trends remain on their shorter loaded window. When both have at least `PHASE_BASELINE_MIN`
+  rows, it also gives medians for overnight (00:00–05:59) and the busier afternoon/evening hours
+  (16:00–20:59). The daypart medians help distinguish a time-of-day pattern from the all-hours
+  reference; they are descriptive and do not identify a cause. Each daypart omits its newest 60
+  measured handshakes when enough earlier samples remain. The line says where
   the time went, not why:
   household traffic and the ISP's evening peak look the same from here. Probe cadence does not
   vary by time of day: the thin evening counts in the eight-day log come from a partial first day

@@ -1182,6 +1182,16 @@ def test_phase_line_reports_the_night_and_evening_handshake_baselines():
     assert not line.startswith("UNKNOWN")
 
 
+def test_phase_line_uses_long_retained_handshake_history_for_its_usual_value():
+    now = time.time()
+    baseline = _timed_phase_rows(200, now - 86400, 204, 70.0, 290.0)
+    recent = _timed_phase_rows(10, now, 204, 70.0, 900.0)
+    line = view.phase_line(recent, now=now, baseline_data=baseline)
+    assert "handshake usually 220 ms" in line
+    assert "of samples" in line
+    assert "handshake usually 830 ms" not in line
+
+
 def test_phase_line_phases_sum_to_the_page_total():
     line = view.phase_line([_fresh_phase_row(70.0, 900.0)])
     assert "reaching the site 70 ms, secure handshake 830 ms, rest of page 72 ms" in line

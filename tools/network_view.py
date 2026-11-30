@@ -39,6 +39,7 @@ USUAL_MIN_SAMPLES = 120    # minimum web samples for a meaningful baseline
 USUAL_RECENT = 10          # "now" is the median of the last ten web samples
 USUAL_EXCLUDE = 60         # keep recent samples out of the baseline so a spike cannot inflate it
 USUAL_BUCKETS = 40         # width of the trend sparkline
+PHASE_HISTORY_ROWS = 10000 # about 21 days at the current probe cadence; bounded history for handshake context
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
 _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
 WEAK_WIFI_DBM = -75
@@ -1730,7 +1731,33 @@ def _hour_median(data, field, hours):
             v = _sample_mean(row, field)
             if v is not None:
                 vals.append(v)
+    # A daypart's newest 60 samples are omitted when there is enough history, so an ordinary
+    # per-daypart sample set remains useful while the latest slice cannot set its own reference.
+    if len(vals) >= PHASE_BASELINE_MIN + USUAL_EXCLUDE:
+        vals = vals[:-USUAL_EXCLUDE]
     return statistics.median(vals) if len(vals) >= PHASE_BASELINE_MIN else None
+
+
+def _phase_baseline(data):
+    """Earlier measured handshake samples and their span, excluding the newest 60 rows.
+
+    Excluding the newest rows keeps a current spike or slowdown from setting its own reference.
+    This history is independent of the shorter window used to explain the latest slowdown.
+    """
+    samples = []
+    for row in data:
+        stamp = row.get("at") if isinstance(row, dict) else None
+        try:
+            t = nb.utc_epoch(stamp)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        value = _sample_mean(row, "handshake_ms")
+        if value is not None:
+            samples.append((t, value))
+    samples = samples[:-USUAL_EXCLUDE]
+    if len(samples) < PHASE_BASELINE_MIN:
+        return None, len(samples), None
+    return statistics.median([v for _, v in samples]), len(samples), _sample_span([t for t, _ in samples])
 
 CLOCK_PHASES = {"evening": EVENING_HOURS}
 
@@ -1798,7 +1825,7 @@ def _lookup_part(row):
     return f" (name lookup {sum(vals) / len(vals):.0f} ms of it)" if vals else ""
 
 
-def phase_line(data, now=None, facts=None):
+def phase_line(data, now=None, facts=None, baseline_data=None):
     """Where a page load's time goes: three disjoint phases whose sum is the page's total time.
 
     The headline and USUAL line above already flag a sustained slowdown; this says which part moved.
@@ -1830,19 +1857,23 @@ def phase_line(data, now=None, facts=None):
     body = _sample_mean(last, "body_ms")
     if None in (conn, hs, body):
         return f"UNKNOWN (the probe {a:.0f} s ago did not measure all three phases)"
-    usual = _hour_median(data, "handshake_ms", range(24))
-    night = _hour_median(data, "handshake_ms", NIGHT_HOURS)
-    evening = _hour_median(data, "handshake_ms", EVENING_HOURS)
+    baseline_data = data if baseline_data is None else baseline_data
+    usual, baseline_count, baseline_span = _phase_baseline(baseline_data)
+    night = _hour_median(baseline_data, "handshake_ms", NIGHT_HOURS)
+    evening = _hour_median(baseline_data, "handshake_ms", EVENING_HOURS)
     sent = (f"reaching the site {conn:.0f} ms{_lookup_part(last)}, secure handshake {hs:.0f} ms, "
             f"rest of page {body:.0f} ms")
     split = _handshake_split(last)
     note = _slowdown_note(facts)
     if usual is None:
-        return f"{sent}; handshake usually UNKNOWN (too few probes for a baseline); last probe {a:.0f} s ago{split}{note}"
+        return (f"{sent}; handshake usually UNKNOWN (too few probes: only {baseline_count} baseline rows); "
+                f"last probe {a:.0f} s ago{split}{note}")
     if night is None or evening is None:
-        return f"{sent}; handshake usually {usual:.0f} ms; last probe {a:.0f} s ago{split}{note}"
+        return (f"{sent}; handshake usually {usual:.0f} ms ({baseline_span} of samples); "
+                f"last probe {a:.0f} s ago{split}{note}")
     return (f"{sent}; handshake usually {usual:.0f} ms"
-            f" (nights ~{night:.0f}, evenings ~{evening:.0f}); last probe {a:.0f} s ago{split}{note}")
+            f" ({baseline_span}; nights ~{night:.0f}, evenings ~{evening:.0f}); "
+            f"last probe {a:.0f} s ago{split}{note}")
 
 
 SLOW_HANDSHAKE_MS = 600      # the secure handshake is about 280 ms when healthy; an hour above this is slow
@@ -2306,7 +2337,8 @@ def probe_age_line(data, a=None, n=40):
 
 
 def draw():
-    data = rows()
+    history = rows(PHASE_HISTORY_ROWS)
+    data = history[-1440:]
     facts = usuality_facts(data)
     last = data[-1] if data else None
     a = age(last) if last else None
@@ -2328,7 +2360,7 @@ def draw():
     out.append(web_line("cloudflare.com", "cloudflare", data))
     out.append(dns_line(data))
     out.append(host_busy_line(data))
-    out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts))
+    out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
     out.append("  SLOW SINCE    " + slow_since_line(data))
     out.append(usuality_line(data, facts=facts))
     out.append(spike_share_line(facts))
