@@ -198,7 +198,9 @@ router consumes:
   `load_json` decodes the route table at every wake start. It retries a torn in-place edit for up
   to 30 seconds (`ROUTE_TORN_READ_RETRY_S`, 250 ms poll), then fails with a `ValueError` naming
   `routes.json`; other JSON readers fail on the first bad decode. A table that stays invalid
-  still fails closed.
+  still fails closed. A read that decodes only after a retry prints one stderr warning naming the
+  file and the retry count: the recovery is bounded, not evidence that in-place route edits have
+  stopped; clean reads stay quiet.
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
