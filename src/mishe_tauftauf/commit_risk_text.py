@@ -87,9 +87,10 @@ RULES = (
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/repo_change_signal\.py\Z")),
     # Engine and router dispatch modules. Two decided model answers each, all
     # dispatch-path with 0.86-0.99 confidence and no disagreement; a full-ledger
-    # replay with these exact files flips no System 0 row and settles three
-    # below-threshold escalations. Exact files, not families: a sibling stays
-    # residual, and a mixed set with delivery code still escalates.
+    # replay with these exact files flips no System 0 row, leaves no stale row,
+    # and settles no older escalation (those commits also touch unruled paths).
+    # Exact files, not families: a sibling stays residual, and a mixed set with
+    # delivery code still escalates.
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/engines\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/model_policy\.py\Z")),
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/router_text\.py\Z")),
