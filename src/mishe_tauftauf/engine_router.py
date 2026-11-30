@@ -25,8 +25,8 @@ Outcomes are judged from the wake's own yield receipt, not from the engine exit
 code alone. A candidate that does not start falls through to the next one within
 the same wake (no effect happened). A candidate whose wake times out, exits
 without a yield, or leaves no receipt cools off for ``cool_off_s``. The first
-timeout is role-scoped. An exit without a yield cools the candidate globally
-from the first occurrence. A repeat of either on the same candidate doubles the
+timeout is role-scoped, except a silent stall (no live child before the deadline),
+which cools the candidate globally on first occurrence. An exit without a yield cools the candidate globally
 wait (up to four windows) and cools it globally. A yield clears the repeat
 count. A provider rate limit (HTTP 429) before any tool
 call is refusal-class: the wake falls through at once and the candidate cools off
@@ -731,7 +731,7 @@ class RoutedEngine:
             _save_state(self.home, state)
         return off
 
-    def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool) -> tuple[float, int]:
+    def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool, silent: bool = False) -> tuple[float, int]:
         """Persist the repeat count and corresponding timeout/no-yield cool-off together.
 
         Returns the cool-off actually written (0.0 for the safety net, which is never cooled) and the repeat count.
@@ -744,7 +744,7 @@ class RoutedEngine:
             state["timeouts"][key] = past + 1
             written = 0.0
             if not _is_safety_net(cand):
-                cooling_key = role_key(self.role, key) if timed_out and past == 0 else key
+                cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key
                 state["cooling"][cooling_key] = now_ms + off
                 written = off
             _save_state(self.home, state)
@@ -890,8 +890,8 @@ class RoutedEngine:
                 now = time.time() * 1000
                 event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
                 try:
-                    off, repeats = self._cool_after_failure(cand, now, timed_out=True)
-                    event.update(scope="all" if repeats >= 2 else "role", repeats=repeats, cool_off_s=off / 1000)
+                    off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=getattr(exc, "cut", None) == "stall")
+                    event.update(scope="all" if repeats >= 2 or getattr(exc, "cut", None) == "stall" else "role", repeats=repeats, cool_off_s=off / 1000)
                 finally:
                     # The wake-waste detector needs the outcome even if routing state cannot be updated.
                     record(self.home, event, now_ms=now)
@@ -918,7 +918,7 @@ class RoutedEngine:
             else:
                 off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
                 # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.
-                cooled = {"cool_off_s": off / 1000, "repeats": repeats, **({"cooled_key": key} if off else {})}
+                cooled = {"cool_off_s": off / 1000, "repeats": repeats, "scope": "all", **({"cooled_key": key} if off else {})}
             record(self.home, {**attempt, "event": "outcome",
                                "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {}),
                                **cooled},
