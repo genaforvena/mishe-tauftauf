@@ -214,6 +214,7 @@ harness markers used to stop repeated tool loops. Malformed request JSON
 returns HTTP 400 without contacting the upstream; malformed upstream events
 end the stream rather than inventing a call.
 Ordinary message prose stays opaque except for those named harness markers.
+A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 
 Of those four adapters, `claude_quota_text.py` is the only one currently named
 in a shipped reader page (`docs/claude-quota.md`). The other three are not yet
