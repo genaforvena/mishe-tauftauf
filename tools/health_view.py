@@ -67,12 +67,26 @@ def verdict_of(secs):
         notes.append(f"{unmeasured} signal(s) UNKNOWN (not measured, not GREEN)")
     if stale:
         notes.append(f"{stale} signal(s) STALE (last value too old, not GREEN)")
+    # The verdict line is never trimmed by the window fit. Keep the GREEN count there so a
+    # crowded SIGNALS block cannot hide every GREEN reading from the outer window.
+    for line in secs.get("signals", []):
+        if (m := re.match(r"GREEN: (\d+) of (\d+)", line)):
+            notes.append(f"{m.group(1)} of {m.group(2)} signal(s) GREEN")
+            break
     note = ("; " + "; ".join(notes)) if notes else ""
     if any(l.startswith("RED") for l in secs.get("signals", [])):
         return "RED", "a signal is RED; see below" + note
     if v[0].startswith("NEEDS ATTENTION"):
         return "NEEDS ATTENTION", ("; ".join(l.lstrip("- ") for l in v[1:]) or "see the list below") + note
     return "OK", "nothing flagged" + note
+
+
+def _signal_priority(line):
+    """Non-GREEN readings first, then the GREEN count, then informational and accounting lines."""
+    for rank, prefix in enumerate(("RED (", "UNKNOWN (", "STALE (", "OTHER (", "GREEN:")):
+        if line.startswith(prefix):
+            return rank
+    return 5
 
 
 def fit(line):
@@ -108,8 +122,8 @@ def render(now=None):
             protected = name in ("wakes", "observer")
             body = secs[name] if protected else secs[name][:5]
             if name == "signals":
-                # Non-GREEN lines first: a RED, UNKNOWN or STALE line must survive the trim.
-                body = sorted(secs[name], key=lambda l: l.startswith("GREEN"))[:5]
+                # Non-GREEN lines first, GREEN count next: neither may be pushed out by INFO rows.
+                body = sorted(secs[name], key=_signal_priority)[:5]
             blocks.append((name.upper(), ["  " + l for l in body], protected))
     if "observer" not in secs:
         # The pass printed no observer section: that is a measurement gap, shown as UNKNOWN, never silence.

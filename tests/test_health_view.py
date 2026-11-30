@@ -167,3 +167,10 @@ def test_stale_signals_are_named_in_the_verdict_note():
     _, secs = view.sections(text)
     v, why = view.verdict_of(secs)
     assert v == "OK" and "4 signal(s) STALE" in why
+
+
+def test_green_signal_count_is_visible_even_when_signals_block_is_trimmed(monkeypatch):
+    many = "\n".join(f"INFO ({i}): descriptive" for i in range(9))
+    text = CALM.replace("GREEN: 85 of 85", "RED (2): a, b\nUNKNOWN (1): c\n" + many + "\nGREEN: 85 of 94")
+    lines = _render_with(monkeypatch, text)
+    assert any("85 of 94 signal(s) GREEN" in l for l in lines[:5])
