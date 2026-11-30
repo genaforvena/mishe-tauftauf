@@ -10,10 +10,14 @@ no model and gates no wake. Its output is evidence for a rule change in
 candidate, replay the whole commit with one proposed exact-path rule to count
 new decisions that agree or disagree with the historical model label.
 
-Only decided System One rows count. Escalations have no label, and a commit
-with no per-path diff (a merge) has no paths to tally. A row whose commit is
-missing from git is reported and makes the replay UNKNOWN: a partial replay
-cannot say there is no candidate.
+Only decided System One rows count toward candidates. Escalations have no
+label, and a commit with no per-path diff (a merge) has no paths to tally.
+A row whose commit is missing from git makes the replay UNKNOWN: a partial
+replay cannot say there is no candidate. Candidate discovery alone cannot
+show a rule is safe, so a second pass replays every ledger row with the
+proposed rule: it counts System 0 labels the rule would flip, escalations it
+would settle, and System 0 rows whose recorded label differs from today's
+rules. A missing commit in that pass also leaves the replay UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
 Exit 2: the ledger, the rules or git history cannot be read; stay UNKNOWN.
@@ -44,6 +48,47 @@ def estimate_settlement(samples, path, label):
     decisions.pop(None, None)
     newly_settled = decisions.pop(label, 0)
     return newly_settled, decisions.total()
+
+
+def decided_label(subject, paths, *, label_path=None):
+    """The production label: a path rule first, then the subject rule."""
+    label = system0(paths) if label_path is None else system0(paths, label_path=label_path)
+    return label if label is not None else text.subject_label(subject)
+
+
+def full_ledger_effect(rows, commits, path, label):
+    """Effect of adding one exact-path rule across every ledger row.
+
+    ``commits`` maps a SHA to ``(subject, changed paths)`` from one git log.
+    System 0 labels are compared before and after the rule, so a rule added
+    since a row was recorded does not look like a flip; stale rows are counted
+    separately. An escalation that becomes decided is a saving, not a flip.
+    """
+    def proposed_label(changed_path):
+        return label if changed_path == path else text.path_label(changed_path)
+
+    counts = {"system0_flips": 0, "escalations_settled": 0,
+              "stale_system0": 0, "missing": 0}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("sha"), str):
+            counts["missing"] += 1
+            continue
+        entry = commits.get(row["sha"])
+        if entry is None:
+            counts["missing"] += 1
+            continue
+        subject, paths = entry
+        before = decided_label(subject, paths)
+        after = decided_label(subject, paths, label_path=proposed_label)
+        source = row.get("source")
+        if source == "system0":
+            if before != row.get("label"):
+                counts["stale_system0"] += 1
+            if after != before:
+                counts["system0_flips"] += 1
+        elif source == "escalate" and before is None and after is not None:
+            counts["escalations_settled"] += 1
+    return counts
 
 
 def replay(rows, repo, *, min_rows=MIN_ROWS):
@@ -108,13 +153,21 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
         detail = (f"{report['decided']} decided rows over {report['paths']} paths, "
                   f"{len(found)} uncovered single-label candidate(s) at >= {min_rows} rows")
         if found:
+            commits = {c["sha"]: (c["subject"], sorted(c["paths"]))
+                       for c in text.git_commits(repo)}
+            effects = [full_ledger_effect(rows, commits, c["path"], c["label"]) for c in found]
+            missing_full = sum(effect["missing"] for effect in effects)
             detail += ": " + ", ".join(
                 f"{c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
-                f"{c['disagreements']} disagreements)"
-                for c in found[:5]
+                f"{c['disagreements']} disagreements) [full ledger: "
+                f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
+                f"{e['stale_system0']} stale, {e['missing']} missing]"
+                for c, e in zip(found[:5], effects[:5])
             )
+            if missing_full:
+                return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
         return 0, detail
-    except (OSError, ValueError, UnicodeError) as exc:
+    except (OSError, ValueError, UnicodeError, subprocess.CalledProcessError) as exc:
         return 2, f"cannot replay: {exc}"
 
 
