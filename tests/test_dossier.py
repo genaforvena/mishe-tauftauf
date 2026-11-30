@@ -251,18 +251,22 @@ def test_detail_is_bounded_to_its_tail(tmp_path):
     assert "TAIL-LINE" in out and "HEAD" not in out and "(truncated)" in out
 
 
-def test_due_disposition_recheck_shows_its_deadline_and_action(tmp_path):
-    """Health's 2026-11-30 finding: a consumed recheck intention was left unacted on for hours."""
+def test_due_disposition_recheck_shows_deadline_and_commands_for_legacy_note(tmp_path):
+    """Pre-21f160d5 intentions carry no command; the dossier must still make them actionable."""
     from mishe_tauftauf import intentions
     intentions.add(tmp_path, "steward", "disposition-budget-codex",
-                   note="Known disposition for budget-codex expires; re-read signal and renew or clear it",
-                   due=1000)
+                   note="Known incident disposition expires; choose action", due=1000)
     snap = owed.Snapshot(consumed=["disposition-budget-codex"])
     out = dossier.build(tmp_path, "steward", snap, key="k", now=1000, mail=[])
     assert "disposition-budget-codex (due 1970-01-01T00:16Z)" in out
-    assert "renew or clear" in out and "due disposition recheck is work for this wake" in out
-    clean = dossier.build(tmp_path, "steward", owed.Snapshot(), key="k", now=1000, mail=[])
-    assert "due disposition recheck is work" not in clean
+    assert "due disposition recheck is work for this wake" in out
+    assert "mishe signal show budget-codex" in out
+    assert "mishe disposition set budget-codex known --owner steward" in out
+    assert "mishe disposition clear budget-codex" in out
+    unrelated = dossier.build(tmp_path, "steward",
+                              owed.Snapshot(consumed=["audit-disposition-budget-codex", "disposition-"]),
+                              key="k", now=1000, mail=[])
+    assert "due disposition recheck is work" not in unrelated
 
 
 def test_ending_names_the_one_hour_red_reoffer_default(tmp_path):

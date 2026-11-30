@@ -38,7 +38,6 @@ and all account evidence is FRESH, UNKNOWN when evidence is stale or missing, an
 RED when some role has no working candidate.
 """
 
-import argparse
 import fcntl
 import json
 import math
@@ -841,11 +840,12 @@ class RoutedEngine:
                      f"yield by minute {max(1, minutes - 5)} at the latest.\n")
         Path(prompt_file).write_text(text, encoding="utf-8")
 
-    def run(self, prompt_file, *, env, cwd, timeout, on_start=None, spontaneous_only=False) -> int:
+    def run(self, prompt_file, *, env, cwd, timeout, on_start=None, spontaneous_only=False,
+            on_select=None) -> int:
         key_wake = env.get("MISHE_WAKE_KEY")
         tried: set = set()
         prompt = Path(prompt_file)
-        base = prompt.read_text(encoding="utf-8") if prompt.is_file() else None
+        base = None
         while True:
             now = time.time()
             now_ms = now * 1000
@@ -862,6 +862,10 @@ class RoutedEngine:
                 self._observe(now_ms)
                 raise EngineUnavailable(f"no working engine candidate for {self.role}")
             cand, key = choice["candidate"], choice["key"]
+            if on_select is not None:
+                on_select(cand)
+            if base is None:
+                base = prompt.read_text(encoding="utf-8") if prompt.is_file() else None
             engine = self._build(cand)
             limit = min(timeout, cand["timeout_s"]) if cand.get("timeout_s") else timeout
             hard = self.hard_cap(limit, cand)

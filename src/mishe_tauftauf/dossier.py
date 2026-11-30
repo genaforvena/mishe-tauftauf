@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import intentions, signal_store, state_files
 from .plant_view_boundary import salvage_text
+from .slugs import disposition_signal
 from .state_files import read_json
 
 
@@ -223,9 +224,15 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
         out.append(f"- {i}{at}: {entries.get(i, {}).get('note', '')}")
     if not snap.consumed:
         out.append("(none)")
-    if any("disposition-" in i for i in snap.consumed):
-        out += ["", "A due disposition recheck is work for this wake: re-read the named signal, "
-                "then renew or clear that disposition before you yield.", ""]
+    due_dispositions = [name for i in snap.consumed
+                        if (name := disposition_signal(i)) is not None]
+    if due_dispositions:
+        out += ["", "A due disposition recheck is work for this wake. Re-read each signal, then "
+                "renew or clear its disposition before you yield:", ""]
+        for name in due_dispositions:
+            out += [f"- `{name}`: run `mishe signal show {name}`. If the answer still holds, run "
+                    f"`mishe disposition set {name} known --owner {role} --evidence \"<fresh observation>\" "
+                    f"--ttl-hours <hours>`; otherwise run `mishe disposition clear {name}`.", ""]
     out += ["", "## Repository since your last wake", "",
             "Previous Git anchor UNKNOWN; showing only an initial five-commit view." if rows and not since else "",
             git_delta(repo, since), "",

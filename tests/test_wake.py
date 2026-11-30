@@ -131,7 +131,7 @@ def test_admission_race_waits_instead_of_recording_a_failed_dispatch(home, monke
         def admission(self, *, now, spontaneous_only=False):
             return {"candidate": {"model": "fixture/model"}}
 
-        def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, on_select=None):
             raise wake.EngineUnavailable("slot taken after admission")
 
     monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
@@ -139,6 +139,9 @@ def test_admission_race_waits_instead_of_recording_a_failed_dispatch(home, monke
 
     assert result.outcome == "waiting"
     assert DispatchStore(home / "dispatch").read("genome") is None
+    assert not list((home / "wakes").glob("wake-genome-*.snapshot.json"))
+    assert not list((home / "wakes").glob("wake-genome-*.work-start.json"))
+    assert not list((home / "wakes").glob("wake-genome-*.prompt.md"))
     assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
 
 
@@ -158,6 +161,51 @@ def test_missing_provider_credential_waits_before_dispatch(home, monkeypatch):
     assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
 
 
+def test_routed_wake_records_begin_only_after_model_selection(home, monkeypatch):
+    candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    engine = engines.for_role(home, "genome")
+    seen = []
+
+    def selected(cand):
+        assert seen == []
+        assert not list((home / "wakes").glob("wake-genome-*.snapshot.json"))
+        assert not list((home / "wakes").glob("wake-genome-*.work-start.json"))
+        assert not list((home / "wakes").glob("wake-genome-*.prompt.md"))
+        seen.append(("select", cand["model"]))
+
+    class Delegate:
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            key = env["MISHE_WAKE_KEY"]
+            snapshot = json.loads((home / "wakes" / f"{key}.snapshot.json").read_text())
+            assert snapshot["engine"] == "omp" and snapshot["model"] == candidate["model"]
+            assert snapshot["routed"] is True
+            assert (home / "wakes" / f"{key}.work-start.json").is_file()
+            seen.append(("run", candidate["model"]))
+            return do_yield(Path(prompt_file).read_text(), env)
+
+    original_run = engine.run
+
+    def observed_run(*args, **kwargs):
+        begin = kwargs.get("on_select")
+
+        def observed_select(cand):
+            selected(cand)
+            begin(cand)
+
+        kwargs["on_select"] = observed_select
+        return original_run(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "run", observed_run)
+    monkeypatch.setattr(engine, "_build", lambda _cand: Delegate())
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    result = wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=NOW,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+
+    assert result.outcome == "completed"
+    assert seen == [("select", candidate["model"]), ("run", candidate["model"])]
 
 
 @pytest.mark.parametrize(("scenario", "calls", "outcome"), [

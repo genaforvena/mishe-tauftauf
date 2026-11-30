@@ -453,8 +453,10 @@ def test_every_redraw_clears_tmux_scrollback(capsys, tmp_path, monkeypatch):
 
 # --- bottom pane as an append-only log of every wake -----------------------------------------
 
-def wake_file(home, key, *, start, end, text, role='genome', yielded=True):
-    write_json(yielding.snapshot_path(home, key), {'role': role, 'snapshot': {}})
+def wake_file(home, key, *, start, end, text, role='genome', yielded=True, model='claude-haiku-5-5'):
+    write_json(yielding.snapshot_path(home, key), {
+        'role': role, 'engine': 'claude', 'model': model, 'routed': False, 'snapshot': {},
+    })
     os.utime(yielding.snapshot_path(home, key), (start, start))
     out = home / f'wakes/{key}.prompt.out.json'
     out.write_text(json.dumps(envelope(result=text)))
@@ -496,6 +498,32 @@ def test_running_wake_is_announced_once_then_printed_when_it_settles(tmp_path):
     dispatch_state(tmp_path, 'wake-genome-2', 'completed')
     done = '\n'.join(view.log_step(tmp_path, 'genome', T0 + 250))
     assert 'final answer' in done and 'half written' not in done
+
+
+
+def test_running_wake_waits_for_its_own_model_before_announcement(tmp_path):
+    import json
+    view.log_step(tmp_path, 'genome', T0)
+    key = 'wake-genome-current'
+    write_json(tmp_path / 'engines/genome.json', {'engine': 'omp'})
+    write_json(yielding.snapshot_path(tmp_path, key), {'role': 'genome', 'snapshot': {}})
+    dispatch_state(tmp_path, key, 'started')
+    (tmp_path / 'engine').mkdir()
+    ledger = tmp_path / 'engine/routing-ledger.jsonl'
+    ledger.write_text(json.dumps({
+        'event': 'select', 'role': 'genome', 'key': 'omp:provider/previous:-', 'wake': 'wake-genome-previous',
+    }) + '\n')
+
+    assert view.log_step(tmp_path, 'genome', T0 + 1) == []
+
+    with ledger.open('a') as handle:
+        handle.write(json.dumps({
+            'event': 'select', 'role': 'genome', 'key': 'omp:provider/current:-', 'wake': key,
+        }) + '\n')
+    announced = view.log_step(tmp_path, 'genome', T0 + 2)
+
+    assert len(announced) == 1 and '▶ wake started' in announced[0]
+    assert 'model provider/current' in announced[0] and 'provider/previous' not in announced[0]
 
 
 def test_a_restarted_pane_replays_its_log_tail_and_carries_on(tmp_path):
@@ -704,7 +732,9 @@ def test_file_stem_is_the_dispatch_key_produced_by_the_real_generator(tmp_path):
     assert yielding.snapshot_path(tmp_path, key).name == f'{key}.snapshot.json'
     assert yielding.receipt_path(tmp_path, key).name == f'{key}.yield.json'
     # end to end: the wake the dispatch record says is running is held back, then printed once it settles
-    write_json(yielding.snapshot_path(tmp_path, key), {'role': 'genome', 'snapshot': {}})
+    write_json(yielding.snapshot_path(tmp_path, key), {
+        'role': 'genome', 'engine': 'claude', 'model': 'claude-haiku-5-5', 'snapshot': {},
+    })
     os.utime(yielding.snapshot_path(tmp_path, key), (T0, T0))
     out = tmp_path / f'wakes/{key}.prompt.out.json'
     out.write_text('{"half": "writ')
@@ -941,6 +971,10 @@ def test_model_label_comes_from_the_router_ledger_when_the_run_reports_none(tmp_
     assert facts["models"] == ["longcat-2.5-free"]
     assert plant_view._with_routed(tmp_path, None, "wake-health-2", "health", False) is None
     assert plant_view._with_routed(tmp_path, None, "wake-health-2", "health", True)["models"] == ["longcat-2.5-free"]
+    write_json(yielding.snapshot_path(tmp_path, "wake-health-3"), {
+        "role": "health", "engine": "claude", "model": "recorded-model", "routed": False,
+    })
+    assert plant_view._with_routed(tmp_path, None, "wake-health-3", "health", False)["models"] == ["recorded-model"]
 
 
 def test_falsy_models_fact_does_not_duplicate_the_routed_keyword(tmp_path):

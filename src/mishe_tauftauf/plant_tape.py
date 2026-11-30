@@ -39,23 +39,50 @@ def wakes_step(home, cursor):
     selected = paths[-60:] if cursor is None else paths
     blocks = []
     deferred = set()
+    now = time.time()
     models = wake_model_states(home)
+    snapshot_models = {}
     model_marks = set()
+
     def model_mark(state):
         if not state:
             return None
         return state.get('key') or state.get('ran') or 'none'
-    def ran(key, pending=False):
-        # What actually ran, from the router's ledger. No select yet is 'not selected yet' for a wake just starting, else UNKNOWN.
+
+    def model_from_record(record):
+        model = record.get('model') if isinstance(record, dict) else None
+        if not isinstance(model, str) or not model:
+            return None
+        engine = record.get('engine')
+        return safe(f'{engine} {model}' if isinstance(engine, str) and engine else model)
+
+    def recorded_model(key, record=None):
+        if record is not None:
+            return model_from_record(record)
+        if key not in snapshot_models:
+            try:
+                snapshot = read_json(root / f'{key}.snapshot.json')
+            except (OSError, ValueError):
+                snapshot = None
+            snapshot_models[key] = model_from_record(snapshot)
+        return snapshot_models[key]
+
+    def ran(key, pending=False, record=None):
+        # The router ledger is authoritative across fallback; the start record carries the first selected model.
         state = models.get(key)
-        return safe(state['text'] if state else ('model: not selected yet' if pending else 'model UNKNOWN'))
+        if state:
+            return safe(state['text'])
+        recorded = recorded_model(key, record)
+        if recorded:
+            return recorded
+        return safe('model: not selected yet' if pending else 'model UNKNOWN')
     for kind, path in selected:
         if kind == 'output':
             # The work record can appear before the engine output is written: a block emitted now would say 'Output UNKNOWN' and the
             # name, once retained, would never be revisited. Wait for the output, the settlement, or a fixed grace period.
             key = wake_key(path)
             if (not list(root.glob(key + '.prompt.out.*')) and not (root / (key + '.yield.json')).exists()
-                    and time.time() - path.stat().st_mtime < OUTPUT_GRACE_SECONDS):
+                    and now - path.stat().st_mtime < OUTPUT_GRACE_SECONDS):
                 deferred.add(path.name)
                 continue
         record = read_json(path)
@@ -69,6 +96,11 @@ def wakes_step(home, cursor):
             if not isinstance(snapshot, dict) or not isinstance(snapshot.get('reasons'), list):
                 raise ValueError(f'malformed wake snapshot: {path}')
             label, text = 'WAKE', 'Reasons: ' + ', '.join(safe(x) for x in snapshot['reasons'])
+            terminal = key + '.yield.json' in names or key + '.work.json' in names
+            if (key not in models and recorded_model(key, record) is None and not terminal
+                    and now - path.stat().st_mtime < OUTPUT_GRACE_SECONDS):
+                deferred.add(path.name)
+                continue
         elif kind == 'settled':
             label, text = 'SETTLED', 'Reported result: ' + safe(record.get('result', 'UNKNOWN'))
             text += '\nA settlement records the handoff; it does not prove successful delivery.'
@@ -80,7 +112,7 @@ def wakes_step(home, cursor):
                     else 'Output UNKNOWN: no retained engine output.')
             if not (root / (key + '.yield.json')).exists():
                 text = 'Settlement UNKNOWN: the engine ended without a yield receipt.\n' + text
-        shown_model = ran(key, label == 'WAKE')
+        shown_model = ran(key, False, record if kind == 'wake' else None)
         if label == 'WAKE' and model_mark(models.get(key)):
             model_marks.add(f'model:{key}:{model_mark(models[key])}')
         blocks.append(f'══ {stamp} · {label} {role} · {shown_model} · {key} ══\n{text}\n')
@@ -89,7 +121,6 @@ def wakes_step(home, cursor):
     # A wake's output block appears only when it ends, so a long wake (slower omp models) showed nothing for minutes.
     # While a wake runs, add one short progress block per PROGRESS_SECONDS bucket: the last lines of its stream so far.
     progress = set()
-    now = time.time()
     for start in (root / name for name in starts):
         key = wake_key(start)
         # `names` was listed before this loop; a record that lands in between is caught by the exists() recheck below.

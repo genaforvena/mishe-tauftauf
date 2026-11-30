@@ -55,7 +55,9 @@ def test_wakes_keep_settlement_speech_and_do_not_mutate(tmp_path):
     assert '$(touch NO)' in text and '\x1b' not in text
     assert snapshot() == before
     assert plant_tape.wakes_step(tmp_path, cursor) == (cursor, '')
-    write_json(root / 'wake-genome-200.snapshot.json', {'role': 'genome', 'snapshot': {'reasons': []}})
+    write_json(root / 'wake-genome-200.snapshot.json', {
+        'role': 'genome', 'engine': 'claude', 'model': 'claude-haiku-5-5', 'snapshot': {'reasons': []},
+    })
     cursor, text = plant_tape.wakes_step(tmp_path, cursor)
     assert 'WAKE genome' in text and 'WAKE health' not in text
     write_json(root / 'wake-genome-200.work.json', {'role': 'genome'})
@@ -94,7 +96,8 @@ def test_real_wake_failure_remains_unknown_until_repaired(tmp_path):
     assert 'UNKNOWN' in follower.poll()
     assert follower.cursor is None and path.read_text() == '{'
     assert follower.poll() == ''
-    write_json(path, {'role': 'health', 'snapshot': {'reasons': ['inbox']}})
+    write_json(path, {'role': 'health', 'engine': 'claude', 'model': 'claude-haiku-5-5',
+                      'snapshot': {'reasons': ['inbox']}})
     text = follower.poll()
     assert 'recovered' in text and 'WAKE health' in text
     assert follower.poll() == ''
@@ -131,11 +134,25 @@ def test_wake_blocks_show_the_model_that_ran_and_the_fall_through(tmp_path):
     write_json(root / 'wake-genome-1.snapshot.json', {'role': 'genome', 'snapshot': {'reasons': ['inbox']}})
     write_json(root / 'wake-genome-1.yield.json', {'role': 'genome', 'result': 'changed'})
     write_json(root / 'wake-docs-2.snapshot.json', {'role': 'docs', 'snapshot': {'reasons': ['inbox']}})
-    write_json(root / 'wake-docs-3.yield.json', {'role': 'docs', 'result': 'changed'})
+    write_json(root / 'wake-docs-2.yield.json', {'role': 'docs', 'result': 'changed'})
     _, text = plant_tape.wakes_step(tmp_path, None)
     assert 'SETTLED genome · omp minimax-code/MiniMax-M3.1-Flash (after: routerai/z-ai/glm-5.3-flash rate limited)' in text
-    assert 'WAKE docs · model: not selected yet' in text      # a wake just starting has no select yet
-    assert 'SETTLED docs · model UNKNOWN' in text             # never the configured model
+    assert 'WAKE docs · model UNKNOWN' in text            # ended without a model: keep the missing evidence
+    assert 'SETTLED docs · model UNKNOWN' in text
+
+
+def test_pending_wake_uses_the_model_recorded_at_selection(tmp_path):
+    root = tmp_path / 'wakes'
+    root.mkdir()
+    write_json(root / 'wake-genome-5.snapshot.json', {
+        'role': 'genome', 'engine': 'omp', 'model': 'provider/fixture', 'routed': True,
+        'snapshot': {'reasons': ['inbox']},
+    })
+
+    _, text = plant_tape.wakes_step(tmp_path, None)
+
+    assert 'WAKE genome · omp provider/fixture' in text
+    assert 'not selected yet' not in text and 'model UNKNOWN' not in text
 
 
 def test_running_wake_appends_the_latest_model_after_fallback(tmp_path):
@@ -150,12 +167,13 @@ def test_running_wake_appends_the_latest_model_after_fallback(tmp_path):
     ledger.write_text('')
 
     cursor, text = plant_tape.wakes_step(tmp_path, None)
-    assert 'WAKE genome · model: not selected yet' in text
+    assert 'WAKE genome' not in text
+    assert key + '.snapshot.json' not in cursor
 
     ledger.write_text(json.dumps({'event': 'select', 'key': 'omp:provider/first:-',
                                   'role': 'genome', 'wake': key}) + '\n')
     cursor, text = plant_tape.wakes_step(tmp_path, cursor)
-    assert 'MODEL genome · omp provider/first' in text
+    assert 'WAKE genome · omp provider/first' in text
 
     rows = [
         {'event': 'fallback', 'key': 'omp:provider/first:-', 'role': 'genome', 'wake': key,

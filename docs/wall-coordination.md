@@ -450,6 +450,12 @@ record how they will be reached and when they will recheck. For a shared upstrea
 outage, the subscriber can recheck the signal while the upstream resolver keeps
 their own recovery trigger.
 
+The dossier prints each due recheck's deadline and the exact signal-read, renew and clear
+commands. It derives the signal from the canonical `disposition-NAME` intention id, so a
+legacy note that only says "choose action" is still executable work for the wake that
+carries it. Renew with a fresh observation and a new TTL; clear the disposition when the
+answer no longer holds.
+
 `signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
 the current reading's turn. A newer event under the same RED therefore needs a new answer;
 an older disposition cannot inherit the new incident. Operator-parked role records remain

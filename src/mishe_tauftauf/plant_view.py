@@ -100,18 +100,29 @@ def _configured(home, role) -> tuple[str, str | None]:
 
 
 def _with_routed(home, facts, key, role, running):
-    """facts with `models` filled from the router ledger when the run reported none (omp never does)."""
+    """Fill `models` from this wake's selection; only a keyless header may use the role's latest pick."""
     if facts and facts.get('models'):
         return facts
     by_wake, by_role = routed_models(Path(home) / 'engine' / 'routing-ledger.jsonl')
-    model = by_wake.get(key) or (by_role.get(role) if running else None)
+    model = by_wake.get(key)
+    routed = True
+    if not model and key is not None:
+        try:
+            record = read_json(yielding.snapshot_path(home, key))
+        except (OSError, ValueError):
+            record = None
+        if isinstance(record, dict) and isinstance(record.get('model'), str) and record['model']:
+            model = record['model']
+            routed = bool(record.get('routed'))
+    if not model and running:
+        model = by_role.get(role)
     if not model:
         return facts
     blank = {'text': '', 'turns': None, 'seconds': None, 'cost': None, 'tokens_in': None, 'tokens_out': None,
              'error': False, 'subtype': None, 'stop': None, 'denials': None}
     merged = dict(blank, **(facts or {}))
     merged['models'] = [safe(model)]
-    merged['routed'] = True
+    merged['routed'] = routed
     return merged
 
 
@@ -494,9 +505,11 @@ def log_step(home, role: str, now: float, *, replay: bool = False) -> list[str]:
         printed.add(file_key)
     if running and key is not None and announced != key:
         start, _, _ = _wake_span(home, key, now, running=True)
-        new.append(f'▶ wake started {_clock(start) if start is not None else "(start not recorded)"}; '
-                   f'{_model_text(_with_routed(home, None, key, role, True), configured)} — its output appears here when it settles')
-        announced = key
+        facts = _with_routed(home, None, key, role, False)
+        if start is not None and facts and facts.get('models'):
+            new.append(f'▶ wake started {_clock(start)}; '
+                       f'{_model_text(facts, configured)} — its output appears here when it settles')
+            announced = key
     if not paths and not new and (fresh or replay):     # said once per pane start; an idle poll prints nothing
         new.append('IDLE / UNKNOWN output: no reactive engine output retained; see historical archives')
     if new or fresh or error != last_error:

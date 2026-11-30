@@ -402,8 +402,30 @@ def _ripgrep_guard(home) -> Path:
 
 def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, timeout, on_start=None):
     snap.tape_seq = max([owed.tape_cursor(home, role)] + [seq for seq, _ in mail])
-    yielding.wakes_dir(home).mkdir(parents=True, exist_ok=True)
-    write_json(yielding.snapshot_path(home, key), {"role": role, "snapshot": snap.to_json()})
+    routed = bool(getattr(engine, "routed", False))
+    prompt = yielding.wakes_dir(home) / f"{key}.prompt.md"
+    records_started = False
+
+    def begin_records(candidate=None):
+        nonlocal records_started
+        if records_started:
+            return
+        if candidate is not None:
+            engine_name, model = candidate.get("engine"), candidate.get("model")
+        else:
+            engine_name, model = getattr(engine, "name", None), getattr(engine, "model", None)
+        write_json(yielding.snapshot_path(home, key), {
+            "role": role, "engine": engine_name, "model": model, "routed": routed,
+            "snapshot": snap.to_json(),
+        })
+        write_json(yielding.wakes_dir(home) / f"{key}.work-start.json",
+                   work_receipts.begin(repo, role=role, key=key, now=now, home=home))
+        prompt.write_text(dossier.build(home, role, snap, key=key, now=now, mail=mail,
+                                        reconcile_of=reconcile_of, repo=repo, timeout=timeout), encoding="utf-8")
+        records_started = True
+
+    if not routed:
+        begin_records()
     floor = _restore_memory_floor(home, role, key)
     guard = _start_memory_guard(floor)
     # Everything after the guard starts is inside the try: a dossier build or prompt write that
@@ -411,17 +433,12 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
     # unit's memory.high until the process exits.
     engine_started: float | None = None
     try:
-        write_json(yielding.wakes_dir(home) / f"{key}.work-start.json",
-                   work_receipts.begin(repo, role=role, key=key, now=now, home=home))
-        prompt = yielding.wakes_dir(home) / f"{key}.prompt.md"
-        prompt.write_text(dossier.build(home, role, snap, key=key, now=now, mail=mail,
-                                        reconcile_of=reconcile_of, repo=repo, timeout=timeout), encoding="utf-8")
         env = dict(os.environ, MISHE_SEED_HOME=str(home), MISHE_ROLE=role, MISHE_WAKE_KEY=key,
                    RIPGREP_CONFIG_PATH=str(_ripgrep_guard(home)))
         engine_started = time.monotonic()
         cut = {"kind": "none", "at": None}
         try:
-            options = {}
+            options = {"on_select": begin_records} if routed else {}
             if snap.spontaneous_only and reconcile_of is None:
                 if getattr(engine, "routed", False):  # engine_router imports wake: duck-type, no import cycle
                     options["spontaneous_only"] = True
