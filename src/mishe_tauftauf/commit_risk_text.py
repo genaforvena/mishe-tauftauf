@@ -104,6 +104,17 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/redmi10_stream\.py\Z")),
     ("ordinary", re.compile(r"^tools/wake_view\.py\Z")),
     ("ordinary", re.compile(r"^tools/household_features\.py\Z")),
+    # Four stable helper paths, each with two unanimous `ordinary` model answers
+    # in the 1771-row ledger: claude_quota_text 0.92/1.0, disk_budget 0.99/1.0,
+    # network_speed 0.95/0.94 and rssi_fingerprint 0.90/0.91. Replaying all four
+    # together settles 5 model rows and 1 below-threshold escalation with 0 new
+    # disagreements, 0 System 0 flips, 0 stale rows and 0 missing commits.
+    # Exact files, not families: each computes text, budget or sensing values;
+    # none writes a router, guard, pin or wake state.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/claude_quota_text\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/disk_budget\.py\Z")),
+    ("ordinary", re.compile(r"^tools/network_speed\.py\Z")),
+    ("ordinary", re.compile(r"^tools/rssi_fingerprint\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
