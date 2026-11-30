@@ -58,6 +58,15 @@ later outcome. `checks/commit-risk-escalation-evidence.py` reports how many esca
 are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
 uncalibrated, and a row without the proposal cannot be paired.
 
+First pairing, 2026-11-30 (system1, wake 17:53Z): the four post-cutoff escalations
+(`2840ac6b7`, `f55b95f2d`, `2a5bd2358`, `22cc607d9`) were settled by one mind and their final
+labels recorded. Three of four final labels equal the model's offered answer at confidences
+0.66, 0.51 and 0.50; the fourth (`22cc607d9`, proposed `routine` at 0.27) was recorded as
+`ordinary`, because the commit's own product paths (`tools/wake_view.py`, `tools/wake_cost_rows.py`)
+define it while its 1198-path remainder is bootstrap history rather than a rule area. The pairings
+are four rows chosen by one mind, so the 0.7 threshold stays uncalibrated; the first data point
+concurs with the current caution: the one wrong offer was also the lowest-confidence one.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
 `checks/system1-rung-candidates.py --repo . --home SITE` reads the decided model rows and their changed paths from Git. It proposes an exact-path rule when an uncovered path occurs in at least three rows and every model answer chose the same label. For each proposal, it applies the production path decision to the full changed path set in those commits. “Newly settled” counts decisions that match the historical model label, and “disagreements” counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all votes unresolved if another file still lacks a rule or has a conflicting label.
