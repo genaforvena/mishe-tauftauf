@@ -76,6 +76,8 @@ A further pass the same day settled `src/mishe_tauftauf/early_floor.py` as `disp
 
 The full-ledger effect now prints `model escape choices` after `escalations settled`: an escalation the model refused to classify can be counted as settled by a rule, but that is not agreement. On 2026-11-30 with 1793 ledger rows the default three-row replay found its first candidate, `src/mishe_tauftauf/commit_risk.py` (3 unanimous `ordinary` votes, 0 disagreements, 0 flips, 0 stale, 0 missing; 7 escalations would be settled). Two of those seven are escape-option refusals on commits that change the classifier itself, and the older five have no recorded proposal. No rule was added: counting a model refusal as a saving would hide exactly the commits a mind should read. That file stays residual; the `--min-rows 2` replay reports ten candidates, and only `commit_risk.py` reaches three votes.
 
+Later the same day the `--min-rows 2` replay still listed ten candidates and none was promoted. The largest apparent saving, `tools/inkling_proxy.py=ordinary` (two votes, five rows would settle, zero escape choices in the full-ledger effect), is an engine inference shim: one escalation on that same file carries the model's own `dispatch-path` proposal at 0.73, the cautious class for engine-runner code. An `ordinary` rule would override that disagreement, so the file stays with the model. `.github/workflows/ci.yml=routine` (two votes) has an escape refusal and can gate delivery; `research/field-review/field_review.py=ordinary` (two votes) has no confidence recorded on its decided rows. Two votes alone still do not make a rule safe.
+
 ## Retired System 1 entries
 
 ### DM triage
