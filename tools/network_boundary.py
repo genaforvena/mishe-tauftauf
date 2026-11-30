@@ -567,14 +567,16 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     if not runs:
         return ""
     longest_h = max(e - s for s, e in runs) / 3600
-    last = time.strftime("%H:%MZ", time.gmtime(runs[-1][1]))
+    open_run = runs[-1][1] >= now - DEVICE_GAP_S
+    last = (f"still running since {time.strftime('%H:%MZ', time.gmtime(runs[-1][0]))}" if open_run
+            else f"last ended {time.strftime('%H:%MZ', time.gmtime(runs[-1][1]))}")
     noun = "run" if len(runs) == 1 else "runs"
     # A run with no containment pause logged across it is an unexplained silence, never a calm line.
     unexplained = sum(1 for s, e in runs if not (paused is not None and paused(s, e)))
     why = (f"; {unexplained} with no containment trip logged, UNKNOWN not calm" if unexplained else
            "; each inside a containment pause")
     return (f"{name} silent in {len(runs)} {noun} over the last 24 h (longest {longest_h:.1f} h, "
-            f"last ended {last}{why})")
+            f"{last}{why})")
 
 
 def device_ping_plain_problem(result):

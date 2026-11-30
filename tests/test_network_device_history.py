@@ -66,6 +66,20 @@ class DeviceHistory(unittest.TestCase):
         rows = [{"ts": "x", "devices": {NAME: {"ok": False}}}, row(NOW + 500, False), row(NOW - 60, True)]
         self.assertEqual(nb.device_outage_phrase(rows, NAME, NOW), "")
 
+    def test_an_open_run_says_it_is_still_running(self):
+        # the newest sample failed and no sample followed: the silence is ongoing, not ended
+        rows = [row(NOW - 1200, False), row(NOW - 1000, False), row(NOW - 600, False)]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("silent in 1 run", phrase)
+        self.assertIn("still running since", phrase)
+        self.assertNotIn("last ended", phrase)
+
+    def test_a_closed_run_keeps_its_end_time(self):
+        rows = [row(NOW - 3600, False), row(NOW - 3400, False), row(NOW - 60, True)]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("last ended", phrase)
+        self.assertNotIn("still running", phrase)
+
 
 if __name__ == "__main__":
     unittest.main()
