@@ -192,7 +192,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history
   phrase on the same line. A gap of more than 15 minutes between two samples was not measured, so it
   ends a run rather than extending it, e.g. `iMac-Rozalia silent in 3 runs over the last 24 h (longest 3.2 h, last ended
-  HH:MMZ)`. It is shown beside the verdict and does not change it: a device that answers again still reads
+  HH:MMZ)`. A run that is still silent at the newest sample says `still running since HH:MMZ` with the
+  run's start instead of an end time, so an ongoing silence cannot read as one that already ended.
+  The phrase is shown beside the verdict and does not change it: a device that answers again still reads
   as answering. The five-minute
   `network-device-reach` duty logs the same problems and lets its last GREEN expire 15 minutes
   after the last usable observation.
