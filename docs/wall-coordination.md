@@ -319,7 +319,7 @@ a request stays bound to the pin its wake started from — but "failed" here
 usually means the cadence already delivered the change. Verify before acting:
 
 ```sh
-PIN=$(basename "$(readlink -f SITE_HOME/runtime/current)")
+PIN=$(basename "$(readlink -f "$MISHE_SEED_HOME/runtime/current")")
 git merge-base --is-ancestor TARGET_SHA "$PIN"   # exit 0: change already live
 ```
 
