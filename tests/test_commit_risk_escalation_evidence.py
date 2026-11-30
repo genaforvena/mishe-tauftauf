@@ -1,0 +1,74 @@
+"""The escalation-evidence detector must fail on lost calibration data, not on legacy rows."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "commit_risk_escalation_evidence", REPO / "checks/commit-risk-escalation-evidence.py")
+check = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(check)
+
+SINCE = 1796009650.3255117
+
+
+def _home(tmp_path, *rows):
+    ledger = tmp_path / "decision-log" / "commit-risk.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return tmp_path
+
+
+def _escalation(**overrides):
+    row = {
+        "sha": "abc123", "at": SINCE + 10, "source": "escalate", "label": None,
+        "proposed_label": "dispatch-path", "probabilities": {"dispatch-path": 0.73},
+    }
+    row.update(overrides)
+    return row
+
+
+def test_valid_row_passes_and_legacy_or_non_escalation_rows_are_ignored(tmp_path):
+    home = _home(
+        tmp_path,
+        {"sha": "legacy", "at": SINCE - 1, "source": "escalate", "label": None},
+        {"sha": "model", "at": SINCE + 1, "source": "system1", "label": "ordinary"},
+        _escalation(),
+    )
+    assert check.evaluate(home)[0] == 0
+
+
+def test_escape_answer_is_valid_evidence(tmp_path):
+    home = _home(tmp_path, _escalation(proposed_label="unclear"))
+    assert check.evaluate(home)[0] == 0
+
+
+
+def test_missing_evidence_fails_with_the_sha(tmp_path):
+    for field in ("proposed_label", "probabilities"):
+        row = _escalation(**{field: None})
+        home = _home(tmp_path, row)
+        code, detail = check.evaluate(home)
+        assert code == 2 and "abc123" in detail and field in detail
+
+
+def test_blank_proposal_and_answered_label_fail(tmp_path):
+    assert check.evaluate(_home(tmp_path, _escalation(proposed_label="  ")))[0] == 2
+    code, detail = check.evaluate(_home(tmp_path, _escalation(label="ordinary")))
+    assert code == 2 and "ordinary" in detail
+
+
+def test_unexercised_or_unreadable_contract_stays_unknown(tmp_path):
+    assert check.evaluate(tmp_path)[0] == 3  # no ledger
+    assert check.evaluate(_home(tmp_path))[0] == 3  # no post-cutoff row
+    corrupt = _home(tmp_path, _escalation())
+    (corrupt / "decision-log" / "commit-risk.jsonl").write_text("{oops\n", encoding="utf-8")
+    assert check.evaluate(corrupt)[0] == 3
+    assert check.evaluate(_home(tmp_path, _escalation(at="recent")))[0] == 3
+
+
+def test_cli_reports_the_exit_code(tmp_path):
+    home = _home(tmp_path, _escalation())
+    assert check.main(["--home", str(home)]) == 0
+    assert check.main(["--home", str(home), "--since", str(SINCE + 100)]) == 3

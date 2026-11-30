@@ -143,6 +143,11 @@ INVENTORY = (
     # an abandoned .routes.json.*.tmp sibling names an in-place rewrite.  Plant
     # level.  Revert: remove this row.
     ("routes-atomic-edit.py", False, False, (), None),
+    # The proposed_label evidence is the only route to calibrating the 0.7
+    # threshold; a row written after the 03:34Z pin that loses it is silent
+    # data loss.  UNKNOWN when no post-cutoff escalation has happened yet.
+    # Plant level.  Revert: remove this row.
+    ("commit-risk-escalation-evidence.py", False, False, (), None),
 )
 
 # Checks that exist and are not scheduled, with the measured reason.  Recorded

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Detector: every live commit-risk escalation keeps its model evidence.
+
+Since release 8078708e (delivered 2026-11-30T03:34:10Z), an escalation row in
+SITE/decision-log/commit-risk.jsonl keeps ``label: null`` and records the
+offered answer as ``proposed_label`` with its ``probabilities``. That evidence
+is the only way to calibrate the 0.7 threshold later. Earlier rows lack it and
+are not a fault; a commit the provider did not answer is not logged at all, so
+an empty post-cutoff set means the contract has not been exercised, not that it
+holds.
+
+Exit status:
+  0  every post-cutoff escalation row carries the evidence
+  2  a post-cutoff escalation row lost it, or answers a mind instead of
+     leaving ``label: null``
+  3  undecidable: no post-cutoff escalation row, or a missing, corrupt or
+     unstamped ledger
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+LEDGER = "decision-log/commit-risk.jsonl"
+# Release 8078708e delivered 1796009650.3255117 (2026-11-30T03:34:10Z), the
+# first running bytes with proposed-label logging. Fixed because symlink mtime
+# moves at every later pin; source: SITE/work/releases/8078708e-...json.
+SINCE = 1796009650.3255117
+OK, FAIL, UNKNOWN = 0, 2, 3
+
+
+def _reject_constant(name):
+    raise ValueError(f"non-finite JSON constant {name}")
+
+
+def _rows(path):
+    """Parsed JSON rows; ValueError on a missing, corrupt or non-object line."""
+    if not path.is_file():
+        raise ValueError(f"{path} missing")
+    rows = []
+    with path.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line, parse_constant=_reject_constant)
+            except ValueError as exc:
+                raise ValueError(f"{path}:{number}: {exc}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"{path}:{number}: row is not an object")
+            rows.append(row)
+    return rows
+
+
+def _time(row, path):
+    at = row.get("at")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
+        raise ValueError(f"{path}: escalation row has no finite 'at': {row.get('sha')!r}")
+    return at
+
+
+def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
+    """(code, verdict) for the logging contract, without raising."""
+    path = home / LEDGER
+    try:
+        selected = []
+        for row in _rows(path):
+            if row.get("source") != "escalate":
+                continue
+            at = _time(row, path)
+            if at >= since:
+                selected.append((row, at))
+    except (OSError, ValueError) as exc:
+        return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
+
+    if not selected:
+        return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
+                         f"the proposed-label contract has not been exercised")
+
+    for row, _ in selected:
+        sha = str(row.get("sha", "<no sha>"))
+        if row.get("label") is not None:
+            return FAIL, f"{sha}: escalation row answers label={row['label']!r}; a mind must still decide it"
+        proposed = row.get("proposed_label")
+        if not isinstance(proposed, str) or not proposed.strip():
+            return FAIL, f"{sha}: escalation row has no proposed_label string; threshold calibration loses this answer"
+        probabilities = row.get("probabilities")
+        if not isinstance(probabilities, dict) or not probabilities:
+            return FAIL, f"{sha}: escalation row has no probabilities record; threshold calibration loses this answer"
+
+    newest = max(at for _, at in selected)
+    return OK, (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
+                f"and probabilities; newest {newest:.3f}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--home", required=True)
+    parser.add_argument("--since", type=float, default=SINCE,
+                        help="cutoff epoch for rows that must carry the evidence")
+    args = parser.parse_args(argv)
+    code, detail = evaluate(Path(args.home), args.since)
+    print(f"{'OK' if code == OK else 'FAIL' if code == FAIL else 'UNKNOWN'}: {detail}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
