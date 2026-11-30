@@ -1,5 +1,6 @@
 """Controlled-failure tests for checks/system1-rung-candidates.py (stdlib only)."""
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 
@@ -16,11 +17,11 @@ def _rows(*triples):
     return [{"sha": sha, "source": "system1", "label": label} for sha, label, _ in triples]
 
 
-def _paths(monkeypatch, triples):
+def _paths(monkeypatch, triples, *, subject=""):
     table = {sha: paths for sha, _, paths in triples}
 
     def changed_paths(repo, sha):
-        return "", table[sha]
+        return subject, table[sha]
 
     monkeypatch.setattr(check.text, "changed_paths", changed_paths)
 
@@ -29,8 +30,36 @@ def test_three_consistent_uncovered_rows_are_a_candidate(monkeypatch):
     triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
     _paths(monkeypatch, triples)
     report = check.replay(_rows(*triples), Path("."))
-    assert report["candidates"] == [{"path": "tools/new_tool.py", "label": "ordinary", "rows": 3}]
+    assert report["candidates"] == [{"path": "tools/new_tool.py", "label": "ordinary", "rows": 3,
+                                     "newly_settled": 3, "disagreements": 0}]
     assert report["decided"] == 3 and not report["missing"]
+
+
+def test_evaluate_reports_zero_settlements_with_uncovered_companions(monkeypatch, tmp_path):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py", f"tools/companion_{i}.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+
+    status, reason = check.evaluate(tmp_path, ledger)
+
+    assert status == 0
+    assert "tools/new_tool.py=ordinary (3 votes, 0 newly settled, 0 disagreements)" in reason
+
+
+@pytest.mark.parametrize(("label", "subject", "disagreements"), [
+    ("ordinary", "fixture", 0),
+    ("routine", "fixture", 3),
+    ("routine", "delivery: fixture", 0),
+])
+def test_settlement_respects_companion_and_subject_rules(monkeypatch, label, subject, disagreements):
+    triples = [(f"s{i}", label, ["tools/new_tool.py", "src/mishe_tauftauf/wake.py"]) for i in range(3)]
+    _paths(monkeypatch, triples, subject=subject)
+
+    assert check.replay(_rows(*triples), Path("."))["candidates"] == [
+        {"path": "tools/new_tool.py", "label": label, "rows": 3,
+         "newly_settled": 0, "disagreements": disagreements}
+    ]
 
 
 def test_two_rows_stay_below_the_bar(monkeypatch):

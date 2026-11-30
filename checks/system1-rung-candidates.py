@@ -6,7 +6,9 @@ hand: replay the decision ledger against git history, tally model labels per
 changed path, and look for an uncovered path with at least MIN_ROWS answers,
 one label and no disagreement. This does that replay deterministically, calls
 no model and gates no wake. Its output is evidence for a rule change in
-``commit_risk_text.RULES``, which stays the authority for coverage.
+``commit_risk_text.RULES``, which stays the authority for coverage. For each
+candidate, replay the whole commit with one proposed exact-path rule to count
+new decisions that agree or disagree with the historical model label.
 
 Only decided System One rows count. Escalations have no label, and a commit
 with no per-path diff (a merge) has no paths to tally. A row whose commit is
@@ -25,8 +27,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mishe_tauftauf import commit_risk_text as text  # noqa: E402
+from mishe_tauftauf.commit_risk import system0  # noqa: E402
 
 MIN_ROWS = 3
+
+
+def estimate_settlement(samples, path, label):
+    def proposed_label(changed_path):
+        return label if changed_path == path else text.path_label(changed_path)
+
+    decisions = collections.Counter(
+        system0(paths, label_path=proposed_label)
+        for _, subject, paths in samples
+        if text.subject_label(subject) is None
+    )
+    decisions.pop(None, None)
+    newly_settled = decisions.pop(label, 0)
+    return newly_settled, decisions.total()
 
 
 def replay(rows, repo, *, min_rows=MIN_ROWS):
@@ -35,7 +52,7 @@ def replay(rows, repo, *, min_rows=MIN_ROWS):
     ``rows`` is a list of ledger dicts; ``repo`` a checkout path. Missing SHAs
     are collected, never dropped silently. No exception escapes for one bad row.
     """
-    tally = collections.defaultdict(collections.Counter)
+    samples_by_path = collections.defaultdict(list)
     missing = []
     decided = 0
     merges = 0
@@ -48,7 +65,7 @@ def replay(rows, repo, *, min_rows=MIN_ROWS):
             missing.append(repr(sha))
             continue
         try:
-            _, paths = text.changed_paths(repo, sha)
+            subject, paths = text.changed_paths(repo, sha)
         except (subprocess.CalledProcessError, OSError, UnicodeError):
             missing.append(sha)
             continue
@@ -56,17 +73,21 @@ def replay(rows, repo, *, min_rows=MIN_ROWS):
             merges += 1
             continue
         for path in paths:
-            tally[path][row["label"]] += 1
+            samples_by_path[path].append((row["label"], subject, paths))
 
     candidates = []
-    for path, counts in tally.items():
-        if text.path_label(path) is not None:
+    for path, samples in samples_by_path.items():
+        if len(samples) < min_rows or text.path_label(path) is not None:
             continue
-        if sum(counts.values()) < min_rows or len(counts) != 1:
+        labels = {label for label, _, _ in samples}
+        if len(labels) != 1:
             continue
-        candidates.append({"path": path, "label": next(iter(counts)), "rows": sum(counts.values())})
+        label = labels.pop()
+        newly_settled, disagreements = estimate_settlement(samples, path, label)
+        candidates.append({"path": path, "label": label, "rows": len(samples),
+                           "newly_settled": newly_settled, "disagreements": disagreements})
     candidates.sort(key=lambda item: (-item["rows"], item["path"]))
-    return {"decided": decided, "paths": len(tally), "merges": merges, "missing": missing,
+    return {"decided": decided, "paths": len(samples_by_path), "merges": merges, "missing": missing,
             "candidates": candidates}
 
 
@@ -87,7 +108,11 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
         detail = (f"{report['decided']} decided rows over {report['paths']} paths, "
                   f"{len(found)} uncovered single-label candidate(s) at >= {min_rows} rows")
         if found:
-            detail += ": " + ", ".join(f"{c['path']}={c['label']} ({c['rows']})" for c in found[:5])
+            detail += ": " + ", ".join(
+                f"{c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
+                f"{c['disagreements']} disagreements)"
+                for c in found[:5]
+            )
         return 0, detail
     except (OSError, ValueError, UnicodeError) as exc:
         return 2, f"cannot replay: {exc}"

@@ -23,6 +23,7 @@ import json
 import pathlib
 import subprocess
 import time
+from collections.abc import Callable
 
 from . import decision_provider as dp
 from . import commit_risk_outcomes as outcomes
@@ -42,17 +43,18 @@ CRITERIA = {
 MAX_STATE_CHARS = 2000
 
 
-def system0(paths: list[str]) -> str | None:
+def system0(paths: list[str], *, label_path: Callable[[str], str | None] = path_label) -> str | None:
     """The deterministic rule. Docs/tests/checks support code, so a non-routine rule decides.
 
     Every path must fall under a rule. Only routine paths means ``routine``; two different
     non-routine rules, or any unmatched path, is the residual for the model.
+    A replay can supply a proposed lookup to measure its effect on the full path set.
     """
     if not paths:
         return None
     labels = set()
     for path in paths:
-        hit = path_label(path)
+        hit = label_path(path)
         if hit is None:
             return None
         if hit != "routine":

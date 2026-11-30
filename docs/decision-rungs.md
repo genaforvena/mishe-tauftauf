@@ -46,7 +46,9 @@ Threshold: 0.7, not calibrated. Below it a commit escalates to a mind. `src/mish
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
-Rung search is a System 0 replay, not a hand-done mind task: `checks/system1-rung-candidates.py --repo . --home SITE` reads the decided rows of this ledger, replays their changed paths from git, and reports any path a new `RULES` entry could settle — an uncovered path with at least three decided answers, one label and no disagreement. Escalations have no label and pathless merges have no paths, so neither is tallied; a decided row whose commit is missing makes the check UNKNOWN, never "no candidate". On 2026-11-30 the replay read 359 decided rows over 343 paths and found 0 candidates. A candidate is evidence for a rule change, not an automatic edit: the proposed rule is replayed against the ledger before it lands.
+`checks/system1-rung-candidates.py --repo . --home SITE` reads the decided model rows and their changed paths from Git. It proposes an exact-path rule when an uncovered path occurs in at least three rows and every model answer chose the same label. For each proposal, it applies the production path decision to the full changed path set in those commits. “Newly settled” counts decisions that match the historical model label, and “disagreements” counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all votes unresolved if another file still lacks a rule or has a conflicting label.
+
+Escalations and pathless merges contribute no votes. A missing commit from a decided model row makes the replay UNKNOWN. On 2026-11-30 the replay read 359 decided rows over 343 paths and found zero candidates. Before adding a rule, replay it against the full ledger to check existing deterministic decisions and escalations as well.
 
 ## Retired System 1 entries
 
