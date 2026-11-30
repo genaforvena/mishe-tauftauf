@@ -190,7 +190,11 @@ and the paths it would unblock. The operator answers with `mishe access grant ID
 
 A recovery resolved through an alternative retires its permission request. `mishe access list`
 shows that request as `retired`, not `pending`; `mishe access check` still reports the historical
-grant decision, which remains unchanged.
+grant decision, which remains unchanged. That `retired` reading comes from the installed, pinned CLI:
+a recovery recorded on `main` is not in the running release until the pin moves, so before promotion
+the same command can still print `pending`. Read `runtime/current` and
+[the pin-delivery runbook](pin-delivery-runbook.md) before treating `pending` as proof that no
+retirement was recorded — a committed but undelivered retirement needs no new grant.
 
 The live tmux views show the same information on screen while the plant runs. (tmux is a terminal
 multiplexer: one program that shows several terminal sessions on one screen, each session in its own
