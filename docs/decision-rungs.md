@@ -83,6 +83,11 @@ The signal is advisory. A missing or failing decision service never stops work: 
 
 The hourly duty pairs aged answers with outcomes in the same pass that records new ones, so the log does not decay as new rows arrive. A failed ledger write is reported in the signal detail (`outcome pairing unavailable`) and does not change the verdict: the advisory signal still stays GREEN. The standalone `--write` measurement stays opt-in for backfill and replay.
 
+## Budget view
+
+The live budget pane (`SITE_HOME/operator/budget/budget_view.py`, looped by `budget_pane.sh`) shows the one live System 1 entry's daily call cap and spend under `SYSTEM ONE DECISION BUDGET`. It reads only `engine/budget.json` -> `routerai.decision`, which the budget producer writes from the decision provider's config and ledger. The view computes no budget: a missing, stale or malformed row reads UNKNOWN, STALE or MALFORMED and shows no live numbers, and it never reads or prints the provider key. `spend` is reserved decision cost from the ledger, not the shared RouterAI key balance; no rubles conversion is claimed.
+
+
 ## Measured saving
 
 In plain words: a commit can be settled three ways. A rule settles it (System 0, no model call), a model answers it (System 1), or it goes to a mind to read. This section counts how often each happens over the last 24 hours, so a rule that takes work off the minds can be seen. The one number to read first is `rule_share`, the fraction settled with no model and no mind.
