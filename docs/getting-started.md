@@ -116,6 +116,11 @@ Before opening a dispatch, Mishe checks the same route admission rules the engin
 will use. If no candidate is available — all are cooling, at capacity, lack
 fresh account evidence or a provider credential — no model is called and no
 wake dispatch is created.
+An `omp` candidate's credential is one the local `omp` client already holds: a mapped
+provider API-key environment variable, or an active entry in that client's agent store
+(`PI_CODING_AGENT_DIR`, or `~/.omp/agent` by default). Local providers need no login.
+Mishe checks only metadata — that a credential exists; it never reads, refreshes or
+records the credential value.
 The owed work stays open, and a durable retry waits for any candidate to become
 available; a new trigger can recheck sooner.
 
