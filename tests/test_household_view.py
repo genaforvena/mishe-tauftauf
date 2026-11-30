@@ -401,6 +401,39 @@ def test_budget_forecast_line_fails_closed(tmp_path, monkeypatch):
     assert hv.budget_forecast_line(now) is None                     # non-object accounts
 
 
+
+
+def test_budget_forecast_unknown_reason_distinguishes_a_spent_window(tmp_path, monkeypatch):
+    import json
+    now = 1795129932.0
+    path = tmp_path / "budget.json"
+    monkeypatch.setattr(hv, "BUDGET_FILE", path)
+    assert hv.budget_forecast_unknown_reason(now) == "no readable budget view"
+    path.write_text("{broken\n")
+    assert hv.budget_forecast_unknown_reason(now) == "no readable budget view"
+    good = {"state": "FRESH", "used": 0.25, "burn_h": 0.0067, "eta_s": 401265,
+            "reset_at": now + 445668, "observed_at": now - 10}
+
+    def write(row, account="claude", state="FRESH"):
+        path.write_text(json.dumps({"accounts": {account: {
+            "state": state, "windows": {"7d": row}}}}))
+
+    spent = dict(good, used=1.0, burn_h=0.0, eta_s=None, reset_at=now + 432000)
+    write(spent)
+    reason = hv.budget_forecast_unknown_reason(now)
+    assert "100% used" in reason and "no burn forecast" in reason and "reset" in reason
+    write(dict(good, observed_at=now - 1000))
+    assert hv.budget_forecast_unknown_reason(now) == "7d budget row stale"
+    write(dict(good, burn_h=0.0))
+    assert hv.budget_forecast_unknown_reason(now) == "7d forecast fields unreadable"
+    write(dict(good, used=1.0, burn_h=0.0, eta_s=None, reset_at=now - 10))
+    assert "reset" not in hv.budget_forecast_unknown_reason(now)
+    write(good, account="codex-a")
+    assert hv.budget_forecast_unknown_reason(now) == "no fresh account row"
+    path.write_text(json.dumps({"accounts": {"claude": {
+        "state": "FRESH", "windows": {"5h": good}}}}))
+    assert hv.budget_forecast_unknown_reason(now) == "no fresh 7d budget row"
+
 def test_budget_forecast_line_reads_codex_without_a_claude_row(tmp_path, monkeypatch):
     import json
     now = 1795129932.0

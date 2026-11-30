@@ -540,6 +540,50 @@ def budget_forecast_line(now=None, account="claude", label=None):
             f"with {-gap_h:.0f}h spare (burn {100*burn:.2f}%/h)")
 
 
+
+def budget_forecast_unknown_reason(now=None, account="claude"):
+    """Why no 7d burn forecast can be drawn, from the same live budget view.
+
+    A spent window has a fresh row but no burn to project; calling that a
+    missing row blames the statusLine tap for an exhausted quota window.
+    Unreadable or malformed data stays UNKNOWN, never a guessed reason.
+    """
+    now = time.time() if now is None else now
+    try:
+        data = json.loads(BUDGET_FILE.read_text())
+    except (OSError, ValueError):
+        return "no readable budget view"
+    if not isinstance(data, dict):
+        return "no readable budget view"
+    accounts = data.get("accounts")
+    selected = accounts.get(account) if isinstance(accounts, dict) else None
+    if not isinstance(selected, dict) or selected.get("state") != "FRESH":
+        return "no fresh account row"
+    windows = selected.get("windows")
+    row = windows.get("7d") if isinstance(windows, dict) else None
+    if not isinstance(row, dict) or row.get("state") != "FRESH":
+        return "no fresh 7d budget row"
+    observed = row.get("observed_at")
+    if isinstance(observed, bool) or not isinstance(observed, (int, float)):
+        return "7d row has no readable timestamp"
+    if not (now - 900 < observed <= now + 5):
+        return "7d budget row stale"
+    used = row.get("used")
+    if isinstance(used, bool) or not isinstance(used, (int, float)):
+        return "7d forecast fields unreadable"
+    if used >= 1:
+        reset = row.get("reset_at")
+        if (not isinstance(reset, bool) and isinstance(reset, (int, float))
+                and reset > now):
+            when = time.strftime("%d %b %H:%MZ", time.gmtime(reset))
+            return f"7d window {100*used:.0f}% used; no burn forecast, reset {when}"
+        return f"7d window {100*used:.0f}% used; no burn forecast"
+    burn, eta, reset = row.get("burn_h"), row.get("eta_s"), row.get("reset_at")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float))
+           for v in (burn, eta, reset)) or burn <= 0 or reset <= now:
+        return "7d forecast fields unreadable"
+    return "7d burn forecast unavailable"
+
 def map_evidence_line(now=None):
     """How much room evidence the map actually has, or None (UNKNOWN).
 
@@ -969,10 +1013,13 @@ def draw():
         flips, green, total = validity
         out.append(f"  budget-claude: {flips} verdict flips in 7d, "
                    f"GREEN in {100 * green // total}% of {total} verdicts")
-    out.append(budget_forecast_line(time.time()) or
-               "  budget-claude 7d forecast: UNKNOWN (no fresh 7d budget row)")
-    out.append(budget_forecast_line(time.time(), "codex-a", "codex") or
-               "  budget-codex 7d forecast: UNKNOWN (no fresh 7d budget row)")
+    now = time.time()
+    out.append(budget_forecast_line(now) or
+               "  budget-claude 7d forecast: UNKNOWN (" +
+               budget_forecast_unknown_reason(now) + ")")
+    out.append(budget_forecast_line(now, "codex-a", "codex") or
+               "  budget-codex 7d forecast: UNKNOWN (" +
+               budget_forecast_unknown_reason(now, "codex-a") + ")")
     out.append("")
     out.append("")
     out.append("SOUND, VOICE, SENSOR FEEDS")
