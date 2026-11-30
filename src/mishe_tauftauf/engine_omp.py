@@ -1,11 +1,12 @@
 """omp as a one-shot engine: ``omp --print --no-session`` reading the dossier file."""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from . import engine_process
 from .model_policy import refuse_banned_model
-from .router_text import stream_events
+from .router_text import model_provider, stream_events
 from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
 
 
@@ -45,6 +46,27 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     if model == "inkling-local/inkling-2-mini":
         cmd += ["--config", str(INKLING_CONFIG)]
     return cmd + [f"@{prompt_file}"]
+
+
+def credential_available(model: str) -> bool:
+    """Whether OMP can resolve this model's provider credential without starting a model.
+
+    Local providers need no login. For remote providers ``omp token`` is a read-only
+    check; its stdout is discarded so no credential value enters logs or evidence.
+    A missing CLI, unreadable store or absent credential is unavailable, fail-closed.
+    """
+    provider = model_provider(model)
+    if provider in {"inkling-local", "ollama"}:
+        return True
+    try:
+        result = subprocess.run(["omp", "token", provider], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
 
 
 def refused_before_effect(stream: Path) -> str | None:

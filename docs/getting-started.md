@@ -113,8 +113,9 @@ role-scoped (`rate_limit_cool_off_s`, doubling on repeats, ceiling
 provider `retry-after-ms` waits that interval instead, capped at 8 h.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
-will use. If no candidate is available — all are cooling, at capacity, or lack
-fresh account evidence — no model is called and no wake dispatch is created.
+will use. If no candidate is available — all are cooling, at capacity, lack
+fresh account evidence or a provider credential — no model is called and no
+wake dispatch is created.
 The owed work stays open, and a durable retry waits for any candidate to become
 available; a new trigger can recheck sooner.
 

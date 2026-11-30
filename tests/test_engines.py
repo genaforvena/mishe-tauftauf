@@ -48,6 +48,35 @@ def test_omp_command_is_print_no_session(tmp_path):
     assert cmd[-1] == f"@{tmp_path / 'p.md'}"
 
 
+
+@pytest.mark.parametrize(("model", "code", "available"), [
+    ("inkling-local/inkling-2-mini", None, True),
+    ("ollama/local", None, True),
+    ("openrouter/free", 0, True),
+    ("openrouter/free", 1, False),
+])
+def test_omp_credential_availability_is_read_only(monkeypatch, model, code, available):
+    calls = []
+
+    class Done:
+        returncode = code
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return Done()
+
+    monkeypatch.setattr(engine_omp.subprocess, "run", run)
+
+    assert engine_omp.credential_available(model) is available
+    if code is None:
+        assert calls == []
+    else:
+        assert calls[0][0] == ["omp", "token", model.partition("/")[0]]
+        assert calls[0][1]["stdout"] == engine_omp.subprocess.DEVNULL
+        assert calls[0][1]["stderr"] == engine_omp.subprocess.DEVNULL
+
+
+
 def test_engine_choice_defaults_and_rejects_unsupported(tmp_path):
     assert engines.for_role(tmp_path, "genome").name == "claude"
     (tmp_path / "engines").mkdir()

@@ -53,6 +53,7 @@ from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap,
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
+from .engine_omp import credential_available
 from .engine_errors import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
                             EngineTimeout, EngineUnavailable)
 
@@ -342,7 +343,8 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
 
 
 def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
-           exclude: frozenset = frozenset(), running: dict | None = None) -> dict:
+           exclude: frozenset = frozenset(), running: dict | None = None,
+           credential_ok=None) -> dict:
     """Pure choice: the first candidate that is not excluded, not cooling and admitted."""
     trail = []
     for c in candidates:
@@ -367,6 +369,9 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
                 trail.append({"key": key, "verdict": "at-capacity",
                              "reason": f"{live} running wake(s) reach the cap of {cap}"})
                 continue
+        if credential_ok is not None and not credential_ok(c):
+            trail.append({"key": key, "verdict": "skipped", "reason": "provider credential unavailable"})
+            continue
         ok, reason = _eligible(role, c, status, now_ms)
         trail.append({"key": key, "verdict": "eligible" if ok else "skipped", "reason": reason})
         if ok:
@@ -375,7 +380,7 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
 
 
 def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude: frozenset,
-           horizon_s: float, event: dict) -> dict:
+           horizon_s: float, event: dict, credential_ok=None) -> dict:
     """Choose a candidate and open its ``select`` in one locked step.
 
     The live count of running wakes, the choice and the ``select`` append share the routing state lock.
@@ -385,7 +390,8 @@ def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude:
     with _state_lock(home):
         cooling = _load_state(home)["cooling"]
         running = running_candidates(home, now_ms=now_ms, horizon_s=horizon_s)
-        choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running)
+        choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running,
+                        credential_ok=credential_ok)
         if choice["candidate"] is not None:
             record(home, {"role": role, "event": "select", "key": choice["key"], "trail": choice["trail"],
                           **event}, now_ms=now_ms)
@@ -652,6 +658,16 @@ class RoutedEngine:
         self.rate_limit_cool_off_ms_base = routes.get("rate_limit_cool_off_s", DEFAULT_RATE_LIMIT_COOL_OFF_S) * 1000
         self.rate_limit_cool_off_ms_max = routes.get("max_rate_limit_cool_off_s", MAX_RATE_LIMIT_COOL_OFF_S) * 1000
         self.extra_env = routes.get("env", {})
+        self._credentials: dict[str, bool] = {}
+
+    def _credential_ok(self, cand: dict) -> bool:
+        if cand.get("engine") != "omp":
+            return True
+        provider = model_provider(cand["model"])
+        if provider not in self._credentials:
+            self._credentials[provider] = credential_available(cand["model"])
+        return self._credentials[provider]
+
 
     def _admission_inputs(self, now: float, spontaneous_only: bool):
         """Return the roster, status and route table used by both admission and execution."""
@@ -679,7 +695,7 @@ class RoutedEngine:
         running = running_candidates(self.home, now_ms=now_ms,
                                      horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
         return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
-                      running=running)
+                      running=running, credential_ok=self._credential_ok)
 
     def _build(self, cand: dict):
         from .engine_claude import ClaudeEngine
@@ -837,7 +853,8 @@ class RoutedEngine:
             ranked = rank_candidates(roster, measured_tally(self.home, now_ms=now_ms))
             choice = _admit(self.home, self.role, ranked, status=status, now_ms=now_ms,
                             exclude=frozenset(tried), horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S),
-                            event={"wake": key_wake, "tried": sorted(tried), **scope})
+                            event={"wake": key_wake, "tried": sorted(tried), **scope},
+                            credential_ok=self._credential_ok)
             if choice["candidate"] is None:
                 record(self.home, {"role": self.role, "event": "none", "wake": key_wake,
                                    "trail": choice["trail"], **scope},
@@ -964,16 +981,11 @@ def cmd_publish(args) -> int:
 
 
 def cmd_choose(args) -> int:
-    routes = load_routes(args.home)
-    if routes is None or args.role not in routes["roles"]:
+    engine = for_role(args.home, args.role)
+    if engine is None:
         print(f"no routes for {args.role}")
         return 3
-    now_ms = time.time() * 1000
-    running = running_candidates(args.home, now_ms=now_ms,
-                                 horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
-    choice = choose(args.role, ranked_candidates(args.home, args.role, routes, now_ms=now_ms),
-                    live_status(args.home),
-                    _load_state(args.home)["cooling"], now_ms, running=running)
+    choice = engine.admission()
     print(json.dumps(choice, indent=2, sort_keys=True))
     return 0 if choice["decision"] == "select" else 3
 

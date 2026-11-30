@@ -12,6 +12,13 @@ from mishe_tauftauf import signal_store, yielding
 from mishe_tauftauf.wake import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected,
                                 EngineTimeout)
 
+
+
+@pytest.fixture(autouse=True)
+def _available_omp_credentials(monkeypatch):
+    monkeypatch.setattr(router, "credential_available", lambda _model: True)
+
+
 NOW_MS = 1_792_712_432_000
 RESET = router._iso(NOW_MS + 3_600_000)
 
@@ -158,6 +165,19 @@ def test_admission_none_is_read_only(tmp_path, monkeypatch):
     assert not (tmp_path / "engine" / router.LEDGER).exists()
     assert not (tmp_path / "engine" / router.STATE).exists()
 
+
+def test_admission_skips_omp_provider_without_credential(tmp_path, monkeypatch):
+    remote = {"engine": "omp", "model": "openrouter/fixture-free", "account": None, "free": True}
+    monkeypatch.setattr(router, "credential_available", lambda model: not model.startswith("openrouter/"))
+    monkeypatch.setattr(router, "live_status", lambda home: status(**{"go-a": account()}))
+    monkeypatch.setattr(router.time, "time", lambda: NOW_MS / 1000)
+    routes_file(tmp_path, {"health": [remote, GO]})
+
+    choice = router.for_role(tmp_path, "health").admission(now=NOW_MS / 1000)
+
+    assert choice["key"] == router.candidate_key(GO)
+    assert choice["trail"][0]["verdict"] == "skipped"
+    assert choice["trail"][0]["reason"] == "provider credential unavailable"
 
 
 def test_assess_green_when_every_role_has_admitted_candidate():

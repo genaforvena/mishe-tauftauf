@@ -230,7 +230,7 @@ def exercise(site, roster, refuse=False):
 
     with patch.object(wake.wake_memory, "memory_high_path", return_value=None), patch.object(
         engine, "_build", Delegate
-    ):
+    ), patch.object(engine_router, "credential_available", return_value=True):
         result = wake.run_wake(site, role, roles=[role], engine=engine, now=clock,
                                starter=lambda *_: None, mail_reader=lambda *_: [])
     return [attempts, result.outcome]

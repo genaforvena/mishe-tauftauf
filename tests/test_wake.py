@@ -13,6 +13,13 @@ from mishe_tauftauf.core.state import DispatchStore
 from mishe_tauftauf.state_files import read_json_lines, write_json
 from tests.tape_binary import pin_tape_binary  # noqa: F401 - pytest fixture
 
+
+@pytest.fixture(autouse=True)
+def _available_omp_credentials(monkeypatch):
+    monkeypatch.setattr(router, "credential_available", lambda _model: True)
+
+
+
 ROLES = ["genome", "health", "docs"]
 NOW = 1000.0
 
@@ -133,6 +140,24 @@ def test_admission_race_waits_instead_of_recording_a_failed_dispatch(home, monke
     assert result.outcome == "waiting"
     assert DispatchStore(home / "dispatch").read("genome") is None
     assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
+
+
+def test_missing_provider_credential_waits_before_dispatch(home, monkeypatch):
+    candidate = {"engine": "omp", "model": "openrouter/fixture-free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    monkeypatch.setattr(router, "credential_available", lambda _model: False)
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: pytest.fail("uncredentialed model was built"))
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    result = go(home, "genome", engine)
+
+    assert result.outcome == "waiting"
+    assert DispatchStore(home / "dispatch").read("genome") is None
+    assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
+
+
 
 
 @pytest.mark.parametrize(("scenario", "calls", "outcome"), [
