@@ -56,7 +56,7 @@ NOT_CHECKED = ["ledger select rows (rule 1)", "cooling/routing exhaustion (rules
 IDLE_ROUTING_EXPECTED = {
     "other-role-free": [[], "skipped"],
     "paid-first": [["free"], "completed"],
-    "free-refuses": [["free"], "failed"],
+    "free-refuses": [["free"], "waiting"],
 }
 PACED_ROUTING_EXPECTED = {
     "behind-pace": "claude",
