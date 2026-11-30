@@ -1,10 +1,10 @@
 """omp as a one-shot engine: ``omp --print --no-session`` reading the dossier file."""
 from __future__ import annotations
 
-import subprocess
+import os
 from pathlib import Path
 
-from . import engine_process
+from . import engine_boundary, engine_process
 from .model_policy import refuse_banned_model
 from .router_text import model_provider, stream_events
 from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
@@ -48,25 +48,33 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     return cmd + [f"@{prompt_file}"]
 
 
-def credential_available(model: str) -> bool:
-    """Whether OMP can resolve this model's provider credential without starting a model.
+_API_KEY_ENV = {
+    "openrouter": "OPENROUTER_API_KEY",
+    "opencode-go": "OPENCODE_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+}
 
-    Local providers need no login. For remote providers ``omp token`` is a read-only
-    check; its stdout is discarded so no credential value enters logs or evidence.
-    A missing CLI, unreadable store or absent credential is unavailable, fail-closed.
+
+def credential_available(model: str) -> bool:
+    """Whether OMP has a local credential for this model's provider.
+
+    Local providers need no login. Remote providers use an active credential
+    metadata row or the provider's API-key environment variable. Credential
+    values are never read, returned, refreshed or placed in evidence.
     """
     provider = model_provider(model)
     if provider in {"inkling-local", "ollama"}:
         return True
+    key_env = _API_KEY_ENV.get(provider)
+    if key_env and os.environ.get(key_env):
+        return True
+    directory = Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".omp" / "agent")
     try:
-        result = subprocess.run(["omp", "token", provider], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=5, check=False)
-    except (OSError, subprocess.SubprocessError):
+        credentials, _blocks = engine_boundary.credential_store(directory)
+    except (OSError, ValueError):
         return False
-    return result.returncode == 0
-
-
+    return any(row.get("provider") == provider and not row.get("disabled")
+               for row in credentials.values())
 
 
 def refused_before_effect(stream: Path) -> str | None:

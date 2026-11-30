@@ -48,33 +48,50 @@ def test_omp_command_is_print_no_session(tmp_path):
     assert cmd[-1] == f"@{tmp_path / 'p.md'}"
 
 
+@pytest.mark.parametrize("model", ["inkling-local/inkling-2-mini", "ollama/local"])
+def test_local_omp_provider_needs_no_credential(monkeypatch, model):
+    monkeypatch.setattr(engine_omp.engine_boundary, "credential_store",
+                        lambda _directory: pytest.fail("local provider read credential store"))
+    assert engine_omp.credential_available(model)
 
-@pytest.mark.parametrize(("model", "code", "available"), [
-    ("inkling-local/inkling-2-mini", None, True),
-    ("ollama/local", None, True),
-    ("openrouter/free", 0, True),
-    ("openrouter/free", 1, False),
+
+@pytest.mark.parametrize(("provider", "stored_provider", "disabled", "available"), [
+    ("openrouter", "openrouter", False, True),
+    ("openrouter", "openrouter", True, False),
+    ("nvidia", "nvidia", False, True),
+    ("openrouter", "nvidia", False, False),
 ])
-def test_omp_credential_availability_is_read_only(monkeypatch, model, code, available):
+def test_omp_credential_availability_reads_only_active_metadata(monkeypatch, provider, stored_provider,
+                                                                 disabled, available):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     calls = []
 
-    class Done:
-        returncode = code
+    def store(directory):
+        calls.append(directory)
+        return {1: {"provider": stored_provider, "type": "api_key", "disabled": disabled}}, {}
 
-    def run(argv, **kwargs):
-        calls.append((argv, kwargs))
-        return Done()
+    monkeypatch.setattr(engine_omp.engine_boundary, "credential_store", store)
 
-    monkeypatch.setattr(engine_omp.subprocess, "run", run)
+    assert engine_omp.credential_available(f"{provider}/model") is available
+    assert len(calls) == 1
 
-    assert engine_omp.credential_available(model) is available
-    if code is None:
-        assert calls == []
-    else:
-        assert calls[0][0] == ["omp", "token", model.partition("/")[0]]
-        assert calls[0][1]["stdout"] == engine_omp.subprocess.DEVNULL
-        assert calls[0][1]["stderr"] == engine_omp.subprocess.DEVNULL
 
+def test_omp_provider_api_key_environment_is_available_without_store(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture")
+    monkeypatch.setattr(engine_omp.engine_boundary, "credential_store",
+                        lambda _directory: pytest.fail("environment credential read store"))
+    assert engine_omp.credential_available("openrouter/free")
+
+
+def test_unreadable_omp_credential_store_is_unavailable(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    def broken(_directory):
+        raise ValueError("credential store unreadable")
+
+    monkeypatch.setattr(engine_omp.engine_boundary, "credential_store", broken)
+    assert not engine_omp.credential_available("openrouter/free")
 
 
 def test_engine_choice_defaults_and_rejects_unsupported(tmp_path):
