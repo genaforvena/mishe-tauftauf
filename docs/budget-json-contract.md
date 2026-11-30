@@ -374,7 +374,7 @@ honest.
 3. Switch `budget_view.py` to render-only from `engine/budget.json`; delete its `MAP`,
    `rows()`, `models()`, `window_models()` computations. **Done 2026-11-12.** The
    site-local `operator/budget/budget_view.py` reads `engine/budget.json` and the
-   routing-ledger tail (to name the engine a role runs right now: an open `select`,
+   routing-ledger tail (to name the engine a role runs right now: a pending `select`,
    closed by its matching `fallback` or `outcome`) and nothing else;
    none of those computations or the three collector-file reads remain. Per-candidate
    token columns still read UNK until the producer attributes them (`unknowns`).
