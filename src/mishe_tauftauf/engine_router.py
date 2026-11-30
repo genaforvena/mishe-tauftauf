@@ -49,7 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import engine_policy as policy
-from .router_text import file_lines, is_daily_free_cap, iso_ms, ledger_events, load_json, model_provider, retry_after_ms, split_cooling_key
+from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap, iso_ms, ledger_events, load_json, model_provider, retry_after_ms, split_cooling_key
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
@@ -122,7 +122,7 @@ def load_routes(home) -> dict | None:
     path = _dir(home) / ROUTES
     if not path.is_file():
         return None
-    value = load_json(path)
+    value = load_json(path, retry_s=ROUTE_TORN_READ_RETRY_S)
     if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("roles"), dict):
         raise ValueError("invalid engine routes file")
     roles = {}

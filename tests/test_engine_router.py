@@ -3,7 +3,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier, Event, local
+from threading import Barrier, Event, Timer, local
 
 import pytest
 
@@ -117,6 +117,19 @@ def test_load_routes_accepts_qwen_and_builds_its_engine(tmp_path):
     assert routes["roles"]["docs"][0]["engine"] == "qwen"
     engine = router.for_role(tmp_path, "docs")._build(QWEN)
     assert engine.name == "qwen" and engine.model == QWEN["model"]
+
+
+def test_load_routes_waits_out_a_torn_write(tmp_path):
+    path = Path(tmp_path) / "engine" / "routes.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"version": 1, "roles": {,}}', encoding="utf-8")
+    complete = json.dumps({"version": 1, "roles": {"docs": [QWEN]}})
+    timer = Timer(0.05, path.write_text, args=(complete,), kwargs={"encoding": "utf-8"})
+    timer.start()
+    try:
+        assert router.load_routes(tmp_path)["roles"]["docs"][0]["engine"] == "qwen"
+    finally:
+        timer.join()
 
 
 def test_cooling_candidate_is_skipped_then_reprobed_after_cool_off():

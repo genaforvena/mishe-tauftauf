@@ -6,6 +6,15 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import time
+
+ROUTE_TORN_READ_RETRY_S = 30.0
+"""How long a route-table read waits for a non-atomic edit to finish before failing.
+
+The 2026-11-30 01:21Z torn edit held an undecodable routes.json for about 23 s and
+killed three CLI starts; a fail-fast read has no recovery for that window.
+"""
+ROUTE_TORN_READ_POLL_S = 0.25
 
 
 RETRY_AFTER_MS = re.compile(r"retry-after-ms=(\d+)")
@@ -26,14 +35,23 @@ def is_daily_free_cap(text) -> bool:
     return "free-models-per-day" in str(text)
 
 
-def load_json(path: Path):
-    """Decode a UTF-8 JSON file; ValueError names the file so a torn write is attributable."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as exc:
-        # 2026-11-30 01:21Z: a mid-edit engine/routes.json killed three CLI calls with a bare
-        # "Expecting ',' delimiter", hiding which state file was being written.
-        raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
+def load_json(path: Path, *, retry_s: float = 0.0):
+    """Decode a UTF-8 JSON file; ValueError names the file so a torn write is attributable.
+
+    ``retry_s`` is opt-in: the route table is edited in place by humans and minds,
+    so only its reader waits out a short torn window. Other callers, whose writers
+    already use ``os.replace``, keep failing on the first bad decode.
+    """
+    deadline = time.monotonic() + retry_s
+    while True:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            # 2026-11-30 01:21Z: a mid-edit engine/routes.json killed three CLI calls with a bare
+            # "Expecting ',' delimiter", hiding which state file was being written.
+            if retry_s <= 0 or time.monotonic() >= deadline:
+                raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
+            time.sleep(min(ROUTE_TORN_READ_POLL_S, deadline - time.monotonic()))
 
 
 def stream_events(path: Path, *, malformed: list[int] | None = None):

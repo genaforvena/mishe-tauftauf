@@ -60,7 +60,7 @@ def raise_own_floor() -> dict:
     early call has no site home to write to, so the later producer/wake record
     remains the durable one.
     """
-    record = {"unit": None, "before": None, "after": None, "applied": False}
+    record: dict[str, object] = {"unit": None, "before": None, "after": None, "applied": False}
     found = _own_cgroup()
     if found is None:
         record["reason"] = "not a guarded plant unit"
