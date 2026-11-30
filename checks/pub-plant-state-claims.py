@@ -73,6 +73,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1114,23 +1115,40 @@ def reaches(repo: Path, sha: str) -> bool | None:
     behind ``main`` on 2026-11-15, so it would have called the checkout's own
     head unreachable for a reason that has nothing to do with the post.
 
-    The fetch writes objects and moves no branch or tag.  It is a no-op when
-    the object is already present.  A remote that refuses the commit answers
-    False -- that is precisely the 404 a reader gets.  None is reserved for a
-    remote that cannot be read at all.
+    The one-commit fetch used to run in the plant's own checkout. Git records
+    the fetched commit as a new shallow boundary there, so asking about an old
+    pointer cut the visible history at that commit: on 2026-11-30 the floor
+    moved to ``22cc607d`` and pin ``cfbd6136`` was no longer an ancestor of
+    HEAD, leaving pin-lag and the genome initiative UNKNOWN.  The probe now
+    runs in a throwaway bare repository pointed at the same remote: only that
+    repository gets a shallow file, and the plant's objects, refs and shallow
+    boundary are untouched.
+
+    The remote serves object names, not abbreviations, so a short sha the
+    clone knows is expanded first.  One it does not know is already the
+    answer: a reader pasting that abbreviation gets "not our ref" too.
     """
     code, out = git(repo, "ls-remote", "--heads", "origin")
     if code != 0:
         return None
     if not [line for line in out.splitlines() if line.strip()]:
         return None
-    # The remote serves object names, not abbreviations, so a short sha the
-    # clone knows is expanded first.  One it does not know is already the
-    # answer: a reader pasting that abbreviation gets "not our ref" too.
     code, full = git(repo, "rev-parse", "--verify", "--quiet", "%s^{commit}" % sha)
     if code != 0:
         return False
-    code, out = git(repo, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", full)
+    code, url = git(repo, "remote", "get-url", "origin")
+    if code != 0 or not url:
+        return None
+    with tempfile.TemporaryDirectory(prefix="mishe-reaches-") as tmp:
+        probe = Path(tmp) / "probe.git"
+        probe.mkdir()
+        code, _ = git(probe, "init", "--bare", "--quiet")
+        if code != 0:
+            return None
+        code, _ = git(probe, "remote", "add", "origin", url)
+        if code != 0:
+            return None
+        code, out = git(probe, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", full)
     if code == 0:
         return True
     text = (out or "").lower()

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import importlib.util
 from datetime import date, datetime
+import subprocess
 import sys
+
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -425,3 +427,70 @@ def test_published_tree_does_not_trust_a_stale_local_ref(monkeypatch, tmp_path):
     result = check.read_published_tree(tmp_path)
     assert result["published_commits"] == {"new"}
     assert result["published_paths"] is None
+
+
+def _git(repo, *args):
+    """Run git in a fixture, failing if the fixture itself broke."""
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    assert done.returncode == 0, (args, done.stderr)
+    return done.stdout.strip()
+
+
+def _fixture_repo(path):
+    path.mkdir()
+    _git(path, "init", "-q")
+    _git(path, "config", "user.email", "test@example.invalid")
+    _git(path, "config", "user.name", "fixture")
+    _git(path, "config", "uploadpack.allowAnySHA1InWant", "true")
+    return path
+
+
+def test_reachability_probe_does_not_reshallow_the_shared_checkout(tmp_path):
+    """Asking the remote about an old pointer must not cut the local history.
+
+    Mutation caught: restoring `git fetch --depth 1 origin <sha>` in the plant
+    checkout.  On 2026-11-30 that moved `.git/shallow` to 22cc607d and made the
+    pinned cfbd6136 non-ancestral to HEAD, so pin-lag and the genome
+    initiative read UNKNOWN while the check itself stayed GREEN.
+    """
+    public = _fixture_repo(tmp_path / "public")
+    (public / "file.txt").write_text("first\n")
+    _git(public, "add", "file.txt")
+    _git(public, "commit", "-qm", "first")
+    first = _git(public, "rev-parse", "HEAD")
+    (public / "file.txt").write_text("second\n")
+    _git(public, "commit", "-qam", "second")
+    shared = tmp_path / "shared"
+    _git(tmp_path, "clone", "-q", str(public), str(shared))
+    shallow = shared / ".git" / "shallow"
+    assert not shallow.exists()
+    head_before = _git(shared, "rev-parse", "HEAD")
+    refs_before = _git(shared, "show-ref")
+
+    assert check.reaches(shared, first) is True
+
+    assert not shallow.exists()
+    assert _git(shared, "rev-parse", "HEAD") == head_before
+    assert _git(shared, "show-ref") == refs_before
+
+
+def test_reachability_probe_answers_false_for_a_commit_the_remote_lacks(tmp_path):
+    """A refused fetch still means false: the isolation cannot turn it green.
+
+    Mutation caught: returning True from a throwaway probe without asking the
+    remote, which would pass every article that names a vanished commit.
+    """
+    public = _fixture_repo(tmp_path / "public")
+    (public / "file.txt").write_text("first\n")
+    _git(public, "add", "file.txt")
+    _git(public, "commit", "-qm", "first")
+    first = _git(public, "rev-parse", "HEAD")
+    other = _fixture_repo(tmp_path / "other")
+    (other / "different.txt").write_text("different\n")
+    _git(other, "add", "different.txt")
+    _git(other, "commit", "-qm", "different")
+    shared = tmp_path / "shared"
+    _git(tmp_path, "clone", "-q", "--depth", "1", "file://%s" % public, str(shared))
+    _git(shared, "remote", "set-url", "origin", "file://%s" % other)
+
+    assert check.reaches(shared, first) is False
