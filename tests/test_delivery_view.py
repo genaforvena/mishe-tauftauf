@@ -692,6 +692,29 @@ def test_fence_holders_is_unknown_when_no_wake_covers_a_hold_wait():
               _holder_event("w1", "outcome", 1500.0, "genome", "model-a")]
     assert view.fence_holders(events, [held]) is None
 
+def test_recent_holder_lines_name_the_newest_holder_not_the_window_mix():
+    old = record(created_at=1000.0, waiting_since=2010.0, activation_started_at=3010.0)
+    new = record(created_at=4000.0, waiting_since=5010.0, activation_started_at=6010.0)
+    events = [
+        _holder_event("w1", "select", 1900.0, "genome", "model-a"),
+        _holder_event("w1", "outcome", 3100.0, "genome", "model-a"),
+        _holder_event("w2", "select", 4900.0, "pub", "model-b"),
+        _holder_event("w2", "outcome", 6100.0, "pub", "model-b"),
+    ]
+    assert view.recent_holder_lines(events, [old, new], count=1) == [
+        "  fence-holder wake-seconds by candidate (newest 1): model-b 1000s (100%)",
+        "  fence-holder wake-seconds by role (newest 1): pub 1000s (100%)",
+    ]
+
+
+def test_recent_holder_lines_keep_missing_evidence_unknown():
+    assert view.recent_holder_lines([], [record()], count=1) == [
+        "  newest 1 fence-holder attribution UNKNOWN (no paired wake span covers a hold-wait)"
+    ]
+    assert view.recent_holder_lines([], [], count=1) == [
+        "  newest fence-holder attribution UNKNOWN (no delivery in window)"
+    ]
+
 
 def test_report_prints_fence_holder_attribution(tmp_path, monkeypatch):
     held = record(waiting_since=2010.0, activation_started_at=3010.0)

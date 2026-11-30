@@ -470,6 +470,26 @@ def _holder_line(label: str, values: dict[str, float], limit: int = 4) -> str:
         parts.append(f"+{len(values) - limit} more")
     return f"  fence-holder wake-seconds by {label}: " + ", ".join(parts)
 
+def recent_holder_lines(events: list[dict] | None, delivered: list[dict],
+                        count: int = RECENT_N) -> list[str]:
+    """Attribute fence holders of the newest deliveries, beside the whole-window figures.
+
+    A window mean hides a changed regime: the whole-window holder mix stayed near one
+    candidate while the newest fences were twice as long. Keep the same bounded lines
+    for the newest deliveries so the next reader sees the current holder without
+    replaying the ledger by hand. Missing paired spans stay UNKNOWN, never an empty mix.
+    """
+    newest = sorted(delivered, key=lambda r: r["created_at"])[-count:]
+    if not newest:
+        return ["  newest fence-holder attribution UNKNOWN (no delivery in window)"]
+    holders = fence_holders(events, newest)
+    if holders is None:
+        return [f"  newest {len(newest)} fence-holder attribution UNKNOWN"
+                " (no paired wake span covers a hold-wait)"]
+    label = f"newest {len(newest)}"
+    return [_holder_line(f"candidate ({label})", holders["by_candidate"]),
+            _holder_line(f"role ({label})", holders["by_role"])]
+
 
 
 def _check_at(record: dict) -> float | None:
@@ -807,6 +827,7 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                 d = holders["distinct"]
                 lines.append(f"  distinct wakes per hold-wait fence: mean {sum(d) / len(d):.1f}"
                              f" (max {max(d)}), {len(d)} fences")
+            lines.extend(recent_holder_lines(events, delivered))
             spans = fence_wake_spans(events, delivered)
             if spans is not None and spans["fences"]:
                 rows = [row for fence in spans["fences"] for row in fence["wakes"]]
