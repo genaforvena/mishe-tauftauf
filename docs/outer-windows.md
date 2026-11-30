@@ -71,7 +71,7 @@ distinct wakes whose first `select` is inside the seven-day outcome window and w
 until its select ages out, even if the wake wrote a yield receipt. Finished wakes enter the
 window by outcome time and missing finishes by select time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
-An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`; its retained wakes still count in the report.
+An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`; its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
 
 The seven-day `hard cap` class pools recorded timeout reasons across cap settings. For a
 recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
