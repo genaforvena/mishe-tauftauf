@@ -15,6 +15,15 @@ phone samplers:
 - phones: counts of good, stale and unknown readings per device, motion of the device, battery,
   and light where the phone reports it
 
+**A phone has two paths.** One is the sampler that reads the phone over adb; the other is the
+phone's own body app, which delivers its light and link readings to `SITE/body/space.json`. The
+sampler can stay fresh for weeks while the body app is silent, and the row still counts every
+sampler reading as `ok`. So a `phones` row says nothing by itself about which path was read:
+`note3` with `ok` counts and no `lux_mean` is a sampler-only hour, not a dark hour, and the
+lux channel is unverified wherever it appears (raw sampler values). The `note3-body-app` duty
+reports the other path and goes RED when its own receipts are older than an hour; read it beside
+the store, as the senses window does in [Outer windows](outer-windows.md).
+
 **What it never holds.** No raw frames, no audio, no text, and no person: the units are rooms and
 devices. A device is a sensor channel, not someone.
 
