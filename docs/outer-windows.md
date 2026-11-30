@@ -257,6 +257,15 @@ adoption state are shown, so a cell that clears a gate cannot make a thin aggreg
 Only an adopted aggregate and an hour with at least 20 held-out hours from 20 distinct dates that
 beats the hand-set Brier score can supply a learned value. All other hours keep the hand-set
 prior. The counts prevent many repeated hours from a few days from looking like broad evidence.
+A day count short of the 20-day gate can mean weak validation or blocked sensors, and the two read
+the same in the number, so the line names the sensor ceiling when it can: a `camera 19d` clause
+beside the count means the artifact holds fewer camera-available nights than the gate, because an
+independent date only exists where the bedroom camera produced at least one usable night hour — a
+blocked camera (the mac's scp failing overnight) caps the gate, and more data alone will not close
+that. When the ceiling rides in the count clause the `best` clause is dropped rather than letting
+the line overflow the pane, and the clause stays silent when the artifact carries no camera-night
+count or the day gate is not short. `tools/map_priors.py` writes that count as the
+`camera_night_dates` field of `senses/map/priors.json`.
 Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
 future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
 The next line, `learned Brier`, names the accuracy gate the count line cannot fit: it prints the

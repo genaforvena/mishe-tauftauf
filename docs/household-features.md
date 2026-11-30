@@ -33,6 +33,12 @@ detail, not repaired.
 **Map learning.** After a successful update the same duty reruns `tools/map_priors.py` and
 atomically refreshes `senses/map/priors.json`. The map reads only that derived artifact; a
 learner failure makes the duty RED with `priors_error`, so stale learning cannot look fresh.
+The artifact also carries the camera-supply count the night gate reads: `camera_night_dates`, the
+number of dates with at least one usable bedroom-camera night hour. A date without one cannot
+contribute a held-out night hour, so this count caps the 20-day gate the learned prior has to
+clear; the map's `learned night prior` line names that ceiling (`camera 19d`) when the artifact has
+fewer such dates than the gate. Whole unreachable nights — the mac's scp failing overnight — are
+the usual reason, and more data alone does not close them.
 
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.
