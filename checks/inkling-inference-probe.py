@@ -13,8 +13,8 @@ Only an otherwise idle route (or a proxy without /activity) gets one tiny comple
 deadline well under the 180 s silence watchdog.
 
 Exit status:
-  0  completion returned in time with a choice, both shims parse a nameless tool, and ExecStart's import predates the process (GREEN)
-  2  no answer in time, a refused connection, a non-200 reply, a shim crash, or ExecStart imported after the unit started (RED)
+  0  completion returned in time with a choice, both shims parse a nameless tool, and a file written before the process started or promoted by a later symlink repoint (GREEN)
+  2  no answer in time, a refused connection, a non-200 reply, a shim crash, or an in-place rewrite after the process started (RED)
   3  undecidable: the reply body is not a chat completion, a shim cannot be read, or the running bytes cannot be verified (UNKNOWN)
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import socket
+import stat
 import sys
 import time
 import urllib.error
@@ -147,19 +148,31 @@ def shim_guard(path: str | None = None) -> tuple[str, str] | None:
         return "RED", "nameless declared tool changed the shim reply"
     return None
 
+def repointed_after_start(path: str, started: float) -> str | None:
+    """A symlink component replaced after the process started, or None.
+
+    Delivery writes a release, renames it into place, then atomically repoints `runtime/current`. That
+    replacement gives the symlink a new mtime; the running unit keeps the bytes it imported at start,
+    so a newer file reached through the link is the next start's code, not stale running code.
+    """
+    target = Path(path).absolute()
+    for ancestor in (target, *target.parents):
+        try:
+            info = os.lstat(ancestor)
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode) and info.st_mtime > started + PROXY_START_TOLERANCE_S:
+            return str(ancestor)
+    return None
+
+
 def shim_freshness(path: str, started: float | None) -> tuple[str, str] | None:
-    """Is the shim the running process loaded older than that process itself?
+    """Is a shim rewritten in place after the process started, leaving older code running?
 
-    The delivery path is atomic: it writes a release, renames it into place, then repoints
-    `runtime/current` to it. The unit imports ExecStart at start time, so a promotion replaces the file
-    the *next* start would read without touching the bytes this process loaded. Only a shim rewritten
-    in place after the process started can leave older code running, so the mtime rule is kept and the
-    comparison point moves from systemd's ExecMainStartTimestamp to the process's own start time.
-
-    The process start comes from /proc (see resolve_live_proxy), not systemd's timestamp: systemd's is
-    wall-clock and second-granular, and a promotion in the same second as the start would be
-    indistinguishable from a stale restart. Without a readable start time the running bytes stay
-    UNKNOWN, as before.
+    A file mtime newer than the process start only proves staleness when the path the unit runs was
+    stable. A delivery promotion repoints a symlink (see repointed_after_start) without touching the
+    imported bytes, so it must reach the route instead of demanding a restart. The process start comes
+    from /proc (see resolve_live_proxy); without one the running bytes stay UNKNOWN.
     """
     if started is None:
         return "UNKNOWN", f"proxy start time unavailable; running shim bytes unverified at {path}"
@@ -167,10 +180,12 @@ def shim_freshness(path: str, started: float | None) -> tuple[str, str] | None:
         written = os.stat(path).st_mtime
     except OSError as exc:
         return "UNKNOWN", f"cannot stat running shim {path}: {exc}"
-    if written > started + PROXY_START_TOLERANCE_S:
-        return "RED", (f"shim at {path} written {written - started:.0f}s after the proxy started; "
-                       "restart the unit")
-    return None
+    if written <= started + PROXY_START_TOLERANCE_S:
+        return None
+    if repointed_after_start(path, started):
+        return None
+    return "RED", (f"shim at {path} written {written - started:.0f}s after the proxy started; "
+                   "restart the unit")
 
 
 def from_activity(url: str, deadline: float) -> tuple[str, str] | None:

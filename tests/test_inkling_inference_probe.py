@@ -229,20 +229,33 @@ def test_a_shim_written_after_start_is_red_without_a_completion(tmp_path, monkey
 
 
 def test_a_promoted_symlink_swaps_bytes_without_pausing_running_code(tmp_path, monkeypatch):
-    """Delivery renames a new release and repoints runtime/current; the file mtime then postdates the
-    process start while the running bytes are exactly what the process imported. That must reach the route.
+    """A promotion after the process started makes the file newer without rewriting running code.
 
     Evidence 2026-11-30 14:02Z: inkling-inference-probe read RED, "shim at .../runtime/current/tools/
     inkling_proxy.py written 8895s after the proxy started", while the unit's ExecStart and its process
-    were both healthy; the promotion at 13:51:48Z came 8883 s after the unit's 11:23:34Z start.
+    were both healthy; the promotion at 13:51:48Z came 8883 s after the unit's 11:23:34Z start. A drill
+    that writes the file before the fake start never exercises that ordering.
     """
-    release = tmp_path / "release"
-    release.mkdir()
-    shim = release / "proxy.py"
+    old = tmp_path / "release-old"
+    old.mkdir()
+    shim = old / "proxy.py"
     shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
-    started = time.time()
-    (tmp_path / "current").symlink_to(release, target_is_directory=True)
-    monkeypatch.setenv("INKLING_LIVE_PROXY", str(tmp_path / "current" / "proxy.py"))
+    started = time.time() - 600
+    os.utime(shim, (started - 10, started - 10))
+    link = tmp_path / "current"
+    link.symlink_to(old, target_is_directory=True)
+
+    new = tmp_path / "release-new"
+    new.mkdir()
+    promoted = new / "proxy.py"
+    promoted.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    staged = tmp_path / "current.next"
+    staged.symlink_to(new, target_is_directory=True)
+    os.replace(staged, link)
+    assert promoted.stat().st_mtime > started + 5
+    assert link.lstat().st_mtime > started + 5
+
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(link / "proxy.py"))
     monkeypatch.setenv("INKLING_PROXY_STARTED", str(started))
     check = _load()
     server = _serve(_Answer)
@@ -253,6 +266,25 @@ def test_a_promoted_symlink_swaps_bytes_without_pausing_running_code(tmp_path, m
         server.shutdown()
         server.server_close()
     assert verdict == "GREEN", detail
+
+
+def test_an_in_place_rewrite_through_a_stable_symlink_is_red(tmp_path, monkeypatch):
+    """A stable link means the path the unit imported was rewritten: its running bytes are stale."""
+    release = tmp_path / "release"
+    release.mkdir()
+    shim = release / "proxy.py"
+    shim.write_text("def parse_calls(text, tool_names):\n    return text, []\n")
+    link = tmp_path / "stable"
+    link.symlink_to(release, target_is_directory=True)
+    started = time.time()
+    os.utime(shim, (started + 10, started + 10))
+    assert link.lstat().st_mtime <= started
+
+    monkeypatch.setenv("INKLING_LIVE_PROXY", str(link / "proxy.py"))
+    monkeypatch.setenv("INKLING_PROXY_STARTED", str(started))
+    check = _load()
+    verdict, detail = check.probe("http://127.0.0.1:1/v1/chat/completions", check.DEFAULT_MODEL, 1, None)
+    assert verdict == "RED" and "restart the unit" in detail, detail
 
 
 def test_unverifiable_running_bytes_are_unknown(tmp_path, monkeypatch):
