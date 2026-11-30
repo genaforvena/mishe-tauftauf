@@ -120,6 +120,22 @@ RULES = (
     # Health's fresh 0942b570. Replaying with this exact file settles both model
     # rows with 0 System 0 flips, 0 stale rows and 0 new disagreements.
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/early_floor\.py\Z")),
+    # Four exact-file lookups replayed from the 1811-row ledger on 2026-11-30,
+    # each with two unanimous model answers and no router, guard, pin or wake
+    # write: tools/health_view.py (ordinary 0.82/0.96, the read-only tending
+    # outer window), src/mishe_tauftauf/signal_samples.py (ordinary 0.80/0.87,
+    # a binary adapter over the sample store), research/field-review/field_review.py
+    # (ordinary 0.94/0.89, the deterministic field-review lane) and
+    # tools/root-migration-verify-copy.sh (delivery-path 0.84/0.76, step 7 of the
+    # root-drive cutover whose verdict flip.sh waits on). Replaying all four
+    # together settles 5 historical model rows with 0 System 0 flips, 0 stale
+    # rows, 0 missing commits and 0 disagreements; the uncovered two-row
+    # candidate count drops from 11 to 5. Exact files, not families: a mixed path
+    # set with dispatch or delivery code still escalates.
+    ("ordinary", re.compile(r"^tools/health_view\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/signal_samples\.py\Z")),
+    ("ordinary", re.compile(r"^research/field-review/field_review\.py\Z")),
+    ("delivery-path", re.compile(r"^tools/root-migration-verify-copy\.sh\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

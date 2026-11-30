@@ -21,6 +21,23 @@ Terms used below:
 - **Ack** and **cursor**: a subscriber's ack moves its cursor past a commit, so that commit is not delivered to it again.
 - **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`, `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`). When the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only commits are skipped (`pub_verdict`), so neither one owes pub a read. Docs-only means every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`); a commit that also touches `src`, `tools` or `duties` still counts.
 
+Four more exact System 0 path rules, replayed from the 1811-row ledger on 2026-11-30,
+each with two unanimous model answers and no router, guard, pin or wake write:
+`tools/health_view.py` and `research/field-review/field_review.py` and
+`src/mishe_tauftauf/signal_samples.py` as `ordinary` (0.82/0.96, 0.94/0.89, 0.80/0.87),
+and `tools/root-migration-verify-copy.sh` as `delivery-path` (0.84/0.76) — step 7 of
+the root-drive cutover, whose verdict the flip driver waits on. Replaying all four
+together settles 5 historical model rows with 0 System 0 flips, 0 stale rows, 0 missing
+commits and 0 disagreements, and drops the uncovered two-row candidate count from 11 to
+5. They are exact files, not families: `src/mishe_tauftauf/unit_paths.py` stayed with the
+model on purpose, because it verifies the `mishe-unit-paths` binary against a recorded
+sha256 and so touches guard state.
+
+The final-label recorder takes the full SHA, not an abbreviation:
+`env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha FULL-SHA --label LABEL`
+matches rows on the exact string an escalation recorded, so a short SHA is refused even
+when it names one commit.
+
 ## Registry
 
 Each System 1 decision has a registry entry: its question, its criteria text, the model, a confidence threshold, and a log of every answer. The log keeps `outcome` null until a later real outcome is joined, so the threshold is calibrated from evidence, not assumed.
@@ -66,6 +83,15 @@ labels recorded. Three of four final labels equal the model's offered answer at 
 define it while its 1198-path remainder is bootstrap history rather than a rule area. The pairings
 are four rows chosen by one mind, so the 0.7 threshold stays uncalibrated; the first data point
 concurs with the current caution: the one wrong offer was also the lowest-confidence one.
+
+Second pairing, same day (system1, wake 18:2xZ): the hourly duty's fresh escalation on
+`05c52a4a1fc2` (proposed `ordinary` at 0.62) was read and settled `ordinary`: it changes
+`src/mishe_tauftauf/discovery.py` and `host_stage_text.py`, both read-only observation
+(the stage-trace suffix and the `/proc` text it decodes), plus docs and tests. That makes
+five pairings from one mind. The direction still favours caution: two of the five offers
+(0.27 and 0.62) were below the threshold, and both were right or right enough, so a
+threshold lowered to about 0.5 would have kept them with the model at no measured loss —
+which is exactly why five rows from one mind do not move 0.7.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
 
