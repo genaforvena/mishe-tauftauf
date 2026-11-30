@@ -182,6 +182,23 @@ def test_expired_disposition_returns_the_ignored_finding(tmp_path, monkeypatch):
     assert f"known disposition by senses lapsed {due:%H:%M:%SZ}" in cause[0]
 
 
+def test_lapsed_disposition_names_resolver_wake_after_deadline(tmp_path, monkeypatch):
+    """2026-11-30 budget-codex: the recheck woke steward 40 min late and the answer was
+    not renewed for 2 h more; a waking health must see that the resolver had the lapse."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 3600 + 600
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=NOW - 3600)
+    wake_file(home, "senses", due + 100, yield_at=due + 200)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
+    assert cause, report["causes"]
+    assert "resolver senses wake seen since the lapse" in cause[0]
+
+
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
     """2026-11-20 budget-claude: a recorded answer is only an answer if its recheck can
     wake someone. settle (yielding.py:220) arms the recheck only with a reoffer and a

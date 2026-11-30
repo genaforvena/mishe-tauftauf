@@ -315,6 +315,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
               "failing_units": [], "notes": []}
     detail_lines: list[str] = []
     wake_cache: dict[frozenset, dict | None] = {}
+    resolver_wakes: dict = {}
 
     for name, entry in sorted(registry.items()):
         if not isinstance(entry, dict):
@@ -415,6 +416,12 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                         cause += (f"; known disposition by {inactive.get('owner')} lapsed "
                                   f"{due:%H:%M:%SZ} — recheck that resolver")
                         identity += f":lapsed:{inactive.get('owner')}:{inactive['recheck_at']:.0f}"
+                        owner = inactive.get("owner")
+                        if isinstance(owner, str) and owner:
+                            if owner not in resolver_wakes:
+                                resolver_wakes[owner] = _wake_intervals(Path(home) / "wakes", [owner])
+                            if _attended(resolver_wakes[owner], [owner], inactive["recheck_at"]):
+                                cause += f"; resolver {owner} wake seen since the lapse"
                     else:
                         cause += (f"; known disposition by {inactive.get('owner')} predates "
                                   "the current reading — recheck that resolver")
