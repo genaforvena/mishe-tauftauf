@@ -85,6 +85,26 @@ def test_wall_permission_decision_addresses_only_responsible_mind(tmp_path):
 
 
 
+def test_resolved_permission_recovery_lists_retired_not_pending(tmp_path):
+    from tests.test_access import run
+
+    recover(tmp_path, capability="input.count", unblocks=["sample"], reason="device access")
+    assert access.list_requests(tmp_path)[0][1] == "pending"
+    proof = tmp_path / "fallback-result"
+    proof.write_text("existing count-only probe succeeded")
+    access.resolve_recovery(tmp_path, "sample-recovery", proof,
+                            checked_action="use existing count-only probe", via_alternative=True)
+
+    # The decision ledger keeps its historical state; the request's lifecycle is closed.
+    assert access.state(tmp_path, "sample-recovery") == "pending"
+    assert access.list_requests(tmp_path) == [(access.get(tmp_path, "sample-recovery"), "retired")]
+    listing = run(tmp_path, "list").stdout
+    assert "sample-recovery retired" in listing
+    assert "sample-recovery pending" not in listing
+    with pytest.raises(ValueError, match="retired"):
+        access.decide(tmp_path, "sample-recovery", "granted")
+
+
 @pytest.mark.parametrize("decision", ["pending", "revoked"])
 def test_permission_route_cannot_resolve_without_grant(tmp_path, decision):
     recover(tmp_path, capability="input.count", unblocks=["sample"], reason="device access")

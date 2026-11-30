@@ -147,11 +147,18 @@ def decide(home: Path, identity: str, decision: str, *,
 
 
 def list_requests(home: Path) -> list[tuple[Request, str]]:
+    """List requests with their lifecycle state, not a stale pending obligation.
+
+    A recovery resolved through an alternative leaves the decision ledger unchanged,
+    but its permission request is retired. Keep that history visible as ``retired`` so
+    `access list` cannot send a mind back to a permission that is no longer needed.
+    """
     root = home / "access" / "requests"
     states = decisions(home)
+    retired = retired_requests(home)
     if not root.exists():
         return []
-    return [(item, states.get(item.identity, "pending"))
+    return [(item, "retired" if item.identity in retired else states.get(item.identity, "pending"))
             for path in sorted(root.glob("*.json"))
             for item in [get(home, path.stem)]]
 

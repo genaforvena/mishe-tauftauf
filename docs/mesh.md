@@ -181,6 +181,10 @@ instead of asking again; a stopped already-approved local service is recovered
 under the same scope, then checked through its detector. Only new scope needs an
 operator answer, and human-only actions stay outside the record.
 
+A recovery resolved through an alternative retires its permission request. `mishe access list`
+shows that request as `retired`, not `pending`; `mishe access check` still reports the historical
+grant decision, which remains unchanged.
+
 The live tmux views show the same information on screen while the plant runs. (tmux is a terminal
 multiplexer: one program that shows several terminal sessions on one screen, each session in its own
 window and pane.) They live in the inner tmux server, on the socket
