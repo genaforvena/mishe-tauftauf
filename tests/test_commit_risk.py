@@ -110,6 +110,7 @@ class CommitRiskTests(unittest.TestCase):
             ("tools/map_priors.py", "ordinary"),
             ("checks-runner/observer-checks.py", "routine"),
             ("src/mishe_tauftauf/repo_change_signal.py", "dispatch-path"),
+            ("tools/delivery_view.py", "delivery-path"),
         )
         for path, label in checks:
             with self.subTest(path=path):

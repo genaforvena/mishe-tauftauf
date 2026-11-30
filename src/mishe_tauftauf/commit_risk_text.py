@@ -27,6 +27,11 @@ RULES = (
     ("delivery-path", re.compile(r"^(src/mishe_tauftauf/(release|deliver|delivery|heal|promotion|pin)\w*\.py"
                                  r"|scripts/.*(deliver|heal|release)\S*)")),
     ("delivery-path", re.compile(r"^tools/delivery_check\.py\Z")),
+    # delivery_view.py reads the promotion fence and names in-flight promotes. All three
+    # decided model answers chose delivery-path (0.86/0.77/1.0); replaying the full ledger
+    # with this exact file settled 3 escalations, with 0 flips, 0 stale and 0 missing.
+    # Exact file, not a tools/ family: a sibling path still leaves the residual to the model.
+    ("delivery-path", re.compile(r"^tools/delivery_view\.py\Z")),
     # consumer_fence.py is delivery's queued/active wrong-pin consumer check. All 4 model
     # answers chose delivery-path, the cautious label. Exact file, not a consumer\w* family.
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/consumer_fence\.py\Z")),
