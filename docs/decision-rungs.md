@@ -51,8 +51,9 @@ A mind that settles an escalation records the label it actually chose in the sam
 `env PYTHONPATH=src .venv/bin/python -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
 The recorder accepts only an escalation whose `label` is null and whose `proposed_label` is a string;
 repeating the same label is a no-op, while a missing row, a decided row, a row without the model
-proposal or a conflicting label is refused. It never rewrites the model's label, its probabilities
-or the later outcome. `checks/commit-risk-escalation-evidence.py` reports how many escalation rows
+proposal or a conflicting label is refused. A mind that judges none of the four labels to fit may
+record the escape label `unclear`. It never rewrites the model's label, its probabilities or the
+later outcome. `checks/commit-risk-escalation-evidence.py` reports how many escalation rows
 are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
 uncalibrated, and a row without the proposal cannot be paired.
 

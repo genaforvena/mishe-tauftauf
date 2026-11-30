@@ -509,6 +509,10 @@ class FinalLabelTest(unittest.TestCase):
         self.assertFalse(cr.record_final_label(self.home, "aaa", "dispatch-path", now=4.0))
         self.assertEqual(self._read()[0]["final_label_at"], 3.0)
 
+    def test_escape_final_label_is_recorded(self):
+        self.assertTrue(cr.record_final_label(self.home, "aaa", dp.UNCLEAR))
+        self.assertEqual(self._read()[0]["final_label"], dp.UNCLEAR)
+
     def test_refuses_missing_wrong_and_conflicting_rows(self):
         self.assertTrue(cr.record_final_label(self.home, "aaa", "dispatch-path"))
         before = self.ledger.read_text(encoding="utf-8")

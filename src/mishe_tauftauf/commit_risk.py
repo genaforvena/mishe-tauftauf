@@ -109,7 +109,7 @@ def record_final_label(home: pathlib.Path, sha: str, label: str, *, now: float |
     A missing row, missing proposal or a conflicting label raises ValueError instead
     of overwriting evidence. The rewrite preserves every other field and row order.
     """
-    if label not in CRITERIA:
+    if label not in CRITERIA and label != dp.UNCLEAR:
         raise ValueError(f"unknown commit-risk label {label!r}")
     ledger = pathlib.Path(home) / "decision-log" / "commit-risk.jsonl"
     rows = text.load_rows(ledger)
