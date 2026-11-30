@@ -212,7 +212,8 @@ model served by llama.cpp. It decodes request JSON, declared tool names,
 server-sent event JSON, native and textual tool calls, and the two bounded
 harness markers used to stop repeated tool loops. Malformed request JSON
 returns HTTP 400 without contacting the upstream; malformed upstream events
-end the stream rather than inventing a call.
+end the stream rather than inventing a call. Every upstream request uses
+`reasoning_effort=xhigh`, including OMP handoff/compaction requests.
 Ordinary message prose stays opaque except for those named harness markers.
 A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 

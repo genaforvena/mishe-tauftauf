@@ -63,6 +63,16 @@ def test_declared_tools_use_auto_tool_choice():
     assert body["stream_options"] == {"include_usage": True}
 
 
+def test_every_request_uses_xhigh_reasoning():
+    normal = {"messages": [{"role": "user", "content": "go"}], "reasoning_effort": "low"}
+    handoff = {"messages": [{"role": "user", "content": "Write a handoff document for another instance."}],
+               "reasoning_effort": "low"}
+
+    for req in (normal, handoff):
+        body = json.loads(proxy.upstream_request(req, True).data)
+        assert body["chat_template_kwargs"] == {"reasoning_effort": "xhigh"}
+
+
 @pytest.mark.parametrize("body", [b'{"messages":', b"not json", b'"unterminated'])
 def test_malformed_json_returns_400_without_upstream(local_proxy, monkeypatch, body):
     upstream_calls = []

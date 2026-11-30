@@ -234,13 +234,6 @@ def act_now_note(req):
             "wall with what you have and end with `mishe yield --result blocked`.")
 
 
-def is_handoff(req):
-    """omp's compaction request. It prints nothing while one runs, and at max effort one outlasted the wake's 300 s
-    silence limit (docs, 2026-11-28 22:19Z), so it is written at low effort; working turns stay at max."""
-    msgs = req.get("messages") or []
-    return bool(msgs) and msgs[-1].get("role") == "user" and "Write a handoff document" in json.dumps(msgs[-1].get("content"))
-
-
 def upstream_request(req, stream):
     body = {k: v for k, v in req.items() if k in ALLOWED}
     body["messages"] = fix_messages(req.get("messages", []))
@@ -265,8 +258,8 @@ def upstream_request(req, stream):
     body["stream"] = stream
     if stream:
         body["stream_options"] = {"include_usage": True}
-    # Operator 2026-11-27: keep Inkling at the highest effort. omp sends none (and wakes pass --thinking low).
-    body["chat_template_kwargs"] = {"reasoning_effort": "low" if is_handoff(req) else req.get("reasoning_effort") or "max"}
+    # Operator 2026-11-30: every Inkling request uses xhigh, including OMP handoffs.
+    body["chat_template_kwargs"] = {"reasoning_effort": "xhigh"}
     if req.get("max_completion_tokens"):
         body.setdefault("max_tokens", req["max_completion_tokens"])
     body.setdefault("temperature", 0.6)  # greedy locks agent loops into repeating one mistake
