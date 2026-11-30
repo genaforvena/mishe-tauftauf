@@ -619,6 +619,23 @@ def pin_sha(home: Path) -> str | None:
         return None
 
 
+def commit_on_pin(repo: Path, sha: object, pin: str | None) -> bool:
+    """Whether a promotion's commit is already contained in the pin.
+
+    An activation whose commit is on the pin cannot still be running: a later
+    promotion carried that commit to the pin while this record kept its
+    non-terminal phase (2026-11-30: a 23:14:34Z `activating` record for 5a91b210
+    read as live two hours after the pin moved to b4197cab). Git failure or no
+    pin reads False, so unavailable ancestry never turns a live run into an
+    abandoned one. A missing checkout is the ordinary unit-test stand-in and
+    takes the same conservative path.
+    """
+    if not isinstance(sha, str) or not sha or not pin or not repo.exists():
+        return False
+    code, _ = git(repo, "merge-base", "--is-ancestor", sha, pin)
+    return code == 0
+
+
 def fmt_s(seconds: float | None) -> str:
     if seconds is None:
         return "UNKNOWN"
@@ -876,7 +893,9 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
     in_flight = [r for r in records if r.get("phase") in ("checking", "waiting-for-wakes", "activating",
                                                           "review", "applying")]
     if in_flight:
-        live = [r for r in in_flight if now - r["created_at"] <= LIVE_MAX_AGE_S]
+        live = [r for r in in_flight
+                if now - r["created_at"] <= LIVE_MAX_AGE_S
+                and not commit_on_pin(repo, r.get("sha"), pin)]
         if live:
             newest = max(live, key=lambda r: r["created_at"])
             lines.append(f"in flight: {newest.get('sha', '?')[:8]} phase {newest['phase']}"
@@ -884,11 +903,17 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                          f" (activation is held until wakes end)")
         else:
             newest = max(in_flight, key=lambda r: r["created_at"])
+            sha = str(newest.get("sha", "?"))[:8]
             lines.append("in flight: none")
-            lines.append(f"  abandoned: {newest.get('sha', '?')[:8]} phase {newest['phase']}"
-                         f" since {fmt_ts(newest.get('created_at'))}, older than"
-                         f" {int(LIVE_MAX_AGE_S // 60)} min — a promote that died without finishing"
-                         " is not trusted as live")
+            if commit_on_pin(repo, newest.get("sha"), pin):
+                lines.append(f"  abandoned: {sha} phase {newest['phase']}"
+                             f" since {fmt_ts(newest.get('created_at'))}; its commit is already on"
+                             " the pin, so a later promotion carried it and this record never finished")
+            else:
+                lines.append(f"  abandoned: {sha} phase {newest['phase']}"
+                             f" since {fmt_ts(newest.get('created_at'))}, older than"
+                             f" {int(LIVE_MAX_AGE_S // 60)} min — a promote that died without finishing"
+                             " is not trusted as live")
     return "\n".join(lines)
 
 

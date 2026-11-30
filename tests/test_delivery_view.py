@@ -330,6 +330,47 @@ def test_a_live_run_hides_stale_dead_ones_from_the_in_flight_line(tmp_path):
     assert "abandoned" not in text
 
 
+def test_a_pin_superseded_activation_is_abandoned_not_in_flight(monkeypatch, tmp_path):
+    home = home_with(tmp_path, [record(phase="activating", sha="d" * 40,
+                                       created_at=3900.0, delivered_at=None, reviewed_at=None)])
+    (home / "runtime").mkdir()
+    os.symlink(f"{home}/releases/{'c' * 40}", home / "runtime" / "current")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def fake_git(repo_arg, *args, **kwargs):
+        if args and args[0] == "merge-base":
+            assert args[1:] == ("--is-ancestor", "d" * 40, "c" * 40)
+            return 0, ""
+        return 0, ""
+
+    monkeypatch.setattr(view, "git", fake_git)
+    text = view.render(home, repo, 86400.0, 4000.0)
+    assert "in flight: none" in text
+    assert "abandoned: dddddddd phase activating" in text
+    assert "its commit is already on the pin" in text
+    assert "activation is held until wakes end" not in text
+
+
+def test_a_fresh_activation_ahead_of_the_pin_stays_in_flight(monkeypatch, tmp_path):
+    home = home_with(tmp_path, [record(phase="activating", sha="d" * 40,
+                                       created_at=3900.0, delivered_at=None, reviewed_at=None)])
+    (home / "runtime").mkdir()
+    os.symlink(f"{home}/releases/{'c' * 40}", home / "runtime" / "current")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def fake_git(repo_arg, *args, **kwargs):
+        if args and args[0] == "merge-base":
+            return 1, ""  # ahead of the pin, not carried by a later promotion
+        return 0, ""
+
+    monkeypatch.setattr(view, "git", fake_git)
+    text = view.render(home, repo, 86400.0, 4000.0)
+    assert "in flight: dddddddd phase activating" in text
+    assert "abandoned" not in text
+
+
 def test_commit_waits_use_each_commits_own_time(monkeypatch, tmp_path):
     delivered = [record(created_at=5000.0, sha="d" * 40, previous="c" * 40)]
     monkeypatch.setattr(view, "git", lambda repo, *a, **k: (0, "e" * 40 + ";4000;first\n" + "f" * 40 + ";4600;second\n"))
