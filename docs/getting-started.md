@@ -86,6 +86,19 @@ yield resets the repeat count. Roles absent from that file keep using
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
+Every edit of `SITE_HOME/engine/routes.json` MUST be atomic: write the new table to
+a sibling temporary file and `os.replace` it over the target, never rewrite the
+target in place. A wake reads the table at every start, and a mid-edit table makes
+each read wait up to 30 seconds for the writer to finish; several owed roles in one
+start add up past the producer's timeout. The 2026-11-30 06:00Z incident is the
+measure: an in-place rewrite held an undecodable `routes.json` for about four
+minutes (the torn table survives as `SITE_HOME/engine/routes.json.torn-20261130T0600Z`)
+while a wake was cut at its hard cap mid-edit, and the 30-second reader bound turned
+that into a failed `mishe-producer-hold-state.service` and
+`mishe-producer-human-typed-relayed.service`. Keep a timestamped backup beside the
+file (`routes.json.pre-*.json`) before an edit, and let the router's retry, not the
+writer, absorb a short torn window.
+
 A candidate may carry `max_parallel`: the number of wakes that may use it at
 once. When the candidate is already at its cap the router skips it and the wake
 takes the next candidate, instead of sending another request to a provider that
