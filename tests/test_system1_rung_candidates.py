@@ -199,6 +199,22 @@ def test_evaluate_reports_full_ledger_effect(monkeypatch, tmp_path):
     assert "full ledger: 0 System 0 flips, 3 escalations settled, 0 stale, 0 missing" in reason
 
 
+def test_evaluate_reports_every_candidate_not_just_the_first_five(monkeypatch, tmp_path):
+    triples = []
+    for index in range(6):
+        triples.extend((f"s{index}_{vote}", "ordinary", [f"tools/candidate_{index}.py"])
+                       for vote in range(3))
+    _paths(monkeypatch, triples)
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+
+    status, reason = check.evaluate(tmp_path, ledger)
+
+    assert status == 0 and "6 uncovered" in reason
+    assert "tools/candidate_5.py=ordinary (3 votes, 3 newly settled, 0 disagreements)" in reason
+    assert "tools/candidate_0.py=ordinary" in reason
+
+
 def test_full_ledger_audit_reads_a_rewound_commit_by_sha(monkeypatch, tmp_path):
     """A commit rewound out of refs is still auditable when its object is present."""
     triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]

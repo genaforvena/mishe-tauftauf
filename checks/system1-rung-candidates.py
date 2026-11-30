@@ -183,7 +183,7 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{c['disagreements']} disagreements) [full ledger: "
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
                 f"{e['stale_system0']} stale, {e['missing']} missing]"
-                for c, e in zip(found[:5], effects[:5])
+                for c, e in zip(found, effects)
             )
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
