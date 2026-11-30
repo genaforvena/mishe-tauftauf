@@ -319,3 +319,115 @@ def test_spaced_trend_is_absent_for_a_device_without_the_pass(monkeypatch, tmp_p
     line = view.devices_line(now=now)
     assert "spaced trend" not in line
     assert "steady pass no steady pass (UNKNOWN)" in line
+def test_day_trend_answers_was_it_worse_than_usual(monkeypatch, tmp_path):
+    """With enough day-scale data, the line shows a day trend comparing recent to typical."""
+    now = 10_000_000.0
+    # 25 spaced readings spread across the day, ending at now, so the newest row is fresh.
+    values = []
+    for i in range(25):
+        ts = now - (24 - i) * 3600  # 1 hour apart, last one at now
+        v = 20.0 if i < 19 else 10.0     # first 19 at 20ms, last 6 at 10ms
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": v, "steady_max_ms": v * 2.0}}})
+    point_at(monkeypatch, tmp_path, values)
+    line = view.devices_line(now=now)
+    assert "day trend" in line
+    assert "about usual" in line or "slower than usual" in line or "much slower than usual" in line
+
+
+def test_day_trend_is_not_drawn_from_too_few_readings(monkeypatch, tmp_path):
+    """Below DEVICE_DAY_TREND_MIN_SAMPLES no day trend is drawn."""
+    now = 10_000_000.0
+    # Only 10 readings over 24h, ending at now - below the minimum of 20
+    values = []
+    for i in range(10):
+        ts = now - (9 - i) * 2 * 3600  # 2 hours apart, last one at now
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": 20.0, "steady_max_ms": 40.0}}})
+    point_at(monkeypatch, tmp_path, values)
+    line = view.devices_line(now=now)
+    assert "day trend" not in line
+    # But the newest number should still appear
+    assert "20 ms avg when spaced out" in line
+
+
+def test_day_trend_counts_missing_pass_as_missing(monkeypatch, tmp_path):
+    """A row whose spaced pass did not answer counts as missing, not as a fast number."""
+    now = 10_000_000.0
+    # 25 rows over the day ending at now, but 10 have no steady pass - only 15 answered, below minimum
+    vals = [None, 20.0, None, 21.0, None, 22.0, None, 23.0, None, 24.0,
+            None, 10.0, None, 11.0, None, 12.0, 13.0, 14.0, 15.0, 16.0,
+            17.0, 18.0, 19.0, 20.0, 21.0]
+    values = []
+    for i, v in enumerate(vals):
+        ts = now - (24 - i) * 3600
+        d = {"ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE", "wifi": "ASSOCIATED"}
+        if v is not None:
+            d.update({"steady_loss_pct": 0.0, "steady_avg_ms": v, "steady_max_ms": v * 2.0})
+        values.append({"ts": ts, "devices": {"iMac-Rozalia": d}})
+    point_at(monkeypatch, tmp_path, values)
+    line = view.devices_line(now=now)
+    assert "day trend" not in line  # only 15 answered, below 20 minimum
+
+
+def test_day_trend_does_not_break_across_gap(monkeypatch, tmp_path):
+    """A producer gap longer than the run interval does NOT break the day trend series."""
+    now = 10_000_000.0
+    values = []
+    # Early readings: 12 readings, 1 hour apart, from 24h ago to 13h ago
+    for i in range(12):
+        ts = now - (24 - i) * 3600
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": 20.0, "steady_max_ms": 40.0}}})
+    # Gap of 8 hours (longer than the 15min run interval); late readings end at now
+    for i in range(13):
+        ts = now - (12 - i) * 3600  # from 12h ago to now, 1 hour apart
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": 10.0, "steady_max_ms": 20.0}}})
+    point_at(monkeypatch, tmp_path, values)
+    line = view.devices_line(now=now)
+    assert "day trend" in line
+    # The day series spans all 25 readings, not just the 13 after the gap
+    assert "24 h" in line
+
+
+def test_day_trend_excludes_recent_from_baseline(monkeypatch, tmp_path):
+    """Recent readings are excluded from baseline so a spike doesn't inflate it."""
+    now = 10_000_000.0
+    values = []
+    # Baseline: 19 readings at 20ms, 1h apart, from 24h ago to 6h ago
+    for i in range(19):
+        ts = now - (24 - i) * 3600
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": 20.0, "steady_max_ms": 40.0}}})
+    # Recent spike: 6 readings at 100ms, 1h apart, ending at now
+    for i in range(6):
+        ts = now - (5 - i) * 3600
+        values.append({"ts": ts,
+             "devices": {"iMac-Rozalia": {
+                 "ok": True, "avg_ms": 59.0, "loss_pct": 0.0, "neigh": "REACHABLE",
+                 "wifi": "ASSOCIATED",
+                 "steady_loss_pct": 0.0, "steady_avg_ms": 100.0, "steady_max_ms": 200.0}}})
+    point_at(monkeypatch, tmp_path, values)
+    line = view.devices_line(now=now)
+    # Baseline median should be ~20ms, not inflated by the 100ms spike
+    assert "typical 20 ms" in line
+    # Recent median should be ~100ms
+    assert "recent 100 ms" in line
+    # Should say "much slower than usual" (ratio 5:1 > 2)
+    assert "much slower than usual" in line

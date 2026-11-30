@@ -204,7 +204,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   answer count as readings without the answer, not as fast ones, and a producer gap longer than
   15 minutes ends the trend there: the older readings are not drawn as one series. Below three
   answered readings no trend is drawn at all and the newest number stands alone, because two
-  samples are not a baseline.
+  samples are not a baseline. With at least twenty answered spaced passes in the last day the
+  line also adds `day trend`: a sparkline of the whole day, the day's typical (median of the
+  earlier readings, recent ones left out so a spike cannot inflate it), the recent median, and
+  whether that is `about usual` / `slower than usual` / `much slower than usual` against the
+  typical, with the span named. A producer gap longer than a day does not join two days into
+  one series, and below twenty answered readings no day trend is drawn.
 - `router (LAN)` (in the reachability table): the newest probe's latency, loss and jitter beside a
   sparkline, then the worst packet loss across all loaded probe rows. That worst spans the whole
   loaded window, not the 40 probes in the sparkline next to it, so the line names its span

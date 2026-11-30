@@ -1005,6 +1005,13 @@ def router_health_line(now=None):
 DEVICES_LOG = SITE / "network" / "devices.jsonl"
 DEVICE_TREND_S = 3600    # "was it worse than usual?" for the spaced pass, over the last hour
 DEVICE_TREND_POINTS = 30  # the devices producer runs about 12 times an hour; a hour fits
+# Day-scale trend for the spaced pass: compare recent readings against the last 24 hours' typical.
+# The producer runs ~12x/hour so a day fits ~288 readings; we need enough for a meaningful baseline.
+DEVICE_DAY_TREND_S = 24 * 3600    # "was it worse than usual?" over the last 24 hours
+DEVICE_DAY_TREND_MIN_SAMPLES = 20  # minimum answered spaced passes for a meaningful day baseline
+DEVICE_DAY_TREND_RECENT = 6       # "now" is the median of the last six answered spaced readings
+DEVICE_DAY_TREND_EXCLUDE = 6      # keep recent samples out of the baseline so a spike cannot inflate it
+DEVICE_DAY_TREND_BUCKETS = 40     # width of the day trend sparkline
 
 
 def devices_line(now=None):
@@ -1056,6 +1063,10 @@ def devices_line(now=None):
                 # A spaced pass that did not answer is a reading we do not have, never a fast link.
                 plain += f", steady pass {steady} (UNKNOWN)"
                 unknown = True
+            # Add day trend if we have enough day-scale data
+            day_trend = device_day_trend_text(rows, name, now)
+            if day_trend:
+                plain += f"; {day_trend}"
             parts.append(plain + f", {result['loss_pct']:.0f}% loss")
     status = "UNKNOWN: " if unknown else ""
     history = [h for name in sorted(devices)
@@ -1084,6 +1095,96 @@ def device_steady_trend_text(rows, name, now):
             f" ({len(answered)} of the last {len(series)} readings, max "
             f"{max(answered):.0f} ms)")
 
+
+
+def device_day_trend(rows, name, now):
+    """Day-scale spaced-pass averages for one device, oldest first, with None where the
+    spaced pass did not answer. Uses a 24h gap so the full day is one series (a quiet host
+    pausing for hours doesn't break the baseline)."""
+    # Use a gap larger than the horizon so we don't break the series across producer pauses
+    return nb.device_ping_steady_history(rows, name, now, horizon=DEVICE_DAY_TREND_S, gap=DEVICE_DAY_TREND_S + 1)
+
+
+def device_day_trend_facts(rows, name, now):
+    """Compute the day baseline comparison for one device's spaced pass.
+
+    Returns a dict with keys:
+    - compare: None when too few samples, else "about usual" | "slower than usual" | "much slower than usual"
+    - cur: recent median (float) or None
+    - base: baseline median (float) or None
+    - recent_stamps: list of epoch timestamps for recent samples
+    - base_stamps: list of epoch timestamps for baseline samples
+    - all_samples: list of all answered samples in the day (oldest first)
+    - span: span label for the whole day window
+    - base_span: span label for the baseline window
+    - stale: STALE note if the newest reading is old
+    """
+    now = time.time() if now is None else now
+    series = device_day_trend(rows, name, now)
+    # Filter to answered readings with timestamps
+    answered = [(ts, v) for ts, v, _ in series if v is not None]
+    if len(answered) < DEVICE_DAY_TREND_MIN_SAMPLES:
+        return {"compare": None, "cur": None, "base": None, "recent_stamps": [],
+                "base_stamps": [], "all_samples": [v for _, v in answered],
+                "span": _sample_span([ts for ts, _ in answered]) if answered else "UNKNOWN",
+                "base_span": "UNKNOWN", "stale": ""}
+
+    # Split into recent and baseline (exclude recent from baseline so spike doesn't inflate it)
+    answered_vals = [v for _, v in answered]
+    answered_ts = [ts for ts, _ in answered]
+
+    need = DEVICE_DAY_TREND_RECENT + DEVICE_DAY_TREND_EXCLUDE
+    if len(answered_vals) >= need:
+        recent_vals = answered_vals[-DEVICE_DAY_TREND_RECENT:]
+        recent_ts = answered_ts[-DEVICE_DAY_TREND_RECENT:]
+        base_vals = answered_vals[:-DEVICE_DAY_TREND_EXCLUDE]
+        base_ts = answered_ts[:-DEVICE_DAY_TREND_EXCLUDE]
+    else:
+        # Not enough to exclude; baseline is all but recent
+        recent_vals = answered_vals[-DEVICE_DAY_TREND_RECENT:]
+        recent_ts = answered_ts[-DEVICE_DAY_TREND_RECENT:]
+        base_vals = answered_vals[:-DEVICE_DAY_TREND_RECENT]
+        base_ts = answered_ts[:-DEVICE_DAY_TREND_RECENT]
+
+    cur = statistics.median(recent_vals)
+    base = statistics.median(base_vals)
+    ratio = cur / base if base else 1.0
+
+    if ratio < 1.25:
+        compare = "about usual"
+    elif ratio < 2:
+        compare = "slower than usual"
+    else:
+        compare = "much slower than usual"
+
+    # Check staleness of newest reading
+    stale = ""
+    if answered_ts:
+        newest_age = now - answered_ts[-1]
+        if newest_age > STALE_S:
+            stale = f" (STALE: last spaced reading {newest_age:.0f}s ago)"
+
+    return {"cur": cur, "base": base, "compare": compare,
+            "recent_stamps": recent_ts, "base_stamps": base_ts,
+            "all_samples": answered_vals,
+            "span": _sample_span(answered_ts),
+            "base_span": _sample_span(base_ts),
+            "stale": stale}
+
+
+def device_day_trend_text(rows, name, now):
+    """The day trend phrase for the window: comparison against the day's typical, with a sparkline.
+
+    Without enough answered readings it returns None instead of drawing a line from sparse data.
+    """
+    facts = device_day_trend_facts(rows, name, now)
+    if facts["compare"] is None:
+        return None
+    # Sparkline of all answered samples across the day, bucketed
+    sparkline = day_spark(facts["all_samples"], DEVICE_DAY_TREND_BUCKETS)
+    return (f"day trend {sparkline} (typical {facts['base']:.0f} ms, "
+            f"recent {facts['cur']:.0f} ms, {facts['compare']} over {facts['span']})"
+            f"{facts['stale']}")
 
 def _data_size(n):
     """Bytes in plain words (B/KB/MB/GB), for traffic amounts a person can judge at a glance."""
