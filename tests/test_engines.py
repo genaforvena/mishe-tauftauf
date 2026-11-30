@@ -98,6 +98,24 @@ def test_omp_streams_events_before_completion(tmp_path, monkeypatch):
     assert seen["stdout_to"] == tmp_path / "wake.prompt.out.jsonl"
 
 
+def test_inkling_allows_measured_handoff_prefill_without_changing_other_engines(tmp_path, monkeypatch):
+    seen = {}
+
+    def run(command, **kw):
+        seen.update(kw)
+        return 0
+
+    monkeypatch.setattr(proc, "run_bounded", run)
+    prompt = tmp_path / "wake.prompt.md"
+    engine_omp.OmpEngine("inkling-local/inkling-2-mini").run(prompt, env={}, cwd=tmp_path, timeout=10)
+    assert seen["idle_gap"] == engine_omp.INKLING_SILENCE_GAP_S == 900.0
+    assert seen["stall_gap"] == engine_omp.INKLING_SILENCE_GAP_S
+
+    seen.clear()
+    engine_omp.OmpEngine("opencode-go/hy4-flash-free").run(prompt, env={}, cwd=tmp_path, timeout=10)
+    assert "idle_gap" not in seen and "stall_gap" not in seen
+
+
 def test_omp_wakes_bound_thinking_and_honour_a_configured_level(tmp_path):
     cmd = engine_omp.command("m", tmp_path, tmp_path / "p.md")
     assert cmd[cmd.index("--thinking") + 1] == "low"

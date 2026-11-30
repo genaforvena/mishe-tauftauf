@@ -16,6 +16,15 @@ THINKING_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max", "a
 FIRST_OUTPUT_S = 120.0
 """How long a wake waits for the model's first provider event before the run is cut (operator DM 299288)."""
 
+INKLING_SILENCE_GAP_S = 900.0
+"""Local Inkling handoff prefills measured 760 s; allow that work without changing the hard cap."""
+
+
+def _silence_gap_kwargs(model: str | None) -> dict:
+    if model == "inkling-local/inkling-2-mini":
+        return {"idle_gap": INKLING_SILENCE_GAP_S, "stall_gap": INKLING_SILENCE_GAP_S}
+    return {}
+
 PROVIDER_EVENT_TYPES = frozenset({"text_start", "thinking_start", "toolcall_start"})
 """The ``assistantMessageEvent`` kinds that mean the provider is producing output."""
 
@@ -134,7 +143,8 @@ class OmpEngine:
         code = engine_process.run_bounded(
             command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
             cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
-            first_output_s=FIRST_OUTPUT_S, first_event=lambda: saw_provider_output(stream))
+            first_output_s=FIRST_OUTPUT_S, first_event=lambda: saw_provider_output(stream),
+            **_silence_gap_kwargs(self.model))
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
             raise EngineExhausted(f"account out of quota before any tool call: {error}")
