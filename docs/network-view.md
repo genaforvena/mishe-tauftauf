@@ -175,8 +175,15 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `SLOW HERE: busy host, so slow pages are likely this machine, not the uplink`. A probe older than
   0.2.0 carries no host reading, so the line says UNKNOWN for CPU rather than zero. The line shows
   UNKNOWN when no probe row exists yet.
-- `DEVICE PING` shows each named household device's average ping and loss, along with the age
-  of the newest reading in `network/devices.jsonl`. The line shows UNKNOWN when a device did
+- `DEVICE PING` shows each named household device's two ping shapes and loss, along with the age
+  of the newest reading in `network/devices.jsonl`. Each run sends five echoes back to back
+  (the burst, which carries the loss check) and then forty more, one every quarter second
+  (the spaced pass, whose average is the latency the device actually lives on). The two are
+  printed apart and never averaged together, because on this LAN they disagree: measured on
+  2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from the same device
+  ran at a 0.9 ms median, since five echoes a second apart can land on one of the link's rare
+  multi-hundred-millisecond spikes. A spaced pass that did not answer is UNKNOWN on the line
+  (`steady pass no reply`), never a fast average. The line shows UNKNOWN when a device did
   not answer or its result is unreadable, and names the affected device. When the reading's
   neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says
   `not answering the LAN (no ARP answer)`: the device is asleep or firewalled, not a fault on the

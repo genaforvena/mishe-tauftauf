@@ -551,8 +551,13 @@ def devices_state(rows, now):
                 if (problem := nb.device_ping_plain_problem(result))]
     if problems:
         return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")"
-    parts = [f"{name} {res['avg_ms']:.1f} ms avg, {res['loss_pct']:.0f}% loss"
-             for name, res in entries]
+    parts = []
+    for name, res in entries:
+        plain = f"{name} {res['avg_ms']:.1f} ms burst avg"
+        steady = nb.device_ping_steady_problem(res)
+        plain += (f", {res['steady_avg_ms']:.1f} ms avg spaced out" if steady is None
+                  else f", steady pass {steady}")
+        parts.append(plain + f", {res['loss_pct']:.0f}% loss")
     history = [h for name, _ in entries if (h := nb.device_outage_phrase(rows, name, now))]
     tail = f"; history: {'; '.join(history)}" if history else ""
     return 0, "network-care: devices GREEN (" + "; ".join(parts) + ")" + tail

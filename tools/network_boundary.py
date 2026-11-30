@@ -654,3 +654,49 @@ def decode_ping(stdout, returncode):
         "avg_ms": float(rtt.group(2)),
         "max_ms": float(rtt.group(3)),
     }
+
+
+STEADY_FIELDS = ("steady_loss_pct", "steady_avg_ms", "steady_max_ms")
+
+
+def device_ping_steady_fields(decoded):
+    """A decoded spaced ping pass mapped onto the prefixed keys, for storing beside the burst's.
+
+    The burst pass in :func:`decode_ping` sends its echoes back to back, one second apart by
+    default, so its average is dominated by rare multi-hundred-millisecond hits: a burst that lands
+    on one spike reads "172 ms avg" on a link that answers in under 1 ms the rest of the time. The
+    spaced pass sends one echo every quarter second, well beyond one round trip, so its average is
+    the link the device actually lives on.
+
+    Only the prefixed keys cross this boundary: the caller already holds the burst pass's verdict,
+    and copying the spaced pass's verdict over it would let a failed spaced pass hide a successful
+    burst's reply, or the reverse. A pass that did not run still records its keys with null values,
+    so a later reader tells "not measured here" from a real answer.
+    """
+    if not isinstance(decoded, dict):
+        decoded = {"ok": False, "why": "ping output unreadable"}
+    answered = decoded.get("ok") is True
+    return {
+        "steady_loss_pct": decoded.get("loss_pct") if answered else None,
+        "steady_avg_ms": decoded.get("avg_ms") if answered else None,
+        "steady_max_ms": decoded.get("max_ms") if answered else None,
+    }
+
+
+def device_ping_steady_problem(result):
+    """Why the steady pass is unusable, or None when it is a usable measurement.
+
+    Never a verdict about the device: only whether the pass ran and answered. A row written before
+    the spaced pass existed, and a row whose spaced pass never ran, are named apart from a spaced
+    pass that ran and returned nonsense, because the first two are "not measured here" and the third
+    is a broken measurement.
+    """
+    if not isinstance(result, dict) or not any(key in result for key in STEADY_FIELDS):
+        return "no steady pass"
+    if result.get("ok") is not True:
+        return "no reply"
+    avg = result.get("steady_avg_ms")
+    loss = result.get("steady_loss_pct")
+    if not _nonnegative_number(avg) or not _nonnegative_number(loss) or loss >= 100.0:
+        return "steady pass unreadable"
+    return None

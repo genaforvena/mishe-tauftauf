@@ -1040,7 +1040,18 @@ def devices_line(now=None):
             parts.append(f"{name} {problem}")
             unknown = True
         else:
-            parts.append(f"{name} {result['avg_ms']:.0f} ms avg, {result['loss_pct']:.0f}% loss")
+            # Two shapes on one line: the spaced pass is the latency the device lives on, and the
+            # back-to-back burst is the loss check that can catch a device dropping echoes.
+            plain = f"{name} {result['avg_ms']:.0f} ms burst avg"
+            steady = nb.device_ping_steady_problem(result)
+            if steady is None:
+                plain += (f", {result['steady_avg_ms']:.0f} ms avg when spaced out"
+                          f" (burst up to {result['steady_max_ms']:.0f} ms)")
+            else:
+                # A spaced pass that did not answer is a reading we do not have, never a fast link.
+                plain += f", steady pass {steady} (UNKNOWN)"
+                unknown = True
+            parts.append(plain + f", {result['loss_pct']:.0f}% loss")
     status = "UNKNOWN: " if unknown else ""
     history = [h for name in sorted(devices)
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]

@@ -27,17 +27,39 @@ PINGS = 5
 PING_TIMEOUT_S = 25
 KEEP_S = 2 * 86400
 
+# Two ping shapes per device, because one shape on this LAN reads wrong.
+#
+# BURST_PINGS echoes arrive back to back (one second apart, ping's default), which is a shape a
+# device that answers in ~1 ms still fails: measured on 2026-11-30, 5 of 60 default-interval echoes
+# exceeded 100 ms, so a 5-echo burst hitting one of them reports "123 ms avg" on a sub-millisecond
+# link. The same device measured with 0.25 s spacing gives a median of 0.9 ms over 200 echoes.
+#
+# STEADY_PINGS echoes arrive STEADY_INTERVAL_S apart, far beyond one round trip, so its average is
+# the link the device actually lives on. The burst stays as the loss check: a burst still catches a
+# device that answers some echoes and drops others, which the steady pass would smooth out.
+BURST_PINGS = 5
+STEADY_PINGS = 40
+STEADY_INTERVAL_S = 0.25
+PING_INTERVAL_TIMEOUT_S = 25      # bound on the steady pass alone; ping's own -w stops it early
+BURST_TIMEOUT_S = 25
+
 # name the household recognises -> LAN address and MAC. Addresses and MACs stay in this file, never in the rows.
 # The MAC is matched through the router's client id (a hash), so a renamed device still reads ASSOCIATED.
 DEVICES = (
     ("iMac-Rozalia", "192.168.8.214", "7C:C3:A1:A5:20:D7"),
 )
 
-def ping(address):
+
+def ping(address, pings=BURST_PINGS, interval=None, timeout=BURST_TIMEOUT_S, run=subprocess.run):
     """Run a few pings to one device; a failure to run is a failed row, never a pass."""
-    cmd = ["ping", "-n", "-q", "-c", str(PINGS), "-W", "2", address]
+    cmd = ["ping", "-n", "-q", "-c", str(pings), "-W", "2"]
+    if interval is not None:
+        # A deadline keeps the whole pass bounded even when the device answers slowly: without it a
+        # silent device costs the full per-echo timeout times every echo.
+        cmd += ["-i", f"{interval:g}", "-w", str(max(1, int(pings * interval + 2)))]
+    cmd.append(address)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=PING_TIMEOUT_S)
+        out = run(cmd, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "why": f"ping did not run: {type(exc).__name__}"}
     return nb.decode_ping(out.stdout, out.returncode)
@@ -111,7 +133,14 @@ def run(home, now=None):
     now = time.time() if now is None else now
     result = {}
     for name, address, mac in DEVICES:
-        result[name] = ping(address)
+        # The back-to-back burst first: it is the loss check and the fast verdict on a silent link.
+        result[name] = ping(address, BURST_PINGS)
+        # Then the spaced pass. Its keys are prefixed so both shapes live in one row and no reader
+        # can silently take the spaced average for the burst's.
+        steady = ping(address, STEADY_PINGS, STEADY_INTERVAL_S, PING_INTERVAL_TIMEOUT_S)
+        # Store the spaced pass under its own prefixed keys: the burst's ok/loss_pct/avg_ms above are
+        # the loss check's answer and must never be rewritten by the spaced pass's reply.
+        result[name].update(nb.device_ping_steady_fields(steady))
         result[name]["neigh"] = neighbour_state(address)
         result[name]["wifi"] = wifi_state(home, name, mac, now=now)
     row = {

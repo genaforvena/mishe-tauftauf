@@ -43,7 +43,7 @@ def test_fresh_row_shows_average_loss_and_age(monkeypatch, tmp_path):
         {"ts": now - 120, "devices": {"iMac-Rozalia": {"ok": True, "avg_ms": 63.9, "loss_pct": 0.0}}},
     ])
     line = view.devices_line(now=now)
-    assert "iMac-Rozalia 64 ms avg, 0% loss" in line
+    assert "iMac-Rozalia 64 ms burst avg, steady pass no steady pass (UNKNOWN), 0% loss" in line
     assert "read 2 min ago" in line
     assert "STALE" not in line
 
@@ -75,7 +75,7 @@ def test_malformed_lines_are_skipped(monkeypatch, tmp_path):
     log = tmp_path / "devices.jsonl"
     log.write_text("not json\n" + json.dumps({"ts": now - 30, "devices": {"iMac-Rozalia": {"ok": True, "avg_ms": 4.0, "loss_pct": 0.0}}}) + "\n")
     monkeypatch.setattr(view, "DEVICES_LOG", log)
-    assert "iMac-Rozalia 4 ms avg" in view.devices_line(now=now)
+    assert "iMac-Rozalia 4 ms burst avg, steady pass no steady pass (UNKNOWN), 0% loss" in view.devices_line(now=now)
 
 
 def test_future_row_is_unknown_in_view_and_detector(monkeypatch, tmp_path):
@@ -204,3 +204,58 @@ def test_associated_silent_device_without_frozen_counters_is_not_linked(monkeypa
     assert "counters unchanged" not in line
     assert "not a network fault" not in line
     assert "sleeping device looks like this" not in line
+
+
+def test_steady_pass_shapes_a_slow_burst_without_hiding_the_spikes(monkeypatch, tmp_path):
+    """Measured 2026-11-30: 5 back-to-back echoes on the iMac averaged 172 ms while 200 spaced
+    ones from the same device ran 0.9 ms median. Both shapes appear, neither replaces the other."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 172.1, "loss_pct": 0.0,
+            "neigh": "DELAY", "wifi": "ASSOCIATED",
+            "steady_loss_pct": 0.0, "steady_avg_ms": 0.9, "steady_max_ms": 419.0,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "iMac-Rozalia 172 ms burst avg, 1 ms avg when spaced out (burst up to 419 ms)" in line
+    assert "ms burst avg, steady pass" not in line  # the spaced pass answered: never named UNKNOWN
+
+
+def test_missing_steady_pass_is_named_unknown_not_a_pass(monkeypatch, tmp_path):
+    """A dead or stopped steady pass is UNKNOWN, never a fast average."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {"ok": True, "avg_ms": 0.9, "loss_pct": 0.0}}},
+    ])
+    line = view.devices_line(now=now)
+    assert "iMac-Rozalia 1 ms burst avg, steady pass no steady pass (UNKNOWN)" in line
+    assert line.startswith("UNKNOWN")
+
+
+def test_unreadable_steady_pass_is_named_unknown(monkeypatch, tmp_path):
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 0.9, "loss_pct": 0.0,
+            "steady_loss_pct": 0.0, "steady_avg_ms": float("nan"), "steady_max_ms": 4.0,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "steady pass steady pass unreadable (UNKNOWN)" in line
+    assert line.startswith("UNKNOWN")
+
+
+def test_silent_steady_pass_keeps_the_loss_history(monkeypatch, tmp_path):
+    """A spaced pass with no reply is the same evidence as a silent burst, not a calm line."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": False, "why": "no reply", "neigh": "FAILED",
+            "steady_loss_pct": 100.0, "steady_avg_ms": None,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "iMac-Rozalia not answering the LAN (no ARP answer)" in line
+    assert "ms burst avg" not in line
+    assert line.startswith("UNKNOWN")

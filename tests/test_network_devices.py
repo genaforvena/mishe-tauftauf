@@ -3,6 +3,7 @@
 Ping output is decoded from a fixture string; the detector judges rows from network/devices.jsonl.
 """
 import importlib.util
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -48,6 +49,49 @@ class DecodePing(unittest.TestCase):
     def test_unreadable_output_is_not_a_pass(self):
         res = devices.nb.decode_ping("", 2)
         self.assertFalse(res["ok"])
+
+
+class SteadyPingFields(unittest.TestCase):
+    """The spaced ping pass is stored under its own prefixed keys, never over the burst's verdict."""
+
+    def test_a_steady_reply_maps_under_prefixed_keys(self):
+        fields = devices.nb.device_ping_steady_fields(devices.nb.decode_ping(REPLY, 0))
+        self.assertEqual(fields, {"steady_loss_pct": 0.0, "steady_avg_ms": 4.812,
+                                  "steady_max_ms": 19.955})
+        self.assertNotIn("ok", fields)  # the burst's own verdict is never replaced
+
+    def test_a_silent_steady_pass_records_no_figures(self):
+        fields = devices.nb.device_ping_steady_fields(devices.nb.decode_ping(SILENT, 1))
+        self.assertEqual(set(fields), set(devices.nb.STEADY_FIELDS))
+        self.assertIsNone(fields["steady_avg_ms"])
+        self.assertIsNone(fields["steady_loss_pct"])
+
+
+class PingShapes(unittest.TestCase):
+    """Both shapes are actually sent: the spaced pass cannot reuse the burst's command shape."""
+
+    def test_the_spaced_pass_adds_an_interval_and_a_deadline(self):
+        seen = []
+
+        def fake_run(cmd, **kwargs):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout=REPLY, stderr="")
+
+        devices.ping("192.168.8.214", devices.STEADY_PINGS, devices.STEADY_INTERVAL_S, run=fake_run)
+        self.assertEqual(seen[0][:7], ["ping", "-n", "-q", "-c", str(devices.STEADY_PINGS), "-W", "2"])
+        self.assertIn(f"{devices.STEADY_INTERVAL_S:g}", seen[0])
+        self.assertIn("-w", seen[0])
+        self.assertEqual(seen[0][-1], "192.168.8.214")
+
+    def test_the_burst_pass_sends_echoes_back_to_back(self):
+        seen = []
+
+        def fake_run(cmd, **kwargs):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout=REPLY, stderr="")
+
+        devices.ping("192.168.8.214", run=fake_run)
+        self.assertNotIn("-i", seen[0])
 
 
 def row(ts, **devs):

@@ -1514,7 +1514,7 @@
         3
       ],
       "resolver": "network",
-      "covers": "the per-device ping reading (rows in network/devices.jsonl, five pings each to the named household devices, currently iMac-Rozalia): a row per run, a failed ping recorded as failed; RED only when the producer itself cannot run, UNKNOWN otherwise (the detector judges the rows)",
+      "covers": "the per-device ping reading (rows in network/devices.jsonl, five back-to-back pings plus forty spaced-out pings each to the named household devices, currently iMac-Rozalia): a row per run, a failed ping recorded as failed; the burst carries the loss check and the spaced pass the latency the device lives on; RED only when the producer itself cannot run, UNKNOWN otherwise (the detector judges the rows)",
       "replaces": []
     },
     {
