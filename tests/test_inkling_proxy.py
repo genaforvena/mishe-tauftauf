@@ -63,6 +63,20 @@ def test_declared_tools_use_auto_tool_choice():
     assert body["stream_options"] == {"include_usage": True}
 
 
+def test_handoff_preserves_text_only_choice_and_adds_guidance():
+    tools = [{"type": "function", "function": {"name": "bash"}}]
+    req = {"messages": [{"role": "user", "content": "Write a handoff document for another instance."}],
+           "tools": tools, "tool_choice": "none", "stream": True}
+
+    body = json.loads(proxy.upstream_request(req, True).data)
+
+    assert body["tool_choice"] == "none"
+    assert body["messages"][:-1] == req["messages"]
+    assert body["messages"][-1]["role"] == "user"
+    assert body["messages"][-1]["content"].startswith("[harness]")
+    assert "handoff" in body["messages"][-1]["content"].lower()
+
+
 def test_every_request_uses_xhigh_reasoning():
     normal = {"messages": [{"role": "user", "content": "go"}], "reasoning_effort": "low"}
     handoff = {"messages": [{"role": "user", "content": "Write a handoff document for another instance."}],

@@ -220,8 +220,11 @@ server-sent event JSON, native and textual tool calls, and the two bounded
 harness markers used to stop repeated tool loops. Malformed request JSON
 returns HTTP 400 without contacting the upstream; malformed upstream events
 end the stream rather than inventing a call. Every upstream request uses
-`reasoning_effort=xhigh`, including OMP handoff/compaction requests.
-Ordinary message prose stays opaque except for those named harness markers.
+`reasoning_effort=xhigh`, including OMP handoff/compaction requests. A caller's
+`tool_choice` is preserved so OMP's text-only handoff (`none`) is not overwritten
+as a tool turn. For that handoff, the proxy keeps the live tools and context,
+then appends a bounded harness instruction to write the document without calling
+them; `auto` is only the default when tools are declared.
 A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 
 Of those four adapters, `claude_quota_text.py` is the only one currently named

@@ -2,8 +2,7 @@
 
 bel-server's direct mode requires parsed-object tool-call arguments. This shim delegates native llama.cpp tool
 calling when available and supports Inkling's text syntax as a fallback:
-  * sends tool_choice="auto" when tools are declared,
-  * converts assistant tool_calls arguments from JSON strings to objects before templating,
+  * preserves the caller's tool_choice, defaulting to "auto" when tools are declared,
   * normalizes llama.cpp's native calls and parses emitted  NAME{"name":..., "args":{...}}  into tool_calls,
   * streams reasoning as it is generated (so a long reply is not mistaken for silence) and holds the reply
     text, which may carry fallback tool calls, until it is complete,
@@ -16,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = "http://127.0.0.1:8080"
 LOCK = threading.Lock()
-ALLOWED = {"max_tokens", "temperature", "top_p", "top_k", "min_p", "stop", "seed"}
+ALLOWED = {"max_tokens", "temperature", "top_p", "top_k", "min_p", "stop", "seed", "tool_choice"}
 END = "<|end_message|>"
 KEEPALIVE_S = 30
 # Context window for inkling-2-mini direct mode (llama.cpp server n_ctx_slot)
@@ -241,6 +240,13 @@ def sign_as_self(messages):
 
 # Max effort can spend a whole reply thinking and do nothing; three in a row ended a senses wake (2026-11-28 18:44Z).
 RUMINATED = {}  # conversation opening -> thinking-only replies cut at the length limit, in a row
+HANDOFF_NOTE = ("[harness] This is a text-only handoff request. Do not call tools. "
+                "Write the handoff document now from the existing context.")
+
+
+def is_handoff(req):
+    msgs = req.get("messages") or []
+    return bool(msgs and "Write a handoff document" in json.dumps(msgs[-1].get("content")))
 
 
 def opening(req):
@@ -260,8 +266,7 @@ def note_reply(req, msg, finish):
 def act_now_note(req):
     """The note to append when the last reply only thought; None otherwise. A handoff request is left alone."""
     n = RUMINATED.get(opening(req))
-    msgs = req.get("messages") or []
-    if not n or (msgs and "Write a handoff document" in json.dumps(msgs[-1].get("content"))):
+    if not n or is_handoff(req):
         return None
     return (f"[harness] Your last reply was cut at the length limit while still thinking, and did nothing ({n} in a "
             "row). Do not analyse it again. Reply now, briefly, with one tool call. If you cannot decide, write your "
@@ -294,9 +299,11 @@ def upstream_request(req, stream):
     if note:
         dbg("loop", f"ruminate-{RUMINATED[opening(req)]}")
         body["messages"] = body["messages"] + [{"role": "user", "content": note}]
+    if req.get("tool_choice") == "none" and is_handoff(req):
+        body["messages"] = body["messages"] + [{"role": "user", "content": HANDOFF_NOTE}]
     if tools:
         body["tools"] = tools
-        body["tool_choice"] = "auto"
+        body.setdefault("tool_choice", "auto")
     body["stream"] = stream
     if stream:
         body["stream_options"] = {"include_usage": True}
