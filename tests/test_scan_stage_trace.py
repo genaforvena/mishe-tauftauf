@@ -148,7 +148,7 @@ def test_slow_clean_scan_keeps_its_stage_trace_and_fast_one_removes_it(tmp_path:
         trace("stage:snapshot:done")
         return value
 
-    with patch.object(discovery, "SLOW_SNAPSHOT_TRACE_S", 0.01):
+    with patch.object(discovery, "SLOW_STAGE_TRACE_S", 0.01):
         with patch("mishe_tauftauf.discovery.sample", side_effect=slow_sample):
             scan(tmp_path)
     # Over the threshold: the clean run keeps the trace, so the slow snapshot's stages are on disk.
@@ -159,6 +159,50 @@ def test_slow_clean_scan_keeps_its_stage_trace_and_fast_one_removes_it(tmp_path:
         scan(tmp_path)
     # Under the threshold: no new trace; the earlier slow one is still there.
     assert len(_traces(tmp_path)) == 1
+
+
+def test_slow_clean_scan_keeps_its_trace_when_only_local_readings_is_slow(tmp_path: Path) -> None:
+    value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
+
+    def slow_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        # The git-backed readings run here, after the shared snapshot stage.
+        time.sleep(0.05)
+        trace("stage:local-readings:start")
+        time.sleep(0.05)
+        trace("stage:local-readings:done")
+        return value
+
+    with patch.object(discovery, "SLOW_STAGE_TRACE_S", 0.02):
+        with patch("mishe_tauftauf.discovery.sample", side_effect=slow_sample):
+            scan(tmp_path)
+    # A fast snapshot cannot delete the trace of a slow local-readings stage: that stage is where a
+    # cut scan has stopped (2026-11-30 readings runs at 17:21 and 17:32), so its stages must survive.
+    assert len(_traces(tmp_path)) == 1
+    assert "stage:local-readings:done" in _traces(tmp_path)[0].read_text(encoding="utf-8")
+    lines = (tmp_path / "signals" / "readings-scan-timing.jsonl").read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[-1])
+    assert record["snapshot_s"] is not None and record["snapshot_s"] < 0.02
+    assert record["local_readings_s"] is not None and record["local_readings_s"] >= 0.04
+
+
+def test_fast_clean_scan_removes_its_trace_and_leaves_no_local_readings_field(tmp_path: Path) -> None:
+    value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
+
+    def fast_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        return value
+
+    with patch("mishe_tauftauf.discovery.sample", side_effect=fast_sample):
+        scan(tmp_path)
+    assert _traces(tmp_path) == []
+    # A scan that never reached the local-readings stage records the missing stage as None, not 0.
+    lines = (tmp_path / "signals" / "readings-scan-timing.jsonl").read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[-1])
+    assert record["local_readings_s"] is None
+    assert record["snapshot_s"] is not None
 
 
 def test_failed_scan_after_stack_dump_does_not_claim_success(tmp_path: Path) -> None:

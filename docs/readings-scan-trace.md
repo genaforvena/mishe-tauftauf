@@ -17,14 +17,15 @@ Each scan has its own id, and its files are keyed by that id under `$site/signal
   stage trace and the producer journal together to distinguish a slow success
   from a cut or failed scan.
 
-A scan that finishes cleanly removes its trace, unless its snapshot stage took more than
-30 s (`SLOW_SNAPSHOT_TRACE_S`) or its snapshot time is unknown. A trace is also kept when
-the producer kills the scan, or when the stack dump fired, because that trace is the only
-stage evidence of the slow run.
+A scan that finishes cleanly removes its trace, unless one of its measured stages
+(snapshot, local-readings) took more than 30 s (`SLOW_STAGE_TRACE_S`). A trace is also
+kept when the producer kills the scan, or when the stack dump fired, because that trace
+is the only stage evidence of the slow run.
 
 A completed scan appends one JSON line to
 `signals/readings-scan-timing.jsonl`, with `scan_id`, `snapshot_s` (seconds the
-snapshot stage took), `total_s` and the host lines at the snapshot's start and end.
+snapshot stage took), `local_readings_s` (seconds the local-readings stage took),
+`total_s` and the host lines at the snapshot's start and end.
 This includes scans that finish after a stack dump. Match the row to the scan ID
 in the producer journal. A missing row or timing value leaves the timing unknown.
 Use the retained trace for stage details on slow or cut scans.

@@ -7685,10 +7685,14 @@ def producer_label(home: Path, producer: object) -> str:
 
 
 SCAN_STACK_DUMP_S = 270
-# A clean scan whose snapshot stage takes longer than this keeps its stage trace: the timing line says how
-# long the snapshot ran, the trace says where the time went (2026-11-28: a 71.8 s clean snapshot left no trace).
-SLOW_SNAPSHOT_TRACE_S = 30.0
 """Seconds into a scan before its thread stacks are dumped; the readings producer cuts at 300 s."""
+
+# A clean scan whose snapshot or local-readings stage takes longer than this keeps its stage trace:
+# the timing row says how long the stage ran, the trace says where the time went (2026-11-28: a 71.8 s
+# clean snapshot left no trace; 2026-11-30 three readings runs hit the producer's 300 s cut, one stopped
+# inside stage:snapshot and one inside _head_rewinds, so a slow local-readings stage must stay retained).
+SLOW_STAGE_TRACE_S = 30.0
+"""A clean scan keeps its stage trace when a measured stage (snapshot, local-readings) exceeds this."""
 
 
 def _no_trace(_event: str) -> None:
@@ -7721,18 +7725,19 @@ def _scan_trace(path: Path, started: float, event: str) -> None:
         pass  # tracing is evidence, never a reason to fail the scan
 
 
-def _keep_scan_timing(home: Path, trace_path: Path, scan_id: str) -> float | None:
-    """Append one line per clean scan to signals/readings-scan-timing.jsonl: the snapshot stage's seconds and
-    the io/memory pressure lines at its start and end. Clean traces are otherwise deleted, so without this
-    the snapshot cost is only visible on overruns. Returns the snapshot seconds, or None when unknown.
-    Failure to record is never a reason to fail the scan."""
+def _keep_scan_timing(home: Path, trace_path: Path, scan_id: str) -> tuple[float | None, float | None]:
+    """Append one line per clean scan to signals/readings-scan-timing.jsonl: the snapshot and
+    local-readings stages' seconds and the io/memory pressure lines at the snapshot's start and end.
+    Clean traces are otherwise deleted, so without this both stage costs are only visible on overruns.
+    Returns (snapshot seconds, local-readings seconds), each None when unknown. Failure to record is
+    never a reason to fail the scan."""
     try:
         record = {"scan_id": scan_id, **host_stage_text.snapshot_timing(trace_path.read_text(encoding="utf-8"))}
         with (home / "signals" / "readings-scan-timing.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
-        return record.get("snapshot_s")
+        return record.get("snapshot_s"), record.get("local_readings_s")
     except (OSError, ValueError):
-        return None
+        return None, None
 
 
 def scan(home: Path) -> Path:
@@ -7804,9 +7809,14 @@ def scan(home: Path) -> Path:
         _notify_scan(home, snapshot, previous, artifact)
         attempt["status"] = "succeeded"
         _write_attempt(home, attempt)
-        snapshot_s = _keep_scan_timing(home, trace_path, scan_id)
-        # Retain the trace when a stack dump fired or the snapshot itself was slow.
-        if not _stack_dump_fired(stack_path) and (snapshot_s is None or snapshot_s <= SLOW_SNAPSHOT_TRACE_S):
+        snapshot_s, local_readings_s = _keep_scan_timing(home, trace_path, scan_id)
+        # Retain the trace when a stack dump fired, or when a measured stage ran over the slow
+        # threshold. An unmeasured stage (None) cannot prove slowness, so it deletes as before: the
+        # local-readings stage is added because a cut scan has stopped there (2026-11-30, 17:21 and
+        # 17:32 readings runs), and its slow stages must survive the clean scan.
+        if not _stack_dump_fired(stack_path) and not any(
+                stage_s is not None and stage_s > SLOW_STAGE_TRACE_S
+                for stage_s in (snapshot_s, local_readings_s)):
             trace_path.unlink(missing_ok=True)
     except Exception as error:
         trace(f"failed {type(error).__name__} at {attempt.get('stage')}")

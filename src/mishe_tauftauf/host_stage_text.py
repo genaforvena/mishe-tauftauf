@@ -33,7 +33,13 @@ def snapshot_timing(trace_text: str) -> dict:
     """Snapshot stage seconds and whole-scan seconds from one scan's stage trace.
 
     Each line is ``<epoch> +<elapsed>s <event> | <host sample>``; the stage events are the ones
-    discovery.py writes. Missing stage events read as None rather than failing the caller."""
+    discovery.py writes. Missing stage events read as None rather than failing the caller.
+
+    ``local_readings_s`` times the ``stage:local-readings`` window, which holds the git-backed
+    readings (head-rewinds, disk trend, space light). A slow scan's cost sits there as often as in
+    the snapshot, and the snapshot-only timing record cannot show it (2026-11-30: three readings
+    runs cut at 300 s, the stopped ones naming ``stage:snapshot`` and ``_head_rewinds`` in turns).
+    """
     events: dict[str, tuple[float, str]] = {}
     for line in trace_text.splitlines():
         parts = line.split(" ", 2)
@@ -43,9 +49,13 @@ def snapshot_timing(trace_text: str) -> dict:
         events[event] = (float(parts[1].removeprefix("+").removesuffix("s")), host)
     start = events.get("stage:snapshot:start")
     done = events.get("stage:snapshot:done")
+    local_start = events.get("stage:local-readings:start")
+    local_done = events.get("stage:local-readings:done")
     total = max((elapsed for elapsed, _ in events.values()), default=None)
     return {
         "snapshot_s": round(done[0] - start[0], 3) if start and done else None,
+        "local_readings_s": (round(local_done[0] - local_start[0], 3)
+                             if local_start and local_done else None),
         "total_s": round(total, 3) if total is not None else None,
         "snapshot_start_host": start[1] if start else None,
         "snapshot_done_host": done[1] if done else None,
