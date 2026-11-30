@@ -48,7 +48,7 @@ From 2026-11-30 onward, escalated rows also keep the model's offered answer as `
 `checks/commit-risk-escalation-evidence.py --home SITE` watches that contract for rows stamped after the first release that wrote them (8078708e, delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escalation row keeps `label: null` with a `proposed_label` and `probabilities`; it reports FAIL naming the commit when one loses them, and UNKNOWN when there is no post-cutoff escalation row or the ledger cannot be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data a later calibration needs.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
-`env PYTHONPATH=src .venv/bin/python -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
+`env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
 The recorder accepts only an escalation whose `label` is null and whose `proposed_label` is a string;
 repeating the same label is a no-op, while a missing row, a decided row, a row without the model
 proposal or a conflicting label is refused. A mind that judges none of the four labels to fit may
