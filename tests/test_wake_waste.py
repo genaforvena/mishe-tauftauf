@@ -47,6 +47,15 @@ def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     _, hard_msg, _ = mod.evaluate([ev(wake="hard")], tmp_path, NOW)
     assert "silent stall" not in hard_msg
 
+def test_context_overflow_is_named_distinctly(tmp_path):
+    # 2026-11-30: inkling-2-mini wakes discarded when the prompt exceeds its context window
+    # (commit 2840ac6b) were classified as generic no-yield; name the cause.
+    reason = "engine timed out: prompt exceeds the available context (106724 > 96000 estimated tokens)"
+    code, msg, _ = mod.evaluate([ev(wake="overflow", reason=reason)], tmp_path, NOW)
+    assert code == 2 and "context overflow" in msg
+    _, plain_msg, _ = mod.evaluate([ev(wake="plain")], tmp_path, NOW)
+    assert "context overflow" not in plain_msg
+
 def test_repeat_cool_off_names_recovery_scope_after_two_losses(tmp_path):
     # 2026-11-30: a docs silent stall cooled only its role; genome reused the candidate 2.5 min later.
     first = ev(wake="stall", at=NOW - 600, reason="silent 600s before the 1800s deadline (no live child)",
