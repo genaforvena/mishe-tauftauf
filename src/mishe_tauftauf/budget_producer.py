@@ -69,7 +69,7 @@ def native_claude_windows(tap, now, malformed: list | None = None) -> dict:
     """Claude windows from the native tap. used_percentage is 0..100; a window with any
     non-numeric field is omitted (a null resets_at once crashed the reader)."""
     windows = {}
-    if not isinstance(tap, dict) or tap.get("state") != "FRESH" or tap.get("source") != "claude-native-usage":
+    if not isinstance(tap, dict) or tap.get("source") != "claude-native-usage":
         return windows
     for window, key in WINDOW_TAP_KEYS.items():
         x = tap.get(key)
@@ -217,15 +217,23 @@ def build_accounts(status: dict | None, tap, now: float, burn: dict | None = Non
     if bad:
         accounts["claude"]["malformed"] = bad
     reason = tap.get("error") if isinstance(tap, dict) else None
-    if isinstance(reason, str) and reason and not claude:
-        # Why the account has no window at all: the tap's own diagnosis (2026-11-17: the native
-        # sample's idle five_hour window reports no reset, so the whole account published as
-        # UNREADABLE and every consumer could only repeat "unreadable", never the cause).
+    if isinstance(reason, str) and reason:
+        # Why the account is not fully measured: the tap's own diagnosis, named whenever the tap gives
+        # one. It was once published only when no window mapped at all (2026-11-17: an idle five_hour
+        # window made the account UNREADABLE with no cause, so every consumer could only repeat
+        # "unreadable"). With per-window mapping the reason is what tells a reader WHICH window is
+        # unproven while the others still read the account (2026-11-30).
         accounts["claude"]["reason"] = reason[:200]
     for name, row in accounts.items():
         _attach_burn(row["windows"], name, burn, now)
         states = {w["state"] for w in row["windows"].values()}
         row["state"] = "UNREADABLE" if not row["windows"] or row.get("malformed") else "FRESH" if states == {"FRESH"} else "STALE"
+    # The native tap's own label still gates the account: an UNKNOWN sample keeps a published window's
+    # own FRESH state, but the ACCOUNT is STALE, because one of its windows is unproven (2026-11-30: an
+    # idle five_hour window reported no reset, and a FRESH account label would have told every consumer
+    # the claude budget was fully measured when its session window was not).
+    if accounts["claude"]["windows"] and tap.get("state") not in (None, "FRESH") and isinstance(tap, dict):
+        accounts["claude"]["state"] = "STALE"
     return accounts
 
 

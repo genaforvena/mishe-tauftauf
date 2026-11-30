@@ -68,11 +68,21 @@ def test_old_observation_is_stale_even_with_future_reset():
     assert accounts["claude"]["windows"]["5h"]["state"] == "STALE"
 
 
-def test_unknown_or_missing_tap_is_unreadable_never_fresh():
-    for bad in (None, {}, tap(state="UNKNOWN"), tap(source="other")):
+def test_missing_or_foreign_tap_is_unreadable_never_fresh():
+    # No tap, or one this site did not collect, proves nothing: no window and no FRESH account.
+    for bad in (None, {}, tap(source="other")):
         accounts = bp.build_accounts(None, bad, NOW)
         assert accounts["claude"]["state"] == "UNREADABLE"
         assert accounts["claude"]["windows"] == {}
+
+
+def test_non_fresh_tap_with_no_usable_window_stays_unreadable():
+    # A non-FRESH sample that maps no window at all is missing evidence, not a clean reading.
+    accounts = bp.build_accounts(None, tap(state="UNKNOWN", error="five_hour reset not yet reported; sample not trusted",
+                                           seven_day=None, five_hour=None), NOW)
+    assert accounts["claude"]["state"] == "UNREADABLE"
+    assert accounts["claude"]["windows"] == {}
+    assert accounts["claude"]["reason"] == "five_hour reset not yet reported; sample not trusted"
 
 
 def test_engine_account_uses_remaining_and_keeps_its_own_provider():
@@ -645,13 +655,21 @@ def test_decision_line_bad_config_is_unknown_not_default(tmp_path):
     assert line["reason"].startswith("decision config unreadable")
 
 
-def test_non_fresh_tap_publishes_no_window_but_keeps_its_cause():
-    # The fail-closed rule stays: a non-FRESH native sample publishes no claude window. What it must
-    # also publish is why (2026-11-17: an idle five_hour window made the account UNREADABLE with no
-    # cause, so every consumer could only repeat "account state UNREADABLE").
-    accounts = bp.build_accounts(None, tap(state="UNKNOWN", error="five_hour reset not yet reported; sample not trusted"), NOW)
-    assert accounts["claude"]["state"] == "UNREADABLE"
-    assert accounts["claude"]["windows"] == {}
+def test_non_fresh_tap_publishes_the_windows_it_can_prove_and_keeps_its_cause():
+    # The fail-closed rule per WINDOW: a native sample whose five_hour window reports no reset (an idle
+    # session that just reset, 2026-11-30) publishes five_hour never — a 0% reading with no reset time
+    # proves neither. The same sample still carries a valid seven_day window, and publishing it is the
+    # only evidence a reader has that the account is measurable at all: before this rule the whole
+    # account went UNREADABLE with the five_hour cause and the healthy 7d reading was discarded too,
+    # so every consumer repeated one window's reason for 12 h.
+    accounts = bp.build_accounts(None, tap(state="UNKNOWN", error="five_hour reset not yet reported; sample not trusted", five_hour=None), NOW)
+    assert "5h" not in accounts["claude"]["windows"]
+    assert accounts["claude"]["windows"]["7d"]["used"] == pytest.approx(0.99)
+    assert accounts["claude"]["windows"]["7d"]["reset_at"] == NOW + 3600
+    assert accounts["claude"]["windows"]["7d"]["state"] == "FRESH"
+    # The account is STALE, not FRESH: its 5h window is unproven, so no consumer may read the account as
+    # fully measured. What it must publish is the 7d reading and the reason, so a reader sees which window.
+    assert accounts["claude"]["state"] == "STALE"
     assert accounts["claude"]["reason"] == "five_hour reset not yet reported; sample not trusted"
 
 

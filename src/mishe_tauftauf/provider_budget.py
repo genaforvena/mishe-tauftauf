@@ -32,9 +32,31 @@ def evaluate(rows, account, *, now):
             # while the missing piece was its idle five_hour window).
             return "UNKNOWN", f"budget collection or accounting incomplete: {r['error']}"
     selected = [r for r in rows if r.get("account") == account]
-    if (len(selected) != 2 or any(r.get("window") not in ("5h", "7d") for r in selected)
-            or {r["window"] for r in selected} != {"5h", "7d"}):
+    observed = {r.get("window") for r in selected}
+    missing = [w for w in ("5h", "7d") if w not in observed]
+    if len(selected) != len(observed) or any(r.get("window") not in ("5h", "7d") for r in selected):
         return "UNKNOWN", "provider windows missing or duplicated"
+    if missing:
+        # The windows this account did observe are still read: a missing window is named, and what
+        # remains is evaluated against the same policy (2026-11-30: an idle native five_hour that
+        # reports no reset is genuinely unmeasured, and its absence must not turn the healthy 7d
+        # reading into a bare UNKNOWN with no reading at all).
+        for row in selected:
+            used, reset = row.get("used"), row.get("reset")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (used, reset)):
+                return "UNKNOWN", "provider quota is malformed"
+            try:
+                valid = math.isfinite(used) and 0 <= used <= 1 and math.isfinite(reset) and reset > now
+            except OverflowError:
+                valid = False
+            if not valid or row.get("state") != "FRESH":
+                return "UNKNOWN", "provider quota is missing, stale or malformed"
+            if row.get("verdict") not in ("ok", "LOW", "RUNS OUT BEFORE RESET"):
+                return "UNKNOWN", "provider forecast is unavailable"
+        holding = [f"{r['window']} {r['verdict']} ({r['used']:.0%} used)"
+                   for r in selected if r["verdict"] != "ok"]
+        return "UNKNOWN", (f"provider window unobserved: {', '.join(missing)}"
+                           + (f"; held: {', '.join(holding)}" if holding else ""))
     for row in selected:
         used, reset = row.get("used"), row.get("reset")
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (used, reset)):
@@ -99,19 +121,23 @@ def rows_from_engine_budget(home, now):
         return [dict(error="engine/budget.json has no accounts")]
     rows = []
     for account, body in accounts.items():
-        if not isinstance(body, dict) or body.get("state") != "FRESH":
-            if isinstance(body, dict):
-                detail = f"{account}: account state {body.get('state')}"
-                reason = body.get("reason")
-                if isinstance(reason, str) and reason:
-                    detail += f" ({reason})"
-            else:
-                detail = f"{account}: account state malformed"
+        if not isinstance(body, dict):
+            rows.append(dict(account=account, error=f"{account}: account state malformed"))
+            continue
+        # A STALE account still reads the windows it did observe: an account whose one unproven
+        # window (an idle native five_hour with no reset) must become a per-window STALE row, not an
+        # account-level error that hides the healthy 7d reading (2026-11-30).
+        if body.get("state") not in ("FRESH", "STALE"):
+            detail = f"{account}: account state {body.get('state')}"
+            reason = body.get("reason")
+            if isinstance(reason, str) and reason:
+                detail += f" ({reason})"
             rows.append(dict(account=account, error=detail))
             continue
         windows = body.get("windows")
         if not isinstance(windows, dict) or not windows:
-            rows.append(dict(account=account, error=f"{account}: FRESH account has no windows observed"))
+            # Missing evidence, not a clean reading, whatever the account's label (2026-11-12 counterexample).
+            rows.append(dict(account=account, error=f"{account}: account has no windows observed"))
             continue
         for window, x in windows.items():
             if not isinstance(x, dict):
