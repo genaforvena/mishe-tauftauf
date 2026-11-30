@@ -1,3 +1,6 @@
+import fcntl
+import time
+
 from fnmatch import fnmatchcase
 from mishe_tauftauf import arm
 
@@ -226,6 +229,54 @@ def test_concurrent_rearms_serialise_so_no_arm_cancels_its_peer(monkeypatch, tmp
     names = [name for name, _ in log]
     assert set(names) == {"a", "b"}
     assert names == sorted(names)                    # every "a" call precedes every "b" call
+
+def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_path):
+    """A dead holder must not kill every arming producer at systemd's 60 s start timeout."""
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.2)
+    calls = []
+    monkeypatch.setattr(arm.subprocess, "run", lambda argv, **kw: calls.append(argv))
+    try:
+        started = time.monotonic()
+        try:
+            arm.systemd_scheduler(2_000_000_000.0, command=["python", "due"], lock=lock)
+        except TimeoutError as exc:
+            assert "next-due.lock" in str(exc) and "0.2s" in str(exc)
+        else:
+            raise AssertionError("a wedged lock must fail, not arm")
+        assert time.monotonic() - started < 2
+        assert not calls                      # no stop/start outside the lock
+    finally:
+        holder.close()
+
+
+def test_replacement_lock_proceeds_after_holder_releases(tmp_path):
+    """Bounded polling must still serialise a contending arm behind the holder."""
+    import threading
+
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    entered = []
+    done = threading.Event()
+
+    def arm_once():
+        try:
+            with arm.replacement_lock(lock):
+                entered.append(True)
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=arm_once)
+    thread.start()
+    time.sleep(0.1)
+    assert not entered
+    holder.close()
+    assert done.wait(2)
+    thread.join(2)
+    assert entered == [True]
 
 
 def _listing(*rows):

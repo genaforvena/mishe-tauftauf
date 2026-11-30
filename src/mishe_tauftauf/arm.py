@@ -21,7 +21,14 @@ from .timestamp_text import decode_listed_next_instants
 TIMER_UNIT = "mishe-next-due"
 # An arm without --home cannot attribute a tagged timer to a plant. Its own namespace
 # keeps the pending glob from matching - and stopping - another plant's tagged timer.
+
 UNTAGGED_BASE = f"{TIMER_UNIT}-local"
+# A wedged holder used to block every arming producer until systemd's 60 s start timeout killed it
+# (2026-11-30 13:07Z: vpn, wifi, probe-shape, device-reach and singbox-stream all Result=timeout
+# after their probes had finished GREEN). Wait long enough for a normal replacement, then fail with
+# a diagnostic; a dead holder must not look like a slow network or a hung producer.
+LOCK_WAIT_SECONDS = 20.0
+LOCK_POLL_SECONDS = 0.05
 
 
 def timer_base(home: str | Path | None) -> str:
@@ -56,21 +63,36 @@ def _pending_timers(base: str) -> list[str]:
 
 
 @contextmanager
-def _replacement_lock(lock: Path | None):
-    """Serialise the stop-then-start replacement across processes.
+def replacement_lock(lock: Path | None, *, timeout: float | None = None):
+    """Serialise the stop-then-start replacement across processes, with a bounded wait.
 
     Without it two arms interleave: A starts its fresh transient timer (the start job is
     pending, so ``systemctl list-units --type=timer --all`` already shows it) and B's
     ``systemctl stop`` cancels A's pending start job, so A's ``systemd-run`` returns rc=1
     and the producer that armed fails (2026-11-11 00:52:46Z delivery-requests, 01:50:07Z
     household-daylight). ``None`` keeps callers that never touch systemd lock-free.
+
+    A holder that never returns used to block every arming producer until systemd killed it
+    (2026-11-30 13:07Z). After ``timeout`` seconds the wait raises TimeoutError with the lock
+    path: the producer fails visibly instead of looking hung, and the detector reports
+    UNKNOWN because it takes the same lock. ``timeout=None`` reads LOCK_WAIT_SECONDS at call
+    time so the live wait can be narrowed in tests.
     """
     if lock is None:
         yield
         return
+    wait = LOCK_WAIT_SECONDS if timeout is None else timeout
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"next-due lock {lock} held after {wait:.1f}s; arming skipped")
+                time.sleep(LOCK_POLL_SECONDS)
         yield
 
 
@@ -126,7 +148,7 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
     from an old-release process still names the pin. It defaults to this process's release."""
     root = str(Path(source).resolve()) if source else _source_root()
     base = timer_base(_command_home(command))
-    with _replacement_lock(lock):
+    with replacement_lock(lock):
         now = time.time()
         # A genuinely upcoming time keeps its precision (at least a second out); one that is already overdue backs off.
         when = None if epoch is None else (max(epoch, now + 1) if epoch > now

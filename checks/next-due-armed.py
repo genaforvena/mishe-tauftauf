@@ -16,35 +16,21 @@ Exit status:
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf.arm import timer_base  # noqa: E402
+from mishe_tauftauf.arm import replacement_lock, timer_base  # noqa: E402
 
 GRACE_S = 300.0
-# The scheduler (arm.systemd_scheduler) holds this lock across its stop-then-start replacement.
-# Listing timers outside it can sample the gap between the two and report a timer as never armed.
-LOCK_NAME = "next-due.lock"
-
-
-@contextmanager
-def replacement_lock(home: Path):
-    lock = home / LOCK_NAME
-    with lock.open("a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
-
 
 def list_timers(home: Path) -> tuple[int, list[str]]:
     try:
         prefix = f"{timer_base(home)}-"
-        with replacement_lock(home):
+        with replacement_lock(home / "next-due.lock"):
             done = subprocess.run(["systemctl", "--user", "list-timers", "--all", "--no-legend", "--plain",
                                    f"{prefix}*.timer"],
                                   capture_output=True, text=True, timeout=30)

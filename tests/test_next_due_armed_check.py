@@ -1,8 +1,11 @@
 """checks/next-due-armed.py: RED when the due-time timer is not armed; UNKNOWN when it cannot tell."""
+import fcntl
 import importlib.util
 import json
 import subprocess
 import sys
+import threading
+import time
 from fnmatch import fnmatchcase
 from hashlib import sha256
 from pathlib import Path
@@ -13,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('next_due_armed', REPO / 'checks/next-due-armed.py')
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
+from mishe_tauftauf import arm  # noqa: E402
 
 NOW = 1_794_123_000.0
 
@@ -111,14 +115,10 @@ def test_cli_checks_arming_for_this_home(tmp_path, monkeypatch, listing, manager
 
 
 def test_timer_listing_waits_for_scheduler_replacement_lock(tmp_path, monkeypatch):
-    # The scheduler stops and starts the timer under next-due.lock; sampling outside it sees a false "never armed".
-    locked = []
-    real_flock = check.fcntl.flock
-
-    def recording_flock(fd, op):
-        locked.append(op)
-        return real_flock(fd, op)
-
+    # Sampling outside the scheduler's stop/start can report a false "never armed".
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     timer = timer_name(tmp_path)
 
     class Done:
@@ -126,10 +126,39 @@ def test_timer_listing_waits_for_scheduler_replacement_lock(tmp_path, monkeypatc
         stdout = f'Thu 2026 {timer} {timer.removesuffix(".timer")}.service\n'
         stderr = ''
 
-    monkeypatch.setattr(check.fcntl, 'flock', recording_flock)
-    monkeypatch.setattr(check.subprocess, 'run', lambda *a, **k: Done())
-    code, timers = check.list_timers(tmp_path)
-    assert code == 0
-    assert timers == [timer]
-    assert locked and locked[0] == check.fcntl.LOCK_EX
-    assert (tmp_path / check.LOCK_NAME).exists()
+    monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: Done())
+    result = {}
+
+    def listed():
+        try:
+            result["value"] = check.list_timers(tmp_path)
+        except Exception as exc:
+            result["error"] = exc
+
+    thread = threading.Thread(target=listed)
+    thread.start()
+    time.sleep(0.1)
+    assert thread.is_alive()          # still waiting for the holder
+    holder.close()
+    thread.join(2)
+    assert not thread.is_alive()
+    assert "error" not in result
+    assert result["value"] == (0, [timer])
+    assert lock.exists()
+
+
+def test_wedged_lock_is_unknown_not_a_false_red(tmp_path, monkeypatch):
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.2)
+    calls = []
+    monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: calls.append(a))
+    try:
+        started = time.monotonic()
+        code, lines = check.list_timers(tmp_path)
+        assert time.monotonic() - started < 2
+        assert code == 3 and any("lock" in line for line in lines)
+        assert not calls
+    finally:
+        holder.close()
