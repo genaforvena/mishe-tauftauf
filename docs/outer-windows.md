@@ -109,10 +109,9 @@ count. Read the scope rather than inferring it from the cause: a role-only cool 
 selectable by another role, while an all-role cool holds it for everyone. A first timeout of a wake
 whose engine stayed alive until the deadline is recorded `role`; a repeat, and an exit without a
 yield, cool the candidate for every role, with the wait doubled on repeats up to four windows.
-A no-yield outcome records the duration and repeat count but no scope field, so no recovery note is
-shown for it even though the router cooled the key globally; the cooled key is in
-`SITE_HOME/engine/routing-state.json`. The note describes what the router recorded, not proof that
-the model is healthy when the wait ends.
+A no-yield outcome now records `scope: "all"` (the router cools the key globally), along with the
+duration and repeat count; the cooled key is in `SITE_HOME/engine/routing-state.json`.
+The note describes what the router recorded, not proof that the model is healthy when the wait ends.
 
 Recover the last investigated RED sample and its UTC time from the producer journal.
 Each run replaces the detail file, so use the journal for earlier samples.
