@@ -81,6 +81,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -463,6 +464,111 @@ def _fmt_decisions(counts) -> str:
     return "/".join(str(counts.get(name, 0)) for name in ("V", "N", "S"))
 
 
+CALM_PSI_BAR = 10.0
+USER_TIME_GAP_BAR = 0.20
+
+
+def _history_rows(home: Path) -> tuple[list[dict], str | None]:
+    """Read retained measurement samples; malformed or missing input stays visible."""
+    path = home / ARTIFACT_DIR / "rust-measurement-history.jsonl"
+    try:
+        lines = path.read_text().splitlines()
+    except OSError as exc:
+        return [], f"measurement history unavailable: {exc.strerror or exc}"
+    rows = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            return rows, f"measurement history line {number} is malformed: {exc.msg}"
+        if not isinstance(row, dict):
+            return rows, f"measurement history line {number} is not an object"
+        rows.append(row)
+    return rows, None
+
+
+def _finite_number(value) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _calm(reading: dict) -> bool:
+    for side in ("before", "after"):
+        cpu = reading.get(f"cpu_pressure_some_avg10_{side}")
+        io = reading.get(f"io_pressure_some_avg10_{side}")
+        if not (_finite_number(cpu) and _finite_number(io)):
+            return False
+        if cpu >= CALM_PSI_BAR or io >= CALM_PSI_BAR:
+            return False
+    return True
+
+
+def _role_reading(row: dict, role: str) -> dict | None:
+    readings = row.get("readings")
+    if not isinstance(readings, list):
+        return None
+    return next((r for r in readings
+                 if isinstance(r, dict) and r.get("role") == role), None)
+
+
+def _records_user(reading: dict) -> float | None:
+    children = reading.get("child_cpu_split_by_exe")
+    records = children.get("mishe-records") if isinstance(children, dict) else None
+    user = records.get("user") if isinstance(records, dict) else None
+    return user if _finite_number(user) and user > 0 else None
+
+
+def _pin_of(row: dict) -> str | None:
+    release = row.get("release")
+    pin = release.get("commit") if isinstance(release, dict) else None
+    return pin if isinstance(pin, str) and pin else None
+
+
+def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
+    """Open only on a calm, same-pin, equal-decision pair over the 20% bar."""
+    if history_error:
+        return {"state": "unknown", "reason": history_error,
+                "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
+                "max_user_gap": None}
+    ordered = sorted((row for row in rows
+                      if isinstance(row, dict) and isinstance(row.get("measured_at"), str)),
+                     key=lambda row: row["measured_at"])
+    by_pin: dict[str, list[dict]] = {}
+    for row in ordered:
+        pin = _pin_of(row)
+        if pin:
+            by_pin.setdefault(pin, []).append(row)
+
+    gaps = []
+    for group in by_pin.values():
+        for first, second in zip(group, group[1:]):
+            for role in ("senses", "genome"):
+                a, b = _role_reading(first, role), _role_reading(second, role)
+                if not a or not b or not _calm(a) or not _calm(b):
+                    continue
+                decisions = a.get("record_decisions")
+                if not isinstance(decisions, dict) or decisions != b.get("record_decisions"):
+                    continue
+                user_a, user_b = _records_user(a), _records_user(b)
+                if user_a is None or user_b is None:
+                    continue
+                gaps.append(abs(user_a - user_b) / max(user_a, user_b))
+
+    if not gaps:
+        return {"state": "unknown",
+                "reason": "no calm same-pin equal-decision pair in retained history",
+                "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
+                "max_user_gap": None}
+    largest = max(gaps)
+    opened = largest > USER_TIME_GAP_BAR
+    return {"state": "open" if opened else "closed",
+            "reason": (f"largest comparable records user-time gap is {largest:.1%}"),
+            "user_gap_bar": USER_TIME_GAP_BAR, "pairs": len(gaps),
+            "max_user_gap": largest}
+
+
 def _fold_context(readings, guard) -> str:
     """The published quiet-host discriminators, with each PSI source labelled."""
     return "; ".join(
@@ -601,6 +707,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_artifact:
         measured_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        history_rows, history_error = _history_rows(home)
+        current_row = {
+            "measured_at": measured_at,
+            "release": release,
+            "readings": readings,
+            "binaries": provenance,
+        }
+        pair_state = calm_pair_state(history_rows + [current_row],
+                                     history_error=history_error)
+        summary += f" [records calm pair {pair_state['state']}: {pair_state['reason']}]"
         out = home / ARTIFACT_DIR / "rust-measurement-latest.json"
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -614,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
                 "over": over,
                 "disagree": disagree,
                 "binaries": provenance,
+                "calm_pair": pair_state,
             }, indent=1) + "\n")
         except OSError as exc:
             print(f"rust-measurement: artifact not written: {exc.strerror or exc}", file=sys.stderr)
@@ -629,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
             "disagree": disagree,
             "raced": raced,
             "binaries": provenance,
+            "calm_pair": pair_state,
         })
 
     if disagree:

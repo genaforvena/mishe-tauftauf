@@ -634,3 +634,27 @@ Two calm same-pin folds with equal record decisions and >20% records user-time
 gap, or a full-fold/failed-read row in `wake-mail.jsonl`, still open the slice;
 the 21:48Z host (load1 12.12) was not calm enough to force folds inside the
 wake, so the calm pair remains UNKNOWN here.
+
+### 10.79 The records reopen rule is now deterministic (2026-11-30)
+
+The retained history at this wake had 329 samples across 201 release pins, with
+22 samples carrying IO PSI. Only one same-pin pair had equal record decisions
+and calm CPU and IO pressure: genome on `f37dd8f4e` at 09:03Z and 10:04Z. Its
+`mishe-records` user time moved from 1.089 to 1.135 CPU-s, a 4.1% gap, below
+the 20% reopen bar. The latest sample (21:16:13Z on `9d2c4961`) had CPU PSI
+20.55–34.66 and was not calm. No retained measurement opens the records slice.
+
+`checks/rust-measurement.py` now derives `calm_pair.state` from retained
+samples and publishes it with each latest result. `open` requires a same-pin
+pair with equal record decisions, both CPU and IO `some avg10` values below 10
+on both sides, valid positive records-child user times, and a gap strictly over
+20%. A comparable history with no gap over the bar is `closed`; missing or
+malformed history, or no qualifying pair yet, is `unknown`. The state is
+diagnostic and does not change the duty's GREEN/RED/UNKNOWN verdict. Focused
+tests cover the threshold, same-pin/equal-decision requirement, calm-host bar,
+and missing or malformed history.
+
+This is committed-source logic only until the ordinary release cadence
+promotes it and the scheduled measurement producer writes a fresh result with
+`calm_pair`. The next observation is that result and the signal's freshness;
+do not infer delivery from this test or commit.

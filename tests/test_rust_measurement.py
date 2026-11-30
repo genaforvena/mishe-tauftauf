@@ -40,6 +40,70 @@ def check_module():
     return module
 
 
+def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
+                   system=1.0):
+    return {
+        "measured_at": when,
+        "release": {"commit": pin},
+        "readings": [{
+            "role": "genome",
+            "record_decisions": decisions if decisions is not None else {"V": 2, "N": 1, "S": 0},
+            "cpu_pressure_some_avg10_before": cpu,
+            "cpu_pressure_some_avg10_after": cpu,
+            "io_pressure_some_avg10_before": io,
+            "io_pressure_some_avg10_after": io,
+            "child_cpu_split_by_exe": {
+                "mishe-records": {"user": user, "system": system},
+            },
+        }],
+    }
+
+
+def test_calm_pair_opens_only_above_the_user_time_gap_bar():
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.251)]
+    state = mod.calm_pair_state(rows)
+    assert state["state"] == "open"
+    assert state["max_user_gap"] > 0.20
+
+
+def test_calm_pair_at_the_gap_bar_is_closed():
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.25)]
+    assert mod.calm_pair_state(rows)["state"] == "closed"
+
+
+@pytest.mark.parametrize("rows", [
+    [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0),
+     _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 2.0)],
+    [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+     _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 2.0,
+                    decisions={"V": 1, "N": 1, "S": 0})],
+    [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+     _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 2.0, io=10.0)],
+    [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+     _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 2.0, io=None)],
+])
+def test_non_comparable_or_non_calm_samples_are_unknown(rows):
+    assert check_module().calm_pair_state(rows)["state"] == "unknown"
+
+
+def test_unreadable_or_malformed_history_is_unknown(tmp_path):
+    mod = check_module()
+    home = tmp_path / "site"
+    home.mkdir()
+    rows, error = mod._history_rows(home)
+    assert rows == [] and error
+    history = home / mod.ARTIFACT_DIR / "rust-measurement-history.jsonl"
+    history.parent.mkdir(parents=True)
+    history.write_text('{"measured_at":\n')
+    rows, error = mod._history_rows(home)
+    assert rows == [] and error
+    assert mod.calm_pair_state(rows, history_error=error)["state"] == "unknown"
+
+
 def test_missing_home_is_unknown(tmp_path):
     proc = run(tmp_path / "absent")
     assert proc.returncode == 3
