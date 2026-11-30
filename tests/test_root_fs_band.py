@@ -40,13 +40,25 @@ def test_no_probes_in_the_last_hour_is_not_rising():
     assert code == 0 and "not rising" in lines[0] and "worst" not in lines[0]
 
 
-def test_red_line_names_worst_fsync_and_its_age():
+def test_red_line_dates_the_worst_and_the_newest_probe_separately():
     recent = [slow(NOW - 360 - k, total=1.5) for k in range(5)]
     records = [minute()] + baseline_quiet() + recent + [slow(NOW - 400, total=2.75)]
     code, lines = mod.evaluate(records, NOW)
     assert code == 2
-    assert "worst 2.75s" in lines[0]
+    assert "worst 2.75s (7 min ago)" in lines[0]
     assert "most recent 6 min ago" in lines[0]
+
+
+def test_old_worst_is_not_reported_as_a_fresh_stall():
+    # 2026-11-30: a 5.61 s stall 24 min old sat in the window while 2.4/2.8 s probes
+    # kept arriving. The detail used to read "worst 5.61s, most recent 2 min ago",
+    # which made the old stall look fresh.
+    recent = [slow(NOW - 120 - k, total=2.8) for k in range(5)]
+    records = [minute()] + baseline_quiet() + recent + [slow(NOW - 1500, total=5.61)]
+    code, lines = mod.evaluate(records, NOW)
+    assert code == 2
+    assert "worst 5.61s (25 min ago)" in lines[0]
+    assert "most recent 2 min ago" in lines[0]
 
 
 def test_rise_to_twelve_against_flat_median_is_red():

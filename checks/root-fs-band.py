@@ -9,8 +9,8 @@ cliff detector: 14 of 68 cliff episodes had no rising minute in the prior hour, 
 root-fs-stall stays the RED for the cliff. This detector promotes the rise to its own
 verdict instead of leaving it on a quiet line. Earlier backtests that used the per-minute
 `slow` summary counted probes >= 0.3 s, not >= 1 s, and understated the lead.
-Its line also names the worst 1 s+ fsync in the window and how long ago it happened, so a reader
-can tell whether the rise is still live.
+Its line also names the worst 1 s+ fsync in the window with its age and the newest one's age, so a
+reader can tell whether the worst stall is old while the band still rises on later, smaller probes.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
 twice the 6 h median and at least 5. It is stateless: each run decides from the window.
@@ -35,15 +35,16 @@ _SPEC.loader.exec_module(stall)
 
 
 def band_detail(seen: list[dict], now: float) -> str:
-    """Worst and newest 1 s+ root fsync inside the rate window, for lead-time reading."""
+    """Worst and newest 1 s+ root fsync inside the rate window, each with its age."""
     slow = [r for r in seen if r.get("event") == "slow"
             and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
             and now - r["at"] < stall.RATE_WINDOW_S]
     if not slow:
         return ""
-    worst = max(r["total"] for r in slow)
-    last = max(r["at"] for r in slow)
-    return f"; worst {worst:.2f}s, most recent {(now - last) / 60:.0f} min ago"
+    worst = max(slow, key=lambda r: r["total"])
+    last = max(slow, key=lambda r: r["at"])
+    return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
+            f"most recent {(now - last['at']) / 60:.0f} min ago")
 
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
