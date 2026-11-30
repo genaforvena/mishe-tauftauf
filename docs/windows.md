@@ -44,7 +44,9 @@ lightly redacted (speech text hidden, names replaced). The first line states its
 numbers only, frames deleted, UNKNOWN when unvalidated. Both cameras here report an 8×6 brightness
 map and nothing more, and "presence" stays UNKNOWN because no reading is shown as true until it
 has been scored against what the household actually says. Below the cameras are the phones, the
-sound level (no speech is kept), the daylight and a provisional daily rhythm:
+sound level (no speech is kept), the daylight and a provisional daily rhythm. Phones have two
+paths: a local sampler reads them over adb, while their body apps send light and link readings;
+a fresh sampler row does not prove the body app is live. See [Outer windows](outer-windows.md).
 
 ![The senses window: coarse camera grids, phones, sound level, daylight and rhythm, and UNKNOWN where nothing is validated](screens/senses-window.png)
 
