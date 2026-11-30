@@ -226,6 +226,8 @@ into an adapter the policy names, or decode the value at an existing boundary.
 It exits 2 and prints `UNKNOWN — parsing guard unavailable` when it cannot read the tree or
 `parsing-policy.json`; that is no verdict, not a pass.
 Do not add a site to the legacy budget to make it pass.
+`early_floor.py` decodes one machine form at CLI startup: the unified `/proc/self/cgroup` line and the numeric `memory.high`/`memory.max` control files of the unit it names. It recognizes only a `mishe-wake@` or `mishe-producer-` leaf under `mishe-plants.slice`, and writes only when the current high sits below the declared 1536M floor and the hard ceiling permits it. A missing, unreadable or malformed line or control file yields no write and no exception; the later producer/wake guard still owns the durable record and `wake-memory-floor` still observes the unit. `tests/test_early_floor.py` pins each of those cases.
+
 
 The checker is a static detector with a defined scope, not proof that every
 semantic interpretation is correct. Read a new adapter's input format, malformed

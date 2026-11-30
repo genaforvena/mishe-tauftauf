@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cross_plant, signal_store
+from .early_floor import FLOOR_BYTES
 
 MARKER = "# mishe-generated: observation runtime (edit nothing here; run `mishe sync`)"
 WAKE_TIMEOUT = 1800
@@ -49,7 +50,7 @@ def wake_debounce_seconds(role: str) -> int:
 # ``ensure_wake_memory_high``): a wake pinned at its throttle makes no progress and runs out its
 # engine budget instead (2026-11-10: five MiniMax wakes timed out at 1800 s at the 1 GiB mark).
 WAKE_MEMORY_HIGH = "1536M"
-WAKE_MEMORY_HIGH_BYTES = 1536 * 1024 * 1024
+WAKE_MEMORY_HIGH_BYTES = FLOOR_BYTES
 
 # The producer's own memory throttle. The protected host drop-in shadows the
 # generated value with ``MemoryHigh=1G``, so the declared value alone never
@@ -58,7 +59,7 @@ WAKE_MEMORY_HIGH_BYTES = 1536 * 1024 * 1024
 # each blocked on I/O at cpu/elapsed 0.03). The producer restores its own floor
 # at run start, the way a wake does (``wake_memory``).
 PRODUCER_MEMORY_HIGH = "1536M"
-PRODUCER_MEMORY_HIGH_BYTES = 1536 * 1024 * 1024
+PRODUCER_MEMORY_HIGH_BYTES = FLOOR_BYTES
 
 #: The schedule's runner path, as ``duties.json`` names it under the site home.
 RUNNER_SITE_PATH = Path("checks-runner") / "observer-checks.py"

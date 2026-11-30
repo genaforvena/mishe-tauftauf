@@ -1,0 +1,91 @@
+"""Raise a guarded unit's own memory floor before the CLI imports anything heavy.
+
+The protected host drop-in shadows the generated ``MemoryHigh=1536M`` with 1G.
+A producer or wake restores its floor later from inside its own process, but the
+module imports in between run at the 1G throttle. The detector samples that
+window: on 2026-11-30 00:53Z ``restore-readiness`` started at 00:53:21Z,
+``wake-memory-floor`` reported RED at 00:53:25Z (1G for 3 s), and the producer's
+own check only ran at 00:53:26Z. This module performs the same cgroup write as
+``wake_memory.ensure_memory_high``, earlier, with stdlib only and no package
+imports. It is deliberately silent and never raises: the later in-process
+guard remains the authority and the detector keeps observing recurrence.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+FLOOR_BYTES = 1536 * 1024 * 1024
+"""The declared floor. ``units`` derives both of its byte constants from this."""
+
+GUARDED_PREFIXES = ("mishe-wake@", "mishe-producer-")
+SLICE = "/mishe-plants.slice/"
+
+CGROUP_FILE = "/proc/self/cgroup"
+CGROUP_ROOT = "/sys/fs/cgroup"
+
+
+def _own_cgroup() -> tuple[str, str] | None:
+    """This process's guarded plant unit name and cgroup path, or None."""
+    try:
+        lines = Path(CGROUP_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        path = parts[2]
+        if SLICE not in path:
+            continue
+        unit = path.rstrip("/").rsplit("/", 1)[-1]
+        if unit.startswith(GUARDED_PREFIXES):
+            return unit, path
+    return None
+
+
+def _byte_value(path: Path, name: str) -> int | None:
+    """A cgroup control file as a byte count; ``max`` and read errors are None."""
+    try:
+        text = (path / name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
+
+
+def raise_own_floor() -> dict:
+    """Raise the calling unit's ``memory.high`` to the floor when it sits below.
+
+    Never touches a hard ceiling below the floor, and never raises on a read or
+    write failure. The record is returned for callers that keep evidence; this
+    early call has no site home to write to, so the later producer/wake record
+    remains the durable one.
+    """
+    record = {"unit": None, "before": None, "after": None, "applied": False}
+    found = _own_cgroup()
+    if found is None:
+        record["reason"] = "not a guarded plant unit"
+        return record
+    unit, path = found
+    record["unit"] = unit
+    control = Path(CGROUP_ROOT) / path.lstrip("/")
+    before = _byte_value(control, "memory.high")
+    record["before"] = before
+    record["after"] = before
+    if before is None:
+        record["reason"] = "memory.high unreadable"
+        return record
+    if before >= FLOOR_BYTES:
+        return record
+    maximum = _byte_value(control, "memory.max")
+    if maximum is not None and maximum < FLOOR_BYTES:
+        record["reason"] = "hard ceiling below the floor"
+        return record
+    try:
+        (control / "memory.high").write_text(str(FLOOR_BYTES), encoding="utf-8")
+    except OSError:
+        record["reason"] = "memory.high not writable"
+        return record
+    after = _byte_value(control, "memory.high")
+    record["after"] = after
+    record["applied"] = after is not None and after >= FLOOR_BYTES
+    return record
