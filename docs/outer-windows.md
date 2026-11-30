@@ -97,6 +97,12 @@ ages out, no confirmed incident remains and the reading goes GREEN.
 A lower count can still hide an unclassified arrival; compare the ledger and producer journal
 before treating a falling count as recovery.
 
+The RED message names a cause for each discard: `hard cap` (the recorded cap), `silent stall` (a
+childless engine silent for 600 seconds before its soft deadline), `no output` (the idle-gap
+watchdog past the deadline), `timeout` (another timeout) or `no yield` (work evidence but no
+yield). These say which boundary ended the wake, not why the engine went quiet; read the wake's
+work record and stream for that.
+
 Recover the last investigated RED sample and its UTC time from the producer journal.
 Each run replaces the detail file, so use the journal for earlier samples.
 
