@@ -27,7 +27,7 @@ map confidence LOW
   rooms measured 0 of 2 (sizes are assumed)
   door position UNKNOWN
   people with a fresh label 1 of 3
-  to raise it: a fresh label, a measured wall length, a door position
+  to raise LOW: measure one room's width and depth; labels/doors do not change it
 +-- legend ------------------------------------------------------------
 solid = measured, dashed = assumed geometry; ? = unknown
 ? door door_living_bedroom: position UNKNOWN, drawn as a placeholder at the wall

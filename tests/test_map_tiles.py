@@ -70,6 +70,28 @@ def test_golden_frame_from_fixture_plain():
     assert text == golden
 
 
+def test_fresh_label_and_known_door_still_leave_confidence_low():
+    floor = json.loads(json.dumps(FLOOR))
+    floor["doors"][0]["position_m"] = {"value": 3.0, "provenance": "measured"}
+    model = _model(_state(FRESH_ILYA), floor=floor)
+    assert model["confidence"]["level"] == "LOW"
+    lines = [line.strip() for line in model["status"]]
+    assert "door position known" in lines
+    assert "people with a fresh label 1 of 3" in lines
+    assert "to raise LOW: measure one room's width and depth; labels/doors do not change it" in lines
+
+
+def test_measured_room_size_raises_confidence_without_a_label_or_door():
+    floor = json.loads(json.dumps(FLOOR))
+    floor["rooms"][0]["width_m"]["provenance"] = "measured"
+    floor["rooms"][0]["depth_m"]["provenance"] = "measured"
+    model = _model(_state({}), floor=floor)
+    assert model["confidence"]["level"] == "MEDIUM"
+    lines = [line.strip() for line in model["status"]]
+    assert "door position UNKNOWN" in lines
+    assert "people with a fresh label 0 of 3" in lines
+
+
 def test_assumed_geometry_is_dashed_and_has_no_solid_wall():
     rows = _rows(_model(_state(FRESH_ILYA)))
     walls = "".join(rows)

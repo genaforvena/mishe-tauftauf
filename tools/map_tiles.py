@@ -584,7 +584,7 @@ def _map_confidence(m, floor, state):
     why = ["rooms measured %d of %d (sizes are assumed)" % (measured, len(rooms)),
            "door position %s" % ("known" if door_known else "UNKNOWN"),
            "people with a fresh label %d of %d" % (fresh, len(PEOPLE)),
-           "to raise it: a fresh label, a measured wall length, a door position"]
+           "to raise LOW: measure one room's width and depth; labels/doors do not change it"]
     return {"level": level, "why": why}
 
 
