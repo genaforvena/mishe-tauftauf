@@ -200,6 +200,30 @@ def test_evaluate_reports_escape_choices_separately(monkeypatch, tmp_path):
     assert "3 escalations settled, 0 stale, 0 missing, 3 model escape choices" in reason
 
 
+def test_evaluate_excludes_candidate_when_escape_refusals_would_be_settled(monkeypatch, tmp_path):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    rows = _rows(*triples) + [dict(row, source="escalate", label=None,
+                                  reason="model chose the escape option") for row in _rows(*triples)]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "EXCLUDED: escape refusals are not agreement" in reason
+    assert "0 without escape refusals, 1 excluded by them" in reason
+
+
+def test_evaluate_marks_a_clean_candidate_without_exclusion(monkeypatch, tmp_path):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "no escape refusals" in reason
+    assert "1 without escape refusals, 0 excluded by them" in reason
+
+
 def test_full_ledger_audit_separates_stale_labels_from_flips():
     commits = {"s": ("fixture", ["docs/old.md"])}
     rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]

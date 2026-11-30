@@ -187,9 +187,12 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{c['disagreements']} disagreements) [full ledger: "
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
                 f"{e['stale_system0']} stale, {e['missing']} missing, "
-                f"{e['escape_settled']} model escape choices]"
+                f"{e['escape_settled']} model escape choices] "
+                f"{'EXCLUDED: escape refusals are not agreement' if e['escape_settled'] else 'no escape refusals'}"
                 for c, e in zip(found, effects)
             )
+            excluded = sum(1 for e in effects if e["escape_settled"] > 0)
+            detail += f"; {len(found) - excluded} without escape refusals, {excluded} excluded by them"
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
         return 0, detail
