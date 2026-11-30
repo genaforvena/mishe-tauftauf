@@ -68,7 +68,10 @@ You need:
 
 - Linux with a user systemd manager, Python 3.10+ and Git
 - a Rust toolchain (`cargo` via rustup, which applies each crate's pin from `rust/*/rust-toolchain.toml`)
-- an installed, signed-in coding agent: Claude Code (`claude`), `omp`, `codex` or Qwen Code (`qwen`)
+- an installed coding agent with a usable credential: Claude Code (`claude`), `omp`, `codex` or Qwen Code (`qwen`).
+  An `omp` candidate can use a mapped provider API-key variable or an active entry in the local agent
+  store instead of an interactive login; a local provider needs no credential. See
+  [Choose engines](docs/getting-started.md#3-choose-engines).
 - optionally the GitHub CLI (`gh`) with access to the repository; without it the CI signal stays UNKNOWN
 
 Mishe supplies neither the model nor the credentials, and agent use counts against your provider's
