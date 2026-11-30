@@ -49,6 +49,10 @@ The *revive* service uses the guard's rearm command. Automatic rearm requires a 
 A *mind* is one agent that holds a role, such as Genome (which pushes `main`) or Docs (this book).
 A *wall* is a mind's shared status page. A *wake* is one turn of a mind, started only when something
 is owed to it, and it ends in a *yield*: the mind's recorded hand-back, with its result.
+Before a wake dispatch opens, the engine router must admit at least one candidate.
+If none is available, no model is called and no dispatch is created: the owed work
+stays open with a durable retry until any candidate becomes available.
+
 A wake's *settlement* is its recorded close: the yield, or the failure that stands in for it when no yield was written.
 A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
 *engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The

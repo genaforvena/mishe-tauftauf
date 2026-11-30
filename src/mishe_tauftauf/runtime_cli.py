@@ -88,15 +88,17 @@ def scheduler(home: Path):
         if installed:
             from . import signal_store
             signal_store.expire(home, now=time.time())
+            if not (home / "hold").exists():
+                from . import wake
+                # Resume first: its admission gate may add an engine-wait intention, and the
+                # timer must target that retry rather than the pre-resume target.
+                wake.resume_owed(home, declared_roles(home), now=time.time())
             epoch = armmod.target(home)
         write_json(home / "next-due.json", {"at": epoch})
         if installed:
             armmod.systemd_scheduler(epoch, command=[sys.executable, "-m", "mishe_tauftauf",
                                                      "--home", str(home), "due"],
                                      lock=home / "next-due.lock", source=armmod.pin_source(home))
-            if not (home / "hold").exists():
-                from . import wake
-                wake.resume_owed(home, declared_roles(home), now=time.time())
     return schedule
 
 
@@ -248,6 +250,7 @@ def run(args) -> int:
             from . import delivery_requests
             result = delivery_requests.consume(home)
             wake.resume_owed(home, declared_roles(home), now=now)
+            armmod.arm(home, scheduler=scheduler(home))
             print(json.dumps(result, indent=2))
             return 0
         if args.release_command == "advance":
@@ -402,10 +405,13 @@ def run(args) -> int:
         elif args.state == "off":
             path.unlink(missing_ok=True)
             wake.resume_owed(home, declared_roles(home), now=now)  # wakes that arrived while held would not otherwise return
+            armmod.arm(home, scheduler=scheduler(home))
         print("held" if path.exists() else "running")
         return 0
     if args.command == "wake-debounce":
-        wake.debounced_start(home, args.role, args.window)
+        started = wake.debounced_start(home, args.role, args.window)
+        if started is None:
+            armmod.arm(home, scheduler=scheduler(home))
         return 0
     if args.command == "arm":
         print(armmod.arm(home, scheduler=scheduler(home)))
@@ -450,6 +456,8 @@ def run(args) -> int:
     result = wake.run_wake(home, role, roles=declared_roles(home), engine=engines.for_role(home, role),
                            now=now, timeout=args.timeout, repo=args.repo, lock_wait=args.timeout)
     print(f"wake {role}: {result.outcome}" + (f" ({result.detail})" if result.detail else ""))
+    if result.outcome == "waiting" or wake._model_wait_pending(home, declared_roles(home)):
+        armmod.arm(home, scheduler=scheduler(home))
     return EXIT.get(result.outcome, 0)
 
 

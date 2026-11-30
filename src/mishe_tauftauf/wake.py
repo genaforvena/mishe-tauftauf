@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import delivery_requests, dm_triage, dossier, engine_boundary, feed, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import delivery_requests, dm_triage, dossier, engine_boundary, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
 from .wall import addressed
 from .core.dispatch_record import process_alive
 from .core.interfaces import RECONCILED, STARTED, UNKNOWN, WorkerResult
@@ -29,6 +29,11 @@ DEFAULT_TIMEOUT = 1800.0
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
 START_LEDGER = "wake-start-ledger.json"
+MODEL_WAIT_ID = "engine-wait"
+MODEL_WAIT_DETAIL = "no routed model available"
+# Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
+# the next path/producer edge still performs the same read-only admission check.
+MODEL_WAIT_SECONDS = START_SPACING_SECONDS
 # Bound on one start request, enforced by a `timeout -s KILL` wrapper. The wrapper is a separate process,
 # so it can still end the client if the calling wake dies. This bounds the CLIENT only: a job that systemd
 # already queued may be accepted after its client is killed (not established either way; see the wall).
@@ -52,6 +57,10 @@ class EngineNotStarted(Exception):
 
 class EngineRejected(EngineNotStarted):
     """The engine ran, but its model refused before any tool call: no effect, and the candidate is unusable now."""
+
+
+class EngineUnavailable(EngineNotStarted):
+    """No routed candidate is currently admitted; the owed wake must wait."""
 
 
 class EngineExhausted(EngineRejected):
@@ -86,8 +95,36 @@ class EngineTimeout(Exception):
 
 @dataclass
 class WakeResult:
-    outcome: str      # skipped completed reconciled unknown failed blocked busy held
+    outcome: str      # skipped completed reconciled unknown failed blocked busy held waiting
     detail: str = ""
+
+
+def _arm_model_wait(home, role: str, *, now: float) -> None:
+    """Keep one durable retry for owed work, without moving an earlier retry later."""
+    due = now + MODEL_WAIT_SECONDS
+    for item in intentions.list_(home, role):
+        if item.get("id") == MODEL_WAIT_ID and isinstance(item.get("due"), (int, float)):
+            if item["due"] > now:
+                due = min(due, float(item["due"]))
+    intentions.add(home, role, MODEL_WAIT_ID,
+                   note="waiting for any routed model; owed work stays open", due=due)
+
+
+def _defer_unavailable_engine(home, role: str, engine, *, now: float,
+                              spontaneous_only: bool = False) -> WakeResult | None:
+    """Return a waiting result when no routed candidate is admitted, else None."""
+    if not getattr(engine, "routed", False):
+        return None
+    if engine.admission(now=now, spontaneous_only=spontaneous_only)["candidate"] is not None:
+        return None
+    _arm_model_wait(home, role, now=now)
+    return WakeResult("waiting", MODEL_WAIT_DETAIL)
+
+
+def _model_wait_pending(home, roles) -> bool:
+    return any(item.get("id") == MODEL_WAIT_ID
+               for role in roles for item in intentions.list_(home, role))
+
 
 
 def _key(role: str, now_ns: int) -> str:
@@ -236,18 +273,22 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     return "refused", None
 
 
-def _ledger_start(home, role: str, starter) -> str:
-    """Start ``role`` only through the shared ledger: spacing check, write-ahead, record.
+def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
+    """Start ``role`` only through the shared ledger: admission, spacing, write-ahead, record.
 
-    run_wake's successor and blocked-branch starts used to call the starter directly, so they
-    bypassed the spacing and recorded nothing (review of 8799918d: a successor start could land
-    inside 150 s of another start of the same role). A start inside the spacing is not sent: the
-    role stays owed, and the next arm or resume starts it, so nothing is dropped and nothing sleeps
-    inside a wake. Returns the _start_once outcome: "start", "wait" or "refused".
+    No admitted routed candidate leaves the role owed and records a durable retry instead of
+    requesting a wake unit. A start inside the spacing is also not sent. Returns "start",
+    "wait" or "refused".
     """
+    from . import engines
+    engine = engines.for_role(home, role)
+    snap = owed.check(home, role, now=clock())
+    if _defer_unavailable_engine(home, role, engine, now=clock(),
+                                 spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
+        return "wait"
     decision: dict = {}
     _ledger_update(home, lambda ledger: decision.update(
-        result=_start_once(home, ledger, role, starter or systemd_starter, time.time)))
+        result=_start_once(home, ledger, role, starter or systemd_starter, clock)))
     return decision["result"][0]
 
 
@@ -266,6 +307,12 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     """
     starter = systemd_starter if starter is None else starter
     sleep(window)
+    from . import engines
+    engine = engines.for_role(home, role)
+    if _defer_unavailable_engine(home, role, engine, now=clock(),
+                                 spontaneous_only=getattr(owed.check(home, role, now=clock()),
+                                                          "spontaneous_only", False)) is not None:
+        return None
     while True:
         decision: dict = {}
         _ledger_update(home, lambda ledger: decision.update(
@@ -303,7 +350,7 @@ def resume_owed(home, roles, *, now: float, clock=time.time, starter=None) -> li
     # One locked step per role: each role's accepted start is persisted before the next role's request,
     # so a failure or exit inside a later starter cannot erase an earlier accepted start.
     for role in started:
-        _ledger_update(home, lambda ledger, role=role: _start_once(home, ledger, role, starter, clock))
+        _ledger_start(home, role, starter, clock=clock)
     return started
 
 
@@ -418,6 +465,9 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
                     raise EngineNotStarted("spontaneous work has no routed free engine or paid budget")
             code = engine.run(prompt, env=env, cwd=repo or Path(home), timeout=timeout, on_start=on_start,
                               **options)
+        except EngineUnavailable:
+            _arm_model_wait(home, role, now=now)
+            return "skipped", MODEL_WAIT_DETAIL
         except EngineNotStarted as exc:
             return "failed", f"engine did not start: {exc}"
         except EngineTimeout as exc:
@@ -483,6 +533,17 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         if (home / "hold").exists() or delivery_requests.admission_path(home).exists():
             return WakeResult("held", "hold or delivery admission present")
         store = DispatchStore(home / "dispatch")
+        opened = store.stale_open_records()
+        if not (opened and opened[0].role != role):
+            mine = store.read(role)
+            snap = owed.check(home, role, now=now)
+            needs_engine = bool(snap.reasons) or (mine is not None and mine.state in (UNKNOWN, STARTED))
+            if needs_engine:
+                waited = _defer_unavailable_engine(home, role, engine, now=now,
+                                                   spontaneous_only=snap.spontaneous_only)
+                if waited is not None:
+                    return waited
+            intentions.remove(home, role, MODEL_WAIT_ID)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
                                 lock_timeout=lock_wait)
@@ -510,6 +571,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
             return WakeResult("busy", "another wake is running")
         except SupervisorError as exc:
             return WakeResult("blocked", str(exc))
+        if result.outcome == "skipped" and result.detail == MODEL_WAIT_DETAIL:
+            result = WakeResult("waiting", result.detail)
         # The engine has exited and the supervisor has persisted settlement and
         # released its lock. A delivery requested by this wake can now acquire it.
         if result.outcome in ("completed", "reconciled"):
@@ -540,6 +603,8 @@ def _reconcile(home, role, record, supervisor, engine, now, mail_reader, repo, t
                                  on_start=lambda pid: store.write(DispatchRecord(
                                      role=role, key=record.key, state=record.state,
                                      detail=record.detail, pid=pid, attempt=record.attempt)))
+        if state == "skipped" and detail == MODEL_WAIT_DETAIL:
+            return WakeResult("waiting", detail)
         if state == "yielded":
             store.write(DispatchRecord(role=role, key=record.key, state=RECONCILED,
                                        detail=f"reconciled by {key}", pid=record.pid, attempt=record.attempt + 1))

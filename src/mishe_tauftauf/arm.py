@@ -189,7 +189,7 @@ def due(home, *, now: float, scheduler, roles=(), starter=None) -> list[str]:
                 # so a path-triggered debounce waiting on the same spacing never won the slot and was
                 # killed at its TimeoutStartSec (RED failed-mishe-wake-debounce-genome-service,
                 # 2026-11-15 22:19Z). The role stays owed when the spacing forbids the start.
-                wake._ledger_start(home, role, starter)
-                break
+                if wake._ledger_start(home, role, starter) == "start":
+                    break
     arm(home, scheduler=scheduler)
     return changed

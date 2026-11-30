@@ -67,6 +67,22 @@ def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert not (site / "engine-saw-prompt.txt").exists()
 
 
+
+def test_wake_without_an_available_model_waits_without_starting_engine(site):
+    (site / "engine").mkdir()
+    (site / "engine" / "routes.json").write_text(json.dumps({"version": 1, "roles": {
+        "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],
+    }}))
+    owed.touch_inbox(site, "genome")
+
+    assert cli("wake", "genome") == 0
+    assert not (site / "engine-saw-prompt.txt").exists()
+    assert not list((site / "wakes").glob("wake-genome-*.prompt.md"))
+    assert [item["id"] for item in intentions.list_(site, "genome")] == ["engine-wait"]
+    assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["inbox"]
+
+
+
 def test_wake_runs_claude_headless_and_yield_lands(site):
     owed.touch_inbox(site, "genome")
     assert cli("wake", "genome") == 0

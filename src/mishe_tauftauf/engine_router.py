@@ -53,7 +53,8 @@ from .router_text import ROUTE_TORN_READ_RETRY_S, file_lines, is_daily_free_cap,
 from . import owed, signal_store
 from . import yielding
 from .model_policy import refuse_banned_model
-from .wake import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected, EngineTimeout)
+from .wake import (EngineExhausted, EngineNotStarted, EngineRateLimited, EngineRejected, EngineTimeout,
+                   EngineUnavailable)
 
 ROUTES = "routes.json"
 STATE = "routing-state.json"
@@ -652,6 +653,34 @@ class RoutedEngine:
         self.rate_limit_cool_off_ms_max = routes.get("max_rate_limit_cool_off_s", MAX_RATE_LIMIT_COOL_OFF_S) * 1000
         self.extra_env = routes.get("env", {})
 
+    def _admission_inputs(self, now: float, spontaneous_only: bool):
+        """Return the roster, status and route table used by both admission and execution."""
+        free_only = spontaneous_only and not owed._budget_green(self.home, now, self.role)
+        if free_only:
+            roster, routes = _free_roster(self.home, self.role, now)
+            status = None
+        else:
+            roster, routes = self.candidates, self.routes
+            status = live_status(self.home)
+        scope = {"free_only": True} if free_only else {}
+        return roster, routes, status, scope
+
+    def admission(self, *, now: float | None = None, spontaneous_only: bool = False) -> dict:
+        """Read-only choice using the same roster, cooling and capacity inputs as ``run``.
+
+        This never opens a routing-ledger selection. The wake uses it before dispatch so an
+        unavailable model leaves the work owed instead of creating a failed wake. ``run``
+        still performs the locked selection immediately before launching the engine.
+        """
+        now = time.time() if now is None else now
+        now_ms = now * 1000
+        roster, routes, status, _scope = self._admission_inputs(now, spontaneous_only)
+        ranked = rank_candidates(roster, measured_tally(self.home, now_ms=now_ms))
+        running = running_candidates(self.home, now_ms=now_ms,
+                                     horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
+        return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
+                      running=running)
+
     def _build(self, cand: dict):
         from .engine_claude import ClaudeEngine
         from .engine_omp import OmpEngine
@@ -804,15 +833,8 @@ class RoutedEngine:
         while True:
             now = time.time()
             now_ms = now * 1000
-            free_only = spontaneous_only and not owed._budget_green(self.home, now, self.role)
-            if free_only:
-                roster, routes = _free_roster(self.home, self.role, now)
-                status = None
-            else:
-                roster, routes = self.candidates, self.routes
-                status = live_status(self.home)
+            roster, routes, status, scope = self._admission_inputs(now, spontaneous_only)
             ranked = rank_candidates(roster, measured_tally(self.home, now_ms=now_ms))
-            scope = {"free_only": True} if free_only else {}
             choice = _admit(self.home, self.role, ranked, status=status, now_ms=now_ms,
                             exclude=frozenset(tried), horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S),
                             event={"wake": key_wake, "tried": sorted(tried), **scope})
@@ -821,7 +843,7 @@ class RoutedEngine:
                                    "trail": choice["trail"], **scope},
                        now_ms=now_ms)
                 self._observe(now_ms)
-                raise EngineNotStarted(f"no working engine candidate for {self.role}")
+                raise EngineUnavailable(f"no working engine candidate for {self.role}")
             cand, key = choice["candidate"], choice["key"]
             engine = self._build(cand)
             limit = min(timeout, cand["timeout_s"]) if cand.get("timeout_s") else timeout

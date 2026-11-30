@@ -57,10 +57,88 @@ def test_spurious_trigger_makes_no_model_call_and_leaves_no_trace(home):
     assert DispatchStore(home / "dispatch").read("genome") is None
 
 
+
+def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch):
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
+        "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],
+    }})
+    owed.touch_inbox(home, "genome")
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: pytest.fail("unavailable model was built"))
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    result = go(home, "genome", engine)
+
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    assert DispatchStore(home / "dispatch").read("genome") is None
+    assert not list((home / "wakes").glob("wake-genome-*.prompt.md"))
+    assert owed.check(home, "genome", now=NOW).reasons == ["inbox"]
+    waits = intentions.list_(home, "genome")
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == NOW + wake.MODEL_WAIT_SECONDS
+
+
+def test_any_admitted_model_clears_the_wait_and_runs_owed_work(home, monkeypatch):
+    candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    wake._arm_model_wait(home, "genome", now=NOW)
+    attempted = []
+
+    class Delegate:
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            attempted.append(candidate["model"])
+            return do_yield(Path(prompt_file).read_text(), env)
+
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: Delegate())
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    result = wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=NOW + wake.MODEL_WAIT_SECONDS,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+
+    assert result.outcome == "completed" and attempted == [candidate["model"]]
+    assert wake.MODEL_WAIT_ID not in [item["id"] for item in intentions.list_(home, "genome")]
+    assert owed.check(home, "genome", now=NOW + wake.MODEL_WAIT_SECONDS).reasons == []
+
+
+def test_scheduler_does_not_request_a_wake_unit_without_a_model(home):
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
+        "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],
+    }})
+    owed.touch_inbox(home, "genome")
+    started = []
+
+    assert wake._ledger_start(home, "genome", started.append, clock=lambda: NOW) == "wait"
+    assert started == []
+    assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
+    assert arm.target(home) <= NOW + wake.MODEL_WAIT_SECONDS
+
+
+def test_admission_race_waits_instead_of_recording_a_failed_dispatch(home, monkeypatch):
+    owed.touch_inbox(home, "genome")
+
+    class RacingEngine:
+        routed = True
+
+        def admission(self, *, now, spontaneous_only=False):
+            return {"candidate": {"model": "fixture/model"}}
+
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
+            raise wake.EngineUnavailable("slot taken after admission")
+
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+    result = go(home, "genome", RacingEngine())
+
+    assert result.outcome == "waiting"
+    assert DispatchStore(home / "dispatch").read("genome") is None
+    assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
+
+
 @pytest.mark.parametrize(("scenario", "calls", "outcome"), [
     ("other-role-free", [], "skipped"),
     ("paid-first", ["free"], "completed"),
-    ("free-refuses", ["free"], "failed"),
+    ("free-refuses", ["free"], "waiting"),
     ("free-cooling", [], "skipped"),
     ("free-at-capacity", [], "skipped"),
     ("green-to-red", ["paid", "free"], "completed"),
@@ -485,6 +563,26 @@ def test_due_offers_the_first_owed_role_only(home):
     started = []
     arm.due(home, now=NOW, scheduler=lambda t: None, roles=ROLES, starter=started.append)
     assert started == ["health"]          # roles are checked in the order given; the wake chain does the rest
+
+
+
+def test_due_skips_an_unavailable_role_and_offers_the_next_owed_role(home):
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {
+        "genome": [{"engine": "omp", "model": "provider/model", "account": "missing"}],
+    }})
+    owed.touch_inbox(home, "genome")
+    owed.touch_inbox(home, "health")
+    started = []
+
+    def starter(role):
+        started.append(role)
+        return True
+
+    arm.due(home, now=NOW, scheduler=lambda _t: None, roles=["genome", "health"], starter=starter)
+
+    assert started == ["health"]
+    assert [item["id"] for item in intentions.list_(home, "genome")] == [wake.MODEL_WAIT_ID]
+
 
 
 def test_due_respects_the_start_spacing_ledger(home):

@@ -145,6 +145,21 @@ def test_no_working_candidate_is_none():
     assert c["decision"] == "none"
 
 
+
+def test_admission_none_is_read_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(router, "live_status", lambda home: None)
+    monkeypatch.setattr(router.time, "time", lambda: NOW_MS / 1000)
+    routes_file(tmp_path, {"health": [GO]})
+    eng = router.for_role(tmp_path, "health")
+
+    choice = eng.admission(now=NOW_MS / 1000)
+
+    assert choice["decision"] == "none"
+    assert not (tmp_path / "engine" / router.LEDGER).exists()
+    assert not (tmp_path / "engine" / router.STATE).exists()
+
+
+
 def test_assess_green_when_every_role_has_admitted_candidate():
     routes = {"roles": {"health": [GO, HAIKU]}, "cool_off_s": 1800}
     st = status(**{"go-a": account()})
