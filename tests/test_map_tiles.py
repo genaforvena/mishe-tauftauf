@@ -887,6 +887,29 @@ def test_audio_line_fails_closed(tmp_path):
     bad = [{"t": "yesterday", "room": "livingroom", "status": "NO_HINT"}]
     assert "UNKNOWN" in mt.audio_room_line(_audio_site(tmp_path, bad), NOW)
 
+def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
+    t = NOW.timestamp()
+    site = _audio_site(tmp_path, [{"t": t - 900, "room": "livingroom", "status": "NO_SPEECH"}])
+    hh = Path(site) / "spatial" / "work" / "household"
+    with open(hh / "audio-listener-status.json", "w", encoding="utf-8") as fh:
+        json.dump({"t": t - 5, "state": "LISTENING", "coverage_captured": 0.997,
+                   "coverage": 0.681}, fh)
+    line = mt.audio_room_line(site, NOW)
+    assert line == ("audio livingroom UNKNOWN (no fresh listener row; "
+                    "mic capture 100%, analysis 68% (analysis behind))")
+
+
+def test_audio_line_stale_row_without_fresh_listener_stays_plain(tmp_path):
+    t = NOW.timestamp()
+    site = _audio_site(tmp_path, [{"t": t - 900, "room": "livingroom", "status": "NO_SPEECH"}])
+    hh = Path(site) / "spatial" / "work" / "household"
+    for doc in ({"t": t - 300, "state": "LISTENING", "coverage_captured": 0.997, "coverage": 0.681},
+                {"t": t - 5, "state": "STOPPED", "coverage_captured": 0.997, "coverage": 0.681},
+                {"t": t - 5, "state": "LISTENING", "coverage_captured": 0.6, "coverage": 0.68}):
+        with open(hh / "audio-listener-status.json", "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
+
 
 def test_model_from_site_adds_audio_line(tmp_path):
     t = NOW.timestamp()

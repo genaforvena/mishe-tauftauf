@@ -1058,6 +1058,26 @@ def camera_room_bias_line(site, now):
         prefix, pct, len(shared), newest_note, len(by_hour))
 
 
+def audio_stall_clause(site, now):
+    """Explain a stale listener row when capture is fresh but analysis is behind."""
+    path = os.path.join(site, "spatial", "work", "household", "audio-listener-status.json")
+    try:
+        with open(path, "rb") as fh:
+            doc = json.load(fh)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return ""
+    if not isinstance(doc, dict) or doc.get("state") != "LISTENING":
+        return ""
+    stamp, captured, analysed = doc.get("t"), doc.get("coverage_captured"), doc.get("coverage")
+    if not (_num(stamp) and _num(captured) and _num(analysed)):
+        return ""
+    age = now.timestamp() - stamp
+    if age > 120 or age < -60 or captured < 0.9 or analysed > captured - 0.1:
+        return ""
+    return "; mic capture %d%%, analysis %d%% (analysis behind)" % (
+        round(captured * 100), round(analysed * 100))
+
+
 def audio_room_line(site, now):
     """Newest living-room speech and listener row as derived ages, or UNKNOWN; no transcript text."""
     path = os.path.join(site, "spatial", "work", "household", "audio.jsonl")
@@ -1091,7 +1111,7 @@ def audio_room_line(site, now):
             speech = t
     age = None if newest is None else now.timestamp() - newest
     if age is None or age < -60 or age > AUDIO_FRESH_S:
-        return "audio livingroom UNKNOWN (no fresh listener row)"
+        return "audio livingroom UNKNOWN (no fresh listener row%s)" % audio_stall_clause(site, now)
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
     if speech is None:
