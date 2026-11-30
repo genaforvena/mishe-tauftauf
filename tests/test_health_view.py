@@ -174,3 +174,20 @@ def test_green_signal_count_is_visible_even_when_signals_block_is_trimmed(monkey
     text = CALM.replace("GREEN: 85 of 85", "RED (2): a, b\nUNKNOWN (1): c\n" + many + "\nGREEN: 85 of 94")
     lines = _render_with(monkeypatch, text)
     assert any("85 of 94 signal(s) GREEN" in l for l in lines[:5])
+
+
+def test_signal_totals_are_all_in_the_verdict_note():
+    text = CALM.replace(
+        "GREEN: 85 of 85",
+        "RED (2): a, b\nINFO (3, descriptive values, not GREEN or RED): c, d, e\n"
+        "OTHER (1, unrecognised state, counted as not GREEN): f=X\nGREEN: 79 of 85\n"
+        "accounted: 81 colour, 3 info, 1 other, of 85 registered",
+    )
+    _, secs = view.sections(text)
+    v, why = view.verdict_of(secs)
+    assert v == "RED"
+    assert "2 signal(s) RED" in why
+    assert "79 of 85 signal(s) GREEN" in why
+    assert "3 signal(s) INFO" in why
+    assert "1 signal(s) OTHER" in why
+    assert "accounted: 81 colour, 3 info, 1 other, of 85 registered" in why

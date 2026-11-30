@@ -67,12 +67,25 @@ def verdict_of(secs):
         notes.append(f"{unmeasured} signal(s) UNKNOWN (not measured, not GREEN)")
     if stale:
         notes.append(f"{stale} signal(s) STALE (last value too old, not GREEN)")
-    # The verdict line is never trimmed by the window fit. Keep the GREEN count there so a
-    # crowded SIGNALS block cannot hide every GREEN reading from the outer window.
+    # The verdict line is never trimmed by the window fit. Keep the signal totals there so a
+    # crowded SIGNALS block cannot hide any count from the outer window.
+    info = other = 0
     for line in secs.get("signals", []):
         if (m := re.match(r"GREEN: (\d+) of (\d+)", line)):
             notes.append(f"{m.group(1)} of {m.group(2)} signal(s) GREEN")
+        elif (m := re.match(r"RED \((\d+)\)", line)):
+            notes.append(f"{m.group(1)} signal(s) RED")
+        elif (m := re.match(r"INFO \((\d+)", line)):
+            info = int(m.group(1))
+        elif (m := re.match(r"OTHER \((\d+)", line)):
+            other = int(m.group(1))
+        elif (m := re.match(r"accounted: (.*)", line)):
+            notes.append(f"accounted: {m.group(1)}")
             break
+    if info:
+        notes.append(f"{info} signal(s) INFO (descriptive, not GREEN)")
+    if other:
+        notes.append(f"{other} signal(s) OTHER (unrecognised state)")
     note = ("; " + "; ".join(notes)) if notes else ""
     if any(l.startswith("RED") for l in secs.get("signals", [])):
         return "RED", "a signal is RED; see below" + note
