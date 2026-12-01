@@ -868,7 +868,7 @@ def test_camera_bias_reports_near_constant_bedroom(tmp_path):
     site = _bias_site(tmp_path, _bias_activity([(10, 20), (11, 10)], []))
     line = mt.camera_room_bias_line(site, NOW)
     assert "bedroom busier in 100% of 30 shared buckets" in line
-    assert "in all 2 hours" in line
+    assert "it leads in all 2 measured hours (2 of them occupied)" in line
     assert "near-constant, not a person signal" in line
 
 
