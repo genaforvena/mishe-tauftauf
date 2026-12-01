@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detect recent wake streams overflowing their context without a yield or completion.
+"""Detect recent wake streams overflowing or approaching a hard cap without a yield.
 
 ``failed-mishe-wake-*`` only fires when a wake process exits, so a wake stuck in a compaction
 loop (context overflows, the model stops on ``length``, compaction runs again) is invisible until
@@ -12,7 +12,7 @@ tail shows no yield command and it has no completion receipt. A matching work re
 the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
 visible in the history for ``WINDOW_S``.
 
-Exit: 0 GREEN, 2 RED (a recent unclosed stream overflowed without a yield command), 3 UNKNOWN
+Exit: 0 GREEN, 2 RED (a recent unclosed overflow or long-running wake has no yield), 3 UNKNOWN
 (the wake directory or a relevant stream or receipt could not be read).
 """
 import argparse
@@ -31,6 +31,7 @@ WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 STREAM_SUFFIX = ".prompt.out.jsonl"
 MIN_OVERFLOWS = 2
+LONG_WAKE_S = 25 * 60  # ten minutes before the common 35-minute engine hard cap
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
@@ -97,18 +98,23 @@ def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
     return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS or gave_up > 0
 
 
+def wake_started_at(key, now):
+    """Return the start epoch from a real wake key, or None when it is unavailable."""
+    stamp = key.rpartition("-")[2]
+    if len(stamp) != 19 or not stamp.isdigit():
+        return None
+    started = int(stamp) / 1e9
+    return started if 0 <= now - started <= 24 * 3600 else None
+
+
 def wake_elapsed(key, now, fallback):
     """Wake duration from the epoch-nanosecond key, or stream staleness for synthetic keys.
 
     Stream mtime says how recently the tail was written, not how long the wake has been running:
     at the 2026-11-30 senses RED onset the tail was seconds old while the wake was 43 min in.
     """
-    stamp = key.rpartition("-")[2]
-    if len(stamp) != 19 or not stamp.isdigit():
-        return fallback
-    started = int(stamp) / 1e9
-    elapsed = now - started
-    return elapsed if 0 <= elapsed <= 24 * 3600 else fallback
+    started = wake_started_at(key, now)
+    return now - started if started is not None else fallback
 
 
 def completion(path, key):
@@ -142,14 +148,20 @@ def evaluate(wakes_dir, now):
             if age > WINDOW_S:
                 continue
             length_turns, compactions, handoffs, yield_command, gave_up, engine = scan(path)
-            if not is_overflowing(length_turns, compactions, handoffs, gave_up):
+            overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up)
+            started_at = wake_started_at(key, now)
+            elapsed = wake_elapsed(key, now, age)
+            if age <= ACTIVE_S and not overflowing and started_at is None:
+                unavailable.append(f"{key}: active wake start time is missing or invalid")
+                continue
+            long_active = age <= ACTIVE_S and started_at is not None and now - started_at >= LONG_WAKE_S
+            if not overflowing and not long_active:
                 continue
             record = completion(path, key)
         except (OSError, ValueError) as exc:
             unavailable.append(f"{key}: {exc}")
             continue
         role = key.removeprefix("wake-").rpartition("-")[0] or "?"
-        elapsed = wake_elapsed(key, now, age)
         age_label = f", {elapsed / 60:.0f} min old"
         engine_label = f", {engine}" if engine else ""
         wake = f"{role} {key}{age_label}{engine_label}"
@@ -159,13 +171,17 @@ def evaluate(wakes_dir, now):
             outcome = "yielded" if record["claimed_result"] is not None else "exited without a yield"
             history.append(f"{wake}: {outcome} ({counts})")
         elif age <= ACTIVE_S and not yield_command:
-            hits.append(f"{wake}: {counts}")
+            if overflowing:
+                hits.append(f"{wake}: {counts}")
+            elif elapsed >= LONG_WAKE_S:
+                hits.append(f"{wake}: long-running wake without a yield command or completion receipt; "
+                            f"stream updated {age / 60:.0f} min ago")
         elif age > ACTIVE_S:
             outcome = "yield command seen" if yield_command else "no yield command seen"
             history.append(f"{wake}: {outcome}, completion unconfirmed ({counts})")
     if hits:
-        msg = (f"wake-compaction-loop: RED {len(hits)} recent wake stream(s) overflowing without "
-               "a yield command or completion -> " + "; ".join(hits))
+        msg = (f"wake-compaction-loop: RED {len(hits)} recent wake stream(s) overflowed or ran long "
+               "without a yield command or completion -> " + "; ".join(hits))
         if unavailable:
             msg += "; unavailable evidence: " + "; ".join(unavailable)
         return 2, msg

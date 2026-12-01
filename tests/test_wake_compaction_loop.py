@@ -119,6 +119,35 @@ def test_running_overflow_without_yield_is_still_red(wakes):
     assert "pub wake-pub-222" in message
 
 
+def test_long_active_wake_without_yield_is_warned_before_hard_cap(wakes):
+    module = load()
+    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "health", '{"type":"tool_execution_start"}\n', age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "long-running wake without a yield" in message
+    assert "26 min old" in message
+
+
+def test_long_wake_with_stale_stream_is_not_claimed_active(wakes):
+    module = load()
+    started_ns = str(int((NOW - 40 * 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "health", '{"type":"tool_execution_start"}\n',
+               age_s=module.ACTIVE_S + 1)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "long-running wake" not in message
+
+
+def test_long_wake_with_yield_command_is_not_warned(wakes):
+    module = load()
+    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "health", YIELD, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "long-running wake" not in message
+
+
 def test_older_overflow_without_completion_is_reported_with_unknown_lifecycle(wakes):
     module = load()
     write_wake(wakes, "223", "pub", COMPACT + LENGTH, age_s=module.ACTIVE_S + 60)
@@ -195,9 +224,18 @@ def test_finished_overflow_keeps_age_and_engine_in_history(wakes):
 
 def test_running_two_handoffs_without_yield_is_not_red(wakes):
     module = load()
-    write_wake(wakes, "778", "docs", HANDOFF * 2, age_s=60)
+    started_ns = str(int((NOW - 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "docs", HANDOFF * 2, age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
+
+
+def test_active_nonoverflow_with_invalid_start_time_is_unknown(wakes):
+    write_wake(wakes, "bad-start", "docs", '{"type":"tool_execution_start"}\n', age_s=60)
+    code, message = load().evaluate(wakes, NOW)
+    assert code == 3
+    assert "UNKNOWN" in message
+    assert "start time is missing or invalid" in message
 
 
 def test_finished_handoff_loop_is_observed_with_handoff_count(wakes):
