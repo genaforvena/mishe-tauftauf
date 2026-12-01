@@ -32,7 +32,7 @@ cannot cover a newer reading, so a fresh fault still returns; an acknowledged
 incident wait has the same effect. The full settlement rule is in
 [Wall coordination](wall-coordination.md).
 
-Eight built-in signals (and one declared duty, `next-due-armed`) are easy to misread from their names alone:
+Eight built-in signals are easy to misread from their names alone. One declared duty, `next-due-armed`, is listed separately below:
 
 - `dispatch` is RED when the recorded start of an agent turn (a *wake*, defined below) has stayed open longer than the larger of the engine's hard cap (the time the run is cut at, later only while it still produces output) and the wake's soft deadline (the time it is asked to finish by), plus five minutes. A wake that is still running inside that bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
@@ -41,8 +41,8 @@ Eight built-in signals (and one declared duty, `next-due-armed`) are easy to mis
 - `memory-samples` appends three rows to the sample store every three minutes: memory pressure (the kernel's stall measure for memory, PSI avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache) and charged memory (page cache plus kernel slab, the kernel's own memory, from `/proc/meminfo`). A reading that cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
 - `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is missing it is UNKNOWN, not the value of an older sample.
 - `repo-change` reports the newest commit on the checkout and each subscriber's delta. A failed read is UNKNOWN with its cause, never GREEN.
-- `next-due-armed` is RED when the scheduler's single next-due timer is missing; it is UNKNOWN when its check cannot decide, for example when `next-due.lock` is held past its 20-second wait — a wedged holder fails visibly as UNKNOWN rather than blocking arming until the unit start timeout (2026-11-30).
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every producer run reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
+- `next-due-armed` is RED when the scheduler's single next-due timer is missing; it is UNKNOWN when its check cannot decide, for example when `next-due.lock` is held past its 20-second wait — a wedged holder fails visibly as UNKNOWN rather than blocking arming until the unit start timeout (2026-11-30).
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
 
