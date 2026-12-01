@@ -21,6 +21,7 @@ spec.loader.exec_module(view)
 
 def record(**over):
     base = {
+        "id": "release-1",
         "created_at": 1000.0, "check": {"at": 2000.0, "code": 0},
         "waiting_since": 2010.0, "activation_started_at": 2600.0, "delivered_at": 2700.0,
         "reviewed_at": 2730.0, "phase": "delivered", "sha": "b" * 40, "previous": "a" * 40,
@@ -49,6 +50,27 @@ def test_stages_is_none_where_the_record_does_not_permit_the_measure():
     assert s["wake_wait_s"] is None and s["drain_observe_s"] is None
     assert s["review_s"] is None
     assert s["checked_to_live_s"] == 1700.0
+
+
+def test_review_result_time_uses_only_a_merged_result_after_delivery(tmp_path):
+    row = record(delivered_at=2700.0, reviewed_at=None)
+    results = tmp_path / "work" / "reviews"
+    results.mkdir(parents=True)
+    path = results / "release-1.result.json"
+    path.write_text(json.dumps({"id": "release-1", "merged": True,
+                               "result": {"review_error": "reviewer unavailable"}}))
+    os.utime(path, (2730.0, 2730.0))
+    assert view.review_result_spans(tmp_path, [row]) == [(30.0, "error")]
+
+    path.write_text(json.dumps({"id": "release-1", "merged": False,
+                                "result": {"review": {"clear": True}}}))
+    os.utime(path, (2740.0, 2740.0))
+    assert view.review_result_spans(tmp_path, [row]) == []
+
+    path.write_text(json.dumps({"id": "release-1", "merged": True,
+                                "result": {"review": {"clear": True}}}))
+    os.utime(path, (2690.0, 2690.0))
+    assert view.review_result_spans(tmp_path, [row]) == []
 
 
 def test_missing_timestamps_never_become_zeros_in_the_summary():

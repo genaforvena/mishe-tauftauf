@@ -13,6 +13,7 @@ permits:
   waiting_since -> activation_started_at   the pin fence holding activation until wakes end
   activation_started_at -> delivered_at     consumer drain + functional observation
   delivered_at -> reviewed_at       independent review after the pin moved
+  delivered_at -> review result file update  time until an asynchronous result is merged
 
 Between delivered promotions it measures the previous finish to the next start.
 The interval can include time before a commit and time spent on unsuccessful attempts.
@@ -511,6 +512,55 @@ def summarize(rows: list[dict]) -> dict[str, dict[str, float]]:
     return out
 
 
+def review_result_spans(home: Path, rows: list[dict]) -> list[tuple[float, str]]:
+    """Seconds from delivery until a merged review result is retained, including errors.
+
+    The release record's ``reviewed_at`` exists only for a merged reviewer verdict. The
+    result file is written after the reviewer returns and again when its merge completes,
+    so its mtime records successful and failed outcomes. Pending, malformed, mismatched,
+    unreadable, or pre-delivery files remain UNKNOWN and never become zero.
+    """
+    spans = []
+    for record in rows:
+        identity = record.get("id")
+        delivered = record.get("delivered_at")
+        if (not isinstance(identity, str) or not identity
+                or type(delivered) not in (int, float)):
+            continue
+        path = home / "work" / "reviews" / f"{identity}.result.json"
+        try:
+            result_file = json.loads(path.read_text(encoding="utf-8"))
+            updated = path.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        body = result_file.get("result") if isinstance(result_file, dict) else None
+        if (not isinstance(result_file, dict) or result_file.get("id") != identity
+                or result_file.get("merged") is not True or not isinstance(body, dict)):
+            continue
+        if "review" in body:
+            kind = "review"
+        elif "review_error" in body:
+            kind = "error"
+        else:
+            continue
+        if updated >= delivered:
+            spans.append((updated - delivered, kind))
+    return spans
+
+
+def summarize_review_results(home: Path, rows: list[dict]) -> dict:
+    spans = review_result_spans(home, rows)
+    out = {}
+    for kind in ("review", "error"):
+        values = sorted(seconds for seconds, row_kind in spans if row_kind == kind)
+        if not values:
+            continue
+        p90 = values[min(len(values) - 1, max(0, round(0.9 * len(values)) - 1))]
+        out[kind] = {"mean": sum(values) / len(values), "p90": p90,
+                     "max": values[-1], "n": len(values)}
+    return out
+
+
 def commit_log(repo: Path, revision_range: str) -> list[tuple[str, float, str]]:
     """(sha, commit_time, subject) of the range's commits, oldest first; empty when git cannot read."""
     code, out = git(repo, "log", "--reverse", "--format=%H;%ct;%s", revision_range)
@@ -725,6 +775,17 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                          f"  max {fmt_s(row['max']):>9s}  (n={int(row['n'])})")
         else:
             lines.append(f"  {label:36s} UNKNOWN (no record in the window carries both timestamps)")
+        if key == "review_s":
+            result_rows = summarize_review_results(home, delivered)
+            for kind, label in (("review", "successful review result"),
+                                ("error", "review error result")):
+                result_row = result_rows.get(kind)
+                if result_row:
+                    lines.append(f"  {label:36s} mean {fmt_s(result_row['mean']):>9s}"
+                                 f"  p90 {fmt_s(result_row['p90']):>9s}  max {fmt_s(result_row['max']):>9s}"
+                                 f"  (n={result_row['n']}; latest recorded result)")
+                else:
+                    lines.append(f"  {label:36s} UNKNOWN (no paired merged {kind} result)")
     lines.append("  " + recent_stages(delivered))
     regimes = commit_wait_regimes(delivered, records, repo)
     lines.append("  " + (commit_wait_regime_line(regimes) if regimes else
