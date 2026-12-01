@@ -115,8 +115,11 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/disk_budget\.py\Z")),
     ("ordinary", re.compile(r"^tools/network_speed\.py\Z")),
     ("ordinary", re.compile(r"^tools/rssi_fingerprint\.py\Z")),
-    # feed.py is the Pugachev 2025 CodeCRDT §3.2 coordination substrate: the framed tape
-    # reader/writer with role folds, verification pass and scan index. Three unanimous
+    # feed.py is the framed-tape reader/writer with role folds, a verification pass and a
+    # scan index, published under fcntl.flock. Pugachev 2025 (arXiv:2510.18893) §3.2 names
+    # the observable-update, deterministic-convergence and monotonic-progress properties a
+    # coordination substrate needs; §3.3 builds its own on Yjs/Hocuspocus, so the paper is
+    # a comparison for these properties, not an identification of this file. Three unanimous
     # `ordinary` model answers in the 1867-row ledger (0.92/0.75/0.80, no escape).
     # Full-ledger replay with this exact file settles 2 escalations with 0 System 0
     # flips, 0 stale rows, 0 missing commits and 0 disagreements. Exact file, not a
