@@ -1872,7 +1872,7 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
         return (f"{sent}; handshake usually {usual:.0f} ms ({baseline_span} of samples); "
                 f"last probe {a:.0f} s ago{split}{note}")
     return (f"{sent}; handshake usually {usual:.0f} ms"
-            f" ({baseline_span}; nights ~{night:.0f}, evenings ~{evening:.0f}); "
+            f" ({baseline_span} of samples; nights ~{night:.0f}, evenings ~{evening:.0f}); "
             f"last probe {a:.0f} s ago{split}{note}")
 
 
