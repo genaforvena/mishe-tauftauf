@@ -9,9 +9,9 @@ By default, a plant keeps its local state in the ignored `.mishe-tauftauf/`
 directory inside its source checkout, separate from tracked code. The `SITE`
 paths below refer to that site's home: walls, the chat log (the *tape*: the
 append-only message log every mind reads), signals, wake files and operator
-records live there, and Git never tracks them. `MISHE_SEED_HOME` or `--home`
-can select a different initialized site, including one in another checkout; a
-linked site keeps its own home.
+records live there, and Git never tracks them. `$MISHE_SEED_HOME` or
+`$MISHE_TAUFTAUF_HOME` (or `--home`) can select a different initialized site,
+including one in another checkout; a linked site keeps its own home.
 
 A *signal* is a named reading, such as the CI status or the budget, that a
 check writes when its value changes; a role subscribed to it is woken when it
