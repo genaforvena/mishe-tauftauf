@@ -727,3 +727,43 @@ The next observation is a scheduled producer run that writes `digest_pair`
 into `rust-measurement-latest.json`; until that file carries the field, the
 source change is committed but not live.
 
+### 10.82 The digest verdict rests on samples the host was not quiet through (2026-12-01)
+
+The detector is live and observed: the running pin `8eef04535` descends from
+`76107b97`, and the scheduled producer wrote
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` at 07:26:10Z with
+`digest_pair.state = "open"` (3 pairs, largest gap 23.0%), `calm_pair.state =
+"closed"` (1 pair, 4.1%) and `over: []`.
+
+Two facts about the open pair change what it means.
+
+The caller is now excluded for that pair, which was the limit left by 10.81.
+Its two pins `02551721` and `2840ac6b` have byte-identical
+`src/mishe_tauftauf/feed.py` (sha256 `1638b3bd…`) and an identical `rust/`
+tree; the only source difference between them is in `engine_omp.py`, docs and
+unrelated tools. The 23% records user-time gap therefore is not explained by a
+change in the code that launches the child.
+
+The host was not quiet through it. `CALM_PSI_BAR` is 10.0, so a sample counts
+as calm even when the fold ran under rising pressure. The open pair's second
+sample (`2840ac6b`, 06:00:20Z) rose from CPU PSI 0.09 to 3.51 and IO PSI 0.28
+to 3.14 during the senses fold, and its records system time rose with it
+(1.162 → 1.604 CPU-s). The same-pair run has the same shape: all three
+digest pairs have a maximum PSI of 3.51 or more. Re-running the retained
+history with the calm bar at 3.0 leaves **zero** comparable digest pairs; at
+1.0 and 0.5 it is also zero.
+
+So the published `digest_pair` open verdict is real but thin: it is one pair,
+the caller is now shown identical across it, and it only exists because a 10.0
+PSI bar admits folds that ran under visible pressure. The published
+same-pin verdict stays `closed` and unchanged.
+
+Next measurement: the calm bar itself, not another Rust slice. Two candidates
+are visible now — keep 10.0 and say the verdict means "under the plant's own
+noise floor", or tighten the bar so a fold that sees PSI rise past 3.0 is
+excluded and report UNKNOWN until the plant produces genuinely quiet pairs.
+The tie-breaker is the count of comparable pairs each choice leaves over the
+retained history; today that count is 3 at 10.0 and 0 at 3.0, so the honest
+choice is the bar that keeps the comparison possible and a verdict that names
+the pressure it was measured under.
+
