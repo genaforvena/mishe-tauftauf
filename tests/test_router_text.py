@@ -98,6 +98,13 @@ def test_unresolved_model_error_is_none_for_a_stream_that_ran_the_engine(tmp_pat
     assert unresolved_model_error(path) is None
 
 
+def test_unresolved_model_error_does_not_label_a_large_stream_with_later_events(tmp_path):
+    path = tmp_path / "wake.out.jsonl"
+    path.write_text('Model "opencode-go/retired" not found\n' + "x" * (64 * 1024) +
+                    '\n{"type": "message_end"}\n', encoding="utf-8")
+    assert unresolved_model_error(path) is None
+
+
 def test_unresolved_model_error_is_none_for_an_unmatcheed_stream(tmp_path):
     path = tmp_path / "wake.out.jsonl"
     path.write_text("the engine crashed for an unrelated reason\n", encoding="utf-8")

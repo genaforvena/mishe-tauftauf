@@ -141,17 +141,20 @@ def unresolved_model_error(path: Path) -> str | None:
     for 14 roles after the provider withdrew it, and three wakes
     (field-review 20:14:17Z, system1 and rust-plan 21:34:45Z) each burned ~13 s on a
     116-byte stream while ``checks/engine-roster-health.py`` was already RED naming
-    the exact model. Reads a bounded tail and matches the literal wording; anything
-    else returns None, so an unrecognised stream stays unlabelled rather than guessed.
+    the exact model. Reads at most 64 KiB and labels only when the complete stream
+    fits within that bound; a larger stream could contain events outside the inspected
+    bytes, so it stays unlabelled rather than guessed.
     """
     try:
         with path.open("rb") as stream:
             end = stream.seek(0, 2)
+            if end > 64 * 1024:
+                return None
             stream.seek(0)
-            tail = stream.read(min(end, 64 * 1024))
+            contents = stream.read(end)
     except OSError:
         return None
-    for raw in tail.split(b"\n"):
+    for raw in contents.split(b"\n"):
         line = raw.decode("utf-8", errors="replace").strip()
         if not line:
             continue
