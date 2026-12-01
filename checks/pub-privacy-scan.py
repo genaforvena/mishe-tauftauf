@@ -172,10 +172,17 @@ STRUCTURAL = [
     ("R3", "coordinates", re.compile(r"-?[1-9]\d{0,2}\.\d{4,}\s*,\s*-?[1-9]\d{0,2}\.\d{4,}")),
     ("R3", "sensor-status", re.compile(
         r"\b(?:camera frame|photo of)\b[^.]{0,80}\b(?:silent|offline|inactive|stopped|missing|absent)\b"
-        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,80}\b(?:camera frame|photo of)\b", re.I)),
+        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,80}\b(?:camera frame|photo of)\b"
+        # A known household stream can be described without the site-local
+        # camera terms. Require explicit household context so the plant's own
+        # monitoring prose does not become household sensor state.
+        r"|\bhousehold\b[^.]{0,160}\b(?:perception|sensor|collector|stream)\b[^.]{0,120}"
+        r"\b(?:silent|offline|inactive|stopped|missing|absent)\b"
+        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,120}"
+        r"\b(?:perception|sensor|collector|stream)\b[^.]{0,160}\bhousehold\b", re.I)),
     ("R3", "sensor-absence-duration", re.compile(
-        r"\b(?:camera frame|photo of)\b[^.]{0,80}\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b"
-        r"|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b[^.]{0,80}\b(?:camera frame|photo of)\b", re.I)),
+        r"\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b"
+        r"|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b", re.I)),
     ("R2", "internal-id", re.compile(r"#\d{5,}\b|\b(?:dm|chat|inbox|wake)[ -]?#?\d{6,}\b|\bwake-[a-z]+-\d{6,}")),
     ("R2", "wall-marker", re.compile(r"^#{1,3}\s*(?:Plate|Next command|What would change my mind|Recent factual outcomes|Missing next actions)\b", re.M)),
     ("R2", "chat-log", re.compile(r"^\s*\|\s*\[dm\]|\bv1 0{10,}", re.M)),
