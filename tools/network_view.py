@@ -1904,7 +1904,9 @@ def slow_since_line(data):
     few measured rows is UNKNOWN and ends the run, so the start is then only "at least"; a probe gap
     just before that start is named too, with what the earlier measured hours showed. When the walk
     stops at a gap but earlier consecutive slow hours exist across that gap, the longer run is named
-    too. The start of the window also ends the run. Says nothing when the newest hour is not slow.
+    too. The start of the window also ends the run. Says nothing when the newest hour is not slow. A
+    newest hour that is still below the three-row minimum is called out as filling, not merely
+    UNKNOWN, because at the ~3.4-minute probe cadence every hour starts that way.
     """
     hours = {}
     stamps = []
@@ -1927,7 +1929,13 @@ def slow_since_line(data):
     newest = max(hours)
     latest = median_of(newest)
     if latest is None:
-        return f"UNKNOWN (newest hour {time.strftime('%H:%M', time.gmtime(newest * 3600))}Z has too few handshake rows)"
+        # The newest hour is still filling, not badly measured: probes land every ~3.4 min, so a
+        # complete hour holds about 18 rows and this threshold is only crossed in the first minutes
+        # of every hour. Reading a bare UNKNOWN there made a calm network look unmeasured each hour.
+        when = time.strftime("%H:%M", time.gmtime(newest * 3600))
+        counted = len(hours[newest])
+        return (f"UNKNOWN (newest hour {when}Z still filling: {counted} of {SLOW_SINCE_MIN_ROWS} "
+                "handshake rows so far; expected this early in the hour)")
     if latest <= SLOW_HANDSHAKE_MS:
         return f"not slow in the newest hour (median {latest:.0f} ms)"
     start, earliest = newest, min(hours)

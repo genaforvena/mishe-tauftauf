@@ -40,6 +40,18 @@ def test_no_rows_is_unknown():
     assert view.slow_since_line([]).startswith("UNKNOWN")
 
 
+def test_thin_newest_hour_is_named_as_filling_not_barely_unknown():
+    # probes land every ~3.4 min, so every hour starts with 1-2 rows; the newest hour then reads
+    # UNKNOWN for its first minutes unless the line says the hour is still filling
+    data = hour_rows(8, 700) + hour_rows(9, 700, n=2)
+    line = view.slow_since_line(data)
+    assert line.startswith("UNKNOWN")
+    assert "still filling" in line
+    assert "21:00" not in line or "newest hour 09:00Z" in line
+    assert "2 of 3" in line
+    assert "too few handshake rows" not in line
+
+
 def test_gap_before_slow_run_is_named_with_earlier_slow_state():
     data = hour_rows(7, 780, n=6) + hour_rows(11, 800) + hour_rows(12, 820)
     line = view.slow_since_line(data)
