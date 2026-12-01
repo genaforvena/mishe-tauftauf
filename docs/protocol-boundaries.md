@@ -173,7 +173,7 @@ separator (sha, subject, body), followed by the `--name-only` path list; and the
 40-hex sha or without paths, and treats a missing cursor as a bounded tail. Changed paths are matched by prefix to
 area names only; an unknown path is area `other`, never guessed into a behaviour area.
 
-The engine-account text adapters decode the four external provider text formats the
+The engine-account text adapters decode the five external provider text formats the
 router consumes:
 
 - `omp_usage_text.py` — one OMP wake's per-message usage records from
@@ -212,6 +212,9 @@ router consumes:
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
   (five-hour and seven-day windows, percentage used and reset times).
+- `claude_error_text.py` — Claude Code's result document for a failed run:
+  distinguishes a spent quota window (retriable) from a rate limit (retriable
+  after cooling) and a payment refusal (dead until human pays; `is_payment_error`).
 
 `tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
 gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
@@ -227,8 +230,8 @@ then appends a bounded harness instruction to write the document without calling
 them; `auto` is only the default when tools are declared.
 A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 
-Of those four adapters, `claude_quota_text.py` is the only one currently named
-in a shipped reader page (`docs/claude-quota.md`). The other three are not yet
+Of those five adapters, `claude_quota_text.py` is the only one currently named
+in a shipped reader page (`docs/claude-quota.md`). The other four are not yet
 named in any shipped page. The Inkling proxy above is a separate boundary.
 
 The policy lists approved adapters and frozen legacy sites. For executable
