@@ -192,6 +192,7 @@ mishe hold off              # releases the hold and starts a wake for each role 
 ```
 
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not started again by this call.
+That spacing delays a start rather than dropping the owed work: the next scheduler arm retries it while the role remains owed.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, a follow-up that came due. A fresh site starts with no reasons owed, so
