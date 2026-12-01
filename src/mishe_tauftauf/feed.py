@@ -860,7 +860,7 @@ def _role_view(row):
 
 
 class Feed:
-    """Observation-driven coordination substrate — Pugachev 2025 CodeCRDT §3.2.
+    """Observation-driven coordination substrate — compared against Pugachev 2025 CodeCRDT §3.2.
 
     This feed provides the three substrate requirements for observation-driven
     coordination (not explicit message passing):
