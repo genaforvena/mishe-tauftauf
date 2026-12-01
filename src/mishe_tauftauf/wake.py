@@ -133,8 +133,8 @@ def _start_outcome(starter, role: str) -> str:
     return "accepted"
 
 
-def default_mail_reader(home, role: str, after: int, *, _fold_observation=None) -> list:
-    entries = feed.Feed(Path(home)).role_entries(role, _fold_observation=_fold_observation)
+def default_mail_reader(home, role: str, after: int) -> list:
+    entries = feed.Feed(Path(home)).role_entries(role)
     return [(e.sequence, e.body) for e in entries if e.sequence > after and addressed(e, role)]
 
 
@@ -142,9 +142,8 @@ def _read_mail(home, role: str, key: str, reader) -> list:
     after = owed.tape_cursor(home, role)
     if reader is not default_mail_reader:
         return reader(home, role, after)
-    fold = feed.RoleFoldObservation()
-    with wake_gate_log.observe_mail_read(home, role, key, fold=fold, feed_source=feed.__file__):
-        return reader(home, role, after, _fold_observation=fold)
+    with wake_gate_log.observe_mail_read(home, role, key, fold=None, feed_source=feed.__file__):
+        return reader(home, role, after)
 
 
 def next_role(home, roles, *, now: float, exclude: str | None = None) -> str | None:

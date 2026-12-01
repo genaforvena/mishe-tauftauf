@@ -121,7 +121,8 @@ def observe_mail_read(home, role: str, key: str, *, fold, feed_source: str):
                 elapsed_s, cpu_s, children_cpu_s = (round(b - a, 6) for a, b in zip(start, end))
             _append(Path(home) / "decision-log" / "wake-mail.jsonl", {
                 "kind": "mail-read", "role": role, "key": key, "ts": int(time.time()),
-                "state": state, "fold_path": fold.path, "feed_source": str(Path(feed_source).resolve()),
+                "state": state, "fold_path": fold.path if fold is not None else None,
+                "feed_source": str(Path(feed_source).resolve()),
                 "elapsed_s": elapsed_s, "cpu_s": cpu_s, "children_cpu_s": children_cpu_s,
             })
         except Exception:  # noqa: BLE001 - shadow logging must not affect the wake

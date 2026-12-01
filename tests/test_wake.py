@@ -367,8 +367,9 @@ def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario):
         return
     assert len(mail_reads) == (2 if scenario == "reconcile" else 1)
     sample = mail_reads[-1]
-    assert sample["fold_path"] == {"reconcile": "extend", "failed": "fallback",
-                                   "no-tape": None}.get(scenario, "rebuild")
+    # RoleFoldObservation was retired with the fold-path diagnostics. Keep timing and
+    # failure observation, while making the unavailable path explicit.
+    assert sample["fold_path"] is None
     assert sample["state"] == ("failed" if scenario == "failed" else "returned")
     assert sample["role"] == "genome"
     assert Path(sample["feed_source"]) == Path(wake.feed.__file__).resolve()
