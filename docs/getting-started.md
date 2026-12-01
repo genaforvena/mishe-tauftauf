@@ -36,6 +36,11 @@ export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 tools/install-rust-binaries.sh              # builds the Rust components into $MISHE_SEED_HOME/bin (needs cargo)
 ```
 
+These commands use the site home inside this checkout. To work with an
+already initialized site in another checkout, set `MISHE_SEED_HOME` to that
+site's absolute path instead and skip `mishe init`; the install script uses
+the selected site's `bin/` directory.
+
 `init` alone is not enough: the tape (the shared message log), records and signal readers are Rust binaries (the signal readers are the programs that read each producer's stored reading) that
 refuse to run (they *fail closed*: stop rather than guess) until the install script has put them, each with a checksum record (its sha256 hash, a fingerprint of the exact file), in the site's `bin/`.
 
