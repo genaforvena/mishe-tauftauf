@@ -658,3 +658,41 @@ This is committed-source logic only until the ordinary release cadence
 promotes it and the scheduled measurement producer writes a fresh result with
 `calm_pair`. The next observation is that result and the signal's freshness;
 do not infer delivery from this test or commit.
+
+### 10.80 The calm-pair rule is blind while pins churn (2026-12-01)
+
+The detector is now live: `f83998e17` is an ancestor of the running pin, and
+the scheduled producer wrote `artifacts/rust-plan-20261107/rust-measurement-latest.json`
+at 03:21:51Z with `calm_pair.state = "closed"` ("largest comparable records
+user-time gap is 4.1%"), `over: []`, 8 binaries checked, no drift. The rule
+works as written; the question is what it can see.
+
+The retained history holds 335 samples over 204 distinct pins, and only 38 pins
+carry two or more samples: the plant ships a new pin every 10–20 minutes while
+the producer samples hourly, so a *same-pin* pair is rare by construction.
+Exactly one qualifying same-pin pair exists (genome on `f37dd8f4`, 4.1% gap).
+
+The bytes under measurement are not that churny. The installed `mishe-records`
+binary has kept one sha256 (`f446a233…`) across 178 consecutive samples from
+2026-11-22 05:18Z to 2026-12-01 03:21Z, spanning 10 days and dozens of pins.
+Grouping the history by that digest instead of by pin yields three calm,
+equal-decision pairs, and the largest is **23.0%**: senses on 2026-11-30 at
+04:58:22Z and 06:00:20Z, records user time 1.017 → 1.321 CPU-s, CPU PSI
+0.0→0.0 and 0.09→3.51, IO PSI 0.42→0.52 and 0.28→3.14, equal `V=197496 N=0 S=0`
+decisions, same installed bytes, different pins.
+
+So the same-pin rule measures release cadence, not the Rust child: the child is
+the same binary in both samples and its user time still moves 23% on a calm
+host. The verdict stays `closed` — the published rule is unchanged, and one
+cross-pin pair is not enough to reopen a slice. The measurement to add is a
+second pairing key (installed-binary digest) reported alongside the pin pairing,
+with its own pair count, so the slice can be judged by the code that actually
+ran rather than by how often the plant ships. No Rust slice follows from this
+observation alone: the records child user time (1.0–1.4 CPU-s) is 4–8% of a
+7–9 CPU-s forced fold that only happens in measurement-injected folds, and
+live wake reads are cached suffix extensions at 0.16–0.29 CPU-s.
+
+Limit: the 23% pair spans two pins, so a caller change between them is not
+excluded by the digest key alone. That is why the digest pairing is reported,
+not promoted to the verdict, until the same-pin sample count is enough to
+compare the two keys on the same data.
