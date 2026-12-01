@@ -120,11 +120,11 @@ def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
 def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH, remove=None) -> list[str]:
     """Remove unreferenced release worktrees beyond the newest ``keep``; return the names removed.
 
-    A reference is a live process environment, an installed unit, the site pin, or the target
-    of ``runtime/current`` (the moving pin, protected by name here because a pruner that removed
-    a pinned tree once failed every unit, 2026-10-29). ``git worktree remove`` without --force
-    is the final authority and refuses a dirty or unregistered tree. Reversible exactly with
-    ``git worktree add --detach releases/<sha> <sha>``.
+    A reference is a live process environment, an installed unit, the site pin, the target of
+    ``runtime/current`` (the moving pin), or a source tree for an unfinished review. Review
+    workers read that exact tree after delivery, so it remains live until review settles.
+    ``git worktree remove`` without --force is the final authority and refuses a dirty or
+    unregistered tree. Reversible exactly with ``git worktree add --detach releases/<sha> <sha>``.
     """
     from . import release_retention
     home = Path(home)
@@ -143,6 +143,8 @@ def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH,
     if not isinstance(registry, dict) or registry.get("version") != 1 or not isinstance(registry.get("sites"), list):
         return []
     rows = [site for site in registry["sites"] if isinstance(site, dict)]
+    review_names = _pending_review_release_names(home)
+    protect |= review_names
     candidates = release_retention.reclaimable_releases(home, protect=protect, registry_rows=rows)
     if not candidates or (home / "runtime" / "current").exists() is False:
         # No readable moving pin means the protected set is incomplete: reclaim nothing.
@@ -166,6 +168,49 @@ def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH,
         if ok:
             removed.append(path.name)
     return removed
+
+
+def _pending_review_release_names(home: Path) -> set[str]:
+    """Return release directories still needed by asynchronous reviews.
+
+    A source commit remains in Git after worktree pruning, but the review worker
+    reads its exact source tree from the directory in this record. Keep a
+    reviewable delivered/reverted tree live until review settles. Unknown or
+    malformed reviewable records make pruning fail visibly.
+    """
+    records = Path(home) / "work" / "releases"
+    if not records.exists():
+        return set()
+    release_root = os.path.abspath(Path(home) / "releases")
+    protected: set[str] = set()
+    try:
+        paths = sorted(records.glob("*.json"))
+    except OSError:
+        raise
+    for path in paths:
+        try:
+            record = read_json(path)
+        except (OSError, ValueError, TypeError):
+            raise ValueError(f"pending-review ledger unreadable: {path.name}") from None
+        if not isinstance(record, dict):
+            raise ValueError(f"pending-review ledger is not an object: {path.name}")
+        if record.get("review_pending") is not True:
+            continue
+        phase = record.get("phase")
+        reviewable = phase in {"delivered", "reverting", "reverted"} or record.get("observed") is True
+        if not reviewable:
+            if phase in {"UNKNOWN", "activating", "check-failed", "check-mutated-command",
+                         "checking", "delivery-busy", "rolled-back", "waiting-for-wakes"}:
+                continue
+            raise ValueError(f"pending-review phase is unknown: {path.name}")
+        source = record.get("source")
+        if not isinstance(source, str) or not Path(source).is_absolute():
+            raise ValueError(f"pending-review source is missing or not absolute: {path.name}")
+        normalized = os.path.abspath(source)
+        if os.path.dirname(normalized) != release_root:
+            raise ValueError(f"pending-review source is outside the release store: {path.name}")
+        protected.add(os.path.basename(normalized))
+    return protected
 
 
 def run(home, *, now: float | None = None) -> tuple[str, str]:

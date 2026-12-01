@@ -127,6 +127,53 @@ def test_prune_passes_linked_site_rows_so_their_pins_stay_protected(tmp_path, mo
     assert removed  # the registry being readable does not stop the reclaim itself
 
 
+def test_prune_keeps_release_trees_with_pending_reviews(tmp_path, monkeypatch):
+    home, names = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "pending.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "delivered", "review_pending": True,
+    }))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    removed = disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+    assert names[0] not in removed
+
+
+def test_prune_fails_closed_on_pending_review_without_source(tmp_path, monkeypatch):
+    home, _ = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "pending.json").write_text(json.dumps({"phase": "delivered", "review_pending": True}))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    with pytest.raises(ValueError, match="pending-review source is missing"):
+        disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+
+def test_prune_does_not_retain_a_failed_pre_delivery_check(tmp_path, monkeypatch):
+    home, names = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "failed-check.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "check-failed", "review_pending": True,
+    }))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    removed = disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+    assert names[0] in removed
+
+
 def test_prune_skips_refused_dirty_worktrees_and_still_reaches_the_batch(tmp_path, monkeypatch):
     # Regression 2026-11-24: refused (dirty) worktrees sat in the oldest-40 slice every run, so
     # the reclaim stalled near 29 per batch. Refusals are skipped and the batch is filled past them.
