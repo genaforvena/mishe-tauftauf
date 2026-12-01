@@ -696,3 +696,34 @@ Limit: the 23% pair spans two pins, so a caller change between them is not
 excluded by the digest key alone. That is why the digest pairing is reported,
 not promoted to the verdict, until the same-pin sample count is enough to
 compare the two keys on the same data.
+
+### 10.81 The two pairing keys now compare on the same history (2026-12-01)
+
+`checks/rust-measurement.py` groups the retained samples a second way, by the
+sha256 of the installed `mishe-records` bytes the sample measured
+(`binaries.digests["mishe-records"]`), and publishes `digest_pair` beside the
+existing `calm_pair` in the latest artifact, in each history row and in the
+summary line. The published same-pin verdict is untouched: `calm_pair` still
+opens only on a same-pin pair, and `digest_pair` is diagnostic.
+
+The two keys were then run over the same 336 retained samples:
+
+- by pin: `closed`, 1 pair, largest gap 4.1% (`f37dd8f4`, genome);
+- by installed digest: `open`, 3 pairs, largest gap 23.0% (senses,
+  2026-11-30 04:58:22Z and 06:00:20Z).
+
+The digest key sees three times as many comparable pairs because the installed
+binary changes far less often than the pin. The comparison is now a fact
+about the same data rather than a projection: the pin key has almost nothing
+to look at, and the key that matches the bytes that actually ran says the
+records child moves 23% on a calm host while the verdict stays closed.
+
+What this does not settle: the digest key cannot exclude a caller change
+between two pins, and 79 of the 336 retained samples predate digest
+provenance and are invisible to it. The verdict therefore stays `closed`
+until a same-pin sample count is enough to compare the keys on the same
+samples, or the caller between two same-digest samples is shown identical.
+The next observation is a scheduled producer run that writes `digest_pair`
+into `rust-measurement-latest.json`; until that file carries the field, the
+source change is committed but not live.
+

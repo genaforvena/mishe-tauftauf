@@ -41,8 +41,8 @@ def check_module():
 
 
 def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
-                   system=1.0):
-    return {
+                   system=1.0, digest=None):
+    row = {
         "measured_at": when,
         "release": {"commit": pin},
         "readings": [{
@@ -57,6 +57,9 @@ def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
             },
         }],
     }
+    if digest is not None:
+        row["binaries"] = {"digests": {"mishe-records": digest}}
+    return row
 
 
 def test_calm_pair_opens_only_above_the_user_time_gap_bar():
@@ -66,6 +69,29 @@ def test_calm_pair_opens_only_above_the_user_time_gap_bar():
     state = mod.calm_pair_state(rows)
     assert state["state"] == "open"
     assert state["max_user_gap"] > 0.20
+
+
+def test_digest_pair_compares_across_pins_under_one_installed_binary():
+    # Plan 10.80: the same-pin rule is blind while pins churn, so the digest key
+    # compares the bytes that actually ran. Two different pins, one digest.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0, digest="d1"),
+            _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 1.251, digest="d1")]
+    digest = mod.digest_pair_state(rows)
+    assert digest["state"] == "open"
+    assert digest["pairs"] == 1
+    assert digest["max_user_gap"] > 0.20
+    # The published same-pin verdict stays unchanged: the pins differ.
+    assert mod.calm_pair_state(rows)["state"] == "unknown"
+
+
+def test_digest_pair_does_not_compare_different_installed_binaries():
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0, digest="d1"),
+            _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 2.0, digest="d2")]
+    state = mod.digest_pair_state(rows)
+    assert state["state"] == "unknown"
+    assert state["pairs"] == 0
 
 
 def test_calm_pair_at_the_gap_bar_is_closed():

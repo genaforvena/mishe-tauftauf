@@ -526,23 +526,27 @@ def _pin_of(row: dict) -> str | None:
     return pin if isinstance(pin, str) and pin else None
 
 
-def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
-    """Open only on a calm, same-pin, equal-decision pair over the 20% bar."""
-    if history_error:
-        return {"state": "unknown", "reason": history_error,
-                "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
-                "max_user_gap": None}
+def _records_digest_of(row: dict) -> str | None:
+    """The sha256 of the installed `mishe-records` bytes the sample measured."""
+    binaries = row.get("binaries")
+    digests = binaries.get("digests") if isinstance(binaries, dict) else None
+    digest = digests.get("mishe-records") if isinstance(digests, dict) else None
+    return digest if isinstance(digest, str) and digest else None
+
+
+def _calm_pair_gaps(rows: list[dict], key_of) -> list[float]:
+    """User-time gaps over calm, same-key, equal-decision sample pairs."""
     ordered = sorted((row for row in rows
                       if isinstance(row, dict) and isinstance(row.get("measured_at"), str)),
                      key=lambda row: row["measured_at"])
-    by_pin: dict[str, list[dict]] = {}
+    groups: dict[str, list[dict]] = {}
     for row in ordered:
-        pin = _pin_of(row)
-        if pin:
-            by_pin.setdefault(pin, []).append(row)
+        key = key_of(row)
+        if key:
+            groups.setdefault(key, []).append(row)
 
     gaps = []
-    for group in by_pin.values():
+    for group in groups.values():
         for first, second in zip(group, group[1:]):
             for role in ("senses", "genome"):
                 a, b = _role_reading(first, role), _role_reading(second, role)
@@ -555,10 +559,17 @@ def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> di
                 if user_a is None or user_b is None:
                     continue
                 gaps.append(abs(user_a - user_b) / max(user_a, user_b))
+    return gaps
 
+
+def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
+                history_error: str | None) -> dict:
+    if history_error:
+        return {"state": "unknown", "reason": history_error,
+                "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
+                "max_user_gap": None}
     if not gaps:
-        return {"state": "unknown",
-                "reason": "no calm same-pin equal-decision pair in retained history",
+        return {"state": "unknown", "reason": no_pair_reason,
                 "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
                 "max_user_gap": None}
     largest = max(gaps)
@@ -566,7 +577,34 @@ def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> di
     return {"state": "open" if opened else "closed",
             "reason": (f"largest comparable records user-time gap is {largest:.1%}"),
             "user_gap_bar": USER_TIME_GAP_BAR, "pairs": len(gaps),
-            "max_user_gap": largest}
+            "max_user_gap": largest, "key": key_name}
+
+
+def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
+    """Open only on a calm, same-pin, equal-decision pair over the 20% bar."""
+    state = _pair_state(
+        _calm_pair_gaps(rows, _pin_of), key_name="pin",
+        no_pair_reason="no calm same-pin equal-decision pair in retained history",
+        history_error=history_error)
+    state.setdefault("key", "pin")
+    return state
+
+
+def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
+    """The same comparison grouped by the installed `mishe-records` sha256.
+
+    Diagnostic only: it names the movement of the bytes that actually ran,
+    across pins the release churn would otherwise hide. It does not replace the
+    published same-pin verdict, because two samples under one digest may still
+    differ in the caller that launched the child.
+    """
+    state = _pair_state(
+        _calm_pair_gaps(rows, _records_digest_of), key_name="records_digest",
+        no_pair_reason=("no calm equal-decision pair under one installed "
+                        "mishe-records digest in retained history"),
+        history_error=history_error)
+    state.setdefault("key", "records_digest")
+    return state
 
 
 def _fold_context(readings, guard) -> str:
@@ -716,7 +754,11 @@ def main(argv: list[str] | None = None) -> int:
         }
         pair_state = calm_pair_state(history_rows + [current_row],
                                      history_error=history_error)
-        summary += f" [records calm pair {pair_state['state']}: {pair_state['reason']}]"
+        digest_state = digest_pair_state(history_rows + [current_row],
+                                         history_error=history_error)
+        summary += (f" [records calm pair {pair_state['state']}: {pair_state['reason']}]"
+                    f" [records digest pair {digest_state['state']}: "
+                    f"{digest_state['reason']}, {digest_state['pairs']} pairs]")
         out = home / ARTIFACT_DIR / "rust-measurement-latest.json"
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -731,6 +773,7 @@ def main(argv: list[str] | None = None) -> int:
                 "disagree": disagree,
                 "binaries": provenance,
                 "calm_pair": pair_state,
+                "digest_pair": digest_state,
             }, indent=1) + "\n")
         except OSError as exc:
             print(f"rust-measurement: artifact not written: {exc.strerror or exc}", file=sys.stderr)
@@ -747,6 +790,7 @@ def main(argv: list[str] | None = None) -> int:
             "raced": raced,
             "binaries": provenance,
             "calm_pair": pair_state,
+            "digest_pair": digest_state,
         })
 
     if disagree:
