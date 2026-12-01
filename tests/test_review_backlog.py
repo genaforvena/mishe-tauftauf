@@ -104,6 +104,44 @@ def test_exhausted_ladder_is_red(tmp_path):
     assert 'exhausted' in '\n'.join(lines)
 
 
+def test_past_due_reviewer_is_named_apart_from_a_lost_rung(tmp_path):
+    # 22 of the live site's delivered records sit on a reviewer that cannot pay
+    # for another call; the ladder already declined to re-arm them. Calling them
+    # "stranded" tells an operator to re-arm a lane no re-arm can move.
+    record(tmp_path, due=None, delivered_at=NOW - 7200, state='blocked: payment',
+           error="RuntimeError: patch reader failed: reviewer exited 1; stdout tail "
+                 "\"Claude Code can't use your Claude subscription, usually because a "
+                 "payment is past due\"")
+    code, lines = backlog.evaluate(tmp_path, NOW, grace=1800)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'cannot pay for another call (1 release(s))' in text
+    assert 'stranded' not in text and 'exhausted' not in text
+    assert 'cannot recover' not in text
+
+
+def test_payment_state_without_a_recorded_error_is_still_a_dead_lane(tmp_path):
+    # The ladder's own classification is authoritative even if the reason text is
+    # gone from the record.
+    record(tmp_path, due=None, delivered_at=NOW - 7200, state='blocked: payment')
+    code, lines = backlog.evaluate(tmp_path, NOW, grace=1800)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'cannot pay for another call' in text
+
+
+def test_spent_weekly_quota_is_not_a_payment_refusal(tmp_path):
+    # A quota outage is still the ladder's to survive; only an account that
+    # cannot pay belongs to the payment lane.
+    record(tmp_path, due=NOW + 3600, state='scheduled in 3600s',
+           error="You've hit your weekly limit · resets Dec 4, 3am (UTC)")
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'cannot pay for another call' not in text
+    assert 'next rung' in text
+
+
 def test_double_delivered_sha_counts_once_as_a_release(tmp_path):
     # A sha can be delivered twice (a retry after a failed observation), and the
     # live site already holds one such pair. The count is of releases, so one

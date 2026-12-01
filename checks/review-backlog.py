@@ -18,7 +18,10 @@ This reads those records (no writes) and reports the queue:
            reason (the quota message, verbatim); a record that cannot recover on
            its own — ladder exhausted, no rung and none due after ``--grace``, or
            a rung that far overdue and never fired — is named with its state, so
-           an operator or a fix must re-arm it
+           an operator or a fix must re-arm it. A reviewer that cannot pay for
+           another call is named apart from those: the ladder has already
+           declined to arm a rung for it (``release_promotion`` marks it
+           "blocked: payment"), so it needs a human payment rather than a re-arm
   UNKNOWN  there is no ``work/releases`` directory, or it holds no delivered
            record at all (nothing to judge is not GREEN)
 
@@ -43,6 +46,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.claude_error_text import is_payment_error  # noqa: E402
+
 RECORDS = Path("work/releases")
 GRACE_S = 1800.0  # a rung this far past due that never advanced is lost
 SUMMARY_S = 400
@@ -61,11 +67,18 @@ def _records(site: Path) -> list[dict]:
 
 
 def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
-    """One of merged, rung, overdue, stranded or exhausted for a delivered record."""
+    """One of merged, payment, rung, overdue, stranded or exhausted for a delivered record."""
     if record.get("review_pending") is not True:
         return "merged"
     if record.get("review_retry_state") == "exhausted":
         return "exhausted"
+    # A past-due subscription is a dead lane, not a lost rung: the ladder has
+    # already declined to arm another attempt (release_promotion marks it
+    # "blocked: payment"), so no re-arm or code fix recovers it. Name it apart
+    # from "stranded", which tells an operator to re-arm what can be re-armed.
+    if record.get("review_retry_state") == "blocked: payment" or is_payment_error(
+            record.get("review_error")):
+        return "payment"
     due = record.get("review_retry_due")
     if isinstance(due, (int, float)):
         return "overdue" if now >= due + grace else "rung"
@@ -99,13 +112,17 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if not delivered:
         return 3, ["no delivered release record; nothing to judge"]
 
-    pending, broken = [], []
+    pending, broken, payment = [], [], []
     for record in delivered:
         state = classify(record, now, grace)
         if state == "merged":
             continue
         pending.append(record)
-        if state in ("overdue", "stranded", "exhausted"):
+        if state == "payment":
+            # Its reason is the provider's own sentence: name the release and let
+            # the reader see that only a human payment moves this lane.
+            payment.append(record)
+        elif state in ("overdue", "stranded", "exhausted"):
             broken.append((state, record))
 
     # A sha can carry more than one delivered record (a retry after a failed
@@ -121,6 +138,9 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     dues = [d for d in dues if d > now]
     if dues:
         lines.append(f"next rung {_when(min(dues))}, {len(dues)} rung(s) armed")
+    if payment:
+        shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
+        lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")
