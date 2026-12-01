@@ -921,6 +921,46 @@ def night_prior_line(site, state, now):
     return _night_prior_text(daylight, daylight_age, activity, activity_age, state)
 
 
+def bedroom_quiet_line(site, now):
+    """One derived status line: when the bedroom camera is quietest, from retained buckets.
+
+    Missing, stale or thin activity data stays UNKNOWN. The quietest hour is a
+    rhythm fact, not a person claim.
+    """
+    prefix = "bedroom quietest"
+    activity, age = _curve_at(site, "activity.json", now)
+    if activity is None or not isinstance(age, (int, float)) or age > NIGHT_CURVE_MAX_AGE_S:
+        return prefix + " UNKNOWN (activity curve missing or stale)"
+    rooms = activity.get("rooms") if isinstance(activity, dict) else None
+    info = rooms.get("bedroom") if isinstance(rooms, dict) else None
+    buckets = info.get("buckets") if isinstance(info, dict) else None
+    if not isinstance(buckets, list):
+        return prefix + " UNKNOWN (no bedroom buckets)"
+    by_hour = {}
+    for b in buckets:
+        if not isinstance(b, dict):
+            continue
+        utc, value = b.get("utc"), b.get("activity")
+        if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
+            continue
+        try:
+            hour = int(utc[:2])
+        except ValueError:
+            continue
+        if 0 <= hour <= 23:
+            by_hour.setdefault(hour, []).append(value)
+    if not by_hour or sum(len(v) for v in by_hour.values()) < CAMERA_BIAS_MIN_BUCKETS:
+        return prefix + " UNKNOWN (only %d bedroom buckets)" % sum(len(v) for v in by_hour.values())
+    med = {h: statistics.median(vals) for h, vals in by_hour.items()}
+    quiet_h = min(med, key=med.get)
+    busiest_h = max(med, key=med.get)
+    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets, newest %.1f h old) — rhythm, not a person claim"
+            % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
+               sum(len(v) for v in by_hour.values()),
+               (now - max(datetime.datetime.fromisoformat(str(b.get("utc_iso")))
+                          for b in buckets if isinstance(b, dict) and b.get("utc_iso"))).total_seconds() / 3600.0))
+
+
 def _priors_artifact(site, now):
     """Read a fresh, validated priors artifact; return (doc, None) or (None, reason).
 
@@ -1169,6 +1209,7 @@ def derived_status_lines(site, state, now):
     """The derived status lines both the saved map twin and the terminal view draw."""
     return [
         night_prior_line(site, state, now),
+        bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
         learned_prior_brier_line(site, now),
         camera_room_bias_line(site, now),

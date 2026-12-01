@@ -885,6 +885,31 @@ def test_camera_bias_fails_closed(tmp_path):
     assert "only 3 shared activity buckets" in mt.camera_room_bias_line(_bias_site(tmp_path, thin), NOW)
 
 
+def _quiet_site(tmp_path, buckets):
+    hh = tmp_path / "site" / "spatial" / "work" / "household"
+    hh.mkdir(parents=True, exist_ok=True)
+    (hh / "activity.json").write_text(json.dumps(
+        {"generated_utc": "2026-11-13T23:49:00Z",
+         "rooms": {"bedroom": {"buckets": buckets}, "living room": {"buckets": []}}}))
+    return str(tmp_path / "site")
+
+
+def test_bedroom_quiet_line_names_quietest_and_busiest_hour(tmp_path):
+    buckets = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                 "activity": 0.001 if h == 3 else (0.05 if h == 6 else 0.01)}
+                for h in range(24)] * 2)
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "bedroom quietest at 03Z" in line
+    assert "busiest 06Z" in line
+    assert "rhythm, not a person claim" in line
+
+
+def test_bedroom_quiet_line_fails_closed(tmp_path):
+    assert "UNKNOWN" in mt.bedroom_quiet_line(str(tmp_path / "absent"), NOW)
+    thin = [{"utc": "10:00Z", "utc_iso": "2026-11-13T10:00:00+00:00", "activity": 0.01}] * 3
+    assert "only 3 bedroom buckets" in mt.bedroom_quiet_line(_quiet_site(tmp_path, thin), NOW)
+
+
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"
     hh.mkdir(parents=True, exist_ok=True)
