@@ -481,6 +481,38 @@ def test_phone_outage_line_fails_closed(tmp_path):
         "phone outages: none in 7d (all collector rows ok)"
 
 
+def test_phone_accel_line_names_missing_channel_beside_ok_stream():
+    # The collector stream row can be ok while the accelerometer inside it is stale;
+    # the line must say so instead of letting "status ok" hide the gap.
+    line = mt.phone_accel_line("/nonexistent-site", datetime.datetime.now(UTC))
+    assert line.startswith("phone Redmi10 acceleration UNKNOWN (")
+
+
+def test_phone_accel_line_fresh_when_reader_verifies():
+    import mishe_tauftauf.redmi10_accel as ra
+    orig = ra.read_redmi10_accel_coverage
+    ra.read_redmi10_accel_coverage = lambda **kw: {
+        "state": "verified", "sample": "acceleration fresh row_age=3s; window=3h covered_bins=18/18 coverage=100% longest_gap=0min"}
+    try:
+        line = mt.phone_accel_line("/nonexistent-site", NOW)
+    finally:
+        ra.read_redmi10_accel_coverage = orig
+    assert line.startswith("phone Redmi10 acceleration fresh (row_age=3s;")
+
+
+def test_phone_accel_line_reader_failure_is_unknown_not_silence():
+    import mishe_tauftauf.redmi10_accel as ra
+    orig = ra.read_redmi10_accel_coverage
+    def boom(**kw):
+        raise RuntimeError("log gone")
+    ra.read_redmi10_accel_coverage = boom
+    try:
+        line = mt.phone_accel_line("/nonexistent-site", NOW)
+    finally:
+        ra.read_redmi10_accel_coverage = orig
+    assert line.startswith("phone Redmi10 acceleration UNKNOWN (accel reader failed: RuntimeError)")
+
+
 def _write_site_with_ok(site):
     _write_phones(site, [{"t": NOW.timestamp(), "redmi10": {"status": "ok"}}])
     return site

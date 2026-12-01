@@ -24,7 +24,9 @@ import datetime
 import json
 import os
 import re
+import sys
 import statistics
+import time
 import textwrap
 
 
@@ -118,8 +120,20 @@ def read_phone_row(path):
                     last = line
         row = json.loads(last)
         r = row["redmi10"]
-        return {"age_s": r.get("age_s"), "status": r.get("status"),
-                "collector_t": row.get("t")}
+        phone = {"age_s": r.get("age_s"), "status": r.get("status"),
+                 "collector_t": row.get("t")}
+        # Also fetch acceleration status from the stream log
+        try:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                            os.pardir, "src"))
+            from mishe_tauftauf.redmi10_accel import read_redmi10_accel_coverage
+            accel = read_redmi10_accel_coverage(now=time.time())
+            phone["accel_state"] = accel.get("state")
+            phone["accel_sample"] = accel.get("sample", "")
+        except Exception:
+            phone["accel_state"] = "unknown"
+            phone["accel_sample"] = "accel reader failed"
+        return phone
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -165,10 +179,8 @@ def phone_and_history(path, now):
     rows = read_phone_history(path)
     if rows is None:
         return read_phone_row(path), None
-    last = rows[-1]
-    r = last.get("redmi10") or {}
-    phone = {"age_s": r.get("age_s"), "status": r.get("status"),
-             "collector_t": last.get("t")}
+    # Use read_phone_row to get the full phone dict including acceleration status
+    phone = read_phone_row(path)
     return phone, phone_stability(rows, now)
 
 
@@ -278,6 +290,28 @@ def phone_outage_line(site, now):
             % (prefix, len(runs), len(long_runs), (worst["end"] - worst["start"]) / 3600,
                stamp(worst["start"]), stamp(worst["end"]), tail))
 
+
+
+def phone_accel_line(site, now):
+    """The Redmi10 acceleration channel beside the stream-fresh phone line.
+
+    The collector's `status ok` covers the stream row, not every channel inside
+    it: the accelerometer can stop hours before the stream does. This line
+    names that gap from the same read-only coverage reader the discovery pass
+    uses, so the map cannot say `status ok` while acceleration is missing.
+    UNKNOWN when the stream log is unreadable or holds no acceleration row.
+    """
+    prefix = "phone Redmi10 acceleration"
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        os.pardir, "src"))
+        from mishe_tauftauf.redmi10_accel import read_redmi10_accel_coverage
+        accel = read_redmi10_accel_coverage(now=now.timestamp() if hasattr(now, "timestamp") else now)
+    except Exception as exc:  # fail closed: a broken reader is UNKNOWN, never silence
+        return "%s UNKNOWN (accel reader failed: %s)" % (prefix, type(exc).__name__)
+    if accel.get("state") == "verified":
+        return "%s fresh (%s)" % (prefix, accel.get("sample", "").replace("acceleration fresh ", ""))
+    return "%s UNKNOWN (%s)" % (prefix, accel.get("sample", "no acceleration row"))
 
 def _age_s_at(now, generated_utc, age_s):
     """Age of a value now, given its age at the moment the state was written."""
@@ -549,8 +583,15 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         if _num(phone.get("collector_t")) and _num(phone.get("age_s")):
             age = (now.timestamp() - phone["collector_t"]) + phone["age_s"]
         frac = _fresh_fraction(age, PHONE_FRESH_S)
+        # Include acceleration status inline so a reader sees if it's missing
+        phone_status = phone.get("status", "?")
+        accel_state = phone.get("accel_state")
+        if accel_state == "verified":
+            phone_status += " accel fresh"
+        elif accel_state == "unknown":
+            phone_status += " accel UNKNOWN"
         m["status"].append("phone Redmi10 [%s] newest row %s (status %s)" % (
-            _bar(frac), _age_text(age), phone.get("status")))
+            _bar(frac), _age_text(age), phone_status))
     if stability is None:
         m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
     else:
@@ -1130,6 +1171,7 @@ def derived_status_lines(site, state, now):
         camera_room_bias_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
+        phone_accel_line(site, now),
     ]
 
 
