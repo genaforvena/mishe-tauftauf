@@ -73,6 +73,19 @@ def test_banned_candidate_is_skipped_before_construction():
     assert "banned" in choice["trail"][0]["reason"]
 
 
+def test_retired_candidate_is_never_selected():
+    retired = {"engine": "omp", "model": "opencode-go/beam-free", "account": "go-a"}
+    retired_set = frozenset({router.candidate_key(retired)})
+    st = status(**{"go-a": account(), "minimax-a": account(provider="minimax-code")})
+    choice = router.choose("health", [retired, MINI, HAIKU], st, {}, NOW_MS, retired=retired_set)
+    assert choice["key"] == router.candidate_key(MINI)
+    assert choice["trail"][0]["verdict"] == "skipped"
+    assert "retired" in choice["trail"][0]["reason"]
+    # a roster of only retired candidates yields no selection
+    none_choice = router.choose("health", [retired], st, {}, NOW_MS, retired=retired_set)
+    assert none_choice["decision"] == "none"
+
+
 def test_blank_model_candidate_is_skipped_before_construction():
     blank = {"engine": "omp", "model": "", "account": "go-a"}
     choice = router.choose("health", [blank, HAIKU], status(**{"go-a": account()}), {}, NOW_MS)

@@ -210,6 +210,13 @@ def load_routes(home) -> dict | None:
             "max_rate_limit_cool_off_s": max_rate_cool, "retired": retired}
 
 
+def retired_keys(routes: dict | None) -> frozenset:
+    """The candidate keys named in the routes ``retired`` list: no role may select them."""
+    if not routes:
+        return frozenset()
+    return frozenset(candidate_key(c) for c in routes.get("retired", []))
+
+
 def _load_state(home) -> dict:
     path = _dir(home) / STATE
     if not path.is_file():
@@ -343,8 +350,8 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
 
 def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
            exclude: frozenset = frozenset(), running: dict | None = None,
-           credential_ok=None) -> dict:
-    """Pure choice: the first candidate that is not excluded, not cooling and admitted."""
+           credential_ok=None, retired: frozenset = frozenset()) -> dict:
+    """Pure choice: the first candidate that is not excluded, retired, not cooling and admitted."""
     trail = []
     for c in candidates:
         key = candidate_key(c)
@@ -352,6 +359,9 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
             refuse_banned_model(c["model"])
         except ValueError as exc:
             trail.append({"key": key, "verdict": "skipped", "reason": str(exc)})
+            continue
+        if key in retired:
+            trail.append({"key": key, "verdict": "skipped", "reason": "retired in routes.json"})
             continue
         if key in exclude:
             trail.append({"key": key, "verdict": "tried-this-wake"})
@@ -390,7 +400,7 @@ def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude:
         cooling = _load_state(home)["cooling"]
         running = running_candidates(home, now_ms=now_ms, horizon_s=horizon_s)
         choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running,
-                        credential_ok=credential_ok)
+                        credential_ok=credential_ok, retired=retired_keys(load_routes(home)))
         if choice["candidate"] is not None:
             record(home, {"role": role, "event": "select", "key": choice["key"], "trail": choice["trail"],
                           **event}, now_ms=now_ms)
@@ -421,7 +431,8 @@ def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
         running = {}
         if require_slot and any(c.get("max_parallel") is not None for c in candidates):
             running = running_candidates(home, now_ms=now_ms, horizon_s=routes["hard_timeout_s"])
-        return choose(role, candidates, None, cooling, now_ms, running=running)["candidate"] is not None
+        return choose(role, candidates, None, cooling, now_ms, running=running,
+                      retired=retired_keys(routes))["candidate"] is not None
     except (OSError, OverflowError, ValueError):
         return False
 
@@ -589,7 +600,7 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
     cooled = cooling_table(cooling, now_ms, routes.get("cool_off_s", DEFAULT_COOL_OFF_S))
     for role, cands in routes["roles"].items():
         cands = rank_candidates(cands, tally or {})
-        choice = choose(role, cands, status, cooling, now_ms, running=running)
+        choice = choose(role, cands, status, cooling, now_ms, running=running, retired=retired_keys(routes))
         roles[role] = {"selected": choice["key"], "decision": choice["decision"], "trail": choice["trail"]}
         if choice["decision"] == "none":
             dead.append(role)
@@ -694,7 +705,7 @@ class RoutedEngine:
         running = running_candidates(self.home, now_ms=now_ms,
                                      horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S))
         return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
-                      running=running, credential_ok=self._credential_ok)
+                      running=running, credential_ok=self._credential_ok, retired=retired_keys(routes))
 
     def _build(self, cand: dict):
         from .engine_claude import ClaudeEngine
