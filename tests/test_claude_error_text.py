@@ -99,3 +99,22 @@ def test_a_rate_limit_is_not_a_quota_exhaustion():
     assert not text.is_quota_error("rate_limit_error: too many requests")
     assert not text.is_quota_error(None)
     assert not text.is_rate_limit_error(None)
+
+
+def test_a_payment_refusal_is_a_dead_lane_not_a_spent_quota():
+    # The provider words an unpaid account more than one way, and each of them leaves the
+    # same request unable to succeed until a human pays: those belong to the payment lane
+    # the review ladder fences off, not the quota lane it retries on (measured 2026-12-01:
+    # 11 of 35 unreviewed releases carried "payment is past due" and kept arming 3600s
+    # rungs for it; the other wordings would have done the same).
+    assert text.is_payment_error("patch reader failed: Claude Code can't use your Claude "
+                                 "subscription, usually because a payment is past due · Pay or "
+                                 "renew at https://claude.ai/settings/billing")
+    assert text.is_payment_error("Your credit balance is too low to access the API")
+    assert text.is_payment_error('{"api_error": "insufficient_balance"}')
+    assert not text.is_payment_error(None)
+    assert not text.is_payment_error("")
+    # A spent weekly window is a slow lane: it recovers on its own, so the ladder must still
+    # retry it rather than fence the record off.
+    assert not text.is_payment_error("You've hit your weekly limit · resets Dec 4, 3am (UTC)")
+    assert text.is_quota_error("You've hit your weekly limit · resets Dec 4, 3am (UTC)")
