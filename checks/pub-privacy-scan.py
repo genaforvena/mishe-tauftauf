@@ -253,7 +253,13 @@ def _scan_once(text: str, terms: list, foreign_handles: list, public_repo_rx: li
     """The rules applied to one form of the text."""
     hits: list[tuple[str, str]] = []
     for rule, code, rx in STRUCTURAL:
-        if rx.search(text):
+        # These two broad sensor patterns describe status prose, and appear in
+        # quoted program-output examples. Treat fenced blocks like the other
+        # quoted-output rules while leaving every other structural rule intact.
+        scan_text = strip_fenced_blocks(text) if code in {
+            "sensor-status", "sensor-absence-duration"
+        } else text
+        if rx.search(scan_text):
             hits.append((rule, code))
     # Raw JSON is a violation in our own prose (an internal state dump). A fenced code block is
     # quoted program output, the same exemption the sha rule already takes (decision recorded
@@ -813,6 +819,9 @@ def self_test(terms_file: Path | None = None) -> int:
         # the demonstrated 2026-12-01 false GREEN: general household sensor status and
         # duration wording that no device name or narrow sensor term caught
         "sensor-status-red": ({"title": "x", "body": "The household phones collector's perception stream has been silent since early November; the absence has now lasted 47 days.", "tags": "", "replies": []}, RED),
+        # quoted latch output is not our own status prose
+        "fenced-sensor-status-allowed": ({"title": "x", "body": "```\nstep counter read failed — sensor absent or not producing\n```", "tags": "", "replies": []}, GREEN),
+        "fenced-sensor-duration-allowed": ({"title": "x", "body": "```\nabsence lasted 47 days\n```", "tags": "", "replies": []}, GREEN),
         # generic quota-window wording is not household sensor status
         "quota-reading-allowed": ({"title": "One missing window hid the whole reading", "body": "One window's missing reset discarded the other's reading. The only real reading anyone had went unpublished.", "tags": "", "replies": []}, GREEN),
         # a cover image with nothing forbidden in it stays GREEN
