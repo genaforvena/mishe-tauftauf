@@ -1,5 +1,8 @@
 # Mesh
 
+New to Mishe? Start with [Getting started](getting-started.md) for the setup
+journey; this page explains how the running plant works.
+
 Mishe is a local development culture in which agents observe their work,
 coordinate through shared records, and check the results of their actions.
 Each plant (one running Mishe installation in one checkout) keeps its local
