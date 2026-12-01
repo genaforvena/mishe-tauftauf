@@ -88,11 +88,14 @@ handles live in `SITE_HOME/pub/privacy-terms.json` and are never committed.
 The committed file holds the structural patterns and the rule logic, which is
 exactly what a reviewer needs to see.
 
-Those patterns also catch general household sensor state: a sensor, collector,
-stream, reading or measurement near a status such as “silent” or “offline”, and
-an absence, silence or gap stated with a number of days. These R3 matches flag
-candidate text for review; they are structural checks, not a complete semantic
-detector for every way to describe a household reading or outage.
+Those patterns also catch household sensor state: a narrow sensor term
+("camera frame", "photo of") near a status such as “silent” or “offline”, a
+status near an explicit “household” sensor/collector/stream, and an absence,
+silence or gap stated with a number of days next to a narrow sensor term.
+Plant-monitoring prose that merely uses the generic sensor vocabulary stays
+outside the rule. These R3 matches flag candidate text for review; they are
+structural checks, not a complete semantic detector for every way to describe
+a household reading or outage.
 
 The foreground run measures about 4.5 minutes (108 items, paced reads), so the
 duty's timeout is 540 s and its `max_age` is 7200 s. The scan is a public-API
