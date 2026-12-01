@@ -102,6 +102,21 @@ def is_rate_limit_error(text: str | None) -> bool:
     return any(marker in low for marker in RATE_LIMIT_MARKERS)
 
 
+# An account that cannot pay for another call is distinct from a spent quota window:
+# the same request never succeeds until the human pays, so a retry ladder spends
+# attempts on a lane that is dead rather than slow (measured 2026-12-01: 11 of 35
+# unreviewed releases carried this refusal and kept arming 3600s rungs for it).
+PAYMENT_MARKERS = ("payment is past due", "claude subscription")
+
+
+def is_payment_error(text: str | None) -> bool:
+    """True when the refusal says the subscription cannot pay for another call."""
+    if not text:
+        return False
+    low = text.lower()
+    return any(marker in low for marker in PAYMENT_MARKERS)
+
+
 def reset_at(document, *, now: float) -> float | None:
     """The epoch seconds of the reset the provider named, else None.
 

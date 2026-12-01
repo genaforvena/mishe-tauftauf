@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from . import hold_text, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
+from .claude_error_text import is_payment_error
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
 from .work_receipts import digest
@@ -823,12 +824,25 @@ def schedule_review_retry_if_needed(home, current):
     stop/collect cycle removed is armed again once that time is
     ``REVIEW_RETRY_REARM_GRACE_S`` past, instead of stranding the review for good.
 
+    A payment refusal is not a slow lane: the same call cannot succeed until the
+    human pays, so arming another rung only spends attempts on a dead provider
+    (measured 2026-12-01: 11 of 35 pending releases carried "payment is past due"
+    and kept re-arming 3600s rungs for it). Such a record is marked
+    ``blocked: payment`` and left ``review_pending``: the backlog check still
+    reports it, the exhaustion announcement is not spent on the provider's
+    outage, and a later merge of a successful review (after payment) calls this
+    again with a live ``review_error`` and re-arms the ladder normally.
+
     Returns True only when a unit was armed by this call. A caller that stops a
     superseded timer must require it: when the ladder is spent or the start
     failed, the old unit is the only pending attempt and stopping it loses the
     last review.
     """
     if current.get("review_pending") is False:
+        return False
+    if is_payment_error(current.get("review_error")):
+        current["review_retry_state"] = "blocked: payment"
+        current.pop("review_retry_due", None)
         return False
     attempts = _review_attempts(home, current["id"])
     if current.get("review_retry_attempts") == attempts:

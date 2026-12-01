@@ -623,6 +623,45 @@ def test_deferred_review_error_merge_schedules_the_retry(tree,monkeypatch):
     assert record["review_retry_state"]=="scheduled in 1800s"
 
 
+def test_payment_refusal_does_not_arm_another_review_rung(tree,monkeypatch):
+    # A past-due subscription cannot pay for the next call, so every rung on the
+    # same reviewer repeats the failure. Measured 2026-12-01: 11 of 35 pending
+    # releases carried this refusal and kept arming 3600s rungs for it. The
+    # record stays review_pending (the backlog still reports it) and a later
+    # successful review re-arms the ladder normally.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="payment-blocked"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",source=str(source),paths=["docs/page.md"],check=dict(output="pass"),review_pending=True))
+    write_json(home/"work/reviews"/f"{identity}.result.json",dict(id=identity,result=dict(review_error="patch reader failed: reviewer exited 1; Claude Code can't use your Claude subscription, usually because a payment is past due"),merged=False))
+    launched=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:launched.append(argv))
+    p.merge_reviews(home)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_pending"] is True
+    assert record["review_retry_state"]=="blocked: payment"
+    assert "review_retry_due" not in record
+    assert not [argv for argv in launched if any("release" in str(a) for a in argv)]
+
+
+def test_payment_refusal_recovery_rearms_the_ladder(tree,monkeypatch):
+    # After the payment is settled the same record must not stay fenced off: a
+    # merged successful review calls the scheduler again and the ladder works.
+    from mishe_tauftauf.state_files import write_json
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="payment-recovered"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",source=str(source),paths=["docs/page.md"],check=dict(output="pass"),review_pending=True,review_error="payment is past due"))
+    launched=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:launched.append(argv))
+    write_json(home/"work/reviews"/f"{identity}.result.json",dict(id=identity,result=dict(review_error="patch reader failed: reviewer exited 1"),merged=False))
+    p.merge_reviews(home)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_retry_state"]=="scheduled in 1800s" and record["review_retry_due"]
+    retries=[argv for argv in launched if any("release" in str(a) for a in argv)]
+    assert len(retries)==1
+
+
 def test_inconclusive_review_records_the_gap_without_a_fix_obligation(tree,monkeypatch):
     # Three delivered releases (4290a757, 2e2d080d, e232e4f0) merged a review whose
     # only row was `unknown` — "insufficient context", no defect named — and each
