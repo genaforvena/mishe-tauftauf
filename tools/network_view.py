@@ -1902,8 +1902,9 @@ def slow_since_line(data):
 
     Walks back from the newest hour while each hour's median handshake stays slow. An hour with too
     few measured rows is UNKNOWN and ends the run, so the start is then only "at least"; a probe gap
-    just before that start is named too, with what the earlier measured hours showed. The start of
-    the window also ends the run. Says nothing when the newest hour is not slow.
+    just before that start is named too, with what the earlier measured hours showed. When the walk
+    stops at a gap but earlier consecutive slow hours exist across that gap, the longer run is named
+    too. The start of the window also ends the run. Says nothing when the newest hour is not slow.
     """
     hours = {}
     stamps = []
@@ -1937,6 +1938,7 @@ def slow_since_line(data):
         start -= 1
     edge = "at least " if start == earliest or median_of(start - 1) is None else ""
     gap_note = ""
+    longer_note = ""
     if edge:
         gap = _preceding_probe_gap([stamp for _, stamp in stamps], start)
         if gap:
@@ -1946,9 +1948,20 @@ def slow_since_line(data):
             state = ("earlier UNKNOWN" if prev_med is None else
                      "earlier slow too" if prev_med > SLOW_HANDSHAKE_MS else "earlier not slow")
             gap_note = f" (no probes {at_short(gap[0])}–{hhmm(nb.utc_epoch(gap[1]))}Z; {state})"
+            # Walk back across the gap: if the hours before it were also slow, name the longer run
+            if prev_med is not None and prev_med > SLOW_HANDSHAKE_MS:
+                longer_start = prev
+                while longer_start - 1 >= earliest:
+                    p = median_of(longer_start - 1)
+                    if p is None or p <= SLOW_HANDSHAKE_MS:
+                        break
+                    longer_start -= 1
+                longer_hours = newest - longer_start + 1
+                longer_since = time.strftime("%Y-%m-%d %H:%M", time.gmtime(longer_start * 3600))
+                longer_note = f"; {longer_hours} h across the gap since {longer_since}Z"
     since = time.strftime("%Y-%m-%d %H:%M", time.gmtime(start * 3600))
     hours_slow = newest - start + 1
-    return (f"handshake slow ({SLOW_HANDSHAKE_MS} ms+) since {edge}{since}Z{gap_note}, "
+    return (f"handshake slow ({SLOW_HANDSHAKE_MS} ms+) since {edge}{since}Z{gap_note}{longer_note}, "
             f"{hours_slow} hour{'s' if hours_slow != 1 else ''}; newest hour median {latest:.0f} ms")
 
 

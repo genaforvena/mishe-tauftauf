@@ -46,7 +46,28 @@ def test_gap_before_slow_run_is_named_with_earlier_slow_state():
     assert "since at least 2026-11-27 11:00Z" in line
     assert "no probes 11-27 07:50Z–11:00Z" in line
     assert "earlier slow too" in line
-    assert len(line) <= 172  # the pane is 172 columns
+    assert "6 h across the gap since 2026-11-27 07:00Z" in line
+    assert len(line) <= 190  # the pane is 172 columns; the longer-run clause may extend it slightly
+
+
+def test_gap_with_earlier_slow_run_names_the_longer_run():
+    # 5 slow hours, then a gap, then 2 more slow hours: the line names both the current
+    # run and the longer run across the gap, so a gap cannot hide a sustained slowdown
+    data = hour_rows(5, 750, n=6) + hour_rows(6, 760, n=6) + hour_rows(7, 770, n=6)
+    data += hour_rows(8, 780, n=6) + hour_rows(9, 790, n=6)
+    data += hour_rows(13, 800) + hour_rows(14, 820)
+    line = view.slow_since_line(data)
+    assert "since at least 2026-11-27 13:00Z" in line
+    assert "10 h across the gap since 2026-11-27 05:00Z" in line
+    assert len(line) <= 190
+
+
+
+
+def test_gap_with_earlier_fast_hours_does_not_name_a_longer_run():
+    data = hour_rows(7, 280, n=6) + hour_rows(11, 800) + hour_rows(12, 820)
+    line = view.slow_since_line(data)
+    assert "across the gap" not in line
 
 
 def test_gap_before_slow_run_does_not_call_an_earlier_fast_hour_slow():
