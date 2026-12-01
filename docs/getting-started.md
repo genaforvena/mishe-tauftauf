@@ -122,6 +122,8 @@ role-scoped (`rate_limit_cool_off_s`, doubling on repeats, ceiling
 `max_rate_limit_cool_off_s`), so a peer role may still select the route. A
 provider `retry-after-ms` waits that interval instead, capped at 8 h.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
+A candidate named in the `retired` list of `engine/routes.json` is always skipped:
+no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
 will use. If no candidate is available — all are cooling, at capacity, lack
 fresh account evidence or a provider credential — no model is called and no
