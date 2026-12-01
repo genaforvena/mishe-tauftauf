@@ -115,6 +115,13 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/disk_budget\.py\Z")),
     ("ordinary", re.compile(r"^tools/network_speed\.py\Z")),
     ("ordinary", re.compile(r"^tools/rssi_fingerprint\.py\Z")),
+    # feed.py is the Pugachev 2025 CodeCRDT §3.2 coordination substrate: the framed tape
+    # reader/writer with role folds, verification pass and scan index. Three unanimous
+    # `ordinary` model answers in the 1867-row ledger (0.92/0.75/0.80, no escape).
+    # Full-ledger replay with this exact file settles 2 escalations with 0 System 0
+    # flips, 0 stale rows, 0 missing commits and 0 disagreements. Exact file, not a
+    # family: a mixed path set with dispatch or delivery code still escalates.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/feed\.py\Z")),
     # early_floor.py guards the memory floor that bounds wake and dispatch work.
     # Two unanimous dispatch-path model answers: 0.99 on 9d07bf0c and 0.91 on
     # Health's fresh 0942b570. Replaying with this exact file settles both model
