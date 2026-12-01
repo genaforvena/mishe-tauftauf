@@ -125,6 +125,23 @@ RULES = (
     # flips, 0 stale rows, 0 missing commits and 0 disagreements. Exact file, not a
     # family: a mixed path set with dispatch or delivery code still escalates.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/feed\.py\Z")),
+    # Four-file batch replayed from the 1878-row ledger on 2026-12-01, each
+    # settled by the model with one label and replayed over the full ledger with
+    # 0 System 0 flips, 0 stale rows and 0 missing commits. Exact files, not
+    # families: a mixed path set with dispatch or delivery code still escalates.
+    #   tools/household_activity.py: ordinary 0.66/0.66, a household-features
+    #     activity reader beside the already-ruled household_features.py;
+    #     none writes a router, guard, pin or wake state.
+    ("ordinary", re.compile(r"^tools/household_activity\.py\Z")),
+    #   tools/network_router.py: routine 0.98/0.98, the router-probe script that
+    #     reports link readings; it sets no routing state itself.
+    ("routine", re.compile(r"^tools/network_router\.py\Z")),
+    #   duties.json: routine 0.99/0.98/0.86/0.89/0.71/0.95/0.72/0.78 in the eight
+    #     decided rows that touch it, all of them adding a checks/ or src/
+    #     detector row beside a test. The file is the duty schedule itself, so it
+    #     is not product code, but a duties change that touched dispatch or
+    #     delivery code escalates: this rule is the file alone.
+    ("routine", re.compile(r"^duties\.json\Z")),
     # early_floor.py guards the memory floor that bounds wake and dispatch work.
     # Two unanimous dispatch-path model answers: 0.99 on 9d07bf0c and 0.91 on
     # Health's fresh 0942b570. Replaying with this exact file settles both model
