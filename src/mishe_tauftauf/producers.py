@@ -30,7 +30,7 @@ from .engine_errors import EngineNotStarted, EngineTimeout
 DECLARED_REOFFER_SECONDS = 3600
 
 DETAIL_BYTES = 4000
-REASON_MAX = 300  # a RED signal carries the check's own cause, bounded like the detail view
+REASON_MAX = 1200  # keep multi-group causes readable while keeping signal state bounded
 
 
 def _utc(epoch: float) -> str:

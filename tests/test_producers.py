@@ -32,6 +32,20 @@ def test_a_red_reason_is_collapsed_and_bounded(home):
     assert reason == "daylight curve: bedroom: lamp step at 00:00"
 
 
+def test_a_long_red_reason_keeps_grouped_causes_and_stays_bounded(home):
+    # wake-waste's grouped model summaries exceed the former 300-character signal cap.
+    groups = "; ".join(f"model-{i}: 1 discarded wake (hard cap), role role-{i}, recovery cooled"
+                        for i in range(8))
+    reason = groups + "x" * (producers.REASON_MAX + 1 - len(groups))
+    script = "import sys; sys.stdout.write(sys.argv[1]); sys.exit(2)"
+    assert len(groups) > 300 and len(reason) > producers.REASON_MAX
+    assert producers.run(home, "devto", [PY, "-c", script, reason], now=NOW, timeout=10) == 0
+    stored = store.read(home, "devto", now=NOW).reason
+    assert stored == reason[:producers.REASON_MAX]
+    assert stored.startswith(groups)
+    assert len(stored) == producers.REASON_MAX
+
+
 def test_a_green_reading_carries_no_cause(home):
     assert producers.run(home, "devto", [PY, "-c", "print('fine')"], now=NOW, timeout=10) == 0
     assert store.read(home, "devto", now=NOW).reason == ""
