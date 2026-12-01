@@ -1183,8 +1183,11 @@ def test_phase_line_reports_the_night_and_evening_handshake_baselines():
 
 
 def test_phase_line_uses_long_retained_handshake_history_for_its_usual_value():
+    # The baseline is pinned to one UTC hour, so the assertion does not depend on the hour the
+    # suite runs at: a window straddling both dayparts prints the night/evening label instead of
+    # the pooled span, and CI failed on exactly that at 9ab46282.
     now = time.time()
-    baseline = _timed_phase_rows(200, now - 86400, 204, 70.0, 290.0)
+    baseline = _timed_phase_rows(200, now - 86400, 86400 // 200, 70.0, 290.0)
     recent = _timed_phase_rows(10, now, 204, 70.0, 900.0)
     line = view.phase_line(recent, now=now, baseline_data=baseline)
     assert "handshake usually 220 ms" in line

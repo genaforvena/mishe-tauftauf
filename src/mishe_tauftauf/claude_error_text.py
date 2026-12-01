@@ -108,11 +108,11 @@ def is_rate_limit_error(text: str | None) -> bool:
 # unreviewed releases carried this refusal and kept arming 3600s rungs for it).
 PAYMENT_MARKERS = ("payment is past due", "claude subscription",
                    # The same dead lane worded by the provider's other messages: an account that
-                   # cannot pay for another call. These sit here rather than in QUOTA_MARKERS
-                   # because a quota window recovers on its own and these do not, so the review
-                   # ladder must not spend a rung on them (checked on the 446 review errors
-                   # recorded in the live site: none of these wordings appear, so nothing already
-                   # behaviour changes).
+                   # cannot pay for another call. These markers also appear in QUOTA_MARKERS,
+                   # where engine_claude reads them for fallback and cooling; the review ladder
+                   # must not spend a rung on them here (checked on the 446 review errors
+                   # recorded in the live site: none of these wordings appear, so nothing
+                   # already behaviour changes).
                    "insufficient_balance", "credit balance is too low")
 
 
