@@ -731,7 +731,7 @@ source change is committed but not live.
 
 The detector is live and observed: the running pin `8eef04535` descends from
 `76107b97`, and the scheduled producer wrote
-`artifacts/rust-plan-20261107/rust-measurement-latest.json` at 07:26:10Z with
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` in the site home at 07:26:10Z with
 `digest_pair.state = "open"` (3 pairs, largest gap 23.0%), `calm_pair.state =
 "closed"` (1 pair, 4.1%) and `over: []`.
 
