@@ -291,3 +291,20 @@ def test_green_and_unknown_have_no_incident_event(tmp_path):
 def test_surrogate_in_incident_identity_does_not_crash_digest(tmp_path):
     code, _, event = mod.evaluate([ev(key="omp:fixture\\ud800")], tmp_path, NOW)
     assert code == 2 and event
+
+
+def test_withdrawn_model_dead_start_is_named_not_an_anonymous_no_yield(tmp_path):
+    # A withdrawn model is not a refusal: omp prints only its "Model ... not found" line and
+    # emits no JSON, so no tool or completion marker can appear in the stream. 2026-11-30
+    # hungerg-free burned three wakes (field-review 20:14Z, system1 and rust-plan 21:34Z) on
+    # 116-byte streams like this one and the check said only "no yield".
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    (wakes / "w1.prompt.out.jsonl").write_text(
+        'Model "opencode-go/hungerg-free" not found\n\nRun `omp models find <pattern>` to search.\n',
+        encoding="utf-8")
+    events = [ev(key=GO, outcome="no yield (exit 1)", reason="", wake="w1", at=NOW - 60)]
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 3
+    assert "dead start" in msg and "hungerg-free not found" in msg
+    assert "lacks readable tool" not in msg

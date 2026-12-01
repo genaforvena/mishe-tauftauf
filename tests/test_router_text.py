@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from mishe_tauftauf.router_text import load_json, stream_events
+from mishe_tauftauf.router_text import load_json, stream_events, unresolved_model_error
 
 
 def test_stream_events_yields_decoded_objects_in_order(tmp_path):
@@ -78,3 +78,31 @@ def test_load_json_does_not_warn_on_a_clean_read(tmp_path, capsys):
     path.write_text('{"roles": {"genome": []}}', encoding="utf-8")
     assert load_json(path, retry_s=2.0) == {"roles": {"genome": []}}
     assert capsys.readouterr().err == ""
+
+
+def test_unresolved_model_error_names_the_model_omp_could_not_resolve(tmp_path):
+    # The 2026-11-30 hungerg-free wake's actual stream: 116 bytes, no JSON at all.
+    path = tmp_path / "wake-rust-plan-1796074484378275641.prompt.out.jsonl"
+    path.write_text('Model "opencode-go/hungerg-free" not found\n\nRun `omp models find '
+                    '<pattern>` to search, or `omp models` to list all.\n', encoding="utf-8")
+    assert unresolved_model_error(path) == (
+        "model opencode-go/hungerg-free not found (withdrawn or misspelled; omp wrote no events)")
+
+
+def test_unresolved_model_error_is_none_for_a_stream_that_ran_the_engine(tmp_path):
+    # An ordinary wake emits events, so it is not the dead-start class even if some
+    # other line happens to mention "not found".
+    path = tmp_path / "wake.out.jsonl"
+    path.write_text('{"type": "message_end", "message": {"role": "assistant"}}\n'
+                    'some note about not found\n', encoding="utf-8")
+    assert unresolved_model_error(path) is None
+
+
+def test_unresolved_model_error_is_none_for_an_unmatcheed_stream(tmp_path):
+    path = tmp_path / "wake.out.jsonl"
+    path.write_text("the engine crashed for an unrelated reason\n", encoding="utf-8")
+    assert unresolved_model_error(path) is None
+
+
+def test_unresolved_model_error_is_none_for_a_missing_file(tmp_path):
+    assert unresolved_model_error(tmp_path / "absent.jsonl") is None

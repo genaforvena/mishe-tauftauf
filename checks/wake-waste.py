@@ -5,8 +5,9 @@ A wake that ends by timeout or without a yield loses its recorded hand-back and 
 reconcile. This reports the retained two-hour history; it does not assert that later reconciliation is
 still owed. It reads the engine routing ledger and retained streams. A timeout, a megabyte of output
 without a yield, or a short OMP or Codex stream showing a completed tool without a yield can make the
-check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors
-and a spent Codex quota label no-yield cases.
+check RED. The message rolls these cases up per engine/model/account. Known terminal OpenCode Go errors,
+a withdrawn-model dead start (``omp`` wrote no events at all), and a spent Codex quota label
+no-yield cases.
 For each candidate the message also carries the router's latest recorded cool-off scope, duration and
 repeat count when the ledger has them: a reader can tell whether a bad candidate is cooled for every
 role or only for the one that failed.
@@ -28,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.coverage_event import EVENT_MARK
-from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
+from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events, unresolved_model_error
 
 
 WINDOW_S = 2 * 3600
@@ -146,7 +147,20 @@ def evaluate(events, home, now):
             except OSError:
                 worked = None
             if worked is None:
-                unavailable.append(f"{ev['role']} {ev['wake']}: short stream lacks readable tool or completion evidence")
+                # A stream with no events at all is a dead start, not incomplete evidence:
+                # omp printed its "Model ... not found" line and emitted no JSON, so no tool or
+                # completion marker can ever appear in it. Name the model rather than leaving a
+                # reader to open the 116-byte file (2026-11-30 hungerg-free, three wakes).
+                dead = None
+                if isinstance(key, str) and key.startswith("omp:"):
+                    try:
+                        dead = unresolved_model_error(stream)
+                    except OSError:
+                        dead = None
+                if dead:
+                    unavailable.append(f"{ev['role']} {ev['wake']}: dead start, {dead}")
+                else:
+                    unavailable.append(f"{ev['role']} {ev['wake']}: short stream lacks readable tool or completion evidence")
             if not worked:
                 continue
         cause = classify(ev)
@@ -158,6 +172,13 @@ def evaluate(events, home, now):
                 unavailable.append(f"{ev['role']} {ev['wake']}: provider detail unavailable")
             if provider_error:
                 cause = f"{cause}: {provider_error}"
+            else:
+                # No assistant error event can exist on a dead start: omp printed only its
+                # "Model ... not found" line and emitted no JSON, so the cause would
+                # otherwise read as a bare "no yield" with no model in it.
+                unresolved = unresolved_model_error(stream)
+                if unresolved:
+                    cause = f"{cause}: {unresolved}"
         if cause == "no yield" and isinstance(key, str) and key.startswith("codex:"):
             try:
                 quota_error = spent_quota_after_effect(stream)

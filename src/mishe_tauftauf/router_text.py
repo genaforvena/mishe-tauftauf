@@ -129,6 +129,45 @@ def opencode_go_terminal_error(path: Path) -> str | None:
     return None
 
 
+def unresolved_model_error(path: Path) -> str | None:
+    """Label an OMP stream that holds no events at all because the model did not resolve.
+
+    A withdrawn model produces a *dead start*, not a refusal: ``omp`` prints
+    ``Model "provider/x" not found`` to stderr and exits nonzero without writing a
+    single JSON line. Because there is no ``message_end`` the JSON labeler
+    (:func:`opencode_go_terminal_error`) finds nothing, and the router, which has no
+    exception to catch, records an ordinary ``no yield (exit N)`` outcome with no
+    cause at all. Measured on 2026-11-30: ``opencode-go/hungerg-free`` stayed routed
+    for 14 roles after the provider withdrew it, and three wakes
+    (field-review 20:14:17Z, system1 and rust-plan 21:34:45Z) each burned ~13 s on a
+    116-byte stream while ``checks/engine-roster-health.py`` was already RED naming
+    the exact model. Reads a bounded tail and matches the literal wording; anything
+    else returns None, so an unrecognised stream stays unlabelled rather than guessed.
+    """
+    try:
+        with path.open("rb") as stream:
+            end = stream.seek(0, 2)
+            stream.seek(0)
+            tail = stream.read(min(end, 64 * 1024))
+    except OSError:
+        return None
+    for raw in tail.split(b"\n"):
+        line = raw.decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
+        # An event line means the engine ran far enough to emit protocol, so this
+        # is not the dead-start class the labeler exists for.
+        if line.startswith(("{", "[")):
+            return None
+        if "not found" not in line:
+            continue
+        quoted = re.search(r'"([^"\n]+)"\s+not found', line)
+        if not quoted:
+            continue
+        return f"model {quoted.group(1)} not found (withdrawn or misspelled; omp wrote no events)"
+    return None
+
+
 def split_cooling_key(key: str) -> tuple:
     """``role|candidate`` -> (role, candidate); a bare candidate has role None."""
     if "|" not in key:
