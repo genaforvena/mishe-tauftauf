@@ -4325,6 +4325,12 @@ work with an ordinary fold. More `N` decisions would quantify the extra
 verification work. Identifying expiry as the reason requires cache age
 evidence as well.
 
+Retired 1 December (`d9dcefafb`): the feed no longer exposes
+`RoleFoldObservation` or `_fold_diagnostics`, so the checker emits `null`
+for `record_decisions`, `checkpoint_rebuilt` and `role_cache_miss`, and the
+cache-state label is `UNKNOWN` instead of `hit`/`MISS`. The historical
+counts above remain valid for the samples that carried them.
+
 On 22 November, an isolated comparison confirmed the SQLite write mechanism.
 The retained verifier (`49104857`) and the installed verifier with
 `synchronous=NORMAL` (`f446a233`) consumed the same 1,001 unique references
