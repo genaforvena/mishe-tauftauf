@@ -196,10 +196,11 @@ The silence of the Note3 body app is also a duty, not only a line in this pane. 
 node in `body/space.json` and goes RED when the newest of them is older than an hour: a
 receipt that exists and is dated is a stream that stopped, not an absent measurement, so a
 missing, unreadable or receipt-less boundary file is UNKNOWN and never RED. The `household-phones`
-producer records the same silence in its detail, but its verdict is GREEN whenever the adb sampler
-is fresh — which is exactly the case that went unnoticed for 47.6 days (last receipt
-2026-10-14T06:13:52Z), so the two duties must both be read. The adb sampler and the body app are
-two different paths; a fresh raw light sample from one never answers for the other.
+producer records the same silence in its detail and, since c665f0a68, does not answer GREEN on a
+fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is silent, so the signal
+ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days, last
+receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
+the body app are two different paths; a fresh raw light sample from one never answers for the other.
 
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
