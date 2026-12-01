@@ -55,6 +55,9 @@ charter).
 
 ## 3. Choose engines
 
+For a fresh site using Claude Code, keep the default and continue to step 4. Read
+the rest of this section only if you need another engine or ordered routes.
+
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
 that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, write
 `SITE_HOME/engines/ROLE.json` (for example `{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`). Four engines exist: `claude`, `omp`, `codex` and `qwen`.
