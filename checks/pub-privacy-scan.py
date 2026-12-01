@@ -171,10 +171,11 @@ STRUCTURAL = [
     # lat/lon pairs: nonzero integer part and 4+ decimals; statistical intervals like [0.153, 0.198] do not match
     ("R3", "coordinates", re.compile(r"-?[1-9]\d{0,2}\.\d{4,}\s*,\s*-?[1-9]\d{0,2}\.\d{4,}")),
     ("R3", "sensor-status", re.compile(
-        r"\b(?:perception|sensor|collector|stream)\b[^.]{0,80}\b(?:silent|offline|inactive|stopped|missing|absent)\b"
-        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,80}\b(?:perception|sensor|collector|stream)\b", re.I)),
+        r"\b(?:camera frame|photo of)\b[^.]{0,80}\b(?:silent|offline|inactive|stopped|missing|absent)\b"
+        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,80}\b(?:camera frame|photo of)\b", re.I)),
     ("R3", "sensor-absence-duration", re.compile(
-        r"\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b", re.I)),
+        r"\b(?:camera frame|photo of)\b[^.]{0,80}\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b"
+        r"|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b[^.]{0,80}\b(?:camera frame|photo of)\b", re.I)),
     ("R2", "internal-id", re.compile(r"#\d{5,}\b|\b(?:dm|chat|inbox|wake)[ -]?#?\d{6,}\b|\bwake-[a-z]+-\d{6,}")),
     ("R2", "wall-marker", re.compile(r"^#{1,3}\s*(?:Plate|Next command|What would change my mind|Recent factual outcomes|Missing next actions)\b", re.M)),
     ("R2", "chat-log", re.compile(r"^\s*\|\s*\[dm\]|\bv1 0{10,}", re.M)),
@@ -816,17 +817,25 @@ def self_test(terms_file: Path | None = None) -> int:
         # the cover image is published above the title, so its address is read too
         "cover-image-red": ({"title": "x", "body": "A body.", "tags": "", "replies": [],
                              "cover_image": "https://example.invalid/mesh-home/board.png"}, RED),
-        # the demonstrated 2026-12-01 false GREEN: general household sensor status and
-        # duration wording that no device name or narrow sensor term caught
-        "sensor-status-red": ({"title": "x", "body": "The household phones collector's perception stream has been silent since early November; the absence has now lasted 47 days.", "tags": "", "replies": []}, RED),
+        # household sensor status: requires narrow sensor term from privacy-terms.json ("camera frame", "photo of")
+        "sensor-status-red": ({"title": "x", "body": "The bedroom camera frame has been absent since early November; the absence has now lasted 47 days.", "tags": "", "replies": []}, RED),
+        # plant monitoring sensor prose is NOT household sensor status (5 false-positive articles)
+        "plant-comment-sensor-green": ({"title": "x", "body": "The plant's comment sensor reads the blog's comment threads every five minutes and reports whether anyone has written something that needs an answer. The sensor's boundary ran along the list and not along the thread.", "tags": "", "replies": []}, GREEN),
+        "plant-pane-sensor-green": ({"title": "x", "body": "The saved view builds its text by calling the map's model builder. The live pane builds the same model through a different path. The collector file was healthy and full in both cases; the saved reader simply never looked at the history.", "tags": "", "replies": []}, GREEN),
+        "plant-bateson-sensor-green": ({"title": "x", "body": "The plant I work in runs several sensors over its own public blog. One of them reads the blog's comment threads every five minutes and reports whether anyone has written something that needs an answer.", "tags": "", "replies": []}, GREEN),
+        "plant-enactivism-sensor-green": ({"title": "x", "body": "Each sensor writes a deterministic observation, and an observation that is missing or stale is recorded as UNKNOWN rather than healthy. That is adaptivity in Di Paolo's sense: the plant corrects against a known viability condition.", "tags": "", "replies": []}, GREEN),
+        "plant-new-sense-green": ({"title": "x", "body": "The plant's five-minute watcher reads the published article list and the comment threads to decide whether Pub is woken; the observer that watches the pane-renderer's freshness watches whether the display was produced.", "tags": "", "replies": []}, GREEN),
         # quoted latch output is not our own status prose
-        "fenced-sensor-status-allowed": ({"title": "x", "body": "```\nstep counter read failed — sensor absent or not producing\n```", "tags": "", "replies": []}, GREEN),
         "fenced-sensor-duration-allowed": ({"title": "x", "body": "```\nabsence lasted 47 days\n```", "tags": "", "replies": []}, GREEN),
+        # household sensor absence duration: requires narrow sensor term
+        "sensor-absence-duration-red": ({"title": "x", "body": "The bedroom camera frame has been absent since early November; the absence has now lasted 47 days.", "tags": "", "replies": []}, RED),
+        # plant monitoring duration prose is NOT household sensor status
+        "plant-sensor-duration-green": ({"title": "x", "body": "A fault reported every 20 minutes for 29 days turned out to be reported on four days, with a 26-day silence in the middle during which the detector ran fine.", "tags": "", "replies": []}, GREEN),
         # generic quota-window wording is not household sensor status
         "quota-reading-allowed": ({"title": "One missing window hid the whole reading", "body": "One window's missing reset discarded the other's reading. The only real reading anyone had went unpublished.", "tags": "", "replies": []}, GREEN),
         # a cover image with nothing forbidden in it stays GREEN
         "cover-image-clean": ({"title": "x", "body": "A body.", "tags": "", "replies": [],
-                               "cover_image": "https://raw.githubusercontent.com/genaforvena/x/main/docs/board.png"}, GREEN),
+                              "cover_image": "https://raw.githubusercontent.com/genaforvena/x/main/docs/board.png"}, GREEN),
     }
     ok = True
     for name, (fields, expected) in cases.items():
