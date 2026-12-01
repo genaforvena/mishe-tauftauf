@@ -214,7 +214,11 @@ router consumes:
   (five-hour and seven-day windows, percentage used and reset times).
 - `claude_error_text.py` — Claude Code's result document for a failed run:
   distinguishes a spent quota window (retriable) from a rate limit (retriable
-  after cooling) and a payment refusal (dead until human pays; `is_payment_error`).
+  after cooling) and payment wording that blocks review retries until payment is
+  restored (`is_payment_error` matches `payment is past due`, `claude subscription`,
+  `insufficient_balance` and `credit balance is too low`). The quota and payment
+  checks are independent: the last two balance phrases also match
+  `is_quota_error`, which the Claude engine uses for its fallback and cooling path.
 
 `tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
 gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
