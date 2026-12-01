@@ -154,6 +154,7 @@ def unresolved_model_error(path: Path) -> str | None:
             contents = stream.read(end)
     except OSError:
         return None
+    model_error = None
     for raw in contents.split(b"\n"):
         line = raw.decode("utf-8", errors="replace").strip()
         if not line:
@@ -165,10 +166,11 @@ def unresolved_model_error(path: Path) -> str | None:
         if "not found" not in line:
             continue
         quoted = re.search(r'"([^"\n]+)"\s+not found', line)
-        if not quoted:
-            continue
-        return f"model {quoted.group(1)} not found (withdrawn or misspelled; omp wrote no events)"
-    return None
+        if quoted and model_error is None:
+            model_error = quoted.group(1)
+    if model_error is None:
+        return None
+    return f"model {model_error} not found (withdrawn or misspelled; omp wrote no events)"
 
 
 def split_cooling_key(key: str) -> tuple:
