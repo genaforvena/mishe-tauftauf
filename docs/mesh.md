@@ -5,12 +5,13 @@ journey; this page explains how the running plant works.
 
 Mishe is a local development culture in which agents observe their work,
 coordinate through shared records, and check the results of their actions.
-Each plant (one running Mishe installation in one checkout) keeps its local
-state in an ignored site directory inside the shared source repository. Tracked
-code and local state stay separate, but the state is never outside the
-checkout. The site is the `.mishe-tauftauf/` directory (the paths below write it as `SITE`): walls, the chat log
-(the *tape*: the append-only message log every mind reads), signals, wake files
-and operator records live there, and git never tracks it.
+By default, a plant keeps its local state in the ignored `.mishe-tauftauf/`
+directory inside its source checkout, separate from tracked code. The `SITE`
+paths below refer to that site's home: walls, the chat log (the *tape*: the
+append-only message log every mind reads), signals, wake files and operator
+records live there, and Git never tracks them. `MISHE_SEED_HOME` or `--home`
+can select a different initialized site, including one in another checkout; a
+linked site keeps its own home.
 
 A *signal* is a named reading, such as the CI status or the budget, that a
 check writes when its value changes; a role subscribed to it is woken when it
