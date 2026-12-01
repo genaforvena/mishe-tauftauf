@@ -95,6 +95,20 @@ def full_ledger_effect(rows, commits, path, label):
     return counts
 
 
+def head_paths(repo: Path) -> set[str] | None:
+    """Paths in the checkout's HEAD tree, or None when HEAD cannot be read.
+
+    A path that no longer exists in the checkout cannot receive future
+    commits, so an exact-path rule for it settles nothing. The retirement
+    commit is still in history, so its model votes stay in the replay.
+    """
+    proc = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", "--name-only", "-z", "HEAD"],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return None
+    return {path for path in proc.stdout.split("\0") if path}
+
+
 def replay(rows, repo, *, min_rows=MIN_ROWS):
     """Return evidence for the replay. Pure apart from reading git in ``changed_paths``.
 
@@ -175,8 +189,20 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
         if report["missing"]:
             return 2, f"git missing {len(report['missing'])} decided SHA(s): " + ", ".join(report["missing"][:3])
         found = report["candidates"]
+        live = head_paths(repo)
+        if live is None:
+            # An unreadable HEAD tree must not hide a candidate: keep the full list.
+            retired = []
+        else:
+            retired = [c for c in found if c["path"] not in live]
+            found = [c for c in found if c["path"] in live]
         detail = (f"{report['decided']} decided rows over {report['paths']} paths, "
                   f"{len(found)} uncovered single-label candidate(s) at >= {min_rows} rows")
+        if retired:
+            detail += (f"; {len(retired)} retired path(s) skipped (not in the HEAD tree): "
+                       + ", ".join(c["path"] for c in retired))
+        elif live is None:
+            detail += "; HEAD tree unreadable, no retired path was skipped"
         if found:
             commits = _audit_index(repo, rows, {c["sha"]: (c["subject"], sorted(c["paths"]))
                                                 for c in text.git_commits(repo)})

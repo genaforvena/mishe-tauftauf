@@ -248,6 +248,51 @@ def test_evaluate_reports_full_ledger_effect(monkeypatch, tmp_path):
     assert "full ledger: 0 System 0 flips, 3 escalations settled, 0 stale, 0 missing" in reason
 
 
+def _git_repo(path: Path) -> None:
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True)
+    for key, value in (("user.email", "t@example.invalid"), ("user.name", "t")):
+        subprocess.run(["git", "-C", str(path), "config", key, value], check=True)
+
+
+def test_evaluate_skips_a_candidate_path_retired_from_head(monkeypatch, tmp_path):
+    """A path deleted from HEAD cannot receive future commits, so it is not a candidate."""
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    _git_repo(repo)
+    (repo / "tools" / "retired_tool.py").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "add tool"], check=True)
+    (repo / "tools" / "retired_tool.py").unlink()
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "retire tool"], check=True)
+
+    triples = [(f"s{i}", "ordinary", ["tools/retired_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+
+    status, reason = check.evaluate(repo, ledger)
+
+    assert status == 0
+    assert "0 uncovered single-label candidate(s)" in reason
+    assert "1 retired path(s) skipped (not in the HEAD tree): tools/retired_tool.py" in reason
+
+
+def test_evaluate_keeps_candidates_when_the_head_tree_is_unreadable(monkeypatch, tmp_path):
+    """Without a readable HEAD tree the check reports every candidate, not a filtered list."""
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples)
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+
+    status, reason = check.evaluate(tmp_path, ledger)
+
+    assert status == 0
+    assert "1 uncovered single-label candidate(s)" in reason
+    assert "HEAD tree unreadable, no retired path was skipped" in reason
+    assert "tools/new_tool.py=ordinary" in reason
+
+
 def test_evaluate_reports_every_candidate_not_just_the_first_five(monkeypatch, tmp_path):
     triples = []
     for index in range(6):
