@@ -181,8 +181,8 @@ STRUCTURAL = [
         r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,120}"
         r"\b(?:perception|sensor|collector|stream)\b[^.]{0,160}\bhousehold\b", re.I)),
     ("R3", "sensor-absence-duration", re.compile(
-        r"\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b"
-        r"|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b", re.I)),
+        r"\b(?:camera frame|photo of)\b[^.]{0,80}\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b"
+        r"|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b[^.]{0,80}\b(?:camera frame|photo of)\b", re.I)),
     ("R2", "internal-id", re.compile(r"#\d{5,}\b|\b(?:dm|chat|inbox|wake)[ -]?#?\d{6,}\b|\bwake-[a-z]+-\d{6,}")),
     ("R2", "wall-marker", re.compile(r"^#{1,3}\s*(?:Plate|Next command|What would change my mind|Recent factual outcomes|Missing next actions)\b", re.M)),
     ("R2", "chat-log", re.compile(r"^\s*\|\s*\[dm\]|\bv1 0{10,}", re.M)),

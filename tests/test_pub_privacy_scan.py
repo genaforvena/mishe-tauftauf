@@ -207,9 +207,10 @@ def test_household_sensor_status_is_red():
     def codes(body):
         return {code for _rule, code in scan.scan_text(body, [], [], [])}
 
+    # Household sensor status: requires narrow sensor term from privacy-terms.json ("camera frame", "photo of")
     assert "sensor-status" in codes(
-        "The household phones collector's perception stream has been silent since early November.")
-    assert "sensor-absence-duration" in codes("the absence has now lasted 47 days")
+        "The bedroom camera frame has been absent since early November.")
+    assert "sensor-absence-duration" in codes("The bedroom camera frame has been absent since early November; the absence has now lasted 47 days.")
     # Ordinary prose is not a sensor status.
     assert "sensor-status" not in codes("The stream of commits continued through November.")
     assert "sensor-status" not in codes("The scan has been green since the last delivery.")
