@@ -88,7 +88,7 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
                 self.assertIsNone(cr.path_label(path + "\n"))
                 # Exact files, not families: a sibling still leaves the residual.
-                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/arm.py",
@@ -121,7 +121,7 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
                 self.assertIsNone(cr.path_label(path + "\n"))
                 # Exact files, not families: an unmatched sibling stays residual.
-                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
         # The signal producer's cautious label still conflicts with delivery code.
@@ -141,7 +141,7 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
                 self.assertIsNone(cr.path_label(path + "\n"))
                 # Exact files, not families: a sibling stays residual.
-                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
 
@@ -158,7 +158,7 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
                 self.assertIsNone(cr.path_label(path + "\n"))
                 # Exact files, not families: a sibling stays residual.
-                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
 
@@ -169,7 +169,7 @@ class CommitRiskTests(unittest.TestCase):
         self.assertEqual((result["label"], result["source"]), ("dispatch-path", "system0"))
         self.assertIsNone(cr.path_label(path + "\n"))
         # Exact file, not a family: an unruled sibling stays with the model.
-        self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/feed.py"]))
+        self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
         # The fresh health commit's other paths already have rules, so it settles.
         self.assertEqual(cr.system0([path, "src/mishe_tauftauf/wake_memory.py",
                                      "tests/test_wake_memory.py"]), "dispatch-path")
@@ -200,8 +200,8 @@ class CommitRiskTests(unittest.TestCase):
     def test_two_non_routine_rules_or_an_unmatched_path_are_the_residual(self):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/owed.py",
                                       "src/mishe_tauftauf/release_promotion.py"]))
-        self.assertIsNone(cr.system0(["docs/a.md", "src/mishe_tauftauf/feed.py"]))
-        self.assertIsNone(cr.system0(["src/mishe_tauftauf/feed.py"]))
+        self.assertIsNone(cr.system0(["docs/a.md", "src/mishe_tauftauf/budget_producer.py"]))
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/budget_producer.py"]))
         self.assertIsNone(cr.system0([]))
 
     def test_delivery_check_lookup_requires_the_complete_filename(self):
@@ -238,7 +238,7 @@ class CommitRiskTests(unittest.TestCase):
         for subject in ("delivery: re-arm the promotion gate", "release review: fresh eyes",
                         "release_promotion: retry the latch"):
             with self.subTest(subject=subject):
-                result = cr.classify(subject, ["src/mishe_tauftauf/feed.py"], _provider(self.root), post=post)
+                result = cr.classify(subject, ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root), post=post)
                 self.assertEqual((result["label"], result["source"], result["reason"]),
                                  ("delivery-path", "system0", "subject rule"))
         self.assertEqual(calls, [])
@@ -254,36 +254,36 @@ class CommitRiskTests(unittest.TestCase):
 
     def test_subject_rule_requires_an_area_token_with_a_colon(self):
         provider = _provider(self.root)
-        no_colon = cr.classify("release notes for the week", ["src/mishe_tauftauf/feed.py"], provider,
+        no_colon = cr.classify("release notes for the week", ["src/mishe_tauftauf/budget_producer.py"], provider,
                                post=_post("ordinary", 0.9))
         self.assertEqual((no_colon["label"], no_colon["source"]), ("ordinary", "system1"))
-        other_area = cr.classify("network: router load line", ["src/mishe_tauftauf/feed.py"], provider,
+        other_area = cr.classify("network: router load line", ["src/mishe_tauftauf/budget_producer.py"], provider,
                                  post=_post("ordinary", 0.9))
         self.assertEqual((other_area["label"], other_area["source"]), ("ordinary", "system1"))
 
     def test_residual_takes_a_confident_model_label(self):
-        result = cr.classify("feed refactor", ["src/mishe_tauftauf/feed.py"], _provider(self.root),
+        result = cr.classify("feed refactor", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                              post=_post("dispatch-path", 0.9))
         self.assertEqual((result["label"], result["source"]), ("dispatch-path", "system1"))
 
     def test_low_confidence_or_escape_escalates(self):
-        low = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root), post=_post("routine", 0.4))
+        low = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root), post=_post("routine", 0.4))
         self.assertEqual((low["label"], low["source"]), (None, "escalate"))
         self.assertEqual(low["proposed_label"], "routine")
         self.assertEqual(low["probabilities"]["routine"], 1.0)
-        escape = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root),
+        escape = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                              post=_post(dp.UNCLEAR, 0.95))
         self.assertEqual((escape["label"], escape["source"]), (None, "escalate"))
         self.assertEqual(escape["proposed_label"], dp.UNCLEAR)
 
     def test_failure_drill_missing_provider_escalates_not_defaults(self):
-        result = cr.classify("x", ["src/mishe_tauftauf/feed.py"], None)
+        result = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], None)
         self.assertEqual((result["label"], result["source"]), (None, "escalate"))
         self.assertEqual(result["reason"], "no decision provider")
         self.assertNotIn("proposed_label", result)
 
     def test_missing_key_file_is_unknown_and_escalates(self):
-        result = cr.classify("x", ["src/mishe_tauftauf/feed.py"], _provider(self.root, key=False))
+        result = cr.classify("x", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root, key=False))
         self.assertEqual((result["label"], result["source"]), (None, "escalate"))
 
     def test_ledger_keeps_outcome_open_for_later_ground_truth(self):
@@ -307,10 +307,10 @@ class RecordNewTest(unittest.TestCase):
         self.git("config", "user.name", "t")
         self._commit(["docs/a.md"], "docs: a")
         self._commit(["src/mishe_tauftauf/release_x.py"], "release: x")
-        # Residual: feed.py matches no rule, so no System 0 answer. The space checks -z parsing.
-        self._commit(["tests/t one.py", "src/mishe_tauftauf/feed.py"], "mixed: residual")
+        # Residual: budget_producer.py matches no rule, so no System 0 answer. The space checks -z parsing.
+        self._commit(["tests/t one.py", "src/mishe_tauftauf/budget_producer.py"], "mixed: residual")
         # Residual paths, but the subject names the area: the subject rule settles it.
-        self._commit(["src/mishe_tauftauf/feed.py", "docs/delivery.md"], "delivery: residual named")
+        self._commit(["src/mishe_tauftauf/budget_producer.py", "docs/delivery.md"], "delivery: residual named")
 
     def tearDown(self):
         self.tmp.cleanup()
