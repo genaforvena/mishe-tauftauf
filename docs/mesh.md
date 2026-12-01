@@ -32,7 +32,7 @@ cannot cover a newer reading, so a fresh fault still returns; an acknowledged
 incident wait has the same effect. The full settlement rule is in
 [Wall coordination](wall-coordination.md).
 
--Eight built-in signals (and one declared duty, `next-due-armed`) are easy to misread from their names alone:
+Eight built-in signals (and one declared duty, `next-due-armed`) are easy to misread from their names alone:
 
 - `dispatch` is RED when the recorded start of an agent turn (a *wake*, defined below) has stayed open longer than the larger of the engine's hard cap (the time the run is cut at, later only while it still produces output) and the wake's soft deadline (the time it is asked to finish by), plus five minutes. A wake that is still running inside that bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
