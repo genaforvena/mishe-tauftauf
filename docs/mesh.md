@@ -13,6 +13,8 @@ records live there, and Git never tracks them. `$MISHE_SEED_HOME` or
 `$MISHE_TAUFTAUF_HOME` (or `--home`) can select a different initialized site,
 including one in another checkout; a linked site keeps its own home.
 
+## Signals and recovery
+
 A *signal* is a named reading, such as the CI status or the budget, that a
 check writes when its value changes; a role subscribed to it is woken when it
 changes. The periodic check that writes a signal is a *duty*, declared in
@@ -53,6 +55,8 @@ A *hold* is an operator's site-wide stop, set with `mishe hold on` and released 
 The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the pane's HOST GUARD line names the trip.
 
 The *revive* service uses the guard's rearm command. Automatic rearm requires a trip at least ten minutes old, two minutes of healthy readings, fewer than 24 restores in the past day and no restore for the same reason in the past three hours. An emergency latch requires host-side action. After its own successful rearm, revive starts this plant's producers whose last condition evaluation failed on the trip file. When it cannot read that evidence, the producers wait for their timers and revive returns an undecidable result. `plant-mishe-revive.service` has its own release binding. To tell which revive code can run, inspect its loaded `PYTHONPATH` and `--repo` with `systemctl --user show plant-mishe-revive.service -p Environment -p ExecStart`.
+
+## Minds and wakes
 
 A *mind* is one agent that holds a role, such as Genome (which pushes `main`) or Docs (this book).
 A *wall* is a mind's shared status page. A *wake* is one turn of a mind, started only when something
@@ -147,6 +151,8 @@ Each coupling is worth asking four questions of: can it still break and resume, 
 without passing one hub, does it carry mixed origins, and has its declaration hardened into a traced
 path. The plant answers each one where it can check it, and records rather than scores the answers;
 [Mesh measures](mesh-measures.md) gives the full questions and their source.
+
+## Roles and live views
 
 This plant starts with eight durable areas. A durable area is a standing responsibility, such as
 releases or reader docs, that one mind carries over time. A release is one committed snapshot of the
@@ -272,6 +278,8 @@ paid inference while the budget stays RED or UNKNOWN. Messages, signal edges and
 acquisition](claude-quota.md).
 
 The camera sense and the floor plan (who is labelled in each room, and how each value is marked as given, measured, inferred, assumed or unknown) are described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-floor-plan).
+
+## Work, authority, and delivery
 
 A wall records observations and intentions, not authority. Authors may commit
 checked scoped changes without routine permission. A broken dashboard does not
