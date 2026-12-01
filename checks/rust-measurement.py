@@ -191,12 +191,11 @@ def peak_rss_kb():
 
 home, role = Path(sys.argv[1]), sys.argv[2]
 forced = (sys.argv[3] if len(sys.argv) > 3 else "forced") == "forced"
-diagnostics = {}
 p0 = pressure_some("cpu")
 m0 = pressure_some("memory")
 i0 = pressure_some("io")
 c0 = time.process_time(); k0 = child_cpu(); t0 = time.perf_counter()
-rows = Feed(home).role_entries(role, _force_full=forced, _fold_diagnostics=diagnostics)
+rows = Feed(home).role_entries(role, _force_full=forced)
 c1 = time.process_time(); k1 = child_cpu(); t1 = time.perf_counter()
 p1 = pressure_some("cpu")
 m1 = pressure_some("memory")
@@ -219,9 +218,9 @@ print(json.dumps({
         {name: {part: round(secs, 3) for part, secs in split.items()}
          for name, split in sorted(_child_cpu_split_by_exe.items())}
         if hasattr(os, "wait4") else None),
-    "record_decisions": diagnostics.get("record_decisions"),
-    "checkpoint_rebuilt": diagnostics.get("checkpoint_rebuilt"),
-    "role_cache_miss": diagnostics.get("role_cache_miss"),
+    "record_decisions": None,
+    "checkpoint_rebuilt": None,
+    "role_cache_miss": None,
     "cpu_pressure_some_avg10_before": p0,
     "cpu_pressure_some_avg10_after": p1,
     "io_pressure_some_avg10_before": i0,

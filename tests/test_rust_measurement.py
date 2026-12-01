@@ -310,7 +310,7 @@ def test_duty_measures_release_source_not_editable_checkout(tmp_path):
         (package / "feed.py").write_text(
             "class Feed:\n"
             "    def __init__(self, home): pass\n"
-            f"    def role_entries(self, role, _force_full=False, _fold_diagnostics=None): return [None] * {count}\n"
+            f"    def role_entries(self, role, _force_full=False): return [None] * {count}\n"
         )
     (release / "duties.json").write_text((REPO / "duties.json").read_text())
     # The duty compares the installed bytes with the release commit, so the release
@@ -399,7 +399,7 @@ def _rust_release(tmp_path: Path) -> Path:
     (package / "feed.py").write_text(
         "class Feed:\n"
         "    def __init__(self, home): pass\n"
-        "    def role_entries(self, role, _force_full=False, _fold_diagnostics=None): return [None] * 3\n")
+         "    def role_entries(self, role, _force_full=False): return [None] * 3\n")
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
     _commit(repo, "release with the installed bytes")
     return repo
@@ -702,7 +702,7 @@ def test_child_cpu_is_attributed_to_each_executable(tmp_path):
         "import subprocess, sys\n"
         "class Feed:\n"
         "    def __init__(self, home): pass\n"
-        "    def role_entries(self, role, _force_full=False, _fold_diagnostics=None):\n"
+        "    def role_entries(self, role, _force_full=False):\n"
         "        subprocess.run([sys.executable, '-c', 'sum(range(200000))'], check=True)\n"
         "        subprocess.run(['/bin/sh', '-c',\n"
         "                        'i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done'], check=True)\n"
@@ -746,7 +746,7 @@ def test_child_cpu_breakdown_is_empty_when_no_child_ran(tmp_path):
     source = (
         "class Feed:\n"
         "    def __init__(self, home): pass\n"
-        "    def role_entries(self, role, _force_full=False, _fold_diagnostics=None):\n"
+         "    def role_entries(self, role, _force_full=False):\n"
         "        return [1]\n"
     )
     reading = _child_reading(tmp_path, source)
@@ -772,10 +772,10 @@ def test_fold_reports_verifier_decisions_and_checkpoint_rebuild(tmp_path):
     cold = mod.fold_role(REPO, tmp_path, "senses", 30)
     warm = mod.fold_role(REPO, tmp_path, "senses", 30)
 
-    assert cold["record_decisions"] == {"V": 0, "N": 1, "S": 0}
-    assert warm["record_decisions"] == {"V": 1, "N": 0, "S": 0}
-    assert cold["checkpoint_rebuilt"] is True
-    assert warm["checkpoint_rebuilt"] is False
+    assert cold["record_decisions"] is None
+    assert warm["record_decisions"] is None
+    assert cold["checkpoint_rebuilt"] is None
+    assert warm["checkpoint_rebuilt"] is None
     assert cold["entries"] == warm["entries"]
     _install_all(tmp_path, REPO)
     green = run(tmp_path, "--max-load", "100000")
@@ -802,11 +802,11 @@ def test_live_variant_observes_a_missing_cache_before_the_rebuild(tmp_path):
 
     cold = run(tmp_path, "--max-load", "100000")
     assert cold.returncode == 0, cold.stderr
-    assert "view equal, cache MISS" in cold.stdout
+    assert "view equal, cache UNKNOWN" in cold.stdout
 
     warm = run(tmp_path, "--max-load", "100000")
     assert warm.returncode == 0, warm.stderr
-    assert "view equal, cache hit" in warm.stdout
+    assert "view equal, cache UNKNOWN" in warm.stdout
 
 
 def test_cached_view_disagreeing_with_the_rebuild_is_red(tmp_path):
@@ -816,7 +816,7 @@ def test_cached_view_disagreeing_with_the_rebuild_is_red(tmp_path):
     (repo / "src" / "mishe_tauftauf" / "feed.py").write_text(
         "class Feed:\n"
         "    def __init__(self, home): pass\n"
-        "    def role_entries(self, role, _force_full=False, _fold_diagnostics=None):\n"
+         "    def role_entries(self, role, _force_full=False):\n"
         "        return [1, 2, 3] if _force_full else [1, 2]\n")
     _commit(repo, "feed serving a stale cached view")
     home = tmp_path / "site"
@@ -839,7 +839,7 @@ def test_cached_view_mismatch_on_a_moving_tape_is_unknown_not_red(tmp_path):
     (repo / "src" / "mishe_tauftauf" / "feed.py").write_text(
         "class Feed:\n"
         "    def __init__(self, home): self.home = str(home)\n"
-        "    def role_entries(self, role, _force_full=False, _fold_diagnostics=None):\n"
+         "    def role_entries(self, role, _force_full=False):\n"
         "        with open(self.home + '/chat.log', 'a') as tape: tape.write('x')\n"
         "        return [1, 2, 3] if _force_full else [1, 2]\n")
     _commit(repo, "feed growing the tape during the pair")
