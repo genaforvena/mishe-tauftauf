@@ -211,6 +211,10 @@ def test_household_sensor_status_is_red():
     assert "sensor-status" in codes(
         "The bedroom camera frame has been absent since early November.")
     assert "sensor-absence-duration" in codes("The bedroom camera frame has been absent since early November; the absence has now lasted 47 days.")
+    # The demonstrated household case, with no narrow sensor term: explicit
+    # household context plus a collector/stream/perception word plus a state.
+    assert "sensor-status" in codes(
+        "The household phones collector's perception stream has been silent since early November.")
     # Ordinary prose is not a sensor status.
     assert "sensor-status" not in codes("The stream of commits continued through November.")
     assert "sensor-status" not in codes("The scan has been green since the last delivery.")
