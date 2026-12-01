@@ -192,6 +192,31 @@ def test_the_structural_rules_hold_on_their_own():
     assert "raw-json" in codes('the state file was {"paxos": {"ballot": 1}, "last_chosen": "blue"}')
 
 
+def test_household_sensor_status_is_red():
+    """The demonstrated 2026-12-01 false GREEN: general sensor-status wording.
+
+    A live article stated that a household collector's perception stream had been
+    silent since early November and that the absence lasted 47 days. No device name
+    or narrow sensor term matched, so the scan read GREEN on text that carried
+    household sensor state. These patterns are the committed rule that closes it;
+    they require sensor context, so ordinary prose about streams, reports and
+    durations stays clean.
+    """
+    scan = load_scan()
+
+    def codes(body):
+        return {code for _rule, code in scan.scan_text(body, [], [], [])}
+
+    assert "sensor-status" in codes(
+        "The household phones collector's perception stream has been silent since early November.")
+    assert "sensor-absence-duration" in codes("the absence has now lasted 47 days")
+    # Ordinary prose is not a sensor status.
+    assert "sensor-status" not in codes("The stream of commits continued through November.")
+    assert "sensor-status" not in codes("The scan has been green since the last delivery.")
+    assert "sensor-absence-duration" not in codes("Absence of a signal is not proof of absence.")
+    assert "sensor-absence-duration" not in codes("Our measurements show the gate has been stable for 47 days.")
+
+
 def fake_cli(tmp_path):
     """An existing stand-in for the mishe CLI, so publish_verdict calls the runner."""
     cli = tmp_path / "mishe"

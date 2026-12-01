@@ -170,6 +170,11 @@ STRUCTURAL = [
     ("R1", "mac", re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")),
     # lat/lon pairs: nonzero integer part and 4+ decimals; statistical intervals like [0.153, 0.198] do not match
     ("R3", "coordinates", re.compile(r"-?[1-9]\d{0,2}\.\d{4,}\s*,\s*-?[1-9]\d{0,2}\.\d{4,}")),
+    ("R3", "sensor-status", re.compile(
+        r"\b(?:perception|sensor|collector|stream|reading|measurements?)\b[^.]{0,80}\b(?:silent|offline|inactive|stopped|missing|absent)\b"
+        r"|\b(?:silent|offline|inactive|stopped|missing|absent)\b[^.]{0,80}\b(?:perception|sensor|collector|stream|reading|measurements?)\b", re.I)),
+    ("R3", "sensor-absence-duration", re.compile(
+        r"\b(?:absence|silence|gap)\b[^.]{0,60}\b\d+\s+days\b|\b\d+\s+days\b[^.]{0,60}\b(?:of\s+)?(?:absence|silence|gap)\b", re.I)),
     ("R2", "internal-id", re.compile(r"#\d{5,}\b|\b(?:dm|chat|inbox|wake)[ -]?#?\d{6,}\b|\bwake-[a-z]+-\d{6,}")),
     ("R2", "wall-marker", re.compile(r"^#{1,3}\s*(?:Plate|Next command|What would change my mind|Recent factual outcomes|Missing next actions)\b", re.M)),
     ("R2", "chat-log", re.compile(r"^\s*\|\s*\[dm\]|\bv1 0{10,}", re.M)),
@@ -805,6 +810,9 @@ def self_test(terms_file: Path | None = None) -> int:
         # the cover image is published above the title, so its address is read too
         "cover-image-red": ({"title": "x", "body": "A body.", "tags": "", "replies": [],
                              "cover_image": "https://example.invalid/mesh-home/board.png"}, RED),
+        # the demonstrated 2026-12-01 false GREEN: general household sensor status and
+        # duration wording that no device name or narrow sensor term caught
+        "sensor-status-red": ({"title": "x", "body": "The household phones collector's perception stream has been silent since early November; the absence has now lasted 47 days.", "tags": "", "replies": []}, RED),
         # a cover image with nothing forbidden in it stays GREEN
         "cover-image-clean": ({"title": "x", "body": "A body.", "tags": "", "replies": [],
                                "cover_image": "https://raw.githubusercontent.com/genaforvena/x/main/docs/board.png"}, GREEN),
