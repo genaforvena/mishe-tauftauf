@@ -289,7 +289,10 @@ def cmd_phones(args) -> int:
     row = {"t": round(now, 1), **phones}
     append(site_path(args.site, "spatial/work/household/phones.jsonl"), row)
     print(json.dumps(row, sort_keys=True))
-    if all(p["status"] == "ok" for p in phones.values()):
+    # GREEN only when both phones are ok AND note3 body-app stream is live
+    all_ok = all(p["status"] == "ok" for p in phones.values())
+    note3_body_live = phones["note3"].get("body_app", {}).get("status") == "live"
+    if all_ok and note3_body_live:
         return 0
     return PHONES_UNKNOWN_EXIT
 
