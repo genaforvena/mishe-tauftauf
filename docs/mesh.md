@@ -40,7 +40,7 @@ show more than one cause in that summary.
 
 The eight built-in signals are easy to misread from their names alone. One declared duty, `next-due-armed`, is listed separately below:
 
-- `dispatch` is RED when the recorded start of an agent turn (a *wake*, defined below) has stayed open for more than 30 minutes. A wake that is still running inside that bound is GREEN.
+- `dispatch` is RED when a wake stays open beyond the greater of the configured hard cap and soft deadline, plus five minutes of grace. With the default 60-minute hard cap, that is 65 minutes; an open wake inside the bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a writer is GREEN.
 - `delivery-requests` is RED while a delivery admission outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.

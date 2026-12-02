@@ -25,7 +25,7 @@
         "core-supervisor",
         "settlement-integrity"
       ],
-      "covers": "a wake left open (started/unknown) longer than 30 minutes"
+      "covers": "a wake left open (started/unknown) beyond the greater of the configured hard cap and soft deadline, plus five minutes of grace"
     },
     {
       "name": "egress-mesh-home",
