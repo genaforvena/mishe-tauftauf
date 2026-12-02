@@ -20,13 +20,16 @@ compared with how many yielded, over ``--window`` (default 24 h). A candidate wh
 ratio exceeds ``--ratio`` and whose cut count reaches ``--min-cuts`` is that window's waste.
 
 It then names the cause from the cut wakes' own streams, because "which candidate" and "why" are
-different questions and the router can only answer the first. Measured 2026-12-02 over 111
-inkling-2-mini wakes: the 56 cut wakes emitted a median of **0** characters of assistant text
-against 46 turns of pure tool calls (49 of 55 wrote no sentence at all), while all 56 yielded wakes
-wrote a median of 1058 characters ending in an answer. Same model, same route, overlapping prompt
-sizes (median 29.4 kB cut vs 28.7 kB yielded), so the prompt is not the discriminator; the
-tool-call-only loop is. A RED whose cut wakes are tool-only is a model/prompt defect to engineer,
-not a routing one, and a reader must be able to see that without the count being suppressed.
+different questions and the router can only answer the first. A full-span count must use the same
+literal cut definition as the detector: an outcome reason containing ``hard cap``. In the retained
+ledger from 2026-11-26 through 2026-12-02, the candidate had 112 outcomes: 29 hard-cap cuts, 56
+yields, and 27 other outcomes. The earlier count of 56 cuts misclassified the 56 yields. All 29
+cut streams were readable; 28 wrote no assistant prose (median **0** text characters per cut wake,
+with 48 assistant turns per wake at the median). All 56 yielded streams wrote prose (median 1058
+text characters and 46 assistant turns per wake). This supports a tool-call loop diagnosis for most
+cuts, not the earlier claim that
+every cut was tool-only. A RED whose cut streams are tool-only is a model/prompt defect to engineer,
+not a routing one, and a reader must be able to see the measured cause without suppressing the count.
 
 Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger could not be read).
 """
