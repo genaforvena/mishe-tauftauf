@@ -17,7 +17,12 @@ replay cannot say there is no candidate. Candidate discovery alone cannot
 show a rule is safe, so a second pass replays every ledger row with the
 proposed rule: it counts System 0 labels the rule would flip, escalations it
 would settle, and System 0 rows whose recorded label differs from today's
-rules. A missing commit in that pass also leaves the replay UNKNOWN.
+rules. An escalation the model *refused* is counted apart, because a rule
+cannot claim agreement from a refusal; so is an escalation the model answered
+below threshold whose kept proposal contradicts the rule, which is a second,
+differently-shaped way of disagreeing. A candidate carrying either is
+excluded, not adopted. A missing commit in that pass also leaves the replay
+UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
 Exit 2: the ledger, the rules or git history cannot be read; stay UNKNOWN.
@@ -70,7 +75,7 @@ def full_ledger_effect(rows, commits, path, label):
         return label if changed_path == path else text.path_label(changed_path)
 
     counts = {"system0_flips": 0, "escalations_settled": 0,
-              "escape_settled": 0, "stale_system0": 0, "missing": 0}
+              "escape_settled": 0, "proposal_conflicts": 0, "stale_system0": 0, "missing": 0}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("sha"), str):
             counts["missing"] += 1
@@ -92,6 +97,12 @@ def full_ledger_effect(rows, commits, path, label):
             counts["escalations_settled"] += 1
             if "escape" in str(row.get("reason") or "").lower():
                 counts["escape_settled"] += 1
+            # A below-threshold answer keeps the label the model did offer, and
+            # that label can contradict the rule this replay is measuring. The
+            # escape refusal above is not the only way a model refuses to agree.
+            proposed = row.get("proposed_label")
+            if isinstance(proposed, str) and proposed != after:
+                counts["proposal_conflicts"] += 1
     return counts
 
 
@@ -213,12 +224,13 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{c['disagreements']} disagreements) [full ledger: "
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
                 f"{e['stale_system0']} stale, {e['missing']} missing, "
-                f"{e['escape_settled']} model escape choices] "
+                f"{e['escape_settled']} model escape choices, "
+                f"{e['proposal_conflicts']} below-threshold proposal conflicts] "
                 f"{'EXCLUDED: escape refusals are not agreement' if e['escape_settled'] else 'no escape refusals'}"
                 for c, e in zip(found, effects)
             )
-            excluded = sum(1 for e in effects if e["escape_settled"] > 0)
-            detail += f"; {len(found) - excluded} without escape refusals, {excluded} excluded by them"
+            excluded = sum(1 for e in effects if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0)
+            detail += f"; {len(found) - excluded} without refusals or conflicts, {excluded} excluded"
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
         return 0, detail

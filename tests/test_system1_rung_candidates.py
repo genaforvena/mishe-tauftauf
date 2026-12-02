@@ -165,7 +165,7 @@ def test_full_ledger_audit_counts_a_subject_rule_flip():
     rows = [{"sha": "s", "source": "system0", "label": "delivery-path"}]
     effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
     assert effect == {"system0_flips": 1, "escalations_settled": 0, "escape_settled": 0,
-                      "stale_system0": 0, "missing": 0}
+                      "proposal_conflicts": 0, "stale_system0": 0, "missing": 0}
 
 
 def test_full_ledger_audit_counts_newly_settled_escalation():
@@ -198,6 +198,7 @@ def test_evaluate_reports_escape_choices_separately(monkeypatch, tmp_path):
     status, reason = check.evaluate(tmp_path, ledger)
     assert status == 0
     assert "3 escalations settled, 0 stale, 0 missing, 3 model escape choices" in reason
+    assert "0 below-threshold proposal conflicts" in reason
 
 
 def test_evaluate_excludes_candidate_when_escape_refusals_would_be_settled(monkeypatch, tmp_path):
@@ -210,7 +211,40 @@ def test_evaluate_excludes_candidate_when_escape_refusals_would_be_settled(monke
     status, reason = check.evaluate(tmp_path, ledger)
     assert status == 0
     assert "EXCLUDED: escape refusals are not agreement" in reason
-    assert "0 without escape refusals, 1 excluded by them" in reason
+    assert "0 without refusals or conflicts, 1 excluded" in reason
+
+
+def test_full_ledger_audit_counts_a_below_threshold_proposal_that_conflicts():
+    commits = {"s": ("fixture", ["tools/new_tool.py"])}
+    rows = [{"sha": "s", "source": "escalate", "label": None, "proposed_label": "delivery-path",
+             "reason": "confidence 0.66 below threshold 0.70; escalate to a mind"}]
+    effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
+    assert effect["escalations_settled"] == 1
+    assert effect["proposal_conflicts"] == 1
+    assert effect["escape_settled"] == 0
+
+
+def test_full_ledger_audit_does_not_count_an_agreeing_proposal():
+    commits = {"s": ("fixture", ["tools/new_tool.py"])}
+    rows = [{"sha": "s", "source": "escalate", "label": None, "proposed_label": "ordinary",
+             "reason": "confidence 0.66 below threshold 0.70; escalate to a mind"}]
+    effect = check.full_ledger_effect(rows, commits, "tools/new_tool.py", "ordinary")
+    assert effect["proposal_conflicts"] == 0
+
+
+def test_evaluate_excludes_candidate_when_a_below_threshold_proposal_conflicts(monkeypatch, tmp_path):
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    triples += [("esc", None, ["tools/new_tool.py"])]
+    _paths(monkeypatch, triples)
+    rows = _rows(*triples[:3]) + [dict(sha="esc", source="escalate", label=None,
+                                  proposed_label="dispatch-path",
+                                  reason="confidence 0.66 below threshold 0.70; escalate to a mind")]
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "1 below-threshold proposal conflicts" in reason
+    assert "0 without refusals or conflicts, 1 excluded" in reason
 
 
 def test_evaluate_marks_a_clean_candidate_without_exclusion(monkeypatch, tmp_path):
@@ -221,7 +255,7 @@ def test_evaluate_marks_a_clean_candidate_without_exclusion(monkeypatch, tmp_pat
     status, reason = check.evaluate(tmp_path, ledger)
     assert status == 0
     assert "no escape refusals" in reason
-    assert "1 without escape refusals, 0 excluded by them" in reason
+    assert "1 without refusals or conflicts, 0 excluded" in reason
 
 
 def test_full_ledger_audit_separates_stale_labels_from_flips():
