@@ -150,6 +150,25 @@ def test_arp_silent_device_says_not_answering_the_lan(monkeypatch, tmp_path):
     assert "no reply (no reply)" not in line
 
 
+def test_device_off_wifi_says_so(monkeypatch, tmp_path):
+    """Live state 2026-12-02: iMac absent from the router's listing and ARP FAILED.
+
+    A person must not read this as a fault on our side, nor mix it up with a powered-on device
+    that dropped ARP: the window names the two states differently.
+    """
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {"ok": False, "why": "no reply",
+                                                      "neigh": "FAILED", "wifi": "ABSENT"}}},
+    ])
+    line = view.devices_line(now=now)
+    assert line.startswith("UNKNOWN")
+    assert "iMac-Rozalia off the Wi-Fi (not listed by the router) and not answering the LAN" in line
+    assert "no ARP answer" not in line
+    assert "still on Wi-Fi" not in line
+    assert "no reply (no reply)" not in line
+
+
 def test_arp_probing_device_is_not_called_no_reply_twice(monkeypatch, tmp_path):
     """The live iMac state 2026-11-26: ARP still PROBE, associated. Say it plainly, once."""
     now = 10_000.0

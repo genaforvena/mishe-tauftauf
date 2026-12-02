@@ -111,6 +111,16 @@ class DeviceDetector(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("iMac-Rozalia", msg)
 
+    def test_device_off_wifi_is_named_as_such(self):
+        """2026-12-02: iMac absent from the router's listing with ARP FAILED stays UNKNOWN,
+        and the reason names leaving the Wi-Fi, not a LAN fault on our side."""
+        rows = [row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply",
+                                                  "neigh": "FAILED", "wifi": "ABSENT"}})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("off the Wi-Fi (not listed by the router)", msg)
+        self.assertNotIn("no ARP answer", msg)
+
     def test_no_rows_is_unknown(self):
         self.assertEqual(care.devices_state([], NOW)[0], 3)
 

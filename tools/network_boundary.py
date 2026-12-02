@@ -584,12 +584,18 @@ def device_ping_plain_problem(result):
 
     When the kernel's neighbour state says ARP got no answer, the device is silent on the LAN (asleep,
     off, or firewalled), not a fault on our side, so say that instead of echoing "no reply (no reply)".
+    A device the newest router read does not list has left the Wi-Fi: it keeps its own words, because
+    "no ARP answer" alone reads the same for a powered-on device that dropped ARP.
     """
     problem = device_ping_reply_problem(result)
     if problem is None:
         return None
     neigh = result.get("neigh") if isinstance(result, dict) else None
     if neigh in ("FAILED", "INCOMPLETE"):
+        if result.get("wifi") == "ABSENT":
+            # Off the Wi-Fi entirely: the household reads this as "the device left", never as a fault
+            # on our side, and never mixed up with an associated-but-silent device.
+            return "off the Wi-Fi (not listed by the router) and not answering the LAN"
         return "not answering the LAN (no ARP answer)"
     if neigh == "PROBE":
         # The kernel is still actively probing for it: not a verdict yet, and not "no reply (no reply)".
