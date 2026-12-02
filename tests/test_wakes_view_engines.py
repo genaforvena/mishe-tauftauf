@@ -87,6 +87,16 @@ def test_filename_beginning_with_event_word_is_not_bookkeeping():
     assert any('bookkeeping' in p for p in check.lint('UNKNOWN event message_start; raw: x\n'))
 
 
+def test_bracketed_tool_output_labels_do_not_end_tool_content():
+    # Browser command output can contain its own labels; they are content inside the tool result.
+    content = ('[tool output] [text failed] Page.inner_text: Timeout\n'
+               '[eval] ref: <Node>\n'
+               '[act ok] eval document.querySelector("#comments")\n'
+               '[session saved -> /tmp/browser-state.json (0600)]\n'
+               '[assistant] done\n')
+    assert check.lint(content) == []
+
+
 def test_consecutive_duplicate_tool_output_fails_and_distinct_outputs_pass():
     dup = "[tool output] listing\nfile-a\nfile-b\n[tool output] listing\nfile-a\nfile-b\n"
     assert any("consecutive duplicate tool output" in p for p in check.lint(dup))
