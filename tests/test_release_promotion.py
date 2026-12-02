@@ -764,6 +764,32 @@ def test_spent_retry_ladder_raises_one_owner_obligation(tree,monkeypatch):
     assert len(intentions.list_(home,"docs"))==1 and len(sent)==1 and not launched
 
 
+def test_review_rematerialises_a_pruned_source_tree(tree,monkeypatch):
+    # The disk-budget prune may reclaim a delivered release's worktree once its
+    # review ladder is spent; a manual re-run of the review must then re-create
+    # the exact committed tree from Git instead of failing with "reviewed tree
+    # is missing" on every attempt (2026-12-01).
+    repo,home,old,sha=tree
+    # The live plant's site home sits inside the shared checkout (`.mishe-tauftauf`),
+    # so the review path resolves the repository as the home's parent; mirror that
+    # layout here so the inherited case exercises the real resolution.
+    site=repo/"core"; site.mkdir(); home.rename(site); home=site
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="pruned-source"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        source=str(source),paths=["docs/page.md"],check=dict(output="pass",code=0),
+        review_pending=True,review_retry_state="exhausted"))
+    import shutil as _sh; _sh.rmtree(source)  # the prune removed the worktree
+    seen={}
+    def reviewer(home_arg,patch):
+        seen["tree"]=patch["tree"];return dict(clear=True,response={})
+    monkeypatch.setattr(p.wall_patch,"review",reviewer)
+    monkeypatch.setattr(p,"config_paths",lambda *a:[])
+    p.review(home,identity)
+    assert seen["tree"]==str(source) and Path(seen["tree"]).is_dir()
+    assert read_json(p.record_path(home,identity))["review"]["clear"] is True
+
+
 def test_retry_ladder_advances_on_each_failed_attempt(tree,monkeypatch):
     # Gating the retry on review_retry_state alone latched after the first
     # scheduling and left review_retry_delay's eight attempts unreachable: the

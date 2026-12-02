@@ -104,6 +104,40 @@ def materialize(home, repo, sha):
     return source
 
 
+def _rematerialize(home, sha):
+    """The exact released tree for ``sha``, rebuilt as a git worktree when the
+    disk-budget prune removed it (2026-12-01).
+
+    ``review()`` reads a delivered release's own tree from ``record["source"]``.
+    A spent review-retry ladder no longer protects that tree from the prune, so
+    a manual re-run (``mishe release review --id …``) finds the directory gone
+    while the commit is still in the shared checkout. The released worktrees
+    were themselves worktrees of that checkout, so their registration still
+    names the missing path and a plain ``worktree add`` is refused; ``--force``
+    replaces the stale registration and checks out the same SHA to the same
+    path, which is the inverse of the prune's documented ``worktree remove``.
+    """
+    repo = _review_repository(home)
+    boundary.full_sha(repo, sha)
+    source = Path(home) / "releases" / sha
+    if not source.is_dir():
+        source.parent.mkdir(parents=True, exist_ok=True)
+        boundary.git(repo, "worktree", "add", "--force", "--detach", str(source), sha)
+    if boundary.head(source) != sha or not boundary.clean_tree(source):
+        raise ValueError("release tree is not clean exact committed bytes")
+    return source
+
+
+def _review_repository(home):
+    """The shared Git checkout that holds every released SHA.
+
+    The delivery path carries it explicitly; ``review`` runs later, possibly
+    from a systemd unit whose environment may not name it, so resolve it the
+    same way the rest of the runtime does: the site home's parent.
+    """
+    return Path(home).resolve().parent
+
+
 def bind_reviewed_source(source, record):
     # Git preserves content and executable status, not checkout read/write bits.
     # Runtime replacement/recovery still binds complete snapshots separately.
@@ -1282,7 +1316,17 @@ def review(home, identity):
             merge_review(home, queued)
             current = read_json(path)
             return dict(phase="reviewed" if current.get("review_pending") is False else "review-pending", id=identity)
-    source=Path(record["source"]); old=Path(home)/"releases"/record["previous"]
+    source=Path(record["source"])
+    if not source.is_dir():
+        # The release worktree was pruned (disk budget reclaim); the commit is
+        # still in Git, so re-materialise the exact reviewed tree instead of
+        # failing every retry with "reviewed tree is missing" (2026-12-01).
+        # The record's own directory was itself a git worktree of the shared
+        # checkout, so the worktree registration still names it as missing;
+        # ``add --force`` replaces it, and a plain ``add`` fails with
+        # "already registered worktree".
+        source=_rematerialize(Path(home),record["sha"])
+    old=Path(home)/"releases"/record["previous"]
     patch=dict(runtime=str(old),sha=record["sha"],tree=str(source),phase="ordinary-delivered-awaiting-review",test=record["check"],files={})
     log=Path(home)/"work/reviews"/f"{record['sha']}.test.txt"; log.parent.mkdir(parents=True,exist_ok=True)
     log.write_text(record["check"]["output"]); patch["test"]=dict(record["check"],log=str(log))
