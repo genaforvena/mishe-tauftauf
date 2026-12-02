@@ -940,6 +940,7 @@ def bedroom_quiet_line(site, now):
     if not isinstance(buckets, list):
         return prefix + " UNKNOWN (no bedroom buckets)"
     by_hour = {}
+    dated_usable = []
     for b in buckets:
         if not isinstance(b, dict):
             continue
@@ -952,16 +953,23 @@ def bedroom_quiet_line(site, now):
             continue
         if 0 <= hour <= 23:
             by_hour.setdefault(hour, []).append(value)
+            try:
+                when = datetime.datetime.fromisoformat(str(b.get("utc_iso")))
+            except (TypeError, ValueError):
+                continue
+            if when.tzinfo is not None and when <= now:
+                dated_usable.append(when)
     if not by_hour or sum(len(v) for v in by_hour.values()) < CAMERA_BIAS_MIN_BUCKETS:
         return prefix + " UNKNOWN (only %d bedroom buckets)" % sum(len(v) for v in by_hour.values())
+    if not dated_usable:
+        return prefix + " UNKNOWN (no dated usable bedroom buckets)"
     med = {h: statistics.median(vals) for h, vals in by_hour.items()}
     quiet_h = min(med, key=med.get)
     busiest_h = max(med, key=med.get)
     return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
                sum(len(v) for v in by_hour.values()),
-               (now - max(datetime.datetime.fromisoformat(str(b.get("utc_iso")))
-                          for b in buckets if isinstance(b, dict) and b.get("utc_iso"))).total_seconds() / 3600.0))
+               (now - max(dated_usable)).total_seconds() / 3600.0))
 
 
 def _priors_artifact(site, now):
