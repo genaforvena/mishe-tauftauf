@@ -131,7 +131,8 @@ that it is stuck. The release record alone does not say why the wake is slow.
 
 ```sh
 ps -p "$PID" -o pid,etime,stat,args
-jq -c 'select(.wake == "$WAKE") | {event, at, outcome, reason}' \
+jq -c --arg WAKE "$WAKE" \
+  'select(.wake == $WAKE) | {event, at, outcome, reason}' \
   "$HOME_DIR"/engine/routing-ledger.jsonl | tail
 ```
 
