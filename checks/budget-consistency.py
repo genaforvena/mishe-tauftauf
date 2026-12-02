@@ -15,6 +15,9 @@ Checks (RED when any fails):
   - an account whose state disagrees with its windows (FRESH needs every window FRESH and at
     least one window; UNREADABLE needs no windows or a malformed window; otherwise STALE)
   - an account marked FRESH with no windows
+  - an account carrying a source diagnosis (reason) and no FRESH window whose source_observed_at
+    is older than --max-age at the file's produced_at: the source stopped speaking while the file
+    still looks current (the reason alone cannot tell a re-observed failure from hours of silence)
   - decision level (live file only): the pinned scheduler's admission (yielding.spare_budget, run in a fresh
     interpreter from runtime/current/src) disagrees with the admission rule recomputed from raw fields (FRESH account
     and windows, age 0..900 s and within 3600 s, reset ahead, floor met). No pin, or a pin that cannot be run, is UNKNOWN.
@@ -146,6 +149,19 @@ def check_accounts(data: dict, produced_at: float, max_age: float) -> tuple[list
             problems.append(f"{account}: FRESH with no windows")
         elif state != expect:
             problems.append(f"{account}: state {state} but its windows say {expect}")
+        seen = row.get("source_observed_at")
+        if (isinstance(row.get("reason"), str) and row["reason"].strip()
+                and not any(s == "FRESH" for s in shown) and _num(seen)):
+            # The account is unmeasured AND its source has said nothing for a full cadence. A reason
+            # refreshed every tick (the native tap rewriting an upstream shape change) is not a
+            # fault in itself, but an account nobody has read for hours must not masquerade as a
+            # live failure. Judged at produced_at so a file written an hour ago is judged by its
+            # own clock, matching the FRESH-window rule above.
+            age = produced_at - seen
+            if age > max_age:
+                problems.append(
+                    f"{account}: unmeasured with reason, but its source last observed "
+                    f"{age:.0f}s ago (max {max_age:.0f}s) — source silent, not merely failing")
         summary[account] = state
     return problems, exhausted, summary
 

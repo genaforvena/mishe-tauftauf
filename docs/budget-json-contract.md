@@ -44,6 +44,15 @@ producer), so a 600 s period keeps it fresh. A role whose candidate reads an acc
 therefore never routes on stale evidence. Roles whose candidates are all free models or the
 Claude safety net read no window and are unaffected.
 
+Each account row carries `source_observed_at`: when that account's source last spoke (the
+native tap's own `observed_at` for claude, the engine row's `observed_at` otherwise), never
+the file's `produced_at`. A missing or non-numeric stamp writes no field. An account carrying
+a `reason` and no FRESH window whose `source_observed_at` is older than `--max-age` at the
+file's own `produced_at` is RED in `budget-consistency`: the source went silent, which is a
+different failure from a source that keeps re-observing and reporting a diagnosis. The rule
+exists because the native `/usage` report lost its window lines upstream on 2026-11-30 and the
+claude account sat UNREADABLE 58 h with nothing on the row aging.
+
 Each fresh window carries `burn_h` (used fraction per hour over the rate history, needing at
 least 1500 s of span within the same reset) and `eta_s` (seconds to 100% at that burn). A
 non-fresh window gets null for both. `burn_source` says where a burn came from: `history`

@@ -148,6 +148,31 @@ def test_detector_enum_matches_the_producer_states():
     assert bc.WINDOW_STATES == {"FRESH", "STALE"} | set(bp.SOURCE_STATES)
 
 
+def test_unmeasured_account_whose_source_went_silent_is_red(tmp_path: Path):
+    """2026-12-02: the native Claude /usage report lost its window lines upstream and the account
+    sat UNREADABLE for 58 h. Every producer tick rewrote the same reason and the account row, so
+    nothing on the account aged and no detector could tell a live failure from a dead source."""
+    tap = {"source": "claude-native-usage", "state": "UNKNOWN", "observed_at": NOW,
+           "error": "native quota windows not reported; the report carries no window lines"}
+    budget = bp.build_budget(None, tap, NOW)
+    budget["accounts"]["claude"]["source_observed_at"] = NOW - 3000   # the source stopped an hour ago
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, None)
+    assert code == bc.RED
+    assert any("source silent" in p for p in result["problems"])
+
+
+def test_unmeasured_account_still_reobserved_every_tick_is_not_red(tmp_path: Path):
+    """The same upstream shape change, but the tap keeps rewriting its reading: a live failure
+    with a diagnosis, which the disposition owner answers, not a silent source."""
+    tap = {"source": "claude-native-usage", "state": "UNKNOWN", "observed_at": NOW,
+           "error": "native quota windows not reported; the report carries no window lines"}
+    budget = bp.build_budget(None, tap, NOW)
+    budget["accounts"]["claude"]["source_observed_at"] = NOW - 60
+    code, result = bc.run(_home_with(tmp_path, budget), 900.0, NOW, None)
+    assert code == bc.GREEN
+    assert result["problems"] == []
+
+
 def _admit_budget(age: float, state: str = "FRESH") -> dict:
     window = {"used": 0.5, "remaining": 0.5, "reset_at": NOW + 3600, "observed_at": NOW - age, "state": state}
     return {

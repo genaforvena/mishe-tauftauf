@@ -216,6 +216,22 @@ def build_accounts(status: dict | None, tap, now: float, burn: dict | None = Non
     accounts["claude"] = {"provider": "claude-code", "windows": claude}
     if bad:
         accounts["claude"]["malformed"] = bad
+    # WHEN the source last spoke, not when this file was produced. The native tap rewrites its
+    # reading every tick, so this stamp stays recent while the tap keeps running; a tap that stops
+    # leaves a stale stamp, which is the only way a reader can tell "unreadable right now" from
+    # "nothing has read this account for hours" (2026-12-02: the native /usage report lost its
+    # window lines upstream and the account sat UNREADABLE 58 h with no age on the row).
+    if isinstance(tap, dict) and _num(tap.get("observed_at")):
+        accounts["claude"]["source_observed_at"] = tap["observed_at"]
+    engine_rows = engine if isinstance(engine, dict) else {}
+    for name in list(accounts):
+        if name == "claude":
+            continue
+        row = engine_rows.get(name)
+        if not isinstance(row, dict):
+            continue
+        if _num(row.get("observed_at")):
+            accounts[name]["source_observed_at"] = row["observed_at"]
     reason = tap.get("error") if isinstance(tap, dict) else None
     if isinstance(reason, str) and reason:
         # Why the account is not fully measured: the tap's own diagnosis, named whenever the tap gives
