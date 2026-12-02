@@ -123,9 +123,17 @@ def test_two_burning_candidates_are_both_named_ranked_by_share():
 def test_a_malformed_ledger_row_is_dropped_not_counted():
     at = 900_000.0
     lines = _rows(at, "omp:x/y:-", "docs", cut=5, yielded=0) + ["{not json"]
-    code, _message, digest = _evaluate(lines, at + 500)
+    code, message, digest = _evaluate(lines, at + 500)
     assert code == 2
+    assert "1 malformed routing ledger record(s)" in message
     assert digest == json.dumps(["omp:x/y:-", 5], separators=(",", ":"))
+
+
+def test_malformed_only_tail_is_unknown():
+    code, message, digest = _evaluate(["{not json"], 1_000_000)
+    assert code == 3
+    assert "UNKNOWN 1 malformed routing ledger record(s)" in message
+    assert digest is None
 
 
 def test_main_reports_unknown_when_the_ledger_is_missing(tmp_path):
