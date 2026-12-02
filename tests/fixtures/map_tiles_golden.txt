@@ -18,7 +18,7 @@ SENSES MAP  apartment, best guess (23:50Z)
 time 2026-11-13 23:50:00Z
 activity living  [#########.] 2 min (fresh)
 activity bedroom [..........] 3 h (stale)
-camera frame UNKNOWN (no dated frame in activity.json)
+camera frame UNKNOWN (no dated frame in either room in activity.json)
 activity age = newest usable 15-min bucket; bar is bucket age, not camera health
 phone Redmi10 [##########] newest row 15 s (status ok)
 phone history UNKNOWN (no usable collector rows; bar is newest-row age only)

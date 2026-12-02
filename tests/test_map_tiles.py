@@ -299,6 +299,7 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert len(notes) == 1 and "15-min bucket" in notes[0] and "not camera health" in notes[0]
     frames = [s for s in status if s.startswith("camera frame ")]
     assert len(frames) == 1 and "10 s old" in frames[0]
+    assert "newest in either room" in frames[0] and "not room-specific health" in frames[0]
 
 
 def test_producer_state_is_authoritative_over_the_bar_scale():
@@ -320,7 +321,7 @@ def test_camera_frame_age_fails_closed_on_missing_or_malformed_stamp():
     base = _state(FRESH_ILYA)
     base["room_activity"]["_newest_frame_utc"] = "not-a-date"
     status = _model(base)["status"]
-    assert "camera frame UNKNOWN (no dated frame in activity.json)" in status
+    assert "camera frame UNKNOWN (no dated frame in either room in activity.json)" in status
     base["room_activity"]["_newest_frame_utc"] = "2026-11-13T23:49:50"
     assert any(s.startswith("camera frame UNKNOWN") for s in _model(base)["status"])
     assert mt._frame_age(None, NOW) is None

@@ -572,9 +572,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     m["status"].extend(act_lines)
     frame_age = _frame_age(act, now)
     if frame_age is None:
-        m["status"].append("camera frame UNKNOWN (no dated frame in activity.json)")
+        m["status"].append("camera frame UNKNOWN (no dated frame in either room in activity.json)")
     else:
-        m["status"].append("camera frame %s old (newest frame in activity.json)" % _age_text(frame_age))
+        m["status"].append("camera frame %s old (newest in either room; not room-specific health)" % _age_text(frame_age))
     m["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
     if phone is None:
         m["status"].append("phone Redmi10 [%s] UNKNOWN (no phones row)" % _bar(None))
