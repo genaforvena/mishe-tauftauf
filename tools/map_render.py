@@ -257,12 +257,12 @@ def in_night(hour):
     return hour >= start or hour < end
 
 
-def night_bedroom_prior(hour):
-    """Learned bedroom night prior for this UTC hour, or the hand-set one.
+def room_prior(room_key, hour):
+    """Learned per-room prior for this UTC hour, or the hand-set night prior.
 
     SITE/senses/map/priors.json is written by tools/map_priors.py. The learned value is used only when
     its leave-one-day-out validation marker is present, generated_utc is timezone-aware and fresh,
-    the aggregate night_bedroom gate is adopted; and this hour's held-out evidence beats the hand-set
+    the room's aggregate night gate is adopted; and this hour's held-out evidence beats the hand-set
     constant with at least MIN_HELDOUT hours from MIN_HELDOUT_DAYS distinct dates. Anything else
     (missing, stale, thin, legacy, not adopted) keeps NIGHT_BEDROOM.
     """
@@ -283,13 +283,13 @@ def night_bedroom_prior(hour):
             return NIGHT_BEDROOM, "hand-set prior %.1f (learned priors stale)" % NIGHT_BEDROOM
         if age_s < -FUTURE_SLACK_S:
             return NIGHT_BEDROOM, "hand-set prior %.1f (learned priors future-dated)" % NIGHT_BEDROOM
-        night = doc.get("night_bedroom")
         rooms = doc.get("rooms")
-        bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
-        by_hour = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
+        room = rooms.get(room_key) if isinstance(rooms, dict) else None
+        by_hour = room.get("by_hour_utc") if isinstance(room, dict) else None
         cell = by_hour.get(str(hour)) if isinstance(by_hour, dict) else None
         if doc.get("validation") != "leave-one-day-out":
             return NIGHT_BEDROOM, "hand-set prior %.1f (learned validation UNKNOWN)" % NIGHT_BEDROOM
+        night = room.get("night_gate") if isinstance(room, dict) else None
         if isinstance(night, dict) and night.get("adopted") is True and isinstance(cell, dict):
             heldout_n = cell.get("heldout_n", 0)
             if not isinstance(heldout_n, (int, float)):
@@ -319,6 +319,11 @@ def night_bedroom_prior(hour):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return NIGHT_BEDROOM, "hand-set prior %.1f" % NIGHT_BEDROOM
+
+
+def night_bedroom_prior(hour):
+    """Learned bedroom night prior for this UTC hour, or the hand-set one."""
+    return room_prior("bedroom", hour)
 
 
 def phone_home():
@@ -443,6 +448,12 @@ def add_guesses(rows, activity):
                 best_room, best_conf = "bedroom", prior
                 why = "night prior %02d-%02d UTC (assumed local night, %s); last label: %s" % (
                     NIGHT_UTC[0], NIGHT_UTC[1], prior_note, base_why)
+        elif not night:
+            prior, prior_note = room_prior("living_room", NOW.hour)
+            if prior > best_conf:
+                best_room, best_conf = "living_room", prior
+                why = "day prior %02d UTC (learned living-room hour prior, %s); last label: %s" % (
+                    NOW.hour, prior_note, base_why)
         if person == "ilya":
             why = "%s; %s" % (why, home_note)
         if best_room == "kitchen_stall" and best_conf > BLIND_CAP:

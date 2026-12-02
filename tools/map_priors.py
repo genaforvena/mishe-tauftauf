@@ -2,13 +2,13 @@
 """Learned map priors from the hourly feature store, scored on held-out days before use.
 
 Reads SITE/features/house-hourly.jsonl (tools/household_features.py) and, for each room with
-bedroom camera motion, learns the probability that the room's "presence proxy" is active at each
+camera motion, learns the probability that the room's "presence proxy" is active at each
 UTC hour of day. The proxy is deliberately crude and is named as such: an hour is active when the
 room's camera motion is above the median of its training hours. It is a stand-in for occupancy,
 not occupancy; no labels and no people are involved.
 Training: the final per-hour prior uses all camera-available hours. Validation holds out
 one UTC date at a time and fits on every other date, so repeated hours from a few days
-cannot satisfy the independent-day gate. Only hours whose bedroom camera frames were
+cannot satisfy the independent-day gate. Only hours whose camera frames were
 available enter the series — an hour with every frame unavailable carries no motion
 reading even when the producer writes a number. A learned hour needs at least MIN_N
 training samples, otherwise it stays null and the renderer falls back.
@@ -38,6 +38,7 @@ MIN_HELDOUT_DAYS = 20
 STALE_HOURS = 48
 HAND_NIGHT = 0.4
 NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
+ROOM_KEYS = {"bedroom": "bedroom", "living room": "living_room"}  # camera room -> priors.json room key
 
 
 def in_night(hour):
@@ -105,20 +106,12 @@ def describe(rows):
     return out
 
 
-def build(site, now):
-    path = os.path.join(site, "features", "house-hourly.jsonl")
-    rows = load_rows(path)
-    out = {"v": 2, "generated_utc": now.strftime("%Y-%m-%dT%H:%MZ"), "source": "features/house-hourly.jsonl",
-           "validation": "leave-one-day-out",
-           "proxy": "camera motion above the room's median hour (crude presence proxy, not occupancy)",
-           "rooms": {}, "night_bedroom": {"adopted": False, "reason": "not evaluated"}}
-    if rows is None or not rows:
-        out["night_bedroom"]["reason"] = "feature store missing or empty: UNKNOWN"
-        return out
+def _room_series(rows, camera_room):
+    """Camera-available (time, motion) series for one camera room, sorted by time."""
     series = []
     hours_total = hours_usable = 0
     for r in rows:
-        cam = r.get("camera", {}).get("bedroom", {})
+        cam = r.get("camera", {}).get(camera_room, {})
         if not isinstance(cam, dict):
             continue
         if isinstance(cam.get("motion"), (int, float)):
@@ -131,35 +124,30 @@ def build(site, now):
                 t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
                 series.append((t, float(cam["motion"])))
     series.sort()
+    return series, hours_total, hours_usable
+
+
+def _learn_room(series, now):
+    """Per-hour learned priors and leave-one-day-out held-out scores for one room series.
+
+    Returns (room_doc, night_doc, stats), or (None, reason, stats) when the room cannot
+    be learned (too few usable hours/days, or a stale newest hour).
+    """
     if len(series) < 2:
-        out["night_bedroom"]["reason"] = ("too few camera-available bedroom hours (%d of %d): UNKNOWN"
-                                           % (len(series), hours_total))
-        out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable}
-        return out
+        return None, "too few camera-available hours (%d): UNKNOWN" % len(series), {}
     by_day = {}
-    night_dates = {t.date() for t, _ in series if in_night(t.hour)}
     for t, motion in series:
         by_day.setdefault(t.date(), []).append((t, motion))
-    out["bedroom_hours"] = {"total": hours_total, "camera_available": hours_usable,
-                            "usable_days": len(by_day)}
-    # The night gate's independent-date ceiling: a date can only contribute a
-    # held-out night hour where the camera produced at least one usable night
-    # hour. Whole unreachable nights (the mac's scp failing overnight) cap the
-    # gate at this date count, which is why more data alone cannot close the
-    # remaining day shortfall.
-    out["camera_night_dates"] = len(night_dates)
+    stats = {"usable_days": len(by_day)}
+    age_h = (now - series[-1][0]).total_seconds() / 3600
+    stats["newest_age_hours"] = round(age_h, 1)
     # The cut is relative to the newest row, so a stalled feature store would otherwise
     # score weeks-old data as current. Refuse when stale.
-    age_h = (now - series[-1][0]).total_seconds() / 3600
-    out["bedroom_hours"]["newest_age_hours"] = round(age_h, 1)
     if age_h > STALE_HOURS:
-        out["night_bedroom"]["reason"] = ("newest camera-available hour is %.0f h old (limit %d h): "
-                                          "feature store stale, hand-set %.1f kept" % (age_h, STALE_HOURS, HAND_NIGHT))
-        return out
+        return None, ("newest camera-available hour is %.0f h old (limit %d h): "
+                       "feature store stale" % (age_h, STALE_HOURS)), stats
     if len(by_day) < 2:
-        out["night_bedroom"]["reason"] = ("too few camera-available days (%d): UNKNOWN"
-                                           % len(by_day))
-        return out
+        return None, "too few camera-available days (%d): UNKNOWN" % len(by_day), stats
 
     # Fit the deployed prior on all usable hours. Validation below refits each fold
     # without its held-out date; no held-out row chooses a threshold or per-hour rate.
@@ -169,13 +157,11 @@ def build(site, now):
         counts[t.hour][0] += 1 if m > median else 0
         counts[t.hour][1] += 1
     learned = {h: (round(c[0] / c[1], 3) if c[1] >= MIN_N else None) for h, c in counts.items()}
-    out["rooms"]["bedroom"] = {
+    room = {
         "median_motion": round(median, 5),
         "train_hours": len(series),
         "by_hour_utc": {str(h): {"p_active": learned[h], "n": counts[h][1]} for h in range(24)},
     }
-
-    out["descriptive"] = describe(rows)
 
     predictions = []
     for held_day, held_rows in sorted(by_day.items()):
@@ -197,7 +183,7 @@ def build(site, now):
     for t, pred, y in predictions:
         held_by_hour[t.hour].append((t, pred, y))
     for h in range(24):
-        cell = out["rooms"]["bedroom"]["by_hour_utc"][str(h)]
+        cell = room["by_hour_utc"][str(h)]
         held = held_by_hour[h]
         if not held:
             cell.update(heldout_n=0, heldout_days=0, brier_learned=None,
@@ -209,29 +195,58 @@ def build(site, now):
                     brier_learned=round(b_learn, 4), brier_hand_set=round(b_hand, 4),
                     beats_hand_set=b_learn < b_hand)
 
+    night_doc = {"adopted": False, "heldout_n": 0, "heldout_days": 0,
+                 "brier_learned": None, "brier_hand_set": None, "reason": "not evaluated"}
     held = [(t, pred, y) for t, pred, y in predictions if in_night(t.hour)]
     n = len(held)
     days = len({t.date() for t, _, _ in held})
     b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, y in held) / n if n else None
     b_learn = sum((pred - y) ** 2 for _, pred, y in held) / n if n else None
-    out["night_bedroom"] = {
-        "adopted": False,
-        "heldout_n": n,
-        "heldout_days": days,
-        "brier_learned": round(b_learn, 4) if b_learn is not None else None,
-        "brier_hand_set": round(b_hand, 4) if b_hand is not None else None,
-        "reason": "not evaluated",
-    }
+    night_doc.update(heldout_n=n, heldout_days=days,
+                     brier_learned=round(b_learn, 4) if b_learn is not None else None,
+                     brier_hand_set=round(b_hand, 4) if b_hand is not None else None)
     if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
-        out["night_bedroom"]["reason"] = (
+        night_doc["reason"] = (
             "held-out night hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
             % (n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
-        return out
+        return room, night_doc, stats
     adopted = b_learn < b_hand
-    out["night_bedroom"]["adopted"] = adopted
-    out["night_bedroom"]["reason"] = (
+    night_doc["adopted"] = adopted
+    night_doc["reason"] = (
         ("learned hour prior beats hand-set %.1f on held-out night hours" % HAND_NIGHT) if adopted
         else ("learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept" % HAND_NIGHT))
+    return room, night_doc, stats
+
+
+def build(site, now):
+    path = os.path.join(site, "features", "house-hourly.jsonl")
+    rows = load_rows(path)
+    out = {"v": 2, "generated_utc": now.strftime("%Y-%m-%dT%H:%MZ"), "source": "features/house-hourly.jsonl",
+           "validation": "leave-one-day-out",
+           "proxy": "camera motion above the room's median hour (crude presence proxy, not occupancy)",
+           "rooms": {}}
+    if rows is None or not rows:
+        out["rooms_error"] = "feature store missing or empty: UNKNOWN"
+        return out
+    out["descriptive"] = describe(rows)
+    hours = {}
+    for camera_room, key in ROOM_KEYS.items():
+        series, hours_total, hours_usable = _room_series(rows, camera_room)
+        cell_h = {"total": hours_total, "camera_available": hours_usable}
+        if len(series) < 2:
+            cell_h["note"] = "too few camera-available hours (%d of %d): UNKNOWN" % (len(series), hours_total)
+            hours[key] = cell_h
+            continue
+        room, night_doc, stats = _learn_room(series, now)
+        cell_h.update(stats)
+        if room is None:
+            cell_h["note"] = night_doc
+            hours[key] = cell_h
+            continue
+        room["night_gate"] = night_doc
+        out["rooms"][key] = room
+        hours[key] = cell_h
+    out["room_hours"] = hours
     return out
 
 
@@ -250,8 +265,9 @@ def main(argv=None):
         json.dump(doc, fh, indent=1, sort_keys=True)
         fh.write("\n")
     os.replace(tmp, os.path.join(target_dir, "priors.json"))
-    nb = doc["night_bedroom"]
-    print(json.dumps({"adopted": nb.get("adopted", False), "reason": nb.get("reason")}))
+    gates = {key: room.get("night_gate", {}).get("reason", "no room")
+             for key, room in doc.get("rooms", {}).items()}
+    print(json.dumps({"rooms": sorted(doc.get("rooms", {}).keys()), "night_gates": gates}))
     return 0
 
 

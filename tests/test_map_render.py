@@ -494,9 +494,9 @@ def _night_prior_doc(now):
     cell = {"p_active": 0.9, "n": 30, "heldout_n": 20,
             "heldout_days": 20, "beats_hand_set": True}
     return {"v": 2, "validation": "leave-one-day-out", "generated_utc": _iso(now),
-            "night_bedroom": {"adopted": True, "heldout_n": 20, "heldout_days": 20,
-                              "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"},
-            "rooms": {"bedroom": {"by_hour_utc": {"23": cell}}}}
+            "rooms": {"bedroom": {"by_hour_utc": {"23": cell},
+                                 "night_gate": {"adopted": True, "heldout_n": 20, "heldout_days": 20,
+                                                "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"}}}}
 
 
 def test_night_prior_uses_exact_twenty_hour_and_day_cell_only_when_adopted(tmp_path):
@@ -508,12 +508,12 @@ def test_night_prior_uses_exact_twenty_hour_and_day_cell_only_when_adopted(tmp_p
     assert mr.night_bedroom_prior(23) == (mr.NIGHT_BEDROOM, "hand-set prior %.1f" % mr.NIGHT_BEDROOM)
 
     doc = _night_prior_doc(now)
-    doc["night_bedroom"]["adopted"] = False
+    doc["rooms"]["bedroom"]["night_gate"]["adopted"] = False
     priors.write_text(json.dumps(doc))
     value, note = mr.night_bedroom_prior(23)
     assert value == mr.NIGHT_BEDROOM and "beats hand-set" in note
 
-    doc["night_bedroom"]["adopted"] = True
+    doc["rooms"]["bedroom"]["night_gate"]["adopted"] = True
     priors.write_text(json.dumps(doc))
     assert mr.night_bedroom_prior(23)[0] == 0.9  # exactly 20 held-out hours over 20 dates
 

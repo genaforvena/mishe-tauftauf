@@ -49,7 +49,7 @@ def test_unavailable_hours_are_excluded_from_the_series(tmp_path):
     rows += [_row(d, h, 0.9) for d in range(1, 5) for h in range(24)]
     out = _build(tmp_path, rows)
     assert out["v"] == 2 and out["validation"] == "leave-one-day-out"
-    assert {k: out["bedroom_hours"][k] for k in ("total", "camera_available", "usable_days")} == {
+    assert {k: out["room_hours"]["bedroom"][k] for k in ("total", "camera_available", "usable_days")} == {
         "total": 120, "camera_available": 96, "usable_days": 4}
     bedroom = out["rooms"]["bedroom"]
     assert bedroom["train_hours"] == 96
@@ -61,14 +61,27 @@ def test_unavailable_hours_are_excluded_from_the_series(tmp_path):
 def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     rows = [_row(10, h, 0.9, unavailable=14) for h in range(24)]
     out = _build(tmp_path, rows)
-    assert out["night_bedroom"]["adopted"] is False
-    assert "camera-available" in out["night_bedroom"]["reason"]
+    assert "camera-available" in out["room_hours"]["bedroom"]["note"]
     assert "bedroom" not in out["rooms"]
+
+
+def test_living_room_learned_from_its_own_camera_channel(tmp_path):
+    rows = []
+    for day in range(20):
+        base = NOW.replace(minute=0, second=0, microsecond=0)
+        for h in (21, 22):
+            t = int((base - datetime.timedelta(days=day)).replace(hour=h).timestamp())
+            rows.append({"t": t, "v": 1,
+                         "camera": {"living room": {"motion": 0.9, "n": 14, "unavailable": 0}}})
+    out = _build(tmp_path, rows)
+    assert "living_room" in out["rooms"] and "bedroom" not in out["rooms"]
+    night = out["rooms"]["living_room"]["night_gate"]
+    assert night["adopted"] is True and night["heldout_days"] == 20
 
 
 def test_twenty_independent_days_can_clear_the_unchanged_hour_gate(tmp_path):
     out = _build(tmp_path, _pattern_rows(range(20)))
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["adopted"] is True
     assert night["heldout_n"] == 80 and night["heldout_n"] >= mp.MIN_HELDOUT
     assert night["heldout_days"] == 20
@@ -82,7 +95,7 @@ def test_twenty_independent_days_can_clear_the_unchanged_hour_gate(tmp_path):
 
 def test_many_heldout_hours_from_too_few_dates_cannot_adopt(tmp_path):
     out = _build(tmp_path, _pattern_rows(range(5)))
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["heldout_n"] == 20
     assert night["heldout_days"] == 5
     assert night["brier_learned"] == 0.0 < night["brier_hand_set"] == 0.26
@@ -96,10 +109,10 @@ def test_many_heldout_hours_from_too_few_dates_cannot_adopt(tmp_path):
 def test_one_usable_day_remains_unknown_not_a_fitted_prior(tmp_path):
     rows = [_row(0, h, 0.9 if h in (21, 22) else 0.001) for h in range(24)]
     out = _build(tmp_path, rows)
-    assert out["bedroom_hours"]["camera_available"] == 24
-    assert out["bedroom_hours"]["usable_days"] == 1
-    assert out["night_bedroom"]["adopted"] is False
-    assert "days (1)" in out["night_bedroom"]["reason"] and "UNKNOWN" in out["night_bedroom"]["reason"]
+    assert out["room_hours"]["bedroom"]["camera_available"] == 24
+    assert out["room_hours"]["bedroom"]["usable_days"] == 1
+    assert "days (1)" in out["room_hours"]["bedroom"]["note"]
+    assert "UNKNOWN" in out["room_hours"]["bedroom"]["note"]
     assert "bedroom" not in out["rooms"]
 
 
@@ -108,7 +121,7 @@ def test_thin_heldout_keeps_hand_set(tmp_path):
     for day in range(2):
         rows += [_row(day, 21, 0.9), _row(day, 22, 0.9), _row(day, 23, 0.001)]
     out = _build(tmp_path, rows)
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["adopted"] is False
     assert night["heldout_n"] == 6 and night["heldout_days"] == 2
     assert "below gate" in night["reason"] and "hand-set" in night["reason"]
@@ -135,7 +148,7 @@ def test_learned_prior_not_adopted_when_heldout_contradicts_training(tmp_path):
             rows += [_row(day, 21, 0.9), _row(day, 22, 0.9),
                      _row(day, 23, 0.001), _row(day, 0, 0.001)]
     out = _build(tmp_path, rows)
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["heldout_n"] == 80 and night["heldout_days"] == 20
     assert night["adopted"] is False
     assert night["brier_learned"] > night["brier_hand_set"]
@@ -145,10 +158,8 @@ def test_learned_prior_not_adopted_when_heldout_contradicts_training(tmp_path):
 def test_stale_feature_store_does_not_adopt_a_prior(tmp_path):
     rows = _pattern_rows(range(61, 69))
     out = _build(tmp_path, rows)
-    night = out["night_bedroom"]
-    assert night["adopted"] is False
-    assert "stale" in night["reason"] and "hand-set" in night["reason"]
-    assert out["bedroom_hours"]["newest_age_hours"] > mp.STALE_HOURS
+    assert "stale" in out["room_hours"]["bedroom"]["note"]
+    assert out["room_hours"]["bedroom"]["newest_age_hours"] > mp.STALE_HOURS
     assert "bedroom" not in out["rooms"]
 
 
@@ -170,7 +181,7 @@ def test_per_hour_heldout_evidence_counts_unique_dates(tmp_path):
 def test_per_hour_evidence_recorded_even_when_aggregate_not_adopted(tmp_path):
     rows = [_row(day, 21, 0.9) for day in range(8)]
     out = _build(tmp_path, rows)
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["adopted"] is False and "hand-set" in night["reason"]
     cell = out["rooms"]["bedroom"]["by_hour_utc"]["21"]
     assert cell["heldout_n"] == 8 and cell["heldout_days"] == 8
@@ -197,7 +208,7 @@ def test_heldout_date_is_excluded_from_both_threshold_and_hour_fit(tmp_path):
 def test_dates_without_two_training_hours_have_no_heldout_evidence(tmp_path):
     rows = [_row(0, 21, 0.9), _row(1, 21, 0.001)]
     out = _build(tmp_path, rows)
-    night = out["night_bedroom"]
+    night = out["rooms"]["bedroom"]["night_gate"]
     assert night["adopted"] is False
     assert night["heldout_n"] == 0 and night["heldout_days"] == 0
     assert "hand-set" in night["reason"]
