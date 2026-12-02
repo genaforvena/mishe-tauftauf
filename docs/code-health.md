@@ -5,7 +5,8 @@ Three duties watch the source: `code-health-lint` (ruff's pyflakes and syntax ru
 measured weekly by running the suite under coverage.py). Each is a ratchet against
 `code-health-baseline.json`: a count above its baseline is RED, below it AMBER until
 someone lowers the baseline, and a missing tool or stale report is UNKNOWN, never green.
-The steward resolves them. CI runs the same script on one interpreter (Python 3.12).
+The steward resolves them. CI runs the same script on two interpreters (Python 3.10
+and 3.12); code that only works on one of them fails the other matrix leg.
 The coverage checker reports UNKNOWN if the report is unreadable or its total
 does not give a finite percentage from 0 to 100. Run the lint facet before
 committing Python edits: one new finding fails CI and holds promotion of every
