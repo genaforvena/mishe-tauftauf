@@ -9,7 +9,7 @@ wake/hold/guard. Default is a dry run; pass --apply to act.
 Exit codes (for the ``tmux-restorer`` duty): 0 nothing failed, 2 a restore command failed,
 3 the registry or its sessions could not be read (UNKNOWN, never a quiet pass).
 """
-import os, subprocess, sys
+import os, shutil, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -19,6 +19,23 @@ from mishe_tauftauf.state_files import read_json
 
 def tmux(sock, *args):
     return subprocess.run(["tmux", "-S", sock, *args], capture_output=True, text=True)
+
+
+# The producer runs as a oneshot under systemd: its cgroup is killed when the unit
+# exits, so a tmux server started plainly here dies minutes later and the view
+# windows vanish with it (observed 2026-12-02: session created 15:30:02, server
+# unreachable 15:30:21). Launch the server through a transient scope instead; the
+# scope's life is the server's, exactly like plant_boot's inner plant server.
+SERVER_UNIT_PREFIX = "mishe-tmux-server"
+
+
+def scope_launch_systemd_run(name):
+    """One systemd-run --user --scope argv prefix for a named tmux server scope."""
+    return ["systemd-run", "--user", "--scope", "--quiet",
+            "--slice=mishe-plants.slice",
+            f"--unit=mishe-tmux-server-{name}.scope",
+            "--property=MemoryMax=512M", "--property=TasksMax=256",
+            "--property=CPUQuota=50%"]
 
 
 def subst(s, checkout, site):
@@ -78,6 +95,21 @@ def observe(sock, session):
     return parse_pane_dead_flags(r.stdout)
 
 
+def start_server(sock, sess, name, checkout, argv):
+    """Create a tmux session so its server outlives this restorer's own cgroup.
+
+    A plain ``tmux new-session`` puts the server in the oneshot unit's cgroup and
+    systemd kills it minutes later (observed 2026-12-02). Run the same command
+    through ``systemd-run --user --scope``, which gives the server its own unit
+    under the plants slice, the way the inner plant server is launched. Without
+    systemd-run the plain command is the only option and stays the fallback."""
+    scope_name = sess.replace("/", "-")
+    prefix = scope_launch_systemd_run(scope_name) if shutil.which("systemd-run") else []
+    return subprocess.run(prefix + ["tmux", "-S", sock, "new-session", "-d", "-s", sess,
+                                    "-n", name, "-c", checkout, *argv],
+                          capture_output=True, text=True)
+
+
 def main():
     a = restore_arguments()
     site = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
@@ -99,7 +131,7 @@ def main():
             continue
         w = next(x for x in reg["windows"] if x["session"] == sk and x["name"] == name)
         if kind == "new-session":
-            r = tmux(sock, "new-session", "-d", "-s", sess, "-n", name, "-c", checkout, *argv)
+            r = start_server(sock, sess, name, checkout, argv)
         elif kind == "new-window":
             r = tmux(sock, "new-window", "-d", "-t", sess + ":", "-n", name, "-c", checkout, *argv)
         else:
