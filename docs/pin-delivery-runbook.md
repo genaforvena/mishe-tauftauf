@@ -122,11 +122,12 @@ mishe signal show moving-pin-delivery
 readlink "$HOME_DIR"/runtime/current
 ```
 
-The record names the lock holder's pid and argv. Compare its elapsed time with
-its own `--timeout`: a wake still running well past that deadline holds the
-lock and can stall promotions until it ends. The routing ledger shows whether
-the selected engine has a history of timeouts; the release record alone does
-not say why the wake is slow.
+The record names the lock holder's pid and argv. Compare elapsed time with the
+selected route's effective cutoff, not only its `--timeout`: that argument is
+the soft deadline, and an engine that keeps producing output may continue until
+its route's hard cap. The routing ledger identifies the selected engine and its
+terminal outcome; a live wake past the soft deadline is not by itself evidence
+that it is stuck. The release record alone does not say why the wake is slow.
 
 ```sh
 ps -p "$PID" -o pid,etime,stat,args
