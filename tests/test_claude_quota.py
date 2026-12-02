@@ -176,3 +176,31 @@ def test_reset_beyond_precision_in_the_past_is_still_rejected():
                    "Current week (all models): 9% used · resets Nov 25, 2:59am (UTC)\n")
     with pytest.raises(ValueError):
         read_usage(json.dumps(r), now=now)
+
+
+# Fixture: the /usage text captured at 2026-12-02T14:31Z, after the native report stopped
+# carrying its window lines (operator/budget/native-evidence/1796221869396222578-….json).
+# The activity panel it kept ("Last 7d · 2105 requests", "Top skills: …") is explicitly
+# approximate and machine-local, so it is not a rate-limit window and must never be read as one.
+NO_WINDOWS_TEXT = ("You are currently using your subscription to power your Claude Code usage\n"
+                   "\nWhat's contributing to your usage?\n"
+                   "Approximate · sessions on this machine only · shares overlap\n\n"
+                   "Last 7d · 2105 requests · 11 sessions\n"
+                   "  94%  Review sessions active over many hours\n")
+
+
+def test_report_without_window_lines_is_rejected_with_its_shape_named():
+    from mishe_tauftauf.claude_quota_text import read_usage
+    r = report(); r["result"] = NO_WINDOWS_TEXT
+    with pytest.raises(ValueError, match="no window lines"):
+        read_usage(json.dumps(r), now=NOW)
+
+
+def test_report_with_one_window_line_still_reports_both_required():
+    from mishe_tauftauf.claude_quota_text import read_usage
+    # A present-but-unusable window is a different failure from an absent report: it is rejected
+    # where the line itself is malformed, never with the "no window lines" wording, which would
+    # name the wrong cause upstream (a client that stopped reporting windows).
+    r = report(); r["result"] = NO_WINDOWS_TEXT + "Current session: 3% used\n"
+    with pytest.raises(ValueError, match="reset time missing"):
+        read_usage(json.dumps(r), now=NOW)

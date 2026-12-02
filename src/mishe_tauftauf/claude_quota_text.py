@@ -80,6 +80,13 @@ def read_usage(raw, *, now):
             raise ValueError("quota reset is expired or outside its window")
         result[key] = dict(used_percentage=int(v["used"]), resets_at=candidates[0], observed_at=now)
     if any(key not in result and key not in pending for key, _ in WINDOWS.values()):
+        # Distinguish two very different failures (2026-12-02): no matching line at all
+        # (the native report lost its window lines — a client/server change upstream, observed
+        # since 2026-11-30T23:43Z), against a line present but unusable (a reset clause missing or
+        # a malformed window, which read_usage already rejected above). Naming the shape keeps the
+        # signal reason actionable instead of repeating the policy for an absent report.
+        if not any(label in row["result"] for label in WINDOWS):
+            raise ValueError("native quota windows not reported; the report carries no window lines")
         raise ValueError("both native quota windows are required")
     if pending:
         # Keep the valid window from this sample, publish no five_hour value.
