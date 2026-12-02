@@ -144,6 +144,27 @@ def test_prune_keeps_release_trees_with_pending_reviews(tmp_path, monkeypatch):
     assert names[0] not in removed
 
 
+def test_prune_reclaims_a_spent_review_ladder_source(tmp_path, monkeypatch):
+    # A delivered release whose retry ladder is exhausted keeps review_pending
+    # true with no unit armed; holding its worktree forever only strands the
+    # reclaim (15 such releases sat unreviewable after their trees were pruned,
+    # 2026-12-01), so the prune must not protect it.
+    home, names = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "spent.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "delivered", "review_pending": True, "review_retry_state": "exhausted",
+    }))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    removed = disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+    assert names[0] in removed
+
+
 def test_prune_fails_closed_on_pending_review_without_source(tmp_path, monkeypatch):
     home, _ = _unreferenced_site(tmp_path)
     (home / "health").mkdir()

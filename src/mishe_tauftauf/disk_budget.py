@@ -175,8 +175,11 @@ def _pending_review_release_names(home: Path) -> set[str]:
 
     A source commit remains in Git after worktree pruning, but the review worker
     reads its exact source tree from the directory in this record. Keep a
-    reviewable delivered/reverted tree live until review settles. Unknown or
-    malformed reviewable records make pruning fail visibly.
+    reviewable delivered/reverted tree live until review settles — except one
+    whose retry ladder is spent (``review_retry_state == "exhausted"``): no unit
+    is armed or will be, so the tree can never be read again and holding it only
+    strands the reclaim (15 delivered releases sat exhausted with pruned trees,
+    2026-12-01). Unknown or malformed reviewable records still fail visibly.
     """
     records = Path(home) / "work" / "releases"
     if not records.exists():
@@ -197,6 +200,8 @@ def _pending_review_release_names(home: Path) -> set[str]:
         if record.get("review_pending") is not True:
             continue
         phase = record.get("phase")
+        if phase in {"delivered", "reverting", "reverted"} and record.get("review_retry_state") == "exhausted":
+            continue
         reviewable = phase in {"delivered", "reverting", "reverted"} or record.get("observed") is True
         if not reviewable:
             if phase in {"UNKNOWN", "activating", "check-failed", "check-mutated-command",
