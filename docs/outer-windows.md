@@ -86,10 +86,11 @@ processes or pending reconciliation. A later yield can reconcile the dispatch wh
 stay RED until the incident ages out; a reported running job was running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
-`wake-compaction-loop` also warns when a recently written stream belongs to a wake at least 25
-minutes old with no yield command or completion receipt. That is an early warning before the common
-35-minute cap, not a verdict that the long investigation is wasted. A missing or invalid start time
-on such an active non-overflowing stream is UNKNOWN.
+`wake-compaction-loop` also flags a recently written active Inkling stream after 20 assistant
+turns with no visible prose and no yield command or completion receipt. It warns as well when a recently written
+stream belongs to a wake at least 25 minutes old with no yield command or completion receipt. That
+is an early warning before the common 35-minute cap, not a verdict that the long investigation is
+wasted. A missing or invalid start time on such an active non-overflowing stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
