@@ -105,16 +105,16 @@ If the retained ledger has malformed rows and no confirmed burn, the reading is 
 burns stay RED and report the malformed-row count as context.
 
 RED also names the cause found in the cut wakes' own streams, because which candidate and why are
-different questions and the router answers only the first. Measured 2026-12-02 over 111
-inkling-2-mini wakes: the 56 cut wakes emitted a median of **0** characters of assistant text
-across 46 turns of pure tool calls (49 of 55 wrote no sentence at all), while all 56 yielded wakes
-wrote a median of 1058 characters ending in an answer. Same model, same route, overlapping prompt
-sizes (median 29.4 kB cut against 28.7 kB yielded), so prompt size is not the discriminator; the
-tool-call-only loop is. The clause reports how many readable cut streams wrote no prose and flags
-a tool-only loop as an engineering defect rather than a routing one, so a reader is not sent to
-retune the router over a prompt or model problem. It is additive: it never changes the RED, GREEN
-or UNKNOWN outcome, and it is absent when no cut stream can be read. Cause of a single burn stays
-with `wake-waste` cause classes and `wake-compaction-loop` stream counts.
+different questions and the router answers only the first. In the retained ledger from
+2026-11-26 through 2026-12-02, `inkling-2-mini` had 112 outcomes: 29 hard-cap cuts, 56 yields and
+27 other outcomes. All 29 cut streams were readable; 28 wrote no assistant prose (median **0**
+text characters per cut wake, with 48 assistant turns per wake at the median). All 56 yielded
+streams wrote prose (median 1058 text characters and 46 assistant turns per wake). This supports
+a tool-call loop diagnosis for most cuts, not every cut. A reading flags a tool-only loop as an
+engineering defect rather than a routing one only when all readable cut streams are tool-only;
+otherwise it reports the count without overgeneralizing. This cause detail is additive: it never
+changes the RED, GREEN or UNKNOWN outcome, and it is absent when no cut stream can be read. Cause
+of a single burn stays with `wake-waste` cause classes and `wake-compaction-loop` stream counts.
 
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
