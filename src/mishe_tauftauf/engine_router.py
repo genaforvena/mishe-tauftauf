@@ -942,6 +942,13 @@ class RoutedEngine:
                 continue
             except EngineTimeout as exc:
                 now = time.time() * 1000
+                if key_wake and yielding.receipt_path(self.home, key_wake).exists():
+                    # The wake already yielded before the engine was cut off: record it as yielded
+                    # and clear the candidate's cooling instead of cooling a healthy candidate.
+                    self._clear(key)
+                    record(self.home, {**attempt, "event": "outcome", "outcome": "yielded"}, now_ms=now)
+                    self._observe(now)
+                    return 0
                 event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
                 try:
                     off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=getattr(exc, "cut", None) == "stall")

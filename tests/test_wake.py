@@ -468,6 +468,20 @@ def test_no_yield_leaves_dispatch_unknown_and_cursor_unmoved(home):
     assert owed.check(home, "genome", now=NOW).reasons == ["inbox"]
 
 
+def test_engine_timeout_after_yield_receipt_completes_dispatch(home):
+    owed.touch_inbox(home, "genome")
+
+    def yielded_then_timed_out(prompt, env):
+        do_yield(prompt, env)
+        raise wake.EngineTimeout("exceeded hard cap")
+
+    result = go(home, "genome", FakeEngine(yielded_then_timed_out))
+
+    assert result.outcome == "completed"
+    assert DispatchStore(home / "dispatch").read("genome").state.name == "completed"
+    assert owed.check(home, "genome", now=NOW).reasons == []
+
+
 def test_crash_mid_wake_is_unknown_and_next_wake_reconciles_first(home):
     owed.touch_inbox(home, "genome")
     def crash(p, e):

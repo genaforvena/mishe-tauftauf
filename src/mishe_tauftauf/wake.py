@@ -453,6 +453,8 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
             return "failed", f"engine did not start: {exc}"
         except EngineTimeout as exc:
             cut = {"kind": exc.cut or "unknown", "at": exc.cut_at}
+            if yielding.receipt_path(home, key).exists():
+                return "yielded", f"engine timed out: {exc}"
             return "unknown", f"engine timed out: {exc}"
         if yielding.receipt_path(home, key).exists():
             return "yielded", f"engine exit {code}"

@@ -14,7 +14,7 @@ role or only for the one that failed.
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 
-Exit: 0 GREEN, 2 RED (a discarded wake), 3 UNKNOWN (missing or malformed ledger or stream evidence).
+Exit: 0 GREEN, 2 RED (a timeout, or a discarded wake), 3 UNKNOWN (missing or malformed ledger or stream evidence).
 """
 import argparse
 import calendar
@@ -62,7 +62,9 @@ def recovery_note(ev):
 
 
 def classify(ev):
-    """Short cause class for a discarded wake: hard cap, silent stall, no-output watchdog, or other."""
+    """Short cause class for a retained timeout or discarded wake."""
+    if ev.get("yield_receipt"):
+        return "timeout after yield receipt"
     reason = ev["reason"]
     if "hard cap" in reason:
         return "hard cap"
@@ -79,6 +81,16 @@ def classify(ev):
     if ev["outcome"].startswith("timeout"):
         return "timeout"
     return "no yield"
+
+
+def has_yield_receipt(home, wake):
+    """Whether a retained wake key has the receipt the runner uses to settle dispatch."""
+    if not isinstance(wake, str) or not wake or Path(wake).name != wake:
+        return False
+    try:
+        return (Path(home) / "wakes" / f"{wake}.yield.json").is_file()
+    except OSError:
+        return False
 
 
 def stream_size(home, wake):
@@ -133,6 +145,8 @@ def evaluate(events, home, now):
         if ev["event"] != "outcome" or ev["outcome"] == "yielded" or not 0 <= now - ev["at"] <= WINDOW_S:
             continue
         timed_out = ev["outcome"].startswith("timeout")
+        if timed_out:
+            ev["yield_receipt"] = has_yield_receipt(home, ev["wake"])
         key = ev["key"]
         try:
             stream, size = stream_size(home, ev["wake"])
@@ -209,7 +223,7 @@ def evaluate(events, home, now):
     parts = []
     for key, slot in ranked:
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
-        parts.append(f"{key}: {slot['count']} discarded wake(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
+        parts.append(f"{key}: {slot['count']} incident(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
                      + (f"; recovery: {slot['recovery']}" if slot["recovery"] else ""))
     total = sum(s["count"] for _, s in ranked)
@@ -220,7 +234,7 @@ def evaluate(events, home, now):
         event = hashlib.sha256("\n".join(sorted(arrivals)).encode("utf-8")).hexdigest()[:16]
     else:
         event = None
-    return 2, f"wake-waste: {total} discarded wake(s) in the last 2 h -> " + "; ".join(parts) + missing_detail, event
+    return 2, f"wake-waste: {total} timeout/discard incident(s) in the last 2 h -> " + "; ".join(parts) + missing_detail, event
 
 
 def main(argv=None):

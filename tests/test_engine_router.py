@@ -272,6 +272,11 @@ class FakeEngine:
             raise EngineNotStarted("missing binary")
         if action == "timeout":
             raise EngineTimeout("exceeded")
+        if action == "timeout-after-yield":
+            path = yielding.receipt_path(env["MISHE_SEED_HOME"], env["MISHE_WAKE_KEY"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+            raise EngineTimeout("exceeded")
         if action == "refused":
             raise EngineRejected("model refused before any tool call")
         if action == "rate-limited":
@@ -324,6 +329,19 @@ def test_yielded_run_clears_cooling_and_records_outcome(routed, ceiling):
     assert FakeEngine.hard_timeout == (ceiling if ceiling > 5 else None)
     assert (routed / "engine" / router.STATE).exists() is False or not json.loads(
         (routed / "engine" / router.STATE).read_text())["cooling"]
+
+
+def test_timeout_after_yield_receipt_records_yield_without_cooling(routed):
+    FakeEngine.script = {GO["model"]: "timeout-after-yield"}
+    eng = router.for_role(routed, "health")
+
+    assert eng.run(routed / "p.md", env=_env(routed, "k-yielded-timeout"), cwd=routed,
+                   timeout=5) == 0
+
+    ledger = list(router.ledger_events(routed / "engine" / router.LEDGER))
+    assert ledger[-1]["outcome"] == "yielded"
+    state = routed / "engine" / router.STATE
+    assert not state.exists() or not json.loads(state.read_text())["cooling"]
 
 
 def test_no_yield_cools_candidate_so_next_wake_switches(routed):

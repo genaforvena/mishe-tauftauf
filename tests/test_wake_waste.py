@@ -39,6 +39,17 @@ def test_hard_cap_timeout_is_red_and_names_candidate(tmp_path):
     code, msg, _ = mod.evaluate([ev()], tmp_path, NOW)
     assert code == 2 and HARD in msg and "hard cap" in msg
 
+
+def test_timeout_with_yield_receipt_is_separately_classified(tmp_path):
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "settled.yield.json").write_text('{"result":"changed"}')
+
+    code, msg, _ = mod.evaluate([ev(wake="settled"), ev(wake="unsettled")], tmp_path, NOW)
+
+    assert code == 2
+    assert "1x timeout after yield receipt" in msg
+    assert "1x hard cap" in msg
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
@@ -261,7 +272,7 @@ def test_older_discard_expiry_keeps_event_while_red_drops_count(tmp_path):
     first = mod.evaluate(events, tmp_path, NOW)
     later = mod.evaluate(events, tmp_path, NOW + 0.01)
     assert first[0] == later[0] == 2
-    assert "2 discarded" in first[1] and "1 discarded" in later[1]
+    assert "2 incident(s)" in first[1] and "1 incident(s)" in later[1]
     assert first[2] and later[2] == first[2]
 
 

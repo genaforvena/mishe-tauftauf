@@ -104,13 +104,16 @@ ages out, no confirmed incident remains and the reading goes GREEN.
 A lower count can still hide an unclassified arrival; compare the ledger and producer journal
 before treating a falling count as recovery.
 
-The RED message names a cause for each discard: `hard cap` (the recorded cap), `silent stall` (a
+The RED message names a cause for each timeout or discard: `timeout after yield receipt` identifies
+an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
+(the recorded cap), `silent stall` (a
 childless engine silent for 600 seconds before its soft deadline), `no output` (the idle-gap
 watchdog past the deadline), `context overflow` (an Inkling wake whose estimated prompt exceeds
 the local context window, named from the upstream `exceeds the available context size` error),
-`timeout` (another timeout) or `no yield` (work evidence but no
-yield). These say which boundary ended the wake, not why the engine went quiet; read the wake's
-work record and stream for that.
+`timeout` (another timeout) or `no yield` (work evidence but no yield). A timeout with a yield
+receipt remains a separate retained incident class so its recurrence can be counted; it does not
+mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
+the wake's work record and stream for that.
 
 For each candidate the message also carries the router's latest recorded recovery state when the
 ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
