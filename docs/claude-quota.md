@@ -77,6 +77,12 @@ quota windows are required". The [budget contract](budget-json-contract.md#field
 names all three, the escalation threshold, and why widening the tolerance would
 publish the previous window's usage as current.
 
+Anthropic's [`/usage` reference](https://code.claude.com/docs/en/costs#using-the-usage-command)
+documents plan usage bars for subscribers, but describes the activity breakdown
+as approximate and computed from local session history. That breakdown is not a
+quota window and does not cover other devices; keep a missing native window
+UNKNOWN unless a numeric window is reported.
+
 The budget producer calculates Claude burn from `operator/budget/claude-native-rate-history.jsonl`.
 The native collector appends only complete `/usage` observations. The earlier
 `claude-rate-history.jsonl` contains both native samples and statusLine callbacks, whose
