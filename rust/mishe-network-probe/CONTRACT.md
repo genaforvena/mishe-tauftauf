@@ -1,4 +1,4 @@
-# mishe-network-probe contract (version 0.2.0, responsibility: one network probe row)
+# mishe-network-probe contract (version 0.3.0, responsibility: one network probe row)
 
 Status: LIVE. The Python probe (`checks/network_probe.py`) is retired; the
 `network-probe` duty runs this binary. Differentially checked against the
@@ -80,7 +80,7 @@ A site object is either `{"ok":true,"connect_ms":…,"tls_ms":…,"total_ms":…
 (the three timings present, one decimal place; `lookup_ms` is curl's
 `%{time_namelookup}`, the name lookup alone, and is omitted when it did not
 parse; `remote_ip` is curl's `%{remote_ip}`, the validated IP address of the
-socket peer) or
+socket peer, added in 0.3.0) or
 `{"ok":false,"curl_exit":N}` (curl's exit code; `-1` when curl could not be
 run at all). A failed site never carries timings, and a successful site never
 carries `curl_exit`.
