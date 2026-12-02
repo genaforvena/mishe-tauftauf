@@ -39,3 +39,51 @@ def parse_ps_row(text: str) -> tuple[int, str] | None:
     if not etimes_text.isdigit():
         return None
     return int(etimes_text), args.strip()
+
+
+def command_for_tree(args: list[str], repository, tree) -> list[str]:
+    """Rebase repository-local paths in argv onto an isolated checkout tree.
+
+    Shell or interpreter code following ``-c``/``-m`` is opaque. Environment
+    assignments and ordinary path arguments remain structured argv fields.
+    """
+    from pathlib import Path
+    import os
+
+    root = Path(repository).resolve()
+    checkout = Path(tree).resolve()
+
+    def remap(value: str) -> str:
+        path = Path(value)
+        if path.is_absolute():
+            try:
+                relative = path.resolve(strict=False).relative_to(root)
+            except ValueError:
+                return value
+            return str(checkout / relative)
+        return value
+
+    mapped = []
+    in_code = False
+    module_next = False
+    for index, value in enumerate(args):
+        if in_code:
+            mapped.append(value)
+            continue
+        if module_next:
+            mapped.append(value)
+            module_next = False
+            continue
+        if index == 0 and value == "env":
+            mapped.append(value)
+            continue
+        key, marker, raw = value.partition("=")
+        if marker and key.replace("_", "").isalnum():
+            mapped.append(key + marker + os.pathsep.join(remap(part) for part in raw.split(os.pathsep)))
+        else:
+            mapped.append(remap(value))
+        if value == "-c":
+            in_code = True
+        elif value == "-m":
+            module_next = True
+    return mapped

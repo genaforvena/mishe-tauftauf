@@ -826,6 +826,17 @@ def commit_peer(root, *paths):
     subprocess.run(git + ["commit", "-qm", "peer"], check=True)
 
 
+def test_check_command_rebases_absolute_paths_to_worktree(tmp_path):
+    from mishe_tauftauf.argv_text import command_for_tree
+
+    tree = tmp_path / "private"
+    command = ["env", f"PYTHONPATH={tmp_path}/src:{tmp_path}/tests", f"{tmp_path}/.venv/bin/python3",
+               "-m", "pytest", f"{tmp_path}/tests/test_wall_patch.py"]
+    mapped = command_for_tree(command, tmp_path, tree)
+    assert mapped == ["env", f"PYTHONPATH={tree}/src:{tree}/tests", f"{tree}/.venv/bin/python3",
+                      "-m", "pytest", f"{tree}/tests/test_wall_patch.py"]
+
+
 def test_peer_commit_to_a_manifest_path_does_not_refuse_apply(tmp_path, monkeypatch):
     """The delivered artifact is the commit the release is materialized from.
 
@@ -857,14 +868,49 @@ def test_uncommitted_edit_to_a_manifest_path_still_refuses_apply(tmp_path, monke
     assert deployed.read_text() == "before\n"
 
 
-def test_peer_commit_during_check_is_not_a_source_mutation(tmp_path, monkeypatch):
-    """A peer's commit during the test window is not the test mutating source."""
+def test_peer_commit_during_check_runs_recorded_after_bytes(tmp_path, monkeypatch):
+    """A peer commit must not change which manifest bytes the check executes."""
     home, source, deployed = git_layout(tmp_path)
     wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
     source.write_text("after\n")
-    escaped = f"import subprocess,pathlib;pathlib.Path({str(source)!r}).write_text('peer\\n');subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','add','src'],check=True);subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','commit','-qm','peer'],check=True)"
+    escaped = (
+        f"import pathlib,subprocess; "
+        f"pathlib.Path({str(source)!r}).write_text('peer\\n'); "
+        f"subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','add','src'],check=True); "
+        f"subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','commit','-qm','peer'],check=True); "
+        "assert pathlib.Path('src/mishe_tauftauf/example.py').read_text() == 'after\\n'"
+    )
     wall_patch.check(home, "change", [sys.executable, "-c", escaped])
     assert wall_patch.status(home, "change")["phase"] == "tested"
+    assert source.read_text() == "peer\n"
+
+
+def test_docs_commit_during_check_does_not_invalidate_source_snapshot(tmp_path):
+    home, source, deployed = git_layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    note = tmp_path / "docs/note.md"
+    escaped = (
+        f"import pathlib,subprocess; pathlib.Path({str(note)!r}).parent.mkdir(exist_ok=True); "
+        f"pathlib.Path({str(note)!r}).write_text('peer docs\\n'); "
+        f"subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','add','docs'],check=True); "
+        f"subprocess.run(['git','-C',{str(tmp_path)!r},'-c','user.email=t@example','-c','user.name=t','commit','-qm','docs'],check=True); "
+        "assert pathlib.Path('src/mishe_tauftauf/example.py').read_text() == 'after\\n'"
+    )
+    wall_patch.check(home, "change", [sys.executable, "-c", escaped])
+    assert wall_patch.status(home, "change")["phase"] == "tested"
+
+
+def test_check_worktree_mutation_is_not_tested(tmp_path):
+    home, source, deployed = git_layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    command = [sys.executable, "-c", "open('src/mishe_tauftauf/example.py', 'w').write('mutated\\n')"]
+    with pytest.raises(ValueError, match="source changed during deterministic check"):
+        wall_patch.check(home, "change", command)
+    record = wall_patch.status(home, "change")
+    assert record["phase"] == "test-mutated-source"
+    assert source.read_text() == "after\n"
 
 
 def test_gitignore_is_a_patchable_target_but_other_dot_paths_are_refused(tmp_path):

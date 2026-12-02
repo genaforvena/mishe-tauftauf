@@ -16,9 +16,10 @@ import re
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 from . import consumer_fence
-from .argv_text import decode_argv
+from .argv_text import command_for_tree, decode_argv
 from .patch_text import (decode_b64_text, decode_lossy, decode_review_response,
                          import_candidates, in_package, is_python, last_segment, module_file,
                          reviewable_text, source_parts, split_lines, split_lines_keepends)
@@ -135,13 +136,48 @@ OBSERVE_KILL_MARGIN_S = 60      # hang net above the enforced budget: only an un
 OBSERVE_TIMEOUT_S = OBSERVE_BUDGET_S + OBSERVE_KILL_MARGIN_S
 
 
-def run(home, identity, label, command, timeout=RUN_TIMEOUT_S):
+def run(home, identity, label, command, timeout=RUN_TIMEOUT_S, *, cwd=None):
     if not command or not all(isinstance(x, str) for x in command):
         raise ValueError("command must be a nonempty argument list")
-    result = subprocess.run(command, cwd=home.parent, capture_output=True, timeout=timeout)
+    result = subprocess.run(command, cwd=cwd or home.parent, capture_output=True, timeout=timeout)
     out = home / "patches" / f"{identity}-{label}.log"
     out.write_bytes(result.stdout + b"\nSTDERR\n" + result.stderr)
     return {"command": command, "code": result.returncode, "log": str(out)}
+
+
+@contextmanager
+def _check_tree(home, files):
+    """Run checks against a private tree with the recorded manifest bytes.
+
+    Shared-checkout commands can observe a peer commit made during the check and
+    accidentally certify those new bytes. A detached worktree freezes the rest of
+    the check's source at its starting HEAD; the manifest's recorded `after`
+    snapshots are then overlaid because they may be the uncommitted patch itself.
+    Synthetic layouts without Git retain their historical direct execution path.
+    """
+    repo = home.parent
+    root = repo
+    git = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-dir"],
+                         capture_output=True)
+    if git.returncode:
+        yield repo
+        return
+    with tempfile.TemporaryDirectory(prefix="mishe-wall-check-") as temporary:
+        tree = Path(temporary) / "source"
+        subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", str(tree), "HEAD"],
+                       check=True, capture_output=True)
+        try:
+            for name, values in files.items():
+                restore(target(tree, name), values["after"])
+            # The virtualenv is ignored build state, not source. Commands such as
+            # `env PYTHONPATH=src .venv/bin/pytest` still need its interpreter.
+            venv = root / ".venv"
+            if venv.exists():
+                (tree / ".venv").symlink_to(venv, target_is_directory=True)
+            yield tree
+        finally:
+            subprocess.run(["git", "-C", str(root), "worktree", "remove", "--force", str(tree)],
+                           check=True, capture_output=True)
 
 
 def command_artifacts(home, commands, cwd=None):
@@ -882,8 +918,16 @@ def check(home, identity, command, *, activate=None, observe=None, revert_observ
             record.pop("delivery_plan", None)
         for name, values in record["files"].items():
             values["after"] = snapshot(target(home.parent, name))
+        changed_in_check_tree = []
         try:
-            record["test"] = run(home, identity, "test", command, timeout=TEST_TIMEOUT_S)
+            with _check_tree(home, record["files"]) as check_tree:
+                test_command = command_for_tree(command, home.parent, check_tree)
+                record["test"] = run(home, identity, "test", test_command,
+                                     timeout=TEST_TIMEOUT_S, cwd=check_tree)
+                record["test"]["command"] = command
+                record["test"]["execution"] = "detached worktree with manifest after-bytes"
+                changed_in_check_tree = [name for name, values in record["files"].items()
+                                         if snapshot(target(check_tree, name)) != values["after"]]
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             # A failed test must not keep a verdict from an earlier review of the
             # same record, or the phase falls while the dashboard still reads it.
@@ -898,7 +942,7 @@ def check(home, identity, command, *, activate=None, observe=None, revert_observ
             record.pop("review", None)
             _save(location(home, identity), record)
             raise ValueError("deterministic patch check failed")
-        changed = [name for name, values in record["files"].items()
+        changed = changed_in_check_tree + [name for name, values in record["files"].items()
                    if tree_drifted(home.parent, name, values["after"])]
         if changed:
             # Bytes changed under the check; any earlier verdict was on those bytes.

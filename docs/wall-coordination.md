@@ -175,17 +175,17 @@ the patch gate (`wall_patch`, see the terms above) checks and applies a patch ag
 run.
 
 The patch gate binds the checked bytes to the committed release. The patch
-record keeps each path's after-bytes; the check captures them from the
-shared checkout, and the consumer compares them with the release worktree
-materialized at the commit. A release tree that differs from those bytes
-is refused as `committed release differs from reviewed bytes`.
+record keeps each path's after-bytes. In a Git checkout, the deterministic check
+runs in a detached worktree at its starting `HEAD` with those after-bytes overlaid;
+a peer commit during a long check cannot change the source being tested. The
+consumer compares the same recorded bytes with the release worktree materialized
+at the commit. A release tree that differs from those bytes is refused as
+`committed release differs from reviewed bytes`.
 
-The shared checkout is not that byte source. A peer who commits to a checked
-path during the check window moves the checkout and `HEAD` together, and that is
-not drift: the delivered artifact is the commit the release is materialized
-from. Only an uncommitted local write is drift, and it is refused before any
-effect — `source changed during deterministic check` when the check's own test
-wrote the path, `patch changed since review` when apply finds it.
+A commit to an unrelated docs path in the shared checkout does not invalidate
+the check. A write to a manifest path in the check worktree or shared checkout
+is detected and refused as `source changed during deterministic check`; apply
+also refuses when the manifest has changed since review.
 
 Every running wake holds the dispatch lock for its whole run; the lock is
 shared, so a site may run several minds at once, up to `max` in
