@@ -293,7 +293,7 @@ The `measured N s ago` part of that line is the vector's real age. The Redmi10 s
 
 The `audio livingroom` line is a derived freshness, not a person or transcript claim. It reads a bounded tail (200 KB, about 70 minutes) of the living-room audio log and prints the age of the newest speech row alongside the newest listener row, or `no speech in last X` when no speech row is present; `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means speech was heard without a hint word), and the line ends `(not a person claim)`. A listener row older than 150 seconds, a missing log, a malformed or partial row, or a log with no dated living-room row reads `audio livingroom UNKNOWN` with the reason. When the listener's own status file is fresh, says `LISTENING`, and shows capture coverage of at least 90% with analysis coverage at least 10 points lower, the stale line adds `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave the newest analysed row old while the microphone is still capturing. Both cases stay UNKNOWN, and the clause is omitted when the status file is stale, absent or does not show that gap. This is separate from the `LISTENER` line in the `senses` window above, which is the listener process's own heartbeat; neither draws audio content.
 
-The `night prior 21-05Z` line checks the assumed sleep window against measured hourly living-room light and camera movement. It reads `matches` only when both the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with the measured hours and numbers. It prints `timing UNKNOWN` when either hourly curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and `UNKNOWN (renderer publishes a different window)` when a renderer marker carries a different sleep window — so no window is judged that nobody agreed on. The saved map file and the terminal `senses-map` pane draw their derived status lines from one shared builder, so a reader sees the same lines and the same fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses the learned value only when the prior file has a timezone-aware `generated_utc` no more than 48 hours old and not future-dated, the aggregate `night_bedroom` gate is adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`), and the learned value beats the hand-set prior; otherwise the map keeps the hand-set prior and its label says so (`hand-set prior`). The label includes the retained adoption reason when available, or names thin per-hour evidence and a held-out loss, so a reader can tell why a learned value was withheld. A stopped feature-update chain therefore cannot leave an old learned value presented as current.
+The `night prior 21-05Z` line checks the assumed sleep window against measured hourly living-room light and camera movement. It reads `matches` only when both the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with the measured hours and numbers. It prints `timing UNKNOWN` when either hourly curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and `UNKNOWN (renderer publishes a different window)` when a renderer marker carries a different sleep window — so no window is judged that nobody agreed on. The saved map file and the terminal `senses-map` pane draw their derived status lines from one shared builder, so a reader sees the same lines and the same fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses the learned value only when the prior file has a timezone-aware `generated_utc` no more than 48 hours old and not future-dated, the room's own `night_gate` is adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`) from 20 distinct dates, and the learned value beats the hand-set prior; otherwise the map keeps the hand-set prior and its label says so (`hand-set prior`). The label includes the retained adoption reason when available, or names thin per-hour evidence and a held-out loss, so a reader can tell why a learned value was withheld. A stopped feature-update chain therefore cannot leave an old learned value presented as current.
 
 The separate `bedroom quietest` line summarizes the retained bedroom camera-activity buckets by UTC hour: it reports the lowest and highest per-hour median, total buckets and newest-bucket age. It is a rhythm in camera activity, not a claim about a person's sleep or presence. Missing or older-than-30-minute activity data, or fewer than 24 usable bedroom buckets, reads `UNKNOWN` rather than guessing.
 
@@ -302,32 +302,37 @@ camera-motion reading is above the median of its training hours. Validation hold
 UTC date at a time and fits on every other date. Each fold therefore chooses both its median
 and its per-hour rates without any row from the day being scored; including held-out hours
 in either fit would manufacture a win. The deployed prior uses all camera-available hours.
-This is leave-one-day-out evidence, not a prospective trial.
+This is leave-one-day-out evidence, not a prospective trial. The learner runs per camera
+room: `rooms.<key>` holds one room's prior and its own night gate in
+`rooms.<key>.night_gate`, and `room_hours.<key>` the availability counts behind that gate,
+so a blocked camera in one room cannot make another room's gate look thin.
 
-The `learned night prior` line separates the best per-hour cell from the night aggregate: `best
-20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)` counts the
-aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and the aggregate's
-adoption state are shown, so a cell that clears a gate cannot make a thin aggregate look adopted.
-Only an adopted aggregate and an hour with at least 20 held-out hours from 20 distinct dates that
-beats the hand-set Brier score can supply a learned value. All other hours keep the hand-set
-prior. The counts prevent many repeated hours from a few days from looking like broad evidence.
+The `learned night prior` line reads the bedroom gate — the room whose night prior the
+renderer scores — and separates the best per-hour cell from that room's night aggregate:
+`best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
+counts the aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and
+the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
+aggregate look adopted. Only an adopted aggregate and an hour with at least 20 held-out
+hours from 20 distinct dates that beats the hand-set Brier score can supply a learned value.
+All other hours keep the hand-set prior. The counts prevent many repeated hours from a few
+days from looking like broad evidence.
 A day count short of the 20-day gate can mean weak validation or blocked sensors, and the two read
 the same in the number, so the line names the sensor ceiling when it can: a `camera 19d` clause
 beside the count means the artifact holds fewer camera-available nights than the gate, because an
-independent date only exists where the bedroom camera produced at least one usable night hour — a
+independent date only exists where the camera produced at least one usable night hour — a
 blocked camera (the mac's scp failing overnight) caps the gate, and more data alone will not close
-that. When the ceiling rides in the count clause the `best` clause is dropped rather than letting
-the line overflow the pane, and the clause stays silent when the artifact carries no camera-night
-count or the day gate is not short. `tools/map_priors.py` writes that count as the
-`camera_night_dates` field of `senses/map/priors.json`.
+that. `tools/map_priors.py` writes that count per room as the `camera_night_dates` field of
+`room_hours.<key>`, and the line reads the scored room's own count. When the ceiling rides in the
+count clause the `best` clause is dropped rather than letting the line overflow the pane, and the
+clause stays silent when the artifact carries no camera-night count or the day gate is not short.
 Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
 future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
 The next line, `learned Brier`, names the accuracy gate the count line cannot fit: it prints the
 artifact's held-out Brier score against the hand-set one (`learned Brier: 0.287 vs hand-set
 0.244 — learned less accurate, hand-set kept`), so a reader can see that clearing 20 days alone
 would not adopt a less accurate prior. A better learned score says so. It reads the same fresh,
-validated artifact as the count line and reads `UNKNOWN` when either score is missing or not a
-number; it does not change the renderer or the gate.
+validated artifact as the count line, from the same room's own gate, and reads `UNKNOWN` when
+either score is missing or not a number; it does not change the renderer or the gate.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`

@@ -994,8 +994,12 @@ def _priors_artifact(site, now):
 def learned_prior_line(site, now):
     """Report the renderer's held-out gate from the published priors artifact.
 
-    A cell below the gate cannot supply a learned hour whatever the artifact's
-    adoption verdict says. Missing, stale or malformed evidence stays UNKNOWN.
+    The artifact carries one learned room per camera channel, each with its own
+    night gate in ``rooms.<key>.night_gate``; a cell below the gate cannot supply
+    a learned hour whatever that room's adoption verdict says. Missing, stale or
+    malformed evidence stays UNKNOWN. One room only: the bedroom, the room whose
+    night gate the renderer scores at night, keeps the study at a comparable
+    length while the other room is reported by the learner itself.
     """
     prefix = "learned night prior"
     doc, problem = _priors_artifact(site, now)
@@ -1012,7 +1016,7 @@ def learned_prior_line(site, now):
     if not counts:
         return prefix + " UNKNOWN (no held-out hour/day counts in priors artifact)"
     largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))
-    night = doc.get("night_bedroom")
+    night = bedroom.get("night_gate") if isinstance(bedroom, dict) else None
     adopted = night.get("adopted") if isinstance(night, dict) else None
     adopted_text = {True: "adopted", False: "not adopted"}.get(adopted, "adoption UNKNOWN")
     aggregate = night.get("heldout_n") if isinstance(night, dict) else None
@@ -1043,14 +1047,17 @@ def _supply_ceiling(doc, aggregate_days):
     A short day count can mean weak validation or blocked sensors; only the
     second is repaired by collecting more data, and the two read the same in the
     count. The aggregate night gate runs on camera-available night hours, so an
-    independent date exists only where the bedroom camera produced at least one
-    usable night hour. When the artifact holds fewer such dates than the gate,
-    the day gate is capped by unreachable camera nights rather than by the fit —
-    a reader must see which. Silent (and the count clause unchanged) when the
-    artifact carries no camera-availability count or the gate is not short.
+    independent date exists only where the camera produced at least one usable
+    night hour. When the artifact holds fewer such dates than the gate, the day
+    gate is capped by unreachable camera nights rather than by the fit — a reader
+    must see which. The count is per room (``room_hours.<key>.camera_night_dates``);
+    silent (and the count clause unchanged) when the artifact carries no
+    camera-availability count or the gate is not short.
     """
-    night_dates = doc.get("camera_night_dates") if isinstance(doc, dict) else None
-    if (not isinstance(night_dates, int) or night_dates < 0
+    hours = doc.get("room_hours") if isinstance(doc, dict) else None
+    bedroom = hours.get("bedroom") if isinstance(hours, dict) else None
+    night_dates = bedroom.get("camera_night_dates") if isinstance(bedroom, dict) else None
+    if (not isinstance(night_dates, int) or isinstance(night_dates, bool) or night_dates < 0
             or aggregate_days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS
             or night_dates >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
         return ""
@@ -1063,7 +1070,9 @@ def learned_prior_brier_line(site, now):
     doc, problem = _priors_artifact(site, now)
     if problem:
         return prefix + " " + problem
-    night = doc.get("night_bedroom")
+    rooms = doc.get("rooms")
+    bedroom = rooms.get("bedroom") if isinstance(rooms, dict) else None
+    night = bedroom.get("night_gate") if isinstance(bedroom, dict) else None
     learned = night.get("brier_learned") if isinstance(night, dict) else None
     hand = night.get("brier_hand_set") if isinstance(night, dict) else None
     if not _num(learned) or not _num(hand):

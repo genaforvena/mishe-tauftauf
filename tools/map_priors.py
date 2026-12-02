@@ -107,7 +107,13 @@ def describe(rows):
 
 
 def _room_series(rows, camera_room):
-    """Camera-available (time, motion) series for one camera room, sorted by time."""
+    """Camera-available (time, motion) series for one camera room, sorted by time.
+
+    Returns (series, hours_total, hours_usable, camera_night_dates): the series of
+    camera-available hours; the total hours the store carries for this room and how
+    many were usable; and the count of distinct dates that contributed at least one
+    usable night hour, which ceilings the night gate's independent-day count.
+    """
     series = []
     hours_total = hours_usable = 0
     for r in rows:
@@ -124,7 +130,13 @@ def _room_series(rows, camera_room):
                 t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
                 series.append((t, float(cam["motion"])))
     series.sort()
-    return series, hours_total, hours_usable
+    # The night gate's independent-date ceiling: a date can only contribute a
+    # held-out night hour where the camera produced at least one usable night
+    # hour. Whole unreachable nights (the mac's scp failing overnight) cap the
+    # gate at this date count, which is why more data alone cannot close the
+    # remaining day shortfall.
+    night_dates = len({t.date() for t, _ in series if in_night(t.hour)})
+    return series, hours_total, hours_usable, night_dates
 
 
 def _learn_room(series, now):
@@ -231,13 +243,14 @@ def build(site, now):
     out["descriptive"] = describe(rows)
     hours = {}
     for camera_room, key in ROOM_KEYS.items():
-        series, hours_total, hours_usable = _room_series(rows, camera_room)
+        series, hours_total, hours_usable, night_dates = _room_series(rows, camera_room)
         cell_h = {"total": hours_total, "camera_available": hours_usable}
         if len(series) < 2:
             cell_h["note"] = "too few camera-available hours (%d of %d): UNKNOWN" % (len(series), hours_total)
             hours[key] = cell_h
             continue
         room, night_doc, stats = _learn_room(series, now)
+        stats["camera_night_dates"] = night_dates
         cell_h.update(stats)
         if room is None:
             cell_h["note"] = night_doc

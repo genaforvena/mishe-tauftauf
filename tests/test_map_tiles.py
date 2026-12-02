@@ -633,17 +633,17 @@ def _priors_site(tmp_path, largest=5, days=5, adopted=False, aggregate=7,
     site = tmp_path / "site"
     path = site / "senses" / "map" / "priors.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    bedroom = {"by_hour_utc": {
+        "23": {"heldout_n": largest, "heldout_days": days,
+               "p_active": 0.9, "beats_hand_set": beats}},
+        "night_gate": {"adopted": adopted, "heldout_n": aggregate, "heldout_days": days}}
     doc = {
         "v": 2,
         "validation": "leave-one-day-out",
         "generated_utc": generated,
-        "night_bedroom": {"adopted": adopted, "heldout_n": aggregate, "heldout_days": days},
-        "rooms": {"bedroom": {"by_hour_utc": {
-            "23": {"heldout_n": largest, "heldout_days": days,
-                   "p_active": 0.9, "beats_hand_set": beats}}}},
+        "rooms": {"bedroom": bedroom},
+        "room_hours": {"bedroom": {"camera_night_dates": camera_night_dates}},
     }
-    if camera_night_dates is not None:
-        doc["camera_night_dates"] = camera_night_dates
     path.write_text(json.dumps(doc))
     return str(site), path
 
@@ -662,6 +662,39 @@ def test_learned_prior_line_stays_silent_without_a_supply_count(tmp_path):
     """No camera-availability count cannot be turned into a ceiling claim."""
     site, _ = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=63)
     assert "camera" not in mt.learned_prior_line(site, NOW)
+
+
+def test_supply_ceiling_reads_the_scored_rooms_own_count(tmp_path):
+    """The per-room schema keeps the ceiling room-local: another room's blocked
+    camera cannot name this room's gate, and a non-integer count stays silent."""
+    site, path = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=67,
+                              camera_night_dates=19)
+    doc = json.loads(path.read_text())
+    doc["room_hours"]["living_room"] = {"camera_night_dates": 3}
+    path.write_text(json.dumps(doc))
+    assert "camera 19d" in mt.learned_prior_line(site, NOW) and "camera 3d" not in mt.learned_prior_line(site, NOW)
+    doc["room_hours"]["bedroom"]["camera_night_dates"] = "19"
+    path.write_text(json.dumps(doc))
+    assert "camera" not in mt.learned_prior_line(site, NOW)
+
+
+def test_learned_prior_lines_read_the_rooms_own_night_gate(tmp_path):
+    """The count and Brier lines must read the bedroom gate, not a removed
+    aggregate: a per-room artifact otherwise reads UNKNOWN beside an adopted
+    prior in the same pane."""
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.18, brier_hand_set=0.2444)
+    doc["rooms"]["living_room"] = {"by_hour_utc": {"2": {"heldout_n": 24, "heldout_days": 24,
+                                                          "p_active": 0.1, "beats_hand_set": True}},
+                                   "night_gate": {"adopted": True, "heldout_n": 196,
+                                                  "heldout_days": 27, "brier_learned": 0.9,
+                                                  "brier_hand_set": 0.1}}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert "night 80h/20d" in line and "196" not in line
+    assert mt.learned_prior_brier_line(site, NOW) == (
+        "learned Brier: 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
 
 
 def test_learned_prior_line_names_both_gates_even_when_aggregate_adopts(tmp_path):
@@ -716,7 +749,7 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior: not adopted; best 40h/20 10d/20, night 80h/25d "
         "(need 20d) — hand-set only")
-    doc["night_bedroom"]["adopted"] = True
+    doc["rooms"]["bedroom"]["night_gate"]["adopted"] = True
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior: adopted; best 40h/20 10d/20, night 80h/25d "
@@ -726,7 +759,7 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
 def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)
     doc = json.loads(path.read_text())
-    doc["night_bedroom"]["heldout_days"] = 19
+    doc["rooms"]["bedroom"]["night_gate"]["heldout_days"] = 19
     path.write_text(json.dumps(doc))
     line = mt.learned_prior_line(site, NOW)
     assert line == ("learned night prior: not adopted; best 20h/20 20d/20, night 63h/19d "
@@ -737,7 +770,7 @@ def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(
 def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=64)
     doc = json.loads(path.read_text())
-    doc["night_bedroom"].update(brier_learned=0.2866, brier_hand_set=0.2444)
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2866, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     assert "(need 20d)" in mt.learned_prior_line(site, NOW)
     line = mt.learned_prior_brier_line(site, NOW)
@@ -748,7 +781,7 @@ def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path
 def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
     doc = json.loads(path.read_text())
-    doc["night_bedroom"].update(brier_learned=0.18, brier_hand_set=0.2444)
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.18, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_brier_line(site, NOW) == (
         "learned Brier: 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
@@ -758,7 +791,7 @@ def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_pa
     site, path = _priors_site(tmp_path)
     assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)  # fixture has no scores
     doc = json.loads(path.read_text())
-    doc["night_bedroom"].update(brier_learned="0.1", brier_hand_set=0.2444)
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned="0.1", brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)
     path.unlink()
@@ -768,7 +801,7 @@ def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_pa
 def test_model_from_site_draws_learned_brier_line(tmp_path):
     site, path = _priors_site(tmp_path)
     doc = json.loads(path.read_text())
-    doc["night_bedroom"].update(brier_learned=0.2866, brier_hand_set=0.2444)
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2866, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     model = mt.model_from_site(site, NOW)
     assert any(s.startswith("learned Brier: 0.287") for s in model["status"])
@@ -777,7 +810,7 @@ def test_model_from_site_draws_learned_brier_line(tmp_path):
 def test_learned_prior_line_fails_closed_on_missing_night_day_count(tmp_path):
     site, path = _priors_site(tmp_path)
     doc = json.loads(path.read_text())
-    doc["night_bedroom"].pop("heldout_days")
+    doc["rooms"]["bedroom"]["night_gate"].pop("heldout_days")
     path.write_text(json.dumps(doc))
     assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
 

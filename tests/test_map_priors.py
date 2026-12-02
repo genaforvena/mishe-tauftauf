@@ -79,6 +79,27 @@ def test_living_room_learned_from_its_own_camera_channel(tmp_path):
     assert night["adopted"] is True and night["heldout_days"] == 20
 
 
+def test_camera_night_dates_count_only_usable_night_hours(tmp_path):
+    # Day hours carry usable rows, but every hour in the assumed night window
+    # (21-05 UTC) is unavailable: no independent date can contribute a held-out
+    # night hour, so the gate's day ceiling is camera supply, not the fit. Hours
+    # outside the window are camera-available and still learnable.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    for day in range(1, 40):
+        rows += [_row(day, h, 0.9) for h in range(6, 18)]
+        rows += [_row(day, h, 0.9, unavailable=14) for h in (21, 22, 23, 0, 1, 2, 3, 4)]
+    out = _build(tmp_path, rows)
+    cell = out["room_hours"]["bedroom"]
+    assert cell["camera_night_dates"] == 0
+    assert cell["usable_days"] == 40 and cell["camera_available"] == 480
+    # Day hours alone cannot supply a held-out night hour: the gate counts zero
+    # of both and stays unadopted rather than claiming a learned night prior.
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["heldout_n"] == 0 and night["heldout_days"] == 0
+    assert night["adopted"] is False and "below gate" in night["reason"]
+    assert "note" not in cell
+
+
 def test_twenty_independent_days_can_clear_the_unchanged_hour_gate(tmp_path):
     out = _build(tmp_path, _pattern_rows(range(20)))
     night = out["rooms"]["bedroom"]["night_gate"]
