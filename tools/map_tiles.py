@@ -49,6 +49,9 @@ AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 7
 LEARNED_PRIOR_MIN_HELDOUT = 20
 LEARNED_PRIOR_MIN_HELDOUT_DAYS = 20
 LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
+# Mirror of map_render.NIGHT_UTC: the renderer scores the living-room day prior
+# only outside this window. Kept local so this file never imports the renderer.
+NIGHT_WINDOW = (21, 5)
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
 GHOST_BELOW = 0.3     # a guess under this number is shown as a ghost, not a letter
@@ -1000,8 +1003,12 @@ def learned_prior_line(site, now):
     malformed evidence stays UNKNOWN. One room only: the bedroom, the room whose
     night gate the renderer scores at night, keeps the study at a comparable
     length while the other room is reported by the learner itself.
+
+    The line names the room it scores. Without that, "hand-set only" beside the
+    person guesses' "learned living-room hour prior" reads as a contradiction: the
+    two sentences describe different rooms, and a reader cannot tell which.
     """
-    prefix = "learned night prior"
+    prefix = "learned night prior (bedroom)"
     doc, problem = _priors_artifact(site, now)
     if problem:
         return prefix + " " + problem
@@ -1066,7 +1073,7 @@ def _supply_ceiling(doc, aggregate_days):
 
 def learned_prior_brier_line(site, now):
     """Name the held-out accuracy gate the count line cannot fit; fail closed."""
-    prefix = "learned Brier"
+    prefix = "learned Brier (bedroom)"
     doc, problem = _priors_artifact(site, now)
     if problem:
         return prefix + " " + problem
@@ -1082,6 +1089,68 @@ def learned_prior_brier_line(site, now):
                 % (prefix, learned, hand))
     return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
             % (prefix, learned, hand))
+
+
+DAY_PRIOR_ROOM = "living_room"
+"""Room whose daytime learned prior the renderer consumes (map_render.add_guesses)."""
+
+
+def _in_night(hour):
+    """True when map_render scores the bedroom night prior instead of the day one."""
+    start, end = NIGHT_WINDOW          # (21, 5): wraps midnight
+    return hour >= start or hour < end
+
+
+def learned_day_prior_line(site, now):
+    """Say which room's learned priors the person guesses actually use.
+
+    The bedroom-scoped count and Brier lines describe the room scored at night.
+    The person guesses use the *other* room's hour prior outside the night
+    window, so "hand-set only" beside a guess evidence reading "learned
+    living-room hour prior" looks like a contradiction when it is not: two
+    different rooms. This line closes that gap by naming the room the renderer's
+    guesses consume and its adoption verdict, and stays silent when that room's
+    gate is not adopted (every guess then uses the hand-set 0.4 too).
+    """
+    prefix = "learned day prior (%s)" % ROOM_NAME[DAY_PRIOR_ROOM]
+    doc, problem = _priors_artifact(site, now)
+    if problem:
+        return prefix + " " + problem
+    rooms = doc.get("rooms")
+    room = rooms.get(DAY_PRIOR_ROOM) if isinstance(rooms, dict) else None
+    gate = room.get("night_gate") if isinstance(room, dict) else None
+    adopted = gate.get("adopted") if isinstance(gate, dict) else None
+    if adopted is not True:
+        return prefix + ": not adopted — guesses use hand-set 0.4"
+    cells = room.get("by_hour_utc") if isinstance(room, dict) else None
+    usable = 0
+    if isinstance(cells, dict):
+        for hour, cell in cells.items():
+            if not isinstance(cell, dict):
+                continue
+            # JSON object keys are strings: coerce, and skip a non-hour key.
+            try:
+                hour = int(hour)
+            except (TypeError, ValueError):
+                continue
+            # Exactly the cells map_render.room_prior clears at this hour: the
+            # renderer asks for DAY_PRIOR_ROOM only outside the night window.
+            if _in_night(hour):
+                continue
+            if (cell.get("beats_hand_set") is True
+                    and _num(cell.get("heldout_n"))
+                    and _num(cell.get("heldout_days"))
+                    and cell["heldout_n"] >= LEARNED_PRIOR_MIN_HELDOUT
+                    and cell["heldout_days"] >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
+                usable += 1
+    aggregate = gate.get("heldout_n") if isinstance(gate, dict) else None
+    aggregate_days = gate.get("heldout_days") if isinstance(gate, dict) else None
+    if not _num(aggregate) or not _num(aggregate_days):
+        return prefix + " UNKNOWN (held-out hour/day counts missing)"
+    return ("%s: adopted; %d daytime hours usable — these drive the person guesses "
+            "outside %02d-%02dZ (held-out %dh/%dd)"
+            % (prefix, usable, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
+               aggregate, aggregate_days))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly
@@ -1221,6 +1290,7 @@ def derived_status_lines(site, state, now):
         bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
         learned_prior_brier_line(site, now),
+        learned_day_prior_line(site, now),
         camera_room_bias_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),

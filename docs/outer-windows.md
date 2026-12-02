@@ -310,7 +310,7 @@ room: `rooms.<key>` holds one room's prior and its own night gate in
 `rooms.<key>.night_gate`, and `room_hours.<key>` the availability counts behind that gate,
 so a blocked camera in one room cannot make another room's gate look thin.
 
-The `learned night prior` line reads the bedroom gate — the room whose night prior the
+The `learned night prior (bedroom)` line reads the bedroom gate — the room whose night prior the
 renderer scores — and separates the best per-hour cell from that room's night aggregate:
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
 counts the aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and
@@ -330,12 +330,24 @@ count clause the `best` clause is dropped rather than letting the line overflow 
 clause stays silent when the artifact carries no camera-night count or the day gate is not short.
 Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
 future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
-The next line, `learned Brier`, names the accuracy gate the count line cannot fit: it prints the
-artifact's held-out Brier score against the hand-set one (`learned Brier: 0.287 vs hand-set
-0.244 — learned less accurate, hand-set kept`), so a reader can see that clearing 20 days alone
-would not adopt a less accurate prior. A better learned score says so. It reads the same fresh,
-validated artifact as the count line, from the same room's own gate, and reads `UNKNOWN` when
-either score is missing or not a number; it does not change the renderer or the gate.
+The next line, `learned Brier (bedroom)`, names the accuracy gate the count line cannot fit: it
+prints the artifact's held-out Brier score against the hand-set one (`learned Brier (bedroom):
+0.287 vs hand-set 0.244 — learned less accurate, hand-set kept`), so a reader can see that
+clearing 20 days alone would not adopt a less accurate prior. A better learned score says so. It
+reads the same fresh, validated artifact as the count line, from the same room's own gate, and
+reads `UNKNOWN` when either score is missing or not a number; it does not change the renderer or
+the gate.
+
+Those two lines name their room because a third line borrows the other one. Outside the
+21-05Z night window the renderer scores the living-room day prior for the person guesses
+(`map_render.add_guesses`), so the pane can truthfully print `hand-set only` for the bedroom
+while every person guess in that hour is driven by an adopted living-room value. The
+`learned day prior (living room)` line closes that gap: it names the consumed room, its adoption
+verdict (`adopted; 8 daytime hours usable`) and the held-out counts behind that verdict, or
+`not adopted — guesses use hand-set 0.4` when the gate is not adopted and no guess uses a
+learned value. The hour count follows the renderer exactly: only a non-night hour whose cell
+clears the same 20-hour/20-day and accuracy gates counts, because those are the only cells
+`room_prior` consumes.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`

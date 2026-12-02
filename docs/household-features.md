@@ -51,10 +51,10 @@ and night gate and `room_hours.<key>` the availability counts behind it. Among t
 camera-supply count each night gate reads, `room_hours.<key>.camera_night_dates`: the number of
 dates with at least one usable night hour for that room's camera. A date without one cannot
 contribute a held-out night hour, so this count caps the 20-day gate that room's prior has to
-clear; the map's `learned night prior` line names that ceiling (`camera 19d`) when the artifact
-has fewer such dates than the gate, reading the scored room's own count. Whole unreachable
-nights — the mac's scp failing overnight — are the usual reason, and more data alone does not
-close them.
+clear; the map's `learned night prior (bedroom)` line names that ceiling (`camera 19d`) when
+the artifact has fewer such dates than the gate, reading the scored room's own count. Whole
+unreachable nights — the mac's scp failing overnight — are the usual reason, and more data
+alone does not close them.
 
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.

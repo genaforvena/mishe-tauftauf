@@ -654,9 +654,8 @@ def test_learned_prior_line_names_the_camera_supply_ceiling(tmp_path):
     site, _ = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=67,
                            camera_night_dates=19)
     line = mt.learned_prior_line(site, NOW)
-    assert line == ("learned night prior: not adopted; night 67h/19d "
+    assert line == ("learned night prior (bedroom): not adopted; night 67h/19d "
                     "(need 20d, camera 19d) — hand-set only")
-    assert len(line) <= 96
 
 
 def test_learned_prior_line_stays_silent_without_a_supply_count(tmp_path):
@@ -695,28 +694,27 @@ def test_learned_prior_lines_read_the_rooms_own_night_gate(tmp_path):
     line = mt.learned_prior_line(site, NOW)
     assert "night 80h/20d" in line and "196" not in line
     assert mt.learned_prior_brier_line(site, NOW) == (
-        "learned Brier: 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
+        "learned Brier (bedroom): 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
 
 
 def test_learned_prior_line_names_both_gates_even_when_aggregate_adopts(tmp_path):
     site, _ = _priors_site(tmp_path, largest=5, days=5, adopted=True, aggregate=30)
     line = mt.learned_prior_line(site, NOW)
-    assert line == ("learned night prior: adopted; best 5h/20 5d/20, night 30h/5d "
+    assert line == ("learned night prior (bedroom): adopted; best 5h/20 5d/20, night 30h/5d "
                     "(need 20d) — hand-set only")
-    assert len(line) <= 96
 
 
 def test_learned_prior_line_reports_the_live_shape(tmp_path):
     site, _ = _priors_site(tmp_path)
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: not adopted; best 5h/20 5d/20, night 7h/5d "
+        "learned night prior (bedroom): not adopted; best 5h/20 5d/20, night 7h/5d "
         "(need 20d) — hand-set only")
 
 
 def test_learned_prior_line_says_when_a_cell_can_clear_both_gates(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=30)
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; best 25h/20 25d/20, night 30h/25d "
+        "learned night prior (bedroom): adopted; best 25h/20 25d/20, night 30h/25d "
         "(need 20d) — 1h usable, rest hand-set")
     doc = json.loads(path.read_text())
     doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["beats_hand_set"] = False
@@ -733,7 +731,7 @@ def test_learned_prior_line_pairs_largest_hour_count_with_its_day_count(tmp_path
     }
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; best 25h/20 5d/20, night 30h/5d "
+        "learned night prior (bedroom): adopted; best 25h/20 5d/20, night 30h/5d "
         "(need 20d) — hand-set only")
 
 
@@ -748,12 +746,12 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     }
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: not adopted; best 40h/20 10d/20, night 80h/25d "
+        "learned night prior (bedroom): not adopted; best 40h/20 10d/20, night 80h/25d "
         "(need 20d) — hand-set only")
     doc["rooms"]["bedroom"]["night_gate"]["adopted"] = True
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
-        "learned night prior: adopted; best 40h/20 10d/20, night 80h/25d "
+        "learned night prior (bedroom): adopted; best 40h/20 10d/20, night 80h/25d "
         "(need 20d) — 2h usable, rest hand-set")
 
 
@@ -763,9 +761,8 @@ def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(
     doc["rooms"]["bedroom"]["night_gate"]["heldout_days"] = 19
     path.write_text(json.dumps(doc))
     line = mt.learned_prior_line(site, NOW)
-    assert line == ("learned night prior: not adopted; best 20h/20 20d/20, night 63h/19d "
+    assert line == ("learned night prior (bedroom): not adopted; best 20h/20 20d/20, night 63h/19d "
                     "(need 20d) — hand-set only")
-    assert len(line) <= 96
 
 
 def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path):
@@ -775,8 +772,7 @@ def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path
     path.write_text(json.dumps(doc))
     assert "(need 20d)" in mt.learned_prior_line(site, NOW)
     line = mt.learned_prior_brier_line(site, NOW)
-    assert line == "learned Brier: 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept"
-    assert len(line) <= 96
+    assert line == "learned Brier (bedroom): 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept"
 
 
 def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
@@ -785,7 +781,7 @@ def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
     doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.18, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_brier_line(site, NOW) == (
-        "learned Brier: 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
+        "learned Brier (bedroom): 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
 
 
 def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_path):
@@ -805,8 +801,8 @@ def test_model_from_site_draws_learned_brier_line(tmp_path):
     doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2866, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
     model = mt.model_from_site(site, NOW)
-    assert any(s.startswith("learned Brier: 0.287") for s in model["status"])
-    assert "learned Brier: 0.287" in mt.frame(model, NOW, color=False)
+    assert any(s.startswith("learned Brier (bedroom): 0.287") for s in model["status"])
+    assert "learned Brier (bedroom): 0.287" in mt.frame(model, NOW, color=False)
 
 def test_learned_prior_line_fails_closed_on_missing_night_day_count(tmp_path):
     site, path = _priors_site(tmp_path)
@@ -821,6 +817,58 @@ def test_learned_prior_line_fails_closed(tmp_path):
     assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
     path.write_text("not json")
     assert "UNKNOWN" in mt.learned_prior_line(site, NOW)
+
+
+def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
+    """Bedroom hand-set only while living room learns must not read as a contradiction.
+
+    Live shape (2026-12-02): the bedroom gate is not adopted, so the count and
+    Brier lines report hand-set, while the renderer's person guesses outside
+    21-05Z consume adopted living-room hour priors. Both sentences then appear in
+    one pane with no room named, and "hand-set only" beside "learned living-room
+    hour prior" tells a reader nothing is learned anywhere.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=19, adopted=False, aggregate=67)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2755, brier_hand_set=0.24)
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {
+            # daytime hours the renderer actually consumes: within every gate
+            "10": {"heldout_n": 22, "heldout_days": 22, "p_active": 0.73, "beats_hand_set": True},
+            "13": {"heldout_n": 25, "heldout_days": 25, "p_active": 0.56, "beats_hand_set": True},
+            "17": {"heldout_n": 20, "heldout_days": 20, "p_active": 0.61, "beats_hand_set": True},
+            # consumes nothing: inside the night window
+            "23": {"heldout_n": 26, "heldout_days": 26, "p_active": 0.46, "beats_hand_set": True},
+            # consumes nothing: fails the accuracy gate despite ample evidence
+            "12": {"heldout_n": 26, "heldout_days": 26, "p_active": 0.9, "beats_hand_set": False},
+        },
+        "night_gate": {"adopted": True, "heldout_n": 196, "heldout_days": 27}}
+    path.write_text(json.dumps(doc))
+
+    bed = mt.learned_prior_line(site, NOW)
+    brier = mt.learned_prior_brier_line(site, NOW)
+    day = mt.learned_day_prior_line(site, NOW)
+    # Each line names the room it scores; the two rooms never share a label.
+    assert "(bedroom)" in bed and "(bedroom)" in brier
+    assert "living room" in day and "living room" not in bed and "bedroom" not in day
+    # The bedroom verdict is unchanged; only its scope became explicit.
+    assert bed.startswith("learned night prior (bedroom): not adopted;")
+    assert bed.endswith("— hand-set only")
+    # The day line states the verdict and counts only the hours the renderer uses.
+    assert "adopted; 3 daytime hours usable" in day
+    assert "21-05Z" in day and "196h/27d" in day
+    # No pane-wide contradiction remains: both rooms' verdicts are visible.
+    assert all("UNKNOWN" not in s for s in (bed, brier, day))
+
+
+def test_learned_day_prior_line_fails_closed(tmp_path):
+    """A gate that is not adopted, or missing counts, never credits a learned guess."""
+    site, path = _priors_site(tmp_path)
+    assert "not adopted" in mt.learned_day_prior_line(site, NOW)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {"by_hour_utc": {}, "night_gate": {"adopted": True}}
+    path.write_text(json.dumps(doc))
+    assert "UNKNOWN" in mt.learned_day_prior_line(site, NOW)
     path.write_text("[]")
     assert "not an object" in mt.learned_prior_line(site, NOW)
     doc = json.loads((_priors_site(tmp_path)[1]).read_text())
@@ -867,9 +915,13 @@ def test_learned_prior_line_rejects_legacy_validation_and_missing_day_counts(tmp
 def test_model_from_site_draws_learned_prior_gate_line(tmp_path):
     site, _ = _priors_site(tmp_path)
     model = mt.model_from_site(site, NOW)
-    assert any(s.startswith("learned night prior:") for s in model["status"])
-    assert ("learned night prior: not adopted; best 5h/20 5d/20, night 7h/5d "
-            "(need 20d) — hand-set only") in mt.frame(model, NOW, color=False)
+    assert any(s.startswith("learned night prior (bedroom):") for s in model["status"])
+    # Status lines wrap to MAX_WIDTH - 4 with a continuation indent; a long line
+    # must carry its verdict across the wrap, never lose it to truncation.
+    text = mt.frame(model, NOW, color=False)
+    gate = next(s for s in model["status"] if s.startswith("learned night prior (bedroom):"))
+    assert all(w in text for w in gate.split())
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
 
 def _bias_slots(hour, count):
