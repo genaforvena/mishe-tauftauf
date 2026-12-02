@@ -1,6 +1,7 @@
 """The household window reads change from the log; pairs must be adjacent frames."""
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -433,6 +434,29 @@ def test_budget_forecast_unknown_reason_distinguishes_a_spent_window(tmp_path, m
     path.write_text(json.dumps({"accounts": {"claude": {
         "state": "FRESH", "windows": {"5h": good}}}}))
     assert hv.budget_forecast_unknown_reason(now) == "no fresh 7d budget row"
+
+
+def test_budget_forecast_unknown_reason_names_the_last_window_reading(tmp_path, monkeypatch):
+    import json
+    now = 1795129932.0
+    path = tmp_path / "budget.json"
+    monkeypatch.setattr(hv, "BUDGET_FILE", path)
+    # Non-FRESH account with a window that has an observed_at: names it.
+    path.write_text(json.dumps({"accounts": {"claude": {
+        "state": "UNREADABLE", "windows": {"7d": {"state": "STALE", "observed_at": now - 7200}}}}}))
+    reason = hv.budget_forecast_unknown_reason(now)
+    assert "no fresh account row" in reason and "last window reading" in reason
+    assert time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 7200)) in reason
+    # Non-FRESH account with empty windows: falls back to the view's produced_at.
+    path.write_text(json.dumps({"produced_at": now - 3600, "accounts": {"claude": {
+        "state": "UNREADABLE", "windows": {}}}}))
+    reason = hv.budget_forecast_unknown_reason(now)
+    assert "no fresh account row" in reason and "budget view written" in reason
+    assert time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now - 3600)) in reason
+    # Non-FRESH account with no timestamps at all: still fails closed, no guess.
+    path.write_text(json.dumps({"accounts": {"claude": {
+        "state": "UNREADABLE", "windows": {}}}}))
+    assert hv.budget_forecast_unknown_reason(now) == "no fresh account row; no window reading on record"
 
 def test_budget_forecast_line_reads_codex_without_a_claude_row(tmp_path, monkeypatch):
     import json

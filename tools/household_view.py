@@ -557,8 +557,26 @@ def budget_forecast_unknown_reason(now=None, account="claude"):
         return "no readable budget view"
     accounts = data.get("accounts")
     selected = accounts.get(account) if isinstance(accounts, dict) else None
-    if not isinstance(selected, dict) or selected.get("state") != "FRESH":
+    if not isinstance(selected, dict):
         return "no fresh account row"
+    if selected.get("state") != "FRESH":
+        newest = None
+        windows = selected.get("windows")
+        if isinstance(windows, dict):
+            for wrow in windows.values():
+                if isinstance(wrow, dict):
+                    t = wrow.get("observed_at")
+                    if (isinstance(t, (int, float)) and not isinstance(t, bool)
+                            and (newest is None or t > newest)):
+                        newest = t
+        if newest is not None:
+            when = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(newest))
+            return f"no fresh account row; last window reading {when}"
+        produced = data.get("produced_at")
+        if isinstance(produced, (int, float)) and not isinstance(produced, bool):
+            when = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(produced))
+            return f"no fresh account row; budget view written {when}, no window reading on record"
+        return "no fresh account row; no window reading on record"
     windows = selected.get("windows")
     row = windows.get("7d") if isinstance(windows, dict) else None
     if not isinstance(row, dict) or row.get("state") != "FRESH":
