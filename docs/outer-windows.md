@@ -453,6 +453,10 @@ the planner consumes decoded values.
   views and the inner chat, git and wakes tape views. No hold or guard window is registered, so
   the restorer cannot reach one. The `wakes` tape view is restorable, so the restorer can
   create or respawn it.
+- When the outer `plants` server is missing, the restorer starts it in its own transient
+  `systemd-run --user --scope` unit under `mishe-plants.slice`, so it survives the restorer's
+  oneshot unit exiting. If `systemd-run` is unavailable, it falls back to launching `tmux`
+  directly.
 - A run with nothing to do prints `nothing to restore`. A run right after a successful apply
   should act on nothing, unless a restorable pane has died again.
 
