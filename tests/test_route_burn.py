@@ -29,7 +29,7 @@ def outcome(at, key, role, outcome="yielded", reason=""):
     """One routing-ledger row in the timestamp format the writer emits."""
     import datetime
 
-    stamp = datetime.datetime.fromtimestamp(at, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({"at": stamp, "event": "outcome", "key": key, "outcome": outcome,
                        "reason": reason, "role": role, "wake": f"wake-{role}-{int(at)}"})
 
