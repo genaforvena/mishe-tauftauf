@@ -91,6 +91,16 @@ minutes old with no yield command or completion receipt. That is an early warnin
 35-minute cap, not a verdict that the long investigation is wasted. A missing or invalid start time
 on such an active non-overflowing stream is UNKNOWN.
 
+`route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
+candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
+wakes on each new arrival, so a candidate cut at the hard cap once every few hours is a run of
+unrelated incidents to that window: the twelfth cut reads like the first. RED names every
+candidate cut at least three times with a cut share of its wakes of at least half, with the cut
+count, the yield count, the roles it burned, the newest cut's age and the count of non-cap
+no-yield outcomes. Only a cut at the engine hard cap counts: a quota exit or an aborted request
+may not have spent the whole slot. Both `wake-waste` cause classes and the `wake-compaction-loop`
+stream counts still carry the cause of a single burn; this duty makes the repetition visible.
+
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN

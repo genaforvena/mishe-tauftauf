@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Detector: one routing candidate burning whole engine slots without producing work.
+
+``wake-waste`` reports the highest-ranked candidate in a rolling two-hour window, which reads the
+plant's waste one incident at a time. A candidate that is cut at the engine's hard cap once every
+few hours, over and over, looks like an unrelated stream of fortuitous discards to that window: the
+12th hard cap on one candidate reads exactly like the 1st, and each one is alone in its window
+while the ones before it have aged out.
+
+Observed 2026-12-02 17:44Z, steward wake: ``omp:inkling-local/inkling-2-mini`` has 45 non-yield
+outcomes across 109 wakes (41%). Every non-yield since 2026-11-30 09:18Z ended at the 4200 s hard
+cap, roughly one every three hours, across every role (senses, pub, docs, system1, rust-plan,
+steward, genome, operator). The 17:31:54Z rust-plan wake ran the full 4200 s, produced no commits
+and no yield, and its stream tail shows seven ``handoff`` compactions and no length stop: the model
+kept re-summarising its own goal into a fresh context until the cap. Each burn costs 2.4-6.3 MB of
+retained stream and a free ``max_parallel: 1`` slot that no other role can use while it is held.
+
+Reads the routing ledger and reports, per candidate, how many wakes were cut with no yield
+compared with how many yielded, over ``--window`` (default 24 h). A candidate whose cut-to-yield
+ratio exceeds ``--ratio`` and whose cut count reaches ``--min-cuts`` is that window's waste.
+
+Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger could not be read).
+"""
+from __future__ import annotations
+
+import argparse
+import calendar
+import json
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+
+DEFAULT_WINDOW_S = 24 * 3600
+DEFAULT_RATIO = 0.5
+DEFAULT_MIN_CUTS = 3
+DEFAULT_TAIL_LINES = 8000
+HARD_CAP_REASON = "hard cap"
+
+
+def decode(line):
+    """One routing-ledger outcome row, or None for a row with no trusted timestamp."""
+    try:
+        ev = json.loads(line)
+        at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
+        return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
+                "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def tally(events, now, window):
+    """Return {candidate: {"cuts": n, "yielded": n, "roles": set(), "newest": epoch}}.
+
+    Only a cut counts as a burn. A ``no yield`` without a recorded reason may be a quota exit, a
+    dead start or an aborted request, none of which necessarily cost the whole slot, so those stay
+    out of the cut count and are reported separately as context.
+    """
+    stats = defaultdict(lambda: {"cuts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0})
+    for ev in events:
+        if ev is None or ev["event"] != "outcome":
+            continue
+        if not 0 <= now - ev["at"] <= window:
+            continue
+        slot = stats[ev["key"]]
+        if ev["outcome"] == "yielded":
+            slot["yielded"] += 1
+        elif HARD_CAP_REASON in ev["reason"]:
+            # A cut at the engine's ceiling: the slot was spent and nothing came of it.
+            slot["cuts"] += 1
+            slot["roles"].add(ev["role"])
+            slot["newest"] = max(slot["newest"], ev["at"])
+        else:
+            slot["other"] += 1
+    return stats
+
+
+def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS):
+    """Return (exit_code, message, stable incident digest)."""
+    rows = []
+    for key, slot in tally(events, now, window).items():
+        total = slot["cuts"] + slot["yielded"]
+        if total == 0 or slot["cuts"] < min_cuts:
+            continue
+        share = slot["cuts"] / total
+        if share < ratio:
+            continue
+        rows.append((key, slot, share))
+    if not rows:
+        return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
+                   f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
+                   f"{window // 3600} h"), None
+    rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
+    parts = []
+    for key, slot, share in rows:
+        ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
+        parts.append(f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
+                     f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
+                     + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
+                     + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
+    # Identity of the worst row alone, so a second candidate joining the list is still an edge.
+    digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
+    return 2, f"route-burn: {len(rows)} candidate(s) burning engine slots -> " + "; ".join(parts), digest
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--home", type=Path, required=True)
+    ap.add_argument("--window", type=float, default=DEFAULT_WINDOW_S,
+                    help="seconds of ledger history to weigh (default 24 h)")
+    ap.add_argument("--ratio", type=float, default=DEFAULT_RATIO,
+                    help="minimum cut/(cut+yielded) share to report (default 0.5)")
+    ap.add_argument("--min-cuts", type=int, default=DEFAULT_MIN_CUTS,
+                    help="minimum cuts before a candidate is reported (default 3)")
+    a = ap.parse_args(argv)
+    ledger = a.home / "engine" / "routing-ledger.jsonl"
+    if not ledger.is_file():
+        print("route-burn: no routing ledger; cannot tell", file=sys.stderr)
+        return 3
+    try:
+        events = [decode(line) for line in ledger.read_text().splitlines()[-DEFAULT_TAIL_LINES:]]
+    except (OSError, UnicodeError) as exc:
+        print(f"route-burn: ledger unreadable: {exc}", file=sys.stderr)
+        return 3
+    code, message, _digest = evaluate(events, time.time(), a.window, a.ratio, a.min_cuts)
+    print(message, file=sys.stderr if code else sys.stdout)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
