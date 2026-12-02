@@ -19,6 +19,15 @@ Reads the routing ledger and reports, per candidate, how many wakes were cut wit
 compared with how many yielded, over ``--window`` (default 24 h). A candidate whose cut-to-yield
 ratio exceeds ``--ratio`` and whose cut count reaches ``--min-cuts`` is that window's waste.
 
+It then names the cause from the cut wakes' own streams, because "which candidate" and "why" are
+different questions and the router can only answer the first. Measured 2026-12-02 over 111
+inkling-2-mini wakes: the 56 cut wakes emitted a median of **0** characters of assistant text
+against 46 turns of pure tool calls (49 of 55 wrote no sentence at all), while all 56 yielded wakes
+wrote a median of 1058 characters ending in an answer. Same model, same route, overlapping prompt
+sizes (median 29.4 kB cut vs 28.7 kB yielded), so the prompt is not the discriminator; the
+tool-call-only loop is. A RED whose cut wakes are tool-only is a model/prompt defect to engineer,
+not a routing one, and a reader must be able to see that without the count being suppressed.
+
 Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger could not be read).
 """
 from __future__ import annotations
@@ -37,6 +46,22 @@ DEFAULT_RATIO = 0.5
 DEFAULT_MIN_CUTS = 3
 DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
+STREAM_SUFFIX = ".prompt.out.jsonl"
+TAIL_BYTES = 4_000_000
+
+
+def _tail_text(path):
+    """A stream's tail as text: a burn costs 2.4-6.3 MB and the whole turn shape is at the end."""
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        if size > TAIL_BYTES:
+            fh.seek(size - TAIL_BYTES)
+            raw = fh.read(TAIL_BYTES)
+            first = raw.find(b"\n")
+            raw = raw[first + 1:] if first >= 0 else b""
+        else:
+            raw = fh.read(TAIL_BYTES)
+    return raw.decode("utf-8", "replace")
 
 
 def decode(line):
@@ -57,7 +82,8 @@ def tally(events, now, window):
     dead start or an aborted request, none of which necessarily cost the whole slot, so those stay
     out of the cut count and are reported separately as context.
     """
-    stats = defaultdict(lambda: {"cuts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0})
+    stats = defaultdict(lambda: {"cuts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0,
+                                 "cut_wakes": []})
     for ev in events:
         if ev is None or ev["event"] != "outcome":
             continue
@@ -71,12 +97,56 @@ def tally(events, now, window):
             slot["cuts"] += 1
             slot["roles"].add(ev["role"])
             slot["newest"] = max(slot["newest"], ev["at"])
+            slot["cut_wakes"].append(ev["wake"])
         else:
             slot["other"] += 1
     return stats
 
 
-def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS):
+def diagnose_cut_wakes(home, wakes):
+    """Summarise what the cut wakes' streams show, or None when none can be read.
+
+    A cut wake whose assistant turns are all tool calls with no prose is burning its slot in a
+    tool-only loop: it never reaches an answer, so it can never yield. Counted separately from a
+    wake that did write and was simply still writing when the cap landed.
+    """
+    read = 0
+    tool_only = 0
+    turns = 0
+    for wake in dict.fromkeys(wakes):
+        path = Path(home) / "wakes" / f"{wake}{STREAM_SUFFIX}"
+        if not path.is_file():
+            continue
+        text = 0
+        n = 0
+        for line in _tail_text(path).splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict) or ev.get("type") != "message_end":
+                continue
+            message = ev.get("message")
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            content = message.get("content")
+            if not isinstance(content, list):
+                continue
+            n += 1
+            text += sum(len(block.get("text", "")) for block in content
+                        if isinstance(block, dict) and isinstance(block.get("text"), str))
+        if not n:
+            continue
+        read += 1
+        turns += n
+        if text == 0:
+            tool_only += 1
+    if not read:
+        return None
+    return {"read": read, "tool_only": tool_only, "turns": turns}
+
+
+def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None):
     """Return (exit_code, message, stable incident digest)."""
     rows = []
     malformed = sum(event is None for event in events)
@@ -97,17 +167,29 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                    f"{window // 3600} h"), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
+    causes = []
     for key, slot, share in rows:
         ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
         parts.append(f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
                      f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
                      + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
                      + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
+        if home is not None:
+            found = diagnose_cut_wakes(home, slot["cut_wakes"])
+            if found:
+                causes.append(
+                    f"{key}: {found['tool_only']} of {found['read']} cut wake stream(s) with a "
+                    f"readable turn wrote no prose across {found['turns']} assistant turn(s)"
+                    + (" — tool-only loop, an engineering defect not a routing one"
+                       if found["tool_only"] == found["read"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
     uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""
+    body = "; ".join(parts) + uncertainty
+    if causes:
+        body += "; cause from cut streams -> " + " | ".join(causes)
     return 2, (f"route-burn: {len(rows)} candidate(s) burning engine slots -> "
-               + "; ".join(parts) + uncertainty), digest
+               + body), digest
 
 
 def main(argv=None):
@@ -129,7 +211,8 @@ def main(argv=None):
     except (OSError, UnicodeError) as exc:
         print(f"route-burn: ledger unreadable: {exc}", file=sys.stderr)
         return 3
-    code, message, _digest = evaluate(events, time.time(), a.window, a.ratio, a.min_cuts)
+    code, message, _digest = evaluate(events, time.time(), a.window, a.ratio, a.min_cuts,
+                                      home=a.home)
     print(message, file=sys.stderr if code else sys.stdout)
     return code
 

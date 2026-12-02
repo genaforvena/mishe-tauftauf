@@ -3,11 +3,15 @@
 The two-hour ``wake-waste`` window reports its highest-ranked candidate and wakes on each new
 arrival, so a candidate cut at the hard cap once every few hours never accumulates. This detector
 reads 24 h and compares cuts with yields.
+
+It also names the cause it finds in the cut wakes' streams: a tool-only loop that never reaches
+prose is an engineering defect, not a routing one, and the RED stays RED either way.
 """
 import importlib.util
 import json
 from pathlib import Path
 import sys
+import time
 
 import pytest
 
@@ -166,3 +170,84 @@ def test_duty_registered_for_every_engine_family(key):
     assert duty["command"][2:4] == ["--home", "{home}"]
     assert duty["resolver"] == "steward"
     assert duty["red_codes"] == [2] and duty["unknown_codes"] == [3]
+
+
+def _turn_line(text):
+    return json.dumps({"type": "message_end", "message": {"role": "assistant",
+                                                          "content": [{"type": "text", "text": text}]}})
+
+
+def _tool_line():
+    return json.dumps({"type": "message_end", "message": {
+        "role": "assistant", "content": [{"type": "toolCall", "name": "bash",
+                                          "arguments": {"command": "date -u"}, "intent": "clock"}]}})
+
+
+def _write_wake(home, wake, lines):
+    path = home / "wakes" / f"{wake}.prompt.out.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_tool_only_cut_wakes_are_named_as_an_engineering_defect(tmp_path):
+    """A burn whose cut wakes never wrote prose is a model defect, and the RED still stands."""
+    at = time.time() - 600
+    lines = _rows(at, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_tool_line()] * 12)
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "3 cut(s) of 4 wake(s)" in message
+    assert "tool-only loop, an engineering defect not a routing one" in message
+    assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
+
+
+def test_a_cut_wake_that_wrote_prose_is_not_called_tool_only(tmp_path):
+    at = time.time() - 600
+    lines = _rows(at, "omp:x/y:-", "docs", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_tool_line(), _turn_line("Working on it " * 40)])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "0 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
+    assert "engineering defect" not in message
+
+
+def test_missing_cut_streams_leave_the_cause_absent_not_unknown(tmp_path):
+    """The ledger is the source of truth; unreadable streams only drop the cause clause."""
+    at = time.time() - 600
+    lines = _rows(at, "omp:x/y:-", "docs", cut=4, yielded=0)
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "cause from cut streams" not in message
+    assert "4 cut(s) of 4 wake(s)" in message
+
+
+def test_diagnose_cut_wakes_returns_none_without_a_stream(tmp_path):
+    assert rb.diagnose_cut_wakes(tmp_path, ["wake-nope"]) is None
+
+
+def test_diagnose_cut_wakes_reads_past_a_large_tail(tmp_path):
+    wake = "wake-docs-1"
+    filler = "x" * 20000
+    path = _write_wake(tmp_path, wake, [_turn_line(filler)] * 250 + [_turn_line("answer")])
+    assert path.stat().st_size > rb.TAIL_BYTES
+    found = rb.diagnose_cut_wakes(tmp_path, [wake])
+    # Only the retained tail is read, so the count is the turns inside it, not the file's.
+    assert found["read"] == 1 and found["tool_only"] == 0
+    assert 0 < found["turns"] < 250
+
+
+def test_main_reports_the_cause_for_a_real_plant_ledger(tmp_path):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    now = time.time()
+    lines = _rows(now - 600, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=3, yielded=1)
+    ledger.write_text("\n".join(lines) + "\n")
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_tool_line()] * 9)
+    assert rb.main(["--home", str(tmp_path)]) == 2

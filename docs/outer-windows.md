@@ -103,6 +103,18 @@ stream counts still carry the cause of a single burn; this duty makes the repeti
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
 burns stay RED and report the malformed-row count as context.
 
+RED also names the cause found in the cut wakes' own streams, because which candidate and why are
+different questions and the router answers only the first. Measured 2026-12-02 over 111
+inkling-2-mini wakes: the 56 cut wakes emitted a median of **0** characters of assistant text
+across 46 turns of pure tool calls (49 of 55 wrote no sentence at all), while all 56 yielded wakes
+wrote a median of 1058 characters ending in an answer. Same model, same route, overlapping prompt
+sizes (median 29.4 kB cut against 28.7 kB yielded), so prompt size is not the discriminator; the
+tool-call-only loop is. The clause reports how many readable cut streams wrote no prose and flags
+a tool-only loop as an engineering defect rather than a routing one, so a reader is not sent to
+retune the router over a prompt or model problem. It is additive: it never changes the RED, GREEN
+or UNKNOWN outcome, and it is absent when no cut stream can be read. Cause of a single burn stays
+with `wake-waste` cause classes and `wake-compaction-loop` stream counts.
+
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
