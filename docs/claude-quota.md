@@ -69,9 +69,13 @@ remain in effect.
 
 Two reset-boundary `UNKNOWN` readings are known one-sample blips: a five-hour line
 of `0% used` with no reset yet, and a minute-rounded reset just outside the
-tolerance. The [budget contract](budget-json-contract.md#field-rules) names both,
-the escalation threshold, and why widening the tolerance would publish the
-previous window's usage as current.
+tolerance. A third shape was observed from 2026-11-30: the native report
+carries **no window lines at all** (only the subscription header and an
+approximate activity panel like "Last 7d · 2105 requests"), and the parser
+raises a distinct error naming that shape instead of the generic "both native
+quota windows are required". The [budget contract](budget-json-contract.md#field-rules)
+names all three, the escalation threshold, and why widening the tolerance would
+publish the previous window's usage as current.
 
 The budget producer calculates Claude burn from `operator/budget/claude-native-rate-history.jsonl`.
 The native collector appends only complete `/usage` observations. The earlier

@@ -214,17 +214,20 @@ only that file and computes nothing itself.
   never a headroom claim. `routing.state` is `UNKNOWN` when a windowed candidate's
   account row is missing or non-`FRESH` (the Claude safety net reads no window and is not
   counted), so missing collector output cannot read as GREEN.
-  Two native-tap `UNKNOWN` shapes are known single-tick reset-boundary blips, not accounting
-  failures: `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
-  `0% used` with no reset just after a reset) and `quota reset is expired or outside its window`
-  (the minute-rounded reset stamp falls just outside the 60 s tolerance). Both clear on the next
-sample. With per-window mapping (2026-11-30) the seven-day value IS published from such a
-sample: the producer judges each window by its own numeric fields, publishes the seven-day
-reading, and keeps the account `STALE` (not `FRESH`) while the five-hour window is unproven,
-so a missing window never masquerades as fully measured. Escalate only on more than two
-consecutive `UNKNOWN` samples, or a missing seven-day value in an otherwise readable sample;
-widening the reset tolerance or the trust rule to erase the blip would publish the previous
-window's usage as current.
+  Three native-tap `UNKNOWN` shapes are known single-tick blips, not accounting
+  failures: (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
+  `0% used` with no reset just after a reset), (2) `quota reset is expired or outside its window`
+  (the minute-rounded reset stamp falls just outside the 60 s tolerance), and (3) `native quota
+  windows not reported; the report carries no window lines` (observed from 2026-11-30: the native
+  report returns only the subscription header and an approximate activity panel like "Last 7d · 2105
+  requests", with no "Current session" or "Current week" window lines). All three clear on the next
+  sample. With per-window mapping (2026-11-30) the seven-day value IS published from such a
+  sample: the producer judges each window by its own numeric fields, publishes the seven-day
+  reading, and keeps the account `STALE` (not `FRESH`) while the five-hour window is unproven,
+  so a missing window never masquerades as fully measured. Escalate only on more than two
+  consecutive `UNKNOWN` samples, or a missing seven-day value in an otherwise readable sample;
+  widening the reset tolerance or the trust rule to erase the blip would publish the previous
+  window's usage as current.
 - **`free_models`** are the `routes.json` candidates with `free: true` / `account: null`.
   They get their own rows and MUST NOT be summed into any paid account window. Their
   verdict is `FREE` with `no limit known`, plus turns/h and last outcome. A free row's
