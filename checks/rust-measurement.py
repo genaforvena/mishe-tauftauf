@@ -24,9 +24,11 @@ the forced read, so both readings retain their own costs and diagnostics.
 The two readings must agree on `view_digest` and `entries`. A disagreement on a
 still tape is RED; a disagreement on a moving tape is UNKNOWN.
 
-Each fold also records the verifier's V (served), N (reverified) and S (skipped)
-decisions and whether it rebuilt the tape's frame index. These observations help
-attribute child CPU outliers. A fold with no tape leaves both fields null.
+Each fold counts the verifier's V (served), N (reverified) and S (skipped)
+decision lines as the existing feed drain reads them, and records whether it
+rebuilt the tape's frame index. These observations help attribute child CPU
+outliers. A fold with no observed verifier decision leaves the decision counts
+null (UNKNOWN), rather than fabricating a zero-count pass.
 
 This is a System 0 duty: a deterministic measurement, no judgment. Each role is
 folded in its own child process, so CPU and peak RSS are not shared between
@@ -160,6 +162,33 @@ if hasattr(os, "wait4"):
 from mishe_tauftauf.feed import Feed
 import mishe_tauftauf.feed as feed_module
 
+# Observe the existing decision stream at the Python boundary. This wrapper
+# leaves framing and verification untouched; it only counts the contract lines
+# the production drain already reads. No decision lines means verification was
+# not observed and stays UNKNOWN rather than looking like a zero-cost pass.
+_record_decisions = {"V": 0, "N": 0, "S": 0}
+if hasattr(feed_module, "_RecordsChild"):
+    _records_drain = feed_module._RecordsChild._drain
+
+    class _DecisionReader:
+        def __init__(self, stream):
+            self._stream = stream
+
+        def readline(self, *args):
+            line = self._stream.readline(*args)
+            if line[:2] in (b"V ", b"N ", b"S "):
+                _record_decisions[line[:1].decode("ascii")] += 1
+            return line
+
+        def __getattr__(self, name):
+            return getattr(self._stream, name)
+
+    def _counting_drain(child):
+        child._proc.stdout = _DecisionReader(child._proc.stdout)
+        return _records_drain(child)
+
+    feed_module._RecordsChild._drain = _counting_drain
+
 def child_cpu():
     u = resource.getrusage(resource.RUSAGE_CHILDREN)
     return u.ru_utime + u.ru_stime
@@ -218,7 +247,7 @@ print(json.dumps({
         {name: {part: round(secs, 3) for part, secs in split.items()}
          for name, split in sorted(_child_cpu_split_by_exe.items())}
         if hasattr(os, "wait4") else None),
-    "record_decisions": None,
+    "record_decisions": (_record_decisions if sum(_record_decisions.values()) else None),
     "checkpoint_rebuilt": None,
     "role_cache_miss": None,
     "cpu_pressure_some_avg10_before": p0,

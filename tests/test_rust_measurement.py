@@ -772,8 +772,13 @@ def test_fold_reports_verifier_decisions_and_checkpoint_rebuild(tmp_path):
     cold = mod.fold_role(REPO, tmp_path, "senses", 30)
     warm = mod.fold_role(REPO, tmp_path, "senses", 30)
 
-    assert cold["record_decisions"] is None
-    assert warm["record_decisions"] is None
+    # The forced-fold child counts the exact V/N/S lines read by the existing
+    # production drain. Missing tape/reference evidence remains UNKNOWN above.
+    for reading in (cold, warm):
+        decisions = reading["record_decisions"]
+        assert isinstance(decisions, dict), reading
+        assert set(decisions) == {"V", "N", "S"}, decisions
+        assert sum(decisions.values()) >= 1, decisions
     assert cold["checkpoint_rebuilt"] is None
     assert warm["checkpoint_rebuilt"] is None
     assert cold["entries"] == warm["entries"]
