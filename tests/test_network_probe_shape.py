@@ -18,7 +18,9 @@ HOST = {"cpu_some10": 11.3, "io_some10": 7.6}
 
 
 def row(at=AT, host=HOST):
-    r = {"at": at, "gateway": {"loss_pct": 0.0}}
+    r = {"at": at, "gateway": {"loss_pct": 0.0}, "internet": {
+        "gstatic": {"ok": True, "lookup_ms": 1.5, "remote_ip": "142.250.72.99"}
+    }}
     if host is not None:
         r["host"] = host
     return r
@@ -46,7 +48,7 @@ class ProbeStateTests(unittest.TestCase):
 
     def test_one_site_lacking_lookup_ms_is_still_green(self):
         r = row()
-        r["internet"] = {"gstatic": {"ok": True, "lookup_ms": 1.5}, "cloudflare": {"ok": True, "connect_ms": 5.0}}
+        r["internet"] = {"gstatic": {"ok": True, "lookup_ms": 1.5, "remote_ip": "142.250.72.99"}, "cloudflare": {"ok": True, "connect_ms": 5.0, "remote_ip": "104.16.123.96"}}
         self.assertEqual(care.probe_state(r, NOW + 60)[0], 0)
 
     def test_failed_sites_do_not_require_lookup_ms(self):
@@ -58,6 +60,18 @@ class ProbeStateTests(unittest.TestCase):
         r = row()
         r["internet"] = {"gstatic": {"ok": True, "lookup_ms": "fast"}}
         self.assertEqual(care.probe_state(r, NOW + 60)[0], 3)
+
+    def test_reachable_site_missing_remote_ip_is_red(self):
+        r = row()
+        del r["internet"]["gstatic"]["remote_ip"]
+        self.assertEqual(care.probe_state(r, NOW + 60)[0], 2)
+
+    def test_malformed_or_empty_remote_ip_is_unknown(self):
+        for peer in ("not-an-ip", ""):
+            r = row()
+            r["internet"]["gstatic"]["remote_ip"] = peer
+            code, message = care.probe_state(r, NOW + 60)
+            self.assertEqual(code, 3, message)
 
     def test_no_row_is_unknown(self):
         self.assertEqual(care.probe_state(None, NOW)[0], 3)

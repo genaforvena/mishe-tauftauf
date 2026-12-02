@@ -15,6 +15,7 @@ Exit: 0 GREEN, 2 RED (the window is missing/wrong, or the mind has gone quiet), 
 """
 import argparse
 import calendar
+import ipaddress
 import hashlib
 import json
 import os
@@ -615,6 +616,16 @@ def probe_state(row, now):
         # The contract omits lookup_ms only when curl did not parse it, so a single missing site is not a fault;
         # every reachable site lacking it means the 0.2.0 name-lookup timing has stopped being written.
         return 2, f"network-care: probe row {row['at']} has no lookup_ms on any reachable site (RED)"
+    peers = [site.get("remote_ip") for site in sites]
+    if sites and any("remote_ip" not in site for site in sites):
+        return 2, f"network-care: probe row {row['at']} has a reachable site without remote_ip (RED)"
+    for peer in peers:
+        try:
+            if not isinstance(peer, str) or not peer:
+                raise ValueError("empty or non-string peer")
+            ipaddress.ip_address(peer)
+        except ValueError:
+            return 3, f"network-care: probe row {row['at']} has an unreadable remote_ip {peer!r} (UNKNOWN)"
     return 0, f"network-care: probe GREEN (row {row['at']}, host cpu {host['cpu_some10']:.1f} %, io {host['io_some10']:.1f} %)"
 
 

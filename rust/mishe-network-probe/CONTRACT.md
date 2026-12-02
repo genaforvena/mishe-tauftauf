@@ -64,7 +64,7 @@ One line of JSON, appended to `HOME/network/probe.jsonl`, with no spaces
 between separators (the retired Python probe's exact form):
 
 ```json
-{"at":"2026-11-09T22:18:03Z","gateway_ip":"192.168.8.1","gateway":{"loss_pct":0.0,"min_ms":0.393,"avg_ms":0.462,"max_ms":0.496,"jitter_ms":0.036},"internet":{"gstatic":{"ok":true,"connect_ms":4.4,"tls_ms":220.4,"total_ms":300.4},"cloudflare":{"ok":true,"connect_ms":2.3,"tls_ms":202.7,"total_ms":268.7}},"dns_ms":0.7,"host":{"cpu_some10":86.0,"io_some10":0.0}}
+{"at":"2026-11-09T22:18:03Z","gateway_ip":"192.168.8.1","gateway":{"loss_pct":0.0,"min_ms":0.393,"avg_ms":0.462,"max_ms":0.496,"jitter_ms":0.036},"internet":{"gstatic":{"ok":true,"connect_ms":4.4,"tls_ms":220.4,"total_ms":300.4,"lookup_ms":1.0,"remote_ip":"142.250.72.99"},"cloudflare":{"ok":true,"connect_ms":2.3,"tls_ms":202.7,"total_ms":268.7,"lookup_ms":0.8,"remote_ip":"104.16.123.96"}},"dns_ms":0.7,"host":{"cpu_some10":86.0,"io_some10":0.0}}
 ```
 
 | Field | Meaning |
@@ -76,10 +76,11 @@ between separators (the retired Python probe's exact form):
 | `dns_ms` | resolution time in milliseconds, or `null` when the lookup failed |
 | `host` | how busy this machine was at the row: `cpu_some10` and `io_some10` are the kernel PSI `some avg10` percentages from `/proc/pressure/cpu` and `/proc/pressure/io`, each `null` when unread. A slow handshake on a busy host is not an uplink problem; the window reads them together. Added in 0.2.0. |
 
-A site object is either `{"ok":true,"connect_ms":…,"tls_ms":…,"total_ms":…,"lookup_ms":…}`
+A site object is either `{"ok":true,"connect_ms":…,"tls_ms":…,"total_ms":…,"lookup_ms":…,"remote_ip":"…"}`
 (the three timings present, one decimal place; `lookup_ms` is curl's
 `%{time_namelookup}`, the name lookup alone, and is omitted when it did not
-parse) or
+parse; `remote_ip` is curl's `%{remote_ip}`, the validated IP address of the
+socket peer) or
 `{"ok":false,"curl_exit":N}` (curl's exit code; `-1` when curl could not be
 run at all). A failed site never carries timings, and a successful site never
 carries `curl_exit`.

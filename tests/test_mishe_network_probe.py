@@ -69,8 +69,9 @@ def test_row_has_the_python_shape(tmp_path):
     assert set(row["internet"]) == {"gstatic", "cloudflare"}
     for site in row["internet"].values():
         if site["ok"]:
-            # lookup_ms (curl's name lookup) is optional: CONTRACT.md omits it when it did not parse.
-            assert set(site) - {"lookup_ms"} == {"ok", "connect_ms", "tls_ms", "total_ms"}
+            # lookup_ms is optional if curl did not parse it; remote_ip is required by contract.
+            assert set(site) - {"lookup_ms"} == {"ok", "connect_ms", "tls_ms", "total_ms", "remote_ip"}
+            assert isinstance(site["remote_ip"], str)
             for key in ("connect_ms", "tls_ms", "total_ms", "lookup_ms"):
                 if key not in site:
                     continue

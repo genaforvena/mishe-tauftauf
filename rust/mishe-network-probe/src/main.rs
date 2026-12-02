@@ -24,7 +24,7 @@ const INTERNET: [(&str, &str, u16); 2] = [
     ("cloudflare", "https://www.cloudflare.com/cdn-cgi/trace", 200),
 ];
 const DNS_NAME: &str = "www.wikipedia.org";
-const CURL_FMT: &str = "%{http_code} %{time_connect} %{time_appconnect} %{time_total} %{time_namelookup}";
+const CURL_FMT: &str = "%{http_code} %{time_connect} %{time_appconnect} %{time_total} %{time_namelookup} %{remote_ip}";
 
 /// Exit codes of the contract.
 const EXIT_OK: i32 = 0;
@@ -112,6 +112,8 @@ struct Site {
     /// curl `%{time_namelookup}`: the name lookup alone, so a slow connect can be split into
     /// "the resolver answered slowly" and "the TCP connect was slow".
     lookup_ms: Option<f64>,
+    /// curl `%{remote_ip}`: the socket peer used for this HTTPS request.
+    remote_ip: Option<String>,
 }
 
 struct Row {
@@ -231,6 +233,7 @@ fn fetch(name: &str, url: &str, expected: u16) -> Result<Site, String> {
             tls_ms: None,
             total_ms: None,
             lookup_ms: None,
+            remote_ip: None,
         });
     }
     let lookup_ms = lookup(&stdout);
@@ -246,6 +249,7 @@ fn fetch(name: &str, url: &str, expected: u16) -> Result<Site, String> {
                 tls_ms: None,
                 total_ms: None,
                 lookup_ms: None,
+                remote_ip: None,
             })
         }
     };
@@ -257,6 +261,7 @@ fn fetch(name: &str, url: &str, expected: u16) -> Result<Site, String> {
         tls_ms: Some(tls),
         total_ms: Some(total),
         lookup_ms,
+        remote_ip: remote_ip(&stdout),
     })
 }
 
@@ -267,13 +272,13 @@ fn site_ok(stdout: &str, code: Option<i32>, expected: u16) -> bool {
         return false;
     }
     let parts: Vec<&str> = stdout.split_whitespace().collect();
-    parts.len() == 5 && parts[0] == expected.to_string()
+    parts.len() == 6 && parts[0] == expected.to_string() && remote_ip(stdout).is_some()
 }
 
 /// The three timings of curl's `-w` line, in milliseconds with one decimal.
 fn timings(stdout: &str) -> Option<(f64, f64, f64)> {
     let parts: Vec<&str> = stdout.split_whitespace().collect();
-    if parts.len() != 5 {
+    if parts.len() != 6 {
         return None;
     }
     let connect = parts[1].parse::<f64>().ok().map(|v| round1(v * 1000.0))?;
@@ -286,10 +291,19 @@ fn timings(stdout: &str) -> Option<(f64, f64, f64)> {
 /// `None` when it does not parse: the site is still measured, the lookup just is not known.
 fn lookup(stdout: &str) -> Option<f64> {
     let parts: Vec<&str> = stdout.split_whitespace().collect();
-    if parts.len() != 5 {
+    if parts.len() != 6 {
         return None;
     }
     parts[4].parse::<f64>().ok().map(|v| round1(v * 1000.0))
+}
+
+/// Curl's socket peer, accepted only when it is a valid IPv4 or IPv6 address.
+fn remote_ip(stdout: &str) -> Option<String> {
+    let parts: Vec<&str> = stdout.split_whitespace().collect();
+    if parts.len() != 6 || parts[5].parse::<std::net::IpAddr>().is_err() {
+        return None;
+    }
+    Some(parts[5].to_string())
 }
 
 /// DNS resolution time through the home resolver.
@@ -364,6 +378,9 @@ fn json_row(row: &Row) -> String {
             }
             if let Some(v) = site.lookup_ms {
                 let _ = write!(out, ",\"lookup_ms\":{}", json_f64(v));
+            }
+            if let Some(ip) = &site.remote_ip {
+                let _ = write!(out, ",\"remote_ip\":{}", json_str(ip));
             }
             out.push('}');
         } else {
