@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detect recent wake streams overflowing or approaching a hard cap without a yield.
+"""Detect recent wake streams looping or approaching a hard cap without a yield.
 
 ``failed-mishe-wake-*`` only fires when a wake process exits, so a wake stuck in a compaction
 loop (context overflows, the model stops on ``length``, compaction runs again) is invisible until
@@ -7,12 +7,13 @@ the engine cuts it.  The 2026-11-27 pub wake (16:53Z) overflowed three times and
 before it yielded; no detector read its stream while it was overflowing.
 
 An overflow is two length stops or context-full compactions in total, three threshold handoffs,
-or one length-recovery give-up. An overflowing stream written within ``ACTIVE_S`` is RED if its
-tail shows no yield command and it has no completion receipt. A matching work receipt records
+or one length-recovery give-up. Twenty assistant turns without visible prose on Inkling is also
+a tool-only loop. A looping stream written within ``ACTIVE_S`` is RED if its tail shows no yield
+command and it has no completion receipt. A matching work receipt records
 the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
 visible in the history for ``WINDOW_S``.
 
-Exit: 0 GREEN, 2 RED (a recent unclosed overflow or long-running wake has no yield), 3 UNKNOWN
+Exit: 0 GREEN, 2 RED (a recent unclosed loop or long-running wake has no yield), 3 UNKNOWN
 (the wake directory or a relevant stream or receipt could not be read).
 """
 import argparse
@@ -36,6 +37,8 @@ LONG_WAKE_S = 25 * 60  # ten minutes before the common 35-minute engine hard cap
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
 MIN_HANDOFFS = 3
+INKLING_TOOL_ONLY_TURNS = 20
+INKLING_ENGINE = "inkling-local/inkling-2-mini"
 
 YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|when)')
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
@@ -60,13 +63,13 @@ def _tail_text(path):
 
 
 def scan(path):
-    """Return (length_turns, compactions, handoffs, yielded, gave_up, engine) for one stream tail.
+    """Return stream-shape counts and engine for one stream tail.
 
     ``engine`` is the provider/model of the first assistant turn in the tail, or "". A reader
     triaging a RED has to see that the loop is on a candidate already known to discard wakes;
     the 2026-11-30 senses wake ran 43 min on inkling-2-mini after two earlier hard caps on it.
     """
-    length_turns = compactions = handoffs = gave_up = 0
+    length_turns = compactions = handoffs = gave_up = assistant_turns = prose_chars = 0
     yielded = False
     engine = ""
     for line in _tail_text(path).splitlines():
@@ -91,7 +94,19 @@ def scan(path):
             gave_up += 1
         if not yielded and YIELD_RE.search(line):
             yielded = True
-    return length_turns, compactions, handoffs, yielded, gave_up, engine
+        if '"type":"message_end"' in line:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                event = None
+            message = event.get("message") if isinstance(event, dict) else None
+            if isinstance(message, dict) and message.get("role") == "assistant":
+                assistant_turns += 1
+                content = message.get("content")
+                if isinstance(content, list):
+                    prose_chars += sum(len(block.get("text", "")) for block in content
+                                       if isinstance(block, dict) and isinstance(block.get("text"), str))
+    return length_turns, compactions, handoffs, yielded, gave_up, engine, assistant_turns, prose_chars
 
 
 def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
@@ -147,7 +162,8 @@ def evaluate(wakes_dir, now):
             age = abs(now - path.stat().st_mtime)
             if age > WINDOW_S:
                 continue
-            length_turns, compactions, handoffs, yield_command, gave_up, engine = scan(path)
+            (length_turns, compactions, handoffs, yield_command, gave_up, engine,
+             assistant_turns, prose_chars) = scan(path)
             overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up)
             started_at = wake_started_at(key, now)
             elapsed = wake_elapsed(key, now, age)
@@ -155,7 +171,9 @@ def evaluate(wakes_dir, now):
                 unavailable.append(f"{key}: active wake start time is missing or invalid")
                 continue
             long_active = age <= ACTIVE_S and started_at is not None and now - started_at >= LONG_WAKE_S
-            if not overflowing and not long_active:
+            tool_only_loop = (engine == INKLING_ENGINE and assistant_turns >= INKLING_TOOL_ONLY_TURNS
+                              and prose_chars == 0)
+            if not overflowing and not long_active and not tool_only_loop:
                 continue
             record = completion(path, key)
         except (OSError, ValueError) as exc:
@@ -171,7 +189,9 @@ def evaluate(wakes_dir, now):
             outcome = "yielded" if record["claimed_result"] is not None else "exited without a yield"
             history.append(f"{wake}: {outcome} ({counts})")
         elif age <= ACTIVE_S and not yield_command:
-            if overflowing:
+            if tool_only_loop:
+                hits.append(f"{wake}: {assistant_turns} assistant turns without prose on {engine}")
+            elif overflowing:
                 hits.append(f"{wake}: {counts}")
             elif elapsed >= LONG_WAKE_S:
                 hits.append(f"{wake}: long-running wake without a yield command or completion receipt; "
@@ -180,7 +200,7 @@ def evaluate(wakes_dir, now):
             outcome = "yield command seen" if yield_command else "no yield command seen"
             history.append(f"{wake}: {outcome}, completion unconfirmed ({counts})")
     if hits:
-        msg = (f"wake-compaction-loop: RED {len(hits)} recent wake stream(s) overflowed or ran long "
+        msg = (f"wake-compaction-loop: RED {len(hits)} recent wake stream(s) looped or ran long "
                "without a yield command or completion -> " + "; ".join(hits))
         if unavailable:
             msg += "; unavailable evidence: " + "; ".join(unavailable)
@@ -188,7 +208,7 @@ def evaluate(wakes_dir, now):
     if unavailable:
         return 3, "wake-compaction-loop: UNKNOWN unavailable evidence: " + "; ".join(unavailable)
     message = (f"wake-compaction-loop: GREEN no streams written in the last {ACTIVE_S // 60} min "
-               "show an overflow without a yield command or completion")
+        "show a loop without a yield command or completion")
     if history:
         message += (f"; overflow history ({WINDOW_S // 3600} h): {len(history)} wake(s) -> "
                     + "; ".join(history))
