@@ -79,6 +79,7 @@ def tally(events, now, window):
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS):
     """Return (exit_code, message, stable incident digest)."""
     rows = []
+    malformed = sum(event is None for event in events)
     for key, slot in tally(events, now, window).items():
         total = slot["cuts"] + slot["yielded"]
         if total == 0 or slot["cuts"] < min_cuts:
@@ -88,6 +89,9 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             continue
         rows.append((key, slot, share))
     if not rows:
+        if malformed:
+            return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
+                       "in retained tail; cannot tell whether a candidate is burning slots"), None
         return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
                    f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
                    f"{window // 3600} h"), None
@@ -101,7 +105,9 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                      + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
-    return 2, f"route-burn: {len(rows)} candidate(s) burning engine slots -> " + "; ".join(parts), digest
+    uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""
+    return 2, (f"route-burn: {len(rows)} candidate(s) burning engine slots -> "
+               + "; ".join(parts) + uncertainty), digest
 
 
 def main(argv=None):

@@ -100,6 +100,8 @@ count, the yield count, the roles it burned, the newest cut's age and the count 
 no-yield outcomes. Only a cut at the engine hard cap counts: a quota exit or an aborted request
 may not have spent the whole slot. Both `wake-waste` cause classes and the `wake-compaction-loop`
 stream counts still carry the cause of a single burn; this duty makes the repetition visible.
+If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
+burns stay RED and report the malformed-row count as context.
 
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
