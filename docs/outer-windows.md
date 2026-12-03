@@ -35,9 +35,10 @@ landing while another promotion held the single path waits for that run to finis
 for the next cadence tick; one landing with no run in flight waits only for the tick and
 settle bound. Read that split, not the combined mean, for dispatch latency — a large mean
 can be mostly commits waiting on a busy path, so the lever is promotion cycle time, not the
-cadence tick. The split gives a failed run its best recorded end (a rollback end, or its
-check stamp as a lower bound), so that run still counts as occupying the path. Look for an
-UNKNOWN record inside the gap before blaming a failed attempt.
+cadence tick. For a failed run that acquired the path, the split uses its best recorded end
+(a rollback end, or its check stamp as a lower bound), so the run still counts as occupying
+the path. It excludes `delivery-busy` admission refusals, which never acquired the path.
+Look for an UNKNOWN record inside the gap before blaming a failed attempt.
 The `waiting for wakes (fence)` row is broken out below into quiet gaps (under a second),
 polled fences where the gap fell inside the quiet poll, and hold-waits that wait for a
 running wake to release the shared dispatch lock. The overlap, wake-start and
