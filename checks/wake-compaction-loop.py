@@ -7,8 +7,8 @@ the engine cuts it.  The 2026-11-27 pub wake (16:53Z) overflowed three times and
 before it yielded; no detector read its stream while it was overflowing.
 
 An overflow is two length stops or context-full compactions in total, three threshold handoffs,
-or one length-recovery give-up. Twenty assistant turns without visible prose on Inkling is also
-a tool-only loop. A looping stream written within ``ACTIVE_S`` is RED if its tail shows no yield
+or one length-recovery give-up. Twenty assistant turns without visible prose on any engine is
+also a tool-only loop. A looping stream written within ``ACTIVE_S`` is RED if its tail shows no yield
 command and it has no completion receipt. A matching work receipt records
 the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
 visible in the history for ``WINDOW_S``.
@@ -37,8 +37,11 @@ LONG_WAKE_S = 25 * 60  # ten minutes before the common 35-minute engine hard cap
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
 MIN_HANDOFFS = 3
-INKLING_TOOL_ONLY_TURNS = 20
-INKLING_ENGINE = "inkling-local/inkling-2-mini"
+TOOL_ONLY_TURNS = 20
+# The shape is engine-independent: the 2026-12-02 24 h cut streams wrote zero prose past 20 assistant
+# turns on mistral-large (4 of 8 cuts), nemotron (4 of 4), minimax (3 of 3), inkling (5 of 6) and
+# step-5-preview (1 of 2), while no yielded wake on any engine did (64 checked). The earlier
+# inkling-only gate hid 12 of those 17 tool-only cuts from the one duty that reads live streams.
 
 YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|when)')
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
@@ -171,7 +174,7 @@ def evaluate(wakes_dir, now):
                 unavailable.append(f"{key}: active wake start time is missing or invalid")
                 continue
             long_active = age <= ACTIVE_S and started_at is not None and now - started_at >= LONG_WAKE_S
-            tool_only_loop = (engine == INKLING_ENGINE and assistant_turns >= INKLING_TOOL_ONLY_TURNS
+            tool_only_loop = (bool(engine) and assistant_turns >= TOOL_ONLY_TURNS
                               and prose_chars == 0)
             if not overflowing and not long_active and not tool_only_loop:
                 continue

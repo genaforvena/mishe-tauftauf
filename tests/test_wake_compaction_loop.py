@@ -204,11 +204,38 @@ def test_running_inkling_tool_only_loop_is_red_before_handoff_threshold(wakes):
     started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
     turn = ('{"type":"message_end","message":{"role":"assistant","content":'
             '[{"type":"tool_use","name":"bash","input":{}}]}}\n')
-    write_wake(wakes, started_ns, "genome", ASSISTANT + turn * module.INKLING_TOOL_ONLY_TURNS, age_s=60)
+    write_wake(wakes, started_ns, "genome", ASSISTANT + turn * module.TOOL_ONLY_TURNS, age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 2
     assert "20 assistant turns without prose" in message
     assert "inkling-local/inkling-2-mini" in message
+
+
+def test_running_mistral_tool_only_loop_is_red(wakes):
+    """The 2026-12-02 cut streams show the shape on every engine, not only Inkling."""
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    head = ('{"type":"message_start","message":{"role":"assistant",'
+            '"provider":"nvidia","model":"mistralai/mistral-large-4-1t-a52b"}}\n')
+    turn = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"tool_use","name":"bash","input":{}}]}}\n')
+    write_wake(wakes, started_ns, "genome", head + turn * module.TOOL_ONLY_TURNS, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "20 assistant turns without prose" in message
+    assert "nvidia/mistralai/mistral-large-4-1t-a52b" in message
+
+
+def test_a_tool_only_stream_without_an_engine_name_is_not_red(wakes):
+    """A stream with no assistant engine line cannot be attributed to a candidate: not a loop hit."""
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    turn = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"tool_use","name":"bash","input":{}}]}}\n')
+    write_wake(wakes, started_ns, "genome", turn * (module.TOOL_ONLY_TURNS + 5), age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code != 2
+    assert "without prose" not in message
 
 
 def test_running_inkling_with_visible_prose_is_not_tool_only_red(wakes):
@@ -216,7 +243,7 @@ def test_running_inkling_with_visible_prose_is_not_tool_only_red(wakes):
     started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
     turn = ('{"type":"message_end","message":{"role":"assistant","content":'
             '[{"type":"text","text":"Checking the result."}]}}\n')
-    write_wake(wakes, started_ns, "genome", ASSISTANT + turn * module.INKLING_TOOL_ONLY_TURNS, age_s=60)
+    write_wake(wakes, started_ns, "genome", ASSISTANT + turn * module.TOOL_ONLY_TURNS, age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
     assert "without prose" not in message

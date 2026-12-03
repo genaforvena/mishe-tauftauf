@@ -86,8 +86,11 @@ processes or pending reconciliation. A later yield can reconcile the dispatch wh
 stay RED until the incident ages out; a reported running job was running when the wake was cut.
 Read the current dispatch and later yield receipts to establish recovery separately.
 
-`wake-compaction-loop` also flags a recently written active Inkling stream after 20 assistant
-turns with no visible prose and no yield command or completion receipt. It warns as well when a recently written
+`wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
+turns with no visible prose and no yield command or completion receipt. The shape is not engine-specific:
+in the 24 h of cut streams to 2026-12-02 23:43Z, 17 of 23 hard-cap cuts wrote no prose at all
+(mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3, inkling 5 of 6, step-5-preview 1 of 2) while no
+yielded wake on any engine passed 20 turns without prose. It warns as well when a recently written
 stream belongs to a wake at least 25 minutes old with no yield command or completion receipt. That
 is an early warning before the common 35-minute cap, not a verdict that the long investigation is
 wasted. A missing or invalid start time on such an active non-overflowing stream is UNKNOWN.
