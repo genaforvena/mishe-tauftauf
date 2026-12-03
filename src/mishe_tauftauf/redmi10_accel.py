@@ -75,7 +75,10 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
     age = raw_age - (lag or 0.0)
     end = now
     start = end - WINDOW_S
-    covered = _bins_covered(valid_epochs, start, end)
+    # Coverage describes host-time bins too: shift historical phone stamps by
+    # the same live-measured lag used to establish the newest row's age.
+    effective_valid_epochs = [epoch + (lag or 0.0) for epoch in valid_epochs]
+    covered = _bins_covered(effective_valid_epochs, start, end)
     coverage = (sum(covered) / len(covered)) if covered else 0.0
     gap_bins = _longest_gap_bins(covered)
     summary = (f"window={WINDOW_S // 3600}h covered_bins={sum(covered)}/{len(covered)} "

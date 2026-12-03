@@ -1,3 +1,5 @@
+import os
+
 from mishe_tauftauf.redmi10_accel import BIN_S, SENSE_ID, read_redmi10_accel_coverage
 
 NOW = 1793964600.0
@@ -28,6 +30,29 @@ def test_fresh_valid_acceleration_across_window_is_verified(tmp_path):
     assert out["id"] == SENSE_ID and out["state"] == "verified"
     assert out["coverage"] == 1.0 and out["longest_gap_bins"] == 0
     assert out["row_age_s"] <= 5
+
+
+def test_live_phone_lag_shifts_valid_rows_into_host_time_bins(tmp_path):
+    # Thirty phone stamps map just before the window, but their effective host
+    # times land in its first bin. Two recent rows establish a 300s live lag.
+    host_bin_start = START
+    rows = [
+        f"{i + 1} {host_bin_start + 5 + i * 5 - 300} acceleration x=0.1 y=0.0 z=9.8 accuracy=3"
+        for i in range(30)
+    ]
+    rows.extend([
+        f"31 {NOW - 305} light lux=5.0 accuracy=3",
+        f"32 {NOW - 300} acceleration x=0.1 y=0.0 z=9.8 accuracy=3",
+    ])
+    path = write(tmp_path, rows)
+    os.utime(path, (NOW, NOW))
+
+    out = read_redmi10_accel_coverage(path, now=NOW)
+
+    assert out["state"] == "verified"
+    assert out["phone_stamp_lag_s"] == 300
+    assert out["covered_bins"] == 1
+    assert out["sample"].startswith("acceleration fresh")
 
 
 def test_stale_stretch_is_a_gap_never_still(tmp_path):
