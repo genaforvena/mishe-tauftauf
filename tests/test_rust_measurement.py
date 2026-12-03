@@ -699,7 +699,7 @@ def _child_reading(tmp_path, feed_source):
     env["PYTHONPATH"] = str(tmp_path)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     proc = subprocess.run(
-        [sys.executable, "-c", mod.CHILD, str(tmp_path), "probe"],
+        [sys.executable, "-c", mod.CHILD, str(tmp_path), "probe", "live"],
         capture_output=True, text=True, timeout=60, env=env)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -735,6 +735,33 @@ def test_child_cpu_is_attributed_to_each_executable(tmp_path):
     assert reading["cpu_pressure_some_avg10_after"] is not None
     assert reading["io_pressure_some_avg10_before"] is not None
     assert reading["io_pressure_some_avg10_after"] is not None
+
+
+@pytest.mark.parametrize("cache_result, expected", [(object(), False), (None, True)])
+def test_live_child_observes_the_persisted_role_cache_result(tmp_path, cache_result, expected):
+    # This fake isolates the observer contract: only an actual cache-loader
+    # call can establish hit/miss; a result outside that branch stays UNKNOWN.
+    source = (
+        "class Feed:\n"
+        "    def __init__(self, home): pass\n"
+        "    def _load_role_cache(self, *args): return CACHE_RESULT\n"
+        "    def role_entries(self, role, _force_full=False):\n"
+        "        if not _force_full: self._load_role_cache(None, role, None)\n"
+        "        return [1]\n"
+    ).replace("CACHE_RESULT", "None" if cache_result is None else "object()")
+    reading = _child_reading(tmp_path, source)
+    assert reading["role_cache_miss"] is expected
+
+
+def test_live_child_leaves_cache_state_unknown_when_cache_branch_is_not_reached(tmp_path):
+    source = (
+        "class Feed:\n"
+        "    def __init__(self, home): pass\n"
+        "    def _load_role_cache(self, *args): raise AssertionError('not called')\n"
+        "    def role_entries(self, role, _force_full=False): return [1]\n"
+    )
+    reading = _child_reading(tmp_path, source)
+    assert reading["role_cache_miss"] is None
 
 
 def test_fold_context_publishes_io_and_memory_pressure_separately():
@@ -818,11 +845,11 @@ def test_live_variant_observes_a_missing_cache_before_the_rebuild(tmp_path):
 
     cold = run(tmp_path, "--max-load", "100000")
     assert cold.returncode == 0, cold.stderr
-    assert "view equal, cache UNKNOWN" in cold.stdout
+    assert "view equal, cache MISS" in cold.stdout
 
     warm = run(tmp_path, "--max-load", "100000")
     assert warm.returncode == 0, warm.stderr
-    assert "view equal, cache UNKNOWN" in warm.stdout
+    assert "view equal, cache hit" in warm.stdout
 
 
 def test_cached_view_disagreeing_with_the_rebuild_is_red(tmp_path):

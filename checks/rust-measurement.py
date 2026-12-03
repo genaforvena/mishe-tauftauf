@@ -21,6 +21,9 @@ For each role a fresh child first reads the existing role cache the way a wake
 does. The forced full fold runs second because it can replace that cache.
 When the ordinary read also folds, it can warm the verified-record store before
 the forced read, so both readings retain their own costs and diagnostics.
+The live child observes whether the real `_load_role_cache` call returned a
+projection (hit) or `None` (miss); if the read skipped that branch, cache state
+stays UNKNOWN. This wrapper only records the return value and passes it through.
 The two readings must agree on `view_digest` and `entries`. A disagreement on a
 still tape is RED; a disagreement on a moving tape is UNKNOWN.
 
@@ -162,6 +165,22 @@ if hasattr(os, "wait4"):
 from mishe_tauftauf.feed import Feed
 import mishe_tauftauf.feed as feed_module
 
+# Observe the persisted-cache decision made by the real role_entries call in
+# this fresh process. A method invocation returning a projection is a hit; a
+# None result is a miss. If the checkpoint is invalid, the tape is absent, or
+# forced mode skips the cache branch, leave the observation UNKNOWN.
+_role_cache_miss = None
+if hasattr(feed_module.Feed, "_load_role_cache"):
+    _load_role_cache = feed_module.Feed._load_role_cache
+
+    def _observing_load_role_cache(self, *args, **kwargs):
+        global _role_cache_miss
+        result = _load_role_cache(self, *args, **kwargs)
+        _role_cache_miss = result is None
+        return result
+
+    feed_module.Feed._load_role_cache = _observing_load_role_cache
+
 # Observe the existing decision stream at the Python boundary. This wrapper
 # leaves framing and verification untouched; it only counts the contract lines
 # the production drain already reads. No decision lines means verification was
@@ -249,7 +268,7 @@ print(json.dumps({
         if hasattr(os, "wait4") else None),
     "record_decisions": (_record_decisions if sum(_record_decisions.values()) else None),
     "checkpoint_rebuilt": None,
-    "role_cache_miss": None,
+    "role_cache_miss": _role_cache_miss,
     "cpu_pressure_some_avg10_before": p0,
     "cpu_pressure_some_avg10_after": p1,
     "io_pressure_some_avg10_before": i0,
