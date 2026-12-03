@@ -295,6 +295,50 @@ def _recheck_servable(entry) -> bool:
     return any(isinstance(role, str) and role for role in entry.get("subscribers", ()))
 
 
+def _expired_healthy_dispositions(home: Path, sigdir: Path, registry: dict, now: float):
+    """List expired known answers whose registered signal is currently healthy.
+
+    This is a hygiene measurement, not a verdict: an expired answer must never hide
+    a RED/UNKNOWN finding, and an unreadable or absent reading is not healthy.
+    Unregistered records (for example release-review history) are outside this
+    signal-specific count.
+    """
+    try:
+        import sys
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        if not (Path(home) / "dispositions").is_dir():
+            return None, [], 1
+        from mishe_tauftauf import dispositions
+        rows = dispositions.listing(Path(home), now=now)
+    except Exception:  # noqa: BLE001 - preserve coverage verdict when the metric is unavailable
+        return None, [], 1
+    matching = []
+    unreadable = 0
+    for row in rows:
+        if row.get("state") == "unreadable":
+            unreadable += 1
+            continue
+        if row.get("kind") != "known" or row.get("expired") is not True:
+            continue
+        name = row.get("key")
+        if not isinstance(name, str) or name not in registry:
+            continue
+        entry = registry[name]
+        max_age = entry.get("max_age") if isinstance(entry, dict) else None
+        seen = _seen_at(sigdir, name)
+        if (not isinstance(max_age, (int, float)) or max_age <= 0
+                or seen is None or now - seen > max_age):
+            continue
+        reading = _read_json(sigdir / f"{name}.json")
+        if not isinstance(reading, dict):
+            continue
+        if reading.get("value") in ("GREEN", "VERIFIED"):
+            matching.append(name)
+    return len(matching), sorted(matching), unreadable
+
+
 def run(home: Path, now: float, *, repo: Path | None = None,
         sigdir: Path | None = None) -> tuple[int, dict]:
     repo = repo or Path(__file__).resolve().parent.parent
@@ -488,6 +532,18 @@ def run(home: Path, now: float, *, repo: Path | None = None,
     detail_lines.append(dark_note)
     if dark_note.startswith("provider verdicts unmeasured"):
         counts["notes"].append(dark_note)
+
+    expired_healthy, expired_healthy_names, unreadable_dispositions = \
+        _expired_healthy_dispositions(Path(home), sigdir, registry, now)
+    if expired_healthy is not None:
+        counts["expired_healthy_dispositions"] = expired_healthy
+        detail_lines.append("expired-known-on-healthy-signal: "
+                            f"{expired_healthy}"
+                            + (f" ({', '.join(expired_healthy_names[:8])})"
+                               if expired_healthy_names else ""))
+    if unreadable_dispositions:
+        counts["notes"].append("UNKNOWN disposition hygiene metric: "
+                               f"{unreadable_dispositions} unreadable record(s)")
 
     verdict = RED if causes else GREEN
     event = _event_digest(identities) if causes else None
