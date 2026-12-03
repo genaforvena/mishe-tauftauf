@@ -162,6 +162,38 @@ section yet, so a retired candidate is absent from the pane rather than
 counted in it. RouterAI is the pay-as-you-go provider for decision questions
 (System One), which is a different path from a wake.
 
+Claude candidates are not mind routes any more either. The native report stopped
+carrying its two window lines at 2026-11-30 03:12:07Z (last sample with both
+"Current session" and "Current week (all models)" was 03:00:13Z the same morning;
+421 consecutive samples by 01:40Z the same day carried no window lines, and the parser's contract
+rejects a report without them). Every `claude`/`claude-haiku-5-5` and
+`claude-opus-5-5` candidate was named in the `retired` list of
+`engine/routes.json` on 2026-12-03 by steward, so no role may select a claude
+candidate whatever its budget or credentials. The role entries stay in the
+rosters (a retirement is declarative, so the roster keeps its account of the
+route), and `choose` skips a retired key before the capacity, credential and
+eligibility checks, so a retired candidate is never selected and never cooled.
+The last routing-ledger fallback for the account (2026-12-02 12:32:53Z) names the
+underlying cause: "Claude Code can't use your Claude subscription, usually because
+a payment is past due",
+which is a credential and payment state outside the plant's grant. A claude
+candidate carried `account: null` (a safety net: no account window is read for
+admission), so the account's UNREADABLE row never gated any role and the router
+still reported GREEN; the refusal was only visible in the ledger. Retiring the
+candidates removes 63 accumulated claude refusal fallbacks (22 of them naming the
+past-due subscription), first 2026-11-27 01:38:17Z, last 2026-12-02 12:32:53Z. Every role keeps an
+admitted non-claude candidate: the assessment over all 14 roles still selects
+`codex:gpt-6-luna:codex-a` and, with that and inkling unavailable, a free omp
+candidate.
+
+What restoring a claude route requires: a native sample carrying both window
+lines again (the parser accepts it and the account leaves UNREADABLE), and a
+subscription the provider accepts. Both are observable, and neither is in the
+plant's grant, so the route returns when the evidence returns rather than on a
+schedule. The `budget` and `budget-claude` readings stay UNKNOWN while the
+account is unreadable; that is an honest UNKNOWN with a named owner, not a spend
+gate, because no role reads the claude window.
+
 The operator decision of 2026-11-11, recorded in the operator notes:
 
 - Subscription windows may be spent freely up to 50% of their weekly limit.
