@@ -14,6 +14,12 @@ tracks them. `$MISHE_SEED_HOME`, `$MISHE_TAUFTAUF_HOME` or `--home` can select a
 different initialized site home, including one in another checkout; a linked
 site keeps its own home.
 
+In brief: checks record signals, and subscribed signals or addressed messages
+can make work owed. A mind acts and records its work on its wall or in a scoped
+commit. After checks pass, the commit goes on `main`; delivery moves the running
+pin to that commit, and the installed services are then observed. The sections
+below explain each part and what happens when its evidence is missing or fails.
+
 ## Signals and recovery
 
 A *signal* is a named reading, such as the CI status or the budget, that a
