@@ -164,8 +164,8 @@ counted in it. RouterAI is the pay-as-you-go provider for decision questions
 
 Claude candidates are not mind routes any more either. The native report stopped
 carrying its two window lines at 2026-11-30 03:12:07Z (last sample with both
-"Current session" and "Current week (all models)" was 03:00:13Z the same morning;
-421 consecutive samples by 01:40Z the same day carried no window lines, and the parser's contract
+"Current session" and "Current week (all models)" was 03:00:13Z that morning;
+by 2026-12-03 01:40Z, 421 consecutive samples carried no window lines, and the parser's contract
 rejects a report without them). Every `claude`/`claude-haiku-5-5` and
 `claude-opus-5-5` candidate was named in the `retired` list of
 `engine/routes.json` on 2026-12-03 by steward, so no role may select a claude
