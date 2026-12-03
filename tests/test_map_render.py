@@ -148,6 +148,25 @@ def test_newest_frame_utc_is_published_for_the_tile_view(tmp_path):
     assert state["room_activity"]["_newest_frame_utc"] == frame
 
 
+def test_per_room_newest_frame_stamps_are_published_room_keyed(tmp_path):
+    now = _now()
+    activity = _activity({"bedroom": [_bucket(now - datetime.timedelta(minutes=20), 0.09)]})
+    activity["newest_frame_by_room"] = {"living room": _iso(now - datetime.timedelta(seconds=40)),
+                                        "bedroom": _iso(now - datetime.timedelta(hours=3))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    by_room = state["room_activity"]["_newest_frame_by_room"]
+    assert by_room["living_room"] == _iso(now - datetime.timedelta(seconds=40))
+    assert by_room["bedroom"] == _iso(now - datetime.timedelta(hours=3))
+
+
+def test_missing_per_room_frame_stamps_fail_closed(tmp_path):
+    now = _now()
+    site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(minutes=20), 0.09)]}))
+    state, _ = _render(site)
+    assert state["room_activity"]["_newest_frame_by_room"] is None
+
+
 def test_missing_newest_frame_fails_closed(tmp_path):
     now = _now()
     site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(minutes=20), 0.09)]}))

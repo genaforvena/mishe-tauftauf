@@ -290,3 +290,22 @@ def test_fresh_frames_have_small_age_and_future_rows_have_negative_age():
     assert 0 < ha.build(fresh, [], now=float(T0))["frame_age_s"] < 300
     future = _frames("living room", T0 + 600, T0 + 900, lambda t: 40.0, lambda t: True)
     assert ha.build(future, [], now=float(T0))["frame_age_s"] < 0
+
+
+def test_per_room_newest_frame_stamps_name_the_room_that_supplied_the_frame():
+    lr = _frames("living room", T0 - 120, T0 - 30, lambda t: 40.0, lambda t: True)
+    br = _frames("bedroom", T0 - 86400, T0 - 86000, lambda t: 30.0, lambda t: False)
+    report = ha.build(lr + br, [], now=float(T0))
+    by_room = report["newest_frame_by_room"]
+    lr_times = [r["captured_at_epoch_s"] for r in lr]
+    br_times = [r["captured_at_epoch_s"] for r in br]
+    assert by_room["living room"] == ha.iso_utc(max(lr_times))
+    assert by_room["bedroom"] == ha.iso_utc(max(br_times))
+    assert report["newest_frame_utc"] == by_room["living room"]
+
+
+def test_per_room_newest_frame_stamp_is_null_when_a_room_has_no_usable_frames():
+    lr = _frames("living room", T0 - 120, T0 - 30, lambda t: 40.0, lambda t: True)
+    report = ha.build(lr, [], now=float(T0))
+    assert report["newest_frame_by_room"]["bedroom"] is None
+    assert report["newest_frame_by_room"]["living room"] == report["newest_frame_utc"]

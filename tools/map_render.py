@@ -205,6 +205,8 @@ def room_activity():
         out[room] = entry
     out["_generated_utc"] = data.get("generated_utc")
     out["_newest_frame_utc"] = data.get("newest_frame_utc")
+    by_room = data.get("newest_frame_by_room")
+    out["_newest_frame_by_room"] = {k.replace(" ", "_"): v for k, v in by_room.items()} if isinstance(by_room, dict) else None
     return out
 
 

@@ -361,6 +361,32 @@ def _frame_age(act, now):
     return max(0.0, (now - when).total_seconds())
 
 
+def _room_frame_age(act, now):
+    """Age now of each room's newest camera frame, from the producer's per-room stamps.
+
+    Returns {room: age_s or None}; a missing, undated or malformed stamp for a room is
+    None (UNKNOWN), never an assumed fresh camera.
+    """
+    raw = (act or {}).get("_newest_frame_by_room")
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for room, stamp in raw.items():
+        if not isinstance(stamp, str) or not stamp:
+            out[room] = None
+            continue
+        try:
+            when = datetime.datetime.fromisoformat(stamp)
+        except ValueError:
+            out[room] = None
+            continue
+        if when.tzinfo is None:
+            out[room] = None
+            continue
+        out[room] = max(0.0, (now - when).total_seconds())
+    return out
+
+
 def _parse(text):
     try:
         return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -578,6 +604,12 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         m["status"].append("camera frame UNKNOWN (no dated frame in either room in activity.json)")
     else:
         m["status"].append("camera frame %s old (newest in either room; not room-specific health)" % _age_text(frame_age))
+    room_ages = _room_frame_age(act, now)
+    for rid, label in (("living_room", "living"), ("bedroom", "bedroom")):
+        if rid not in room_ages:
+            continue
+        age = room_ages[rid]
+        m["status"].append("camera frame %s %s (room-specific)" % (label, "UNKNOWN" if age is None else "%s old" % _age_text(age)))
     m["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
     if phone is None:
         m["status"].append("phone Redmi10 [%s] UNKNOWN (no phones row)" % _bar(None))

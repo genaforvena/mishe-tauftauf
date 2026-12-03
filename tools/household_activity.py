@@ -435,10 +435,13 @@ def build(signature_rows: list[dict], audio_rows: list[dict], now: float,
     living = frame_records(frames["living room"]) if frames["living room"] else ([], [])
     bedroom = frame_records(frames["bedroom"]) if frames["bedroom"] else ([], [])
     newest = max(float(r["captured_at_epoch_s"]) for rs in frames.values() for r in rs)
+    newest_by_room = {room: iso_utc(max((float(r["captured_at_epoch_s"]) for r in frames[room]), default=None))
+                      for room in ROOMS}
     return {"version": 1, "generated_utc": datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
             .isoformat(timespec="seconds"),
             # Freshness of the newest usable frame; a negative age is a future-dated row, not a reading.
             "newest_frame_utc": iso_utc(newest), "frame_age_s": round(now - newest, 1),
+            "newest_frame_by_room": newest_by_room,
             "method": "rooms: median consecutive-frame change /255 over gaps <= 300 s, 15-min buckets; "
                       "summary: 600 s trailing change, lamp steps, settled and quiet runs",
             "rooms": rooms, "summary": summarize(living, bedroom, blind or [], cleaning),
