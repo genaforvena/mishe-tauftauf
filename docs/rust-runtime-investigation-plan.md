@@ -852,3 +852,22 @@ whose caller cost materially exceeds the observed 0.160–0.315 CPU-s hit range
 would change this conclusion. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` and the last line of
 `rust-measurement-history.jsonl`.
+
+### 10.87 The 23:06:52Z sample repeats the hit pattern on a new pin (2026-12-03)
+
+At 23:06:52Z, release `70befc36264f76fa26d4662834ebdc3409779338` produced
+matching live and forced view digests for both roles. The ordinary reader was
+again a cache hit for senses at 0.229 CPU-s and genome at 0.160 CPU-s. Forced
+readers cost 3.495 and 3.535 CPU-s; their folds, including children, cost 7.326
+and 7.021 CPU-s. CPU PSI ranged from 4.99 to 17.04, with the guard at 4.99. No
+trigger was crossed (`over: []`), all 8 binaries matched their digests, and
+the digest pair is open only because the comparable-record user-time gap is
+23.0% under churn, not because of a digest mismatch.
+
+This is the third consecutive GREEN sample with ordinary hits, the first on a
+calmer host than 10.84–10.86. Ordinary miss frequency and cost remain UNKNOWN;
+the cache path stays unranked. A repeated ordinary miss below 10 CPU PSI whose
+caller cost materially exceeds the observed 0.160–0.315 CPU-s hit range would
+change this conclusion. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` and the last line
+of `rust-measurement-history.jsonl`.
