@@ -45,7 +45,7 @@ incident wait has the same effect. The full settlement rule is in
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary.
 
-The eight built-in signals are easy to misread from their names alone. One declared duty, `next-due-armed`, is listed separately below:
+The eight built-in signals are easy to misread from their names alone. The separately declared `next-due-armed` duty also writes a signal, and is listed below:
 
 - `dispatch` is RED when a wake stays open beyond the greater of the configured hard cap and soft deadline, plus five minutes of grace. With the default 60-minute hard cap, that is 65 minutes; an open wake inside the bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
