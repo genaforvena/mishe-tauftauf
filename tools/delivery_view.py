@@ -596,8 +596,11 @@ def promotion_end(record: dict) -> float | None:
     admission carry only ``check.at``, which is a lower bound on the release time. A run
     ending there may still have held the path after that stamp, so the split is conservative:
     it can read idle for a commit landing after a failed run's check, never busy for one
-    landing outside every recorded span.
+    landing outside every recorded span. A ``delivery-busy`` record is an admission refusal:
+    it never acquired the path, and its check timestamp is not an occupancy end.
     """
+    if record.get("phase") == "delivery-busy":
+        return None
     for key in ("delivered_at", "rollback_completed_at", "rollback_failed_at", "reviewed_at"):
         value = record.get(key)
         if type(value) in (int, float) and value > 0:

@@ -435,6 +435,12 @@ def test_failed_run_check_end_counts_as_occupancy(monkeypatch):
     assert regimes["idle"]["n"] == 0
 
 
+def test_delivery_busy_refusal_does_not_count_as_path_occupancy():
+    refused = record(created_at=3900.0, delivered_at=None, reviewed_at=None,
+                     phase="delivery-busy", check={"at": 4700.0, "code": 0}, sha="a" * 40)
+    assert view.in_flight_spans([refused]) == []
+
+
 def test_promotion_gap_measures_finish_to_next_start():
     rows = [record(created_at=1000.0, delivered_at=1500.0),
             record(created_at=2000.0, delivered_at=2400.0)]
