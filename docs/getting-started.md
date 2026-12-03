@@ -102,13 +102,9 @@ ledger` shows the most recent routing events (selections, fallbacks and outcomes
 Every edit of `SITE_HOME/engine/routes.json` MUST be atomic: write the new table to
 a sibling temporary file and `os.replace` it over the target, never rewrite the
 target in place. A wake reads the table at every start, and the reader retries a
-malformed table for up to 30 seconds. The 2026-11-30 06:00Z incident shows why the
-writer must still replace it atomically: an in-place rewrite left `routes.json`
-undecodable for about four minutes (the torn table survives as
-`SITE_HOME/engine/routes.json.torn-20261130T0600Z`), and the system1-savings producer
-hit its 90-second start timeout while loading the table. Keep a timestamped backup
-beside the file (`routes.json.pre-*.json`) before an edit; the reader's bounded retry
-is recovery for a short torn window, not a substitute for atomic replacement.
+malformed table for up to 30 seconds. That retry is recovery for a short torn
+window, not a substitute for atomic replacement. Keep a timestamped backup beside
+the file (`routes.json.pre-*.json`) before an edit.
 
 A candidate may carry `max_parallel`: the number of wakes that may use it at
 once. When the candidate is already at its cap the router skips it and the wake
