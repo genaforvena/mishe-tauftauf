@@ -774,3 +774,28 @@ retained history; today that count is 3 at 10.0 and 0 at 3.0, so the honest
 choice is the bar that keeps the comparison possible and a verdict that names
 the pressure it was measured under.
 
+### 10.83 Post-observer ordinary reads are hits, but misses remain UNKNOWN (2026-12-03)
+
+The cache observer is now present in two consecutive pinned measurements.
+At 18:01:06Z, pin `510c769909005846c9d533909050142d286731f3` reported
+`role_cache_miss: false` for ordinary senses and genome reads costing
+0.199 and 0.160 CPU-s. At 19:02:22Z, pin
+`c5b9d7a63bb7a47fade054f96b1b2db124c5948f` (a descendant of observer commit
+`ec8f8e9d1`) again reported `role_cache_miss: false`, with ordinary reads at
+0.315 and 0.221 CPU-s. Forced reads remained below the 5.0 CPU-s trigger
+(4.408 and 3.812 CPU-s), `over` stayed empty, and each forced view digest
+equalled its ordinary view digest.
+
+The 19:02Z sample is not a quiet comparison with 18:01Z: CPU PSI was
+37.62–42.60 throughout, above the 10 PSI calm bar. Across the retained
+24-hour window there are 46 ordinary readings on 19 pins, but only four
+non-null cache observations and all four are hits. The observer therefore
+establishes the hit path, not miss frequency or miss cost; both remain
+UNKNOWN.
+
+The measured Rust boundary does not move. Repeated ordinary hits cost
+0.160–0.315 CPU-s, while the 3.2–4.4 CPU-s forced folds are measurement-only
+paths. No cache seam is costly enough on the common live path to justify a
+Rust replacement yet. The next useful observation is an ordinary miss under
+comparable low pressure, not another forced-fold comparison.
+
