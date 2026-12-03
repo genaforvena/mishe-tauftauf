@@ -26,7 +26,8 @@ not an OS sandbox; use a repository and account you intend them to work in.
 
 ## 2. Install and create the site
 
-There is no install step for Mishe itself.
+Mishe runs from this checkout; there is no separate installer. The commands below
+initialize a site and build the Rust components it needs.
 
 ```sh
 git clone https://github.com/genaforvena/mishe-tauftauf.git
