@@ -22,6 +22,7 @@ camera frame UNKNOWN (no dated frame in either room in activity.json)
 activity age = newest usable 15-min bucket; bar is bucket age, not camera health
 phone Redmi10 [##########] newest row 15 s (status ok)
 phone history UNKNOWN (no usable collector rows; bar is newest-row age only)
+phone Note3 body app ok
 rssi UNKNOWN, no redmi10 rssi
 map confidence LOW
   rooms measured 0 of 2 (sizes are assumed)

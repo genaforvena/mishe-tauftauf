@@ -375,6 +375,34 @@ def test_phone_row_age_counts_from_collector_time(tmp_path):
     model = _model(_state(FRESH_ILYA), phone=phone)
     assert any("phone Redmi10" in s and "104 s" in s for s in model["status"])
 
+
+def test_note3_body_app_silence_is_named_on_the_map(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 100,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"body_app": {"status": "silent",
+                                  "reason": "Note3 body-app stream silent 50.5 days (light and RSSI)"}}}
+    path.write_text(json.dumps(row) + "\n")
+    phone = mt.read_phone_row(str(path))
+    assert phone["note3_body_app"]["status"] == "silent"
+    model = _model(_state(FRESH_ILYA), phone=phone)
+    assert any("phone Note3 body app silent" in s and "50.5 days" in s for s in model["status"])
+
+
+def test_note3_body_app_ok_when_not_silent(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 100,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"body_app": {"status": "ok"}}}
+    path.write_text(json.dumps(row) + "\n")
+    model = _model(_state(FRESH_ILYA), phone=mt.read_phone_row(str(path)))
+    assert any("phone Note3 body app ok" in s for s in model["status"])
+
+
+def test_note3_body_app_line_absent_without_phone_row():
+    model = _model(_state(FRESH_ILYA), phone=None)
+    assert not any("phone Note3 body app" in s for s in model["status"])
+
 def test_phone_stability_counts_drops_and_fresh_rows():
     t = NOW.timestamp()
     rows = [{"t": t - 600 + i * 100, "redmi10": {"status": s}}

@@ -123,8 +123,12 @@ def read_phone_row(path):
                     last = line
         row = json.loads(last)
         r = row["redmi10"]
+        note3_app = None
+        note3 = row.get("note3")
+        if isinstance(note3, dict) and isinstance(note3.get("body_app"), dict):
+            note3_app = note3["body_app"]
         phone = {"age_s": r.get("age_s"), "status": r.get("status"),
-                 "collector_t": row.get("t")}
+                 "collector_t": row.get("t"), "note3_body_app": note3_app}
         # Also fetch acceleration status from the stream log
         try:
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -633,6 +637,12 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         drops, fresh, total = stability
         m["status"].append("phone history: %d drop onsets in 7d, fresh in %d%% of %d samples; bar is newest-row age only"
                            % (drops, 100 * fresh // total, total))
+    app = (phone or {}).get("note3_body_app") if phone else None
+    if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
+        reason = str(app.get("reason") or "no receipt")
+        m["status"].append("phone Note3 body app %s: %s" % (app.get("status"), reason))
+    elif phone is not None:
+        m["status"].append("phone Note3 body app ok")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"
     m["status"].append("rssi " + rssi.replace("rssi (Redmi10): ", "").replace("rssi ", ""))
     m["status"].insert(0, "time %s" % now.strftime("%Y-%m-%d %H:%M:%SZ"))
