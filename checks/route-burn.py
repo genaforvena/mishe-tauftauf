@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import json
+import re
 import sys
 import time
 from collections import defaultdict
@@ -51,6 +52,10 @@ DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
 STREAM_SUFFIX = ".prompt.out.jsonl"
 TAIL_BYTES = 4_000_000
+# A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake that
+# hands off again and again is re-summarising its own goal, never re-answering it: the shape of the
+# 2026-12-01/02 inkling burns, which cut at the cap after 4-9 handoffs with no prose and no tool call.
+HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
 
 
 def _tail_text(path):
@@ -112,17 +117,32 @@ def diagnose_cut_wakes(home, wakes):
     A cut wake whose assistant turns are all tool calls with no prose is burning its slot in a
     tool-only loop: it never reaches an answer, so it can never yield. Counted separately from a
     wake that did write and was simply still writing when the cap landed.
+
+    A second shape needs its own measurement because the prose count cannot see it: a wake whose
+    turns carry only thinking and tool calls is not `tool-only` in the strict sense (thinking is
+    present) but is equally unable to answer, and the compaction history says why. One loop passes
+    its goal into a fresh context over and over (``action: handoff``) without a single prose turn.
+    Reporting only prose conflated that with a routing defect, so the handoff count is returned
+    alongside it: a reader can then tell "re-summarising its own goal" from "mid-answer at the cap".
     """
     read = 0
     tool_only = 0
     turns = 0
+    handoffs = 0
+    max_hops = 0
+    compact_only = 0
     for wake in dict.fromkeys(wakes):
         path = Path(home) / "wakes" / f"{wake}{STREAM_SUFFIX}"
         if not path.is_file():
             continue
         text = 0
         n = 0
+        hops = 0
+        prose_turns = 0
         for line in _tail_text(path).splitlines():
+            if HANDOFF_RE.match(line):
+                hops += 1
+                continue
             try:
                 ev = json.loads(line)
             except ValueError:
@@ -136,17 +156,25 @@ def diagnose_cut_wakes(home, wakes):
             if not isinstance(content, list):
                 continue
             n += 1
-            text += sum(len(block.get("text", "")) for block in content
+            chars = sum(len(block.get("text", "")) for block in content
                         if isinstance(block, dict) and isinstance(block.get("text"), str))
+            text += chars
+            if chars:
+                prose_turns += 1
         if not n:
             continue
         read += 1
         turns += n
+        handoffs += hops
+        max_hops = max(max_hops, hops)
+        if hops >= 2 and prose_turns == 0:
+            compact_only += 1
         if text == 0:
             tool_only += 1
     if not read:
         return None
-    return {"read": read, "tool_only": tool_only, "turns": turns}
+    return {"read": read, "tool_only": tool_only, "turns": turns,
+            "handoffs": handoffs, "max_hops": max_hops, "compact_only": compact_only}
 
 
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None):
@@ -180,11 +208,16 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         if home is not None:
             found = diagnose_cut_wakes(home, slot["cut_wakes"])
             if found:
-                causes.append(
-                    f"{key}: {found['tool_only']} of {found['read']} cut wake stream(s) with a "
-                    f"readable turn wrote no prose across {found['turns']} assistant turn(s)"
-                    + (" — tool-only loop, an engineering defect not a routing one"
-                       if found["tool_only"] == found["read"] else ""))
+                cause = (f"{key}: {found['tool_only']} of {found['read']} cut wake stream(s) with a "
+                         f"readable turn wrote no prose across {found['turns']} assistant turn(s)")
+                if found["handoffs"]:
+                    cause += (f", {found['handoffs']} handoff compaction(s) carried the goal into a "
+                              f"fresh context, {found['max_hops']} on one wake "
+                              f"({found['compact_only']} wake(s) with no prose turn "
+                              f"in the whole stream)")
+                cause += (" — tool-only loop, an engineering defect not a routing one"
+                          if found["tool_only"] == found["read"] else "")
+                causes.append(cause)
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
     uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""

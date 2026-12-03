@@ -216,6 +216,59 @@ def test_a_cut_wake_that_wrote_prose_is_not_called_tool_only(tmp_path):
     assert "engineering defect" not in message
 
 
+def _handoff_line():
+    """One threshold compaction that carries the goal into a fresh context, as the engine writes it."""
+    return json.dumps({"type": "auto_compaction_start", "reason": "threshold",
+                       "action": "handoff"}, separators=(",", ":"))
+
+
+def test_handoff_compactions_are_named_with_the_per_wake_peak(tmp_path):
+    """A burn whose cut wakes re-summarise their goal instead of answering says so, per wake.
+
+    The 2026-12-01/02 inkling cuts (4-9 handoffs, zero prose turns) read as prose-free but not as
+    tool-only: the turns carry thinking and tool calls. The cause clause separates the total from
+    the single worst wake so a triage reader sees "45 compactions, 8 on one wake", not a shape that
+    a three-wake sample with one hop each would misstate.
+    """
+    at = time.time() - 600
+    lines = _rows(at, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_handoff_line(), _tool_line(), _handoff_line(), _tool_line(),
+                                     _tool_line()])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "6 handoff compaction(s) carried the goal into a fresh context, 2 on one wake" in message
+    assert "3 wake(s) with no prose turn in the whole stream" in message
+
+
+def test_a_single_handoff_is_not_counted_as_a_compact_loop(tmp_path):
+    """One compaction is normal wake shape; the clause must not manufacture a loop from it."""
+    at = time.time() - 600
+    lines = _rows(at, "omp:x/y:-", "docs", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_handoff_line(), _tool_line()])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "3 handoff compaction(s) carried the goal into a fresh context, 1 on one wake" in message
+    assert "0 wake(s) with no prose turn in the whole stream" in message
+
+
+def test_handoffs_with_prose_turns_are_reported_but_not_compact_only(tmp_path):
+    """A wake that handed off and still wrote was looping towards an answer, not away from one."""
+    at = time.time() - 600
+    lines = _rows(at, "omp:a/b:-", "pub", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_handoff_line(), _turn_line("Half the section is written" * 20)])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "3 handoff compaction(s)" in message
+    assert "0 wake(s) with no prose turn in the whole stream" in message
+    assert "engineering defect" not in message
+
+
 def test_missing_cut_streams_leave_the_cause_absent_not_unknown(tmp_path):
     """The ledger is the source of truth; unreadable streams only drop the cause clause."""
     at = time.time() - 600
