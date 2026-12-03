@@ -4327,9 +4327,12 @@ evidence as well.
 
 Retired 1 December (`d9dcefafb`): the feed no longer exposes
 `RoleFoldObservation` or `_fold_diagnostics`, so the checker emits `null`
-for `record_decisions`, `checkpoint_rebuilt` and `role_cache_miss`, and the
-cache-state label is `UNKNOWN` instead of `hit`/`MISS`. The historical
-counts above remain valid for the samples that carried them.
+for `checkpoint_rebuilt`, and the cache-state label was `UNKNOWN` instead of
+`hit`/`MISS`. Re-observed 3 December (`ec8f8e9d1976`): the live child wraps
+the still-present `_load_role_cache` and records its return value, so
+`role_cache_miss` again reports the actual `hit`/`MISS` (UNKNOWN only when
+the cache branch is not reached); `record_decisions` was unaffected. The
+historical counts above remain valid for the samples that carried them.
 
 On 22 November, an isolated comparison confirmed the SQLite write mechanism.
 The retained verifier (`49104857`) and the installed verifier with

@@ -396,10 +396,12 @@ can warm the verified-record store before the forced fold. Compare both
 readings when attributing new verification. The hourly probe samples senses
 and genome. The miss frequency across actual wakes remains UNKNOWN.
 
-Retired 1 December (`d9dcefafb`): the feed no longer exposes the fold
-diagnostics, so `role_cache_miss` is always `null` and the checker renders
-the cache state as `UNKNOWN` rather than `hit`/`MISS`; the checker still
-compares the ordinary and forced views and stores child CPU and pressure.
+Re-observed 3 December (`ec8f8e9d1976`): the live child wraps the real
+`_load_role_cache` call and records its return value, so `role_cache_miss`
+now reports the actual `hit`/`MISS` of the persisted-cache branch; it stays
+`null` (rendered `UNKNOWN`) only when that branch is not reached (invalid
+checkpoint, missing tape, or a forced read). The checker still compares the
+ordinary and forced views and stores child CPU and pressure.
 
 ### 10.73 Observe fold attempts in wake mail (2026-11-29)
 
