@@ -491,7 +491,14 @@ def test_phone_outage_line_fails_closed(tmp_path):
 def test_phone_accel_line_names_missing_channel_beside_ok_stream():
     # The collector stream row can be ok while the accelerometer inside it is stale;
     # the line must say so instead of letting "status ok" hide the gap.
-    line = mt.phone_accel_line("/nonexistent-site", datetime.datetime.now(UTC))
+    import mishe_tauftauf.redmi10_accel as ra
+    orig = ra.read_redmi10_accel_coverage
+    ra.read_redmi10_accel_coverage = lambda **kw: {
+        "state": "unknown", "sample": "acceleration stale: newest valid row 400s old; window=3h covered_bins=0/18 coverage=0% longest_gap=180min"}
+    try:
+        line = mt.phone_accel_line("/nonexistent-site", datetime.datetime.now(UTC))
+    finally:
+        ra.read_redmi10_accel_coverage = orig
     assert line.startswith("phone Redmi10 acceleration UNKNOWN (")
 
 

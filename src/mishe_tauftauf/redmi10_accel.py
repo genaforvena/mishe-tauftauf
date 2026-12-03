@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .redmi10_stream import DEFAULT_LOG, MAX_ROW_AGE_S, _tail_lines
+from .redmi10_stream import DEFAULT_LOG, MAX_ROW_AGE_S, _tail_lines, live_clock_lag
 from .redmi10_stream_text import parse_number, parse_row
 
 SENSE_ID = "sense.body.redmi10.accel-coverage"
@@ -50,20 +50,29 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
     """Fresh-acceleration state plus window coverage for the Redmi10 stream.
 
     UNKNOWN when the log is unreadable, holds no acceleration row, or the newest
-    acceleration row is unavailable or older than MAX_ROW_AGE_S.
+    acceleration row is unavailable or older than MAX_ROW_AGE_S (after clock lag
+    correction, same as the stream reader).
     """
     base = {"id": SENSE_ID, "kind": "read", "source": str(path)}
     try:
         lines = _tail_lines(Path(path), TAIL_BYTES)
     except OSError as exc:
         return {**base, "state": "unknown", "sample": f"stream log unreadable: {exc.__class__.__name__}"}
-    accel = [row for row in (parse_row(line) for line in lines) if row is not None and row["kind"] == "acceleration"]
+    rows = [row for row in (parse_row(line) for line in lines) if row is not None]
+    if not rows:
+        return {**base, "state": "unknown", "sample": "no parseable row in the stream tail"}
+    accel = [row for row in rows if row["kind"] == "acceleration"]
     if not accel:
         return {**base, "state": "unknown", "sample": "no acceleration row in the stream tail"}
     valid_epochs = [row["epoch"] for row in accel if _valid_acceleration(row["fields"])]
     newest = max(accel, key=lambda row: row["epoch"])
     newest_valid = _valid_acceleration(newest["fields"])
-    age = now - newest["epoch"]
+    all_epochs = [row["epoch"] for row in rows]
+    newest_all = max(all_epochs)
+    raw_age = now - newest["epoch"]
+    # Use the same clock lag correction as the stream reader: compute lag from ALL rows
+    lag, write_age = live_clock_lag(path, all_epochs, newest_all, now)
+    age = raw_age - (lag or 0.0)
     end = now
     start = end - WINDOW_S
     covered = _bins_covered(valid_epochs, start, end)
@@ -82,7 +91,14 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
                 "sample": f"acceleration stale: newest valid row {age:.0f}s old; {summary}",
                 "coverage": round(coverage, 3), "covered_bins": sum(covered), "bins": len(covered),
                 "longest_gap_bins": gap_bins, "last_row_epoch": newest["epoch"]}
+    timing = {"last_row_epoch": newest["epoch"], "raw_row_age_s": round(raw_age, 1)}
+    if lag is not None:
+        timing.update(phone_stamp_lag_s=round(lag, 1), row_age_s=round(max(0.0, age), 1),
+                      last_row_effective_epoch=newest["epoch"] + lag)
+    if write_age is not None:
+        timing["file_write_age_s"] = round(write_age, 1)
     return {**base, "state": "verified",
-            "sample": f"acceleration fresh row_age={age:.0f}s; {summary}",
+            "sample": f"acceleration fresh row_age={max(0.0, age):.0f}s; {summary}",
             "coverage": round(coverage, 3), "covered_bins": sum(covered), "bins": len(covered),
-            "longest_gap_bins": gap_bins, "last_row_epoch": newest["epoch"], "row_age_s": round(age, 1)}
+            "longest_gap_bins": gap_bins, "last_row_epoch": newest["epoch"],
+            "row_age_s": round(max(0.0, age), 1), **timing}
