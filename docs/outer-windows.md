@@ -92,8 +92,9 @@ in the 24 h of cut streams to 2026-12-02 23:43Z, 17 of 23 hard-cap cuts wrote no
 (mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3, inkling 5 of 6, step-5-preview 1 of 2) while no
 yielded wake on any engine passed 20 turns without prose. It warns as well when a recently written
 stream belongs to a wake at least 25 minutes old with no yield command or completion receipt. That
-is an early warning before the common 35-minute cap, not a verdict that the long investigation is
-wasted. A missing or invalid start time on such an active non-overflowing stream is UNKNOWN.
+is an early warning ahead of the candidate's hard cap (2100 s on most routes here, 3300-4200 s on
+the top tier), not a verdict that the long investigation is wasted. A missing or invalid start
+time on such an active non-overflowing stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
