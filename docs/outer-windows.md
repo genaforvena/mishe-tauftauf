@@ -322,8 +322,10 @@ can stop hours before the stream does. The line reads the same read-only coverag
 the discovery pass uses (`read_redmi10_accel_coverage`), prints `fresh` only when the
 newest acceleration row is valid and its age is within the freshness window. That age uses
 the same accepted live phone-clock correction as the stream reader described above; a raw
-age within 120 seconds needs no correction. The 3 h coverage bins still count the original
-phone timestamps. Otherwise the line reads `UNKNOWN` with the reader's own reason and
+age within 120 seconds needs no correction. The 3 h coverage bins count host-time
+positions too: each phone stamp is shifted by the same live-measured lag before it
+lands in a bin, so the bins and the freshness age agree on one clock. Otherwise the
+line reads `UNKNOWN` with the reader's own reason and
 coverage; an unreadable log or a broken reader is `UNKNOWN`, never silence. It changes no
 verdict: it says the channel is missing, not that the phone is still.
 
