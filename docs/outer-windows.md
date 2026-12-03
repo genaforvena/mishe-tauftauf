@@ -156,6 +156,14 @@ receipt remains a separate retained incident class so its recurrence can be coun
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
 the wake's work record and stream for that.
 
+A `no yield` discard on an OMP candidate is refined further when the retained stream shows the
+model writing a tool invocation as prose instead of calling it: the cause reads
+`no yield: tool call written as prose (...)` and quotes the offending text. The 2026-12-03 22:46Z
+health wake ended with the assistant text block `read having{"path": ".../walls/health.md", ...}`
+after twelve completed tools: the engine saw a finished turn with no yield to run, and the
+discard previously read as a bare `no yield` with no cause. Structured tool calls are never read
+as prose, so the class names this shape only.
+
 For each candidate the message also carries the router's latest recorded recovery state when the
 ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
 count. Read the scope rather than inferring it from the cause: a role-only cool leaves that candidate

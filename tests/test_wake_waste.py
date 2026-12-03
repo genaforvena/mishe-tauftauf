@@ -175,6 +175,39 @@ def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label)
     assert f"1x no yield: {label}" in msg
 
 
+def test_no_yield_names_a_tool_call_written_as_prose(tmp_path):
+    # 2026-12-03 22:46Z: the health wake ended with "read ayant{"path": ...}" as assistant text.
+    # The engine saw a completed turn, the wake had already run twelve tools and could not
+    # yield; the discard read as a bare "no yield" with no cause at all.
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    events = [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_end", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": 'read ayant{"path": "/tmp/walls/health.md", "i": "Read wall"}'}]}},
+        {"type": "agent_end"},
+    ]
+    path.write_text("\n".join(map(json.dumps, events)) + "\n")
+    code, msg, _ = mod.evaluate([ev(key=DEAD, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "tool call written as prose" in msg
+
+
+def test_structured_tool_call_is_not_read_as_prose(tmp_path):
+    (tmp_path / "wakes").mkdir()
+    path = tmp_path / "wakes" / "w1.prompt.out.jsonl"
+    events = [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_end", "message": {"role": "assistant", "content": [
+            {"type": "toolCall", "name": "read", "arguments": {"path": "/tmp/walls/health.md"}}]}},
+        {"type": "agent_end"},
+    ]
+    path.write_text("\n".join(map(json.dumps, events)) + "\n")
+    code, msg, _ = mod.evaluate([ev(key=DEAD, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "tool call written as prose" not in msg
+
+
 def test_codex_no_yield_names_spent_quota(tmp_path):
     (tmp_path / "wakes").mkdir()
     path = tmp_path / "wakes" / "w1.prompt.out.jsonl"

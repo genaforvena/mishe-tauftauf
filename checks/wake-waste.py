@@ -20,6 +20,7 @@ import argparse
 import calendar
 import hashlib
 import json
+import re
 import stat
 import sys
 import time
@@ -81,6 +82,46 @@ def classify(ev):
     if ev["outcome"].startswith("timeout"):
         return "timeout"
     return "no yield"
+
+
+TOOL_CALL_TEXT_RE = re.compile(
+    r"\b(?:read|bash|grep|write|edit|glob|task|eval|wait)\b[^\n]{0,40}"
+    r"\{\s*\"(?:path|command|pattern|old_string|new_string)\"\s*:"
+)
+"""A tool call the model wrote as prose instead of calling.
+
+2026-12-03 22:46Z: the health wake wake-health-1796337591893010380 ended with the assistant
+text block ``read ayant{"path": ".../walls/health.md", "i": "..."}`` — the tool invocation
+serialized into prose instead of a toolCall. The engine saw a completed turn, the wake had
+already run twelve tools, and nothing was left to yield: the discard was classed as a bare
+"no yield" with no cause. The shape is a distinct engineering failure, so it gets its own
+cause class rather than hiding inside the generic one.
+"""
+
+
+def tool_call_as_text(stream):
+    """The assistant prose that spells a tool call as text, or None.
+
+    Only assistant text blocks are read: a real toolCall is a structured block and never
+    matches. A quoted JSON fragment in ordinary prose (a model explaining a command) does
+    match the pattern only when a tool name sits just before it, so the reading stays narrow.
+    """
+    for event in stream_events(stream):
+        if event.get("type") != "message_end":
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "text":
+                continue
+            text = block.get("text")
+            if isinstance(text, str) and TOOL_CALL_TEXT_RE.search(text):
+                return " ".join(text.split())[:120]
+    return None
 
 
 def has_yield_receipt(home, wake):
@@ -178,6 +219,14 @@ def evaluate(events, home, now):
             if not worked:
                 continue
         cause = classify(ev)
+        if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):
+            try:
+                spoken = tool_call_as_text(stream)
+            except OSError:
+                spoken = None
+                unavailable.append(f"{ev['role']} {ev['wake']}: tool-call-as-text detail unavailable")
+            if spoken:
+                cause = f"no yield: tool call written as prose ({spoken})"
         if cause == "no yield" and isinstance(key, str) and key.startswith("omp:"):
             try:
                 provider_error = opencode_go_terminal_error(stream)
