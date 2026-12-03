@@ -972,6 +972,8 @@ def bedroom_quiet_line(site, now):
     if not isinstance(buckets, list):
         return prefix + " UNKNOWN (no bedroom buckets)"
     by_hour = {}
+    by_hour_wd = {}
+    by_hour_we = {}
     dated_usable = []
     for b in buckets:
         if not isinstance(b, dict):
@@ -991,6 +993,7 @@ def bedroom_quiet_line(site, now):
                 continue
             if when.tzinfo is not None and when <= now:
                 dated_usable.append(when)
+                (by_hour_we if when.weekday() >= 5 else by_hour_wd).setdefault(hour, []).append(value)
     if not by_hour or sum(len(v) for v in by_hour.values()) < CAMERA_BIAS_MIN_BUCKETS:
         return prefix + " UNKNOWN (only %d bedroom buckets)" % sum(len(v) for v in by_hour.values())
     if not dated_usable:
@@ -998,9 +1001,17 @@ def bedroom_quiet_line(site, now):
     med = {h: statistics.median(vals) for h, vals in by_hour.items()}
     quiet_h = min(med, key=med.get)
     busiest_h = max(med, key=med.get)
-    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets, newest %.1f h old) — rhythm, not a person claim"
+    wd_med = {h: statistics.median(vals) for h, vals in by_hour_wd.items() if len(vals) >= 2}
+    we_med = {h: statistics.median(vals) for h, vals in by_hour_we.items() if len(vals) >= 2}
+    rhythm = ""
+    if wd_med and we_med:
+        wd_busy = max(wd_med, key=wd_med.get)
+        we_busy = max(we_med, key=we_med.get)
+        if wd_busy != we_busy:
+            rhythm = "; weekday peak %02dZ vs weekend peak %02dZ" % (wd_busy, we_busy)
+    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-               sum(len(v) for v in by_hour.values()),
+               sum(len(v) for v in by_hour.values()), rhythm,
                (now - max(dated_usable)).total_seconds() / 3600.0))
 
 

@@ -1018,6 +1018,31 @@ def test_bedroom_quiet_line_fails_closed(tmp_path):
     assert "only 3 bedroom buckets" in mt.bedroom_quiet_line(_quiet_site(tmp_path, thin), NOW)
 
 
+def test_bedroom_quiet_line_names_weekday_vs_weekend_peak(tmp_path):
+    # 4 weekday dates (Mon-Thu) peak at 11Z, 2 weekend dates (Sat-Sun) peak at 18Z
+    buckets = []
+    for d in ("2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"):
+        for h in range(24):
+            buckets.append({"utc": "%02d:00Z" % h, "utc_iso": "%sT%02d:00:00+00:00" % (d, h),
+                            "activity": 0.001 if h == 3 else (0.09 if h == 11 else 0.01)})
+    for d in ("2026-11-07", "2026-11-08"):
+        for h in range(24):
+            buckets.append({"utc": "%02d:00Z" % h, "utc_iso": "%sT%02d:00:00+00:00" % (d, h),
+                            "activity": 0.001 if h == 3 else (0.09 if h == 18 else 0.01)})
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "weekday peak 11Z vs weekend peak 18Z" in line
+
+
+def test_bedroom_quiet_line_omits_rhythm_when_peaks_agree(tmp_path):
+    buckets = []
+    for d in ("2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-07", "2026-11-08"):
+        for h in range(24):
+            buckets.append({"utc": "%02d:00Z" % h, "utc_iso": "%sT%02d:00:00+00:00" % (d, h),
+                            "activity": 0.001 if h == 3 else (0.09 if h == 11 else 0.01)})
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "weekday peak" not in line
+
+
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"
     hh.mkdir(parents=True, exist_ok=True)
