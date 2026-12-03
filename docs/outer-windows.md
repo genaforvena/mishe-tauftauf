@@ -333,6 +333,12 @@ line reads `UNKNOWN` with the reader's own reason and
 coverage; an unreadable log or a broken reader is `UNKNOWN`, never silence. It changes no
 verdict: it says the channel is missing, not that the phone is still.
 
+The `phone Note3 body app` line names the other phone path on the map: a `silent` or `unknown`
+body-app stream prints with its reason (for example the measured silence in days), and any other
+row prints `ok`. It fails closed — with no phone row at all the line is simply absent, never
+`ok`. Like the `NOTE3 sampler` line in the `senses` window above, this is the body-app path,
+not the adb sampler: a fresh `phone Redmi10` row never answers for it.
+
 
 The `rssi` line uses the Wi-Fi level only. A study beside it asks whether the *jitter* of the same phone's RSSI follows camera-seen activity better than the level does: the `rssi-motion` duty re-runs it hourly over 15-minute buckets and writes `senses/map/rssi-motion.json`. Every run also refreshes a senses archive of the router-station client (`senses/map/router-station-redmi10.jsonl`, the Redmi-10 rows from `network/router.jsonl`, one per poll) and writes the router-station result (`senses/map/rssi-motion-router-station.json`); the exit code follows the requested vantage only. A bucket counts as active when a room's camera activity reaches that room's own 90th percentile, the score is AUC (0.5 is chance), and the null is the same score with the RSSI shifted by whole days, so a shared daily rhythm cannot pass for a signal. The verdict is `SIGNAL`, `NO_SIGNAL` or `UNKNOWN` (missing, stale or too little data); it measures correlation with the camera, not presence or room. Beside that pooled verdict the study also writes `stratified_by_hour`: the mean over UTC hours of the per-hour AUC, under the same day-shift null, so the daily rhythm cannot carry the score. It reports `hours_used`, and the pooled verdict does not depend on it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored 0.60 against 0.48 for the level, but p was 0.12 against the day-shift null. The experiment is registered in `experiments.json` and is adopted or retired by its decision date.
 
