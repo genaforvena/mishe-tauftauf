@@ -71,6 +71,16 @@ def test_calm_pair_opens_only_above_the_user_time_gap_bar():
     assert state["max_user_gap"] > 0.20
 
 
+def test_pair_verdict_reports_maximum_pressure_across_comparable_pair():
+    mod = check_module()
+    first = _calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0, cpu=1.0, io=2.0)
+    second = _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.1, cpu=3.0, io=4.0)
+    second["readings"][0]["cpu_pressure_some_avg10_after"] = 5.0
+    state = mod.calm_pair_state([first, second])
+    assert state["max_psi"] == {"cpu": 5.0, "io": 4.0}
+    assert "max pair cpu/io psi 5/4" in state["reason"]
+
+
 def test_digest_pair_compares_across_pins_under_one_installed_binary():
     # Plan 10.80: the same-pin rule is blind while pins churn, so the digest key
     # compares the bytes that actually ran. Two different pins, one digest.
@@ -92,6 +102,7 @@ def test_digest_pair_does_not_compare_different_installed_binaries():
     state = mod.digest_pair_state(rows)
     assert state["state"] == "unknown"
     assert state["pairs"] == 0
+    assert state["max_psi"] is None
 
 
 def test_calm_pair_at_the_gap_bar_is_closed():

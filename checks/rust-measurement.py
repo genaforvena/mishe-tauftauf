@@ -562,8 +562,14 @@ def _records_digest_of(row: dict) -> str | None:
     return digest if isinstance(digest, str) and digest else None
 
 
-def _calm_pair_gaps(rows: list[dict], key_of) -> list[float]:
-    """User-time gaps over calm, same-key, equal-decision sample pairs."""
+def _calm_pair_gaps(rows: list[dict], key_of):
+    """User-time gaps and the pressure the comparable pairs ran under.
+
+    Returns (gaps, max_psi), where max_psi is the largest CPU and IO PSI seen
+    across the before/after readings of the pairs that qualified, or None when
+    no pair qualified. The verdict names the pressure it was measured under so
+    a gap that survives a calm bar is read against the pressure it ran under.
+    """
     ordered = sorted((row for row in rows
                       if isinstance(row, dict) and isinstance(row.get("measured_at"), str)),
                      key=lambda row: row["measured_at"])
@@ -574,6 +580,8 @@ def _calm_pair_gaps(rows: list[dict], key_of) -> list[float]:
             groups.setdefault(key, []).append(row)
 
     gaps = []
+    max_cpu = None
+    max_io = None
     for group in groups.values():
         for first, second in zip(group, group[1:]):
             for role in ("senses", "genome"):
@@ -587,33 +595,49 @@ def _calm_pair_gaps(rows: list[dict], key_of) -> list[float]:
                 if user_a is None or user_b is None:
                     continue
                 gaps.append(abs(user_a - user_b) / max(user_a, user_b))
-    return gaps
+                for reading in (a, b):
+                    for side in ("before", "after"):
+                        cpu = reading.get(f"cpu_pressure_some_avg10_{side}")
+                        io = reading.get(f"io_pressure_some_avg10_{side}")
+                        if _finite_number(cpu):
+                            max_cpu = cpu if max_cpu is None else max(max_cpu, cpu)
+                        if _finite_number(io):
+                            max_io = io if max_io is None else max(max_io, io)
+    max_psi = None
+    if max_cpu is not None or max_io is not None:
+        max_psi = {"cpu": max_cpu, "io": max_io}
+    return gaps, max_psi
 
 
 def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
-                history_error: str | None) -> dict:
+                history_error: str | None, max_psi: dict | None) -> dict:
     if history_error:
         return {"state": "unknown", "reason": history_error,
                 "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
-                "max_user_gap": None}
+                "max_user_gap": None, "max_psi": None}
     if not gaps:
         return {"state": "unknown", "reason": no_pair_reason,
                 "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
-                "max_user_gap": None}
+                "max_user_gap": None, "max_psi": None}
     largest = max(gaps)
     opened = largest > USER_TIME_GAP_BAR
+    pressure = ("UNKNOWN" if max_psi is None else
+                f"cpu/io psi {_fmt_pressure(max_psi['cpu'])}/"
+                f"{_fmt_pressure(max_psi['io'])}")
     return {"state": "open" if opened else "closed",
-            "reason": (f"largest comparable records user-time gap is {largest:.1%}"),
+            "reason": (f"largest comparable records user-time gap is {largest:.1%}; "
+                       f"max pair {pressure}"),
             "user_gap_bar": USER_TIME_GAP_BAR, "pairs": len(gaps),
-            "max_user_gap": largest, "key": key_name}
+            "max_user_gap": largest, "max_psi": max_psi, "key": key_name}
 
 
 def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
     """Open only on a calm, same-pin, equal-decision pair over the 20% bar."""
+    gaps, max_psi = _calm_pair_gaps(rows, _pin_of)
     state = _pair_state(
-        _calm_pair_gaps(rows, _pin_of), key_name="pin",
+        gaps, key_name="pin",
         no_pair_reason="no calm same-pin equal-decision pair in retained history",
-        history_error=history_error)
+        history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "pin")
     return state
 
@@ -626,11 +650,12 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     published same-pin verdict, because two samples under one digest may still
     differ in the caller that launched the child.
     """
+    gaps, max_psi = _calm_pair_gaps(rows, _records_digest_of)
     state = _pair_state(
-        _calm_pair_gaps(rows, _records_digest_of), key_name="records_digest",
+        gaps, key_name="records_digest",
         no_pair_reason=("no calm equal-decision pair under one installed "
                         "mishe-records digest in retained history"),
-        history_error=history_error)
+        history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "records_digest")
     return state
 
