@@ -90,10 +90,13 @@ Read the current dispatch and later yield receipts to establish recovery separat
 turns with no visible prose and no yield command or completion receipt. The shape is not engine-specific:
 in the 24 h of cut streams to 2026-12-02 23:43Z, 17 of 23 hard-cap cuts wrote no prose at all
 (mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3, inkling 5 of 6, step-5-preview 1 of 2) while no
-yielded wake on any engine passed 20 turns without prose. It warns as well when a recently written
-stream belongs to a wake at least 25 minutes old with no yield command or completion receipt. That
-is an early warning ahead of that candidate's hard cap; this site's route table currently ranges
-from 2100 to 4200 seconds. It is not a verdict that the long investigation is wasted. A missing or
+yielded wake on any engine passed 20 turns without prose. A later successful sample shows why this
+remains an early warning, not a failure verdict: on 2026-12-03, the Docs wake on Nemotron crossed 21
+turns without visible prose while active, then exited 0 and yielded `verified` four minutes after start.
+Its completion receipt cleared it from the next signal reading. The detector also warns when a recently
+written stream belongs to a wake at least 25 minutes old with no yield command or completion receipt.
+That is an early warning ahead of that candidate's hard cap; this site's route table currently ranges
+from 2100 to 4200 seconds. A RED alone does not mean the long investigation is wasted. A missing or
 invalid start time on such an active non-overflowing stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
