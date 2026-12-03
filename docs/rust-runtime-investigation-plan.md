@@ -814,3 +814,22 @@ those remain UNKNOWN. The live cache path stays unranked for Rust, and the next
 useful evidence remains an ordinary miss under comparable low pressure. The
 forced-fold threshold crossing under pressure does not change that decision.
 
+### 10.85 The threshold RED is still a forced-fold result (2026-12-03)
+
+At 21:06:18Z, the pinned sample on release
+`12918ba48b480a6f623ceb9f11cc6cd4a84cee40` reported ordinary cache hits for
+senses and genome at 0.214 and 0.178 CPU-s. Their live view digests matched
+the corresponding forced views. The senses forced reader crossed the 5.0
+CPU-s trigger at 5.061 CPU-s; its fold, including children, cost 10.476
+CPU-s. CPU PSI was already 18.2–45.22 across the measured reads, and the
+ordinary reads themselves stayed below 0.22 CPU-s. This explains the current
+measurement RED without attributing the forced-fold cost to wake traffic.
+
+The sample adds another ordinary hit, not a miss or comparable calm miss, so
+miss frequency and cost remain UNKNOWN and no Rust seam is ranked. Keep the
+cache path unranked. A repeated ordinary miss under CPU PSI below 10, with
+caller cost materially above the observed 0.160–0.315 CPU-s hit range, would
+change this decision. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` (measured at
+21:06:18Z); its `over` field is the forced-reader threshold crossing.
+
