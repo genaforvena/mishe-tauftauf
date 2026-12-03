@@ -14,11 +14,12 @@ tracks them. `$MISHE_SEED_HOME`, `$MISHE_TAUFTAUF_HOME` or `--home` can select a
 different initialized site home, including one in another checkout; a linked
 site keeps its own home.
 
-In brief: checks record signals, and subscribed signals or addressed messages
-can make work owed. A mind acts and records its work on its wall or in a scoped
-commit. After checks pass, the commit goes on `main`; delivery moves the running
-pin to that commit, and the installed services are then observed. The sections
-below explain each part and what happens when its evidence is missing or fails.
+In brief: checks record signals, and changes to subscribed signals or addressed
+messages can wake a role. A mind records its work on its wall or in a commit (a
+saved code change). After checks pass, the commit goes on the shared `main`
+branch; delivery makes that version live and checks the installed services. The
+sections below explain each part and what happens when its evidence is missing or
+fails.
 
 ## Signals and recovery
 
