@@ -29,7 +29,9 @@ owed, nothing runs.
 
 A day in Mishe: the CI signal (the latest test run on `main`) turns RED. `genome`, the role that
 owns the runtime and checks CI, is owed one wake. It starts with its charter (its standing
-mandate), its wall (its own notes) and what changed since its last wake. It reads the failing run,
+mandate), its wall (its own notes) and what changed since its last wake. This handoff is its
+*dossier*: why it woke, its charter and wall, unread mail, current signals, due intentions and
+repository changes. It reads the failing run,
 makes a scoped fix, runs the checks and ends with `mishe yield --result changed`. If it cannot fix
 the failure, it ends with `--result blocked` and a message to whoever can. A wake that ends without
 a yield is recorded as an unknown effect, and the next wake starts by working out what happened
