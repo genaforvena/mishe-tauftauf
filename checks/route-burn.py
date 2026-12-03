@@ -89,23 +89,42 @@ def tally(events, now, window):
     Only a cut counts as a burn. A ``no yield`` without a recorded reason may be a quota exit, a
     dead start or an aborted request, none of which necessarily cost the whole slot, so those stay
     out of the cut count and are reported separately as context.
+
+    Engine time is paired from the candidate's ``select`` event to its outcome. A cut normally
+    occupies the whole slot while a yield can be short, so wake count alone understates a
+    candidate that repeatedly spends full slots without answering. The time share is reported
+    only when every cut and yield has a measured duration; incomplete timing stays out of the
+    decision basis rather than biasing the share.
     """
     stats = defaultdict(lambda: {"cuts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0,
-                                 "cut_wakes": []})
+                                 "cut_wakes": [], "cut_seconds": 0.0, "yield_seconds": 0.0,
+                                 "timed_cuts": 0, "timed_yields": 0})
+    selected_at = {}
     for ev in events:
-        if ev is None or ev["event"] != "outcome":
+        if ev is None:
             continue
-        if not 0 <= now - ev["at"] <= window:
+        if ev["event"] == "select":
+            selected_at[(ev["key"], ev["role"], ev["wake"])] = ev["at"]
+            continue
+        if ev["event"] != "outcome" or not 0 <= now - ev["at"] <= window:
             continue
         slot = stats[ev["key"]]
+        started = selected_at.get((ev["key"], ev["role"], ev["wake"]))
+        duration = ev["at"] - started if started is not None and ev["at"] >= started else None
         if ev["outcome"] == "yielded":
             slot["yielded"] += 1
+            if duration is not None:
+                slot["yield_seconds"] += duration
+                slot["timed_yields"] += 1
         elif HARD_CAP_REASON in ev["reason"]:
             # A cut at the engine's ceiling: the slot was spent and nothing came of it.
             slot["cuts"] += 1
             slot["roles"].add(ev["role"])
             slot["newest"] = max(slot["newest"], ev["at"])
             slot["cut_wakes"].append(ev["wake"])
+            if duration is not None:
+                slot["cut_seconds"] += duration
+                slot["timed_cuts"] += 1
         else:
             slot["other"] += 1
     return stats
@@ -185,9 +204,16 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         total = slot["cuts"] + slot["yielded"]
         if total == 0 or slot["cuts"] < min_cuts:
             continue
-        share = slot["cuts"] / total
+        count_share = slot["cuts"] / total
+        timed = (slot["timed_cuts"] == slot["cuts"]
+                 and slot["timed_yields"] == slot["yielded"]
+                 and slot["timed_cuts"] and slot["timed_yields"])
+        time_share = slot["cut_seconds"] / (slot["cut_seconds"] + slot["yield_seconds"]) if timed else None
+        share = max(count_share, time_share) if time_share is not None else count_share
         if share < ratio:
             continue
+        slot["count_share"] = count_share
+        slot["time_share"] = time_share
         rows.append((key, slot, share))
     if not rows:
         if malformed:
@@ -201,8 +227,13 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     causes = []
     for key, slot, share in rows:
         ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
+        timing = ""
+        if slot.get("time_share") is not None:
+            timing = (f"; {slot['time_share']:.0%} of measured engine time "
+                      f"({slot['cut_seconds']:.0f}s cut, {slot['yield_seconds']:.0f}s yielded)")
         parts.append(f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
-                     f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
+                     f"({slot.get('count_share', share):.0%}) for {','.join(sorted(slot['roles']))}"
+                     + timing
                      + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
                      + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
         if home is not None:

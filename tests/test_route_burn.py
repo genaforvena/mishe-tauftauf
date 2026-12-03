@@ -29,13 +29,14 @@ def _load():
 rb = _load()
 
 
-def outcome(at, key, role, outcome="yielded", reason=""):
+def outcome(at, key, role, outcome="yielded", reason="", wake=None):
     """One routing-ledger row in the timestamp format the writer emits."""
     import datetime
 
     stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return json.dumps({"at": stamp, "event": "outcome", "key": key, "outcome": outcome,
-                       "reason": reason, "role": role, "wake": f"wake-{role}-{int(at)}"})
+                       "reason": reason, "role": role,
+                       "wake": wake or f"wake-{role}-{int(at)}"})
 
 
 def _rows(at, key, role, cut=0, yielded=0, other=0):
@@ -50,6 +51,14 @@ def _rows(at, key, role, cut=0, yielded=0, other=0):
         out.append(outcome(at, key, role, "no yield (exit 1), quota spent after acting", ""))
         at += 1
     return out
+
+
+def _select(at, key, role, wake):
+    """The candidate selection that starts one wake's measured engine time."""
+    import datetime
+
+    stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return json.dumps({"at": stamp, "event": "select", "key": key, "role": role, "wake": wake})
 
 
 def _evaluate(lines, now, window=24 * 3600, **kw):
@@ -87,6 +96,71 @@ def test_a_candidate_that_mostly_yields_stays_green():
     at = 900_000.0
     lines = _rows(at, "omp:nvidia/stepfun-ai/step-5-preview:-", "genome", cut=4, yielded=40)
     code, _message, _digest = _evaluate(lines, at + 500)
+    assert code == 0
+
+
+def test_engine_time_makes_a_costly_burn_red_below_the_count_threshold():
+    """Three full-slot cuts out of eight wakes are 38% by count but over half of engine time.
+
+    A cut occupies the whole slot while a yield can be short, so counting wakes alone hides a
+    candidate that spends most of its engine time without answering.
+    """
+    at = 900_000.0
+    key = "omp:inkling-local/inkling-2-mini:-"
+    role = "field-review"
+    lines = []
+    for index in range(3):
+        started = at + index * 5000
+        wake = f"wake-{role}-cut-{index}"
+        lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 4200, key, role, "timeout", "exceeded 4200s (hard cap)", wake))
+    for index in range(5):
+        started = at + 30_000 + index * 5000
+        wake = f"wake-{role}-yield-{index}"
+        lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 1000, key, role, "yielded", "", wake))
+    code, message, _digest = _evaluate(lines, at + 60_000)
+    assert code == 2
+    assert "3 cut(s) of 8 wake(s) (38%)" in message
+    assert "72% of measured engine time" in message
+
+
+def test_a_candidate_below_both_shares_stays_green():
+    at = 900_000.0
+    key = "omp:x/y:-"
+    role = "docs"
+    lines = []
+    for index in range(3):
+        started = at + index * 5000
+        wake = f"wake-{role}-cut-{index}"
+        lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 4200, key, role, "timeout", "exceeded 4200s (hard cap)", wake))
+    for index in range(5):
+        started = at + 30_000 + index * 5000
+        wake = f"wake-{role}-yield-{index}"
+        lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 4000, key, role, "yielded", "", wake))
+    code, _message, _digest = _evaluate(lines, at + 60_000)
+    assert code == 0
+
+
+def test_incomplete_engine_timing_uses_the_count_share():
+    at = 900_000.0
+    key = "omp:x/y:-"
+    role = "docs"
+    lines = []
+    for index in range(3):
+        started = at + index * 5000
+        wake = f"wake-{role}-cut-{index}"
+        lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 4200, key, role, "timeout", "exceeded 4200s (hard cap)", wake))
+    for index in range(5):
+        started = at + 30_000 + index * 5000
+        wake = f"wake-{role}-yield-{index}"
+        if index < 4:
+            lines.append(_select(started, key, role, wake))
+        lines.append(outcome(started + 1000, key, role, "yielded", "", wake))
+    code, _message, _digest = _evaluate(lines, at + 60_000)
     assert code == 0
 
 
