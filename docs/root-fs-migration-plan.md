@@ -170,8 +170,8 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
 - **Step 7's cost:** a checksummed verify over all three trees reads 89.4 GB on
   the source. Measured source read is 62-64 MB/s (raw partition read above; the
   `.codex` delta sustained 63.7 MB/s), so the full `-c` pass alone is
-  **~23-24 min** — it does not fit the 35-minute wake cap alongside delta and
-  flip.
+  **~23-24 min** — it does not fit inside one wake's engine time alongside
+  delta and flip.
 
 ## Measured 2026-11-17 08:47-08:53Z: the cutover scripts, self-tested
 
