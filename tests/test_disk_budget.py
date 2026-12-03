@@ -165,6 +165,27 @@ def test_prune_reclaims_a_spent_review_ladder_source(tmp_path, monkeypatch):
     assert names[0] in removed
 
 
+def test_prune_reclaims_a_payment_blocked_review_source(tmp_path, monkeypatch):
+    # A delivered release blocked on payment has no retry rung armed, so its
+    # worktree can never be read again until a later merge re-arms it (which
+    # re-reads the record, not the held tree); holding it only strands the
+    # reclaim (66 such releases held 58 trees, ~2.3 GiB, 2026-12-03).
+    home, names = _unreferenced_site(tmp_path)
+    (home / "health").mkdir()
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "blocked.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "delivered", "review_pending": True, "review_retry_state": "blocked: payment",
+    }))
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+
+    removed = disk_budget.prune_releases(home, keep=0, remove=lambda p: True)
+
+    assert names[0] in removed
+
+
 def test_prune_fails_closed_on_pending_review_without_source(tmp_path, monkeypatch):
     home, _ = _unreferenced_site(tmp_path)
     (home / "health").mkdir()

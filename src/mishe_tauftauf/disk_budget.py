@@ -179,7 +179,13 @@ def _pending_review_release_names(home: Path) -> set[str]:
     whose retry ladder is spent (``review_retry_state == "exhausted"``): no unit
     is armed or will be, so the tree can never be read again and holding it only
     strands the reclaim (15 delivered releases sat exhausted with pruned trees,
-    2026-12-01). Unknown or malformed reviewable records still fail visibly.
+    2026-12-01). A ``blocked: payment`` record is likewise dead weight for the
+    tree: no retry rung is armed while the provider refuses payment, so the
+    review worker can never run against this tree again until a later merge
+    re-arms it — and that merge re-reads the record, not this held directory
+    (66 delivered releases sat payment-blocked holding 58 trees, ~2.3 GiB,
+    2026-12-03; the disk-budget RED recurred on them). Unknown or malformed
+    reviewable records still fail visibly.
     """
     records = Path(home) / "work" / "releases"
     if not records.exists():
@@ -200,7 +206,8 @@ def _pending_review_release_names(home: Path) -> set[str]:
         if record.get("review_pending") is not True:
             continue
         phase = record.get("phase")
-        if phase in {"delivered", "reverting", "reverted"} and record.get("review_retry_state") == "exhausted":
+        if phase in {"delivered", "reverting", "reverted"} and record.get("review_retry_state") in {
+            "exhausted", "blocked: payment"}:
             continue
         reviewable = phase in {"delivered", "reverting", "reverted"} or record.get("observed") is True
         if not reviewable:
