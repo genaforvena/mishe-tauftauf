@@ -35,12 +35,11 @@ decide from its evidence: `unit-restart-churn` needs a comparable earlier
 restart sample and declares its undecidable runs unobserved, so the previous
 reading ages out instead of passing).
 
-A signal that stays not clear is not left to one wake: when it declares a
-*reoffer*, the subscriber is offered the turn again at that interval until the
-reading clears. A *disposition* — a recorded answer with an owner and a recheck
-deadline — takes the place of that re-offer while it is current. An older answer
-cannot cover a newer reading, so a fresh fault still returns; an acknowledged
-incident wait has the same effect. The full settlement rule is in
+A signal can declare a *reoffer*: if its problem remains, the subscriber is
+woken again after that interval. A current *disposition* — an answer naming who
+owns the issue and when to check again — pauses repeat wakes for the reading it
+covers. A newer fault is offered again; an acknowledged incident wait works the
+same way. The full settlement rule is in
 [Wall coordination](wall-coordination.md).
 
 A RED reason is a bounded text summary; a check that groups several failures can
