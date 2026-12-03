@@ -103,11 +103,15 @@ invalid start time on such an active non-overflowing stream is UNKNOWN.
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
 wakes on each new arrival, so a candidate cut at the hard cap once every few hours is a run of
 unrelated incidents to that window: the twelfth cut reads like the first. RED names every
-candidate cut at least three times with a cut share of its wakes of at least half, with the cut
-count, the yield count, the roles it burned, the newest cut's age and the count of non-cap
-no-yield outcomes. Only a cut at the engine hard cap counts: a quota exit or an aborted request
-may not have spent the whole slot. Both `wake-waste` cause classes and the `wake-compaction-loop`
-stream counts still carry the cause of a single burn; this duty makes the repetition visible.
+candidate cut at least three times when cuts make up at least half of its wakes, or at least
+half of its measured engine time. The time comparison is used only when every cut and yield has a
+matched selection time and outcome time; if any timing is missing, the decision falls back to the
+wake-count share. RED reports the cut and yield counts, the wake-count share, roles, newest cut age
+and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
+when the complete timing is available. Only a cut at the engine hard cap counts: a quota exit or an
+aborted request may not have spent the whole slot. Both `wake-waste` cause classes and the
+`wake-compaction-loop` stream counts still carry the cause of a single burn; this duty makes the
+repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
 burns stay RED and report the malformed-row count as context.
 
