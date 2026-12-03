@@ -461,6 +461,12 @@ the current reading's turn. A newer event under the same RED therefore needs a n
 an older disposition cannot inherit the new incident. Operator-parked role records remain
 valid across turns because they describe continuing absence, not a one-incident answer. Yield
 settlement applies the same rule before replacing a fresh reoffer with a disposition recheck.
+The `signal-coverage` report also counts expired known dispositions sitting on
+currently healthy registered signals, printed as `expired-known-on-healthy-signal`
+(the count `expired_healthy_dispositions`, up to eight names). It is a hygiene
+measurement, not a verdict: an expired answer never hides a RED or UNKNOWN
+finding, and unreadable disposition records surface as an UNKNOWN note instead of
+a count.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready
