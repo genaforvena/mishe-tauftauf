@@ -799,3 +799,18 @@ paths. No cache seam is costly enough on the common live path to justify a
 Rust replacement yet. The next useful observation is an ordinary miss under
 comparable low pressure, not another forced-fold comparison.
 
+### 10.84 The next pinned sample is still a hit under pressure (2026-12-03)
+
+The 20:04Z sample on pin `722cb39b6b2b419935c3cd77436dcc48ac1fb26b`
+again reports `role_cache_miss: false` for both ordinary reads: senses at
+0.261 CPU-s and genome at 0.223 CPU-s, with matching forced/live view digests.
+CPU PSI ranged from 16.43 to 33.94 during the readings, above the 10 PSI calm
+bar. Measurement-injected forced folds cost 8.495 and 8.172 CPU-s and do not
+represent wake traffic. The retained artifact is
+`artifacts/rust-plan-20261107/rust-measurement-latest.json`.
+
+This sample confirms another hit, not the frequency or cost of actual misses;
+those remain UNKNOWN. The live cache path stays unranked for Rust, and the next
+useful evidence remains an ordinary miss under comparable low pressure. The
+forced-fold threshold crossing under pressure does not change that decision.
+
