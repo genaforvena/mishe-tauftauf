@@ -833,3 +833,22 @@ change this decision. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` (measured at
 21:06:18Z); its `over` field is the forced-reader threshold crossing.
 
+
+### 10.86 The next pinned sample is another ordinary hit under pressure (2026-12-03)
+
+At 22:06:58Z, release `7d0a32a02ef468de9db3686b1f51573e45b7d4ad` produced
+matching live and forced view digests for both roles. The ordinary reader was
+a cache hit for senses at 0.201 CPU-s and genome at 0.172 CPU-s. Forced readers
+cost 4.027 and 4.363 CPU-s; their folds, including children, cost 8.500 and
+8.750 CPU-s. CPU PSI ranged from 21.81 to 48.30 across the live reads, and the
+guard began at 25.96. No trigger was crossed, but this was not a calm-host
+sample. The history's `calm_pair` remains closed and `digest_pair` open.
+
+This replaces the 21:06 sample as the latest observation, not its disposition:
+ordinary reads remain cheap hits under pressure, while ordinary miss frequency
+and cost remain UNKNOWN. The cache path stays unranked; the forced-fold CPU is
+not evidence of a costly wake seam. A repeated ordinary miss below 10 CPU PSI
+whose caller cost materially exceeds the observed 0.160–0.315 CPU-s hit range
+would change this conclusion. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` and the last line of
+`rust-measurement-history.jsonl`.
