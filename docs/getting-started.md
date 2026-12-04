@@ -98,6 +98,11 @@ because measured cold prefills took 136 seconds for 21k tokens and 760 seconds f
 It also compacts at 32k tokens to keep handoff prompts smaller. The hard cap still applies. A
 yield resets the repeat count. Roles absent from that file keep using
 `engines/ROLE.json`.
+Within a tier, the router uses the previous seven days of outcomes to rank
+candidates: it favors candidates that yield, and hard-cap cuts without a yield
+lower a candidate's score further. A new candidate starts neutral; roster order
+breaks ties. This history only reorders candidates within a tier, so a lower
+tier never outranks a higher one because of its record.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
