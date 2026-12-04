@@ -25,17 +25,18 @@ including one in another checkout; a linked site keeps its own home.
 
 ## Signals and recovery
 
-A *signal* is a named reading, such as the CI status or the budget, that a
-check writes when its value changes; a role subscribed to it is woken when it
-changes. The periodic check that writes a signal is a *duty*, declared in
-`duties.json`. A signal that drifts on every sample can instead wake its role only
-when the reading is not OK or its verdict is RED or UNKNOWN. A reading older
-than its declared age is `UNKNOWN`, not a pass. A signal's verdict is one of
-`GREEN` (the reading passes), `RED` (it fails, with its cause) or `UNKNOWN`
-(no current reading, an unreadable source, or a check that ran but could not
-decide from its evidence: `unit-restart-churn` needs a comparable earlier
-restart sample and declares its undecidable runs unobserved, so the previous
-reading ages out instead of passing).
+A *signal* is a named reading, such as the CI status or the budget. A check
+writes it when its value changes, and a role subscribed to it is woken. The
+periodic check that writes a signal is a *duty*, declared in `duties.json`. A
+signal that drifts on every sample can instead wake its role only when the
+reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
+declared age is `UNKNOWN`, not a pass.
+
+A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
+`UNKNOWN` when there is no current reading, its source cannot be read, or a
+check cannot decide from its evidence. A RED verdict includes its cause. For example, `unit-restart-churn` needs
+a comparable earlier restart sample. If it cannot compare, it leaves the run
+unobserved, so the previous reading ages out instead of passing.
 
 A signal can declare a *reoffer*: if its problem remains, the subscriber is
 woken again after that interval. A current *disposition* — an answer naming who
