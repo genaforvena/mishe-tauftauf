@@ -258,6 +258,15 @@ def _tool_line():
                                           "arguments": {"command": "date -u"}, "intent": "clock"}]}})
 
 
+def _tool_execution_line(event, is_error=False):
+    row = {"type": event, "toolCallId": "call-1", "toolName": "bash"}
+    if event == "tool_execution_end":
+        row.update(result={"content": [{"type": "text", "text": "done"}]}, isError=is_error)
+    else:
+        row.update(args={"command": "date -u"}, intent="clock")
+    return json.dumps(row)
+
+
 def _write_wake(home, wake, lines):
     path = home / "wakes" / f"{wake}.prompt.out.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -279,6 +288,20 @@ def test_no_prose_cut_wakes_are_not_called_tool_only(tmp_path):
     assert "content-block types are not distinguished" in message
     assert "tool-only loop" not in message
     assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
+
+
+def test_cut_stream_summary_counts_tool_results_and_errors(tmp_path):
+    at = time.time() - 600
+    lines = _rows(at, "omp:x/y", "docs", cut=3, yielded=1)
+    for index, wake in enumerate(json.loads(line)["wake"] for line in lines
+                                 if "hard cap" in json.loads(line).get("reason", "x")):
+        _write_wake(tmp_path, wake, [
+            _tool_line(), _tool_execution_line("tool_execution_start"),
+            _tool_execution_line("tool_execution_end", is_error=(index == 1)),
+        ])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "3 tool call(s), 3 result(s), 1 error(s)" in message
 
 
 def test_a_cut_wake_that_wrote_prose_is_not_called_tool_only(tmp_path):

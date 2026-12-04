@@ -150,6 +150,9 @@ def diagnose_cut_wakes(home, wakes):
     handoffs = 0
     max_hops = 0
     compact_only = 0
+    tool_calls = 0
+    tool_results = 0
+    tool_errors = 0
     for wake in dict.fromkeys(wakes):
         path = Path(home) / "wakes" / f"{wake}{STREAM_SUFFIX}"
         if not path.is_file():
@@ -165,6 +168,14 @@ def diagnose_cut_wakes(home, wakes):
             try:
                 ev = json.loads(line)
             except ValueError:
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "tool_execution_start":
+                tool_calls += 1
+                continue
+            if isinstance(ev, dict) and ev.get("type") == "tool_execution_end":
+                tool_results += 1
+                if ev.get("isError") is True:
+                    tool_errors += 1
                 continue
             if not isinstance(ev, dict) or ev.get("type") != "message_end":
                 continue
@@ -193,7 +204,8 @@ def diagnose_cut_wakes(home, wakes):
     if not read:
         return None
     return {"read": read, "no_prose": no_prose, "turns": turns,
-            "handoffs": handoffs, "max_hops": max_hops, "compact_only": compact_only}
+            "handoffs": handoffs, "max_hops": max_hops, "compact_only": compact_only,
+            "tool_calls": tool_calls, "tool_results": tool_results, "tool_errors": tool_errors}
 
 
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None):
@@ -246,6 +258,9 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                               f"fresh context, {found['max_hops']} on one wake "
                               f"({found['compact_only']} wake(s) with no prose turn "
                               f"in the whole stream)")
+                if found["tool_calls"] or found["tool_results"]:
+                    cause += (f"; stream tail tool executions: {found['tool_calls']} tool call(s), "
+                              f"{found['tool_results']} result(s), {found['tool_errors']} error(s)")
                 cause += (" — all readable cut streams had no assistant prose; content-block types "
                           "are not distinguished by this measurement"
                           if found["no_prose"] == found["read"] else "")
