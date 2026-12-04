@@ -1084,8 +1084,27 @@ def test_audio_line_reports_speech_age_and_freshness(tmp_path):
             {"t": t - 60, "room": "livingroom", "status": "HINT", "text": "never drawn"},
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert line == "audio livingroom: speech 60 s ago; listener row 5 s old (not a person claim)"
+    assert line == ("audio livingroom: speech 60 s ago; listener row 5 s old; "
+                    "hint words 1 in 7d (not a person claim)")
     assert "never drawn" not in line
+
+
+def test_audio_line_hint_count_excludes_rows_older_than_7d(tmp_path):
+    t = NOW.timestamp()
+    rows = [{"t": t - 8 * 86400, "room": "livingroom", "status": "HINT"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "hint words 0 in 7d" in line
+
+
+def test_audio_line_hint_count_counts_only_livingroom_hints(tmp_path):
+    t = NOW.timestamp()
+    rows = [{"t": t - 100, "room": "bedroom", "status": "HINT"},
+            {"t": t - 90, "room": "livingroom", "status": "HINT"},
+            {"t": t - 80, "room": "livingroom", "status": "SPOT_UNCONFIRMED"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "hint words 1 in 7d" in line
 
 
 def test_audio_line_ignores_other_rooms_and_unconfirmed_status(tmp_path):

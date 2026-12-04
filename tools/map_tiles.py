@@ -44,6 +44,7 @@ PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
+AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hint count
 # The renderer only uses a learned hour with this many held-out hours from this many
 # independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
@@ -1316,6 +1317,8 @@ def audio_room_line(site, now):
     if start and not raw.startswith("\n"):
         lines = lines[1:]       # a partial first row is never a reading
     newest = oldest = speech = None
+    hints = 0
+    cutoff = now.timestamp() - AUDIO_HINT_WINDOW_S
     for line in lines:
         try:
             row = json.loads(line)
@@ -1332,16 +1335,20 @@ def audio_room_line(site, now):
             oldest = t
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
+        if row.get("status") == "HINT" and t >= cutoff:
+            hints += 1
     age = None if newest is None else now.timestamp() - newest
     if age is None or age < -60 or age > AUDIO_FRESH_S:
         return "audio livingroom UNKNOWN (no fresh listener row%s)" % audio_stall_clause(site, now)
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
+    rhythm = "; hint words 0 in 7d" if hints == 0 else "; hint words %d in 7d" % hints
     if speech is None:
-        return "audio livingroom: no speech in last %s; listener row %s old" % (
-            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age))
-    return "audio livingroom: speech %s ago; listener row %s old (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(age))
+        return "audio livingroom: no speech in last %s; listener row %s old%s" % (
+            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), rhythm)
+    return "audio livingroom: speech %s ago; listener row %s old%s (not a person claim)" % (
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(age), rhythm)
+
 
 
 def derived_status_lines(site, state, now):
