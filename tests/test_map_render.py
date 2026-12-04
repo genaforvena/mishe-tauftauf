@@ -703,3 +703,61 @@ def test_fingerprint_footer_names_measured_age_and_raw_stamp(tmp_path):
     footer = mr.fingerprint_footer()
     assert "clock correction UNKNOWN" in footer
     assert "raw stamp age 155 s" in footer
+
+
+def _router_station(site, rows):
+    path = site / "senses/map/router-station-redmi10.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _rs_row(ts, dbm):
+    return {"ts": ts, "clients": [{"name": "Redmi-10", "dbm": dbm}]}
+
+
+def test_router_station_footer_reports_days_and_negative_drift(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    # day 0 at -30 dBm, day 1 at -32, day 2 at -36: slope -3 dBm/day
+    _router_station(site, [
+        _rs_row(1796000000, -30), _rs_row(1796001000, -30),
+        _rs_row(1796086400, -32), _rs_row(1796087400, -32),
+        _rs_row(1796172800, -36), _rs_row(1796173800, -36),
+    ])
+    _, svg = _render(site)
+    assert "Router-station RSSI (Redmi-10): 3 days" in svg
+    assert "daily median -30 to -36 dBm" in svg
+    assert "drift -3.00 dBm/day" in svg
+    assert "weaker if negative" in svg
+
+
+def test_router_station_footer_single_day_is_unknown_not_zero_slope(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    _router_station(site, [_rs_row(1796000000, -30), _rs_row(1796001000, -31)])
+    _, svg = _render(site)
+    assert "Router-station RSSI: UNKNOWN (only 1 day(s)" in svg
+    assert "drift" not in svg
+
+
+def test_router_station_footer_missing_file_is_unknown(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    _, svg = _render(site)
+    assert "Router-station RSSI: UNKNOWN" in svg
+
+
+def test_router_station_footer_skips_bad_rows_and_other_clients(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    _router_station(site, [
+        _rs_row(1796000000, -30),
+        {"ts": 1796000100, "clients": [{"name": "Other", "dbm": -10}]},
+        {"ts": "not-a-number", "clients": []},
+        "not json",
+        _rs_row(1796086400, -40),
+    ])
+    _, svg = _render(site)
+    assert "2 days" in svg
+    assert "drift -10.00 dBm/day" in svg
+    assert "2 unreadable rows" in svg

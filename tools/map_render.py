@@ -38,6 +38,7 @@ import io
 import json
 import os
 import re
+import statistics
 import sys
 import textwrap
 
@@ -51,6 +52,7 @@ LABELS = ""
 ACTIVITY = ""
 FLOORPLAN = ""     # SITE/senses/map/floorplan.json, set by configure()
 RSSI_HISTORY = ""  # SITE/senses/map/rssi-history.jsonl, set by configure()
+ROUTER_STATION = ""  # SITE/senses/map/router-station-redmi10.jsonl, set by configure()
 NOW = datetime.datetime.now(datetime.timezone.utc)
 ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket older than this is historical
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
@@ -58,7 +60,7 @@ FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejec
 
 def configure(site, now=None):
     """Point the renderer at one site; the site is an argument, never the file location."""
-    global SITE, HERE, HH, LABELS, ACTIVITY, FLOORPLAN, RSSI_HISTORY, NOW
+    global SITE, HERE, HH, LABELS, ACTIVITY, FLOORPLAN, RSSI_HISTORY, ROUTER_STATION, NOW
     site = os.path.abspath(site)
     SITE = site
     HH = os.path.join(site, "spatial", "work", "household")
@@ -67,6 +69,7 @@ def configure(site, now=None):
     HERE = os.path.join(site, "senses", "map")
     FLOORPLAN = os.path.join(HERE, "floorplan.json")
     RSSI_HISTORY = os.path.join(HERE, "rssi-history.jsonl")
+    ROUTER_STATION = os.path.join(HERE, "router-station-redmi10.jsonl")
     NOW = now or datetime.datetime.now(datetime.timezone.utc)
 
 # Room vocabulary for label text. Geometry is NOT here: the drawing comes from
@@ -578,6 +581,53 @@ def rssi_history_footer():
     return "RSSI history: %d rows, newest %s old%s" % (len(rows), age, unreadable)
 
 
+def router_station_footer():
+    """Router-station Redmi10 RSSI drift: days covered and dBm/day slope of daily medians.
+
+    Derived numbers only, from router-station-redmi10.jsonl. Missing, unreadable, too
+    short or single-day logs are UNKNOWN, never a zero slope. A negative slope means the
+    signal weakened (more negative dBm) over the covered days.
+    """
+    try:
+        with open(ROUTER_STATION, encoding="utf-8") as fh:
+            lines = [line for line in fh if line.strip()]
+    except OSError as exc:
+        return "Router-station RSSI: UNKNOWN (%s)" % type(exc).__name__
+    by_day = {}
+    bad = 0
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        ts = row.get("ts") if isinstance(row, dict) else None
+        clients = row.get("clients") if isinstance(row, dict) else None
+        if (not isinstance(ts, (int, float)) or isinstance(ts, bool)
+                or not isinstance(clients, list)):
+            bad += 1
+            continue
+        day = datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc).date().isoformat()
+        for c in clients:
+            if (isinstance(c, dict) and c.get("name") == "Redmi-10"
+                    and isinstance(c.get("dbm"), (int, float)) and not isinstance(c.get("dbm"), bool)):
+                by_day.setdefault(day, []).append(float(c["dbm"]))
+    days = sorted(by_day)
+    if len(days) < 2:
+        return "Router-station RSSI: UNKNOWN (only %d day(s) of Redmi-10 rows)" % len(days)
+    meds = [statistics.median(by_day[d]) for d in days]
+    n = len(days)
+    xs = list(range(n))
+    xm = sum(xs) / n
+    ym = sum(meds) / n
+    denom = sum((x - xm) ** 2 for x in xs)
+    slope = sum((x - xm) * (y - ym) for x, y in zip(xs, meds)) / denom if denom else 0.0
+    unreadable = ", %d unreadable rows" % bad if bad else ""
+    return ("Router-station RSSI (Redmi-10): %d days %s..%s, daily median %.0f to %.0f dBm, "
+            "drift %.2f dBm/day (weaker if negative)%s"
+            % (n, days[0], days[-1], meds[0], meds[-1], slope, unreadable))
+
+
 def activity_footer(activity):
     """Camera room activity as one footer line: current, historical (named as not current) or UNKNOWN."""
     parts = []
@@ -684,6 +734,7 @@ def svg(rows, activity, rssi, fp_doc, fp_error):
     lines.append(rssi["text"])
     lines.append(activity_footer(activity))
     lines.append(rssi_history_footer())
+    lines.append(router_station_footer())
     lines.append(fingerprint_footer())
     lines.append("Camera coverage: not drawn; floorplan has no camera pose (cam_livingroom in living room, "
                  "cam_bedroom in bedroom).")
