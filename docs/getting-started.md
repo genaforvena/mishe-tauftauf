@@ -3,10 +3,11 @@
 [README](../README.md) · [Mesh](mesh.md)
 
 This sets up one plant (one running Mishe installation in one checkout), **held**, and then
-lets it run. A *hold* is a switch that stops every wake (one agent run for one role); while
+lets it run. A *hold* is a switch that stops every wake (one turn for a role); while
 it is on, nothing calls a model. A *role* is one named job a mind does
 (for example `docs` or `genome`), defined by its *charter* (its written job
-description). The *mind* is the agent that performs a role's job. You release the hold with `mishe hold off` (step 5).
+description). The *mind* is the persistent identity for that role; it acts during a wake, then
+hands back its result. You release the hold with `mishe hold off` (step 5).
 
 ## 1. Prerequisites
 
