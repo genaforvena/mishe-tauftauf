@@ -168,7 +168,7 @@ path. The plant answers each one where it can check it, and records rather than 
 
 ## Roles and live views
 
-This plant starts with eight durable areas. A durable area is a standing responsibility, such as
+This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a standing responsibility, such as
 releases or reader docs, that one mind carries over time. A release is one committed snapshot of the
 code that the plant can run; delivery makes it the live one. Each area carries initiatives (one
 piece of work, followed from investigation to an observed result) through checks, delivery and
