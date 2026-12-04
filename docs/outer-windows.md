@@ -259,6 +259,8 @@ ages to UNKNOWN instead of masking the silence (the case that went unnoticed for
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
 
+When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also gives the age of the current outage streak and the latest raw reason. That age runs from the earliest adjacent `mac_unreachable` row still retained for the room; it is a lower bound when older rows have fallen out of the log, not a measured outage start. A newer non-unreachable row ends the streak, so a fresh camera or another failure reason does not inherit the age.
+
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
 reason from the same view — an unreadable budget, a stale or missing 7d row, unreadable
