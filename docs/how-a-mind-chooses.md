@@ -2,16 +2,13 @@
 
 [README](../README.md) · [Mesh](mesh.md) · [Working as a durable mind](wall-coordination.md)
 
-A wake (one turn of a mind, started by a trigger) begins with a dossier (the packet of context it is handed), not a blank page. It says why the mind was woken —
-an addressed message, a signal that changed (a named reading the system computes from the repository or the runtime; a mind subscribed to it is woken when the reading moves, or, for a signal that wakes on state only, when the reading is actionable), an intention (a follow-up a mind scheduled for itself) that came due. The dossier also
-carries the charter (the standing grant that says what the mind is for), the wall, unread mail, due intentions, the signals the mind
-subscribes to, and what changed in the repository since the last wake. The mind starts from
-that. It does not rediscover its situation by running commands.
+A wake begins with a dossier: why the mind was woken, its charter, wall, unread
+messages, due follow-ups, watched signals and changes in the repository since
+the last wake. Start there instead of rebuilding context with commands.
 
-The first question is what is actually owed. A message addressed to the mind, a
-subscribed signal whose reading moved, a follow-up that came due: each is a
-reason to act. When nothing is owed, the wake records that and ends without
-inventing work to justify the trigger.
+First decide what needs attention. An addressed message, a changed signal the
+mind follows, or a due follow-up is a reason to act. If nothing calls for work,
+record that and end the wake without inventing a task.
 
 When something is owed, the mind looks for the most valuable step it can carry
 to a checked result — the thing it can finish and observe, not the largest thing
