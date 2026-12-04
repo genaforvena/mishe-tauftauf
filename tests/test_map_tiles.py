@@ -610,6 +610,31 @@ def test_model_from_site_adds_phone_history_line(tmp_path):
     assert any("phone Redmi10" in s and "newest row" in s for s in model["status"])
 
 
+def test_model_from_site_labels_corrected_redmi_age_and_stamp_lag(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp(), "redmi10": {
+        "status": "ok", "age_s": 2.5, "raw_age_s": 333.8, "phone_stamp_lag_s": 330.6}}
+    path.write_text(json.dumps(row) + "\n")
+
+    model = mt.model_from_site(str(tmp_path / "absent"), NOW, phone_path=str(path))
+
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10"))
+    assert "host-corrected" in line
+    assert "phone stamp 331 s behind host" in line
+
+
+def test_model_from_site_does_not_claim_correction_without_lag_evidence(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp(), "redmi10": {"status": "unknown", "age_s": 333.8}}
+    path.write_text(json.dumps(row) + "\n")
+
+    model = mt.model_from_site(str(tmp_path / "absent"), NOW, phone_path=str(path))
+
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10"))
+    assert "status unknown" in line
+    assert "host-corrected" not in line
+
+
 def test_model_from_site_phone_history_unknown_when_missing(tmp_path):
     model = mt.model_from_site(str(tmp_path / "absent"), NOW,
                                phone_path=str(tmp_path / "absent.jsonl"))

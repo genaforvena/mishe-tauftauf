@@ -129,7 +129,8 @@ def read_phone_row(path):
         if isinstance(note3, dict) and isinstance(note3.get("body_app"), dict):
             note3_app = note3["body_app"]
         phone = {"age_s": r.get("age_s"), "status": r.get("status"),
-                 "collector_t": row.get("t"), "note3_body_app": note3_app}
+                 "collector_t": row.get("t"), "note3_body_app": note3_app,
+                 "phone_stamp_lag_s": r.get("phone_stamp_lag_s")}
         # Also fetch acceleration status from the stream log
         try:
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -630,8 +631,13 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             phone_status += " accel fresh"
         elif accel_state == "unknown":
             phone_status += " accel UNKNOWN"
-        m["status"].append("phone Redmi10 [%s] newest row %s (status %s)" % (
-            _bar(frac), _age_text(age), phone_status))
+        lag = phone.get("phone_stamp_lag_s")
+        if _num(lag) and 0 <= lag <= 600:
+            timing = "host-corrected; phone stamp %.0f s behind host; " % lag
+        else:
+            timing = ""
+        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)" % (
+            _bar(frac), _age_text(age), timing, phone_status))
     if stability is None:
         m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
     else:
