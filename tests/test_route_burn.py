@@ -4,8 +4,9 @@ The two-hour ``wake-waste`` window reports its highest-ranked candidate and wake
 arrival, so a candidate cut at the hard cap once every few hours never accumulates. This detector
 reads 24 h and compares cuts with yields.
 
-It also names the cause it finds in the cut wakes' streams: a tool-only loop that never reaches
-prose is an engineering defect, not a routing one, and the RED stays RED either way.
+It also reports whether readable cut-wake streams contain assistant prose and how many handoffs
+they show. Missing prose does not reveal the stream's content-block types, and this detail does
+not change the RED decision.
 """
 import importlib.util
 import json
@@ -380,7 +381,7 @@ def test_thinking_only_cut_wakes_count_as_no_prose(tmp_path):
     """The 2026-12-04 03:54Z health hard cap: 90 assistant turns, 3 thinking-only, 0 text.
 
     A turn that emits reasoning but no text is still unable to answer, so it must count
-    on the no-prose side of the tool-only diagnosis, not hide behind "readable turn".
+    as no-prose without inferring the types of its other content blocks.
     """
     at = time.time() - 600
     lines = _rows(at, "omp:nvidia/mistralai/mistral-large-4-1t-a52b:-", "health", cut=3, yielded=1)
