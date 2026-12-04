@@ -642,8 +642,10 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
     else:
         drops, fresh, total = stability
-        m["status"].append("phone history: %d drop onsets in 7d, fresh in %d%% of %d samples; bar is newest-row age only"
-                           % (drops, 100 * fresh // total, total))
+        drop_count = "%d time%s" % (drops, "" if drops == 1 else "s")
+        m["status"].append("phone history: Redmi10 went from current to unavailable %s in 7d; "
+                           "current in %d%% of %d collector samples (bar = newest-row age only)"
+                           % (drop_count, 100 * fresh // total, total))
     app = (phone or {}).get("note3_body_app") if phone else None
     if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
         reason = str(app.get("reason") or "no receipt")

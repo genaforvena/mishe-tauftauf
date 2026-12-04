@@ -248,7 +248,8 @@ def test_saved_twin_shows_the_same_phone_history_as_the_live_pane(tmp_path):
     site = _site(tmp_path, _activity({}), phones=rows)
     _render(site)
     twin = (Path(site) / "senses" / "map" / "apartment-map.txt").read_text()
-    assert "phone history: 1 drop onsets in 7d, fresh in 66% of 3 samples" in twin
+    assert ("phone history: Redmi10 went from current to unavailable 1 time in 7d; "
+            "current in 66% of 3" in twin)
     assert "no usable collector rows" not in twin
 
 

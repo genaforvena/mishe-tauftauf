@@ -605,7 +605,7 @@ def test_model_from_site_adds_phone_history_line(tmp_path):
             for i, s in enumerate(["ok", "stale", "ok"])]
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     model = mt.model_from_site(str(tmp_path / "absent"), NOW, phone_path=str(path))
-    assert any("phone history: 1 drop onsets in 7d, fresh in 66% of 3 samples" in s
+    assert any("Redmi10 went from current to unavailable 1 time in 7d" in s
                for s in model["status"])
     assert any("phone Redmi10" in s and "newest row" in s for s in model["status"])
 
