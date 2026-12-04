@@ -127,11 +127,10 @@ counts readable streams with no assistant text, including turns containing think
 `no_prose` total; it does not inspect content-block types closely enough to label these streams
 tool-only. When a readable cut stream has handoffs, the cause detail also
 reports their total, the largest handoff count on one wake, and how many wakes had at least two
-handoffs and no prose turn. A handoff carries the wake's goal into a fresh context, so these counts
-expose repeated goal re-summarising separately from a wake still writing at the cap. This cause detail
-is additive: it never changes the RED, GREEN or UNKNOWN outcome, and it is absent when no cut stream
-can be read. Cause of a single burn stays with `wake-waste` cause classes and `wake-compaction-loop`
-stream counts.
+handoffs and no prose turn. These counts describe the stream shape; they do not show whether useful
+work happened between handoffs. This detail is additive: it never changes the RED, GREEN or UNKNOWN
+outcome, and it is absent when no cut stream can be read. Cause of a single burn stays with
+`wake-waste` cause classes and `wake-compaction-loop` stream counts.
 
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 

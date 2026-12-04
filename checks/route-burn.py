@@ -11,9 +11,10 @@ Observed 2026-12-02 17:44Z, steward wake: ``omp:inkling-local/inkling-2-mini`` h
 outcomes across 109 wakes (41%). Every non-yield since 2026-11-30 09:18Z ended at the 4200 s hard
 cap, roughly one every three hours, across every role (senses, pub, docs, system1, rust-plan,
 steward, genome, operator). The 17:31:54Z rust-plan wake ran the full 4200 s, produced no commits
-and no yield, and its stream tail shows seven ``handoff`` compactions and no length stop: the model
-kept re-summarising its own goal into a fresh context until the cap. Each burn costs 2.4-6.3 MB of
-retained stream and a free ``max_parallel: 1`` slot that no other role can use while it is held.
+and no yield, and its stream tail shows seven ``handoff`` compactions and no length stop. That is
+evidence of repeated context handoffs, not proof that the wake made no progress between them. Each
+burn costs 2.4-6.3 MB of retained stream and a free ``max_parallel: 1`` slot that no other role can
+use while it is held.
 
 Reads the routing ledger and reports, per candidate, how many wakes were cut with no yield
 compared with how many yielded, over ``--window`` (default 24 h). A candidate whose cut-to-yield
@@ -29,10 +30,9 @@ containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-
 had 112 outcomes: 29 hard-cap cuts, 56 yields, and 27 other outcomes. The earlier count of 56 cuts
 misclassified the 56 yields. All 29 cut streams were readable; 28 wrote no assistant prose (median
 **0** text characters per cut wake, with 48 assistant turns per wake at the median). All 56 yielded
-streams wrote prose (median 1058 text characters and 46 assistant turns per wake). This pattern is
-consistent with a tool-call loop for many cuts, but the no-prose count alone cannot establish that
-cause or show that every cut was tool-only. The RED reports recurring engine-slot burn; a causal
-diagnosis requires separate evidence.
+streams wrote prose (median 1058 text characters and 46 assistant turns per wake). This is an
+association between cut outcomes and absent assistant prose, not evidence that the cuts were
+tool-only or made no progress. The RED reports recurring engine-slot burn; its cause remains unknown.
 
 Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger could not be read).
 """
@@ -55,9 +55,9 @@ DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
 STREAM_SUFFIX = ".prompt.out.jsonl"
 TAIL_BYTES = 4_000_000
-# A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake that
-# hands off again and again is re-summarising its own goal, never re-answering it: the shape of the
-# 2026-12-01/02 inkling burns, which cut at the cap after 4-9 handoffs with no prose and no tool call.
+# A handoff is a threshold compaction that carries the wake's goal into a fresh context. Repeated
+# handoffs with no prose describe a stream shape; they do not establish whether the wake made
+# progress between handoffs.
 HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
 
 
@@ -141,8 +141,8 @@ def diagnose_cut_wakes(home, wakes):
     literal tool-only loop. Count it separately from a wake that wrote prose and was still writing
     when the cap landed.
 
-    Handoff counts add context when a wake passes its goal into fresh contexts without a prose turn;
-    they distinguish repeated goal re-summarising from a wake that was mid-answer at the cap.
+    Handoff counts add context when a wake passes its goal into fresh contexts without a prose turn.
+    They describe stream shape and do not establish whether useful work happened between handoffs.
     """
     read = 0
     no_prose = 0

@@ -323,12 +323,13 @@ def _handoff_line():
 
 
 def test_handoff_compactions_are_named_with_the_per_wake_peak(tmp_path):
-    """A burn whose cut wakes re-summarise their goal instead of answering says so, per wake.
+    """Report handoffs and no-prose counts as stream shape, per wake.
 
     The 2026-12-01/02 inkling cuts (4-9 handoffs, zero prose turns) read as prose-free but not as
-    tool-only: the turns carry thinking and tool calls. The cause clause separates the total from
-    the single worst wake so a triage reader sees "45 compactions, 8 on one wake", not a shape that
-    a three-wake sample with one hop each would misstate.
+    tool-only: the turns carry thinking and tool calls. These counts do not establish whether useful
+    work happened between handoffs. The cause clause separates the total from the single worst wake
+    so a triage reader sees "45 compactions, 8 on one wake", not a shape that a three-wake sample
+    with one hop each would misstate.
     """
     at = time.time() - 600
     lines = _rows(at, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=3, yielded=1)
