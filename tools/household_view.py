@@ -142,6 +142,7 @@ report_window_state()
 def refresh(room, cam):
     """Read only: the household_camera duties append the signatures; this window never captures."""
     mine = [r for r in (read_rows(LOG, limit=600) or []) if r.get("room") == room]
+    cam["rows"] = mine
     if not mine:
         cam["reading"] = {"status": "unavailable", "reason": "no duty row yet"}
         return
@@ -157,6 +158,43 @@ def spark(values, scale=20.0):
     if not values:
         return "(no samples yet)"
     return "".join(SPARK[min(7, int(v / scale * 7.999))] for v in values)
+
+
+def _age_text(age_s):
+    """Human age for the camera-dark line: seconds, minutes, then hours."""
+    if age_s < 120:
+        return "%d s" % age_s
+    if age_s < 7200:
+        return "%d min" % (age_s // 60)
+    return "%d h" % (age_s // 3600)
+
+
+def _unreachable_streak(cam, now=None):
+    """Seconds of the ongoing mac_unreachable streak for this room, or None.
+
+    Walks the retained rows backwards from the newest; the streak ends at the
+    first non-unreachable row. None when the newest row is not unreachable or
+    no rows exist, so a fresh camera never claims a dark streak.
+    """
+    rows = cam.get("rows") or []
+    if not rows:
+        return None
+    newest = rows[-1]
+    if newest.get("reason_code") != "mac_unreachable":
+        return None
+    end = newest.get("captured_at_epoch_s")
+    if not isinstance(end, (int, float)):
+        return None
+    start = end
+    for r in reversed(rows[:-1]):
+        if r.get("reason_code") != "mac_unreachable":
+            break
+        t = r.get("captured_at_epoch_s")
+        if isinstance(t, (int, float)):
+            start = min(start, t)
+    if now is None:
+        now = time.time()
+    return max(0.0, now - start)
 
 
 def ascii_grid(grid, w, h):
@@ -924,7 +962,16 @@ def room_box(name, cam, width):
     if res is None:
         lines.append("camera: waiting for first sample")
     elif res.get("status") != "ok":
-        lines.append("camera: UNKNOWN - " + str(res.get("reason", "?"))[:width - 20])
+        reason = str(res.get("reason", "?"))
+        code = res.get("reason_code") or ""
+        # A long unreachable streak is a person-visible fact, not just UNKNOWN:
+        # say how long the camera has been dark so "UNKNOWN" does not read as fresh.
+        streak = _unreachable_streak(cam)
+        if code == "mac_unreachable" and streak:
+            lines.append("camera: UNKNOWN - mac unreachable for %s" % _age_text(streak))
+            lines.append("  last reason: " + reason[:width - 16])
+        else:
+            lines.append("camera: UNKNOWN - " + reason[:width - 20])
     else:
         age = int(time.time() - res["captured_at_epoch_s"])
         d = cam["dist"][-1] if cam["dist"] else None

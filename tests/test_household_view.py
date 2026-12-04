@@ -32,6 +32,41 @@ def test_single_row_has_no_change(tmp_path, monkeypatch):
     assert cam["dist"] == []
 
 
+def test_room_box_discloses_how_long_the_mac_has_been_unreachable(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 90000},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed", "captured_at_epoch_s": now - 7200},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed", "captured_at_epoch_s": now - 60},
+    ], "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "scp: Connection closed", "captured_at_epoch_s": now - 60},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("mac unreachable for 2 h" in l for l in lines), lines
+    assert any("last reason: scp: Connection closed" in l for l in lines), lines
+
+
+def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [{"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 5}],
+           "reading": {"status": "ok", "captured_at_epoch_s": now - 5, "mean_luma": 42.0,
+                       "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
+           "dist": [1.0]}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("camera 5s old" in l for l in lines), lines
+    assert not any("unreachable for" in l for l in lines), lines
+
+
+def test_unreachable_streak_is_none_without_unreachable_newest_row():
+    assert hv._unreachable_streak({"rows": []}, now=100.0) is None
+    cam = {"rows": [{"reason_code": "mac_no_camera", "captured_at_epoch_s": 50.0}]}
+    assert hv._unreachable_streak(cam, now=100.0) is None
+
+
 def test_daylight_and_rhythm_are_unknown_without_their_files(tmp_path, monkeypatch):
     monkeypatch.setattr(hv, "DAYLIGHT_FILE", tmp_path / "daylight.json")
     monkeypatch.setattr(hv, "ACTIVITY_FILE", tmp_path / "activity.json")
