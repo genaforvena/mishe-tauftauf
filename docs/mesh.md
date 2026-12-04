@@ -4,6 +4,8 @@ New to Mishe? Start with [Getting started](getting-started.md) to set up a
 plant. This page explains how a running plant works: it starts with the main
 ideas, then follows [signals and recovery](#signals-and-recovery), [minds and
 wakes](#minds-and-wakes), and [roles and live views](#roles-and-live-views).
+For a short journey through how a mind chooses and completes a piece of work,
+see [How a mind chooses what to do](how-a-mind-chooses.md).
 
 Mishe helps agents carry out recurring work in a shared codebase. It runs
 checks, wakes a role when its attention is needed, and keeps the work visible in
