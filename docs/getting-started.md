@@ -2,13 +2,14 @@
 
 [README](../README.md) · [Mesh](mesh.md)
 
-This guide installs one plant (one running Mishe installation in one checkout).
-It keeps the plant on hold during setup, then starts it when setup is complete.
-A *hold* is a switch that stops every wake (one turn for a role); while it is on,
-nothing calls a model. A *role* is one named job a mind does
-(for example `docs` or `genome`), defined by its *charter* (its written job
-description). The *mind* is the persistent identity for that role; it acts during a wake, then
-hands back its result. You release the hold with `mishe hold off` (step 5).
+This guide installs one plant: one running Mishe installation in a checkout.
+It pauses the plant during setup, then starts it in step 5. The pause is a
+*hold*: while it is on, no wake runs and no model is called.
+
+Mishe's work is organized by *roles*, such as `docs` or `genome`; each role has
+a written *charter*. A *mind* is the persistent identity for a role. It acts
+during a *wake* (one turn), then hands back its result. In step 5, you release
+the hold with `mishe hold off`.
 
 ## 1. Prerequisites
 
