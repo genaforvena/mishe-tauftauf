@@ -276,6 +276,7 @@ def test_no_prose_cut_wakes_are_not_called_tool_only(tmp_path):
     assert "3 cut(s) of 4 wake(s)" in message
     assert "all readable cut streams had no assistant prose" in message
     assert "content-block types are not distinguished" in message
+    assert "tool-only loop" not in message
     assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
 
 
