@@ -611,11 +611,12 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     else:
         m["status"].append("camera frame %s old (newest in either room; not room-specific health)" % _age_text(frame_age))
     room_ages = _room_frame_age(act, now)
-    for rid, label in (("living_room", "living"), ("bedroom", "bedroom")):
+    for rid, label in (("living_room", "living-room"), ("bedroom", "bedroom")):
         if rid not in room_ages:
             continue
         age = room_ages[rid]
-        m["status"].append("camera frame %s %s (room-specific)" % (label, "UNKNOWN" if age is None else "%s old" % _age_text(age)))
+        m["status"].append("last usable %s frame %s" % (
+            label, "UNKNOWN" if age is None else "%s old" % _age_text(age)))
     m["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
     if phone is None:
         m["status"].append("phone Redmi10 [%s] UNKNOWN (no phones row)" % _bar(None))

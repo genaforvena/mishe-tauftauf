@@ -302,10 +302,10 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     frames = [s for s in status if s.startswith("camera frame ") and not s.endswith("(room-specific)")]
     assert len(frames) == 1 and "10 s old" in frames[0]
     assert "newest in either room" in frames[0] and "not room-specific health" in frames[0]
-    per_room = [s for s in status if s.endswith("(room-specific)")]
+    per_room = [s for s in status if s.startswith("last usable ")]
     assert len(per_room) == 2
-    assert any(s.startswith("camera frame living ") and "50 s old" in s for s in per_room)
-    assert any(s.startswith("camera frame bedroom ") and "3 h old" in s for s in per_room)
+    assert any(s.startswith("last usable living-room frame ") and "50 s old" in s for s in per_room)
+    assert any(s.startswith("last usable bedroom frame ") and "3 h old" in s for s in per_room)
 
 
 def test_producer_state_is_authoritative_over_the_bar_scale():
