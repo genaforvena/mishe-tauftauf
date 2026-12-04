@@ -105,9 +105,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 ## What the view says about it
 
 - `last probe` header: the age of the newest probe, the measured cadence, and `STALE` once that age
-  passes 5 minutes. The per-site rows, the gateway line and the outage list carry no freshness of
-  their own, so this header is the only thing that says they are old. A dead probe leaves their last
-  numbers on screen, and `failed in last 40: 0` there is not a calm reading while `STALE` shows.
+  passes 5 minutes. The router (LAN), per-site HTTPS and DNS rows repeat that probe row's age as
+  `sample N s old` (or `sample age UNKNOWN` if its timestamp cannot be read), so a number remains
+  dated even when the header is out of view. Both the repeated age and header say `STALE` after five
+  minutes; a dead probe leaves the last numbers on screen, and `failed in last 40: 0` is not calm.
 - `HOME INTERNET`: the reachability verdict from the newest probe — DOWN when the router or the
   secure sites stop answering, DEGRADED on loss or absolute slowness, UNKNOWN when the probe is stale
   or older than the web checks. An otherwise OK headline also names a sustained relative slowdown

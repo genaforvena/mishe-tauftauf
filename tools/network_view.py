@@ -289,6 +289,15 @@ def age(row):
     return nb.row_age_seconds(row)
 
 
+def probe_sample_age(data):
+    """Age of the probe row shared by the latency, web and DNS readings."""
+    a = age(data[-1]) if data else None
+    if a is None:
+        return "sample age UNKNOWN"
+    stale = ", STALE" if a > STALE_S else ""
+    return f"sample {a:.0f} s old{stale}"
+
+
 def spark(values, width=40):
     values = [v for v in values if v is not None][-width:]
     if not values:
@@ -1586,7 +1595,8 @@ def gateway_line(data):
         if begin is not None and finish is not None and finish >= begin:
             span = f" (over {covered(finish - begin)})"
     return (f"  {'router (LAN)':<22}{now:>10}  {lossnow:<9} {jitnow:<17} {spark(vals)}  "
-            f"worst loss {('%.0f%%' % worst) if worst is not None else 'UNKNOWN'}{span}")
+            f"worst loss {('%.0f%%' % worst) if worst is not None else 'UNKNOWN'}{span}; "
+            f"{probe_sample_age(data)}")
 
 
 def web_line(label, name, data):
@@ -1594,7 +1604,8 @@ def web_line(label, name, data):
     cur = vals[-1] if vals else None
     now = f"{cur:.0f} ms" if cur is not None else "UNKNOWN"
     failed = sum(1 for v in vals[-40:] if v is None)
-    return f"  {label:<22}{now:>10}  {spark(vals)}  failed in last {min(len(vals), 40)}: {failed}"
+    return (f"  {label:<22}{now:>10}  {spark(vals)}  failed in last {min(len(vals), 40)}: {failed}; "
+            f"{probe_sample_age(data)}")
 
 
 def host_busy_line(data):
@@ -1633,7 +1644,7 @@ def dns_line(data):
     vals = [r.get("dns_ms") for r in data]
     now = f"{vals[-1]:.0f} ms" if vals and vals[-1] is not None else "UNKNOWN"
     return (f"  {'DNS lookup':<22}{now:>10}  {spark(vals)}"
-            "  (the connect time below includes a lookup; cached answers are faster)")
+            f"  (the connect time below includes a lookup; cached answers are faster); {probe_sample_age(data)}")
 
 
 def web_sample(row):

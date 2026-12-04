@@ -395,6 +395,20 @@ def test_gateway_line_shows_jitter_and_unknown_when_missing():
     assert "jitter UNKNOWN" in view.gateway_line([])
 
 
+def test_probe_backed_quality_rows_repeat_the_sample_age():
+    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+           "gateway": {"avg_ms": 1.0, "loss_pct": 0.0, "jitter_ms": 0.1},
+           "internet": {"gstatic": {"ok": True, "total_ms": 120.0}}, "dns_ms": 3.0}
+    for line in (view.gateway_line([row]), view.web_line("gstatic.com", "gstatic", [row]),
+                 view.dns_line([row])):
+        assert "sample " in line and " s old" in line
+    stale_stamp = {**row, "at": "not-a-time"}
+    assert "sample age UNKNOWN" in view.gateway_line([stale_stamp])
+    old_stamp = {**row, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                             time.gmtime(time.time() - view.STALE_S - 60))}
+    assert "STALE" in view.gateway_line([old_stamp])
+
+
 def test_gateway_worst_loss_names_loaded_span_not_the_sparkline():
     rows = [{"at": f"2026-11-18T{h:02d}:00:00Z", "gateway": {"avg_ms": 0.5, "loss_pct": 0.0}}
             for h in range(24)]
