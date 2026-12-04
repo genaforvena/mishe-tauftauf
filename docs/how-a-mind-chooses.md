@@ -43,36 +43,11 @@ It ends with `mishe yield --result changed|verified|blocked` (a yield hands the 
 transport fact, not proof the work landed; the next wake starts by reconciling
 any unknown effect (a wake that ended without a yield, so what it did is not known) before it acts again.
 
-A longer task does not live only on a wall. An initiative (a tracked piece of work with one owner role, a due time and a way to tell it is finished) is registered in
-the site's `initiatives.json` with an owner role, a due time and a
-deterministic acceptance check. The check is one of five kinds: a signal
-value, a path that exists under the site home, a value or bound in a JSON
-file, a commit subject on the repository's history since a given time, or an
-`argv` (a command run without a shell) that exits 0 when the work is done. An
-`argv` that exits 1 means not done; any other exit reads as unknown. A duty is a
-scheduled check the system runs on its own
-interval, listed in `duties.json`; a duty is not a mind and wakes nobody unless
-it says so. A reading is `GREEN` (it passes), `RED` (it fails, and its resolver,
-the role routed to act on it, is woken) or `UNKNOWN` (no fresh reading, or a
-check that ran but could not decide from its evidence — a first
-`unit-restart-churn` restart sample, for example), which is never counted as
-a pass. Each `initiatives-ROLE` duty evaluates one owner's checks. Those duties
-are listed by hand in `duties.json`;
-the register does not create them, so an owner with initiatives but no listed duty is not watched. The duty is RED while one is past due and not done, UNKNOWN when the
-register is missing or a check cannot be evaluated, and either state wakes the owner and is offered again until it clears. An initiative whose owner has no charter is skipped by that owner's duty and reported UNKNOWN only by the steward's duty. The
-owner must be a real role, so a task never waits on someone who does not exist.
+Longer work can be tracked as an initiative: a piece of work with an owner,
+due time and acceptance check. See [Longer work and its checks](wall-coordination.md#longer-work-and-its-checks)
+for how the site records and checks it.
 
 See [Working as a durable mind](wall-coordination.md) for work records, scoped
 commits, delivery and recovery, [Decision rungs](decision-rungs.md) for which rung
 — code, a typed decision model, or a mind — carries a recurring decision, and
 [Mesh](mesh.md) for the culture and the couplings.
-
-For a point-in-time view of registered work, run
-`python3 checks/initiative-progress.py --home "$MISHE_SEED_HOME" --repo .`.
-It prints one JSON object: its `items` list holds every registered item, each with
-a `status`, its check and its detail, and a single `checked_at` time for the whole report.
-The statuses mean: `check-passed` (the acceptance check exits 0, so the work is done);
-`overdue` (not done and past its due time); `open` (not done, not yet due); `unknown`
-(the check could not be evaluated, or the item has no valid owner charter or due time). A passed check is only as strong as its
-acceptance predicate; it is not independent evidence of delivery or use.
-The report executes the registered acceptance commands, so use a trusted site.
