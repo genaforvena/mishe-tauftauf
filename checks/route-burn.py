@@ -20,10 +20,10 @@ Reads the routing ledger and reports, per candidate, how many wakes were cut wit
 compared with how many yielded, over ``--window`` (default 24 h). A candidate whose cut-to-yield
 ratio exceeds ``--ratio`` and whose cut count reaches ``--min-cuts`` is that window's waste.
 
-It also reports whether readable cut-wake streams contain assistant prose and how many handoffs they
-show. This measures assistant text, not the inventory of content blocks: a stream with no assistant
-prose may contain thinking or other blocks, so this is not a tool-only or causal diagnosis. The stream
-detail does not change the RED decision.
+It also reports assistant prose and handoffs in readable cut-wake streams, plus claimed results,
+artifacts, attributed commits and checks in readable per-wake work records. These are separate
+observations: missing prose or work records do not establish that the wake made no progress, and
+shared observed commits are not attributed results. The added detail does not change the RED decision.
 
 A full-span count must use the same literal cut definition as the detector: an outcome reason
 containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
@@ -208,6 +208,44 @@ def diagnose_cut_wakes(home, wakes):
             "tool_calls": tool_calls, "tool_results": tool_results, "tool_errors": tool_errors}
 
 
+def diagnose_cut_work(home, wakes):
+    """Summarise wake-local work records without treating shared commits as progress.
+
+    A missing or malformed record is not an empty result. Counts describe only readable records
+    and cannot establish that a cut wake made no progress between checkpoints.
+    """
+    records = 0
+    claimed = 0
+    artifacts = 0
+    attributed = 0
+    checks = 0
+    commit_observed = 0
+    for wake in dict.fromkeys(wakes):
+        path = Path(home) / "wakes" / f"{wake}.work.json"
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        if not all(name in record for name in
+                   ("claimed_result", "artifacts", "commits_attributed", "check_latencies", "classification")):
+            continue
+        if (not isinstance(record["artifacts"], list)
+                or not isinstance(record["commits_attributed"], list)
+                or not isinstance(record["check_latencies"], list)):
+            continue
+        records += 1
+        claimed += record["claimed_result"] is not None
+        artifacts += len(record["artifacts"])
+        attributed += len(record["commits_attributed"])
+        checks += len(record["check_latencies"])
+        commit_observed += record["classification"] == "commit-observed"
+    return {"read": records, "total": len(set(wakes)), "claimed": claimed,
+            "artifacts": artifacts, "attributed": attributed, "checks": checks,
+            "commit_observed": commit_observed}
+
+
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None):
     """Return (exit_code, message, stable incident digest)."""
     rows = []
@@ -237,6 +275,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
+    work_causes = []
     for key, slot, share in rows:
         ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
         timing = ""
@@ -265,12 +304,21 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                           "are not distinguished by this measurement"
                           if found["no_prose"] == found["read"] else "")
                 causes.append(cause)
+            work = diagnose_cut_work(home, slot["cut_wakes"])
+            work_causes.append(
+                f"{work['read']}/{work['total']} readable work record(s); "
+                f"{work['claimed']} claimed task result(s), {work['artifacts']} artifact(s), "
+                f"{work['attributed']} attributed commit(s), {work['checks']} check record(s); "
+                f"{work['commit_observed']} commit-observed record(s)"
+            )
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
     uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""
     body = "; ".join(parts) + uncertainty
     if causes:
         body += "; cause from cut streams -> " + " | ".join(causes)
+    if work_causes:
+        body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
     return 2, (f"route-burn: {len(rows)} candidate(s) burning engine slots -> "
                + body), digest
 

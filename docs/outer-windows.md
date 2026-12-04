@@ -140,6 +140,12 @@ that the cut wake made progress; its task outcome remains UNKNOWN. Keep `route-b
 occupancy signal, not a task-progress classifier, until per-wake outcome evidence can distinguish
 the wake's work from concurrent commits.
 
+`route-burn` pairs each cut wake ID with that wake's `.work.json` record. Its cause detail reports
+how many records are readable, and counts claimed task results, artifacts, attributed commits,
+check records and `commit-observed` records. A missing or malformed work record stays outside the
+readable count; zero recorded outputs does not establish that the wake made no progress between
+checkpoints. `commits_observed` are not counted as attributed work.
+
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN

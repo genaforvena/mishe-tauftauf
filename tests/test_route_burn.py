@@ -274,6 +274,36 @@ def _write_wake(home, wake, lines):
     return path
 
 
+def _write_work_record(home, wake, **updates):
+    path = home / "wakes" / f"{wake}.work.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {"claimed_result": None, "artifacts": [], "commits_attributed": [],
+              "commits_observed": [], "check_latencies": [],
+              "classification": "commit-observed"}
+    record.update(updates)
+    path.write_text(json.dumps(record))
+    return path
+
+
+def test_cut_work_summary_pairs_wake_local_results_and_keeps_missing_unknown(tmp_path):
+    at = time.time() - 600
+    lines = _rows(at, "omp:x/y", "docs", cut=3, yielded=1)
+    wakes = [json.loads(line)["wake"] for line in lines
+             if "hard cap" in json.loads(line).get("reason", "x")]
+    _write_work_record(tmp_path, wakes[0], claimed_result="verified", artifacts=[{"path": "a"}],
+                       commits_attributed=["abc"], check_latencies=[1.0],
+                       classification="commit-attributed")
+    _write_work_record(tmp_path, wakes[1], commits_observed=["shared-sha"])
+    # The third cut has no work record, so it remains unobserved rather than an empty result.
+
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+
+    assert code == 2
+    assert "work evidence from cut wakes -> 2/3 readable work record(s)" in message
+    assert "1 claimed task result(s), 1 artifact(s), 1 attributed commit(s), 1 check record(s)" in message
+    assert "1 commit-observed record(s)" in message
+
+
 def test_no_prose_cut_wakes_are_not_called_tool_only(tmp_path):
     """No assistant text does not reveal the stream's complete content-block types."""
     at = time.time() - 600
