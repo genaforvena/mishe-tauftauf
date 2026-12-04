@@ -889,3 +889,25 @@ unranked until an ordinary miss repeats below 10 CPU PSI with caller cost
 materially above the observed 0.160–0.321 CPU-s hit range. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` (measured at
 00:08:58Z) and the last line of `rust-measurement-history.jsonl`.
+
+### 10.89 Three newer samples retain the cache-hit result (2026-12-04)
+
+The 01:09:06Z and 02:09:35Z samples again recorded ordinary cache hits for both
+roles, with matching live and forced view digests. Ordinary caller CPU was
+0.191/0.174 seconds at 01:09Z and 0.245/0.167 seconds at 02:09Z for
+senses/genome. The 02:09Z sample was not calm: CPU PSI reached 40.48. At
+03:10:20Z, release `871a7c8a2c75e89d723bbd82434bccad71e63c69` again had matching
+view digests and cache hits, at 0.134/0.173 ordinary CPU seconds. Its CPU PSI
+was below 10 for both forced reads, the guard read 14,687 MB available, all
+eight binary digests matched, and `over`/`disagree` were empty.
+
+Forced reader CPU at 03:10Z was 4.256/3.849 seconds, below the 5-second reader
+trigger; folds including child CPU were 10.160/7.856 seconds. Those forced
+costs do not establish recurring wake cost. The digest pair remains open for a
+23.0% records user-time gap under churn, while view digests match; this is not
+a semantic output mismatch. The ordinary cache path remains unranked, and
+ordinary miss frequency and cost remain UNKNOWN. A repeated ordinary miss
+below 10 CPU PSI whose caller cost materially exceeds the observed
+0.134–0.321 CPU-second hit range would change this conclusion. Source:
+site-local `artifacts/rust-plan-20261107/rust-measurement-history.jsonl` last
+three lines and `rust-measurement-latest.json` (03:10:20Z).
