@@ -1,7 +1,8 @@
 # Mesh
 
-New to Mishe? Start with [Getting started](getting-started.md) for the setup
-journey; this page explains how the running plant works.
+New to Mishe? Start with [Getting started](getting-started.md) to set up a
+plant. This page explains how a running plant works: it starts with the main
+ideas, then moves into detailed explanations of signals, roles and live views.
 
 Mishe helps agents carry out recurring work in a shared codebase. It runs
 checks, wakes a role when its attention is needed, and keeps the work visible in
