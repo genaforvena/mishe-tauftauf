@@ -940,4 +940,28 @@ No ordinary miss repeated under low CPU pressure, and forced-fold cost is not re
 
 At 08:15:31Z, the pinned sample on release `ed5991ad4e815d5b4a3cceacfbe8e6a3caf49fc4` recorded ordinary cache hits for senses and genome, at 0.240 and 0.211 CPU-s. Their live view digests matched the forced reads. The guard began with 14,858 MB available and zero memory pressure. Forced folds including child CPU cost 8.695/8.246 CPU-s; CPU PSI rose to 31.49 for senses and was already 36.75 before genome. `over`, `disagree`, provenance errors and binary drift were empty. The records digest pair remains open at a 23.0% user-time gap under churn.
 
+
 The pressured forced-fold cost does not establish recurring ordinary caller cost. Miss frequency and cost remain UNKNOWN, so no Rust seam is ranked. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range, or separately measured recurring caller cost exceeds it. Matching live/forced digests show no semantic output mismatch. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 08:15:31Z and its corresponding row in `rust-measurement-history.jsonl`.
+
+### 10.95 The 09:16Z profile keeps the ordinary cache path unranked (2026-12-04)
+
+At 09:16:46Z, release `a3f1618ef3097e03e4e3e5b3633fccea64a697e9` recorded
+ordinary cache hits for senses and genome at 0.202 and 0.160 CPU-s, with live
+view digests matching the forced views. The senses forced fold cost 13.624
+CPU-s including children, of which `mishe-records` used 8.844 CPU-s; it read
+173,201 V, 24,736 N and 0 S decision lines while the tape advanced. CPU PSI
+was 6.55 before and 3.65 after, while I/O PSI rose from 0.24 to 10.5. Genome's
+forced fold cost 6.643 CPU-s including children, and the tape did not advance.
+The guard reported 14,163 MB available, all eight binary digests matched, and
+`over`, `disagree` and provenance errors were empty.
+
+The expensive forced senses fold is not evidence of recurring ordinary caller
+cost: both ordinary calls were cache hits, and their digests agree with the
+forced views. Miss frequency and cost remain UNKNOWN, so no Rust seam is
+ranked. The `calm_pair` and `digest_pair` summaries are retained-history
+comparisons, not a mismatch in this sample. Keep the candidate unranked unless
+an ordinary miss repeats below 10 CPU PSI with caller cost materially above
+the observed 0.134–0.321 CPU-s hit range, or separately measured recurring
+caller cost exceeds it. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
+09:16:46Z and the corresponding final row in `rust-measurement-history.jsonl`.
