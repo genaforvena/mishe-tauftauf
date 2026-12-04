@@ -15,6 +15,7 @@ unit succeeds, so a routine stale sample does not mark the producer failed.
 from __future__ import annotations
 
 import os
+import tempfile
 from contextlib import contextmanager
 import subprocess
 import sys
@@ -112,7 +113,11 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
 def _run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=()) -> int:
     detail = Path(home) / "signals" / f"{name}.detail"
     detail.parent.mkdir(parents=True, exist_ok=True)
-    scratch = detail.with_suffix(".detail.tmp")
+    # A timer run and an explicit/manual run can overlap. A shared scratch path lets either
+    # invocation replace the other's stdout before it has consumed it.
+    fd, scratch_name = tempfile.mkstemp(prefix=f"{name}.", suffix=".detail.tmp", dir=detail.parent)
+    os.close(fd)
+    scratch = Path(scratch_name)
     started, clock = time.time(), time.monotonic()
 
     def ran(outcome: str) -> None:
@@ -130,12 +135,19 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         signal_store.observe_unknown(home, name, now=now, source=f"run:{command[0]}",
                                      reason=f"not run: {type(exc).__name__}")
         return 2
+    except BaseException:
+        scratch.unlink(missing_ok=True)
+        raise
     ran(f"exit={code}")
     # Cadence heartbeat: the producer completed a run. A declared unknown exit leaves the
     # reading untouched, so without this the freshness stamp ages and coverage reports a missed cadence
     # for a producer that ran on time and said its input is stale.
     (Path(home) / "signals" / f"{name}.ran").touch()
-    os.replace(scratch, detail)
+    try:
+        os.replace(scratch, detail)
+    except BaseException:
+        scratch.unlink(missing_ok=True)
+        raise
     if code == 0:
         # The detail file is overwritten by the next run, so a GREEN run that explains itself (a skip such as
         # "pin is HEAD: nothing to do") would leave no journal trace. One bounded line keeps that reason attributable.
