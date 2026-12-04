@@ -141,7 +141,9 @@ report_window_state()
 
 def refresh(room, cam):
     """Read only: the household_camera duties append the signatures; this window never captures."""
-    mine = [r for r in (read_rows(LOG, limit=600) or []) if r.get("room") == room]
+    all_rows = read_rows(LOG, limit=601) or []
+    cam["rows_truncated"] = len(all_rows) > 600
+    mine = [r for r in all_rows[-600:] if r.get("room") == room]
     cam["rows"] = mine
     if not mine:
         cam["reading"] = {"status": "unavailable", "reason": "no duty row yet"}
@@ -968,7 +970,11 @@ def room_box(name, cam, width):
         # say how long the camera has been dark so "UNKNOWN" does not read as fresh.
         streak = _unreachable_streak(cam)
         if code == "mac_unreachable" and streak:
-            lines.append("camera: UNKNOWN - mac unreachable for %s" % _age_text(streak))
+            lower_bound = bool(cam.get("rows_truncated") and cam.get("rows") and
+                               cam["rows"][0].get("reason_code") == "mac_unreachable")
+            qualifier = "at least " if lower_bound else ""
+            lines.append("camera: UNKNOWN - mac unreachable for %s%s" %
+                         (qualifier, _age_text(streak)))
             lines.append("  last reason: " + reason[:width - 16])
         else:
             lines.append("camera: UNKNOWN - " + reason[:width - 20])
