@@ -1342,7 +1342,8 @@ def audio_room_line(site, now):
         return "audio livingroom UNKNOWN (no fresh listener row%s)" % audio_stall_clause(site, now)
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
-    rhythm = "; hint words 0 in 7d" if hints == 0 else "; hint words %d in 7d" % hints
+    rhythm = ("; hint events %d in latest %d KB (7d cutoff)" %
+              (hints, AUDIO_TAIL_BYTES // 1000))
     if speech is None:
         return "audio livingroom: no speech in last %s; listener row %s old%s" % (
             _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), rhythm)
