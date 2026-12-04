@@ -151,11 +151,12 @@ def cmd_camera(args) -> int:
 
 
 def _input_missing(row) -> bool:
-    # camera_signature sets reason_code mac_unreachable when ssh/scp could not reach the Mac, and
-    # device_busy when every bounded webcam attempt found the V4L2 input held by another process.
+    # camera_signature sets a structured reason code for missing camera input, including a
+    # successful remote command whose frame could not be fetched, and device_busy when every
+    # bounded webcam attempt found the V4L2 input held by another process.
     # Config errors ("mac needs USER@HOST") and a missing ffmpeg carry no code and stay crashes (exit 1).
     code = row.get("reason_code")
-    return (row.get("source") == "mac" and code in ("mac_unreachable", "mac_no_camera")) or \
+    return (row.get("source") == "mac" and code in ("mac_unreachable", "mac_no_camera", "mac_capture_incomplete")) or \
            (row.get("source") == "webcam" and code == "device_busy")
 
 

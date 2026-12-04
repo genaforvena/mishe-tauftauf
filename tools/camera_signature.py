@@ -102,6 +102,10 @@ class DeviceNoCamera(RuntimeError):
     """The Mac answered but has no usable camera device (mac_camera_snap.swift exits 2 with "nodevice")."""
 
 
+class DeviceCaptureIncomplete(RuntimeError):
+    """The remote capture command succeeded, but its frame could not be retrieved."""
+
+
 class DeviceBusy(RuntimeError):
     """The local webcam input stayed held by another process across every bounded attempt."""
 
@@ -129,8 +133,16 @@ def _capture_mac(out: Path, host: str) -> None:
                     # The Mac is reachable but has no camera (AVCaptureDevice nil): device-side, not a crash.
                     raise DeviceNoCamera(f"Mac has no camera device: {tail}"[:300])
                 raise RuntimeError(f"remote capture failed rc={run.returncode}" + (f": {tail}" if tail else ""))
-            subprocess.run(["scp", "-q", "-o", "BatchMode=yes", f"{host}:{remote}.jpg", str(out)],
-                           check=True, timeout=60)
+            fetched = subprocess.run(
+                ["scp", "-q", "-o", "BatchMode=yes", f"{host}:{remote}.jpg", str(out)],
+                capture_output=True, text=True, timeout=60)
+            if fetched.returncode == 255:
+                raise DeviceUnreachable("scp exited 255 while fetching captured frame")
+            if fetched.returncode != 0:
+                text = (fetched.stderr or "").strip() or (fetched.stdout or "").strip()
+                tail = " | ".join(text.splitlines()[-3:])[-300:]
+                raise DeviceCaptureIncomplete(
+                    f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else ""))
         except subprocess.SubprocessError as exc:
             raise DeviceUnreachable(f"{type(exc).__name__}: {exc}") from exc
     finally:
@@ -166,6 +178,9 @@ def run(source: str, host: str | None, device: str, frame: Path | None) -> dict:
                 "reason": f"{type(exc).__name__}: {exc}"[:300]}
     except DeviceNoCamera as exc:
         return {**record, **capture, "status": "unavailable", "reason_code": "mac_no_camera",
+                "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    except DeviceCaptureIncomplete as exc:
+        return {**record, **capture, "status": "unavailable", "reason_code": "mac_capture_incomplete",
                 "reason": f"{type(exc).__name__}: {exc}"[:300]}
     except DeviceBusy as exc:
         return {**record, **capture, "status": "unavailable", "reason_code": "device_busy",

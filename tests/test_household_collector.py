@@ -305,6 +305,12 @@ def test_unreachable_mac_is_unknown_not_a_crash(tmp_path, monkeypatch):
     assert _mac_exit(monkeypatch, tmp_path, UNREACHABLE) == 4
 
 
+def test_missing_remote_frame_is_unknown_not_a_crash(tmp_path, monkeypatch):
+    row = {"status": "unavailable", "reason_code": "mac_capture_incomplete",
+           "reason": "DeviceCaptureIncomplete: fetching remote frame failed rc=1: No such file or directory"}
+    assert _mac_exit(monkeypatch, tmp_path, row) == 4
+
+
 def test_mac_timeout_with_the_code_is_unknown(tmp_path, monkeypatch):
     row = {**UNREACHABLE, "reason": "TimeoutExpired: ssh timed out after 180 seconds"}
     assert _mac_exit(monkeypatch, tmp_path, row) == 4

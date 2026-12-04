@@ -205,6 +205,25 @@ def test_unreachable_mac_carries_reason_code(monkeypatch):
     assert "grid" not in out
 
 
+def test_missing_remote_frame_after_successful_capture_is_not_unreachable(monkeypatch):
+    # 2026-12-04: final scp reported the expected JPEG absent after the remote command returned 0.
+    monkeypatch.setattr(cam.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+
+    def missing_frame(args, check=False, **kwargs):
+        if args[0] == "scp" and any(arg.startswith("ilya@192.168.8.214:/tmp/") and arg.endswith(".jpg")
+                                      for arg in args):
+            return subprocess.CompletedProcess(args, 1, "", "scp: remote frame: No such file or directory")
+        if args[0] == "ssh" and "swiftc" in args[-1]:
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", missing_frame)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["status"] == "unavailable"
+    assert out["reason_code"] == "mac_capture_incomplete"
+    assert "No such file or directory" in out["reason"]
+
+
 def test_remote_capture_failure_is_not_unreachable(monkeypatch):
     # The Mac answered and its swiftc/capture failed (rc 1): a crash, no reachability code.
     monkeypatch.setattr(cam.shutil, "which", lambda name: "/usr/bin/ffmpeg")
