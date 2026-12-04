@@ -132,6 +132,14 @@ work happened between handoffs. This detail is additive: it never changes the RE
 outcome, and it is absent when no cut stream can be read. Cause of a single burn stays with
 `wake-waste` cause classes and `wake-compaction-loop` stream counts.
 
+A 24-hour sample read at 2026-12-04 11:45Z had seven hard-cap cuts and four yields. All seven cut
+work records were `commit-observed`, with no attributed commit and no claimed task result. The four
+yield records included two commit-attributed results, one bookkeeping result and one
+commit-observed result. In this shared checkout, observed commits during a cut cannot establish
+that the cut wake made progress; its task outcome remains UNKNOWN. Keep `route-burn` as a full-slot
+occupancy signal, not a task-progress classifier, until per-wake outcome evidence can distinguish
+the wake's work from concurrent commits.
+
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN

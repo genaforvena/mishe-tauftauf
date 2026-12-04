@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detector: one routing candidate burning whole engine slots without producing work.
+"""Detector: one routing candidate repeatedly occupying whole engine slots without yielding.
 
 ``wake-waste`` reports the highest-ranked candidate in a rolling two-hour window, which reads the
 plant's waste one incident at a time. A candidate that is cut at the engine's hard cap once every
@@ -120,7 +120,7 @@ def tally(events, now, window):
                 slot["yield_seconds"] += duration
                 slot["timed_yields"] += 1
         elif HARD_CAP_REASON in ev["reason"]:
-            # A cut at the engine's ceiling: the slot was spent and nothing came of it.
+            # A cut at the engine's ceiling: a full slot elapsed without a recorded yield.
             slot["cuts"] += 1
             slot["roles"].add(ev["role"])
             slot["newest"] = max(slot["newest"], ev["at"])
