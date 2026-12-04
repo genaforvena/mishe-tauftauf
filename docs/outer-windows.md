@@ -141,10 +141,12 @@ occupancy signal, not a task-progress classifier, until per-wake outcome evidenc
 the wake's work from concurrent commits.
 
 `route-burn` pairs each cut wake ID with that wake's `.work.json` record. Its cause detail reports
-how many records are readable, and counts claimed task results, artifacts, attributed commits,
-check records and `commit-observed` records. A missing or malformed work record stays outside the
-readable count; zero recorded outputs does not establish that the wake made no progress between
-checkpoints. `commits_observed` are not counted as attributed work.
+how many records pass its minimum shape check: a JSON object with the required fields, and list
+values for `artifacts`, `commits_attributed` and `check_latencies`. This is not full schema
+validation: a claim is counted when `claimed_result` is non-null, and a commit-observed record when
+`classification` equals `commit-observed`. Missing, unreadable or minimum-shape-invalid records stay
+outside the readable count; zero recorded outputs does not establish that the wake made no progress
+between checkpoints. `commits_observed` are not counted as attributed work.
 
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
