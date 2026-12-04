@@ -965,3 +965,37 @@ the observed 0.134–0.321 CPU-s hit range, or separately measured recurring
 caller cost exceeds it. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
 09:16:46Z and the corresponding final row in `rust-measurement-history.jsonl`.
+
+### 10.96 The 10:16Z profile remains an ordinary cache-hit result (2026-12-04)
+
+At 10:16:26Z, release `4f3fcf0eb5cf47ca56e7b538a13e1019fdf539fa` recorded
+ordinary cache hits for senses and genome at 0.256 and 0.164 CPU-s, with
+live view digests matching the forced views (`a16f6df3abaf9e84` and
+`98bb2262c11fb27d`). Senses live reads used 2 V lines with no cache rebuild;
+genome live reads used 6 V lines. Live CPU PSI stayed flat (5.3→5.3 for
+senses, 8.94→8.94 for genome) and I/O PSI stayed flat (0.48→0.48 and
+0.93→0.93). The tape did not advance in either role. The guard began at
+3.15 CPU PSI with 14,178 MB available and 0.01 memory PSI; load1 was 5.38
+against 16 online CPUs.
+
+Forced reader CPU was 3.457/3.119 seconds, below the 5-second reader trigger;
+folds including children cost 7.311/6.238 CPU-s, of which `mishe-records`
+used 2.704/2.126 CPU-s. Forced CPU PSI rose to 8.94 for senses and fell to
+6.88 for genome while I/O PSI rose to 0.93 and 2.4. `over`, `disagree`,
+provenance errors and binary drift were empty; all eight binary digests
+matched. The `calm_pair` remains closed (largest comparable records user-time
+gap 4.1%, 1 pair, max pair cpu/io psi 5.03/2.73) and the `digest_pair` remains
+open (23.0% gap, 3 pairs, max pair cpu/io psi 5.03/3.65).
+
+Mining the retained history (461 live readings across 418 rows, 2026-11-17
+through 2026-12-04) shows zero ordinary misses, live CPU of 0.084–0.406
+seconds (mean 0.168), and live view digests matching forced view digests in
+every row. The 0.134–0.321 CPU-s hit range cited in earlier entries is a
+subset of the full retained range. This is another ordinary hit, not a miss:
+miss frequency and cost remain UNKNOWN, so no Rust seam is ranked. The open
+digest pair is a retained-history comparison, not a semantic mismatch in this
+sample. Keep the candidate unranked unless an ordinary miss repeats below
+10 CPU PSI with caller cost materially above the observed hit range, or
+separately measured recurring caller cost exceeds it. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
+10:16:26Z and the final rows of `rust-measurement-history.jsonl`.
