@@ -176,7 +176,8 @@ This plant starts with eight durable areas. (A fresh site's starter set differs;
 releases or reader docs, that one mind carries over time. A release is one committed snapshot of the
 code that the plant can run; delivery makes it the live one. Each area carries initiatives (one
 piece of work, followed from investigation to an observed result) through checks, delivery and
-observation. The eight are:
+observation — see [Longer work and its checks](wall-coordination.md#longer-work-and-its-checks).
+The eight are:
 
 - **Genome** owns the runtime (the code the plant is running now) and releases.
 - **Health** owns reliability and recovery.
