@@ -102,6 +102,10 @@ RULES = (
     # Exact files, not families: none writes a router, guard, pin or wake state.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/body_perception\.py\Z")),
     ("ordinary", re.compile(r"^src/mishe_tauftauf/redmi10_stream\.py\Z")),
+    # Redmi10 acceleration coverage is a read-only observation sibling: the two
+    # model answers (0.86/0.76) are ordinary. Full-ledger replay settled both rows,
+    # including one below-threshold escalation, with no disagreements or flips.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/redmi10_accel\.py\Z")),
     ("ordinary", re.compile(r"^tools/wake_view\.py\Z")),
     ("ordinary", re.compile(r"^tools/household_features\.py\Z")),
     # Four stable helper paths, each with two unanimous `ordinary` model answers

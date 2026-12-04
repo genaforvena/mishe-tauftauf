@@ -132,6 +132,7 @@ class CommitRiskTests(unittest.TestCase):
         checks = (
             ("src/mishe_tauftauf/body_perception.py", "ordinary"),
             ("src/mishe_tauftauf/redmi10_stream.py", "ordinary"),
+            ("src/mishe_tauftauf/redmi10_accel.py", "ordinary"),
             ("tools/wake_view.py", "ordinary"),
             ("tools/household_features.py", "ordinary"),
         )
