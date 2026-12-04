@@ -617,7 +617,8 @@ def router_station_footer():
         return "Router-station RSSI: UNKNOWN (only %d day(s) of Redmi-10 rows)" % len(days)
     meds = [statistics.median(by_day[d]) for d in days]
     n = len(days)
-    xs = list(range(n))
+    first_day = datetime.date.fromisoformat(days[0])
+    xs = [(datetime.date.fromisoformat(day) - first_day).days for day in days]
     xm = sum(xs) / n
     ym = sum(meds) / n
     denom = sum((x - xm) ** 2 for x in xs)
