@@ -871,3 +871,21 @@ caller cost materially exceeds the observed 0.160–0.315 CPU-s hit range would
 change this conclusion. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` and the last line
 of `rust-measurement-history.jsonl`.
+
+### 10.88 The 00:08Z sample repeats ordinary cache hits under high CPU pressure (2026-12-04)
+
+At 00:08:58Z, release `73f7a351869652be266ff8af35f44c433e33d4d6` produced matching
+live and forced view digests for senses and genome. Both ordinary reads were
+cache hits: 0.321 and 0.258 CPU-s, with CPU PSI of 54.13–55.56 and 43.43,
+respectively. Forced readers cost 4.395 and 4.745 CPU-s, below the 5.0 CPU-s
+reader trigger; their folds including children cost 8.754 and 9.331 CPU-s.
+Peak RSS was 115,724 and 103,176 KB, below the 204,800 KB bound. The fold
+pressure and cost do not represent ordinary wake traffic. All 8 binary digests
+matched, `over` and `disagree` were empty, and the sample verdict was GREEN.
+
+This adds an ordinary hit, not a miss under calm conditions. Miss frequency
+and cost remain UNKNOWN, so no Rust seam is ranked. Keep the cache path
+unranked until an ordinary miss repeats below 10 CPU PSI with caller cost
+materially above the observed 0.160–0.321 CPU-s hit range. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` (measured at
+00:08:58Z) and the last line of `rust-measurement-history.jsonl`.
