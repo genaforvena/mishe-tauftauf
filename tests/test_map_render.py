@@ -63,7 +63,9 @@ def test_fresh_bucket_is_current_and_cited(tmp_path):
     assert act["state"] == "current"
     assert act["activity"] == 0.09
     assert "activity 0.090" in svg
-    assert "camera busiest room bedroom" in json.dumps(state["markers"])
+    evidence = json.dumps(state["markers"])
+    assert "camera busiest room bedroom" in evidence
+    assert "newest usable bucket 20 min old" in evidence
 
 
 def test_previous_day_bucket_is_historical_not_busiest_now(tmp_path):

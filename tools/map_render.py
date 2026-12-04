@@ -425,7 +425,10 @@ def add_guesses(rows, activity):
                if isinstance(v, dict) and v.get("state") == "current" and v.get("activity") is not None]
     if busiest:
         act, room, when = max(busiest)
-        cam = "camera busiest room %s at %s (current, not person-specific)" % (room, when)
+        age_s = activity[room].get("age_s")
+        age = "%d min old" % round(age_s / 60) if isinstance(age_s, (int, float)) else "age unknown"
+        cam = "camera busiest room %s at %s (current; newest usable bucket %s; not person-specific)" % (
+            room, when, age)
     elif any(isinstance(v, dict) and v.get("state") == "historical" for v in activity.values()):
         cam = "camera room activity historical only, not current"
     else:
