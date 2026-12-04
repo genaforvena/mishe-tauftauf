@@ -124,8 +124,8 @@ cut wake, with 48 assistant turns per wake at the median). All 56 yielded stream
 (median 1058 text characters and 46 assistant turns per wake). This shows that most cuts produced no
 prose, but zero prose alone does not prove the stream contained only tool calls. The classifier
 counts readable streams with no assistant text, including turns containing thinking blocks, in its
-`tool_only` total; the report's “tool-only loop” wording is therefore a no-prose diagnosis, not a
-literal inventory of stream blocks. When a readable cut stream has handoffs, the cause detail also
+`no_prose` total; it does not inspect content-block types closely enough to label these streams
+tool-only. When a readable cut stream has handoffs, the cause detail also
 reports their total, the largest handoff count on one wake, and how many wakes had at least two
 handoffs and no prose turn. A handoff carries the wake's goal into a fresh context, so these counts
 expose repeated goal re-summarising separately from a wake still writing at the cap. This cause detail

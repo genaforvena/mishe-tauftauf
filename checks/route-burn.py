@@ -133,19 +133,16 @@ def tally(events, now, window):
 def diagnose_cut_wakes(home, wakes):
     """Summarise what the cut wakes' streams show, or None when none can be read.
 
-    A cut wake whose assistant turns are all tool calls with no prose is burning its slot in a
-    tool-only loop: it never reaches an answer, so it can never yield. Counted separately from a
-    wake that did write and was simply still writing when the cap landed.
+    This measures assistant text, not the inventory of content blocks. A stream with no assistant
+    text may contain thinking or other blocks, so report it as no-prose evidence rather than a
+    literal tool-only loop. Count it separately from a wake that wrote prose and was still writing
+    when the cap landed.
 
-    A second shape needs its own measurement because the prose count cannot see it: a wake whose
-    turns carry only thinking and tool calls is not `tool-only` in the strict sense (thinking is
-    present) but is equally unable to answer, and the compaction history says why. One loop passes
-    its goal into a fresh context over and over (``action: handoff``) without a single prose turn.
-    Reporting only prose conflated that with a routing defect, so the handoff count is returned
-    alongside it: a reader can then tell "re-summarising its own goal" from "mid-answer at the cap".
+    Handoff counts add context when a wake passes its goal into fresh contexts without a prose turn;
+    they distinguish repeated goal re-summarising from a wake that was mid-answer at the cap.
     """
     read = 0
-    tool_only = 0
+    no_prose = 0
     turns = 0
     handoffs = 0
     max_hops = 0
@@ -189,10 +186,10 @@ def diagnose_cut_wakes(home, wakes):
         if hops >= 2 and prose_turns == 0:
             compact_only += 1
         if text == 0:
-            tool_only += 1
+            no_prose += 1
     if not read:
         return None
-    return {"read": read, "tool_only": tool_only, "turns": turns,
+    return {"read": read, "no_prose": no_prose, "turns": turns,
             "handoffs": handoffs, "max_hops": max_hops, "compact_only": compact_only}
 
 
@@ -239,15 +236,16 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         if home is not None:
             found = diagnose_cut_wakes(home, slot["cut_wakes"])
             if found:
-                cause = (f"{key}: {found['tool_only']} of {found['read']} cut wake stream(s) with a "
+                cause = (f"{found['no_prose']} of {found['read']} cut wake stream(s) with a "
                          f"readable turn wrote no prose across {found['turns']} assistant turn(s)")
                 if found["handoffs"]:
                     cause += (f", {found['handoffs']} handoff compaction(s) carried the goal into a "
                               f"fresh context, {found['max_hops']} on one wake "
                               f"({found['compact_only']} wake(s) with no prose turn "
                               f"in the whole stream)")
-                cause += (" — tool-only loop, an engineering defect not a routing one"
-                          if found["tool_only"] == found["read"] else "")
+                cause += (" — all readable cut streams had no assistant prose; content-block types "
+                          "are not distinguished by this measurement"
+                          if found["no_prose"] == found["read"] else "")
                 causes.append(cause)
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))

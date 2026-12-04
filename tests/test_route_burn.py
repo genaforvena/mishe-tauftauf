@@ -264,8 +264,8 @@ def _write_wake(home, wake, lines):
     return path
 
 
-def test_tool_only_cut_wakes_are_named_as_an_engineering_defect(tmp_path):
-    """A burn whose cut wakes never wrote prose is a model defect, and the RED still stands."""
+def test_no_prose_cut_wakes_are_not_called_tool_only(tmp_path):
+    """No assistant text does not reveal the stream's complete content-block types."""
     at = time.time() - 600
     lines = _rows(at, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=3, yielded=1)
     for wake in {json.loads(line)["wake"] for line in lines
@@ -274,7 +274,8 @@ def test_tool_only_cut_wakes_are_named_as_an_engineering_defect(tmp_path):
     code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
     assert code == 2
     assert "3 cut(s) of 4 wake(s)" in message
-    assert "tool-only loop, an engineering defect not a routing one" in message
+    assert "all readable cut streams had no assistant prose" in message
+    assert "content-block types are not distinguished" in message
     assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
 
 
@@ -364,7 +365,7 @@ def test_diagnose_cut_wakes_reads_past_a_large_tail(tmp_path):
     assert path.stat().st_size > rb.TAIL_BYTES
     found = rb.diagnose_cut_wakes(tmp_path, [wake])
     # Only the retained tail is read, so the count is the turns inside it, not the file's.
-    assert found["read"] == 1 and found["tool_only"] == 0
+    assert found["read"] == 1 and found["no_prose"] == 0
     assert 0 < found["turns"] < 250
 
 
@@ -388,7 +389,7 @@ def test_thinking_only_cut_wakes_count_as_no_prose(tmp_path):
     code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
     assert code == 2
     assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
-    assert "tool-only loop, an engineering defect not a routing one" in message
+    assert "all readable cut streams had no assistant prose" in message
 
 
 def test_main_reports_the_cause_for_a_real_plant_ledger(tmp_path):
