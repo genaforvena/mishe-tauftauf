@@ -204,11 +204,12 @@ the prefix to restore.
 ## 5. Start
 
 ```sh
-mishe hold off              # releases the hold and starts a wake for each role that is owed one
+mishe hold off              # releases the hold and requests a wake for each role that is owed one
 ```
 
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not started again by this call.
 That spacing delays a start rather than dropping the owed work: the next scheduler arm retries it while the role remains owed.
+Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a
