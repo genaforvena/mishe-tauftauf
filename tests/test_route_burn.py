@@ -368,6 +368,29 @@ def test_diagnose_cut_wakes_reads_past_a_large_tail(tmp_path):
     assert 0 < found["turns"] < 250
 
 
+def _thinking_line():
+    """An assistant turn that carries only a thinking block: no text, so no prose."""
+    return json.dumps({"type": "message_end", "message": {
+        "role": "assistant", "content": [{"type": "thinking", "thinking": "reasoning only"}]}})
+
+
+def test_thinking_only_cut_wakes_count_as_no_prose(tmp_path):
+    """The 2026-12-04 03:54Z health hard cap: 90 assistant turns, 3 thinking-only, 0 text.
+
+    A turn that emits reasoning but no text is still unable to answer, so it must count
+    on the no-prose side of the tool-only diagnosis, not hide behind "readable turn".
+    """
+    at = time.time() - 600
+    lines = _rows(at, "omp:nvidia/mistralai/mistral-large-4-1t-a52b:-", "health", cut=3, yielded=1)
+    for wake in {json.loads(line)["wake"] for line in lines
+                 if "hard cap" in json.loads(line).get("reason", "x")}:
+        _write_wake(tmp_path, wake, [_thinking_line(), _tool_line(), _tool_line()])
+    code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
+    assert code == 2
+    assert "3 of 3 cut wake stream(s) with a readable turn wrote no prose" in message
+    assert "tool-only loop, an engineering defect not a routing one" in message
+
+
 def test_main_reports_the_cause_for_a_real_plant_ledger(tmp_path):
     ledger = tmp_path / "engine" / "routing-ledger.jsonl"
     ledger.parent.mkdir(parents=True)
