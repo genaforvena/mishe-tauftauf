@@ -68,6 +68,16 @@ def test_fresh_bucket_is_current_and_cited(tmp_path):
     assert "newest usable bucket 20 min old" in evidence
 
 
+def test_clock_skew_bucket_is_not_described_as_negative_age(tmp_path):
+    now = _now().replace(microsecond=0)
+    site = _site(tmp_path, _activity({"bedroom": [_bucket(now + datetime.timedelta(seconds=45), 0.09)]}))
+    state, _ = _render(site)
+    assert state["room_activity"]["bedroom"]["state"] == "current"
+    evidence = json.dumps(state["markers"])
+    assert "newest usable bucket less than 1 min in future" in evidence
+    assert "-1 min old" not in evidence
+
+
 def test_previous_day_bucket_is_historical_not_busiest_now(tmp_path):
     now = _now()
     yesterday = now - datetime.timedelta(days=1)
