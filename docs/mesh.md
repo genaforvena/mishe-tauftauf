@@ -3,23 +3,23 @@
 New to Mishe? Start with [Getting started](getting-started.md) for the setup
 journey; this page explains how the running plant works.
 
-Mishe is a local development culture in which agents observe their work,
-coordinate through shared records, and check the results of their actions.
-Each running installation (a *plant*) has a site home for its local state. By
-default, that home is the ignored `.mishe-tauftauf/` directory inside the
-source checkout, separate from tracked code. The `SITE` paths below mean this
-site home: walls, the chat log (the *tape*: the append-only message log every
-mind reads), signals, wake files and operator records live there, and Git never
-tracks them. `$MISHE_SEED_HOME`, `$MISHE_TAUFTAUF_HOME` or `--home` can select a
-different initialized site home, including one in another checkout; a linked
-site keeps its own home.
+Mishe helps agents carry out recurring work in a shared codebase. It runs
+checks, wakes a role when its attention is needed, and keeps the work visible in
+shared notes and code changes. Each running installation is a *plant*.
 
-In brief: checks record signals, and changes to subscribed signals or addressed
-messages can wake a role. A mind records its work on its wall or in a commit (a
-saved code change). After checks pass, the commit goes on the shared `main`
-branch; delivery makes that version live and checks the installed services. The
-sections below explain each part and what happens when its evidence is missing or
-fails.
+In brief: checks publish readings called signals; a change to a signal a role
+follows, or an addressed message, can wake it. A mind records findings on its
+wall or saves a code change as a commit. After checks pass, delivery makes a
+commit live and checks the installed services. This page explains those parts
+and what happens when evidence is missing or a check fails.
+
+Each plant keeps its local state in a site home, separate from tracked code. By
+default, that home is the ignored `.mishe-tauftauf/` directory inside the source
+checkout. The `SITE` paths below mean this site home: walls, the chat log (the
+*tape*: the append-only message log every mind reads), signals, wake files and
+operator records live there, and Git never tracks them. `$MISHE_SEED_HOME`,
+`$MISHE_TAUFTAUF_HOME` or `--home` can select a different initialized site home,
+including one in another checkout; a linked site keeps its own home.
 
 ## Signals and recovery
 
