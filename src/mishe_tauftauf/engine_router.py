@@ -63,6 +63,7 @@ SIGNAL = "engine-routing"
 SIGNAL_MAX_AGE = 900.0
 SIGNAL_REOFFER_S = 3600.0
 TALLY_WINDOW_S = 604800.0   # a week: long enough to rank a rarely-tried candidate, short enough to forget an old burst
+HARD_CAP_REASON = "hard cap"   # literal in the EngineTimeout message of a cut at the engine ceiling
 DEFAULT_COOL_OFF_S = 1800
 DEFAULT_ACCOUNT_COOL_OFF_S = 5400  # a quota-exhausted account is out for a window, not a role retry
 MAX_QUOTA_COOL_OFF_S = 86400     # ceiling of a provider-stated quota reset, one day
@@ -438,10 +439,12 @@ def has_free_route(home, role: str, *, now: float, require_slot: bool) -> bool:
 
 
 def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
-    """Pure: {candidate key: {"yielded": n, "failed": n}} from routing-ledger rows.
+    """Pure: {candidate key: {"yielded": n, "failed": n, "cuts": n}} from routing-ledger rows.
 
     With since_ms, only outcome rows stamped at or after that epoch-millisecond time count,
-    so an old failure burst stops weighing on the rate once it leaves the window.
+    so an old failure burst stops weighing on the rate once it leaves the window. ``cuts``
+    counts the subset of failures whose reason carries the hard-cap literal: the slot was
+    spent at the engine ceiling with no yield, the shape route-burn measures.
     """
     tally = {}
     for row in rows:
@@ -454,8 +457,13 @@ def outcome_tally(rows, *, since_ms: float | None = None) -> dict:
             at = _at_ms(row.get("at"))
             if at is None or at < since_ms:
                 continue
-        slot = tally.setdefault(key, {"yielded": 0, "failed": 0})
-        slot["yielded" if row.get("outcome") == "yielded" else "failed"] += 1
+        slot = tally.setdefault(key, {"yielded": 0, "failed": 0, "cuts": 0})
+        if row.get("outcome") == "yielded":
+            slot["yielded"] += 1
+        else:
+            slot["failed"] += 1
+            if HARD_CAP_REASON in str(row.get("reason") or ""):
+                slot["cuts"] += 1
     return tally
 
 
@@ -464,7 +472,10 @@ def rank_candidates(candidates: list, tally: dict) -> list:
 
     The rate is Laplace-smoothed, (yielded + 1) / (attempts + 2), so a candidate with no
     outcomes scores 0.5. With no outcomes at all the roster order is returned unchanged.
-    The input list and its dicts are not modified.
+    A candidate whose recent outcomes include hard-cap cuts is penalised by its cut share
+    (cuts / (cuts + yielded)) so a slot-burning free model ranks below a comparable peer:
+    the penalty is scaled by the measured yield rate so a mostly-yielding candidate with one
+    cut is not demoted below a no-outcome peer. The input list and its dicts are not modified.
     """
     def score(item):
         index, c = item
@@ -472,6 +483,10 @@ def rank_candidates(candidates: list, tally: dict) -> list:
         yielded = int(slot.get("yielded", 0))
         failed = int(slot.get("failed", 0))
         rate = (yielded + 1.0) / (yielded + failed + 2.0)
+        cuts = int(slot.get("cuts", 0))
+        cut_basis = cuts + yielded
+        if cut_basis:
+            rate -= 0.5 * (cuts / cut_basis) * (yielded / (yielded + 1.0))
         return (c.get("tier", 0), -rate, index)
     return [c for _, c in sorted(enumerate(candidates), key=score)]
 

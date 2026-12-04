@@ -1000,6 +1000,19 @@ def test_tier_outranks_measured_rate():
     assert [c["model"] for c in router.rank_candidates(roster, tally)] == ["primary", "backup"]
 
 
+def test_repeated_hard_cap_cuts_demote_candidate_but_do_not_cross_tiers():
+    roster = [_cand("cut", tier=0), _cand("peer", tier=0), _cand("backup", tier=1)]
+    tally = {
+        # Without the cut penalty, cut scores 9/12=.75 and edges peer at 8/12=.667.
+        # Two hard-cap cuts reduce it below the comparable yielding peer.
+        "omp:cut:-": {"yielded": 8, "failed": 2, "cuts": 2},
+        "omp:peer:-": {"yielded": 7, "failed": 3},
+        # Tier precedence remains stronger than any measured rate or cut history.
+        "omp:backup:-": {"yielded": 30, "failed": 0},
+    }
+    assert [c["model"] for c in router.rank_candidates(roster, tally)] == ["peer", "cut", "backup"]
+
+
 def test_equal_rates_keep_roster_order_and_inputs_are_not_mutated():
     roster = [_cand("x"), _cand("y")]
     before = [dict(c) for c in roster]
@@ -1017,7 +1030,17 @@ def test_outcome_tally_counts_only_outcome_rows_by_key():
         {"event": "outcome", "outcome": "yielded"},
         "not a row",
     ]
-    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 2}}
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 2, "cuts": 0}}
+
+
+def test_outcome_tally_counts_hard_cap_timeouts_as_cuts():
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "reason": "exceeded 4200s (hard cap)"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "reason": "exceeded 1800s (no output for 300s)"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "no yield (exit 1)", "reason": "hard cap reached before yield"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "yielded"},
+    ]
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 3, "cuts": 2}}
 
 
 def test_the_tier_is_read_from_the_routes_file_and_must_be_a_non_negative_int(tmp_path):
@@ -1046,9 +1069,9 @@ def test_outcome_tally_window_drops_old_failures_and_keeps_recent_ones():
         {"event": "outcome", "key": "omp:m:-", "outcome": "yielded", "at": new},
         {"event": "outcome", "key": "omp:m:-", "outcome": "timeout"},
     ]
-    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 2}}
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 2, "cuts": 0}}
     since = now - 24 * 3600 * 1000
-    assert router.outcome_tally(rows, since_ms=since) == {"omp:m:-": {"yielded": 1, "failed": 0}}
+    assert router.outcome_tally(rows, since_ms=since) == {"omp:m:-": {"yielded": 1, "failed": 0, "cuts": 0}}
 
 
 def test_the_live_selection_and_the_signal_both_use_the_ranker(routed):
