@@ -10,8 +10,8 @@ that. It does not rediscover its situation by running commands.
 
 The first question is what is actually owed. A message addressed to the mind, a
 subscribed signal whose reading moved, a follow-up that came due: each is a
-reason to act. When nothing is owed, the wake records that and ends. A spurious
-trigger costs nothing.
+reason to act. When nothing is owed, the wake records that and ends without
+inventing work to justify the trigger.
 
 When something is owed, the mind looks for the most valuable step it can carry
 to a checked result — the thing it can finish and observe, not the largest thing
