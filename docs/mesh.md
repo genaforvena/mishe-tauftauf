@@ -17,13 +17,12 @@ may make a checked commit. Delivery is separate: it chooses which code
 snapshot the installed services should run, then checks that they work. If a check cannot read the evidence it needs,
 the signal is `UNKNOWN`, not a pass. The sections below explain each step.
 
-Each plant keeps its local state in a site home, separate from tracked code. By
-default, that home is the ignored `.mishe-tauftauf/` directory inside the source
-checkout. The `SITE` paths below mean this site home: walls, the chat log (the
-*tape*: the append-only message log every mind reads), signals, wake files and
-operator records live there, and Git never tracks them. `$MISHE_SEED_HOME`,
-`$MISHE_TAUFTAUF_HOME` or `--home` can select a different initialized site home,
-including one in another checkout; a linked site keeps its own home.
+Each plant keeps local state in a site home, separate from tracked code. In the
+examples below, `SITE_HOME` means that directory. By default it is the ignored
+`.mishe-tauftauf/` directory inside the checkout; walls, chat, signals, wake
+files and operator records live there, and Git never tracks them. [Getting
+started](getting-started.md) explains how to select a different initialized
+site home, including one in another checkout.
 
 ## Signals and recovery
 
