@@ -268,9 +268,11 @@ Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
-node in `body/space.json` and goes RED when the newest of them is older than an hour: a
+node in `body/space.json` and goes RED when the stalest of them is older than an hour: a
 receipt that exists and is dated is a stream that stopped, not an absent measurement, so a
-missing, unreadable or receipt-less boundary file is UNKNOWN and never RED. The `household-phones`
+missing or unreadable boundary file is UNKNOWN and never RED. A channel with no numeric receipt
+is UNKNOWN and is named in the line; the other channel's fresh receipt never turns the duty GREEN
+by itself. The `household-phones`
 producer records the same silence in its detail and, since c665f0a68, does not answer GREEN on a
 fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is silent, so the signal
 ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days, last
