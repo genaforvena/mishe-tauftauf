@@ -80,6 +80,13 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("last ended", phrase)
         self.assertNotIn("still running", phrase)
 
+    def test_a_recent_failure_closed_by_a_later_answer_is_not_still_running(self):
+        # release 772aa2e review counterexample: failed 100 s ago, answering again 60 s ago
+        rows = [row(NOW - 100, False), row(NOW - 60, True)]
+        phrase = nb.device_outage_phrase(rows, NAME, NOW)
+        self.assertIn("last ended", phrase)
+        self.assertNotIn("still running", phrase)
+
 
 if __name__ == "__main__":
     unittest.main()
