@@ -41,9 +41,10 @@ a comparable earlier restart sample. If it cannot compare, it leaves the run
 unobserved, so the previous reading ages out instead of passing. A unit already
 in systemd's `failed` state is still RED immediately, even when its restart
 counter is frozen and there is no comparable sample. The check also samples the
-plant slice's `memory.events` `oom_kill` counter: a rise is reported as evidence
-that the plant slice's OOM killer sent kills. If that counter cannot be read,
-the check skips this attribution rather than treating it as a pass.
+plant slice's `memory.events` `oom_kill` counter: a rise shows slice OOM activity
+in the observation window, but does not identify a victim or prove it caused a
+particular restart. If that counter cannot be read, the check leaves the source
+unknown rather than treating it as a pass.
 
 A signal can declare a *reoffer*: if its problem remains, the subscriber is
 woken again after that interval. A current *disposition* — an answer naming who

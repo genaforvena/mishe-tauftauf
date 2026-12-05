@@ -5,13 +5,10 @@ Observed 2026-11-24: light-cycle-monitor.service has Restart=always. A SIGKILL r
 entering "failed", so OnFailure= does not fire during the retry loop; it fires after StartLimitBurst is exhausted.
 The current user unit has OnFailure=mishe-failed@%n.service, a 5-start/5-minute limit, and a 30 s restart delay
 from its overload-budget drop-in (the original unit used 5 s). This check reads NRestarts and watches its growth
-over a sliding window, and also reports the frozen-counter failed state. The kill sender remains unknown
-until the slice OOM counter advances.
-The plant slice's ``memory.events`` ``oom_kill`` counter is also read: a memcg OOM kill inside
-``mishe-plants.slice`` is the observed sender of the repeated status=9 kills (2026-12-05
-light-cycle-monitor, five kills 23:16-23:18Z with ``oom_kill 1`` already recorded earlier), and a
-delta in that counter within the window names the slice as the cause instead of leaving the sender
-unknown.
+over a sliding window, and also reports the frozen-counter failed state. A kill's victim remains unknown.
+The plant slice's ``memory.events`` ``oom_kill`` counter is also read. A comparable delta establishes that
+an OOM kill occurred somewhere in ``mishe-plants.slice`` during the observation window; the aggregate counter
+does not identify the victim or prove that it caused a particular unit restart.
 
 For each --unit (default light-cycle-monitor.service):
   * the NRestarts count and ActiveState are sampled and appended to the site state file;
@@ -125,7 +122,7 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kil
 
     ``thresholds`` maps a unit to its own restart threshold (the root-fs probe restarts once and must go RED on it).
     ``oom_kill`` is the plant slice's memory.events oom_kill counter now; a delta against the retained
-    sample names the slice OOM killer as the sender of the restarts instead of "unknown".
+    sample reports slice OOM activity in the same window, without identifying a victim.
     """
     thresholds = thresholds or {}
     lines, churning, unobserved = [], [], []
@@ -141,7 +138,7 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kil
         if comparable and oom_kill > prior_oom[1]:
             lines.append(f"mishe-plants.slice: oom_kill {prior_oom[1]} -> {oom_kill} "
                          f"(+{oom_kill - prior_oom[1]}) within the window; "
-                         "the slice OOM killer sent the kill(s)")
+                         "slice OOM activity observed; victim UNKNOWN")
         elif not comparable:
             unobserved.append("mishe-plants.slice oom_kill")
             lines.append("mishe-plants.slice: oom_kill baseline recorded; no comparable prior sample")

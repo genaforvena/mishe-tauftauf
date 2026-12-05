@@ -143,15 +143,16 @@ def test_per_unit_threshold_turns_one_restart_red_for_the_probe_only():
     assert code == 0, lines  # lcm alone: one restart is under its threshold of 3
 
 
-def test_slice_oom_kill_delta_names_the_killer():
-    # 2026-12-05: light-cycle-monitor was SIGKILLed five times 23:16-23:18Z; the slice's
-    # memory.events oom_kill counter is the observed sender. A delta must be reported.
+def test_slice_oom_kill_delta_reports_activity_without_naming_a_victim():
+    # The aggregate slice counter records OOM activity but cannot identify which unit was killed.
     mod = _load()
     host = _Host()
     state, now = {"oom_kill": [700.0, 1]}, 1000.0
     code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=2)
     assert code == 3  # u.service has no baseline yet
     assert any("oom_kill 1 -> 2" in line for line in lines), lines
+    assert any("in the window" in line and "victim UNKNOWN" in line for line in lines), lines
+    assert not any("sent the kill(s)" in line for line in lines), lines
     assert state["oom_kill"] == [now, 2]
 
 
