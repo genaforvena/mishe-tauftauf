@@ -7265,7 +7265,7 @@ def _host_radio_read() -> dict:
             "controllers": controllers, "wireless": interfaces}
 
 
-def _scan_snapshot(home: Path) -> list | None:
+def _scan_snapshot(home: Path, trace=None) -> list | None:
     """The scan's one tape revision: the cold verified read, shared.
 
     Three readings read the whole tape, and they read the same entries. The
@@ -7276,9 +7276,19 @@ def _scan_snapshot(home: Path) -> list | None:
     ``None`` means the shared read failed and the readers fall back. A framer
     fault is caught too, so the fallback is the readers' own reads and each
     one reports the fault the way it does today.
+
+    ``trace`` records the tape's byte size before the read, so a slow snapshot
+    in a retained trace can be read against how large the tape was.
     """
+    report = trace if trace is not None else _no_trace
     try:
-        return Feed(home).entries(facts=True)
+        feed = Feed(home)
+        try:
+            size = feed.path.stat().st_size
+        except OSError:
+            size = None
+        report(f"stage:snapshot:tape-bytes={size}")
+        return feed.entries(facts=True)
     except (OSError, ValueError, RecordsUnknown, TapeUnknown):
         return None
 
@@ -7309,7 +7319,7 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     # entries for the whole scan pushed the readings child past its 1G limit.
     # Results are appended at their original positions, so output order holds.
     report("stage:snapshot:start")
-    snapshot = _scan_snapshot(home)
+    snapshot = _scan_snapshot(home, trace=report)
     report("stage:snapshot:done")
     report("stage:tape-readings")
     recurrence = _mind_artifact_recurrence(home, entries=snapshot)

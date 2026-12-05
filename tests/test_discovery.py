@@ -7342,7 +7342,7 @@ def test_a_scan_killed_inside_sample_keeps_the_sub_stage_trace(tmp_path: Path) -
     """
     home = tmp_path / "site"
 
-    def boom(_home):
+    def boom(_home, trace=None):
         raise RuntimeError("stall")
 
     with patch("mishe_tauftauf.discovery._scan_snapshot", side_effect=boom):
