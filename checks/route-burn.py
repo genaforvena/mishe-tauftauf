@@ -96,8 +96,9 @@ def tally(events, now, window):
     Engine time is paired from the candidate's ``select`` event to its outcome. A cut normally
     occupies the whole slot while a yield can be short, so wake count alone understates a
     candidate that repeatedly spends full slots without answering. The time share is reported
-    only when every cut and yield has a measured duration; incomplete timing stays out of the
-    decision basis rather than biasing the share.
+    only when every cut and yield has a measured duration and their total is positive; incomplete
+    or zero-second timing stays out of the decision basis rather than biasing the share. Ledger
+    timestamps have whole-second precision, so short events can round to zero.
     """
     stats = defaultdict(lambda: {"cuts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0,
                                  "cut_wakes": [], "cut_seconds": 0.0, "yield_seconds": 0.0,
@@ -258,7 +259,8 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         timed = (slot["timed_cuts"] == slot["cuts"]
                  and slot["timed_yields"] == slot["yielded"]
                  and slot["timed_cuts"] and slot["timed_yields"])
-        time_share = slot["cut_seconds"] / (slot["cut_seconds"] + slot["yield_seconds"]) if timed else None
+        measured_seconds = slot["cut_seconds"] + slot["yield_seconds"]
+        time_share = slot["cut_seconds"] / measured_seconds if timed and measured_seconds > 0 else None
         share = max(count_share, time_share) if time_share is not None else count_share
         if share < ratio:
             continue

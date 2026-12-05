@@ -165,6 +165,26 @@ def test_incomplete_engine_timing_uses_the_count_share():
     assert code == 0
 
 
+def test_zero_duration_engine_timing_uses_the_count_share():
+    at = 900_000.0
+    key = "omp:x/y:-"
+    role = "docs"
+    lines = []
+    for index in range(3):
+        wake = f"wake-{role}-cut-{index}"
+        lines.append(_select(at, key, role, wake))
+        lines.append(outcome(at, key, role, "timeout", "exceeded 4200s (hard cap)", wake))
+    for index in range(5):
+        wake = f"wake-{role}-yield-{index}"
+        lines.append(_select(at, key, role, wake))
+        lines.append(outcome(at, key, role, "yielded", "", wake))
+
+    code, message, _digest = _evaluate(lines, at + 60, ratio=0.7)
+
+    assert code == 0
+    assert "measured engine time" not in message
+
+
 def test_a_non_cap_no_yield_is_not_counted_as_a_cut():
     """A quota exit or an aborted request may not have spent the whole slot."""
     at = 900_000.0
