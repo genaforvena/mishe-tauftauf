@@ -151,6 +151,8 @@ def parse_iso(s):
     """Absolute timestamp with an offset, in UTC; anything else is None (no date, no reading)."""
     if not isinstance(s, str):
         return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
     try:
         t = datetime.datetime.fromisoformat(s)
     except ValueError:

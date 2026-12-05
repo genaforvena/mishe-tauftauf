@@ -55,6 +55,11 @@ def _render(site):
     return state, svg
 
 
+def test_parse_iso_accepts_utc_z_suffix():
+    expected = datetime.datetime(2026, 12, 5, 5, 10, tzinfo=UTC)
+    assert mr.parse_iso("2026-12-05T05:10:00Z") == expected
+
+
 def test_fresh_bucket_is_current_and_cited(tmp_path):
     now = _now()
     site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(minutes=20), 0.09)]}))
