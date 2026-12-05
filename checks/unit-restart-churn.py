@@ -5,7 +5,8 @@ Observed 2026-11-24: light-cycle-monitor.service has Restart=always. A SIGKILL r
 entering "failed", so OnFailure= does not fire during the retry loop; it fires after StartLimitBurst is exhausted.
 The current user unit has OnFailure=mishe-failed@%n.service, a 5-start/5-minute limit, and a 30 s restart delay
 from its overload-budget drop-in (the original unit used 5 s). This check reads NRestarts and watches its growth
-over a sliding window, and also reports the frozen-counter failed state. The kill sender remains unknown.
+over a sliding window, and also reports the frozen-counter failed state. The kill sender remains unknown
+until the slice OOM counter advances.
 The plant slice's ``memory.events`` ``oom_kill`` counter is also read: a memcg OOM kill inside
 ``mishe-plants.slice`` is the observed sender of the repeated status=9 kills (2026-12-05
 light-cycle-monitor, five kills 23:16-23:18Z with ``oom_kill 1`` already recorded earlier), and a
@@ -52,41 +53,55 @@ def unit_counts(run, name):
         raise RuntimeError(f"show {name} returned no NRestarts/ActiveState")
     return int(props["NRestarts"]), props["ActiveState"]
 
-SLICE = "/mishe-plants.slice/"
-"""Every plant unit's leaf is below this slice; a kill outside it is not this check's business."""
+def slice_events_path(proc_cgroup: str, mountinfo: str) -> Path:
+    """Resolve the plant slice aggregate counter from cgroup v2 proc and mount records."""
+    cgroup_path = None
+    for line in proc_cgroup.splitlines():
+        hierarchy, _, remainder = line.partition(":")
+        controllers, _, path = remainder.partition(":")
+        if hierarchy == "0" and controllers == "":
+            cgroup_path = Path(path)
+            break
+    if cgroup_path is None or not cgroup_path.is_absolute():
+        raise ValueError("no absolute cgroup v2 path in proc cgroup record")
 
-
-def cgroup_root(mountinfo: Path = Path("/proc/self/mountinfo")) -> Path:
-    """Where cgroup v2 is mounted, because /proc cgroup paths are relative to it."""
-    try:
-        text = mountinfo.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        raise RuntimeError(f"cannot read {mountinfo}: {exc}") from exc
-    for line in text.splitlines():
-        after, _, fstype = line.partition(" - ")
-        if fstype.split(" ", 1)[0] != "cgroup2":
+    for line in mountinfo.splitlines():
+        before, separator, after = line.partition(" - ")
+        if not separator or after.split(" ", 1)[0] != "cgroup2":
             continue
-        point = after.split()[4] if len(after.split()) > 4 else ""
-        if point:
-            return Path(point)
-    raise RuntimeError("no cgroup2 mount is listed")
+        fields = before.split()
+        if len(fields) < 5:
+            continue
+        mount_root, mount_point = Path(fields[3]), Path(fields[4])
+        try:
+            relative = cgroup_path.relative_to(mount_root)
+        except ValueError:
+            continue
+        parts = relative.parts
+        if "mishe-plants.slice" not in parts:
+            continue
+        slice_end = parts.index("mishe-plants.slice") + 1
+        return mount_point.joinpath(*parts[:slice_end], "memory.events")
+    raise ValueError("no matching cgroup2 mount for mishe-plants.slice")
 
 
-def slice_oom_kill(root: Path | None = None) -> int:
+def slice_oom_kill(proc_root: Path = Path("/proc"),
+                   mountinfo: Path = Path("/proc/self/mountinfo")) -> int:
     """The plant slice's memory.events oom_kill counter, or -1 when unreadable."""
     try:
-        base = root if root is not None else cgroup_root()
-        for proc in Path("/proc").iterdir():
+        mountinfo_text = mountinfo.read_text(encoding="utf-8", errors="replace")
+        for proc in proc_root.iterdir():
             if not proc.name.isdigit():
                 continue
             try:
-                rel = (proc / "cgroup").read_text(encoding="utf-8", errors="replace").strip()
+                record = (proc / "cgroup").read_text(encoding="utf-8", errors="replace")
+                events = slice_events_path(record, mountinfo_text).read_text(encoding="utf-8")
+                return int(dict(line.split() for line in events.splitlines())["oom_kill"])
             except OSError:
                 continue
-            if SLICE in rel:
-                events = (base / rel.lstrip("/") / "memory.events").read_text(encoding="utf-8")
-                return int(dict(line.split() for line in events.splitlines())["oom_kill"])
-    except (OSError, ValueError, KeyError):
+            except (ValueError, KeyError):
+                continue
+    except OSError:
         return -1
     return -1
 
@@ -117,10 +132,27 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kil
     new_state = {}
     prior_oom = state.get("oom_kill")
     if oom_kill is not None and oom_kill >= 0:
-        if prior_oom is not None and isinstance(prior_oom, int) and oom_kill > prior_oom:
-            lines.append(f"mishe-plants.slice: oom_kill {prior_oom} -> {oom_kill} (+{oom_kill - prior_oom}) "
-                         f"within the window; the slice OOM killer sent the kill(s)")
-        new_state["oom_kill"] = oom_kill
+        comparable = (
+            isinstance(prior_oom, list) and len(prior_oom) == 2
+            and isinstance(prior_oom[0], (int, float))
+            and isinstance(prior_oom[1], int)
+            and 0 < now - prior_oom[0] <= window
+        )
+        if comparable and oom_kill > prior_oom[1]:
+            lines.append(f"mishe-plants.slice: oom_kill {prior_oom[1]} -> {oom_kill} "
+                         f"(+{oom_kill - prior_oom[1]}) within the window; "
+                         "the slice OOM killer sent the kill(s)")
+        elif not comparable:
+            unobserved.append("mishe-plants.slice oom_kill")
+            lines.append("mishe-plants.slice: oom_kill baseline recorded; no comparable prior sample")
+        new_state["oom_kill"] = [now, oom_kill]
+    elif oom_kill is not None:
+        unobserved.append("mishe-plants.slice oom_kill")
+        lines.append("mishe-plants.slice: oom_kill counter unreadable; kill source is UNKNOWN")
+        if (isinstance(prior_oom, list) and len(prior_oom) == 2
+                and isinstance(prior_oom[0], (int, float))
+                and isinstance(prior_oom[1], int)):
+            new_state["oom_kill"] = prior_oom
     for name in units:
         unit_threshold = thresholds.get(name, threshold)
         try:

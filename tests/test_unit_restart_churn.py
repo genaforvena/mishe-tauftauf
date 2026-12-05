@@ -148,29 +148,75 @@ def test_slice_oom_kill_delta_names_the_killer():
     # memory.events oom_kill counter is the observed sender. A delta must be reported.
     mod = _load()
     host = _Host()
-    state, now = {"oom_kill": 1}, 1000.0
+    state, now = {"oom_kill": [700.0, 1]}, 1000.0
     code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=2)
     assert code == 3  # u.service has no baseline yet
     assert any("oom_kill 1 -> 2" in line for line in lines), lines
-    assert state["oom_kill"] == 2
+    assert state["oom_kill"] == [now, 2]
 
 
 def test_no_oom_delta_reports_nothing_and_keeps_prior_sample():
     mod = _load()
     host = _Host()
-    state, now = {"oom_kill": 7}, 1000.0
+    state, now = {"oom_kill": [700.0, 7]}, 1000.0
     code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=7)
     assert not any("oom_kill" in line for line in lines), lines
-    assert state["oom_kill"] == 7
+    assert state["oom_kill"] == [now, 7]
 
 
-def test_unreadable_oom_counter_is_skipped_not_unknown():
+def test_unreadable_oom_counter_preserves_last_good_and_makes_check_unknown():
     mod = _load()
     host = _Host()
-    state, now = {"oom_kill": 3}, 1000.0
+    now = 1000.0
+    state = {"oom_kill": [now - 300, 3], "u.service": [[now - 300, 0]]}
     code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=-1)
-    assert not any("oom_kill" in line for line in lines), lines
-    assert "oom_kill" not in state  # an unreadable reading must not overwrite the last good one
+    assert code == 3, lines
+    assert any("kill source is UNKNOWN" in line for line in lines), lines
+    assert state["oom_kill"] == [now - 300, 3]  # unreadable must not erase the last good sample
+
+
+def test_first_oom_counter_sample_is_unknown_until_a_comparable_baseline_exists():
+    mod = _load()
+    host = _Host()
+    now = 1000.0
+    state = {"u.service": [[now - 300, 0]]}
+    code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=7)
+    assert code == 3, lines
+    assert any("no comparable prior sample" in line for line in lines), lines
+
+
+def test_stale_oom_counter_sample_does_not_attribute_a_delta_to_the_window():
+    mod = _load()
+    host = _Host()
+    now = 5000.0
+    state = {"oom_kill": [now - 901, 7], "u.service": [[now - 300, 0]]}
+    code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=8)
+    assert code == 3, lines
+    assert any("no comparable prior sample" in line for line in lines), lines
+    assert not any("sent the kill(s)" in line for line in lines), lines
+
+
+def test_slice_events_path_decodes_cgroup_v2_record_and_mount_root(tmp_path):
+    mod = _load()
+    mount = tmp_path / "cgroup2"
+    mountinfo = f"34 24 0:29 /tenant {mount} rw - cgroup2 cgroup2 rw"
+    process = tmp_path / "proc/123"
+    process.mkdir(parents=True)
+    process.joinpath("cgroup").write_text(
+        "0::/tenant/user.slice/mishe.slice/mishe-plants.slice/check.service\n"
+    )
+    slice_dir = mount / "user.slice/mishe.slice/mishe-plants.slice"
+    slice_dir.mkdir(parents=True)
+    (slice_dir / "memory.events").write_text("low 0\nhigh 0\nmax 0\noom 0\noom_kill 4\n")
+    mountinfo_path = tmp_path / "mountinfo"
+    mountinfo_path.write_text(mountinfo + "\n")
+
+    assert mod.slice_events_path(
+        "0::/tenant/user.slice/mishe.slice/mishe-plants.slice/check.service\n", mountinfo
+    ) == mount / "user.slice/mishe.slice/mishe-plants.slice/memory.events"
+    assert mod.slice_oom_kill(
+        proc_root=tmp_path / "proc", mountinfo=mountinfo_path
+    ) == 4
 
 
 def test_duty_routes_a_restart_to_health_without_refreshing_an_incomplete_reading(tmp_path, monkeypatch):
