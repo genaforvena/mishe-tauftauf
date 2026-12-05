@@ -348,13 +348,15 @@ with every drawn room measured it says so. There is no HIGH verdict.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
-names how many spanned an hour or more, and gives the first and last row time of the longest
-run; the span is a lower bound because the gap between collector rows is not measured. A
-run still open at the draw is named as `current silence`, counted from the last `ok` row —
-the same onset the `senses` window uses — and names the first non-ok row too, so the sampling
-gap between them is visible. With no ok row in the seven-day window it says `at least` from
-the first non-ok row; a future-dated row never starts a run. A recovered phone does not erase
-the outage behind it. Missing, malformed or empty history reads `phone outages UNKNOWN`,
+names how many observed spans lasted an hour or more, and gives the first and last row time
+of the longest observed span. The line labels that longest span `at least` because the gap
+between collector rows is not measured. A run still open at the draw is named as
+`current silence at least` when an earlier `ok` row supplies its onset — the same onset the
+`senses` window uses — and names the last `ok` sample and first non-ok row so the sampling
+gap between them is visible. With no ok row in the seven-day window it says
+`current non-ok run at least`, measuring from the first non-ok row; a future-dated row never
+starts a run. A recovered phone does not erase the outage behind it. Missing, malformed or
+empty history reads `phone outages UNKNOWN`,
 and a window with no non-ok rows reads `phone outages: none in 7d`. A run whose first non-ok
 row is the window's oldest row began outside the seven-day window, so the line names it:
 `oldest one was already non-ok at the 7d window edge (from T), so the drop count is 1 short`.
