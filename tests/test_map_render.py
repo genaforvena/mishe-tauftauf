@@ -731,6 +731,20 @@ def test_router_station_footer_reports_days_and_negative_drift(tmp_path):
     assert "weaker if negative" in svg
 
 
+def test_router_station_footer_uses_calendar_days_when_a_day_is_missing(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    # Day 1 is absent: the -4 dBm change spans two calendar days, so drift is -2/day.
+    _router_station(site, [
+        _rs_row(1796000000, -30),
+        _rs_row(1796172800, -34),
+    ])
+    _, svg = _render(site)
+    assert "Router-station RSSI (Redmi-10): 2 days" in svg
+    assert "daily median -30 to -34 dBm" in svg
+    assert "drift -2.00 dBm/day" in svg
+
+
 def test_router_station_footer_single_day_is_unknown_not_zero_slope(tmp_path):
     site = _site(tmp_path, _activity({}))
     _floorplan(site)
