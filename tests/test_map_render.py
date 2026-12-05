@@ -728,6 +728,7 @@ def test_router_station_footer_reports_days_and_negative_drift(tmp_path):
     assert "3 observed dates/3 calendar days" in svg
     assert "median -30 to -36 dBm" in svg
     assert "drift -3.00 dBm/day" in svg
+    assert "latest date 2 samples" in svg
     assert "negative=weaker" in svg
 
 
@@ -743,6 +744,7 @@ def test_router_station_footer_uses_calendar_days_when_a_day_is_missing(tmp_path
     assert "2 observed dates/3 calendar days" in svg
     assert "median -30 to -34 dBm" in svg
     assert "drift -2.00 dBm/day" in svg
+    assert "latest date 1 sample" in svg
 
 
 def test_router_station_footer_single_day_is_unknown_not_zero_slope(tmp_path):

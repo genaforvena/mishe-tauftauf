@@ -625,9 +625,13 @@ def router_station_footer():
     slope = sum((x - xm) * (y - ym) for x, y in zip(xs, meds)) / denom if denom else 0.0
     unreadable = ", %d unreadable rows" % bad if bad else ""
     calendar_days = (datetime.date.fromisoformat(days[-1]) - first_day).days + 1
+    latest_count = len(by_day[days[-1]])
+    latest_unit = "sample" if latest_count == 1 else "samples"
     return ("Router RSSI Redmi-10: median %.0f to %.0f dBm; "
-            "drift %.2f dBm/day (negative=weaker); %d observed dates/%d calendar days (%s..%s)%s"
-            % (meds[0], meds[-1], slope, n, calendar_days, days[0], days[-1], unreadable))
+            "drift %.2f dBm/day (negative=weaker); %d observed dates/%d calendar days (%s..%s); "
+            "latest date %d %s%s"
+            % (meds[0], meds[-1], slope, n, calendar_days, days[0], days[-1],
+               latest_count, latest_unit, unreadable))
 
 
 def activity_footer(activity):
