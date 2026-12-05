@@ -831,6 +831,33 @@ def test_quota_retry_waits_until_time_only_reset_plus_grace(tmp_path, monkeypatc
     assert current["review_retry_due"] == 1796489460  # 16:51:00Z
 
 
+def test_a_spent_ladder_is_rearmed_once_its_quota_reset_has_passed(tmp_path, monkeypatch):
+    # 2026-12-05: eight failed reviews spent the ladder while the session quota
+    # refused every call (reset 16:50Z). The record stayed exhausted after the
+    # reset. Before the reset it stays spent; after it, a fresh ladder starts and
+    # counts only the failures from then on.
+    reviews = tmp_path / "work/reviews"
+    reviews.mkdir(parents=True)
+    start = 1796486400  # 2026-12-05T16:00:00Z
+    for n in range(p.REVIEW_RETRY_MAX_ATTEMPTS):
+        ns = int((start + 60 * n) * 1e9)  # every failure before the 16:50Z reset
+        (reviews / f"quota-{ns}.failed-attempt.json").write_text("{}")
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    current = dict(id="quota", sha="a" * 40, review_pending=True, review_retry_state="exhausted",
+                   review_retry_attempts=p.REVIEW_RETRY_MAX_ATTEMPTS,
+                   review_error="patch reader failed: You've hit your 5-hour limit · resets 4:50pm (UTC)")
+    monkeypatch.setattr(p.time, "time", lambda: start + 1800)  # 16:30Z, reset still ahead
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is False
+    assert current["review_retry_state"] == "exhausted" and not armed
+    monkeypatch.setattr(p.time, "time", lambda: start + 3600)  # 17:00Z, reset has passed
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert current["review_ladder_since"] == start + 3600
+    assert current["review_retry_attempts"] == 0
+    assert armed == [start + 3600 + p.REVIEW_RETRY_BASE_S]
+
+
 def test_retry_deadline_is_absolute_so_a_reload_cannot_postpone_it(tmp_path,monkeypatch):
     # A user-manager daemon-reload recomputes a transient --on-active timer
     # from the reload moment (measured 2026-11-17: sixteen pending retries due

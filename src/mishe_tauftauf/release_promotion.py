@@ -665,9 +665,43 @@ being duplicated.
 """
 
 
-def _review_attempts(home, identity):
-    """Number of failed reviews archived for one release, the retry ladder's rung."""
-    return len(list((Path(home)/"work/reviews").glob(f"{identity}-*.failed-attempt.json")))
+def _archive_time(path, identity):
+    """Epoch seconds a failed-attempt archive was written, from its ``<ns>`` name part."""
+    stamp = path.name[len(identity) + 1:].split(".", 1)[0]
+    return int(stamp) / 1e9 if stamp.isdigit() else 0.0
+
+
+def _review_attempts(home, identity, since=0.0):
+    """Number of failed reviews archived for one release, the retry ladder's rung.
+
+    ``since`` counts only the archives written at or after it, so a fresh ladder
+    started after a quota reset does not inherit the rungs of the spent one.
+    """
+    return sum(1 for path in (Path(home)/"work/reviews").glob(f"{identity}-*.failed-attempt.json")
+               if _archive_time(path, identity) >= since)
+
+
+def _ladder_since(current):
+    """Epoch seconds the record's current retry ladder started; 0 for the original ladder."""
+    value = current.get("review_ladder_since")
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def _spent_before_quota_reset(home, current, now):
+    """True when a spent ladder's last failure was a quota refusal whose reset has passed.
+
+    Eight rungs can be spent while the reviewer's session quota refuses every call
+    (2026-12-05: the 5-hour limit reset 16:50Z, and eight releases stayed exhausted
+    after it). The reset named after the last failure is the first moment a new
+    ladder can succeed. A refusal with no parsable reset, or a reset still ahead,
+    is not re-armed.
+    """
+    times = [_archive_time(path, current["id"])
+             for path in (Path(home)/"work/reviews").glob(f"{current['id']}-*.failed-attempt.json")]
+    if not times:
+        return False
+    reset = claude_reset_at({"result": current.get("review_error")}, now=max(times))
+    return reset is not None and reset <= now
 
 
 def _merged_failed_attempt(home, identity):
@@ -700,7 +734,7 @@ def _accepted_attempt(recorded, attempts, failed_merged):
     return recorded == attempts or (attempts > recorded and failed_merged)
 
 
-def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozenset()):
+def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozenset(), home=None):
     """True when a recorded retry rung must be armed again.
 
     A transient unit cannot be started again once a stop/collect cycle removed
@@ -740,7 +774,10 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     # armed; "exhausted" is this module's own value for a spent ladder and is
     # written after a scheduling attempt, never before one.
     if "review_retry_state" in current:
-        return current["review_retry_state"] != "exhausted"
+        if current["review_retry_state"] == "exhausted":
+            # Spent only until the quota that refused it resets; then it is lost, so it is re-armed.
+            return home is not None and _spent_before_quota_reset(home, current, now)
+        return True
     # Nothing was ever armed. A record whose review already reported an error is
     # not a first review still running: its result is merged and no other path
     # revisits a merged record, so it would keep review_pending true for good
@@ -750,7 +787,8 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     return "review_error" in current
 
 
-def review_retry_delay(home, identity, base=REVIEW_RETRY_BASE_S, attempts_max=REVIEW_RETRY_MAX_ATTEMPTS):
+def review_retry_delay(home, identity, base=REVIEW_RETRY_BASE_S, attempts_max=REVIEW_RETRY_MAX_ATTEMPTS,
+                       since=0.0):
     """Seconds to wait before re-running a failed review, or None when spent.
 
     A reviewer outage used to strand a release's asynchronous review for good:
@@ -762,7 +800,7 @@ def review_retry_delay(home, identity, base=REVIEW_RETRY_BASE_S, attempts_max=RE
     The delay doubles up to eight times the base — roughly 30m, 1h, 2h, 4h then
     8h each — which spans about forty hours of outage before giving up.
     """
-    done = _review_attempts(home, identity)
+    done = _review_attempts(home, identity, since)
     if done >= attempts_max:
         return None
     return base * (2 ** min(done, 4))
@@ -879,15 +917,23 @@ def schedule_review_retry_if_needed(home, current):
         current["review_retry_state"] = "blocked: payment"
         current.pop("review_retry_due", None)
         return False
-    attempts = _review_attempts(home, current["id"])
+    fresh_ladder = False
+    if current.get("review_retry_state") == "exhausted" and _spent_before_quota_reset(home, current, time.time()):
+        # The refusing quota has reset since the spent ladder's last failure: start a
+        # fresh ladder that counts only failures from now on, with no quota wait (the
+        # reset already passed, and the time-only parser would name tomorrow's).
+        current["review_ladder_since"] = time.time()
+        fresh_ladder = True
+    since = _ladder_since(current)
+    attempts = _review_attempts(home, current["id"], since)
     if current.get("review_retry_attempts") == attempts:
         # The recorded rung was already scheduled. Arm it again only when the
         # unit is gone: due long past with no archive since, or a legacy record
         # whose due time was never recorded. Both are a retry a stop/collect
         # cycle removed (a flip, a unit reset), not one waiting to fire.
-        if not _review_retry_lost(current, time.time()):
+        if not _review_retry_lost(current, time.time(), home=home):
             return False
-    delay = review_retry_delay(home, current["id"])
+    delay = review_retry_delay(home, current["id"], since=since)
     try:
         if delay is None:
             current["review_retry_state"] = "exhausted"
@@ -898,7 +944,7 @@ def schedule_review_retry_if_needed(home, current):
             # Claude's newer refusal text can name a time-only quota reset. A
             # normal exponential rung may precede it, repeatedly spending an
             # attempt against an account that cannot recover yet.
-            quota_reset = claude_reset_at({"result": current.get("review_error")}, now=now)
+            quota_reset = None if fresh_ladder else claude_reset_at({"result": current.get("review_error")}, now=now)
             if quota_reset is not None:
                 delay = max(delay, quota_reset - now + REVIEW_QUOTA_RESET_GRACE_S)
             requested_delay = delay
@@ -1008,10 +1054,10 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
             if identity is None:
                 continue
             if not _accepted_attempt(current.get("review_retry_attempts") or 0,
-                                     _review_attempts(home, identity),
+                                     _review_attempts(home, identity, _ladder_since(current)),
                                      _merged_failed_attempt(home, identity)):
                 continue
-            if not _review_retry_lost(current, clock(), live_shas, timer_shas):
+            if not _review_retry_lost(current, clock(), live_shas, timer_shas, home=home):
                 continue
             try:
                 with delivery_lock(home, shared=True):
@@ -1022,10 +1068,10 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
                     if identity is None:
                         continue
                     if not _accepted_attempt(current.get("review_retry_attempts") or 0,
-                                             _review_attempts(home, identity),
+                                             _review_attempts(home, identity, _ladder_since(current)),
                                              _merged_failed_attempt(home, identity)):
                         continue
-                    if not _review_retry_lost(current, clock(), live_shas, timer_shas):
+                    if not _review_retry_lost(current, clock(), live_shas, timer_shas, home=home):
                         continue
                     if schedule_review_retry_if_needed(home, current):
                         # The replacement is armed; the postponed timer must not fire
