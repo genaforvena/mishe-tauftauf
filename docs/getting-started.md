@@ -236,7 +236,7 @@ ls "$MISHE_SEED_HOME/wakes/" ; cat "$MISHE_SEED_HOME/dispatch/genome.json"   # t
 A *dispatch* is one durable record per role (`SITE_HOME/dispatch/ROLE.json`): `started`, `completed`, `unknown`, `reconciled`, …, written as the role's wake runs.
 
 A healthy wake ends with its dispatch file (`SITE_HOME/dispatch/ROLE.json`) at `completed`, the wall updated and the message
-read. Cost and turns are in the wake's `*.out.json` (claude).
+read. Engine output is retained in `SITE_HOME/wakes/` as JSON or JSONL, depending on the engine; Claude's record includes cost and turn counts.
 
 ## Writing a wall, an outcome, a message
 
