@@ -57,8 +57,10 @@ it reached.
 
 1. `enter`: the scan started.
 2. `sample:start` and `sample:done`: the host sample for the readings. Between them the
-   sample writes its own stages, in this order: `stage:snapshot:start` and
-   `stage:snapshot:done` (the one tape snapshot), then `stage:tape-readings` and
+   sample writes its own stages, in this order: `stage:snapshot:start`,
+   `stage:snapshot:tape-bytes=N` (the tape's byte size before the read, `N` in bytes;
+   `None` if it could not be stat'ed) and `stage:snapshot:done` (the one tape snapshot),
+   then `stage:tape-readings` and
    `stage:tape-readings:done` (the whole-tape readings), with the evidence stages —
    `stage:evidence:named-records`, `stage:evidence:census` and `stage:evidence:hash`
    (each `:start` and `:done`) — reported inside the tape-readings window, then
