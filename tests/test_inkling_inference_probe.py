@@ -127,6 +127,19 @@ def test_a_crashing_installed_shim_is_red_before_any_completion(tmp_path, monkey
     assert posts == [], "a known-broken shim must not spend a completion before reporting RED"
 
 
+def test_a_hanging_shim_import_is_unknown_within_the_five_second_bound(tmp_path, monkeypatch):
+    """Review of release 89c1d33: shim_guard's docstring promised a 5 s bound but loaded in-process."""
+    check = _load()
+    hung = tmp_path / "inkling_proxy.py"
+    hung.write_text("import time\ntime.sleep(60)\ndef parse_calls(text, tool_names):\n    return text, []\n")
+    monkeypatch.setattr(check, "PROXY_SOURCE", str(hung))
+    started = time.monotonic()
+    verdict, detail = check.shim_guard()
+    elapsed = time.monotonic() - started
+    assert verdict == "UNKNOWN" and "exceeded" in detail, detail
+    assert elapsed < check.SHIM_GUARD_TIMEOUT_S + 3, elapsed
+
+
 def test_a_crashing_running_shim_is_red_even_when_the_tracked_shim_is_fixed(tmp_path, monkeypatch):
     """The unit runs /var/tmp/inkling2/proxy.py, not the release's tools/inkling_proxy.py."""
     check = _load()

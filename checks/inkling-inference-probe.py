@@ -20,7 +20,6 @@ Exit status:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import socket
@@ -128,23 +127,60 @@ def server_log_age(path: str | None = None) -> float | None:
     except OSError:
         return None
 
+SHIM_GUARD_TIMEOUT_S = 5.0
+
+# The shim is loaded and exercised in a child interpreter so the 5 s bound is enforced by the parent:
+# an in-process exec_module on a hung import would hold the whole probe until the duty timeout.
+_SHIM_GUARD_CHILD = r'''
+import importlib.util, json, sys
+source = sys.argv[1]
+try:
+    spec = importlib.util.spec_from_file_location("_inkling_proxy_guard", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    content, calls = module.parse_calls("hello", {"bash", None})
+    print(json.dumps({"kind": "ok", "content": content, "calls": len(calls)}))
+except (OSError, ValueError, SyntaxError, ImportError, AttributeError) as exc:
+    print(json.dumps({"kind": "unreadable", "error": str(exc)}))
+except TypeError as exc:
+    print(json.dumps({"kind": "type", "error": str(exc)}))
+'''
+
+
 def shim_guard(path: str | None = None) -> tuple[str, str] | None:
     """Judge a shim's nameless-tool path without spending a completion or evicting a wake's context.
 
-    Bounds the whole module read to 5 s: a hung interpreter on this shim must not spend the check's
-    timeout budget before the route is judged.
+    Bounds the whole shim load and call to SHIM_GUARD_TIMEOUT_S (5 s) in a child interpreter: a hung
+    import on this shim must not spend the check's timeout budget before the route is judged. A
+    timeout is UNKNOWN, not a silent pass.
     """
     source = path or PROXY_SOURCE or str(Path(__file__).resolve().parent.parent / "tools" / "inkling_proxy.py")
     try:
-        spec = importlib.util.spec_from_file_location("_inkling_proxy_guard", source)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        content, calls = module.parse_calls("hello", {"bash", None})
-    except (OSError, ValueError, SyntaxError, ImportError, AttributeError) as exc:
+        # Popen, not run: the probe's other subprocess calls are the ones tests stub, and this guard must not be.
+        proc = subprocess.Popen([sys.executable, "-c", _SHIM_GUARD_CHILD, source],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except OSError as exc:
         return "UNKNOWN", f"shim unreadable for the nameless-tool check: {exc}"
-    except TypeError as exc:
-        return "RED", f"nameless declared tool crashes the shim: {exc}"
-    if content != "hello" or calls != []:
+    try:
+        stdout, stderr = proc.communicate(timeout=SHIM_GUARD_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        return "UNKNOWN", f"shim load exceeded {SHIM_GUARD_TIMEOUT_S:g} s for the nameless-tool check"
+    lines = stdout.strip().splitlines()
+    try:
+        result = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        result = {}
+    kind = result.get("kind")
+    if kind == "unreadable":
+        return "UNKNOWN", f"shim unreadable for the nameless-tool check: {result.get('error')}"
+    if kind == "type":
+        return "RED", f"nameless declared tool crashes the shim: {result.get('error')}"
+    if kind != "ok":
+        tail = (stderr or "").strip().splitlines()[-1:] or ["no output"]
+        return "UNKNOWN", f"shim check child failed (exit {proc.returncode}): {tail[0]}"
+    if result.get("content") != "hello" or result.get("calls") != 0:
         return "RED", "nameless declared tool changed the shim reply"
     return None
 
