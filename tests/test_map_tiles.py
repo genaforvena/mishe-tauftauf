@@ -389,6 +389,18 @@ def test_note3_body_app_silence_is_named_on_the_map(tmp_path):
     assert any("phone Note3 body app silent" in s and "50.5 days" in s for s in model["status"])
 
 
+def test_note3_body_app_line_names_unknown_app_state(tmp_path):
+    path = tmp_path / "phones.jsonl"
+    row = {"t": NOW.timestamp() - 100,
+           "redmi10": {"status": "ok", "age_s": 4.0},
+           "note3": {"body_app": {"status": "silent", "app_state_unknown": True,
+                                  "reason": "Note3 body-app stream silent 52.0 days (light and RSSI)"}}}
+    path.write_text(json.dumps(row) + "\n")
+    model = _model(_state(FRESH_ILYA), phone=mt.read_phone_row(str(path)))
+    assert any("phone Note3 body app silent (app state UNKNOWN)" in s and
+               "52.0 days" in s for s in model["status"])
+
+
 def test_note3_body_app_ok_when_not_silent(tmp_path):
     path = tmp_path / "phones.jsonl"
     row = {"t": NOW.timestamp() - 100,

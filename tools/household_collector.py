@@ -194,13 +194,16 @@ def note3_body_app(site: str, now: float) -> dict:
     for key in ("light", "wifi_link_rssi"):
         receipt = (node.get(key) or {}).get("consumer_receipt_epoch_s")
         ages[key] = None if not isinstance(receipt, (int, float)) else round(now - receipt, 1)
+    state = node.get("node_state")
+    app_state_unknown = (not isinstance(state, dict) or state.get("status") == "stale" or
+                         not isinstance(state.get("observed_at_epoch_s"), (int, float)))
     known = [a for a in ages.values() if a is not None]
     if not known:
         return {"status": "unknown", "reason": "no body-app receipt for light or RSSI",
-                "receipt_age_s": ages}
+                "receipt_age_s": ages, "app_state_unknown": app_state_unknown}
     worst = max(known)
     status = "live" if worst <= NOTE3_MAX_AGE_S else "silent"
-    return {"status": status, "receipt_age_s": ages,
+    return {"status": status, "receipt_age_s": ages, "app_state_unknown": app_state_unknown,
             "reason": (f"Note3 body-app stream silent {worst / 86400:.1f} days (light and RSSI)"
                        if status == "silent" else None)}
 

@@ -651,7 +651,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     app = (phone or {}).get("note3_body_app") if phone else None
     if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
         reason = str(app.get("reason") or "no receipt")
-        m["status"].append("phone Note3 body app %s: %s" % (app.get("status"), reason))
+        app_state_qualifier = " (app state UNKNOWN)" if app.get("app_state_unknown") is True else ""
+        m["status"].append("phone Note3 body app %s%s: %s" % (
+            app.get("status"), app_state_qualifier, reason))
     elif phone is not None:
         m["status"].append("phone Note3 body app ok")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"

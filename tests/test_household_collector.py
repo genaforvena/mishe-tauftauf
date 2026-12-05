@@ -416,6 +416,57 @@ def test_note3_body_app_missing_is_unknown_not_silent(tmp_path):
     assert out["status"] == "unknown"
 
 
+def test_silent_note3_reports_unknown_app_state_when_durable_state_is_stale(tmp_path):
+    now = time.time()
+    boundary = tmp_path / "body/space.json"
+    boundary.parent.mkdir(parents=True)
+    boundary.write_text(json.dumps({"nodes": [{
+        "node": "note3",
+        "light": {"consumer_receipt_epoch_s": now - 52 * 86400},
+        "wifi_link_rssi": {"consumer_receipt_epoch_s": now - 52 * 86400},
+        "node_state": {"status": "stale", "reason": "node-state-stale"},
+    }]}))
+
+    out = hc.note3_body_app(str(tmp_path), now)
+
+    assert out["status"] == "silent"
+    assert out["app_state_unknown"] is True
+
+
+def test_silent_note3_reports_unknown_app_state_when_durable_state_is_missing(tmp_path):
+    now = time.time()
+    boundary = tmp_path / "body/space.json"
+    boundary.parent.mkdir(parents=True)
+    boundary.write_text(json.dumps({"nodes": [{
+        "node": "note3",
+        "light": {"consumer_receipt_epoch_s": now - 52 * 86400},
+        "wifi_link_rssi": {"consumer_receipt_epoch_s": now - 52 * 86400},
+    }]}))
+
+    out = hc.note3_body_app(str(tmp_path), now)
+
+    assert out["status"] == "silent"
+    assert out["app_state_unknown"] is True
+
+
+def test_silent_note3_does_not_mark_a_fresh_durable_state_unknown(tmp_path):
+    now = time.time()
+    boundary = tmp_path / "body/space.json"
+    boundary.parent.mkdir(parents=True)
+    boundary.write_text(json.dumps({"nodes": [{
+        "node": "note3",
+        "light": {"consumer_receipt_epoch_s": now - 52 * 86400},
+        "wifi_link_rssi": {"consumer_receipt_epoch_s": now - 52 * 86400},
+        "node_state": {"status": "fresh", "observed_at_epoch_s": now - 10,
+                       "mode": "ON_COLLECT_ONLY"},
+    }]}))
+
+    out = hc.note3_body_app(str(tmp_path), now)
+
+    assert out["status"] == "silent"
+    assert out["app_state_unknown"] is False
+
+
 def test_redmi_ok_without_current_wifi_rssi_carries_presence_note(tmp_path):
     # lux and battery are fresh (ok), but no current Wi-Fi RSSI: the note must say no presence sighting
     now = time.time()
