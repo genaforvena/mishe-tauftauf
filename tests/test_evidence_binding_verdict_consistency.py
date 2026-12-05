@@ -334,3 +334,21 @@ def test_a_sample_without_the_sense_reads_unknown(tmp_path):
     result = run_check(home)
     assert result.returncode == 3, result.stdout
     assert "UNKNOWN" in result.stdout
+
+
+def test_an_unstamped_correction_file_does_not_hide_the_newest_scan(tmp_path):
+    # Regression: a hand-written correction sorted after every timestamped
+    # scan by name and was read as the newest sample, so a healthy reading
+    # came out UNKNOWN ("carries no sense.ledger.evidence-binding").
+    home = tmp_path / "home"
+    directory = home / "discovery"
+    directory.mkdir(parents=True)
+    payload = {"created": "2026-12-05T17:15:36Z", "producer": "test-producer@0",
+               "observations": [dict(reading(), id="sense.ledger.evidence-binding")]}
+    (directory / "scan-20261205T171536Z-test.json").write_text(
+        json.dumps(payload), encoding="utf-8")
+    (directory / "scan-pub-index-count-correction-20261205.json").write_text(
+        json.dumps({"observations": []}), encoding="utf-8")
+    result = run_check(home)
+    assert result.returncode != 3, result.stdout
+    assert "UNKNOWN" not in result.stdout

@@ -69,13 +69,23 @@ SENSE_ID = "sense.ledger.evidence-binding"
 NEEDED = ("state", "all_bad")
 
 
+#: A published discovery sample is named ``scan-<UTC stamp>-<suffix>.json``.
+#: Hand-written corrections (``scan-pub-index-count-correction-*.json``) carry
+#: no stamp; a plain lexical sort would rank them newest and hide the real scan.
+SAMPLE_NAME = re.compile(r"^scan-(\d{8}T\d{6}Z)-.*\.json$")
+
+
 def newest_sample(home: Path) -> Path | None:
     """The plant's newest published discovery sample, or None."""
     directory = home / "discovery"
     if not directory.is_dir():
         return None
-    samples = sorted(directory.glob("scan-*.json"))
-    return samples[-1] if samples else None
+    stamped = [(match.group(1), path)
+               for path in directory.glob("scan-*.json")
+               if (match := SAMPLE_NAME.match(path.name))]
+    if not stamped:
+        return None
+    return max(stamped, key=lambda item: (item[0], item[1].name))[1]
 
 
 def read_at_of(entry: dict, sample: Path) -> datetime | None:
