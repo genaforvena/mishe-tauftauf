@@ -156,10 +156,9 @@ RouterAI is not a mind route any more. It was removed from every role in
 `engine/routes.json` on 2026-11-12 (operator DM 300461) and now sits in that
 file's `retired` list, so no role may select it and no wake falls back to it:
 a wake whose subscription candidates are not admitted falls through to that
-role's other candidates. `engine/budget.json` keeps the two retired RouterAI
-candidates in a `retired_models` section; the budget pane does not draw that
-section yet, so a retired candidate is absent from the pane rather than
-counted in it. RouterAI is the pay-as-you-go provider for decision questions
+role's other candidates. `engine/budget.json` keeps every retired candidate, the two RouterAI ones among
+them, in a `retired_models` section; no code under `src/` draws that section yet,
+so a retired candidate is absent from the pane rather than counted in it. RouterAI is the pay-as-you-go provider for decision questions
 (System One), which is a different path from a wake.
 
 Claude Haiku is the first candidate for every role, ahead of `gpt-6-luna`
