@@ -176,7 +176,8 @@ the wake's work record and stream for that.
 A `no yield` discard on an OMP candidate is refined further when the retained stream shows the
 model writing a tool invocation as prose instead of calling it: the cause reads
 `no yield: tool call written as prose (...)` and quotes the offending text. The 2026-12-03 22:46Z
-health wake ended with the assistant text block `read having{"path": ".../walls/health.md", ...}`
+health wake ended with an assistant text block spelling a `read` tool invocation as prose
+(`read <word>{"path": ".../walls/health.md", ...}`, the exact word is not recorded here)
 after twelve completed tools: the engine saw a finished turn with no yield to run, and the
 discard previously read as a bare `no yield` with no cause. Structured tool calls are never read
 as prose, so the class names this shape only.
