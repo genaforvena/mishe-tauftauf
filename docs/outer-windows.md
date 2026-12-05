@@ -354,7 +354,7 @@ with every drawn room measured it says so. There is no HIGH verdict.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
-names how many observed spans lasted an hour or more, and gives the first and last row time
+names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts), and gives the first and last row time
 of the longest observed span. The line labels that longest span `at least` because the gap
 between collector rows is not measured. A run still open at the draw is named as
 `current silence at least` when an earlier `ok` row supplies its onset — the same onset the
