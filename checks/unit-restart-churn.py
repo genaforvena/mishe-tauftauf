@@ -7,8 +7,8 @@ The current user unit has OnFailure=mishe-failed@%n.service, a 5-start/5-minute 
 from its overload-budget drop-in (the original unit used 5 s). This check reads NRestarts and watches its growth
 over a sliding window, and also reports the frozen-counter failed state. A kill's victim remains unknown.
 The plant slice's ``memory.events`` ``oom_kill`` counter is also read. A comparable delta establishes that
-an OOM kill occurred somewhere in ``mishe-plants.slice`` during the observation window; the aggregate counter
-does not identify the victim or prove that it caused a particular unit restart.
+one or more processes in ``mishe-plants.slice`` were OOM-killed during the observation window. The hierarchical
+counter includes any kind of OOM killer; it does not identify the victim or prove that it caused a unit restart.
 
 For each --unit (default light-cycle-monitor.service):
   * the NRestarts count and ActiveState are sampled and appended to the site state file;
@@ -122,7 +122,8 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kil
 
     ``thresholds`` maps a unit to its own restart threshold (the root-fs probe restarts once and must go RED on it).
     ``oom_kill`` is the plant slice's memory.events oom_kill counter now; a delta against the retained
-    sample reports slice OOM activity in the same window, without identifying a victim.
+    sample reports OOM kills among processes in the slice in the same window, without identifying a victim
+    or whether the OOM was memcg-local.
     """
     thresholds = thresholds or {}
     lines, churning, unobserved = [], [], []
@@ -138,7 +139,7 @@ def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kil
         if comparable and oom_kill > prior_oom[1]:
             lines.append(f"mishe-plants.slice: oom_kill {prior_oom[1]} -> {oom_kill} "
                          f"(+{oom_kill - prior_oom[1]}) within the window; "
-                         "slice OOM activity observed; victim UNKNOWN")
+                         "OOM kill(s) among slice processes observed; victim UNKNOWN, OOM scope UNKNOWN")
         elif not comparable:
             unobserved.append("mishe-plants.slice oom_kill")
             lines.append("mishe-plants.slice: oom_kill baseline recorded; no comparable prior sample")

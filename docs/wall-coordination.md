@@ -85,10 +85,11 @@ check that ran but could not decide from its evidence — a first
 `unit-restart-churn` restart sample, for example), which is never counted as
 a pass. That detector still reports a unit in systemd's `failed` state as RED,
 even when its restart counter is frozen and no comparable sample exists. It also
-reports a rise in the plant slice's `memory.events` `oom_kill` counter as
-evidence of OOM activity in the slice during the observation window; the
-aggregate counter does not identify a victim or prove it caused a unit restart.
-An unreadable counter leaves the source unknown. Each
+reports a rise in the plant slice's `memory.events` `oom_kill` counter as OOM kills
+among processes in the slice during the observation window. This hierarchical
+counter includes any kind of OOM killer; it does not identify a victim, prove it
+caused a unit restart or say whether the OOM was memcg-local. An unreadable counter
+leaves the source unknown. Each
 `initiatives-ROLE` duty evaluates one owner's checks. Those duties
 are listed by hand in `duties.json`;
 the register does not create them, so an owner with initiatives but no listed duty is not watched. The duty is RED while one is past due and not done, UNKNOWN when the
