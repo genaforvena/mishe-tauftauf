@@ -44,6 +44,20 @@ def test_a_stopped_stream_is_red_not_silent(tmp_path):
     assert "47.6 days old" in lines[0] and "adb sampler row is a different path" in lines[0]
 
 
+def test_one_channel_missing_with_the_other_fresh_is_unknown_never_green(tmp_path):
+    # the reviewed defect (release 9c308c356): a fresh light receipt must not hide a missing rssi channel
+    code, lines = nb.evaluate(_boundary(tmp_path, light=NOW - 30), NOW)
+    assert code == 3
+    assert any("UNKNOWN" in line and "wifi_link_rssi" in line for line in lines)
+    assert not any(line.startswith("GREEN") for line in lines)
+
+
+def test_one_channel_missing_with_the_other_stale_stays_red(tmp_path):
+    code, lines = nb.evaluate(_boundary(tmp_path, light=NOW - 3 * 86400), NOW)
+    assert code == 2 and lines[0].startswith("RED:")
+    assert any("UNKNOWN" in line and "wifi_link_rssi" in line for line in lines[1:])
+
+
 def test_a_receipt_standing_exactly_at_the_bound_is_green(tmp_path):
     path = _boundary(tmp_path, light=NOW - 3600, rssi=NOW - 3600)
     assert nb.evaluate(path, NOW)[0] == 0

@@ -177,6 +177,12 @@ def evaluate(boundary: Path, now: float | None = None,
     if other:
         line += "; " + ", ".join(f"{c} {age:.0f}s" for c, age in sorted(other.items()))
 
+    # A channel with no numeric receipt is UNKNOWN and is named, never a silent skip:
+    # the remaining channel alone must not turn the boundary GREEN.
+    missing = [c for c, a in ages.items() if a is None]
+    unknown = [f"UNKNOWN: no consumer_receipt_epoch_s for {c} in {boundary}; "
+               f"the {c} channel has never delivered a receipt" for c in missing]
+
     if worst_age > max_age:
         red = (f"RED: {line}, bound {int(max_age)}s. The body app stopped delivering its own "
                f"perception stream; a fresh adb sampler row is a different path and does not "
@@ -187,7 +193,9 @@ def evaluate(boundary: Path, now: float | None = None,
         else:
             red += (" Resolver senses: check the app's cursor state in "
                     f"{boundary} and whether the app is installed, enabled and foregroundable.")
-        return 2, [red]
+        return 2, [red, *unknown]
+    if unknown:
+        return 3, [*unknown, f"the channel that does report is fresh ({line}, bound {int(max_age)}s)"]
     return 0, [f"GREEN: {line}, bound {int(max_age)}s"]
 
 
