@@ -128,7 +128,8 @@ counts readable streams with no assistant text, including turns containing think
 tool-only. When a readable cut stream has handoffs, the cause detail also
 reports their total, the largest handoff count on one wake, and how many wakes had at least two
 handoffs and no prose turn. These counts describe the stream shape; they do not show whether useful
-work happened between handoffs. This detail is additive: it never changes the RED, GREEN or UNKNOWN
+work happened between handoffs. Stream counts read only the last 4 MB of each cut stream, so a
+wake with a prose turn earlier than that tail can be counted as having none. This detail is additive: it never changes the RED, GREEN or UNKNOWN
 outcome, and it is absent when no cut stream can be read. Cause of a single burn stays with
 `wake-waste` cause classes and `wake-compaction-loop` stream counts.
 

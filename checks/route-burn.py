@@ -296,7 +296,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                     cause += (f", {found['handoffs']} handoff compaction(s) carried the goal into a "
                               f"fresh context, {found['max_hops']} on one wake "
                               f"({found['compact_only']} wake(s) with no prose turn "
-                              f"in the whole stream)")
+                              f"in the read stream tail)")
                 if found["tool_calls"] or found["tool_results"]:
                     cause += (f"; stream tail tool executions: {found['tool_calls']} tool call(s), "
                               f"{found['tool_results']} result(s), {found['tool_errors']} error(s)")

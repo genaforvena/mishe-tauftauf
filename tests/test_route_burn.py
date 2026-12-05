@@ -370,7 +370,7 @@ def test_handoff_compactions_are_named_with_the_per_wake_peak(tmp_path):
     code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
     assert code == 2
     assert "6 handoff compaction(s) carried the goal into a fresh context, 2 on one wake" in message
-    assert "3 wake(s) with no prose turn in the whole stream" in message
+    assert "3 wake(s) with no prose turn in the read stream tail" in message
 
 
 def test_a_single_handoff_is_not_counted_as_a_compact_loop(tmp_path):
@@ -383,7 +383,7 @@ def test_a_single_handoff_is_not_counted_as_a_compact_loop(tmp_path):
     code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
     assert code == 2
     assert "3 handoff compaction(s) carried the goal into a fresh context, 1 on one wake" in message
-    assert "0 wake(s) with no prose turn in the whole stream" in message
+    assert "0 wake(s) with no prose turn in the read stream tail" in message
 
 
 def test_handoffs_with_prose_turns_are_reported_but_not_compact_only(tmp_path):
@@ -396,7 +396,7 @@ def test_handoffs_with_prose_turns_are_reported_but_not_compact_only(tmp_path):
     code, message, _digest = _evaluate(lines, at + 600, home=tmp_path)
     assert code == 2
     assert "3 handoff compaction(s)" in message
-    assert "0 wake(s) with no prose turn in the whole stream" in message
+    assert "0 wake(s) with no prose turn in the read stream tail" in message
     assert "engineering defect" not in message
 
 
