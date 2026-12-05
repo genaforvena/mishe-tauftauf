@@ -609,7 +609,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     if frame_age is None:
         m["status"].append("camera frame UNKNOWN (no dated frame in either room in activity.json)")
     else:
-        m["status"].append("camera frame %s old (newest in either room; not room-specific health)" % _age_text(frame_age))
+        m["status"].append("camera frame %s old (one room only; see each room below)" % _age_text(frame_age))
     room_ages = _room_frame_age(act, now)
     for rid, label in (("living_room", "living-room"), ("bedroom", "bedroom")):
         if rid not in room_ages:
