@@ -1,4 +1,8 @@
-"""Acquire subscription quota through a supported native local command only."""
+"""Acquire subscription quota from the native client.
+
+``/usage`` is free but can omit its window lines; then one minimal Haiku call is made
+and the quota windows are read from the rate limit event the client reports for it.
+"""
 import fcntl
 import os
 from pathlib import Path
@@ -6,7 +10,8 @@ import subprocess
 import time
 import uuid
 
-from .claude_quota_text import CLAUDE_HISTORY, append_history, read_usage
+from .claude_quota_text import (CLAUDE_HISTORY, NO_WINDOW_LINES, append_history,
+                                read_rate_limit_event, read_usage)
 from .state_files import read_json, write_json
 
 
@@ -35,7 +40,19 @@ def collect(home, *, now=None, runner=subprocess.run):
             evidence.update(code=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
             if completed.returncode:
                 raise ValueError("native usage command failed")
-            result = read_usage(completed.stdout, now=at)
+            try:
+                result = read_usage(completed.stdout, now=at)
+            except ValueError as exc:
+                if str(exc) != NO_WINDOW_LINES:
+                    raise
+                probe = ["claude", "-p", "Reply: ok", *command[3:]]
+                probe[probe.index("json")] = "stream-json"
+                probed = runner([*probe, "--verbose"], env=env, capture_output=True, text=True,
+                                timeout=45, cwd=Path(home).parent)
+                evidence.update(probe_code=probed.returncode, probe_stdout=probed.stdout,
+                                probe_stderr=probed.stderr)
+                # A refused call still reports its windows, so the exit code is not required.
+                result = read_rate_limit_event(probed.stdout, now=at)
             if result["state"] == "FRESH":
                 # An UNKNOWN sample (window just reset) has no five_hour value to log.
                 append_history(root / CLAUDE_HISTORY, result)

@@ -162,14 +162,16 @@ section yet, so a retired candidate is absent from the pane rather than
 counted in it. RouterAI is the pay-as-you-go provider for decision questions
 (System One), which is a different path from a wake.
 
-Claude Haiku is a mind route again, as a fallback in some role rosters behind
-their earlier candidates (restored 2026-12-05 at the operator's request). It had been in the
+Claude Haiku is the first candidate for every role, ahead of `gpt-6-luna`
+(operator request, 2026-12-05). It had been in the
 `retired` list since 2026-12-03 because the provider refused calls as past due;
 a live Haiku call succeeded before it was restored. `claude-opus-5-5` remains
-retired. The native `/usage` report may still carry no window lines, leaving
-`budget-claude` UNKNOWN. A Claude candidate has `account: null`, so the router
-admits it without reading a window: the weekly spending limit below cannot be
-measured while that lasts. If Claude refuses calls again, the routing ledger
+retired. When the native `/usage` report carries no window lines, the collector makes
+one minimal Haiku call (a small real spend, about every ten minutes) and reads
+both windows from its `rate_limit_event`; if that is missing or malformed the
+account stays UNKNOWN. A Claude candidate has `account: null`, so the router
+admits it without reading a window: the weekly limit below is measured but not
+enforced by the router. If Claude refuses calls again, the routing ledger
 shows the refusal and the route should be retired again.
 
 The operator decision of 2026-11-11, recorded in the operator notes:

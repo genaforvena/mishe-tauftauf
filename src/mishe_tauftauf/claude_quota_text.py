@@ -22,6 +22,33 @@ RESET_PRECISION_S = 60  # native /usage reports reset times rounded to the minut
 CLAUDE_HISTORY = "claude-native-rate-history.jsonl"
 
 
+NO_WINDOW_LINES = "native quota windows not reported; the report carries no window lines"
+
+
+def read_rate_limit_event(raw, *, now):
+    """Both windows from the ``rate_limit_event`` of a stream-json call (utilization is 0..1)."""
+    found = None
+    for line in raw.splitlines():
+        row = json.loads(line) if line.startswith("{") else None
+        if isinstance(row, dict) and row.get("type") == "rate_limit_event":
+            found = row.get("rate_limit_info")
+    windows = found.get("unifiedWindows") if isinstance(found, dict) else None
+    if not isinstance(windows, dict):
+        raise ValueError("no rate limit event with quota windows")
+    result = dict(state="FRESH", source="claude-native-usage", method="rate_limit_event",
+                  observed_at=now)
+    for key, duration in WINDOWS.values():
+        window = windows.get(key)
+        used = window.get("utilization") if isinstance(window, dict) else None
+        reset = window.get("resetsAt") if isinstance(window, dict) else None
+        if (type(used) not in (int, float) or not 0 <= used <= 1 or
+                type(reset) not in (int, float) or
+                not now - RESET_PRECISION_S < reset <= now + duration + RESET_PRECISION_S):
+            raise ValueError("malformed or expired rate limit window")
+        result[key] = dict(used_percentage=round(used * 100, 2), resets_at=reset, observed_at=now)
+    return result
+
+
 def read_usage(raw, *, now):
     row = json.loads(raw)
     if (not isinstance(row, dict) or row.get("type") != "result" or
@@ -86,7 +113,7 @@ def read_usage(raw, *, now):
         # a malformed window, which read_usage already rejected above). Naming the shape keeps the
         # signal reason actionable instead of repeating the policy for an absent report.
         if not any(label in row["result"] for label in WINDOWS):
-            raise ValueError("native quota windows not reported; the report carries no window lines")
+            raise ValueError(NO_WINDOW_LINES)
         raise ValueError("both native quota windows are required")
     if pending:
         # Keep the valid window from this sample, publish no five_hour value.

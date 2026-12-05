@@ -204,3 +204,34 @@ def test_report_with_one_window_line_still_reports_both_required():
     r = report(); r["result"] = NO_WINDOWS_TEXT + "Current session: 3% used\n"
     with pytest.raises(ValueError, match="reset time missing"):
         read_usage(json.dumps(r), now=NOW)
+
+
+def stream(**windows):
+    base = dict(five_hour=dict(utilization=0.02, resetsAt=NOW + 3600),
+                seven_day=dict(utilization=0.5, resetsAt=NOW + 86400))
+    base.update(windows)
+    return json.dumps(dict(type="system")) + "\n" + json.dumps(
+        dict(type="rate_limit_event", rate_limit_info=dict(unifiedWindows=base))) + "\n"
+
+
+def test_missing_window_lines_fall_back_to_rate_limit_event(tmp_path):
+    from mishe_tauftauf.claude_quota import collect
+    import subprocess
+    bare = report(); bare["result"] = "You are currently using your subscription"
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        out = stream() if "stream-json" in command else json.dumps(bare)
+        return subprocess.CompletedProcess(command, 0, out, "")
+    row = collect(tmp_path, now=NOW, runner=run)
+    assert row["state"] == "FRESH" and row["method"] == "rate_limit_event"
+    assert row["five_hour"]["used_percentage"] == 2 and row["seven_day"]["used_percentage"] == 50
+    assert len(calls) == 2 and "/usage" not in calls[1] and "claude-haiku-5-5" in calls[1]
+
+
+@pytest.mark.parametrize("raw", ["", "not json", stream(seven_day=None),
+    stream(five_hour=dict(utilization=2, resetsAt=NOW + 60)),
+    stream(five_hour=dict(utilization=0.1, resetsAt=NOW - 3600))])
+def test_unusable_rate_limit_event_is_rejected(raw):
+    from mishe_tauftauf.claude_quota_text import read_rate_limit_event
+    with pytest.raises(ValueError): read_rate_limit_event(raw, now=NOW)
