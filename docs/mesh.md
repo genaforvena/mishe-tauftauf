@@ -38,7 +38,9 @@ A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
 `UNKNOWN` when there is no current reading, its source cannot be read, or a
 check cannot decide from its evidence. A RED verdict includes its cause. For example, `unit-restart-churn` needs
 a comparable earlier restart sample. If it cannot compare, it leaves the run
-unobserved, so the previous reading ages out instead of passing.
+unobserved, so the previous reading ages out instead of passing. A unit already
+in systemd's `failed` state is still RED immediately, even when its restart
+counter is frozen and there is no comparable sample.
 
 A signal can declare a *reoffer*: if its problem remains, the subscriber is
 woken again after that interval. A current *disposition* — an answer naming who

@@ -83,7 +83,9 @@ it says so. A reading is `GREEN` (it passes), `RED` (it fails, and its resolver,
 the role routed to act on it, is woken) or `UNKNOWN` (no fresh reading, or a
 check that ran but could not decide from its evidence — a first
 `unit-restart-churn` restart sample, for example), which is never counted as
-a pass. Each `initiatives-ROLE` duty evaluates one owner's checks. Those duties
+a pass. That detector still reports a unit in systemd's `failed` state as RED,
+even when its restart counter is frozen and no comparable sample exists. Each
+`initiatives-ROLE` duty evaluates one owner's checks. Those duties
 are listed by hand in `duties.json`;
 the register does not create them, so an owner with initiatives but no listed duty is not watched. The duty is RED while one is past due and not done, UNKNOWN when the
 register is missing or a check cannot be evaluated, and either state wakes the owner and is offered again until it clears. An initiative whose owner has no charter is skipped by that owner's duty and reported UNKNOWN only by the steward's duty. The
