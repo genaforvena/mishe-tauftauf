@@ -308,6 +308,56 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert any(s.startswith("last usable bedroom frame ") and "3 h old" in s for s in per_room)
 
 
+def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now.timestamp() - 8 * 3600},
+        {"room": "living room", "status": "ok", "captured_at_epoch_s": now.timestamp() - 30},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed to 192.168.8.214",
+         "captured_at_epoch_s": now.timestamp() - 70},
+    ]
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+
+    line = mt.camera_attempt_line(str(tmp_path), now)
+
+    assert line == "latest bedroom camera attempt 70 s ago: UNKNOWN (Mac connection unavailable)"
+    assert "192.168.8.214" not in line
+
+
+def test_camera_attempt_line_marks_old_success_unknown_now(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"room": "bedroom", "status": "ok",
+                              "captured_at_epoch_s": now.timestamp() - 8 * 3600}) + "\n")
+
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt 8 h ago: UNKNOWN (last result: image captured)")
+
+
+def test_camera_attempt_line_fails_closed_for_missing_or_malformed_log(tmp_path):
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt UNKNOWN (no readable attempt record)")
+
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text('{"room":"bedroom"\n')
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt UNKNOWN (recent attempt record unreadable)")
+
+    log.write_text('{"room":"bedroom","status":"ok","captured_at_epoch_s":' + str(10**400) + '}\n')
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt UNKNOWN (attempt time unreadable)")
+
+
 def test_producer_state_is_authoritative_over_the_bar_scale():
     # The previous 300/900 s thresholds called this bucket stale while the producer said current.
     now = datetime.datetime(2026, 11, 20, 17, 18, 23, tzinfo=UTC)

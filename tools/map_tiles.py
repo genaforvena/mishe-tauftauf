@@ -5,6 +5,8 @@ Read-only and dependency-free. The inputs are the derived files under
 SITE/senses/map: floorplan.json (rooms, doors, anchors, tile_m) and
 map-state.json (the markers and best guesses). The phone row comes from the
 collector file SITE/spatial/work/household/phones.jsonl, read only for its age.
+The latest bedroom camera attempt comes from a bounded tail of the derived
+SITE/spatial/work/household/signatures.jsonl status log; frame grids are not used.
 
 Drawing rules (Ilya's honesty rules, 2026-11-13):
   - Geometry that is assumed is drawn dashed and dim; nothing solid is drawn
@@ -22,6 +24,7 @@ Usage:
 """
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -41,6 +44,8 @@ NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median l
 PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
 PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
+CAMERA_ATTEMPT_FRESH_S = 900  # the bedroom capture duty's max_age
+CAMERA_ATTEMPT_TAIL_BYTES = 65536  # enough for recent derived status rows, never frames
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
@@ -391,6 +396,77 @@ def _room_frame_age(act, now):
             continue
         out[room] = max(0.0, (now - when).total_seconds())
     return out
+
+
+def camera_attempt_line(site, now):
+    """Show the latest bedroom attempt separately from the last usable frame age.
+
+    Reads only a bounded tail of derived status rows. It never uses the frame grid
+    or any camera content. Missing, malformed, or stale attempt data stays UNKNOWN.
+    """
+    path = os.path.join(site, "spatial", "work", "household", "signatures.jsonl")
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            offset = max(0, size - CAMERA_ATTEMPT_TAIL_BYTES)
+            fh.seek(offset)
+            payload = fh.read(CAMERA_ATTEMPT_TAIL_BYTES)
+    except OSError:
+        return "latest bedroom camera attempt UNKNOWN (no readable attempt record)"
+
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]  # the first line may begin in the middle of a JSON record
+    row = None
+    for raw in reversed(lines):
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            return "latest bedroom camera attempt UNKNOWN (recent attempt record unreadable)"
+        if not isinstance(candidate, dict):
+            return "latest bedroom camera attempt UNKNOWN (recent attempt record malformed)"
+        if candidate.get("room") == "bedroom":
+            row = candidate
+            break
+        if candidate.get("room") not in ("living room", "bedroom"):
+            return "latest bedroom camera attempt UNKNOWN (recent attempt room unknown)"
+
+    if row is None:
+        return "latest bedroom camera attempt UNKNOWN (no readable attempt record)"
+    stamp = row.get("captured_at_epoch_s")
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+        return "latest bedroom camera attempt UNKNOWN (attempt time unreadable)"
+    try:
+        stamp = float(stamp)
+    except (OverflowError, ValueError):
+        return "latest bedroom camera attempt UNKNOWN (attempt time unreadable)"
+    if not math.isfinite(stamp):
+        return "latest bedroom camera attempt UNKNOWN (attempt time unreadable)"
+    age = max(0.0, now.timestamp() - stamp)
+    age_text = _age_text(age)
+    status = row.get("status")
+    reason = {
+        "mac_unreachable": "Mac connection unavailable",
+        "mac_no_camera": "camera device unavailable",
+        "mac_capture_incomplete": "frame transfer incomplete",
+        "device_busy": "camera busy",
+    }.get(row.get("reason_code"), "capture unavailable")
+    if status == "ok":
+        result = "image captured"
+    elif status == "blind":
+        result = "frame marked blind"
+    else:
+        result = reason
+    if age > CAMERA_ATTEMPT_FRESH_S:
+        return "latest bedroom camera attempt %s ago: UNKNOWN (last result: %s)" % (age_text, result)
+    if status == "ok":
+        return "latest bedroom camera attempt %s ago: image captured" % age_text
+    if status == "blind":
+        return "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+    return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
 
 
 def _parse(text):
@@ -1373,6 +1449,7 @@ def derived_status_lines(site, state, now):
         learned_prior_brier_line(site, now),
         learned_day_prior_line(site, now),
         camera_room_bias_line(site, now),
+        camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
         phone_accel_line(site, now),
