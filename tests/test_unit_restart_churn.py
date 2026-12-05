@@ -143,6 +143,36 @@ def test_per_unit_threshold_turns_one_restart_red_for_the_probe_only():
     assert code == 0, lines  # lcm alone: one restart is under its threshold of 3
 
 
+def test_slice_oom_kill_delta_names_the_killer():
+    # 2026-12-05: light-cycle-monitor was SIGKILLed five times 23:16-23:18Z; the slice's
+    # memory.events oom_kill counter is the observed sender. A delta must be reported.
+    mod = _load()
+    host = _Host()
+    state, now = {"oom_kill": 1}, 1000.0
+    code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=2)
+    assert code == 3  # u.service has no baseline yet
+    assert any("oom_kill 1 -> 2" in line for line in lines), lines
+    assert state["oom_kill"] == 2
+
+
+def test_no_oom_delta_reports_nothing_and_keeps_prior_sample():
+    mod = _load()
+    host = _Host()
+    state, now = {"oom_kill": 7}, 1000.0
+    code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=7)
+    assert not any("oom_kill" in line for line in lines), lines
+    assert state["oom_kill"] == 7
+
+
+def test_unreadable_oom_counter_is_skipped_not_unknown():
+    mod = _load()
+    host = _Host()
+    state, now = {"oom_kill": 3}, 1000.0
+    code, lines, state = mod.evaluate(state, ["u.service"], now, host.run, 900, 3, oom_kill=-1)
+    assert not any("oom_kill" in line for line in lines), lines
+    assert "oom_kill" not in state  # an unreadable reading must not overwrite the last good one
+
+
 def test_duty_routes_a_restart_to_health_without_refreshing_an_incomplete_reading(tmp_path, monkeypatch):
     systemctl = tmp_path / "systemctl"
     systemctl.write_text(r'''#!/bin/sh

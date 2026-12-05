@@ -6,6 +6,11 @@ entering "failed", so OnFailure= does not fire during the retry loop; it fires a
 The current user unit has OnFailure=mishe-failed@%n.service, a 5-start/5-minute limit, and a 30 s restart delay
 from its overload-budget drop-in (the original unit used 5 s). This check reads NRestarts and watches its growth
 over a sliding window, and also reports the frozen-counter failed state. The kill sender remains unknown.
+The plant slice's ``memory.events`` ``oom_kill`` counter is also read: a memcg OOM kill inside
+``mishe-plants.slice`` is the observed sender of the repeated status=9 kills (2026-12-05
+light-cycle-monitor, five kills 23:16-23:18Z with ``oom_kill 1`` already recorded earlier), and a
+delta in that counter within the window names the slice as the cause instead of leaving the sender
+unknown.
 
 For each --unit (default light-cycle-monitor.service):
   * the NRestarts count and ActiveState are sampled and appended to the site state file;
@@ -47,6 +52,44 @@ def unit_counts(run, name):
         raise RuntimeError(f"show {name} returned no NRestarts/ActiveState")
     return int(props["NRestarts"]), props["ActiveState"]
 
+SLICE = "/mishe-plants.slice/"
+"""Every plant unit's leaf is below this slice; a kill outside it is not this check's business."""
+
+
+def cgroup_root(mountinfo: Path = Path("/proc/self/mountinfo")) -> Path:
+    """Where cgroup v2 is mounted, because /proc cgroup paths are relative to it."""
+    try:
+        text = mountinfo.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise RuntimeError(f"cannot read {mountinfo}: {exc}") from exc
+    for line in text.splitlines():
+        after, _, fstype = line.partition(" - ")
+        if fstype.split(" ", 1)[0] != "cgroup2":
+            continue
+        point = after.split()[4] if len(after.split()) > 4 else ""
+        if point:
+            return Path(point)
+    raise RuntimeError("no cgroup2 mount is listed")
+
+
+def slice_oom_kill(root: Path | None = None) -> int:
+    """The plant slice's memory.events oom_kill counter, or -1 when unreadable."""
+    try:
+        base = root if root is not None else cgroup_root()
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                rel = (proc / "cgroup").read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if SLICE in rel:
+                events = (base / rel.lstrip("/") / "memory.events").read_text(encoding="utf-8")
+                return int(dict(line.split() for line in events.splitlines())["oom_kill"])
+    except (OSError, ValueError, KeyError):
+        return -1
+    return -1
+
 
 def load_state(path: Path) -> dict:
     try:
@@ -62,14 +105,22 @@ def save_state(path: Path, state: dict) -> None:
     tmp.replace(path)
 
 
-def evaluate(state, units, now, run, window, threshold, thresholds=None):
+def evaluate(state, units, now, run, window, threshold, thresholds=None, oom_kill=None):
     """Return (exit code, report lines, new state). Pure apart from the injected run().
 
     ``thresholds`` maps a unit to its own restart threshold (the root-fs probe restarts once and must go RED on it).
+    ``oom_kill`` is the plant slice's memory.events oom_kill counter now; a delta against the retained
+    sample names the slice OOM killer as the sender of the restarts instead of "unknown".
     """
     thresholds = thresholds or {}
     lines, churning, unobserved = [], [], []
     new_state = {}
+    prior_oom = state.get("oom_kill")
+    if oom_kill is not None and oom_kill >= 0:
+        if prior_oom is not None and isinstance(prior_oom, int) and oom_kill > prior_oom:
+            lines.append(f"mishe-plants.slice: oom_kill {prior_oom} -> {oom_kill} (+{oom_kill - prior_oom}) "
+                         f"within the window; the slice OOM killer sent the kill(s)")
+        new_state["oom_kill"] = oom_kill
     for name in units:
         unit_threshold = thresholds.get(name, threshold)
         try:
@@ -131,7 +182,7 @@ def main(argv=None) -> int:
         thresholds[name] = int(value)
     state_path = Path(args.home) / STATE_NAME
     code, lines, new_state = evaluate(load_state(state_path), units, time.time(), run_systemctl,
-                                      args.window, args.threshold, thresholds)
+                                      args.window, args.threshold, thresholds, slice_oom_kill())
     print("\n".join(lines))
     try:
         save_state(state_path, new_state)

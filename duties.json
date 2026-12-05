@@ -958,7 +958,7 @@
       "unknown_codes": [
         3
       ],
-      "covers": "watched user units restarting before systemd's start limit trips. RED when a unit is failed or reaches its threshold in 15 min (3 restarts for light-cycle-monitor.service, 1 for mishe-dual-probe.service). The root filesystem probe needs the lower threshold because a single crash can restart it without OnFailure (2026-11-29 17:18Z TypeError). GREEN requires a comparable prior sample for each unit. Without a verdict, the duty leaves the previous signal to expire."
+      "covers": "watched user units restarting before systemd's start limit trips. RED when a unit is failed or reaches its threshold in 15 min (3 restarts for light-cycle-monitor.service, 1 for mishe-dual-probe.service). The root filesystem probe needs the lower threshold because a single crash can restart it without OnFailure (2026-11-29 17:18Z TypeError). A delta in mishe-plants.slice's memory.events oom_kill within the window is reported as the kill sender (2026-12-05 light-cycle-monitor SIGKILLs). GREEN requires a comparable prior sample for each unit. Without a verdict, the duty leaves the previous signal to expire."
     },
     {
       "name": "inkling-server-exits",
