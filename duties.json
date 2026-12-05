@@ -734,8 +734,8 @@
       ],
       "red_codes": [],
       "every": 600,
-      "timeout": 300,
-      "max_age": 900,
+      "timeout": 600,
+      "max_age": 1320,
       "resolver": "senses",
       "replaces": [
         "dashboard-discovery-renewal"

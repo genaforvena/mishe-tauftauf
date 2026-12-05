@@ -7694,8 +7694,8 @@ def producer_label(home: Path, producer: object) -> str:
     return f"{origin}@{sha[:12] or 'unknown'}"
 
 
-SCAN_STACK_DUMP_S = 270
-"""Seconds into a scan before its thread stacks are dumped; the readings producer cuts at 300 s."""
+SCAN_STACK_DUMP_S = 570
+"""Seconds into a scan before its thread stacks are dumped; the readings producer cuts at 600 s (duties.json)."""
 
 # A clean scan whose snapshot or local-readings stage takes longer than this keeps its stage trace:
 # the timing row says how long the stage ran, the trace says where the time went (2026-11-28: a 71.8 s

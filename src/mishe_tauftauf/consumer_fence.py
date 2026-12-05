@@ -15,9 +15,9 @@ PROPERTIES = 'Id,Type,ActiveState,SubState,MainPID,ControlGroup,InvocationID,Exe
 TRANSIENT_UNKNOWN = ('active cgroup evidence UNKNOWN', 'invocation evidence UNKNOWN', 'active unit properties UNKNOWN')
 RETRY_INTERVAL_S = 2
 # A pinned oneshot consumer started just before the cutoff may run to its own TimeoutStartSec, which is the
-# producer's engine --timeout + 30 (producers.load): readings 300 s -> 330 s. The drain window must cover that
+# producer's engine --timeout + 30 (producers.load): readings 600 s -> 630 s. The drain window must cover that
 # plus a margin; 150 s cut a legitimately running 300 s consumer (2026-11-13 moving-pin ca3952a6 revert).
-CONSUMER_MAX_RUN_S = 330
+CONSUMER_MAX_RUN_S = 630
 # A wake is a pinned consumer too (mishe-wake@ROLE). A productive wake runs to the engine's hard cap
 # (engine_router.DEFAULT_HARD_TIMEOUT_S = 3600 s) plus the stall slack (discovery.LOOP_STALL_SLACK_SECONDS
 # = 300 s). A 420 s drain cut four old-pin wakes still running (moving-pin-235105 rolled back 2026-11-29
