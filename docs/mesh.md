@@ -59,7 +59,7 @@ show more than one cause in that summary.
 
 The eight built-in signals are easy to misread from their names alone:
 
-- `dispatch` is RED when a wake stays open beyond the greater of the configured hard cap and soft deadline, plus five minutes of grace. The hard cap is per route (`hard_timeout_s` in `engine/routes.json`, 2100–4200 s on this site's table), not one shared figure; an open wake inside the bound is GREEN.
+- `dispatch` is RED when a wake stays open beyond the greater of the configured hard cap and soft deadline, plus five minutes of grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on, and the hard cap is per route (`hard_timeout_s` in that table, 2100–4200 s on this site's table), not one shared figure; an open wake inside the bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a writer is GREEN.
 - `delivery-requests` is RED while a delivery admission outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
