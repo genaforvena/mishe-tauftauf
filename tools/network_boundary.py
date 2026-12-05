@@ -562,12 +562,14 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
         elif start is not None:
             runs.append((start, end))
             start = None
+    # Keep the run state from the scan: a recent failure is not still open if a later
+    # successful sample closed it. Age only bounds an actually open run.
+    open_run = start is not None and end >= now - DEVICE_GAP_S
     if start is not None:
         runs.append((start, end))
     if not runs:
         return ""
     longest_h = max(e - s for s, e in runs) / 3600
-    open_run = runs[-1][1] >= now - DEVICE_GAP_S
     last = (f"still running since {time.strftime('%H:%MZ', time.gmtime(runs[-1][0]))}" if open_run
             else f"last ended {time.strftime('%H:%MZ', time.gmtime(runs[-1][1]))}")
     noun = "run" if len(runs) == 1 else "runs"
