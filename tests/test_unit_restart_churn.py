@@ -217,6 +217,10 @@ def test_slice_events_path_decodes_cgroup_v2_record_and_mount_root(tmp_path):
     assert mod.slice_oom_kill(
         proc_root=tmp_path / "proc", mountinfo=mountinfo_path
     ) == 4
+    (slice_dir / "memory.events").unlink()
+    assert mod.slice_oom_kill(
+        proc_root=tmp_path / "proc", mountinfo=mountinfo_path
+    ) == -1
 
 
 def test_duty_routes_a_restart_to_health_without_refreshing_an_incomplete_reading(tmp_path, monkeypatch):
