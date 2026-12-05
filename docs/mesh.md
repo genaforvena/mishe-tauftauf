@@ -209,16 +209,19 @@ A missing log is UNKNOWN there, never an empty box, so nobody concludes "no cont
 a wall that was not rewritten. The approvals record is the site's
 `operator/standing-approvals.md`: what is covered there is already permitted, so it is done
 without asking again.
-New grants state their scope and expiry, with a way to undo the change;
-dispositions for operational recovery also name how to observe the result. Older
-entries may preserve incomplete historical details. A mind uses the record
-instead of asking again; a stopped already-approved local service is recovered
-under the same scope, then checked through its detector. Only new scope needs an
-operator answer, and human-only actions stay outside the record.
+The record stores the scope and expiry of human grants, so an action already covered by a
+grant does not need another request; a stopped local service can be recovered under the
+same scope and checked through its detector. New grants can be undone, and operational
+recovery dispositions name how to observe the result. Older entries may preserve incomplete
+historical details. The record does not make ordinary work in the repository wait for
+approval. Human-only actions stay outside it.
 
-A *permission request* is a record a mind writes when an action needs a decision the
-standing approvals do not cover. It names the owner, the task, the capability asked for
-and the paths it would unblock. The operator answers with `mishe access grant ID` or
+A *permission request* records a capability that needs explicit human authority under a
+current restriction, such as a protected host guard, limit or credential; a human's account,
+device or purchase; or another node. It names the owner, the task, the capability asked for
+and the paths it would unblock. Ordinary work in the repository does not need a request just
+because it falls outside an area's ownership label or no one has replied to a message. For a
+request that does need a human decision, the operator records it with `mishe access grant ID` or
 `mishe access revoke ID`; that command appends the decision to the chat tape from
 `operator/permissions`, the only source the access record reads as a decision. Its state is
 `pending` until then, and `granted` or `revoked` afterwards.
