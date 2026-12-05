@@ -382,10 +382,12 @@ The SVG footer summarizes the router-station Redmi-10 archive: the median on
 its first and last observed dates, the least-squares drift in dBm per calendar
 day, and the observed-date count beside the inclusive calendar span (for
 example, `2 observed dates/3 calendar days` when one date has no usable rows). A
-negative slope means the signal weakened. A missing archive or fewer than two
-observed dates with usable Redmi-10 rows reads `UNKNOWN`, not a zero slope;
-malformed rows are skipped and counted when enough daily data remains. This is
-an SVG footer line, not one of the terminal tile map's derived status lines.
+negative slope means the signal weakened. It also gives the number of usable
+samples on the latest observed date, the rows behind that date's median. A
+missing archive or fewer than two observed dates with usable Redmi-10 rows reads
+`UNKNOWN`, not a zero slope; malformed rows are skipped and counted when enough
+daily data remains. This is an SVG footer line, not one of the terminal tile
+map's derived status lines.
 
 The `audio livingroom` line is a derived freshness, not a person or transcript claim. It reads a bounded tail (200 KB, about 70 minutes) of the living-room audio log and prints the age of the newest speech row alongside the newest listener row, or `no speech in last X` when no speech row is present; `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means speech was heard without a hint word), and the line ends `(not a person claim)`. It also prints `hint events N in latest 200 KB (7d cutoff)`: this counts living-room `HINT` rows no older than seven days that appear in that same 200,000-byte tail. Older rows in the seven-day window that fall outside the tail are omitted, so the count can understate the full seven-day total. A listener row older than 150 seconds, a missing log, a malformed or partial row, or a log with no dated living-room row reads `audio livingroom UNKNOWN` with the reason. When the listener's own status file is fresh, says `LISTENING`, and shows capture coverage of at least 90% with analysis coverage at least 10 points lower, the stale line adds `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave the newest analysed row old while the microphone is still capturing. Both cases stay UNKNOWN, and the clause is omitted when the status file is stale, absent or does not show that gap. This is separate from the `LISTENER` line in the `senses` window above, which is the listener process's own heartbeat; neither draws audio content.
 
