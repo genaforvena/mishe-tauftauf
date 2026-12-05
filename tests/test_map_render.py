@@ -855,3 +855,31 @@ def test_router_station_footer_skips_bad_rows_and_other_clients(tmp_path):
     assert "2 observed dates/2 calendar days" in svg
     assert "drift -10.00 dBm/day" in svg
     assert "2 unreadable rows" in svg
+
+
+def test_router_station_footer_survives_non_finite_and_out_of_range_ts(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    _floorplan(site)
+    _router_station(site, [
+        _rs_row(1796000000, -30),
+        {"ts": float("nan"), "clients": [{"name": "Redmi-10", "dbm": -5}]},
+        {"ts": 1e300, "clients": [{"name": "Redmi-10", "dbm": -5}]},
+        _rs_row(1796086400, -40),
+    ])
+    _, svg = _render(site)
+    assert "2 calendar days" in svg
+    assert "drift -10.00 dBm/day" in svg
+    assert "2 unreadable rows" in svg
+
+
+def test_day_learned_prior_places_only_household_members_not_unlabeled_bruno(monkeypatch):
+    # the day learned living-room prior is a camera-motion proxy, not occupancy: it may guess
+    # for Ilya and Rozalia, never for a person with no label (Bruno)
+    monkeypatch.setattr(mr, "in_night", lambda hour: False)
+    monkeypatch.setattr(mr, "phone_home", lambda: (None, "phone: test"))
+    monkeypatch.setattr(mr, "room_prior", lambda room, hour: (0.9, "test prior"))
+    rows = {p: {"room": None, "confidence": None, "age_h": 0.0, "why": "none"} for p in mr.PEOPLE}
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "living_room"
+    assert rows["rozalia"]["guess"]["room"] == "living_room"
+    assert rows["bruno"]["guess"]["room"] is None

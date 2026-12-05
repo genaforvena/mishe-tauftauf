@@ -464,7 +464,7 @@ def add_guesses(rows, activity):
                 best_room, best_conf = "bedroom", prior
                 why = "night prior %02d-%02d UTC (assumed local night, %s); last label: %s" % (
                     NIGHT_UTC[0], NIGHT_UTC[1], prior_note, base_why)
-        elif not night:
+        elif not night and person in ("ilya", "rozalia"):
             prior, prior_note = room_prior("living_room", NOW.hour)
             if prior > best_conf:
                 best_room, best_conf = "living_room", prior
@@ -656,10 +656,14 @@ def router_station_footer():
         ts = row.get("ts") if isinstance(row, dict) else None
         clients = row.get("clients") if isinstance(row, dict) else None
         if (not isinstance(ts, (int, float)) or isinstance(ts, bool)
-                or not isinstance(clients, list)):
+                or not math.isfinite(ts) or not isinstance(clients, list)):
             bad += 1
             continue
-        day = datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc).date().isoformat()
+        try:
+            day = datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc).date().isoformat()
+        except (ValueError, OverflowError, OSError):
+            bad += 1
+            continue
         for c in clients:
             if (isinstance(c, dict) and c.get("name") == "Redmi-10"
                     and isinstance(c.get("dbm"), (int, float)) and not isinstance(c.get("dbm"), bool)):
