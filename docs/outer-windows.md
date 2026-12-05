@@ -369,8 +369,8 @@ verdict: it says the channel is missing, not that the phone is still.
 
 The `phone Note3 body app` line names the other phone path on the map: a `silent` or `unknown`
 body-app stream prints with its reason (for example the measured silence in days). When the same
-`body/space.json` boundary has a stale or undated durable node-state record, it adds `app state
-UNKNOWN`; silence does not establish whether the app is installed, enabled or collecting. A live
+`body/space.json` boundary has no durable node-state entry, or that entry is stale or undated, it adds
+`app state UNKNOWN`; silence does not establish whether the app is installed, enabled or collecting. A live
 body-app row prints `ok`. It fails closed — with no phone row at all the line is simply
 absent, never `ok`. Like the `NOTE3 sampler` line in the `senses` window above, this is the
 body-app path, not the adb sampler: a fresh `phone Redmi10` row never answers for it.
