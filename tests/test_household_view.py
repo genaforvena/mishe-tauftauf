@@ -45,7 +45,7 @@ def test_room_box_discloses_how_long_the_mac_has_been_unreachable(monkeypatch):
                    "reason": "scp: Connection closed", "captured_at_epoch_s": now - 60},
        "dist": []}
     lines = hv.room_box("bedroom (mac)", cam, 60)
-    assert any("mac unreachable for 2 h" in l for l in lines), lines
+    assert any("UNKNOWN: unreachable for 2 h" in l for l in lines), lines
     assert any("last reason: scp: Connection closed" in l for l in lines), lines
 
 
@@ -65,7 +65,7 @@ def test_truncated_camera_failure_history_marks_streak_age_as_a_lower_bound(tmp_
     hv.refresh("bedroom", cam)
     lines = hv.room_box("bedroom (mac)", cam, 60)
 
-    assert any("mac unreachable for at least " in line for line in lines), lines
+    assert any("UNKNOWN: unreachable ≥ " in line for line in lines), lines
 
 
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
@@ -77,7 +77,7 @@ def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
            "dist": [1.0]}
     lines = hv.room_box("bedroom (mac)", cam, 60)
     assert any("camera 5s old" in l for l in lines), lines
-    assert not any("unreachable for" in l for l in lines), lines
+    assert not any("UNKNOWN: unreachable" in l for l in lines), lines
 
 
 def test_unreachable_streak_is_none_without_unreachable_newest_row():

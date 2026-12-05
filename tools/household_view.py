@@ -972,9 +972,9 @@ def room_box(name, cam, width):
         if code == "mac_unreachable" and streak:
             lower_bound = bool(cam.get("rows_truncated") and cam.get("rows") and
                                cam["rows"][0].get("reason_code") == "mac_unreachable")
-            qualifier = "at least " if lower_bound else ""
-            lines.append("camera: UNKNOWN - mac unreachable for %s%s" %
-                         (qualifier, _age_text(streak)))
+            age = _age_text(streak)
+            duration = ("≥ " + age) if lower_bound else ("for " + age)
+            lines.append("UNKNOWN: unreachable " + duration)
             lines.append("  last reason: " + reason[:width - 16])
         else:
             lines.append("camera: UNKNOWN - " + reason[:width - 20])
