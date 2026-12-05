@@ -667,7 +667,11 @@ being duplicated.
 
 def _archive_time(path, identity):
     """Epoch seconds a failed-attempt archive was written, from its ``<ns>`` name part."""
-    stamp = path.name[len(identity) + 1:].split(".", 1)[0]
+    suffix = ".failed-attempt.json"
+    stem = path.name
+    if stem[len(identity):len(identity) + 1] != "-" or stem[-len(suffix):] != suffix:
+        return 0.0
+    stamp = stem[len(identity) + 1:-len(suffix)]
     return int(stamp) / 1e9 if stamp.isdigit() else 0.0
 
 
