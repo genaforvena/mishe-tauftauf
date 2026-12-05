@@ -36,6 +36,7 @@ import html
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import statistics
@@ -53,6 +54,7 @@ ACTIVITY = ""
 FLOORPLAN = ""     # SITE/senses/map/floorplan.json, set by configure()
 RSSI_HISTORY = ""  # SITE/senses/map/rssi-history.jsonl, set by configure()
 ROUTER_STATION = ""  # SITE/senses/map/router-station-redmi10.jsonl, set by configure()
+RSSI_MOTION = ""  # SITE/senses/map/rssi-motion-router-station.json, set by configure()
 NOW = datetime.datetime.now(datetime.timezone.utc)
 ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket older than this is historical
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
@@ -60,7 +62,7 @@ FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejec
 
 def configure(site, now=None):
     """Point the renderer at one site; the site is an argument, never the file location."""
-    global SITE, HERE, HH, LABELS, ACTIVITY, FLOORPLAN, RSSI_HISTORY, ROUTER_STATION, NOW
+    global SITE, HERE, HH, LABELS, ACTIVITY, FLOORPLAN, RSSI_HISTORY, ROUTER_STATION, RSSI_MOTION, NOW
     site = os.path.abspath(site)
     SITE = site
     HH = os.path.join(site, "spatial", "work", "household")
@@ -70,6 +72,7 @@ def configure(site, now=None):
     FLOORPLAN = os.path.join(HERE, "floorplan.json")
     RSSI_HISTORY = os.path.join(HERE, "rssi-history.jsonl")
     ROUTER_STATION = os.path.join(HERE, "router-station-redmi10.jsonl")
+    RSSI_MOTION = os.path.join(HERE, "rssi-motion-router-station.json")
     NOW = now or datetime.datetime.now(datetime.timezone.utc)
 
 # Room vocabulary for label text. Geometry is NOT here: the drawing comes from
@@ -581,6 +584,46 @@ def rssi_history_footer():
     return "RSSI history: %d rows, newest %s old%s" % (len(rows), age, unreadable)
 
 
+def rssi_motion_footer():
+    """Fresh router-station RSSI/camera correlation; this is not occupancy evidence."""
+    try:
+        with open(RSSI_MOTION, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return "RSSI/camera correlation: UNKNOWN (router-station report missing or unreadable)"
+    if not isinstance(doc, dict) or doc.get("vantage") != "router-station":
+        return "RSSI/camera correlation: UNKNOWN (router-station report malformed)"
+    generated = parse_iso(doc.get("generated_utc"))
+    input_age = doc.get("newest_rssi_age_s")
+    if (generated is None or (NOW - generated).total_seconds() < -FUTURE_SLACK_S
+            or (NOW - generated).total_seconds() > 2 * 3600
+            or not isinstance(input_age, (int, float)) or isinstance(input_age, bool)
+            or not math.isfinite(input_age) or input_age < 0 or input_age > 6 * 3600):
+        return "RSSI/camera correlation: UNKNOWN (router-station report or newest RSSI is stale)"
+    house = doc.get("house")
+    if not isinstance(house, dict) or doc.get("state") not in ("SIGNAL", "NO_SIGNAL"):
+        return "RSSI/camera correlation: UNKNOWN (router-station verdict unavailable)"
+    auc = house.get("auc") if isinstance(house.get("auc"), dict) else {}
+    pvals = house.get("p_shift_null") if isinstance(house.get("p_shift_null"), dict) else {}
+    strat = house.get("stratified_by_hour") if isinstance(house.get("stratified_by_hour"), dict) else {}
+    strat_p = strat.get("p_shift_null") if isinstance(strat.get("p_shift_null"), dict) else {}
+    joined, active = house.get("joined"), house.get("active")
+    values = (auc.get("rssi_std"), auc.get("level_dev"), pvals.get("rssi_std"),
+              strat_p.get("rssi_std"), joined, active, doc.get("phone_motion_unknown_buckets"))
+    if any(not isinstance(value, (int, float)) or isinstance(value, bool)
+           or not math.isfinite(value) or value < 0
+           for value in values):
+        return "RSSI/camera correlation: UNKNOWN (router-station summary incomplete)"
+    report_age = max(0, (NOW - generated).total_seconds())
+    return ("RSSI/camera activity correlation (router-station; house-wide correlation only, "
+            "not room presence or occupancy): %s; "
+            "variability AUC %.3f vs level %.3f; day-shift p=%.3f; hour-stratified p=%.3f; "
+            "%d buckets (%d active), phone motion UNKNOWN in %d buckets; newest RSSI %.0f s old; "
+            "report %.0f s old."
+            % (doc["state"], auc["rssi_std"], auc["level_dev"], pvals["rssi_std"],
+               strat_p["rssi_std"], joined, active, doc["phone_motion_unknown_buckets"], input_age, report_age))
+
+
 def router_station_footer():
     """Router-station Redmi10 RSSI drift: days covered and dBm/day slope of daily medians.
 
@@ -741,6 +784,7 @@ def svg(rows, activity, rssi, fp_doc, fp_error):
     lines.append(activity_footer(activity))
     lines.append(rssi_history_footer())
     lines.append(router_station_footer())
+    lines.append(rssi_motion_footer())
     lines.append(fingerprint_footer())
     lines.append("Camera coverage: not drawn; floorplan has no camera pose (cam_livingroom in living room, "
                  "cam_bedroom in bedroom).")

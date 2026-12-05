@@ -26,10 +26,10 @@
       "owner": "senses",
       "started": "2026-11-25",
       "decision_due": "2026-12-02",
-      "status": "running",
-      "decision": "",
-      "consumer_or_evidence": "duty rssi-motion (hourly) writes senses/map/rssi-motion.json (phone) and senses/map/rssi-motion-router-station.json (router-station, from the senses archive senses/map/router-station-redmi10.jsonl); go ahead = a variance feature beats the level and a day-shift null (verdict SIGNAL) and a consumer such as the map rssi line reads it; retire = still NO_SIGNAL at the decision date after the phone-still and per-hour strata have been tried",
-      "paths": ["tools/rssi_motion.py", "tools/rssi_text.py", "tests/test_rssi_motion.py"]
+      "status": "adopted",
+      "decision": "Adopted 2026-12-05 for the router-station house-level correlation consumer in tools/map_render.py. The fresh retained report generated 2026-12-05T03:40:20Z had 739 joined/83 active buckets, rssi_std AUC 0.639 vs level 0.460, pooled day-shift p=0.048, and hour-stratified p=0.111. The map footer displays both p values and labels the result house-wide correlation only, not room presence or occupancy; focused render tests verify this wording and UNKNOWN on missing/stale input. Bedroom support is UNKNOWN (270 buckets); phone motion was UNKNOWN in all 740 router buckets. The separate Redmi10 phone-vantage report is UNKNOWN because its newest RSSI row was 42043 s old. Live scheduled map observation remains pending promotion and the next render.",
+      "consumer_or_evidence": "tools/map_render.py:rssi_motion_footer is wired into the SVG footer; tests/test_map_render.py verifies the rendered consumer text and missing/stale UNKNOWN behavior; docs/outer-windows.md describes the scope.",
+      "paths": ["tools/rssi_motion.py", "tools/rssi_text.py", "tests/test_rssi_motion.py", "tools/map_render.py", "tests/test_map_render.py", "docs/outer-windows.md"]
     }
   ]
 }

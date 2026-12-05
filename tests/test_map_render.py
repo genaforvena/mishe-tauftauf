@@ -756,6 +756,51 @@ def test_router_station_footer_single_day_is_unknown_not_zero_slope(tmp_path):
     assert "drift" not in svg
 
 
+def test_rssi_motion_footer_reports_router_correlation_and_limits(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+    path = site / "senses/map/rssi-motion-router-station.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "generated_utc": mr.NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "vantage": "router-station", "state": "SIGNAL", "newest_rssi_age_s": 22,
+        "house": {
+            "joined": 739, "active": 83,
+            "auc": {"rssi_std": 0.639, "level_dev": 0.460},
+            "p_shift_null": {"rssi_std": 0.048},
+            "stratified_by_hour": {"hours_used": 14,
+                                    "p_shift_null": {"rssi_std": 0.111}},
+        },
+        "phone_motion_unknown_buckets": 740,
+    }))
+
+    _, svg = _render(site)
+
+    assert "router-station" in svg
+    assert "house-wide correlation only," in svg
+    assert "not room presence or occupancy" in svg
+    assert "AUC 0.639 vs level" in svg
+    assert "0.460; day-shift p=0.048" in svg
+    assert "hour-stratified p=0.111" in svg
+    assert "phone motion UNKNOWN" in svg
+    assert "newest RSSI 22 s old" in svg
+
+
+def test_rssi_motion_footer_keeps_stale_or_missing_report_unknown(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+
+    assert "UNKNOWN" in mr.rssi_motion_footer()
+
+    path = site / "senses/map/rssi-motion-router-station.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "generated_utc": "2020-01-01T00:00:00Z", "vantage": "router-station",
+        "state": "SIGNAL", "house": {},
+    }))
+    assert "UNKNOWN" in mr.rssi_motion_footer()
+
+
 def test_router_station_footer_missing_file_is_unknown(tmp_path):
     site = _site(tmp_path, _activity({}))
     _floorplan(site)
