@@ -1045,3 +1045,25 @@ the retained range. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
 05:40:41Z and the corresponding row and bounded history query in
 `rust-measurement-history.jsonl`.
+
+### 10.99 The 06:40Z profile remains cache hits with pressure-confounded forced reads (2026-12-05)
+
+At 06:40:53Z, release `a7d5f16b02c8aa22899ea2801f17934a289ef702` recorded
+ordinary senses and genome calls at 0.211 and 0.287 CPU-s. Both were cache
+hits, and each live view digest matched its forced read (`7ecb7f54a47ef896`
+and `ce8af93007cbedac`). The recorded `feed.py` bytes match the checkout
+(SHA-256 `93effe32…`). The forced reads used 115,164 and 103,384 KB peak RSS,
+below the 204,800 KB trigger, and reader CPU was 2.875 and 3.558 seconds,
+below the 5-second trigger. No tape movement, provenance error, binary drift,
+over-bound or disagreement was recorded.
+
+This is not a calm forced-read comparison: CPU PSI began at 11.67 for senses
+and 21.59 for genome, reaching 38.51 for genome. The forced fold costs of
+5.745 and 7.372 CPU-s including children therefore do not establish recurring
+ordinary caller cost. This sample adds no repeated ordinary cache miss or
+reader-trigger breach, so no Rust seam is ranked; miss frequency and cost
+remain UNKNOWN. Keep the candidate unranked unless a calm ordinary miss repeats,
+a reader trigger is crossed, or calm recurring cost materially exceeds the
+retained range. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
+06:40:53Z.
