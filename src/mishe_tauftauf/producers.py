@@ -105,9 +105,16 @@ def _floor_held(home, name: str):
 
 
 def run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=()) -> int:
-    with _floor_held(home, name):
-        return _run(home, name, command, now=now, timeout=timeout,
-                    red_codes=red_codes, unknown_codes=unknown_codes)
+    # The "ran" line is printed before the tail (heartbeat, detail write, observation, guard stop, exit).
+    # Under load that tail took 12-43 s on producers whose check took 3-43 s, and systemd's start timeout
+    # then killed a run that had already reported exit=0. This line times the whole call so the tail is measured.
+    clock = time.monotonic()
+    try:
+        with _floor_held(home, name):
+            return _run(home, name, command, now=now, timeout=timeout,
+                        red_codes=red_codes, unknown_codes=unknown_codes)
+    finally:
+        print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
 
 def _run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=()) -> int:

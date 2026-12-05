@@ -443,3 +443,13 @@ def test_ci_red_reason_names_the_failed_check_from_the_reader(tmp_path, monkeypa
     assert producers.produce(tmp_path, "ci", now=NOW, read=lambda h: failing) == "RED"
     reason = store.read(tmp_path, "ci", now=NOW).reason
     assert "failing check: core (3.12): Lint and type ratchets" in reason
+
+
+def test_run_prints_done_line_after_the_tail(home, capsys):
+    # The "ran" line precedes the tail; the done line is what lets a journal reader measure that tail.
+    producers.run(home, "devto", [PY, "-c", "print('fine')"], now=NOW, timeout=10)
+    err = capsys.readouterr().err
+    ran_at = err.index("ran start=")
+    done_at = err.index("devto: done total=")
+    assert ran_at < done_at
+    assert " at=" in err[done_at:]
