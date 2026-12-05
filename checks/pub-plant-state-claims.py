@@ -74,6 +74,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -691,11 +692,12 @@ def check(bodies: dict[str, str], live: dict[str, object],
                         # fixture states reachability itself.
                         reachable = sha.lower() in published.get("reachable", set())
                     else:
-                        reachable = reaches(repo, sha)
+                        why: list = []
+                        reachable = reaches(repo, sha, why)
                     if reachable is None:
                         undecidable.append(
-                            "article %s: the body points at %s, and whether a published ref reaches it could not be read"
-                            % (identifier, raw))
+                            "article %s: the body points at %s, and whether a published ref reaches it could not be read (%s)"
+                            % (identifier, raw, why[0] if why else "no answer from the remote"))
                         continue
                     if reachable:
                         continue
@@ -1099,7 +1101,7 @@ def read_live(home: Path, repo: Path, unit_dir: Path) -> dict[str, object]:
     return live
 
 
-def reaches(repo: Path, sha: str) -> bool | None:
+def reaches(repo: Path, sha: str, why: list | None = None) -> bool | None:
     """Does the public repository serve ``sha`` to a reader?
 
     Asked of the remote, which is the only authority on it.  The public
@@ -1149,12 +1151,23 @@ def reaches(repo: Path, sha: str) -> bool | None:
         if code != 0:
             return None
         code, out = git(probe, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", full)
+        if code != 0 and not _says_absent(out):
+            # A transient network or remote failure: one retry before UNKNOWN.
+            time.sleep(5)
+            code, out = git(probe, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", full)
     if code == 0:
         return True
-    text = (out or "").lower()
-    if "not our ref" in text or "couldn't find remote ref" in text or "not found" in text:
+    if _says_absent(out):
         return False
+    if why is not None:
+        why.append((out or "").strip()[:300] or "fetch failed with no output")
     return None
+
+
+def _says_absent(text: str | None) -> bool:
+    """True when the remote answered that the commit is not one of its refs."""
+    text = (text or "").lower()
+    return "not our ref" in text or "couldn't find remote ref" in text or "not found" in text
 
 
 def _self_test() -> int:
