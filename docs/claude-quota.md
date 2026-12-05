@@ -162,8 +162,8 @@ section yet, so a retired candidate is absent from the pane rather than
 counted in it. RouterAI is the pay-as-you-go provider for decision questions
 (System One), which is a different path from a wake.
 
-Claude Haiku is a mind route again, as a fallback behind each role's earlier
-candidates (restored 2026-12-05 at the operator's request). It had been in the
+Claude Haiku is a mind route again, as a fallback in some role rosters behind
+their earlier candidates (restored 2026-12-05 at the operator's request). It had been in the
 `retired` list since 2026-12-03 because the provider refused calls as past due;
 a live Haiku call succeeded before it was restored. `claude-opus-5-5` remains
 retired. The native `/usage` report may still carry no window lines, leaving
