@@ -260,3 +260,24 @@ def test_a_fetch_refused_by_the_remote_is_not_retried(tmp_path, monkeypatch):
     code, _ = pub._remote_main(work)
     assert code == 3
     assert calls['fetch'] == 1
+
+
+def test_a_dropped_tls_fetch_is_retried_once_before_unknown(tmp_path, monkeypatch):
+    # 2026-12-05 14:34:46Z: a torn TLS handshake failed the service RED; the next fetch succeeded at 14:40:12Z.
+    remote, work = clone_with_remote(tmp_path)
+    real_git = pub.git
+    calls = {'fetch': 0}
+
+    def dropped(repo, *args, **kwargs):
+        if args[:2] == ('fetch', '--quiet'):
+            calls['fetch'] += 1
+            if calls['fetch'] == 1:
+                return 128, ("fatal: unable to access 'https://example.invalid/x.git/': gnutls_handshake() failed: "
+                             "The TLS connection was non-properly terminated.")
+        return real_git(repo, *args, **kwargs)
+
+    monkeypatch.setattr(pub, 'git', dropped)
+    code, out = pub._remote_main(work)
+    assert code == 0
+    assert calls['fetch'] == 2
+    assert out == git(work, 'rev-parse', 'origin/main').strip()

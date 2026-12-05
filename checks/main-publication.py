@@ -59,6 +59,15 @@ def _tail(text: str, limit: int = 200) -> str:
     return " ".join(text.split())[-limit:]
 
 
+# Transport-level drops seen against the remote; a refusal (repository not found, auth) is never one of these.
+TRANSPORT_DROPS = ("gnutls_handshake", "TLS connection was non-properly terminated",
+                   "Connection reset by peer", "early EOF", "remote end hung up unexpectedly")
+
+
+def _transport_dropped(out: str) -> bool:
+    return any(marker in out for marker in TRANSPORT_DROPS)
+
+
 def _remote_main(repo: Path, deadline: float | None = None) -> tuple[int, str]:
     """Fetch, then the remote main's sha as this clone knows it."""
     code, out = git(repo, "fetch", "--quiet", REMOTE, f"refs/heads/{BRANCH}",
@@ -66,7 +75,9 @@ def _remote_main(repo: Path, deadline: float | None = None) -> tuple[int, str]:
     # A fetch that timed out (127: subprocess timeout) is a dropped connection, not an answer. On
     # 2026-11-22 one 60 s timeout at 15:08Z failed the service RED while the next fetch succeeded in
     # under a second. Retry once while the run's budget allows; any other git failure is reported.
-    if code == 127 and "timed out" in out:
+    # 2026-12-05 14:34:46Z: a TLS handshake torn down mid-connection (exit 128, gnutls) failed the same
+    # way; the next fetch at 14:40:12Z succeeded. A dropped transport is retried once, a refusal is not.
+    if (code == 127 and "timed out" in out) or (code != 0 and _transport_dropped(out)):
         code, out = git(repo, "fetch", "--quiet", REMOTE, f"refs/heads/{BRANCH}",
                         timeout=NETWORK_TIMEOUT, deadline=deadline)
     if code != 0:
