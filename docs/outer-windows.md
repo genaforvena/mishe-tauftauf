@@ -450,9 +450,9 @@ reads `UNKNOWN` when either score is missing or not a number; it does not change
 the gate.
 
 Those two lines name their room because a third line borrows the other one. Outside the
-21-05Z night window the renderer scores the living-room day prior for the person guesses
-(`map_render.add_guesses`), so the pane can truthfully print `hand-set only` for the bedroom
-while every person guess in that hour is driven by an adopted living-room value. The
+21-05Z night window the renderer scores the living-room day prior for Ilya and Rozalia's
+person guesses (`map_render.add_guesses`), so the pane can truthfully print `hand-set only`
+for the bedroom while their guesses in that hour are driven by an adopted living-room value. The
 `learned day prior (living room)` line closes that gap: it names the consumed room, its adoption
 verdict (`adopted; 8 daytime hours usable`) and the held-out counts behind that verdict, or
 `not adopted — guesses use hand-set 0.4` when the gate is not adopted and no guess uses a
