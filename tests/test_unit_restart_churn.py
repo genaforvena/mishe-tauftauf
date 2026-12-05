@@ -240,6 +240,19 @@ esac
     name = "unit-restart-churn"
     now = 10_000.0
     duty = next(item for item in duties.declared(REPO, tmp_path) if item["name"] == name)
+    proc = tmp_path / "proc"
+    process = proc / "123"
+    process.mkdir(parents=True)
+    process.joinpath("cgroup").write_text(
+        "0::/tenant/user.slice/mishe.slice/mishe-plants.slice/check.service\n"
+    )
+    cgroup_mount = tmp_path / "cgroup2"
+    slice_dir = cgroup_mount / "user.slice/mishe.slice/mishe-plants.slice"
+    slice_dir.mkdir(parents=True)
+    (slice_dir / "memory.events").write_text("low 0\nhigh 0\nmax 0\noom 0\noom_kill 4\n")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(f"34 24 0:29 /tenant {cgroup_mount} rw - cgroup2 cgroup2 rw\n")
+    duty["command"] = [*duty["command"], "--proc-root", str(proc), "--mountinfo", str(mountinfo)]
     signal_store.register(tmp_path, name, now=now, **duty["signal"])
 
     def run(at):

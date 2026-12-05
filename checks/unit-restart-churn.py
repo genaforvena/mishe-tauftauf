@@ -202,6 +202,10 @@ def main(argv=None) -> int:
     parser.add_argument("--threshold", type=int, default=THRESHOLD)
     parser.add_argument("--unit-threshold", action="append", default=[], metavar="UNIT=N",
                         help="restart threshold for one unit (repeatable), e.g. mishe-dual-probe.service=1")
+    parser.add_argument("--proc-root", type=Path, default=Path("/proc"),
+                        help="procfs root used to find the plant slice cgroup")
+    parser.add_argument("--mountinfo", type=Path, default=Path("/proc/self/mountinfo"),
+                        help="procfs mountinfo file used to resolve cgroup paths")
     args = parser.parse_args(argv)
     units = args.unit or list(DEFAULT_UNITS)
     thresholds = {}
@@ -212,7 +216,8 @@ def main(argv=None) -> int:
         thresholds[name] = int(value)
     state_path = Path(args.home) / STATE_NAME
     code, lines, new_state = evaluate(load_state(state_path), units, time.time(), run_systemctl,
-                                      args.window, args.threshold, thresholds, slice_oom_kill())
+                                      args.window, args.threshold, thresholds,
+                                      slice_oom_kill(args.proc_root, args.mountinfo))
     print("\n".join(lines))
     try:
         save_state(state_path, new_state)
