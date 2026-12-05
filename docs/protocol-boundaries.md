@@ -221,9 +221,12 @@ router consumes:
   `is_quota_error`, which the Claude engine uses for its fallback and cooling path.
   `reset_at` also reads the provider's UTC reset text, including time-only
   session resets; it uses the next occurrence when that time has passed. A
-  time-only weekly reset has no weekday and remains unknown. Review retry
-  scheduling uses a decoded reset plus a one-minute grace so a retry does not
-  run before the reported quota window has reset.
+  time-only weekly reset has no weekday and remains unknown. Quota cool-off
+  (`quota_cool_off_ms`) uses a decoded reset capped at one day
+  (`MAX_QUOTA_COOL_OFF_S`); with no decoded reset it falls back to the site's
+  `account_cool_off_s` (default 5400 s), so an unknown weekly reset is retried
+  after that interval and cools again if still exhausted. No extra grace is
+  added.
 
 `tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
 gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
