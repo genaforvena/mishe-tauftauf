@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Detector: a user unit restarting in a loop before systemd's start limit trips.
 
-Observed 2026-11-24: light-cycle-monitor.service has Restart=always with a 5 s restart delay and no OnFailure
-route for a kill. A SIGKILL restarts it in 5 s without the unit ever entering "failed", so OnFailure= never fires;
-it only fires once StartLimitBurst (5 starts in 5 min) is exhausted. A crash loop therefore stays invisible to the
-signal layer until it trips. This check reads NRestarts and watches its growth over a sliding window.
+Observed 2026-11-24: light-cycle-monitor.service has Restart=always. A SIGKILL restarts it without the unit
+entering "failed", so OnFailure= does not fire during the retry loop; it fires after StartLimitBurst is exhausted.
+The current user unit has OnFailure=mishe-failed@%n.service, a 5-start/5-minute limit, and a 30 s restart delay
+from its overload-budget drop-in (the original unit used 5 s). This check reads NRestarts and watches its growth
+over a sliding window, and also reports the frozen-counter failed state. The kill sender remains unknown.
 
 For each --unit (default light-cycle-monitor.service):
   * the NRestarts count and ActiveState are sampled and appended to the site state file;
