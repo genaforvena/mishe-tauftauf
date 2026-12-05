@@ -451,8 +451,11 @@ def containment_pause(a, b):
     try:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(a - 60))
         until = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(b + 60))
-        run = subprocess.run(["nice", "-n", "10", "journalctl", "--since", since, "--until", until,
-                              "--no-pager", "-o", "short-iso"],
+        # Containment can produce thousands of skip lines for unrelated producers. Filter in
+        # journalctl so a gap lookup returns only the network evidence this line can use.
+        relevant = r"mishe-producer-network-(probe|devices)\.service.*ConditionPathExists=!/var/lib/mishe-containment/tripped"
+        run = subprocess.run(["nice", "-n", "10", "journalctl", "-t", "systemd", "--grep", relevant,
+                              "--since", since, "--until", until, "--no-pager", "-o", "short-iso"],
                              capture_output=True, text=True, errors="replace", timeout=8)
         if run.returncode == 0:
             for line in run.stdout.splitlines():
