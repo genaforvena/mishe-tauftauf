@@ -244,6 +244,9 @@ def classify(wav: Path, row: dict, vocab: dict, site: Path, spot: Path, confirm:
     rejected = None
     for lang in ah.LANGS:
         text = ah.transcribe(wav, vocab["prompt"], lang, spot)
+        # Derived count only: how many words the transcriber emitted per language.
+        # The text itself is never stored unless it is a hint (privacy rule above).
+        row.setdefault("words", {})[lang] = len(text.split()) if text else 0
         if not text or not ah.text_gate(text).startswith("PASS"):
             continue
         heard_lang = heard_lang or lang
