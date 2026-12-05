@@ -188,8 +188,9 @@ commits it published, never force-pushes and creates no commit. It exists becaus
 `git -c core.hooksPath=/dev/null commit` skips every hook, so such a commit is
 never pushed by the hook and sits unpublished, with no CI run, until something
 finds it. The duty is RED when the push
-fails, main has diverged or local main is behind, and UNKNOWN when the remote
-cannot be read. `push-lag` is the independent detector over the same property:
+fails, main has diverged or local main is behind, and UNKNOWN (exit 3) when a
+ref or the commit count cannot be read, so a failed count is never reported as
+zero commits behind. `push-lag` is the independent detector over the same property:
 RED once the oldest unpushed commit is older than a quarter hour.
 
 That settle covers one narrow case: a rewrite made within thirty seconds of the
