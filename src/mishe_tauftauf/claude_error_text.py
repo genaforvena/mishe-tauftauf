@@ -140,6 +140,12 @@ def reset_at(document, *, now: float) -> float | None:
     if match is None:
         return None
     parts = match.groupdict()
+    # Session resets are rolling five-hour windows, so a time-only refusal can
+    # be mapped to its next daily clock occurrence. Weekly resets are tied to a
+    # fixed weekday; without that date, scheduling tomorrow could run days early.
+    if not parts["month"] and not any(marker in text.lower() for marker in
+                                       ("5-hour limit", "five-hour limit", "session limit")):
+        return None
     month = MONTHS.get(parts["month"]) if parts["month"] else None
     if parts["month"] and month is None:
         return None

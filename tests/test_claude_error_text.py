@@ -90,6 +90,12 @@ def test_time_only_reset_already_passed_moves_to_tomorrow():
     assert text.reset_at(document, now=now) == 1796575800.0  # 2026-12-06T16:50Z
 
 
+def test_time_only_weekly_reset_is_unknown_instead_of_assuming_tomorrow():
+    document = {"result": "You've hit your weekly limit · resets 4:50pm (UTC)"}
+    now = 1796486400.0  # 2026-12-05T16:00:00Z
+    assert text.reset_at(document, now=now) is None
+
+
 def test_a_reset_already_past_moves_to_the_next_year(tmp_path):
     when = text.reset_at(text.load(write(tmp_path, REFUSED)), now=1794960000.0)
     assert when is not None and when > 1794960000.0
