@@ -1978,7 +1978,9 @@ def slow_since_line(data):
                     if p is None or p <= SLOW_HANDSHAKE_MS:
                         break
                     longer_start -= 1
-                longer_hours = newest - longer_start + 1
+                # Count only measured slow hours on both sides of the gap; the unmeasured gap is
+                # UNKNOWN, not slowness, so it must not be added to the run length.
+                longer_hours = (prev - longer_start + 1) + (newest - start + 1)
                 longer_since = time.strftime("%Y-%m-%d %H:%M", time.gmtime(longer_start * 3600))
                 longer_note = f"; {longer_hours} h across the gap since {longer_since}Z"
     since = time.strftime("%Y-%m-%d %H:%M", time.gmtime(start * 3600))
@@ -2396,7 +2398,10 @@ def draw():
     out.append(dns_line(data))
     out.append(host_busy_line(data))
     out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
-    out.append("  SLOW SINCE    " + slow_since_line(data))
+    # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
+    slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
+    out.append("  SLOW SINCE    " + slow_rows[0])
+    out.extend(" " * 16 + row for row in slow_rows[1:])
     out.append(usuality_line(data, facts=facts))
     out.append(spike_share_line(facts))
     out.append("")

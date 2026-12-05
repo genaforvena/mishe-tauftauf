@@ -58,8 +58,7 @@ def test_gap_before_slow_run_is_named_with_earlier_slow_state():
     assert "since at least 2026-11-27 11:00Z" in line
     assert "no probes 11-27 07:50Z–11:00Z" in line
     assert "earlier slow too" in line
-    assert "6 h across the gap since 2026-11-27 07:00Z" in line
-    assert len(line) <= 190  # the pane is 172 columns; the longer-run clause may extend it slightly
+    assert "3 h across the gap since 2026-11-27 07:00Z" in line
 
 
 def test_gap_with_earlier_slow_run_names_the_longer_run():
@@ -70,8 +69,7 @@ def test_gap_with_earlier_slow_run_names_the_longer_run():
     data += hour_rows(13, 800) + hour_rows(14, 820)
     line = view.slow_since_line(data)
     assert "since at least 2026-11-27 13:00Z" in line
-    assert "10 h across the gap since 2026-11-27 05:00Z" in line
-    assert len(line) <= 190
+    assert "7 h across the gap since 2026-11-27 05:00Z" in line
 
 
 
