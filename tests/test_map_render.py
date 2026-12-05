@@ -725,10 +725,10 @@ def test_router_station_footer_reports_days_and_negative_drift(tmp_path):
         _rs_row(1796172800, -36), _rs_row(1796173800, -36),
     ])
     _, svg = _render(site)
-    assert "Router-station RSSI (Redmi-10): 3 days" in svg
-    assert "daily median -30 to -36 dBm" in svg
+    assert "3 observed dates/3 calendar days" in svg
+    assert "median -30 to -36 dBm" in svg
     assert "drift -3.00 dBm/day" in svg
-    assert "weaker if negative" in svg
+    assert "negative=weaker" in svg
 
 
 def test_router_station_footer_uses_calendar_days_when_a_day_is_missing(tmp_path):
@@ -740,8 +740,8 @@ def test_router_station_footer_uses_calendar_days_when_a_day_is_missing(tmp_path
         _rs_row(1796172800, -34),
     ])
     _, svg = _render(site)
-    assert "Router-station RSSI (Redmi-10): 2 days" in svg
-    assert "daily median -30 to -34 dBm" in svg
+    assert "2 observed dates/3 calendar days" in svg
+    assert "median -30 to -34 dBm" in svg
     assert "drift -2.00 dBm/day" in svg
 
 
@@ -772,6 +772,6 @@ def test_router_station_footer_skips_bad_rows_and_other_clients(tmp_path):
         _rs_row(1796086400, -40),
     ])
     _, svg = _render(site)
-    assert "2 days" in svg
+    assert "2 observed dates/2 calendar days" in svg
     assert "drift -10.00 dBm/day" in svg
     assert "2 unreadable rows" in svg
