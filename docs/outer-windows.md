@@ -263,7 +263,9 @@ The `phone bodies` line answers the joint question the two separate rows leave o
 phones can supply a current body reading. A note3 collector row marked `ok` is a sampler reading,
 so it counts only when the detail says its body app is live; Redmi10 counts when its detail says
 `ok`. The trailing percentage is Redmi10's fresh-row share over 24 hours of collector rows, the
-same population as the seven-day stability line. It is a base rate, not a claim about who is home.
+same population as the seven-day stability line. It is a base rate, not a claim about who is home. The line reads UNKNOWN, with the reason in
+parentheses, when the phone detail is missing, malformed or lacks a body entry, when there are no
+collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
