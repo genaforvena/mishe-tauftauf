@@ -17,7 +17,6 @@ def arguments(argv=None):
     parser.add_argument('--repo', required=True, type=Path)
     parser.add_argument('--dry-run', action='store_true', help='probe and plan; change nothing')
     parser.add_argument('--auto', action='store_true', help='unattended (timer) use: also requires the trip to be at least 10 minutes old')
-    parser.add_argument('--allow-repeat', action='store_true', help='human override: restore although the same trip reason was restored within 3 hours')
     parser.add_argument('--diagnosis', default='', help='what is known about the cause of the trip; recorded in the restore evidence')
     return parser.parse_args(argv)
 

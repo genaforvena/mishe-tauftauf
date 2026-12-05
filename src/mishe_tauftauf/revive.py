@@ -5,9 +5,9 @@ Two stages, both safe to run repeatedly (a healthy plant is left alone):
 1. If the host guard is TRIPPED, clear the latch with the guard's own `rearm` (or `restore` while
    life support is configured), but only
    when every gate holds: no emergency latch, the guard's readiness gate (120 s of healthy
-   readings) is satisfied, the trip is at least ten minutes old, at most 24 restores in 24 h,
-   and the same trip reason was not restored in the last 3 h (a repeating fault is reported
-   to the human, never restored in a loop). The guard refuses any caller inside
+   readings) is satisfied, at most 24 restores in 24 h, and, for an unattended run, the trip is old
+   enough: ten minutes, doubled for each restore of the same reason in the last 3 h, never more than
+   an hour (a repeating fault slows revival; it never ends it). The guard refuses any caller inside
    /mishe.slice, so this must run outside it; that is checked, not assumed.
 2. Once the guard is NORMAL, restart what the trip stopped: failed or dead wake paths and
    timers, failed units, and the tmux views. A `hold` file is respected and never removed.
@@ -34,6 +34,7 @@ STATE = Path('/var/lib/mishe-containment')
 GUARD = '/usr/local/lib/mishe-containment/guard.py'
 COOLING_SECONDS = 600
 SAME_REASON_SECONDS = 3 * 3600
+MAX_COOLING_SECONDS = 3600
 DAY = 24 * 3600
 MAX_RESTORES_PER_DAY = 24
 # Failed units revive may reset: those that stop the plant running at all. A producer or detector that fails on
@@ -315,8 +316,7 @@ def _refuse(r: Result, why: str) -> Result:
     return r
 
 
-def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, allow_repeat: bool,
-                  diagnosis: str) -> bool:
+def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, diagnosis: str) -> bool:
     """Clear the guard latch if every gate holds. True when the latch is gone afterwards."""
     now = h.now()
     latch = p.latch or {}
@@ -335,8 +335,14 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, al
         r.code = 3
         r.say('UNDECIDABLE: the latch has no readable trip time')
         return False
-    if auto and now - at < COOLING_SECONDS:
-        r.say(f'waiting: the trip is {int(now - at)} s old; unattended restore starts at {COOLING_SECONDS} s')
+    restores = h.archived_restores()
+    repeats = [t for t, why in restores if why == reason and now - t < SAME_REASON_SECONDS]
+    cooling = min(COOLING_SECONDS * 2 ** len(repeats), MAX_COOLING_SECONDS)
+    if repeats:
+        r.say(f'repeating fault: {len(repeats)} restore(s) for this reason ("{reason}") in the last 3 h; '
+              'its cause is still open')
+    if auto and now - at < cooling:
+        r.say(f'waiting: the trip is {int(now - at)} s old; unattended restore starts at {cooling} s')
         return False
     code, out, _ = h.run([sys.executable, str(h.repo / 'checks/restore-readiness.py'), '--json'], timeout=90)
     readiness = b.decode_json(out)
@@ -344,14 +350,8 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, al
         detail = readiness.get('detail') if isinstance(readiness, dict) else 'readiness unreadable'
         _refuse(r, f'the guard readiness gate is not satisfied: {detail}')
         return False
-    restores = h.archived_restores()
     if len([t for t, _ in restores if now - t < DAY]) >= MAX_RESTORES_PER_DAY:
         _refuse(r, f'{MAX_RESTORES_PER_DAY} restores in 24 h: a repeating fault is reported to the human')
-        return False
-    repeats = [t for t, why in restores if why == reason and now - t < SAME_REASON_SECONDS]
-    if repeats and not allow_repeat:
-        _refuse(r, f'the same trip reason ("{reason}") was restored {int((now - max(repeats)) // 60)} min ago: '
-                   'a repeating fault is reported to the human, not restored in a loop')
         return False
     icode, _, _ = h.run(['python3', GUARD, 'io-probe'], timeout=30)
     if icode != 0:
@@ -381,7 +381,7 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, al
             check('restore-readiness stability >= 120 s', '>=120', readiness.get('continuous_healthy_seconds'), True),
             check('no emergency latch', False, p.emergency, not p.emergency),
             check('caller outside /mishe.slice', True, True, True),
-            check('same reason not restored in 3 h', 0, len(repeats), not repeats or allow_repeat)],
+            check('same-reason backoff', f'{cooling} s when unattended', int(now - at), not auto or now - at >= cooling)],
     }
     h.write(evidence, b.dumps(document) + '\n')
     # The installed guard clears a latch by `restore --evidence` only while life support is configured;
@@ -521,7 +521,7 @@ def reoffer_wakes(h: Host, p: Probe, r: Result, *, dry_run: bool) -> None:
         r.say(f're-offering the skipped wakes failed: {b.first_line(err)}')
 
 
-def run(h: Host, *, auto=False, dry_run=False, allow_repeat=False, diagnosis='') -> Result:
+def run(h: Host, *, auto=False, dry_run=False, diagnosis='') -> Result:
     r = Result()
     p = probe(h)
     r.say(f'probe: {describe(p)}')
@@ -537,7 +537,7 @@ def run(h: Host, *, auto=False, dry_run=False, allow_repeat=False, diagnosis='')
             r.say('UNDECIDABLE: the guard reports TRIPPED but no latch file is readable')
             return r
         note_trip(h, dry_run)                 # before any restore attempt: the pre-trip set must survive a failed one
-        if not restore_latch(h, p, r, auto=auto, dry_run=dry_run, allow_repeat=allow_repeat, diagnosis=diagnosis):
+        if not restore_latch(h, p, r, auto=auto, dry_run=dry_run, diagnosis=diagnosis):
             return r
         if not wait_normal(h, r):
             return r
@@ -563,7 +563,7 @@ def run(h: Host, *, auto=False, dry_run=False, allow_repeat=False, diagnosis='')
 def main(argv=None) -> int:
     args = b.arguments(argv)
     result = run(Host(args.home, args.repo), auto=args.auto, dry_run=args.dry_run,
-                 allow_repeat=args.allow_repeat, diagnosis=args.diagnosis)
+                 diagnosis=args.diagnosis)
     print('\n'.join(result.lines))
     return result.code
 

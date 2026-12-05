@@ -128,7 +128,6 @@ def test_a_trip_is_restored_then_the_plant_is_revived(tmp_path):
     (dict(inside=True), 'inside /mishe.slice'),
     (dict(ready=dict(READY, stability_satisfied=False, detail='only 30 s healthy')), 'readiness gate is not satisfied'),
     (dict(ready=None), 'readiness gate is not satisfied'),
-    (dict(restores=[(NOW - 3600, 'cgroup OOM')]), 'repeating fault'),
     (dict(restores=[(NOW - 100 * i, f'r{i}') for i in range(24)]), '24 restores in 24 h'),
     (dict(life={'state': 'DEAD'}), 'life support'),
 ])
@@ -156,9 +155,16 @@ def test_ready_is_a_healthy_guard_state_and_an_odd_state_is_left_alone(tmp_path)
     assert 'waiting for it to settle' in ' '.join(r.lines) and not acted(settling)
 
 
-def test_a_repeat_needs_the_explicit_human_override(tmp_path):
-    h = Fake(tmp_path, restores=[(NOW - 3600, 'cgroup OOM')])
-    assert revive.run(h, allow_repeat=True).code == 0
+@pytest.mark.parametrize('repeats, wait', [(0, 600), (1, 1200), (2, 2400), (3, 3600), (9, 3600)])
+def test_a_repeating_trip_backs_off_but_is_never_left_down(tmp_path, repeats, wait):
+    restores = [(NOW - 1000 * (i + 1), 'cgroup OOM') for i in range(repeats)]
+    early = Fake(tmp_path, latch=dict(LATCH, at=NOW - wait + 1), restores=restores)
+    r = revive.run(early, auto=True)
+    assert r.code == 0 and f'starts at {wait} s' in ' '.join(r.lines) and not any(c[:1] == ['sudo'] for c in early.calls)
+    due = Fake(tmp_path, latch=dict(LATCH, at=NOW - wait), restores=restores)
+    r = revive.run(due, auto=True)
+    assert r.code == 0 and str(STATE / 'tripped') not in due.files
+    assert (f'{repeats} restore(s) for this reason' in ' '.join(r.lines)) is bool(repeats)
 
 
 def test_unattended_use_waits_out_the_cooling_off(tmp_path):
