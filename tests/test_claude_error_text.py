@@ -77,6 +77,19 @@ def test_the_stated_reset_is_read_as_utc(tmp_path):
     assert when == 1794970800.0   # 2026-11-18T03:00:00Z
 
 
+def test_time_only_reset_uses_the_next_utc_occurrence(tmp_path):
+    # Claude's newer quota message omits the date: "5-hour limit · resets 4:50pm (UTC)".
+    document = {"result": "You've hit your 5-hour limit · resets 4:50pm (UTC)"}
+    now = 1796486400.0  # 2026-12-05T16:00:00Z
+    assert text.reset_at(document, now=now) == 1796489400.0  # 16:50Z
+
+
+def test_time_only_reset_already_passed_moves_to_tomorrow():
+    document = {"result": "You've hit your 5-hour limit · resets 4:50pm (UTC)"}
+    now = 1796490000.0  # 2026-12-05T17:00:00Z
+    assert text.reset_at(document, now=now) == 1796575800.0  # 2026-12-06T16:50Z
+
+
 def test_a_reset_already_past_moves_to_the_next_year(tmp_path):
     when = text.reset_at(text.load(write(tmp_path, REFUSED)), now=1794960000.0)
     assert when is not None and when > 1794960000.0

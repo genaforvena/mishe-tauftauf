@@ -816,6 +816,21 @@ def test_retry_ladder_advances_on_each_failed_attempt(tree,monkeypatch):
         assert not any(a.startswith("--on-active=") for a in argv)
 
 
+def test_quota_retry_waits_until_time_only_reset_plus_grace(tmp_path, monkeypatch):
+    # A live Claude refusal says only "resets 4:50pm (UTC)". Fixed rungs can
+    # wake before that window resets; retry once it has had a minute to recover.
+    (tmp_path/"work/reviews").mkdir(parents=True)
+    now = 1796486400.0  # 2026-12-05T16:00:00Z
+    monkeypatch.setattr(p.time, "time", lambda: now)
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    current = dict(id="quota", sha="a"*40, review_pending=True,
+                   review_error="patch reader failed: You've hit your 5-hour limit · resets 4:50pm (UTC)")
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert current["review_retry_due"] == 1796489460  # 16:51:00Z
+
+
 def test_retry_deadline_is_absolute_so_a_reload_cannot_postpone_it(tmp_path,monkeypatch):
     # A user-manager daemon-reload recomputes a transient --on-active timer
     # from the reload moment (measured 2026-11-17: sixteen pending retries due

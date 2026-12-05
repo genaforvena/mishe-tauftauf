@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
@@ -32,7 +32,7 @@ QUOTA_MARKERS = ("usage_limit_reached", "weekly limit", "usage limit", "insuffic
 # minutes later, so the router falls through at once and cools only that role.
 RATE_LIMIT_MARKERS = ("rate_limit_error", "rate limit", "too many requests", "429 rate limit")
 
-RESET = re.compile(r"resets\s+(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2}),\s*"
+RESET = re.compile(r"resets\s+(?:(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2}),\s*)?"
                     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<period>am|pm)\s*\(UTC\)")
 
 
@@ -127,9 +127,9 @@ def is_payment_error(text: str | None) -> bool:
 def reset_at(document, *, now: float) -> float | None:
     """The epoch seconds of the reset the provider named, else None.
 
-    The message names a day and a time in UTC without a year. The year is the current one,
-    and a reset already past means the next year, so a stale message cannot put the account
-    back in service for a day that has gone.
+    The message may name a day and time in UTC without a year, or only a time. Dated resets
+    advance to the next year when already past; time-only resets advance to tomorrow. This
+    keeps a fresh quota refusal from scheduling a retry before its stated reset.
     """
     if not isinstance(document, dict):
         return None
@@ -140,8 +140,8 @@ def reset_at(document, *, now: float) -> float | None:
     if match is None:
         return None
     parts = match.groupdict()
-    month = MONTHS.get(parts["month"])
-    if month is None:
+    month = MONTHS.get(parts["month"]) if parts["month"] else None
+    if parts["month"] and month is None:
         return None
     hour = int(parts["hour"])
     minute = int(parts["minute"] or 0)
@@ -153,9 +153,11 @@ def reset_at(document, *, now: float) -> float | None:
         hour = 0
     stamp = datetime.fromtimestamp(now, timezone.utc)
     try:
-        when = datetime(stamp.year, month, int(parts["day"]), hour, minute, tzinfo=timezone.utc)
+        when = (datetime(stamp.year, month, int(parts["day"]), hour, minute, tzinfo=timezone.utc)
+                if month is not None else
+                datetime(stamp.year, stamp.month, stamp.day, hour, minute, tzinfo=timezone.utc))
     except ValueError:
         return None
     if when.timestamp() <= now:
-        when = when.replace(year=stamp.year + 1)
+        when = when.replace(year=stamp.year + 1) if month is not None else when + timedelta(days=1)
     return when.timestamp()

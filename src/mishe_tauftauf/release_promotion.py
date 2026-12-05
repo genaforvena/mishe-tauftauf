@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 from . import hold_text, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
-from .claude_error_text import is_payment_error
+from .claude_error_text import is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
 from .work_receipts import digest
@@ -649,6 +649,7 @@ REVIEW_EXHAUSTED_DUE_S = 21600
 """How long an owner has to answer a spent review-retry ladder before the intention returns."""
 
 REVIEW_RETRY_REARM_GRACE_S = 900
+REVIEW_QUOTA_RESET_GRACE_S = 60
 """How long past its due time a recorded retry may stay silent before it is armed again.
 
 The retry is a transient ``systemd-run --on-calendar`` unit, and a transient timer
@@ -893,8 +894,16 @@ def schedule_review_retry_if_needed(home, current):
             current.pop("review_retry_due", None)
             _announce_exhausted_review_retry(home, current)
         else:
-            armed = schedule_review_retry(home, current, due=time.time() + delay)
-            current["review_retry_state"] = f"scheduled in {int(delay)}s"
+            now = time.time()
+            # Claude's newer refusal text can name a time-only quota reset. A
+            # normal exponential rung may precede it, repeatedly spending an
+            # attempt against an account that cannot recover yet.
+            quota_reset = claude_reset_at({"result": current.get("review_error")}, now=now)
+            if quota_reset is not None:
+                delay = max(delay, quota_reset - now + REVIEW_QUOTA_RESET_GRACE_S)
+            requested_delay = delay
+            armed = schedule_review_retry(home, current, due=now + delay)
+            current["review_retry_state"] = f"scheduled in {int(requested_delay)}s"
             current["review_retry_due"] = armed
     except (OSError, subprocess.SubprocessError) as exc:
         # Leave the attempt uncounted so a later merge retries the scheduling.
