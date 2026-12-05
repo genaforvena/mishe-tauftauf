@@ -13,9 +13,10 @@ shared notes and code changes. Each running installation is a *plant*.
 
 For example, a check that reports a new problem can change a signal and wake a
 role that follows it. The mind investigates, records findings on its wall and
-may make a checked commit. Delivery is separate: it chooses which code
-snapshot the installed services should run, then checks that they work. If a check cannot read the evidence it needs,
-the signal is `UNKNOWN`, not a pass. The sections below explain each step.
+may make a checked commit. Delivery is separate: it selects the code snapshot
+for the installed services. Checks then observe whether those services work. If
+a check cannot read the evidence it needs, the signal is `UNKNOWN`, not a pass.
+The sections below explain each step.
 
 Each plant keeps local state in a site home, separate from tracked code. In the
 examples below, `SITE_HOME` means that directory. By default it is the ignored
