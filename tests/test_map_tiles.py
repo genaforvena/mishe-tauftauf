@@ -508,21 +508,25 @@ def test_phone_outage_line_names_longest_block_and_ongoing(tmp_path):
     ]
     path = _write_phones(tmp_path, rows)
     line = mt.phone_outage_line(str(tmp_path), NOW)
-    assert line == ("phone outages: 1 non-ok runs in 7d, 1 over 1 h; longest 2.0 h "
+    assert line == ("phone outages: 1 non-ok runs in 7d, 1 observed spans over 1 h; "
+                    "longest observed span at least 2.0 h "
                     "(11-13 18:00Z -> 11-13 20:00Z)")
     rows.append({"t": base + 9600, "redmi10": {"status": "stale"}})
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
     assert mt.phone_outage_line(str(tmp_path), NOW).endswith(
-        "current silence 3.5h (from last ok sample 11-13 20:20Z; first non-ok row 11-13 20:30Z)")
+        "current silence at least 3.5h (last ok sample 11-13 20:20Z; "
+        "first non-ok row 11-13 20:30Z)")
 
 def test_phone_outage_line_onset_is_last_ok_not_first_non_ok(tmp_path):
     t = NOW.timestamp()
     first_non_ok = t - 3 * 3600 - 600
     for site, last_ok, expected in (
             ("near", first_non_ok - 1800,
-             "current silence 3.7h (from last ok sample 11-13 20:10Z; first non-ok row 11-13 20:40Z)"),
+             "current silence at least 3.7h (last ok sample 11-13 20:10Z; "
+             "first non-ok row 11-13 20:40Z)"),
             ("far", first_non_ok - 3600,
-             "current silence 4.2h (from last ok sample 11-13 19:40Z; first non-ok row 11-13 20:40Z)")):
+             "current silence at least 4.2h (last ok sample 11-13 19:40Z; "
+             "first non-ok row 11-13 20:40Z)")):
         _write_phones(tmp_path / site, [
             {"t": last_ok, "redmi10": {"status": "ok"}},
             {"t": first_non_ok, "redmi10": {"status": "stale"}},
@@ -561,8 +565,8 @@ def test_phone_outage_line_distinguishes_block_from_equal_share(tmp_path):
     _write_phones(spread_site, spread)
     line_block = mt.phone_outage_line(str(block_site), NOW)
     line_spread = mt.phone_outage_line(str(spread_site), NOW)
-    assert "1 non-ok runs" in line_block and "longest 1.8 h" in line_block
-    assert "12 non-ok runs" in line_spread and "0 over 1 h" in line_spread
+    assert "1 non-ok runs" in line_block and "longest observed span at least 1.8 h" in line_block
+    assert "12 non-ok runs" in line_spread and "0 observed spans over 1 h" in line_spread
 
 
 def test_phone_outage_line_fails_closed(tmp_path):

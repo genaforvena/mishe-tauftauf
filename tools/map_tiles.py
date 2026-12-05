@@ -284,7 +284,7 @@ def phone_outage_line(site, now):
     if ongoing is not None:
         last_ok = ongoing["last_ok"]
         if last_ok is not None and last_ok <= ongoing["start"]:
-            tail = (", current silence %s (from last ok sample %s; first non-ok row %s)"
+            tail = (", current silence at least %s (last ok sample %s; first non-ok row %s)"
                     % (_gap_text(now_s - last_ok), stamp(last_ok), stamp(ongoing["start"])))
         else:
             tail = (", current non-ok run at least %s (from first non-ok row %s; "
@@ -300,7 +300,8 @@ def phone_outage_line(site, now):
                     % stamp(edge["start"]))
         else:
             tail = ""
-    return ("%s: %d non-ok runs in 7d, %d over 1 h; longest %.1f h (%s -> %s)%s"
+    return ("%s: %d non-ok runs in 7d, %d observed spans over 1 h; "
+            "longest observed span at least %.1f h (%s -> %s)%s"
             % (prefix, len(runs), len(long_runs), (worst["end"] - worst["start"]) / 3600,
                stamp(worst["start"]), stamp(worst["end"]), tail))
 
