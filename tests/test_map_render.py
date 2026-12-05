@@ -791,7 +791,6 @@ def test_rssi_motion_footer_keeps_stale_or_missing_report_unknown(tmp_path):
     mr.configure(str(site))
 
     assert "UNKNOWN" in mr.rssi_motion_footer()
-
     path = site / "senses/map/rssi-motion-router-station.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
@@ -799,6 +798,35 @@ def test_rssi_motion_footer_keeps_stale_or_missing_report_unknown(tmp_path):
         "state": "SIGNAL", "house": {},
     }))
     assert "UNKNOWN" in mr.rssi_motion_footer()
+
+
+def test_rssi_motion_footer_rejects_impossible_numeric_summary(tmp_path):
+    site = _site(tmp_path, _activity({}))
+    mr.configure(str(site))
+    path = site / "senses/map/rssi-motion-router-station.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    report = {
+        "generated_utc": mr.NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "vantage": "router-station", "state": "SIGNAL", "newest_rssi_age_s": 22,
+        "house": {"joined": 10, "active": 8,
+                  "auc": {"rssi_std": 0.72, "level_dev": 0.46},
+                  "p_shift_null": {"rssi_std": 0.04},
+                  "stratified_by_hour": {"p_shift_null": {"rssi_std": 0.08}}},
+        "phone_motion_unknown_buckets": 10,
+    }
+    malformed = []
+    bad_auc = json.loads(json.dumps(report))
+    bad_auc["house"]["auc"]["rssi_std"] = 1.2
+    malformed.append(bad_auc)
+    bad_p = json.loads(json.dumps(report))
+    bad_p["house"]["p_shift_null"]["rssi_std"] = 1.1
+    malformed.append(bad_p)
+    bad_counts = json.loads(json.dumps(report))
+    bad_counts["house"].update(joined=10, active=12)
+    malformed.append(bad_counts)
+    for doc in malformed:
+        path.write_text(json.dumps(doc))
+        assert "UNKNOWN" in mr.rssi_motion_footer()
 
 
 def test_router_station_footer_missing_file_is_unknown(tmp_path):

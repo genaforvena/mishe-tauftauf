@@ -614,6 +614,13 @@ def rssi_motion_footer():
            or not math.isfinite(value) or value < 0
            for value in values):
         return "RSSI/camera correlation: UNKNOWN (router-station summary incomplete)"
+    aucs = (auc["rssi_std"], auc["level_dev"])
+    p_values = (pvals["rssi_std"], strat_p["rssi_std"])
+    counts = (joined, active, doc["phone_motion_unknown_buckets"])
+    if (any(value > 1 for value in aucs + p_values)
+            or any(not isinstance(value, int) or isinstance(value, bool) for value in counts)
+            or active > joined):
+        return "RSSI/camera correlation: UNKNOWN (router-station summary malformed)"
     report_age = max(0, (NOW - generated).total_seconds())
     return ("RSSI/camera activity correlation (router-station; house-wide correlation only, "
             "not room presence or occupancy): %s; "
