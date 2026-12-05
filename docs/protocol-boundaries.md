@@ -219,6 +219,10 @@ router consumes:
   `insufficient_balance` and `credit balance is too low`). The quota and payment
   checks are independent: the last two balance phrases also match
   `is_quota_error`, which the Claude engine uses for its fallback and cooling path.
+  `reset_at` also reads the provider's UTC reset text, including time-only
+  messages; it uses the next occurrence when a time-only reset has passed.
+  Review retry scheduling uses that time plus a one-minute grace so a retry does
+  not run before the reported quota window has reset.
 
 `tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
 gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
