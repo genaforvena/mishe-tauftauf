@@ -10,9 +10,9 @@ Each scan has its own id, and its files are keyed by that id under `$site/signal
 
 - `readings-scan-trace-<scan_id>.txt`: the stage trace, described below.
 - `readings-scan-stack-<scan_id>.txt`: the thread stacks, written only if the scan
-  is still running 270 s in. A scan killed earlier can leave an empty file.
-  The readings producer cuts a scan at 300 s. Python's `faulthandler` labels its
-  270 s diagnostic dump `Timeout` even when the scan later succeeds; a completed
+  is still running 570 s in. A scan killed earlier can leave an empty file.
+  The readings producer cuts a scan at 600 s (`duties.json`). Python's `faulthandler` labels its
+  570 s diagnostic dump `Timeout` even when the scan later succeeds; a completed
   scan appends an explicit success note to the retained dump. Use that note, the
   stage trace and the producer journal together to distinguish a slow success
   from a cut or failed scan.
