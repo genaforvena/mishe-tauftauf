@@ -26,7 +26,9 @@ so an absent `lux_mean` for note3 is the channel's permanent state, not a dark r
 a stopped sampler. Redmi10's row does carry `lux_mean`, because its stream log reports a
 `lux` value directly. The `note3-body-app` duty
 reports the other path and goes RED when its own receipts are older than an hour; read it beside
-the store, as the senses window does in [Outer windows](outer-windows.md).
+the store, as the senses window does in [Outer windows](outer-windows.md). The `household-phones`
+duty is GREEN only when both phones read `ok` and the body app is `live`; a silent body app makes
+it exit UNKNOWN (code 4) even while the sampler is fresh, so the sampler alone never reads GREEN.
 
 **What it never holds.** No raw frames, no audio, no text, and no person: the units are rooms and
 devices. A device is a sensor channel, not someone.
