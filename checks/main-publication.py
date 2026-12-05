@@ -130,7 +130,9 @@ def publish(repo: Path, remote: str = REMOTE, branch: str = BRANCH,
 
     behind = git(repo, "merge-base", "--is-ancestor", head, theirs, deadline=deadline)
     if behind[0] == 0:
-        count = _unpushed(repo, head, theirs, deadline)[0]
+        count, _, error = _unpushed(repo, head, theirs, deadline)
+        if error:
+            return 3, [f"cannot count commits behind {remote}/{branch}: {error}"]
         return 2, [f"local {branch} is {count} commit(s) behind {remote}/{branch} ({theirs[:8]}): "
                    f"fast-forward before publishing"]
     if behind[0] != 1:

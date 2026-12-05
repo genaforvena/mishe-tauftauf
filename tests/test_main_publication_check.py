@@ -108,6 +108,24 @@ def test_local_behind_is_red_not_a_push(tmp_path):
     assert remote_head(remote) == theirs
 
 
+def test_failed_behind_count_is_red_not_zero(tmp_path, monkeypatch):
+    remote, work = clone_with_remote(tmp_path)
+    other = tmp_path / 'other'
+    subprocess.run(['git', 'clone', '-q', str(remote), str(other)], check=True)
+    git(other, 'checkout', '-q', '-B', 'main', 'origin/main')
+    commit(other, 'theirs')
+    git(other, 'push', '-q', 'origin', 'main')
+    theirs = remote_head(remote)
+    monkeypatch.setattr(pub, '_unpushed', lambda *a, **k: (0, [], 'git log failed'))
+
+    code, lines = pub.publish(work)
+
+    assert code == 3
+    assert 'cannot count commits behind' in lines[0]
+    assert '0 commit(s)' not in lines[0]
+    assert remote_head(remote) == theirs
+
+
 def test_not_on_main_publishes_nothing(tmp_path):
     remote, work = clone_with_remote(tmp_path)
     git(work, 'checkout', '-q', '-b', 'side')
