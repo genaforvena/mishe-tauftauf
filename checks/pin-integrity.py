@@ -49,7 +49,16 @@ def _ordinary_verified(home: Path):
     be pending, which does not hold a rollout). Without reading them the detector
     named the previous legacy release as the pin and called the live pin RED.
     """
-    for path in (home / "work" / "releases").glob("*.json"):
+    # Newest record first by file name (the record id is a creation time that orders the
+    # same as delivered_at: 0 inversions across 669 verified records, 2026-12-05). Stop at the
+    # first verified one: parsing all ~800 records (354 MB) took 14 s wall per call and
+    # timed out under CPU throttling. The newest verified record is what expected_release
+    # needs; older ones can not win the max.
+    def _record_id(path: Path) -> int:
+        tail = path.stem.rsplit("-", 1)[-1]
+        return int(tail) if tail.isdigit() else -1
+
+    for path in sorted((home / "work" / "releases").glob("*.json"), key=_record_id, reverse=True):
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -59,6 +68,7 @@ def _ordinary_verified(home: Path):
         if (data.get("phase") == "delivered" and data.get("observed") is True
                 and data.get("activated") is True and isinstance(at, (int, float)) and sha):
             yield float(at), str(sha)
+            return
 
 
 def expected_release(home: Path) -> tuple[str, str]:
