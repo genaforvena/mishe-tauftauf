@@ -57,10 +57,13 @@ def load_json(path: Path, *, retry_s: float = 0.0):
         except ValueError as exc:
             # 2026-11-30 01:21Z: a mid-edit engine/routes.json killed three CLI calls with a bare
             # "Expecting ',' delimiter", hiding which state file was being written.
-            if retry_s <= 0 or time.monotonic() >= deadline:
+            if retry_s <= 0:
+                raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise ValueError(f"{path.name} is not valid JSON: {exc}") from exc
             attempts += 1
-            time.sleep(min(ROUTE_TORN_READ_POLL_S, deadline - time.monotonic()))
+            time.sleep(min(ROUTE_TORN_READ_POLL_S, remaining))
 
 
 def stream_events(path: Path, *, malformed: list[int] | None = None):

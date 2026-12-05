@@ -3,6 +3,7 @@ import threading
 
 import pytest
 
+from mishe_tauftauf import router_text
 from mishe_tauftauf.router_text import load_json, stream_events, unresolved_model_error
 
 
@@ -64,6 +65,15 @@ def test_load_json_waits_out_a_torn_then_completed_write(tmp_path, capsys):
         assert "routes.json decoded after" in capsys.readouterr().err
     finally:
         timer.join()
+
+
+def test_load_json_names_the_file_if_deadline_expires_before_sleep(tmp_path, monkeypatch):
+    path = tmp_path / "routes.json"
+    path.write_text('{"roles": {,}}', encoding="utf-8")
+    readings = iter((10.0, 10.5, 11.1))
+    monkeypatch.setattr(router_text.time, "monotonic", lambda: next(readings))
+    with pytest.raises(ValueError, match=r"routes\.json is not valid JSON"):
+        load_json(path, retry_s=1.0)
 
 
 def test_load_json_still_names_a_file_that_stays_torn(tmp_path):
