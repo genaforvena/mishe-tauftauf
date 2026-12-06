@@ -66,7 +66,7 @@ The eight built-in signals are easy to misread from their names alone:
 - `memory-samples` appends three rows to the sample store every three minutes: memory pressure (the kernel's stall measure for memory, PSI avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache) and charged memory (page cache plus kernel slab, the kernel's own memory, from `/proc/meminfo`). A reading that cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
 - `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is missing it is UNKNOWN, not the value of an older sample.
 - `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub for changes outside docs, tests and checks, and System1 for changes to source, tools or duties. The exact routing rules are in [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
-- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every producer run reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
+- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing; it is UNKNOWN when
@@ -102,6 +102,7 @@ at most 3 distinct calls reads as a loop, and its output is not progress.
 A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
 `stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
 until the deadline.
+A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `stall`, `hard_cap` or `first_output`); a clean finish records `none`, so a cut never reads as a finish.
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
