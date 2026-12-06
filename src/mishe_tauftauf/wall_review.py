@@ -110,7 +110,8 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     probe = os.environ.get("MISHE_WALL_CODEX_PROBE")
     if not probe and home is not None and (home / "patch-review.json").exists():
         try:
-            probe = json.loads((home / "patch-review.json").read_text()).get("codex_probe_report")
+            from .state_files import read_json
+            probe = (read_json(home / "patch-review.json") or {}).get("codex_probe_report")
         except (OSError, ValueError):
             probe = None
     if not probe:
