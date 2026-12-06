@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 
 WARN_FRACTION = 0.85
@@ -76,14 +77,39 @@ def main(argv: list[str] | None = None) -> int:
     if unreadable < 0:
         print("UNKNOWN: cannot list /proc")
         return 3
-    fraction = used / limit
-    line = (f"inotify instances {used} of {limit} ({fraction:.0%}); "
+    # The user systemd manager is not readable from /proc (non-dumpable) and holds one
+    # inotify instance per active path unit (2026-12-06: 232 path units, 10 readable
+    # instances). Its active path units are therefore a lower bound on the real count.
+    paths = active_path_units()
+    lower = max(used, paths) if paths is not None else used
+    fraction = lower / limit
+    line = (f"inotify instances at least {lower} of {limit} ({fraction:.0%}; "
+            f"{used} readable, {paths if paths is not None else 'unknown'} active path units); "
             f"warn at {args.warn:.0%}; processes unreadable {unreadable}")
     if fraction >= args.warn:
-        print("FAIL: " + line + "; a new watcher can fail with EMFILE (2026-11-24 revive)")
+        print("FAIL: " + line + "; a new watcher can fail with EMFILE (2026-11-24, 2026-12-06 revive)")
         return 2
+    if unreadable > 0 or paths is None:
+        # A readable count can undercount while uid-owned processes are hidden; do not call it GREEN.
+        print("UNKNOWN: " + line + "; hidden holders make this a lower bound only")
+        return 3
     print("OK: " + line)
     return 0
+
+
+def active_path_units() -> int | None:
+    """Count active path units of the current user manager (one inotify instance each)."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "list-units", "--type=path", "--state=active",
+             "--no-legend", "--plain"],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return sum(1 for line in out.stdout.splitlines() if line.strip())
 
 
 if __name__ == "__main__":
