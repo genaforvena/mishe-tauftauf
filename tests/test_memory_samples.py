@@ -28,15 +28,38 @@ def test_gap_writes_no_row_for_an_unreadable_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(signal_samples, "append_samples", lambda d, lines, **kw: seen.append(lines) or len(lines))
     monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, 2398200))
     monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
+    monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
     out = producers.memory_samples(tmp_path, now=time.time())
     assert out == "samples=1"
     assert len(seen[0]) == 1 and "memory.anon.kib" in seen[0][0]
+
+
+def test_systemd_show_values_parse_and_unset_is_a_gap():
+    out = "MemoryCurrent=30011392\nMemoryPeak=521744384\n"
+    assert memory_reading.systemd_bytes(out, "MemoryCurrent") == 30011392
+    assert memory_reading.systemd_bytes(out, "MemoryPeak") == 521744384
+    assert memory_reading.systemd_bytes("MemoryPeak=[not set]\n", "MemoryPeak") is None
+    assert memory_reading.systemd_bytes("MemoryPeak=infinity\n", "MemoryPeak") is None
+    assert memory_reading.systemd_bytes("", "MemoryCurrent") is None
+
+
+def test_scope_rows_are_written_in_kib_and_a_failed_read_is_a_gap(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(signal_samples, "append_samples", lambda d, lines, **kw: seen.append(lines) or len(lines))
+    monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, 2398200))
+    monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
+    monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (30011392, None))
+    assert producers.memory_samples(tmp_path, now=time.time()) == "samples=2"
+    names = [line for line in seen[0]]
+    assert any(line.split("\t")[1:4] == ["memory.scope.plants.current.kib", "ok", "29308"] for line in names)
+    assert not any("memory.scope.plants.peak.kib" in line for line in names)
 
 
 def test_missing_store_raises_unknown_not_zero(tmp_path, monkeypatch):
     monkeypatch.delenv("MISHE_SIGNAL_SAMPLE_BIN", raising=False)
     monkeypatch.delenv("MISHE_SEED_HOME", raising=False)
     monkeypatch.delenv("MISHE_TAUFTAUF_HOME", raising=False)
+    monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
     with pytest.raises(signal_samples.SignalSampleUnknown):
         producers.memory_samples(tmp_path, now=time.time())
 
@@ -46,6 +69,7 @@ def test_no_reading_at_all_is_unknown_not_a_green_zero(tmp_path, monkeypatch):
     monkeypatch.setattr(signal_samples, "append_samples", lambda d, lines, **kw: seen.append(lines) or len(lines))
     monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, None))
     monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
+    monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
     with pytest.raises(signal_samples.SignalSampleUnknown):
         producers.memory_samples(tmp_path, now=time.time())
     assert seen == []

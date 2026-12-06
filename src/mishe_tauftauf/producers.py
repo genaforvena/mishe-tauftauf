@@ -324,6 +324,9 @@ def repo_change(home, *, now: float, **_):
     return None
 
 
+PLANTS_TMUX_SCOPE = "mishe-tmux-server-plants.scope"
+
+
 def memory_samples(home, *, now: float, **_) -> str:
     """Append one row each for memory PSI avg10 and anon memory to the signal sample store.
 
@@ -342,6 +345,12 @@ def memory_samples(home, *, now: float, **_) -> str:
         rows.append(signal_samples.format_record(ts_ms, "memory.anon.kib", "ok", str(anon), "memory-samples"))
     if charged is not None:
         rows.append(signal_samples.format_record(ts_ms, "memory.charged.kib", "ok", str(charged), "memory-samples"))
+    # The inner plants tmux scope has a hard MemoryMax; sampling its current and peak over time is how a spike gets attributed.
+    cur, peak = memory_reading.read_scope_memory(PLANTS_TMUX_SCOPE)
+    if cur is not None:
+        rows.append(signal_samples.format_record(ts_ms, "memory.scope.plants.current.kib", "ok", str(cur // 1024), "memory-samples"))
+    if peak is not None:
+        rows.append(signal_samples.format_record(ts_ms, "memory.scope.plants.peak.kib", "ok", str(peak // 1024), "memory-samples"))
     if not rows:
         # No reading at all is no sample: the unit fails and the signal reads UNKNOWN, never a GREEN with nothing taken.
         raise signal_samples.SignalSampleUnknown("no memory reading could be taken: /proc pressure and meminfo unreadable")

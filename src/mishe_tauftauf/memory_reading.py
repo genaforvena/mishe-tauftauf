@@ -44,6 +44,32 @@ def read_charged(proc: Path = Path("/proc")) -> int | None:
         return None
 
 
+def systemd_bytes(text: str, key: str) -> int | None:
+    """One `systemctl show -p KEY` value in bytes; None for [not set], infinity or anything unparsable."""
+    for line in text.splitlines():
+        if line.startswith(key + "="):
+            value = line[len(key) + 1:].strip()
+            return int(value) if value.isdigit() else None
+    return None
+
+
+def read_scope_memory(unit: str) -> tuple[int | None, int | None]:
+    """(MemoryCurrent, MemoryPeak) in bytes for a user unit; each None when it cannot be read.
+
+    A failed systemctl call is a gap, never a zero: the caller writes no row for a None.
+    """
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", unit, "-p", "MemoryCurrent", "-p", "MemoryPeak"],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    return systemd_bytes(out, "MemoryCurrent"), systemd_bytes(out, "MemoryPeak")
+
+
 def read_memory(proc: Path = Path("/proc")) -> tuple[float | None, int | None]:
     """(memory PSI some avg10, AnonPages in KiB); each None when its file cannot be read."""
     try:
