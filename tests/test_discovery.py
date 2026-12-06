@@ -7142,74 +7142,56 @@ def test_watch_wait_walks_a_live_sleep_child(tmp_path):
 
 
 
-class _FakeTape:
-    """Stands in for Feed so the reading is tested without the mishe-tape binary."""
-
-    entries_by_home: dict = {}
-
-    def __init__(self, home):
-        self.home = home
-
-    def entries(self):
-        return list(self.entries_by_home.get(self.home, []))
+def _settle_wakes(home, results, base=1796567000.0):
+    """Write one settled wake record per result, oldest first (``wakes/*.yield.json``)."""
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True, exist_ok=True)
+    for seq, result in enumerate(results, start=1):
+        record = {"key": f"wake-senses-{seq}", "role": "senses", "continue": False,
+                  "artifacts": [], "result": result, "settled_at": base + seq * 60.0}
+        (wakes / f"wake-senses-{seq}.yield.json").write_text(json.dumps(record), encoding="utf-8")
 
 
-def _seed_tape(monkeypatch, home, bodies):
-    from mishe_tauftauf.feed import FeedEntry
-    entries = [FeedEntry(sequence=n, timestamp=f"2026-11-09T04:{n:02d}:00Z", source="seed", body=b)
-               for n, b in enumerate(bodies, start=1)]
-    monkeypatch.setattr(discovery, "Feed", _FakeTape)
-    monkeypatch.setitem(_FakeTape.entries_by_home, home, entries)
-    (home / "chat.log").write_bytes(b"")
-
-
-def _settle(role, wake, result):
-    return f"seed yield {role} wake={wake}\nTurn settled ({result}); notes"
-
-
-def test_settle_result_mix_empty_tape_is_unknown_not_verified(tmp_path, monkeypatch):
-    _seed_tape(monkeypatch, tmp_path, ["plain chat, no settlement"])
+def test_settle_result_mix_no_wake_records_is_unknown(tmp_path):
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["id"] == "sense.seed.settle-result-mix"
-    assert result["state"] == "unknown"
-    assert "n=0" in result["sample"] and "since_last=none" in result["sample"]
-
-
-def test_settle_result_mix_absent_tape_is_unknown(tmp_path):
-    result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "unknown"
     assert "unavailable" in result["sample"]
 
 
-def test_settle_result_mix_clean_window_is_verified(tmp_path, monkeypatch):
-    _seed_tape(monkeypatch, tmp_path, [_settle("senses", n, "changed") for n in range(1, 4)])
+def test_settle_result_mix_unsettled_records_are_unknown_not_verified(tmp_path):
+    _settle_wakes(tmp_path, [None])
+    result = discovery._seed_settle_result_mix(tmp_path)
+    assert result["state"] == "unknown"
+    assert "n=0" in result["sample"] and "last_settled=none" in result["sample"]
+
+
+def test_settle_result_mix_clean_window_is_verified(tmp_path):
+    _settle_wakes(tmp_path, ["changed"] * 3)
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "verified"
     assert "changed=3" in result["sample"] and "blocked=0" in result["sample"]
 
 
-def test_settle_result_mix_blocked_drifts_and_counts_since_last(tmp_path, monkeypatch):
-    _seed_tape(monkeypatch, tmp_path, [_settle("senses", 1, "blocked"),
-                                       _settle("senses", 2, "verified"),
-                                       _settle("senses", 3, "changed")])
+def test_settle_result_mix_blocked_drifts_and_counts_since_last(tmp_path):
+    _settle_wakes(tmp_path, ["blocked", "verified", "changed"])
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "drift"
     assert "blocked=1" in result["sample"] and "incidents=1" in result["sample"]
     assert "since_last=2" in result["sample"]
 
 
-def test_settle_result_mix_sample_names_last_blocked_time(tmp_path, monkeypatch):
-    _seed_tape(monkeypatch, tmp_path, [_settle("senses", 1, "blocked"),
-                                       _settle("senses", 2, "verified")])
+def test_settle_result_mix_sample_names_last_blocked_and_last_settled(tmp_path):
+    _settle_wakes(tmp_path, ["blocked", "verified"])
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "drift"
-    assert "last_blocked=" in result["sample"]
     assert "last_blocked=none" not in result["sample"]
     assert re.search(r"last_blocked=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", result["sample"])
+    assert re.search(r"last_settled=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", result["sample"])
 
 
-def test_settle_result_mix_sample_reports_none_when_no_blocked(tmp_path, monkeypatch):
-    _seed_tape(monkeypatch, tmp_path, [_settle("senses", 1, "changed")])
+def test_settle_result_mix_sample_reports_none_when_no_blocked(tmp_path):
+    _settle_wakes(tmp_path, ["changed"])
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "verified"
     assert "last_blocked=none" in result["sample"]
@@ -7217,9 +7199,7 @@ def test_settle_result_mix_sample_reports_none_when_no_blocked(tmp_path, monkeyp
 
 def test_settle_result_mix_window_is_trailing(tmp_path, monkeypatch):
     monkeypatch.setattr(discovery, "SETTLE_RESULT_WINDOW", 2)
-    _seed_tape(monkeypatch, tmp_path, [_settle("senses", 1, "blocked"),
-                                       _settle("senses", 2, "verified"),
-                                       _settle("senses", 3, "verified")])
+    _settle_wakes(tmp_path, ["blocked", "verified", "verified"])
     result = discovery._seed_settle_result_mix(tmp_path)
     assert result["state"] == "verified"
     assert result["window"] == 2

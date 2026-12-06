@@ -191,9 +191,11 @@ def test_a_missing_verifier_degrades_the_readings_not_the_scan(
 
     # Each reading falls back to its own read and reports the fault as UNKNOWN
     # rather than letting RecordsUnknown escape the scan.
+    # The settle reading reads wake records directly, not through the records verifier,
+    # so with no wake records it reports UNKNOWN without the verifier fault.
     mix = discovery._seed_settle_result_mix(home)
     assert mix["state"] == "unknown"
-    assert "MISHE_RECORDS_BIN names no executable file" in mix["sample"]
+    assert "wake records unavailable" in mix["sample"]
     recurrence = discovery._mind_artifact_recurrence(home)
     assert recurrence["state"] == "unknown"
     assert recurrence["sample"] == "feed unreadable"

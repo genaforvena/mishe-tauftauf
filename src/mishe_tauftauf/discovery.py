@@ -1228,71 +1228,74 @@ def _loop_stall_bound(home: Path) -> float:
 
 
 def _seed_settle_result_mix(home: Path) -> dict[str, object]:
-    """Report the mix of settlement results over the tape's own receipts.
+    """Report the mix of settlement results over the wake records.
 
-    Each settlement appends one ``seed`` entry whose body names the yield
-    (``seed yield <role> wake=<n>``) and the result (``Turn settled
-    (<result>)``). The reading counts the trailing ``SETTLE_RESULT_WINDOW``
-    settlements by result, clusters the window's ``blocked`` receipts into
-    incidents at the disclosed ``SETTLE_INCIDENT_GAP_SECONDS`` gap, and counts
-    the settlements after the most recent ``blocked`` receipt on the whole tape
-    (``since_last=none`` when none is recorded). A result outside the known
-    three is counted as ``other``; a yield with no settled line is not a
-    settlement. The window is a count, not a duration, so the sample is current
-    as of the scan.
+    Each settled wake writes ``wakes/<key>.yield.json`` with its ``result``
+    and ``settled_at`` epoch (``yielding.settle``). The reading counts the
+    trailing ``SETTLE_RESULT_WINDOW`` settlements by result, clusters the
+    window's ``blocked`` receipts into incidents at the disclosed
+    ``SETTLE_INCIDENT_GAP_SECONDS`` gap, and counts the settlements after the
+    most recent ``blocked`` record (``since_last=none`` when none is recorded).
+    A result outside the known three is counted as ``other``; a record with no
+    result is not a settlement. The sample names the newest settlement time so
+    a frozen source is visible rather than read as current.
 
-    State is ``verified`` when the window holds settlements and none is
-    ``blocked``, and ``drift`` when one does. State is ``unknown`` when the
-    tape is absent or unreadable, or when the window is empty (no settlement
-    evidence at all), so neither a source change nor an absent writer can pass
-    as a clean bill.
+    The chat tape is no longer the source: settle lines stopped being appended
+    there (last one 2026-11-04), so a tape reader reported a month-old window
+    as live. State is ``verified`` when the window holds settlements and none
+    is ``blocked``, and ``drift`` when one does. State is ``unknown`` when the
+    wake directory is absent or unreadable, or when no settlement is recorded.
     """
     def unknown(sample: str) -> dict[str, object]:
         return {"id": "sense.seed.settle-result-mix", "state": "unknown",
                 "sample": sample, "kind": "read"}
 
-    if not (home / "chat.log").exists():
-        return unknown("chat tape unavailable")
+    records_dir = home / "wakes"
+    if not records_dir.is_dir():
+        return unknown("wake records unavailable")
+    settlements: list[tuple[float, str]] = []
     try:
-        entries = Feed(home).entries()
-    except (OSError, ValueError, RecordsUnknown) as exc:
-        return unknown(f"chat tape unreadable: {exc}")
-    settlements: list[tuple[datetime, str]] = []
-    for entry in entries:
+        paths = sorted(records_dir.glob("*.yield.json"))
+    except OSError as exc:
+        return unknown(f"wake records unreadable: {exc}")
+    for path in paths:
         try:
-            control = decode_lifecycle(entry)
-        except ValueError as exc:
-            return unknown(f"invalid lifecycle control: {exc}")
-        if control is None or control.kind != "yield" or control.result is None:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return unknown(f"invalid wake record: {path.name}")
+        result = record.get("result") if isinstance(record, dict) else None
+        settled_at = record.get("settled_at") if isinstance(record, dict) else None
+        if result is None or not isinstance(settled_at, (int, float)):
             continue
-        ts = datetime.fromisoformat(entry.timestamp.replace("Z", "+00:00"))
-        settlements.append((ts, control.result))
+        settlements.append((float(settled_at), str(result)))
+    settlements.sort(key=lambda item: item[0])
     window = settlements[-SETTLE_RESULT_WINDOW:]
     counts = {"verified": 0, "changed": 0, "blocked": 0, "other": 0}
     for _ts, result in window:
         counts[result if result in counts else "other"] += 1
-    blocked_times = sorted(ts for ts, result in window if result == "blocked")
+    blocked_times = [ts for ts, result in window if result == "blocked"]
     incidents = 0
-    previous: datetime | None = None
+    previous: float | None = None
     for ts in blocked_times:
-        if previous is None or (ts - previous).total_seconds() > SETTLE_INCIDENT_GAP_SECONDS:
+        if previous is None or ts - previous > SETTLE_INCIDENT_GAP_SECONDS:
             incidents += 1
         previous = ts
     last_blocked = next((index for index in range(len(settlements) - 1, -1, -1)
                          if settlements[index][1] == "blocked"), None)
     since_last = None if last_blocked is None else len(settlements) - 1 - last_blocked
-    last_blocked_at = (
-        "none" if last_blocked is None
-        else settlements[last_blocked][0].strftime("%Y-%m-%dT%H:%M:%SZ")
-    )
+
+    def stamp(ts: float) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+    last_blocked_at = "none" if last_blocked is None else stamp(settlements[last_blocked][0])
+    last_settled = "none" if not settlements else stamp(settlements[-1][0])
+    if not window:
+        return unknown(f"n=0 last_settled={last_settled}")
     sample = (f"n={len(window)} verified={counts['verified']} "
               f"changed={counts['changed']} blocked={counts['blocked']} "
               f"other={counts['other']} incidents={incidents} "
               f"since_last={'none' if since_last is None else since_last} "
-              f"last_blocked={last_blocked_at}")
-    if not window:
-        return {"id": "sense.seed.settle-result-mix", "state": "unknown",
-                "sample": sample, "kind": "read", "window": 0}
+              f"last_blocked={last_blocked_at} last_settled={last_settled}")
     return {"id": "sense.seed.settle-result-mix",
             "state": "drift" if blocked_times else "verified",
             "sample": sample, "kind": "read", "window": len(window)}
