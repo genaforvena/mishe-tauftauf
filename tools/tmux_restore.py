@@ -105,6 +105,11 @@ def start_server(sock, sess, name, checkout, argv):
     systemd-run the plain command is the only option and stays the fallback."""
     scope_name = sess.replace("/", "-")
     prefix = scope_launch_systemd_run(scope_name) if shutil.which("systemd-run") else []
+    if prefix:
+        # A scope that died (OOM, 2026-12-06 04:34Z) stays loaded in failed state and blocks
+        # the new transient unit of the same name ("already loaded or has a fragment file").
+        subprocess.run(["systemctl", "--user", "reset-failed", f"mishe-tmux-server-{scope_name}.scope"],
+                       capture_output=True, text=True)
     return subprocess.run(prefix + ["tmux", "-S", sock, "new-session", "-d", "-s", sess,
                                     "-n", name, "-c", checkout, *argv],
                           capture_output=True, text=True)
