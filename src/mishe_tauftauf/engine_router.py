@@ -491,6 +491,30 @@ def rank_candidates(candidates: list, tally: dict) -> list:
     return [c for _, c in sorted(enumerate(candidates), key=score)]
 
 
+_OUTCOME_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), outcome rows)
+
+
+def _outcome_rows(path: Path) -> list:
+    """The ledger's outcome rows, re-read only when the file's stat signature changes.
+
+    ``admission`` runs once per owed role on every arm pass; re-decoding the whole ledger
+    each time (7.7 MB, I/O-bound) starved the producers past their start limit (2026-12-06).
+    The stat is taken before the read, so a row appended during the read only causes one
+    extra re-read on the next call.
+    """
+    try:
+        st = path.stat()
+    except OSError:  # removed between is_file() and stat(): no ledger, no rows
+        return []
+    sig = (st.st_mtime_ns, st.st_size)
+    cached = _OUTCOME_ROWS_CACHE.get(str(path))
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    rows = [row for row in ledger_events(path) if row.get("event") == "outcome"]
+    _OUTCOME_ROWS_CACHE[str(path)] = (sig, rows)
+    return rows
+
+
 def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> dict:
     """The trailing-window outcome counts that :func:`rank_candidates` reads, from the routing ledger.
 
@@ -498,7 +522,7 @@ def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> 
     so a candidate that failed a burst a month ago starts clean once the burst leaves the window.
     """
     path = _dir(home) / LEDGER
-    rows = ledger_events(path) if path.is_file() else []
+    rows = _outcome_rows(path) if path.is_file() else []
     return outcome_tally(rows, since_ms=now_ms - window_s * 1000)
 
 

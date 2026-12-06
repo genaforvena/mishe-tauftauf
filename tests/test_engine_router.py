@@ -1274,3 +1274,36 @@ def test_observe_subscribes_steward_with_reoffer(tmp_path):
     assert entry["subscribers"] == ["steward"]
     assert entry["max_age"] == router.SIGNAL_MAX_AGE
     assert entry.get("reoffer") == router.SIGNAL_REOFFER_S
+
+
+def test_measured_tally_reads_the_ledger_once_per_change(tmp_path, monkeypatch):
+    """Admission runs per owed role; the ledger is re-decoded only when its stat changes."""
+    (tmp_path / "engine").mkdir(exist_ok=True)
+    ledger = tmp_path / "engine" / router.LEDGER
+    now_ms = 1_800_000_000_000.0
+    rows = [{"event": "outcome", "key": "a", "ts_ms": now_ms - 1000, "status": "yielded"},
+            {"event": "outcome", "key": "a", "ts_ms": now_ms - 999_999_999, "status": "failed", "reason": "old"},
+            {"event": "choice", "key": "a"}]
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    router._OUTCOME_ROWS_CACHE.clear()
+
+    decoded = []
+    real = router.ledger_events
+    monkeypatch.setattr(router, "ledger_events", lambda p, *a, **k: (decoded.append(p), real(p, *a, **k))[1])
+
+    first = router.measured_tally(tmp_path, now_ms=now_ms)
+    again = router.measured_tally(tmp_path, now_ms=now_ms)
+    assert first == again
+    assert len(decoded) == 1, "a second tally on an unchanged ledger must not re-read it"
+
+    # the window is applied after the cache: a later clock drops the old failure without a re-read
+    later = router.measured_tally(tmp_path, now_ms=now_ms + 1000)
+    assert len(decoded) == 1
+    assert later == router.outcome_tally(real(ledger), since_ms=now_ms + 1000 - router.TALLY_WINDOW_S * 1000)
+
+    # an append changes the stat signature and is seen at once
+    with ledger.open("a") as handle:
+        handle.write(json.dumps({"event": "outcome", "key": "a", "ts_ms": now_ms, "status": "failed"}) + "\n")
+    changed = router.measured_tally(tmp_path, now_ms=now_ms)
+    assert len(decoded) == 2
+    assert changed == router.outcome_tally(real(ledger), since_ms=now_ms - router.TALLY_WINDOW_S * 1000)
