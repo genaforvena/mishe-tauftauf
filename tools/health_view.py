@@ -17,7 +17,9 @@ from pathlib import Path
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
 TEND = SITE / "operator" / "tend" / "tend.py"
 REFRESH_S = 300
-TIMEOUT_S = 120
+# A quiet pass takes ~40 s; under host load (load 12) one pass hit the old 120 s bound and
+# the view showed "did not run". The observer step alone may wait 300 s, so bound at 300.
+TIMEOUT_S = 300
 WIDTH = 170
 WINDOW_ROWS = 41
 _cache = {"at": 0.0, "text": None, "error": None}
