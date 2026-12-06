@@ -68,6 +68,7 @@ UNKNOWN, never a pass.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -76,6 +77,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -774,9 +776,15 @@ def read_account(base: str, key: str) -> list[dict]:
     if not isinstance(payload, list):
         raise ValueError("the API did not answer with a list of articles")
     published = [article for article in payload if article.get("published")]
-    for article in published:
-        if not article.get("body_markdown"):
-            article["body_markdown"] = read_article(base, key, article["id"]).get("body_markdown") or ""
+    missing = [article for article in published if not article.get("body_markdown")]
+    # The bodies are one request each and the account grows every week; read
+    # them concurrently (bounded) so the run stays inside the unit's timeout.
+    # A failed read still raises, which the caller reports as UNKNOWN.
+    if missing:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            bodies = list(pool.map(lambda a: read_article(base, key, a["id"]), missing))
+        for article, full in zip(missing, bodies):
+            article["body_markdown"] = full.get("body_markdown") or ""
     return published
 
 
@@ -885,16 +893,21 @@ def read_field_review(repo: Path) -> dict[str, object]:
         live["field_review_cells"] = fields * angles
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    # The lane's own functions, not its ``coverage`` command: that command also
+    # walks the whole applied-review backlog (about 40 s), which this check
+    # does not read.  The count is the same one ``coverage`` prints.
     try:
-        done = subprocess.run(
-            [sys.executable, "-I", str(tool), "--repo", str(repo), "coverage"],
-            capture_output=True, text=True, timeout=120)
-        match = re.search(r"covered (\d+) of (\d+) cells", done.stdout)
-        if done.returncode == 0 and match:
-            covered, total = int(match.group(1)), int(match.group(2))
-            live["field_review_cells"] = total
-            live["field_review_pending"] = total - covered
-    except (OSError, subprocess.SubprocessError):
+        spec = importlib.util.spec_from_file_location("field_review_lane", tool)
+        if spec is None or spec.loader is None:
+            raise ImportError("no loader for the lane tool")
+        lane = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = lane  # dataclasses in the lane look their module up
+        spec.loader.exec_module(lane)
+        cells = lane.load_registry(fields_file)
+        covered = lane.covered_cells(repo)
+        live["field_review_cells"] = len(cells)
+        live["field_review_pending"] = len(cells) - len(covered)
+    except Exception:
         pass
     code, out = git(repo, "ls-tree", "-r", "--name-only", "HEAD", "--", "research/field-review/reviews")
     if code == 0:
