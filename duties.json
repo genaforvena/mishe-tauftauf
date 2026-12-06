@@ -605,7 +605,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "the mishe-plants slice's cgroup CPU quota: share of enforcement periods in which the quota bound, between two samples. RED at 25% (provisional). Added 2026-12-06: producers timed out on CPU wait under the 300% quota while no signal showed the cause"
+      "covers": "the mishe-plants slice's cgroup CPU quota: share of enforcement periods in which the quota bound, between two samples. RED at 25% (provisional). Added 2026-12-06 after producer timeouts during CPU starvation; each reading includes the contemporaneous cpu.max"
     },
     {
       "name": "root-migration-bulk",

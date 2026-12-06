@@ -42,11 +42,13 @@ def test_binding_quota_is_fail(tmp_path, capsys):
     d = _slice(tmp_path, 1000, 500)
     throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
     capsys.readouterr()
-    d = _slice(tmp_path, 1200, 700, usec=50_000_000)  # 200 periods, 200 throttled
+    d = _slice(tmp_path, 1200, 700, usec=50_000_000, quota="450000 100000")  # 200 periods, 200 throttled
     code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
     out = capsys.readouterr().out
     assert code == 2
     assert out.startswith("FAIL: quota bound in 200 of 200 periods (100%)")
+    assert "cpu.max 450000 100000" in out
+    assert "300% quota" not in out
 
 
 def test_unthrottled_quota_is_ok(tmp_path, capsys):

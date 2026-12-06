@@ -2,11 +2,12 @@
 """Detector: the plant slice is CPU-throttled by its own quota (cause, not symptom).
 
 On 2026-12-06 the plant's producers hit TimeoutStartSec (60 s) while waiting for CPU.
-The slice's cgroup quota (cpu.max, 300000/100000 = 3 cores) was binding: the kernel
-throttled it in most periods. No signal saw that cause; producers only reported their
-own "Failed with result 'timeout'" after the fact. This check reads the cumulative
-cpu.stat counters of the plant slice and reports the share of enforcement periods in
-which the quota bound, measured between this run and the previous one.
+The slice quota was binding: the kernel throttled it in most periods. No signal saw
+that cause; producers only reported their own "Failed with result 'timeout'" after the
+fact. This check reads the cumulative cpu.stat counters of the plant slice and reports
+the share of enforcement periods in which the quota bound, measured between this run
+and the previous one. It reports cpu.max from the same sample because the configured
+quota can change independently of the stored sample history.
 
 State: one JSON file (--state) holding the previous sample. The first run, a stale
 previous sample, or counters that went backwards are UNKNOWN, never GREEN.
@@ -109,8 +110,8 @@ def decide(previous: dict | None, current: dict, now: float) -> tuple[int, str]:
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
             f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
     if fraction >= FAIL_FRACTION:
-        return 2, ("FAIL: " + line + "; plant producers wait for CPU and time out "
-                   "(2026-12-06: 300% quota, producers hit TimeoutStartSec)")
+        return 2, ("FAIL: " + line + "; producer timeouts were observed during the "
+                   "2026-12-06 CPU-starvation incident")
     return 0, "OK: " + line
 
 
