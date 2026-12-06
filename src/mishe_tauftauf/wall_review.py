@@ -116,7 +116,13 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
             probe = None
     if not probe:
         raise failure
-    from .codex_review import review as codex_review
+    from .codex_review import MAX_INPUT_BYTES, review as codex_review
+    size = len(json.dumps(request, ensure_ascii=False, allow_nan=False).encode())
+    if size > MAX_INPUT_BYTES:
+        # codex_review never truncates; say why the second reader cannot run
+        # instead of letting it return an opaque all-unknown answer.
+        raise RuntimeError(f"{failure}; codex fallback budget: request is {size} bytes, "
+                           f"over the {MAX_INPUT_BYTES}-byte codex input budget") from failure
     answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]
     if unknown:

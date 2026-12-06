@@ -50,3 +50,15 @@ def test_codex_unknown_fails_closed_and_keeps_claude_failure(tmp_path, monkeypat
 def test_claude_prompt_text_is_unchanged_prefix():
     assert wall_review.PATCH_INSTRUCTIONS.startswith("You independently review a scoped software patch.")
     assert "Return only JSON with version=1" in wall_review.PATCH_INSTRUCTIONS
+
+
+def test_oversize_request_fails_closed_with_budget_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    called = []
+    monkeypatch.setattr(codex_review, "review", lambda *a, **k: called.append(1))
+    big = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * 130_000]})
+    with pytest.raises(RuntimeError) as caught:
+        wall_review.codex_fallback(big, tmp_path, FAILURE)
+    assert called == []
+    assert "codex input budget" in str(caught.value)
+    assert caught.value.__cause__ is FAILURE
