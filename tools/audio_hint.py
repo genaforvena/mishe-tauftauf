@@ -39,6 +39,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -211,18 +212,36 @@ def gate_wav(path: Path) -> str:
 LANGS = ("ru", "en")  # pinned, never "auto": base on real English collapsed to Chinese (98.9% error)
 
 
+WHISPER_TIMEOUT_S = 120
+
+
 def transcribe(path: Path, prompt: str, lang: str, model: Path = MODEL) -> str:
     if lang not in LANGS:
         raise ValueError(f"language must be one of {LANGS}, got {lang!r}")
-    p = subprocess.run(
-        # No second nice here: the listener unit already sets Nice=10, and a
-        # stacked nice 10 made whisper run at effective nice 19 (starved under load).
+    # No second nice here: the listener unit already sets Nice=10, and a
+    # stacked nice 10 made whisper run at effective nice 19 (starved under load).
+    #
+    # The call runs in its own session so that a timeout can kill the whole
+    # group. subprocess.run(timeout=) kills only the direct child, and that
+    # child is mesh-whisper-run waiting on its flock: the flock survived the
+    # cap, then ran whisper for nobody once the lock freed (orphan waiters).
+    proc = subprocess.Popen(
         [WHISPER, "-m", str(model), "-f", str(path), "-l", lang,
          "--prompt", prompt, "-np", "-nt"],
-        capture_output=True, text=True, errors="replace", timeout=120)
-    if p.returncode != 0:
-        raise RuntimeError(f"whisper rc={p.returncode}: {p.stderr.strip()[:200]}")
-    return " ".join(p.stdout.split())
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+        start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=WHISPER_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise
+    if proc.returncode != 0:
+        raise RuntimeError(f"whisper rc={proc.returncode}: {err.strip()[:200]}")
+    return " ".join(out.split())
 
 
 def text_gate(text: str) -> str:

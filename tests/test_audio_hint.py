@@ -172,14 +172,46 @@ def test_transcribe_does_not_stack_nice_on_the_unit_nice(tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
-        stdout = "ok"
-        stderr = ""
 
-    def fake_run(argv, **kw):
+        def communicate(self, timeout=None):
+            return "ok", ""
+
+    def fake_popen(argv, **kw):
         seen["argv"] = argv
+        seen["session"] = kw.get("start_new_session")
         return Done()
 
-    monkeypatch.setattr(ah.subprocess, "run", fake_run)
+    monkeypatch.setattr(ah.subprocess, "Popen", fake_popen)
     assert ah.transcribe(tmp_path / "a.wav", "vocab", "ru") == "ok"
     assert seen["argv"][0] != "nice"
     assert "nice" not in seen["argv"]
+    assert seen["session"] is True
+
+
+def test_transcribe_timeout_kills_the_whole_group_and_leaves_no_orphan(tmp_path, monkeypatch):
+    # Regression: subprocess.run(timeout=) killed only the wrapper; its flock
+    # waiter survived and later ran whisper for nobody.
+    ah = load()
+    pidfile = tmp_path / "child.pid"
+    fake = tmp_path / "fake-whisper"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"sleep 300 & echo $! > {pidfile}\n"
+        "wait\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(ah, "WHISPER", str(fake))
+    monkeypatch.setattr(ah, "WHISPER_TIMEOUT_S", 1)
+    import pytest
+    with pytest.raises(ah.subprocess.TimeoutExpired):
+        ah.transcribe(tmp_path / "a.wav", "vocab", "ru")
+    child = int(pidfile.read_text())
+    import os, time
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("background child survived the timeout")
