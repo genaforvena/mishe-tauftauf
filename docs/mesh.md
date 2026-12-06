@@ -210,8 +210,8 @@ unread mail. Signals are named conditions a mind watches, such as a new commit o
 read is labelled UNKNOWN with its raw tail, never hidden. Walls and site notes are outside git and
 are not counted. A failed read stays visibly UNKNOWN.
 
-The operator's pane (one section of the live screen view, described under the live
-tmux views below) shows the two household conversations as well: the tail of each
+The operator's top pane (built by `_dialogue_block` in `src/mishe_tauftauf/plant_view.py`) shows
+the two household conversations as well: the tail of each
 conversation log, how to write to each one, and the record of approvals already given.
 A missing log is UNKNOWN there, never an empty box, so nobody concludes "no contact" from
 a wall that was not rewritten. The approvals record is the site's
@@ -289,7 +289,7 @@ delivery path moves it. After the pin moves, a pane keeps running the code it lo
 restarted. A failed read in any window shows `View UNKNOWN` with the cause, and the window keeps
 following.
 
-Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs it as the `readings` duty every 600 seconds, and the renewal threshold is ten minutes (`RENEWAL_MAX_AGE_SECONDS`), ahead of the fifteen-minute freshness gate the panes applied while they had their own runtime. That runtime was removed (commit 943276d9); the duty is now the only tracked caller, and no view module in `src/` compares a reading's age with 900 seconds.
+Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs it as the `readings` duty every 600 seconds, and the renewal threshold is ten minutes (`RENEWAL_MAX_AGE_SECONDS`).
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current.
