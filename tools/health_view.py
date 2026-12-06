@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -67,8 +68,8 @@ def verdict_of(secs):
         notes.append(f"{unmeasured} signal(s) UNKNOWN (not measured, not GREEN)")
     if stale:
         notes.append(f"{stale} signal(s) STALE (last value too old, not GREEN)")
-    # The verdict line is never trimmed by the window fit. Keep the signal totals there so a
-    # crowded SIGNALS block cannot hide any count from the outer window.
+    # The verdict note is wrapped by render(), never cut by the window fit. Keep the signal totals
+    # there so a crowded SIGNALS block cannot hide any count from the outer window.
     info = other = 0
     for line in secs.get("signals", []):
         if (m := re.match(r"GREEN: (\d+) of (\d+)", line)):
@@ -76,9 +77,9 @@ def verdict_of(secs):
         elif (m := re.match(r"RED \((\d+)\)", line)):
             notes.append(f"{m.group(1)} signal(s) RED")
         elif (m := re.match(r"INFO \((\d+)", line)):
-            info = int(m.group(1))
+            info += int(m.group(1))
         elif (m := re.match(r"OTHER \((\d+)", line)):
-            other = int(m.group(1))
+            other += int(m.group(1))
         elif (m := re.match(r"accounted: (.*)", line)):
             notes.append(f"accounted: {m.group(1)}")
             break
@@ -121,7 +122,10 @@ def render(now=None):
     head, secs = sections(text)
     verdict, why = verdict_of(secs)
     rows.append(f"VERDICT: {verdict}")
-    rows.append(f"  Why: {why}")
+    # The note carries every total, so it wraps onto continuation rows instead of being cut.
+    why_rows = textwrap.wrap(why, WIDTH - 8) or [""]
+    rows.append(f"  Why: {why_rows[0]}")
+    rows.extend("       " + l for l in why_rows[1:])
     rows.append(f"  Pass: {head or 'tending pass'}")
     # Blocks in display order: (title, lines, protected). WAKES is the pulse of the plant:
     # every mind gets its line and nothing else is allowed to push it out of the window.

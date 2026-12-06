@@ -191,3 +191,29 @@ def test_signal_totals_are_all_in_the_verdict_note():
     assert "3 signal(s) INFO" in why
     assert "1 signal(s) OTHER" in why
     assert "accounted: 81 colour, 3 info, 1 other, of 85 registered" in why
+
+
+def test_info_and_other_counts_are_summed_across_lines():
+    text = CALM.replace(
+        "GREEN: 85 of 85",
+        "RED (2): a, b\nINFO (3, descriptive values): c, d, e\nINFO (5, descriptive values): f\n"
+        "OTHER (1, unrecognised state): g=X\nOTHER (2, unrecognised state): h=Y, i=Z\nGREEN: 79 of 85",
+    )
+    _, secs = view.sections(text)
+    _, why = view.verdict_of(secs)
+    assert "8 signal(s) INFO" in why
+    assert "3 signal(s) OTHER" in why
+
+
+def test_long_verdict_note_is_wrapped_not_cut(monkeypatch):
+    text = CALM.replace(
+        "GREEN: 85 of 85",
+        "RED (2): a, b\nINFO (3, descriptive values, not GREEN or RED): c, d, e\n"
+        "OTHER (1, unrecognised state, counted as not GREEN): f=X\nGREEN: 79 of 85\n"
+        "accounted: 81 colour, 3 info, 1 other, of 85 registered",
+    )
+    lines = _render_with(monkeypatch, text)
+    joined = " ".join(l.strip() for l in lines)
+    assert "accounted: 81 colour, 3 info, 1 other, of 85 registered" in joined
+    assert all(len(l) <= view.WIDTH for l in lines)
+    assert not any(l.endswith("…") and "accounted" in l for l in lines)
