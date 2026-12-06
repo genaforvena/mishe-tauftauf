@@ -61,7 +61,7 @@ show more than one cause in that summary.
 
 The eight built-in signals are easy to misread from their names alone:
 
-- `dispatch` (a wake's recorded start, defined under [minds and wakes](#minds-and-wakes)) is RED when a wake stays open beyond the greater of the configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on, and each route may carry its own `hard_timeout_s` (2100–4200 s on this site's table), and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The top-level value therefore bounds every route, which is why the detector reads it alone; an open wake inside the bound is GREEN.
+- `dispatch` (a wake's recorded start, defined under [minds and wakes](#minds-and-wakes)) is RED when a wake stays open beyond the greater of the configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`, and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it bounds every route; an open wake inside the bound is GREEN.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a writer is GREEN.
 - `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
@@ -100,7 +100,7 @@ A *mind* is a persistent identity for a role, such as Genome (which pushes `main
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
 recorded hand-back, with its result.
-Before a wake's dispatch (its recorded start, defined just below) opens, the engine router (the step that picks which model runner may take a wake) must admit at least one candidate (a model runner the router is allowed to pick for this wake).
+Before a wake's dispatch (its recorded start, defined just below) opens, the engine router (the step that picks which model runner may take a wake) must have at least one admitted candidate: a model runner it may pick for this wake.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
