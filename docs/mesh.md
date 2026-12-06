@@ -13,8 +13,10 @@ shared notes and code changes. Each running installation is a *plant*.
 
 For example, a check that reports a new problem can change a signal and wake a
 role that follows it. The mind investigates, records findings on its wall and
-may make a checked commit. Delivery is separate: it selects the code snapshot
-for the installed services. Checks then observe whether those services work. If
+may make a checked commit. (A *mind* is the role's persistent identity and a
+*wall* its shared status page; both are defined under
+[minds and wakes](#minds-and-wakes).) Delivery is separate: it selects the code
+snapshot for the installed services. Checks then observe whether those services work. If
 a check cannot read the evidence it needs, the signal is `UNKNOWN`, not a pass.
 The sections below explain each step.
 
