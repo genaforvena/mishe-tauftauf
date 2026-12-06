@@ -146,7 +146,10 @@ has its own retry ladder and is not a cause of `delivery-busy`. When the site's
 `patch-review.json` names a `codex_probe_report` (or `MISHE_WALL_CODEX_PROBE` is
 set), `wall_review` retries that one patch through the codex reader after the
 claude reader fails; a complete codex answer counts, while any `unknown` row
-re-raises the claude failure and the record stays `review_pending`.
+re-raises the claude failure and the record stays `review_pending`. A request
+over the codex input budget (120000 bytes) is not sent to codex at all: the
+claude failure is re-raised with the request's byte count and the budget, so
+the error names the size rather than an all-unknown codex answer.
 
 ## When the `wait` stage dominates
 
