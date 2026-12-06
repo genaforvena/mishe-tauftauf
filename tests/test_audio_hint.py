@@ -163,3 +163,23 @@ def test_chain_failure_never_raises_into_the_listener(tmp_path, monkeypatch, cap
     monkeypatch.setattr(ah.subprocess, "Popen", boom)
     ah.chain_call_watcher(site)  # must not raise
     assert "call-watcher not started" in capsys.readouterr().err
+
+
+def test_transcribe_does_not_stack_nice_on_the_unit_nice(tmp_path, monkeypatch):
+    # The listener unit already runs at Nice=10; a second nice here made whisper nice 19.
+    ah = load()
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return Done()
+
+    monkeypatch.setattr(ah.subprocess, "run", fake_run)
+    assert ah.transcribe(tmp_path / "a.wav", "vocab", "ru") == "ok"
+    assert seen["argv"][0] != "nice"
+    assert "nice" not in seen["argv"]

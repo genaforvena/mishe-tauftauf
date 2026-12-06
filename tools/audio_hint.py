@@ -215,7 +215,9 @@ def transcribe(path: Path, prompt: str, lang: str, model: Path = MODEL) -> str:
     if lang not in LANGS:
         raise ValueError(f"language must be one of {LANGS}, got {lang!r}")
     p = subprocess.run(
-        ["nice", "-n", "10", WHISPER, "-m", str(model), "-f", str(path), "-l", lang,
+        # No second nice here: the listener unit already sets Nice=10, and a
+        # stacked nice 10 made whisper run at effective nice 19 (starved under load).
+        [WHISPER, "-m", str(model), "-f", str(path), "-l", lang,
          "--prompt", prompt, "-np", "-nt"],
         capture_output=True, text=True, errors="replace", timeout=120)
     if p.returncode != 0:
