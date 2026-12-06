@@ -118,7 +118,10 @@ def start_server(sock, sess, name, checkout, argv):
 def main():
     a = restore_arguments()
     site = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
-    checkout = str(Path(__file__).resolve().parent.parent)
+    # Panes run from the pinned release, not from whichever checkout ran this helper: the
+    # outer-pane-code check flags a view started outside SITE/releases (2026-12-06 restore).
+    pin = Path(site or ".", "runtime", "current")
+    checkout = str(pin.resolve()) if site and pin.is_dir() else str(Path(__file__).resolve().parent.parent)
     reg = read_json(Path(a.registry or f"{site}/operator/window-registry.json"))
     if not isinstance(reg, dict) or not isinstance(reg.get("sessions"), dict) or not isinstance(reg.get("windows"), list):
         print("tmux_restore: window registry missing or malformed; cannot tell", file=sys.stderr)
