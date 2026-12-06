@@ -5085,49 +5085,6 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
 
 
 
-def _settle_outcome_join(home: Path, settlers: list[tuple[datetime, str, str]],
-                         now: datetime) -> dict[str, object]:
-    """Join settlements in the last 7 days to same-role wall outcomes.
-
-    A settlement is joined when its role recorded at least one eligible wall
-    outcome after that role's previous settlement (or after the window start
-    for its first settlement in the window) and no later than the settlement.
-    The join is a time window, not a wake key: it proves co-occurrence on the
-    tape, not that the outcome belongs to that wake. Outcome counts are the
-    authors' own ``wall outcome`` records (author reports, not independent
-    acceptance), so the join reads as activity beside the settlement mix.
-
-    Unknown when the outcome store or tape is unavailable; the settlement
-    state rule is not changed by this join.
-    """
-    since = now - timedelta(days=7)
-    coverage = classify_outcomes(home, since)
-    if coverage.get("unavailable"):
-        return {"state": "unknown", "clause": f"join7d=unknown({coverage['unavailable']})"}
-    decoded = [(decode_iso_datetime(event["timestamp"]), event["role"]) for event in coverage["events"]]
-    if any(moment is None for moment, _role in decoded):
-        return {"state": "unknown", "clause": "join7d=unknown(untimed outcome)"}
-    outcomes = sorted(decoded)
-    joined: dict[str, int] = {"verified": 0, "changed": 0, "blocked": 0, "other": 0}
-    unjoined: dict[str, int] = {"verified": 0, "changed": 0, "blocked": 0, "other": 0}
-    previous: dict[str, datetime] = {}
-    for ts, role, result in sorted(settlers):
-        start = previous.get(role, since)
-        previous[role] = ts
-        if ts < since:
-            continue
-        hit = any(owner == role and start < at <= ts for at, owner in outcomes)
-        bucket = joined if hit else unjoined
-        bucket[result if result in bucket else "other"] += 1
-    total = sum(joined.values()) + sum(unjoined.values())
-    matched = sum(joined.values())
-    clause = (f"join7d={matched}/{total} joined verified={joined['verified']} "
-              f"changed={joined['changed']} blocked={joined['blocked']} "
-              f"outcome_events={len(outcomes)}")
-    return {"state": "measured", "clause": clause, "settlements": total,
-            "joined": joined, "unjoined": unjoined, "outcome_events": len(outcomes)}
-
-
 EVIDENCE_BINDING_CLAUSE_TIME = datetime(2026, 10, 6, 16, 22, 11, tzinfo=timezone.utc)
 """The write-once outcome clause (docs/wall-coordination.md) landed in 3c22087;
 outcomes recorded earlier are not bound by it."""
