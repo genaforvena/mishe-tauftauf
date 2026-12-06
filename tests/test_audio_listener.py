@@ -1,4 +1,5 @@
 """Continuous listener machinery for tools/audio_listener.py (no devices, no models, no site data)."""
+import os
 import importlib.util
 import queue
 import subprocess
@@ -275,3 +276,5 @@ def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert rows[-1]["elapsed_s"] == 15.5
+    assert rows[-1]["load1"] == round(os.getloadavg()[0], 2)
+    assert isinstance(rows[-1]["load1"], float)

@@ -304,6 +304,9 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         # Classify wall time per segment: compare with SEG_S to see whether the
         # single worker can keep up (drop-oldest sheds audio when it cannot).
         row["elapsed_s"] = round(time.monotonic() - started, 2)
+        # Host 1-min load at the end of classify: lets the elapsed tail be tied
+        # to CPU contention from other minds' wakes (health wall 2026-12-06).
+        row["load1"] = round(os.getloadavg()[0], 2)
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, wave.Error) as exc:
         row["status"] = "UNKNOWN"
         row["reason"] = f"{type(exc).__name__}: {str(exc)[:200]}"
