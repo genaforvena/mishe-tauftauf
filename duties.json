@@ -590,6 +590,24 @@
       "covers": "this uid's inotify instances against fs.inotify.max_user_instances; RED at 85%. Added 2026-11-24 after the user manager exhausted 512 and the revive service failed with EMFILE"
     },
     {
+      "name": "plant-cpu-throttle",
+      "command": [
+        "{python}",
+        "{repo}/checks/plant-cpu-throttle.py",
+        "--state",
+        "{home}/health/plant-cpu-throttle-state.json"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 600,
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "the mishe-plants slice's cgroup CPU quota: share of enforcement periods in which the quota bound, between two samples. RED at 25% (provisional). Added 2026-12-06: producers timed out on CPU wait under the 300% quota while no signal showed the cause"
+    },
+    {
       "name": "root-migration-bulk",
       "command": [
         "{python}",
