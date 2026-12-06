@@ -24,7 +24,7 @@ Placed under a bare mishe.slice it reads uncontained to the session-stability se
 def inner_launch_argv(home, artifact):
     """argv that starts the inner plant tmux server in a bounded scope under the plants slice."""
     return ['systemd-run', '--user', '--scope', '--quiet', f'--slice={INNER_TMUX_SLICE}',
-            '--property=MemoryMax=512M', '--property=TasksMax=128', '--property=CPUQuota=50%',
+            '--property=MemoryMax=1G', '--property=TasksMax=128', '--property=CPUQuota=50%',
             sys.executable, '-m', 'mishe_tauftauf.plant_boot', 'inner',
             '--home', str(home), '--artifact', str(artifact)]
 

@@ -50,5 +50,5 @@ def test_inner_tmux_server_launches_under_managed_plants_slice(tmp_path):
     argv = plant_boot.inner_launch_argv(tmp_path / 'home', tmp_path / 'artifact')
     assert f'--slice={plant_boot.INNER_TMUX_SLICE}' in argv
     assert plant_boot.INNER_TMUX_SLICE in MANAGED_PLANT_SLICES
-    assert '--property=MemoryMax=512M' in argv
+    assert '--property=MemoryMax=1G' in argv
     assert not any(a == '--slice=mishe.slice' for a in argv)

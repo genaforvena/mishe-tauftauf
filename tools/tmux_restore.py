@@ -34,7 +34,7 @@ def scope_launch_systemd_run(name):
     return ["systemd-run", "--user", "--scope", "--quiet",
             "--slice=mishe-plants.slice",
             f"--unit=mishe-tmux-server-{name}.scope",
-            "--property=MemoryMax=512M", "--property=TasksMax=256",
+            "--property=MemoryMax=1G", "--property=TasksMax=256",
             "--property=CPUQuota=50%"]
 
 
