@@ -74,7 +74,9 @@ Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing; it is UNKNOWN when
 its check cannot decide, for example when `next-due.lock` is held past its
 20-second wait — a wedged holder fails visibly as UNKNOWN rather than blocking
-arming until the unit start timeout (2026-11-30).
+arming until the unit start timeout (2026-11-30). It is also UNKNOWN for a few
+seconds after the due time has passed, before the re-arm is visible (exit 3, declared
+as an unknown code so the producer unit does not fail on it; 2026-12-06).
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
 
