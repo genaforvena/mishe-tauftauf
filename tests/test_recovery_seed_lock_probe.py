@@ -94,7 +94,7 @@ def test_stuck_stamped_holder_over_bound_fails_not_unknown(tmp_path: Path) -> No
     finally:
         holder.kill()
         holder.wait(timeout=10)
-    assert row["ok"] is False
+    assert row["ok"] is False, row
     assert row["holder_age"] > 120.0
     assert "stuck holder suspected" in row["reason"]
 
