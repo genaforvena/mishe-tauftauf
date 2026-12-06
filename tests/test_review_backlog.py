@@ -59,6 +59,31 @@ def test_merged_review_is_green(tmp_path):
     assert '0 of 1' in lines[0]
 
 
+def test_inconclusive_review_is_owed_not_merged(tmp_path):
+    """An unknown verdict merged the review but cleared nothing: RED, named apart, not a stale failure."""
+    record(tmp_path, pending=False, error='old quota failure')
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'inconclusive'
+    body['review_retry_state'] = 'scheduled in 83485s'
+    path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert '1 of 1' in lines[0] and 'owe a review' in lines[0]
+    assert any('no clear verdict (1 release' in line and SHA[:12] in line for line in lines)
+    assert not any('newest unreviewed' in line for line in lines)
+
+
+def test_clear_review_is_still_green(tmp_path):
+    record(tmp_path, pending=False)
+    path = tmp_path / 'work' / 'releases' / f'{SHA}-1.json'
+    body = json.loads(path.read_text())
+    body['review_state'] = 'clear'
+    path.write_text(json.dumps(body))
+    code, _ = backlog.evaluate(tmp_path, NOW)
+    assert code == 0
+
+
 def test_live_rung_is_red_and_names_the_reason_and_next_rung(tmp_path):
     record(tmp_path, due=NOW + 3600, state='scheduled in 3600s',
            error="Command '['python', '-m', 'mishe_tauftauf.wall_review']' returned non-zero exit "

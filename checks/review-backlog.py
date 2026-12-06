@@ -67,9 +67,15 @@ def _records(site: Path) -> list[dict]:
 
 
 def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
-    """One of merged, payment, rung, overdue, stranded or exhausted for a delivered record."""
+    """One of merged, inconclusive, payment, rung, overdue, stranded or exhausted for a delivered record.
+
+    ``inconclusive`` is a review that merged with an ``unknown`` verdict: the reviewer
+    lacked the evidence to clear the patch (2026-12-06: 116 delivered records). It is
+    not a clear review, so it stays owed; the ladder does not retry it because the
+    answer was received, so only a re-run with the missing evidence can settle it.
+    """
     if record.get("review_pending") is not True:
-        return "merged"
+        return "inconclusive" if record.get("review_state") == "inconclusive" else "merged"
     if record.get("review_retry_state") == "exhausted":
         return "exhausted"
     # A past-due subscription is a dead lane, not a lost rung: the ladder has
@@ -112,13 +118,15 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if not delivered:
         return 3, ["no delivered release record; nothing to judge"]
 
-    pending, broken, payment = [], [], []
+    pending, broken, payment, inconclusive = [], [], [], []
     for record in delivered:
         state = classify(record, now, grace)
         if state == "merged":
             continue
         pending.append(record)
-        if state == "payment":
+        if state == "inconclusive":
+            inconclusive.append(record)
+        elif state == "payment":
             # Its reason is the provider's own sentence: name the release and let
             # the reader see that only a human payment moves this lane.
             payment.append(record)
@@ -130,14 +138,20 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     # release reads "1 of 1" rather than "2 of 2".
     pending_shas = {r.get("sha") for r in pending}
     delivered_shas = {r.get("sha") for r in delivered}
-    lines = [f"{len(pending_shas)} of {len(delivered_shas)} delivered release(s) owe an unmerged review"]
-    newest = max(pending, key=lambda r: r.get("delivered_at") or r.get("created_at") or 0) if pending else None
+    lines = [f"{len(pending_shas)} of {len(delivered_shas)} delivered release(s) owe a review"]
+    # The newest failure reason describes a failed call; an inconclusive record's
+    # error is stale (its call succeeded), so it is named in its own line below.
+    unmerged = [r for r in pending if r not in inconclusive]
+    newest = max(unmerged, key=lambda r: r.get("delivered_at") or r.get("created_at") or 0) if unmerged else None
     if newest is not None:
         lines.append(f"newest unreviewed release {str(newest.get('sha'))[:12]}: {_reason(newest)}")
-    dues = [r["review_retry_due"] for r in pending if isinstance(r.get("review_retry_due"), (int, float))]
+    dues = [r["review_retry_due"] for r in unmerged if isinstance(r.get("review_retry_due"), (int, float))]
     dues = [d for d in dues if d > now]
     if dues:
         lines.append(f"next rung {_when(min(dues))}, {len(dues)} rung(s) armed")
+    if inconclusive:
+        shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in inconclusive[:8])
+        lines.append(f"reviewer returned no clear verdict ({len(inconclusive)} release(s), missing evidence): {shas}")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
