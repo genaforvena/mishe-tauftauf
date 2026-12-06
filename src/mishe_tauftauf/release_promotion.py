@@ -392,9 +392,14 @@ def reload_units(timeout=30):
 DUAL_PROBE = "mishe-dual-probe.service"
 
 
-def _probe_fields(timeout=30):
+def dual_probe_unit(prefix="mishe"):
+    """Each plant installs its own ``<prefix>-dual-probe.service``; plants share one user manager."""
+    return f"{prefix}-dual-probe.service" if prefix != "mishe" else DUAL_PROBE
+
+
+def _probe_fields(timeout=30, prefix="mishe"):
     """Dual-probe show; the observer passes the budget left, so 30 s is only the standalone ceiling."""
-    out = subprocess.check_output(["systemctl", "--user", "show", DUAL_PROBE, "-p", "FragmentPath", "-p", "ActiveState"],
+    out = subprocess.check_output(["systemctl", "--user", "show", dual_probe_unit(prefix), "-p", "FragmentPath", "-p", "ActiveState"],
                                   text=True, timeout=timeout)
     return release_boundary.unit_fields(out)
 
@@ -433,19 +438,23 @@ def ensure_dual_probe(home, unit_dir=None):
 PROBE_STALE_S = 300
 
 
-def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None):
-    """Doctor reasons the root-fs probe is not live from its installed unit with fresh samples; [] when healthy."""
+def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None, prefix="mishe"):
+    """Doctor reasons the root-fs probe is not live from its installed unit with fresh samples; [] when healthy.
+
+    ``prefix`` names the plant's own probe unit: a plant doctor must not read the main plant's probe as its own.
+    """
     unit_dir = Path(unit_dir) if unit_dir else Path.home() / ".config/systemd/user"
-    durable = unit_dir / DUAL_PROBE
+    unit = dual_probe_unit(prefix)
+    durable = unit_dir / unit
     problems = []
     if not durable.is_file():
         problems.append(f"root-fs probe: installed unit {durable} missing")
     try:
-        fields = _probe_fields(timeout=boundary.deadline_left(deadline, 30, "root-fs probe")) if fields is None else fields
+        fields = _probe_fields(timeout=boundary.deadline_left(deadline, 30, "root-fs probe"), prefix=prefix) if fields is None else fields
     except (OSError, subprocess.SubprocessError) as exc:
         return problems + [f"root-fs probe: systemctl unreadable ({type(exc).__name__})"]
     if fields.get("ActiveState") != "active":
-        problems.append(f"root-fs probe: {DUAL_PROBE} ActiveState={fields.get('ActiveState', 'UNKNOWN')}")
+        problems.append(f"root-fs probe: {unit} ActiveState={fields.get('ActiveState', 'UNKNOWN')}")
     if durable.is_file() and fields.get("FragmentPath") != str(durable):
         problems.append(f"root-fs probe: loaded fragment {fields.get('FragmentPath', 'UNKNOWN')!r} is not the installed unit")
     now = time.time() if now is None else now

@@ -102,3 +102,24 @@ def test_probe_timeout_is_red_not_green(tmp_path, monkeypatch):
     monkeypatch.setattr(rp, "_probe_fields", slow)
     out = rp.probe_problems(home, unit_dir, now=NOW)
     assert any("systemctl unreadable" in p for p in out)
+
+
+def test_plant_doctor_reads_its_own_probe_not_the_main_one(tmp_path, monkeypatch):
+    """Two plants share one user manager: a plant's dead probe must not be hidden by the main probe being active."""
+    import subprocess
+
+    home, unit_dir = _site(tmp_path, unit=False)
+    (unit_dir / "m2shell-dual-probe.service").write_text("[Unit]\n")
+    (unit_dir / "mishe-dual-probe.service").write_text("[Unit]\n")
+    state = {"mishe-dual-probe.service": "active", "m2shell-dual-probe.service": "inactive"}
+
+    def show(argv, text=True, timeout=None):
+        unit = argv[argv.index("show") + 1]
+        return f"FragmentPath={unit_dir / unit}\nActiveState={state[unit]}\n"
+
+    monkeypatch.setattr(subprocess, "check_output", show)
+    out = rp.probe_problems(home, unit_dir, now=NOW, prefix="m2shell")
+    assert any("m2shell-dual-probe.service ActiveState=inactive" in p for p in out)
+    assert rp.probe_problems(home, unit_dir, now=NOW) == []
+    state["m2shell-dual-probe.service"] = "active"
+    assert rp.probe_problems(home, unit_dir, now=NOW, prefix="m2shell") == []
