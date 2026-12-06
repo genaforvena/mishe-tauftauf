@@ -84,3 +84,18 @@ def test_unreadable_cgroup_is_unknown(tmp_path, capsys):
     code = throttle.main(["--slice", str(tmp_path / "missing"), "--state", str(tmp_path / "s.json"), "--now", "1"])
     assert code == 3
     assert "cannot read cpu.stat" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("state_text", [
+    '{"at": 100}',                                   # dict without the counter keys
+    '{"at": 100, "nr_periods": "x", "nr_throttled": 0, "throttled_usec": 0}',  # non-numeric
+    '{"at": true, "nr_periods": 0, "nr_throttled": 0, "throttled_usec": 0}',  # bool is not a sample
+    '[1, 2, 3]',                                     # not a dict
+])
+def test_malformed_previous_state_is_unknown_not_traceback(tmp_path, capsys, state_text):
+    d = _slice(tmp_path, 0, 0)
+    state = tmp_path / "state.json"
+    state.write_text(state_text)
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    assert code == 3
+    assert capsys.readouterr().out.startswith("UNKNOWN")

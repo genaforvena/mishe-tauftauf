@@ -62,13 +62,23 @@ def read_quota(slice_dir: str) -> str | None:
         return None
 
 
+STATE_KEYS = ("at", "nr_periods", "nr_throttled", "throttled_usec")
+
+
 def load_state(path: str) -> dict | None:
+    """The previous sample, or None when it is missing or not a usable sample (UNKNOWN, exit 3)."""
     try:
         with open(path) as handle:
             state = json.load(handle)
-        return state if isinstance(state, dict) else None
     except (OSError, ValueError):
         return None
+    if not isinstance(state, dict):
+        return None
+    for key in STATE_KEYS:
+        value = state.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+    return state
 
 
 def save_state(path: str, state: dict) -> None:
