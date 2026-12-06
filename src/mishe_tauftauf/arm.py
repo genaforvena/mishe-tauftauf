@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import os
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 import time
@@ -91,9 +93,25 @@ def replacement_lock(lock: Path | None, *, timeout: float | None = None):
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"next-due lock {lock} held after {wait:.1f}s; arming skipped")
+                    holder = _lock_holder_record(lock)
+                    raise TimeoutError(f"next-due lock {lock} held after {wait:.1f}s; arming skipped"
+                                       + (f" (holder {holder})" if holder else ""))
                 time.sleep(LOCK_POLL_SECONDS)
+        # Name the holder for the next waiter: a timeout then says who held the lock, not just that it did.
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"pid={os.getpid()} since={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
+                     f"argv={' '.join(sys.argv)[:200]}\n")
+        handle.flush()
         yield
+
+
+def _lock_holder_record(lock: Path) -> str:
+    """The holder line the current lock owner wrote, or '' when unreadable (diagnostic only)."""
+    try:
+        return lock.read_text(errors="replace").strip()[:300]
+    except OSError:
+        return ""
 
 
 def _pending_next_instant(base: str) -> float | None:

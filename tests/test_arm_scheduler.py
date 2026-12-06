@@ -252,6 +252,28 @@ def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_pat
         holder.close()
 
 
+def test_lock_timeout_names_the_holder(monkeypatch, tmp_path):
+    """A timeout must say which process held the lock, so the next incident is attributable."""
+    lock = tmp_path / "next-due.lock"
+    with arm.replacement_lock(lock):
+        pass                                   # a holder that wrote its record and released
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    holder.seek(0)
+    holder.truncate()
+    holder.write("pid=4242 since=2026-12-06T21:51:00Z argv=produce ci\n")
+    holder.flush()
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.1)
+    try:
+        try:
+            with arm.replacement_lock(lock):
+                raise AssertionError("a held lock must time out")
+        except TimeoutError as exc:
+            assert "pid=4242" in str(exc) and "produce ci" in str(exc)
+    finally:
+        holder.close()
+
+
 def test_replacement_lock_proceeds_after_holder_releases(tmp_path):
     """Bounded polling must still serialise a contending arm behind the holder."""
     import threading
