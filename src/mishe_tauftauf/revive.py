@@ -142,7 +142,10 @@ class Result:
     rearmed: bool = False                                # a trip was cleared by this pass or since the last sample
 
     def say(self, text: str) -> None:
+        # Streamed as each phase happens: a run that is killed by its start timeout (2026-12-06 04:48Z
+        # rearm, 15 min silent) must leave its progress in the journal, not only a final print.
         self.lines.append(text)
+        print(text, file=sys.stderr, flush=True)
 
 
 def probe(h: Host) -> Probe:
@@ -564,8 +567,7 @@ def main(argv=None) -> int:
     args = b.arguments(argv)
     result = run(Host(args.home, args.repo), auto=args.auto, dry_run=args.dry_run,
                  diagnosis=args.diagnosis)
-    print('\n'.join(result.lines))
-    return result.code
+    return result.code          # lines were already streamed to stderr by Result.say
 
 
 if __name__ == '__main__':
