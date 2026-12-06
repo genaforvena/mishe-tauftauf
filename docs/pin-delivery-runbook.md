@@ -142,7 +142,11 @@ repeatedly exceeds its deadline to the engine-route owner (steward) with the
 ledger's outcome rates; route a lock that survives a finished wake to the
 dispatch owner (genome). A `review_pending` record with a `wall_review` error
 such as a provider weekly limit is a separate asynchronous-review failure: it
-has its own retry ladder and is not a cause of `delivery-busy`.
+has its own retry ladder and is not a cause of `delivery-busy`. When the site's
+`patch-review.json` names a `codex_probe_report` (or `MISHE_WALL_CODEX_PROBE` is
+set), `wall_review` retries that one patch through the codex reader after the
+claude reader fails; a complete codex answer counts, while any `unknown` row
+re-raises the claude failure and the record stays `review_pending`.
 
 ## When the `wait` stage dominates
 
