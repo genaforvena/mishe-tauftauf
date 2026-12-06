@@ -94,8 +94,8 @@ credential becomes available.
 A wake's *settlement* is its recorded close: the yield, or the failure that stands in for it when no yield was written.
 A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
 *engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The
-*soft deadline* is the time the engine is asked to finish by; the *hard cap* is the time it is cut at, which
-is later only while the run is still producing output. The *idle gap* is how long the engine may go without
+*soft deadline* is the time the engine is asked to finish by; the *hard cap* is an absolute ceiling, counted from the
+start, that no run passes, even while it is still producing output. The *idle gap* is how long the engine may go without
 producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
 quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
 at most 3 distinct calls reads as a loop, and its output is not progress.
