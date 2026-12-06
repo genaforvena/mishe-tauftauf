@@ -168,6 +168,18 @@ PYTHONPATH_ENV = "PYTHONPATH"
 #: The directory the published record store lives in, relative to the home.
 RECORDS_DIR = "records"
 
+#: Where the scan keeps what it already learned about each record: outside the
+#: site, under the user's cache directory, one file per site home. The check
+#: writes nothing into the site. Records are written once, so a record whose
+#: size and mtime are unchanged is not read again; only new records cost a read.
+RECORD_CACHE_VERSION = 1
+
+
+def _record_cache_path(home: Path) -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    key = hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:16]
+    return base / "mishe-bound-evidence" / ("records-%s.json" % key)
+
 
 class Undecidable(Exception):
     """The check lacks the evidence to decide, and says so."""
@@ -502,6 +514,77 @@ def commit_time(repo: Path, commit: str) -> float | None:
         return None
 
 
+def _record_row(record: Path) -> dict | None:
+    """The bound row a record carries, or None when it carries none."""
+    try:
+        payload = json.loads(record.read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(payload, dict) or payload.get("kind") != "wall-outcome":
+        return None
+    body = payload.get("payload")
+    if not isinstance(body, dict):
+        return None
+    evidence = body.get("evidence")
+    if not isinstance(evidence, dict):
+        return None
+    path = evidence.get("path")
+    digest = evidence.get("sha256")
+    if not isinstance(path, str) or not isinstance(digest, str):
+        return None
+    return {"path": path, "sha256": digest}
+
+
+def _wall_outcome_rows(home: Path, directory: Path) -> list[tuple[float, str, str]]:
+    """(published mtime, evidence path, digest) for each bound row on the store.
+
+    Every record is looked at once. The answer for each record name is kept in
+    the home's cache keyed by its size and mtime, so a later run reads only the
+    records written since. A cache that cannot be read or written only costs
+    time: the scan falls back to reading the store, and never changes a row.
+    """
+    cache_path = _record_cache_path(home)
+    try:
+        cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        entries = cached.get("entries") if isinstance(cached, dict) else None
+        if cached.get("version") != RECORD_CACHE_VERSION or not isinstance(entries, dict):
+            entries = {}
+    except (OSError, ValueError, AttributeError):
+        entries = {}
+    fresh: dict[str, dict] = {}
+    rows: list[tuple[float, str, str]] = []
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json"):
+            continue
+        record = directory / name
+        try:
+            st = record.stat()
+        except OSError:
+            continue
+        signature = [st.st_size, st.st_mtime_ns]
+        entry = entries.get(name)
+        if not isinstance(entry, dict) or entry.get("sig") != signature:
+            try:
+                entry = {"sig": signature, "row": _record_row(record)}
+            except OSError:
+                # An unreadable record is skipped and not remembered, as the
+                # uncached scan skipped it: a transient read must not stick.
+                continue
+        fresh[name] = entry
+        row = entry.get("row")
+        if isinstance(row, dict):
+            rows.append((st.st_mtime, row["path"], row["sha256"]))
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        handle, tmp = tempfile.mkstemp(dir=cache_path.parent, prefix=".bound-records-")
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump({"version": RECORD_CACHE_VERSION, "entries": fresh}, out)
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+    return rows
+
+
 def standing_loss(home: Path, since: float | None,
                   copy_since: float | None = None) -> dict:
     """The bound rows whose bytes no longer match the digest they recorded.
@@ -533,24 +616,7 @@ def standing_loss(home: Path, since: float | None,
     held = 0
     unheld_pre_store = 0
     unheld_after_store = 0
-    for record in sorted(directory.glob("*.json")):
-        try:
-            payload = json.loads(record.read_text(encoding="utf-8"))
-            published = record.stat().st_mtime
-        except (OSError, ValueError):
-            continue
-        if not isinstance(payload, dict) or payload.get("kind") != "wall-outcome":
-            continue
-        body = payload.get("payload")
-        if not isinstance(body, dict):
-            continue
-        evidence = body.get("evidence")
-        if not isinstance(evidence, dict):
-            continue
-        path = evidence.get("path")
-        digest = evidence.get("sha256")
-        if not isinstance(path, str) or not isinstance(digest, str):
-            continue
+    for published, path, digest in _wall_outcome_rows(home, directory):
         if since is not None and published < since:
             continue
         target = Path(path)

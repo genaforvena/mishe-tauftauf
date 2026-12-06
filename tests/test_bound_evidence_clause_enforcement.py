@@ -359,3 +359,34 @@ def test_no_publishable_root_is_unknown(tmp_path, monkeypatch):
     assert mod.candidate_roots(home) == {}
     rc = mod.main(["--home", str(home), "--repo", str(REPO)])
     assert rc == 3
+
+
+def _load_check():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bound_check_under_test", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_record_scan_cache_follows_record_changes(tmp_path, monkeypatch):
+    """The cached scan reads a record again only when its size or mtime changes."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    home = tmp_path / "site"
+    (home / "records").mkdir(parents=True)
+    target = tmp_path / "bound.txt"
+    target.write_text("bytes", encoding="utf-8")
+    _write_record(home, "a.json", target, _digest(target))
+    (home / "records" / "b.json").write_text(json.dumps({"kind": "other"}), encoding="utf-8")
+    check = _load_check()
+    first = check._wall_outcome_rows(home, home / "records")
+    assert [(p, d) for _, p, d in first] == [(str(target), _digest(target))]
+    assert check._record_cache_path(home).is_file()
+    # A changed record (different size) is read again and its new digest is seen.
+    _write_record(home, "a.json", target, "0" * 64)
+    second = check._wall_outcome_rows(home, home / "records")
+    assert [(p, d) for _, p, d in second] == [(str(target), "0" * 64)]
+    # A corrupt cache is ignored, not trusted.
+    check._record_cache_path(home).write_text("not json", encoding="utf-8")
+    third = check._wall_outcome_rows(home, home / "records")
+    assert [(p, d) for _, p, d in third] == [(str(target), "0" * 64)]
