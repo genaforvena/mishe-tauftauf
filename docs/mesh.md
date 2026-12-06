@@ -71,12 +71,11 @@ The eight built-in signals are easy to misread from their names alone:
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
-RED when the scheduler's single next-due timer is missing; it is UNKNOWN when
-its check cannot decide, for example when `next-due.lock` is held past its
-20-second wait — a wedged holder fails visibly as UNKNOWN rather than blocking
-arming until the unit start timeout (2026-11-30). It is also UNKNOWN for a few
-seconds after the due time has passed, before the re-arm is visible (exit 3, declared
-as an unknown code so the producer unit does not fail on it; 2026-12-06).
+RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
+its check cannot decide: when `next-due.lock` is still held after a 20-second
+wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
+start timeout. It is also UNKNOWN for a few seconds after the due time has
+passed, until the re-arm becomes visible.
 
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
@@ -87,8 +86,7 @@ three, and when the analysers fall behind the oldest queued segment is dropped
 and counted. Dropped audio is not counted as covered. Its coverage is the share
 of the last hour's wall time that was analysed, and it reads UNKNOWN, not GREEN,
 when its heartbeat is missing, stale or stopped. Two analysis workers run because
-one could not keep up with the 7-second hop (2026-12-06 measurement: median 12.7 s
-per segment).
+one could not keep up with the 7-second hop (measured median: 12.7 s per segment).
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
 
