@@ -571,8 +571,10 @@ the planner consumes decoded values.
   create or respawn it.
 - When the outer `plants` server is missing, the restorer starts it in its own transient
   `systemd-run --user --scope` unit under `mishe-plants.slice`, so it survives the restorer's
-  oneshot unit exiting. If `systemd-run` is unavailable, it falls back to launching `tmux`
-  directly.
+  oneshot unit exiting. A scope that died and stayed loaded in `failed` state (for example after
+  an OOM kill) would block the new unit with "already loaded", so the restorer first runs
+  `systemctl --user reset-failed` for that one scope name. If `systemd-run` is unavailable, it
+  falls back to launching `tmux` directly, with no scope and no reset.
 - A run with nothing to do prints `nothing to restore`. A run right after a successful apply
   should act on nothing, unless a restorable pane has died again.
 
