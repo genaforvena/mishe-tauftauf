@@ -58,6 +58,10 @@ MIN_WALL_S = 600  # coverage reads WARMING until this much wall time has been ob
 COVERAGE_MIN = 0.5  # coverage under this reads RED (target: at least half of wall time observed)
 EXIT_GREEN, EXIT_RED, EXIT_UNKNOWN = 0, 2, 4
 QUEUE_MAX = 3
+# Measured 2026-12-06 (last hour, 218 analysed segments): median classify 12.7 s per 7 s hop with
+# one worker; every gap over 8 s followed a segment that took over 7 s. Two workers halve the
+# queue's service time, so the drop-oldest policy sheds less audio.
+WORKERS = 2
 STATUS_EVERY = 30.0
 STATUS_NAME = "audio-listener-status.json"
 STALE_S = 120.0
@@ -412,8 +416,10 @@ def listen(args: argparse.Namespace) -> int:
         return 3
     ledger = Ledger()
     q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
-    th = threading.Thread(target=worker, args=(q, ledger, site, vocab, args.room, args.device), daemon=True)
-    th.start()
+    threads = [threading.Thread(target=worker, args=(q, ledger, site, vocab, args.room, args.device),
+                                daemon=True) for _ in range(WORKERS)]
+    for th in threads:
+        th.start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
@@ -421,8 +427,10 @@ def listen(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        offer(q, None, ledger)
-        th.join(timeout=60)
+        for _ in threads:
+            offer(q, None, ledger)  # one stop sentinel per worker
+        for th in threads:
+            th.join(timeout=60)
         write_status(site, status_doc(ledger, "STOPPED"))
     return 0
 
