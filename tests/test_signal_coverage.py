@@ -41,6 +41,11 @@ def observed(sigdir, name, value="GREEN", *, at=NOW - 60, state="OK", seen=None)
 
 
 def _clear_systemctl(monkeypatch):
+    # A readable systemctl with no failed units: /bin/true exits 0 and prints nothing.
+    monkeypatch.setenv("MISHE_SYSTEMCTL_BIN", "/bin/true")
+
+
+def _unreadable_systemctl(monkeypatch):
     monkeypatch.setenv("MISHE_SYSTEMCTL_BIN", "/nonexistent-systemctl")
 
 
@@ -339,11 +344,11 @@ def test_failing_producer_unit_is_red(tmp_path, monkeypatch):
 
 
 def test_unreadable_systemctl_is_reported_not_assumed(tmp_path, monkeypatch):
-    _clear_systemctl(monkeypatch)
+    _unreadable_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"healthy": register_entry()})
     observed(sigdir, "healthy", seen=NOW - 60)
     code, report = mod.run(home, NOW, sigdir=sigdir)
-    assert code == 0
+    assert code == 3 and report["verdict"] == "UNKNOWN"
     assert any("unit state unmeasured" in n for n in report["counts"]["notes"])
 
 

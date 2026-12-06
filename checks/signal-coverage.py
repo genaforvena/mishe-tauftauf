@@ -545,7 +545,8 @@ def run(home: Path, now: float, *, repo: Path | None = None,
         counts["notes"].append("UNKNOWN disposition hygiene metric: "
                                f"{unreadable_dispositions} unreadable record(s)")
 
-    verdict = RED if causes else GREEN
+    # An unreadable unit state is UNKNOWN, never GREEN: a failing producer may be hidden behind it.
+    verdict = RED if causes else (UNKNOWN if unit_note else GREEN)
     event = _event_digest(identities) if causes else None
     report = {"verdict": {GREEN: "GREEN", RED: "RED", UNKNOWN: "UNKNOWN"}[verdict],
               "counts": counts, "causes": causes,
