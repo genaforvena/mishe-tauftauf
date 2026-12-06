@@ -313,6 +313,15 @@ def summary(res):
             f"p {p} vs day-shift null, {h['joined']} buckets, {h['active']} active")
 
 
+def aggregate_line(results):
+    """The one line the duty prints: the phone vantage, and the router-station verdict when it is the only current read."""
+    phone, router = results["redmi10"], results["router-station"]
+    line = summary(phone)
+    if phone["state"] == "UNKNOWN" and router["state"] != "UNKNOWN":
+        line += f" | router-station vantage is current: {router['state']} (its line follows)"
+    return line
+
+
 def archive_router(site, src=None, client=ROUTER_CLIENT):
     """Append the named client's rows from network/router.jsonl to the senses archive, once per poll.
 
@@ -378,7 +387,10 @@ def main(argv=None):
         res = run(args.site, args.log if vantage == "redmi10" else None, now, vantage)
         write_result(args.site, vantage, res)
         results[vantage] = res
-        print(summary(res) if vantage == "redmi10" else f"[{vantage}] " + summary(res))
+    print(aggregate_line(results))
+    for vantage in VANTAGES:
+        if vantage != "redmi10":
+            print(f"[{vantage}] " + summary(results[vantage]))
     return 3 if results[args.vantage]["state"] == "UNKNOWN" else 0
 
 

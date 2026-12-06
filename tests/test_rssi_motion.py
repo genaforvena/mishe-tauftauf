@@ -217,3 +217,21 @@ def test_router_archive_keeps_each_poll_once_and_only_the_named_client(tmp_path)
     assert all([c["name"] for c in k["clients"]] == ["Redmi-10"] for k in kept)
     buckets, newest = rm.read_router(dest, T0)
     assert newest == T0 + 900
+
+
+def test_aggregate_line_names_the_current_router_verdict_when_phone_is_unknown():
+    m = rm
+    phone = {"state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
+    router = {"state": "SIGNAL", "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.6, "level_dev": 0.5},
+                                           "p_shift_null": {"std": 0.04}, "best_variance_feature": "std",
+                                           "joined": 80, "active": 9}}
+    line = m.aggregate_line({"redmi10": phone, "router-station": router})
+    assert line.startswith("rssi-motion: UNKNOWN newest RSSI row is 999 s old")
+    assert "router-station vantage is current: SIGNAL" in line
+    # when the phone vantage is current, the line is only its own summary
+    fresh = dict(router, state="NO_SIGNAL")
+    phone_ok = {"state": "NO_SIGNAL", "house": router["house"]}
+    assert "router-station" not in m.aggregate_line({"redmi10": phone_ok, "router-station": fresh})
+    # and when neither vantage is current, the phone reason stands alone
+    dead = {"state": "UNKNOWN", "reason": "log missing"}
+    assert m.aggregate_line({"redmi10": phone, "router-station": dead}) == "rssi-motion: UNKNOWN newest RSSI row is 999 s old"
