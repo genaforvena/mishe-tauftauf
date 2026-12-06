@@ -604,12 +604,14 @@ Two corrections follow:
   is a generator; `classify_outcomes` consumes it, so the same pass through
   the tape appears under both wrappers. The old table counted it twice.
 - **The `classify_outcomes` row named a dead caller.** The old table
-  attributed the read to "the `_settle_outcome_join` call". In the current
-  tree `_settle_outcome_join` has **no production caller**: an AST walk of
-  `discovery.py` finds zero references to the name, and a repo-wide grep
-  finds only its definition, one test, and an old worktree copy
-  (`.claude/worktrees/budget-stale-window/`). The read it was credited with
-  is really taken by `_coord_dm_disposition_age`.
+  attributed the read to "the `_settle_outcome_join` call". At the time of
+  that measurement `_settle_outcome_join` had **no production caller**: an
+  AST walk of `discovery.py` found zero references to the name, and a
+  repo-wide grep found only its definition, one test, and an old worktree
+  copy (`.claude/worktrees/budget-stale-window/`). The read it was credited
+  with is really taken by `_coord_dm_disposition_age`. The function and its
+  test were then removed (commit `ba10fd52c`, "discovery: remove dead
+  `_settle_outcome_join`"), so the name no longer exists in `src/`.
 
 The cold read's call site also moved with S2.1: it was `_mind_treadmill`
 before that commit and is `_mind_artifact_recurrence` after, because S2.1
@@ -921,7 +923,9 @@ baseline B must beat rather than compete with it.
   read fails: then the fallback is wrong and the readers must not share.
 - The dead `_settle_outcome_join` is shown to be reachable by a caller this
   tree does not have: then it is live work, not dead code, and it must be
-  measured again before any slice is taken against it.
+  measured again before any slice is taken against it. (Moot for this tree:
+  the function was deleted in `ba10fd52c`; reopening the question means
+  restoring it from history, not measuring it in place.)
 
 ### 10.9 S0 measured: the pathlib churn is real, and it is Python's, not Rust's
 
