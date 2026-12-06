@@ -382,8 +382,13 @@ def test_record_scan_cache_follows_record_changes(tmp_path, monkeypatch):
     first = check._wall_outcome_rows(home, home / "records")
     assert [(p, d) for _, p, d in first] == [(str(target), _digest(target))]
     assert check._record_cache_path(home).is_file()
-    # A changed record (different size) is read again and its new digest is seen.
+    # A changed record is read again and its new digest is seen. The digest
+    # swap keeps the size, so the mtime is moved explicitly: two writes within
+    # one filesystem timestamp tick would otherwise share a cache signature.
+    record = home / "records" / "a.json"
+    before = record.stat().st_mtime_ns
     _write_record(home, "a.json", target, "0" * 64)
+    os.utime(record, ns=(before + 2_000_000_000, before + 2_000_000_000))
     second = check._wall_outcome_rows(home, home / "records")
     assert [(p, d) for _, p, d in second] == [(str(target), "0" * 64)]
     # A corrupt cache is ignored, not trusted.
