@@ -121,6 +121,20 @@ class DeviceDetector(unittest.TestCase):
         self.assertIn("off the Wi-Fi (not listed by the router)", msg)
         self.assertNotIn("no ARP answer", msg)
 
+    def test_silent_device_says_when_it_last_answered(self):
+        rows = [row(NOW - 1200, **{"iMac-Rozalia": {"ok": True, "avg_ms": 4.8, "loss_pct": 0.0}}),
+                row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply"}})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("iMac-Rozalia last answered", msg)
+        self.assertIn("(20 min ago)", msg)
+
+    def test_silent_device_never_answered_says_nothing_extra(self):
+        rows = [row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply"}})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertNotIn("last answered", msg)
+
     def test_no_rows_is_unknown(self):
         self.assertEqual(care.devices_state([], NOW)[0], 3)
 

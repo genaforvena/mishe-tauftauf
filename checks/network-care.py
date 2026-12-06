@@ -542,16 +542,40 @@ def load(home):
     return code
 
 
+def last_answer_phrase(rows, name, now, horizon=86400.0):
+    """When one device last answered a ping within the horizon, in plain words ("" when never)."""
+    last = None
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("ts"), (int, float)):
+            continue
+        ts = row["ts"]
+        if ts > now or now - ts > horizon:
+            continue
+        devs = row.get("devices")
+        result = devs.get(name) if isinstance(devs, dict) else None
+        if isinstance(result, dict) and result.get("ok") is True and (last is None or ts > last):
+            last = ts
+    if last is None:
+        return ""
+    return (f"{name} last answered {time.strftime('%H:%MZ', time.gmtime(last))} "
+            f"({int((now - last) // 60)} min ago)")
+
+
 def devices_state(rows, now):
     """Return 0 GREEN when all replies are usable, or 3 UNKNOWN with the reason."""
     readings, _, problem = nb.device_ping_sample(rows, now)
     if problem:
         return 3, f"network-care: {problem}"
     entries = sorted(readings.items())
-    problems = [f"{name} {problem}" for name, result in entries
-                if (problem := nb.device_ping_plain_problem(result))]
-    if problems:
-        return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")"
+    silent = [(name, problem) for name, result in entries
+              if (problem := nb.device_ping_plain_problem(result))]
+    if silent:
+        problems = [f"{name} {problem}" for name, problem in silent]
+        # Say when each silent device last answered, so "asleep since 02:21Z" is distinguishable
+        # from "never answered in the last day". Plain text only; no addresses.
+        seen = [t for name, _ in silent if (t := last_answer_phrase(rows, name, now))]
+        tail = ("; " + "; ".join(seen)) if seen else ""
+        return 3, "network-care: per-device ping UNKNOWN (" + "; ".join(problems) + ")" + tail
     parts = []
     for name, res in entries:
         plain = f"{name} {res['avg_ms']:.1f} ms burst avg"
