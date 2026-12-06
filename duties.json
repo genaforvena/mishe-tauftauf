@@ -853,6 +853,12 @@
       "every": 300,
       "timeout": 45,
       "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
       "resolver": "genome",
       "replaces": [],
       "covers": "due-time wakes are armed for this site: RED when there is a recorded due time and no timer in this site's next-due namespace, or the units-installed marker is missing; UNKNOWN when next-due.json or systemd cannot be read"
