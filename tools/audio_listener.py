@@ -299,7 +299,11 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             w.setframerate(ah.RATE)
             w.writeframes(seg.pcm)
         row["rms"], row["samples"] = ah.rms_of_wav(wav)
+        started = time.monotonic()
         classify(wav, row, vocab, site, TINY, BASE)
+        # Classify wall time per segment: compare with SEG_S to see whether the
+        # single worker can keep up (drop-oldest sheds audio when it cannot).
+        row["elapsed_s"] = round(time.monotonic() - started, 2)
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, wave.Error) as exc:
         row["status"] = "UNKNOWN"
         row["reason"] = f"{type(exc).__name__}: {str(exc)[:200]}"

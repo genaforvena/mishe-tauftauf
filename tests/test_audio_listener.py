@@ -263,3 +263,15 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert al.main(["hint", "--site", str(site)]) == al.EXIT_GREEN
     path.unlink()
     assert al.main(["hint", "--site", str(site)]) == al.EXIT_HINT_UNKNOWN
+
+
+def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
+    rows = []
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
+    clock = iter([100.0, 115.5])
+    monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(al, "classify", lambda wav, row, v, site, spot, confirm: row.update(status="NO_SPEECH"))
+    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert rows[-1]["elapsed_s"] == 15.5
