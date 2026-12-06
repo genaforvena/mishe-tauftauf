@@ -11,7 +11,7 @@ phone samplers:
 - camera: mean light, its minimum and maximum, and a motion number (how much the picture changed
   between consecutive frames); counts of blind and unavailable captures
 - audio: how many listening windows, the median and 90th-percentile loudness, and a count of
-  each classification the listener gave (silent, no speech, no hint, hint, ...)
+  each row status the listener wrote (`HINT`, `NO_HINT`, `NO_SPEECH`, `SPOT_UNCONFIRMED`, `SILENT_OR_DROPPED`, `UNKNOWN`)
 - phones: counts of good, stale and unknown readings per device, motion of the device, battery,
   and a mean light reading (`lux_mean`) where the device's stream reports `lux` — Redmi10's does,
   Note3's never does (see below)
