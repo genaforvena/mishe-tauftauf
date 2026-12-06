@@ -433,7 +433,9 @@ def hhmm(epoch):
 
 
 CONTAINMENT_SKIP = "ConditionPathExists=!/var/lib/mishe-containment/tripped"
-PROBE_UNITS = ("mishe-producer-network-probe", "mishe-producer-network-devices")
+# Every network producer is skipped by the same containment guard, so a gap in any reading
+# (probe, router, wifi, uplink, ...) is explained by the same skip lines.
+NETWORK_UNIT_PREFIX = "mishe-producer-network-"
 _pause_cache = {}
 
 
@@ -453,13 +455,13 @@ def containment_pause(a, b):
         until = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(b + 60))
         # Containment can produce thousands of skip lines for unrelated producers. Filter in
         # journalctl so a gap lookup returns only the network evidence this line can use.
-        relevant = r"mishe-producer-network-(probe|devices)\.service.*ConditionPathExists=!/var/lib/mishe-containment/tripped"
+        relevant = r"mishe-producer-network-[a-z-]+\.service.*ConditionPathExists=!/var/lib/mishe-containment/tripped"
         run = subprocess.run(["nice", "-n", "10", "journalctl", "-t", "systemd", "--grep", relevant,
                               "--since", since, "--until", until, "--no-pager", "-o", "short-iso"],
                              capture_output=True, text=True, errors="replace", timeout=8)
         if run.returncode == 0:
             for line in run.stdout.splitlines():
-                if CONTAINMENT_SKIP not in line or not any(u in line for u in PROBE_UNITS):
+                if CONTAINMENT_SKIP not in line or NETWORK_UNIT_PREFIX not in line:
                     continue
                 stamp = nb.utc_epoch(line[:25].replace("+00:00", "Z")) if len(line) > 25 else None
                 if stamp is None or not (a <= stamp <= b):
