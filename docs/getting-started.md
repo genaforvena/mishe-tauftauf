@@ -45,8 +45,7 @@ already initialized site in another checkout, set `MISHE_SEED_HOME` to that
 site's absolute path instead and skip `mishe init`; the install script uses
 the selected site's `bin/` directory.
 
-`init` alone is not enough: the tape (the shared message log), records and signal readers are Rust binaries (the signal readers are the programs that read each producer's stored reading) that
-refuse to run (they *fail closed*: stop rather than guess) until the install script has put them, each with a checksum record (its sha256 hash, a fingerprint of the exact file), in the site's `bin/`.
+`init` alone is not enough. The tape (the shared message log), the records writer and the signal readers (the programs that read each producer's stored reading) are Rust binaries. Each one refuses to run (it *fails closed*: it stops rather than guesses) until the install script has put it in the site's `bin/` with a checksum record (its sha256 hash, a fingerprint of the exact file).
 
 The site (`SITE_HOME`, the directory `$MISHE_SEED_HOME` points to) holds everything
 local (walls, signals, chat, wake files) and is never committed. A *wall* is a role's
