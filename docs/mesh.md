@@ -88,7 +88,7 @@ A *mind* is a persistent identity for a role, such as Genome (which pushes `main
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
 recorded hand-back, with its result.
-Before a wake dispatch opens, the engine router must admit at least one candidate.
+Before a wake dispatch opens, the engine router (the step that picks which model runner may take a wake) must admit at least one candidate.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
