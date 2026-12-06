@@ -109,7 +109,7 @@ def replacement_lock(lock: Path | None, *, timeout: float | None = None):
 def _lock_holder_record(lock: Path) -> str:
     """The holder line the current lock owner wrote, or '' when unreadable (diagnostic only)."""
     try:
-        return lock.read_text(errors="replace").strip()[:300]
+        return lock.read_text(errors="replace").replace("\n", " ")[:300]
     except OSError:
         return ""
 
