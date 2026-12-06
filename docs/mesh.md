@@ -78,6 +78,18 @@ arming until the unit start timeout (2026-11-30). It is also UNKNOWN for a few
 seconds after the due time has passed, before the re-arm is visible (exit 3, declared
 as an unknown code so the producer unit does not fail on it; 2026-12-06).
 
+The household audio listener (`tools/audio_listener.py`) is a long-running
+process, not a timer. It keeps one microphone stream open and cuts it into
+8-second segments that advance 7 seconds, so it hears almost the whole time
+rather than sampling. Each segment is checked for the hint word, and only hint
+lines keep text. Capture never waits for analysis: segments wait in a queue of
+three, and when the analysers fall behind the oldest queued segment is dropped
+and counted. Dropped audio is not counted as covered. Its coverage is the share
+of the last hour's wall time that was analysed, and it reads UNKNOWN, not GREEN,
+when its heartbeat is missing, stale or stopped. Two analysis workers run because
+one could not keep up with the 7-second hop (2026-12-06 measurement: median 12.7 s
+per segment).
+
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
 
 The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the pane's HOST GUARD line names the trip.
