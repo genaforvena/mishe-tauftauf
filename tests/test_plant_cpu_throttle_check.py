@@ -1,0 +1,86 @@
+"""checks/plant-cpu-throttle.py: throttle share from two cpu.stat samples, never GREEN on a gap.
+
+Uses a fake cgroup directory so the test does not depend on the host's real quota.
+"""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "plant_cpu_throttle", REPO / "checks/plant-cpu-throttle.py"
+)
+throttle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(throttle)
+
+
+def _slice(tmp_path, periods, throttled, usec=0, quota="300000 100000"):
+    d = tmp_path / "plants.slice"
+    d.mkdir(exist_ok=True)
+    (d / "cpu.stat").write_text(
+        f"usage_usec 1\nuser_usec 1\nsystem_usec 0\nnr_periods {periods}\n"
+        f"nr_throttled {throttled}\nthrottled_usec {usec}\n"
+    )
+    (d / "cpu.max").write_text(quota + "\n")
+    return d
+
+
+def test_first_run_is_unknown_and_writes_state(tmp_path, capsys):
+    d = _slice(tmp_path, 1000, 500)
+    state = tmp_path / "state.json"
+    assert throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"]) == 3
+    assert "no previous sample" in capsys.readouterr().out
+    saved = json.loads(state.read_text())
+    assert saved["nr_throttled"] == 500 and saved["at"] == 100.0
+
+
+def test_binding_quota_is_fail(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice(tmp_path, 1200, 700, usec=50_000_000)  # 200 periods, 200 throttled
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 2
+    assert out.startswith("FAIL: quota bound in 200 of 200 periods (100%)")
+
+
+def test_unthrottled_quota_is_ok(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice(tmp_path, 1200, 502)  # 2 of 200 periods
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    assert code == 0
+    assert capsys.readouterr().out.startswith("OK: quota bound in 2 of 200 periods (1%)")
+
+
+def test_stale_previous_sample_is_unknown(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    d = _slice(tmp_path, 9000, 9000)
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "5000"])
+    assert code == 3
+    assert "previous sample is" in capsys.readouterr().out
+
+
+def test_counter_reset_is_unknown(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    d = _slice(tmp_path, 10, 1)
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    assert code == 3
+    assert "went backwards" in capsys.readouterr().out
+
+
+def test_unreadable_cgroup_is_unknown(tmp_path, capsys):
+    code = throttle.main(["--slice", str(tmp_path / "missing"), "--state", str(tmp_path / "s.json"), "--now", "1"])
+    assert code == 3
+    assert "cannot read cpu.stat" in capsys.readouterr().out

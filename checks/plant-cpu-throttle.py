@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Detector: the plant slice is CPU-throttled by its own quota (cause, not symptom).
+
+On 2026-12-06 the plant's producers hit TimeoutStartSec (60 s) while waiting for CPU.
+The slice's cgroup quota (cpu.max, 300000/100000 = 3 cores) was binding: the kernel
+throttled it in most periods. No signal saw that cause; producers only reported their
+own "Failed with result 'timeout'" after the fact. This check reads the cumulative
+cpu.stat counters of the plant slice and reports the share of enforcement periods in
+which the quota bound, measured between this run and the previous one.
+
+State: one JSON file (--state) holding the previous sample. The first run, a stale
+previous sample, or counters that went backwards are UNKNOWN, never GREEN.
+
+Exit status:
+  0  quota bound in less than FAIL_FRACTION of the periods since the last sample
+  2  quota bound in at least FAIL_FRACTION of the periods (the plant is CPU-starved)
+  3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+# Provisional threshold: 2026-12-06 the slice was throttled in most periods during
+# producer timeouts. Tune from the recorded series; it is not yet a grounded number.
+FAIL_FRACTION = 0.25
+DEFAULT_SLICE = (
+    "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
+    "mishe.slice/mishe-plants.slice"
+)
+MAX_SAMPLE_GAP_S = 900.0
+
+
+def default_slice() -> str:
+    return DEFAULT_SLICE.format(uid=os.getuid())
+
+
+def read_cpu_stat(slice_dir: str) -> dict[str, int] | None:
+    try:
+        with open(os.path.join(slice_dir, "cpu.stat")) as handle:
+            values = {}
+            for line in handle:
+                parts = line.split()
+                if len(parts) == 2 and parts[1].lstrip("-").isdigit():
+                    values[parts[0]] = int(parts[1])
+    except OSError:
+        return None
+    needed = ("nr_periods", "nr_throttled", "throttled_usec")
+    if not all(key in values for key in needed):
+        return None
+    return {key: values[key] for key in needed}
+
+
+def read_quota(slice_dir: str) -> str | None:
+    try:
+        with open(os.path.join(slice_dir, "cpu.max")) as handle:
+            return handle.read().strip()
+    except OSError:
+        return None
+
+
+def load_state(path: str) -> dict | None:
+    try:
+        with open(path) as handle:
+            state = json.load(handle)
+        return state if isinstance(state, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_state(path: str, state: dict) -> None:
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as handle:
+        json.dump(state, handle)
+    os.replace(tmp, path)
+
+
+def decide(previous: dict | None, current: dict, now: float) -> tuple[int, str]:
+    """Return (exit code, line) for the sample `current` taken at wall time `now`."""
+    if previous is None:
+        return 3, "UNKNOWN: no previous sample; the throttle share needs two samples"
+    gap = now - float(previous.get("at", 0.0))
+    if gap <= 0 or gap > MAX_SAMPLE_GAP_S:
+        return 3, f"UNKNOWN: previous sample is {gap:.0f}s old (limit {MAX_SAMPLE_GAP_S:.0f}s)"
+    periods = current["nr_periods"] - int(previous["nr_periods"])
+    throttled = current["nr_throttled"] - int(previous["nr_throttled"])
+    if periods < 0 or throttled < 0:
+        return 3, "UNKNOWN: cpu.stat counters went backwards (cgroup reset?)"
+    if periods == 0:
+        return 3, "UNKNOWN: no enforcement periods since the previous sample"
+    fraction = throttled / periods
+    stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
+    line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
+            f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
+    if fraction >= FAIL_FRACTION:
+        return 2, ("FAIL: " + line + "; plant producers wait for CPU and time out "
+                   "(2026-12-06: 300% quota, producers hit TimeoutStartSec)")
+    return 0, "OK: " + line
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--slice", default=None, help="cgroup directory of the plant slice")
+    parser.add_argument("--state", required=True, help="JSON file holding the previous sample")
+    parser.add_argument("--now", type=float, default=None, help="wall time (tests)")
+    args = parser.parse_args(argv)
+    slice_dir = args.slice or default_slice()
+    now = args.now if args.now is not None else time.time()
+    current = read_cpu_stat(slice_dir)
+    if current is None:
+        print(f"UNKNOWN: cannot read cpu.stat of {slice_dir}")
+        return 3
+    previous = load_state(args.state)
+    code, line = decide(previous, current, now)
+    quota = read_quota(slice_dir)
+    save_state(args.state, {"at": now, **current, "cpu_max": quota})
+    print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
