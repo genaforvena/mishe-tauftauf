@@ -575,6 +575,11 @@ the planner consumes decoded values.
   an OOM kill) would block the new unit with "already loaded", so the restorer first runs
   `systemctl --user reset-failed` for that one scope name. If `systemd-run` is unavailable, it
   falls back to launching `tmux` directly, with no scope and no reset.
+- Panes start in the pinned release. When the site is known, the restorer takes the resolved
+  `runtime/current` pin as the working directory of each pane it creates, not the checkout that ran
+  the helper. A restore run from another checkout would otherwise leave a view outside
+  `SITE/releases`, which the `outer-pane-code` duty flags RED. With no site set it falls back to
+  its own checkout.
 - A run with nothing to do prints `nothing to restore`. A run right after a successful apply
   should act on nothing, unless a restorable pane has died again.
 
