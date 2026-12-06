@@ -1773,6 +1773,25 @@
       "replaces": []
     },
     {
+      "name": "plants-scope-memory-headroom",
+      "command": [
+        "{python}",
+        "{repo}/checks/plants-scope-memory-headroom.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 300,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [],
+      "resolver": "health",
+      "covers": "the inner plants tmux server scope's peak memory against its MemoryMax cap (512M). The 2026-12-06 04:34Z kill came with no signal before the cap; the scope's peak is kept for its whole life, so RED names a scope that has already reached 90% of its cap, and UNKNOWN names a scope that is not running or has no readable cap instead of reporting it GREEN",
+      "replaces": []
+    },
+    {
       "name": "human-inbound-relayed",
       "command": [
         "{python}",
