@@ -1260,7 +1260,7 @@ def _seed_settle_result_mix(home: Path) -> dict[str, object]:
         return unknown(f"wake records unreadable: {exc}")
     for path in paths:
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            record = recovery_io.read_json(path)
         except (OSError, ValueError):
             return unknown(f"invalid wake record: {path.name}")
         result = record.get("result") if isinstance(record, dict) else None
