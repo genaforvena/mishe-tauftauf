@@ -589,6 +589,16 @@ def device_ping_plain_problem(result):
     A device the newest router read does not list has left the Wi-Fi: it keeps its own words, because
     "no ARP answer" alone reads the same for a powered-on device that dropped ARP.
     """
+    problem = _device_ping_base_problem(result)
+    if problem is None:
+        return None
+    if isinstance(result, dict) and result.get("wifi") == "ASSOCIATED":
+        # Associated on the router yet silent on the LAN: present, probably asleep, not gone.
+        problem += ", still on Wi-Fi"
+    return problem
+
+
+def _device_ping_base_problem(result):
     problem = device_ping_reply_problem(result)
     if problem is None:
         return None

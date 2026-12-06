@@ -121,6 +121,16 @@ class DeviceDetector(unittest.TestCase):
         self.assertIn("off the Wi-Fi (not listed by the router)", msg)
         self.assertNotIn("no ARP answer", msg)
 
+    def test_associated_silent_device_says_still_on_wifi(self):
+        """Associated on the router but no ARP answer: present and probably asleep, said once, in the
+        detector's line as well as the window's."""
+        rows = [row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply",
+                                                  "neigh": "FAILED", "wifi": "ASSOCIATED"}})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("iMac-Rozalia not answering the LAN (no ARP answer), still on Wi-Fi", msg)
+        self.assertNotIn("no reply (no reply)", msg)
+
     def test_silent_device_says_when_it_last_answered(self):
         rows = [row(NOW - 1200, **{"iMac-Rozalia": {"ok": True, "avg_ms": 4.8, "loss_pct": 0.0}}),
                 row(NOW - 60, **{"iMac-Rozalia": {"ok": False, "why": "no reply"}})]

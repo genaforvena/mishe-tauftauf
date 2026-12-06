@@ -1050,7 +1050,7 @@ def devices_line(now=None):
         problem = nb.device_ping_plain_problem(result)
         if problem:
             if isinstance(result, dict) and result.get("wifi") == "ASSOCIATED":
-                problem += ", still on Wi-Fi"
+                # "still on Wi-Fi" comes from device_ping_plain_problem; only the counters are added here.
                 if name in frozen:
                     # Frozen counters cannot tell a sleeping device from a dead link: stay neutral.
                     problem += (f", router counters unchanged over the last {FROZEN_READS} reads"
