@@ -155,7 +155,7 @@ def _capability(probe_path, cli):
     return {'cli_sha256':probe['cli_sha256'],'probe_sha256':hashlib.sha256(Path(probe_path).read_bytes()).hexdigest(),'boundary':'read-only OS sandbox and disabled execution host, not empty tool catalog'}
 
 
-def review(request, probe_path=None, timeout=180, cli='codex'):
+def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS):
     unknown={'version':1,'input_hash':request.get('input_hash',''),'results':[{'id':q['id'],'verdict':'unknown','reason':'Checker unavailable.','evidence':[]} for q in request.get('questions',[])]}
     try:
         encoded=json.dumps(request,ensure_ascii=False,allow_nan=False).encode()
@@ -173,7 +173,7 @@ def review(request, probe_path=None, timeout=180, cli='codex'):
         with tempfile.TemporaryDirectory(prefix='mishe-private-review-') as temporary:
             directory=Path(temporary)
             schema=directory/'response-schema.json';schema.write_text(json.dumps(response_schema(request)))
-            instructions=directory/'review-instructions.txt';instructions.write_text(INSTRUCTIONS)
+            instructions=directory/'review-instructions.txt';instructions.write_text(instruction_text)
             stdout,stderr=_invoke(command(schema,directory,instructions,cli),encoded,timeout)
         stderr_lines = stderr.splitlines()
         disabled_host_errors = [line for line in stderr_lines if line.endswith(DISABLED_HOST_STDERR)]
