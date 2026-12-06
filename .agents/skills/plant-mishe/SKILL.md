@@ -48,6 +48,30 @@ checkout: this is not an OS sandbox.
 Nothing calls a model while the hold is on. `doctor` must exit 0; if it does not, read
 what it says and repair that rather than continuing.
 
+## 3b. Signals wired and observed
+
+Signals are how the plant sees itself: each producer writes a reading, and each reading
+has a subscriber. Before the first wake, check the signal layer, read-only:
+
+```sh
+export MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
+./bin/mishe signal show ci                                    # a reading, or UNKNOWN, never silent
+python3 checks/signal-coverage.py --home "$MISHE_SEED_HOME"   # exit 0 GREEN, 2 RED, 3 UNKNOWN
+systemctl --user list-timers 'mishe-producer-*' --no-pager   # producer timers are scheduled
+```
+
+Read the coverage result, not only its exit code. `unheard` (a signal file with no
+registry entry) and `unmeasured` (registered, never observed) name a producer or
+subscriber that is not wired. `failing-producer` names a failed `mishe-producer-*` unit:
+read `journalctl --user -u <unit>` and repair it. A missing unit or an unreadable
+`systemctl` is UNKNOWN, never GREEN. A RED that stays unattended is routed to the
+signal's subscriber by the duty, so confirm that duty exists before handing back.
+
+Mind windows: after the first wake, each tmux window that runs a mind should have a
+bottom pane (two panes, top and bottom). Check with
+`tmux list-panes -t SESSION:WINDOW`; a single-pane mind window is a broken view, not a
+pass.
+
 ## 4. First wake
 
 Create one bounded, real piece of work, release the hold, and follow it through:
