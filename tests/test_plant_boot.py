@@ -52,3 +52,11 @@ def test_inner_tmux_server_launches_under_managed_plants_slice(tmp_path):
     assert plant_boot.INNER_TMUX_SLICE in MANAGED_PLANT_SLICES
     assert '--property=MemoryMax=1G' in argv
     assert not any(a == '--slice=mishe.slice' for a in argv)
+
+
+def test_outer_plants_server_launches_in_its_own_scope():
+    from mishe_tauftauf.plant_boot import outer_launch_argv, OUTER_SCOPE
+    argv = outer_launch_argv()
+    assert argv[0] == 'systemd-run' and '--scope' in argv
+    assert f'--unit={OUTER_SCOPE}' == '--unit=mishe-tmux-server-plants.scope'
+    assert '--slice=mishe-plants.slice' in argv

@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -29,6 +30,32 @@ def inner_launch_argv(home, artifact):
             '--home', str(home), '--artifact', str(artifact)]
 
 
+OUTER_SCOPE = 'mishe-tmux-server-plants.scope'
+
+
+def outer_launch_argv():
+    """systemd-run prefix giving the outer plants tmux server its own scope under the plants slice.
+
+    Same unit name and bounds as tools/tmux_restore.py start_server, which the memory-headroom
+    detector reads. A plain new-session would live in the calling unit's cgroup (plant-mishe-ui)."""
+    return ['systemd-run', '--user', '--scope', '--quiet', f'--slice={INNER_TMUX_SLICE}',
+            f'--unit={OUTER_SCOPE}', '--property=MemoryMax=1G', '--property=TasksMax=256',
+            '--property=CPUQuota=50%']
+
+
+def start_outer_server(outer, command, env):
+    """Create the outer 'plants' session, scoped when systemd-run is available (plain otherwise)."""
+    prefix = outer_launch_argv() if shutil.which('systemd-run') else []
+    if prefix:
+        # A failed scope of the same name blocks the transient unit ("already loaded").
+        subprocess.run(['systemctl', '--user', 'reset-failed', OUTER_SCOPE], capture_output=True, text=True)
+    res = subprocess.run([*prefix, 'tmux', '-S', outer, 'new-session', '-d', '-s', 'plants', '-n', 'op', command],
+                         env=env, text=True, capture_output=True)
+    if res.returncode != 0:
+        raise RuntimeError(f'outer plants server failed to start: {res.stderr.strip() or res.returncode}')
+    return res
+
+
 def presentation(home):
     config = read_json(Path(home) / 'presentation.json')
     if not config or set(config['active']) != roles.declared(home):
@@ -50,7 +77,7 @@ def layout(home, artifact, *, outer, inner, command=None, inner_setup=True):
         setup(inner, config['session'], home, config['active'] + config['resting'], command=command,
               view_command=[sys.executable, str(artifact / 'view-host.py')])
     if 'plants' not in tmux('list-sessions', '-F', '#{session_name}', check=False).splitlines():
-        tmux('new-session', '-d', '-s', 'plants', '-n', 'op', shlex.join(command or ['/bin/bash']))
+        start_outer_server(outer, shlex.join(command or ['/bin/bash']), env)
     adapter = str(Path.home() / '.local/bin/mishe-tmux-views')
     commands = {
         'op': command or ['/bin/bash'],
