@@ -1086,8 +1086,22 @@ def test_camera_bias_reports_near_constant_bedroom(tmp_path):
     site = _bias_site(tmp_path, _bias_activity([(10, 20), (11, 10)], []))
     line = mt.camera_room_bias_line(site, NOW)
     assert "bedroom busier in 100% of 30 shared buckets" in line
-    assert "it leads in all 2 measured hours (2 of them occupied)" in line
+    assert "it leads in all 2 measured hours" in line
     assert "near-constant, not a person signal" in line
+
+
+def test_camera_bias_counts_only_measured_hours(tmp_path):
+    # hour 12 has 2 buckets (< CAMERA_BIAS_MIN_HOUR_N) and leans living room: not measured, no flip
+    site = _bias_site(tmp_path, _bias_activity([(10, 20), (11, 10)], [(12, 2)]))
+    line = mt.camera_room_bias_line(site, NOW)
+    assert "it leads in all 2 measured hours" in line
+    assert "occupied" not in line
+
+
+def test_camera_bias_unknown_when_no_hour_is_measured(tmp_path):
+    site = _bias_site(tmp_path, _bias_activity([(10, 2)], [(11, 2)]))
+    line = mt.camera_room_bias_line(site, NOW)
+    assert "UNKNOWN" in line
 
 
 def test_camera_bias_names_the_flip_hour(tmp_path):
