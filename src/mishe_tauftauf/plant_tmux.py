@@ -153,5 +153,8 @@ def setup(socket: str, session: str, home: Path, roles, *, command=None, view_co
         if role in ('git', 'wakes'):
             tmux('set-option', '-w', '-t', target, 'remain-on-exit', 'on')
         if expected == 2:
-            tmux('select-layout', '-t', target, 'even-vertical')
+            # The top pane is the human-readable view (wall, signals, mail); an even split left it
+            # 11 rows and cut it to "[view excerpt]". Give the top pane the larger share.
+            tmux('set-option', '-w', '-t', target, 'main-pane-height', '65%')
+            tmux('select-layout', '-t', target, 'main-horizontal')
     return tmux('list-panes', '-s', '-t', session, '-F', '#{window_name}|#{pane_id}')
