@@ -69,3 +69,36 @@ Show the person how to inspect it (`mishe doctor`, `systemctl --user list-units 
 (`mishe sync --uninstall`). Report anything failed, missing or still unverified,
 including that the host guard may need its own configuration for a plant with no
 tmux session.
+
+## 6. A second plant on a host that already runs one
+
+Step 1's "stop if units exist" is for the same site. A different plant in another checkout is allowed, but
+it is another node: never touch the first plant's units, files or slices. Verified recipe (the `gk` plant,
+2026-12-06; the older `reproducibility-tail` plant is the template):
+
+1. **Checksum first, check last.** `sha256sum` every other plant's unit files before and after; they must be
+   byte-identical. Never run a bare `mishe sync` (it renders the default `mishe-*` namespace); use a
+   per-plant `tools/release-sync.sh` that passes `--prefix`, `--unit-dir` and the plant's own release.
+2. **Fork the release.** The wake/arm/doctor code hardcodes `mishe-` unit names and the role names `health`
+   and `genome`. Copy a working fork's release into `SITE/releases/SHA`, point `runtime/current` at it and
+   patch: `MARKER`, `prefix`, `TIMER_UNIT`, `*-wake@`, and the default resolvers (`failure.py`
+   `DEFAULT_RESOLVER`/`FALLBACK_RESOLVER`, the `doctor` signal's subscriber in `units.py`) to a role the plant
+   really has, or those signals have no listener. Record the patches in `docs/release-fork.md`.
+3. **Wrapper and init.** Write `SITE/bin/mishe` exporting `PYTHONPATH` (the release `src`) and `MISHE_SEED_HOME`,
+   run `env -u MISHE_TAUFTAUF_HOME SITE/bin/mishe init`, delete the default charters, write your own, and set
+   `engines/ROLE.json`. Copy the sha-recorded Rust binaries into `SITE/bin`.
+4. **Host limits.** Give the plant its own slice plus the `host-containment.conf` copy and a `zzzz-own-slice.conf`
+   drop-in. Every plant's path unit holds one inotify instance: if `max_user_instances` is exhausted new path
+   units fail with "Too many open files" (`/etc/sysctl.d/90-*` can silently override a later-intended raise).
+   Raising it needs root; send the command to the human, do not work around a classifier denial.
+5. **Duties.** A duty's `{repo}` is the pinned release, not the checkout: copy `checks/*.py` into the release
+   (`release-sync.sh`) and address anything else as `{home}/..`. Add the plant's own `push-lag`, a quality-gate
+   duty, `ci` (builtin) and `signal-coverage`, each resolved by a role that exists.
+6. **Run the doctor as the unit runs it** (`PYTHONPATH` = the release `src`); without it the main plant's code
+   is imported and every unit reads as foreign-generated. Give the plant its own root-fs probe.
+7. **Read `value`, not `state`.** A signal's `state: OK` only means it was observed; `value` is GREEN or RED.
+   Exercise each detector with a controlled failure and confirm missing monitoring reads UNKNOWN.
+8. **Long-lived helpers run as units.** A tmux server started from a wake dies with its cgroup: start it with
+   `systemd-run --user --slice=PLANT-plants.slice -p Type=forking`. Role windows have two panes (live view,
+   output log).
+9. **Do not repeat manual producer starts**: the host guard's burst of 3 per 300 s turns them into failures.
