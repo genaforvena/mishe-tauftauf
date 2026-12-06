@@ -56,7 +56,7 @@ has a subscriber. Before the first wake, check the signal layer, read-only:
 ```sh
 export MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 ./bin/mishe signal show ci                                    # a reading, or UNKNOWN, never silent
-python3 checks/signal-coverage.py --home "$MISHE_SEED_HOME"   # exit 0 GREEN, 2 RED, 3 UNKNOWN
+env PYTHONPATH=src python3 checks/signal-coverage.py --home "$MISHE_SEED_HOME"   # exit 0 GREEN, 2 RED, 3 UNKNOWN
 systemctl --user list-timers 'mishe-producer-*' --no-pager   # producer timers are scheduled
 ```
 
