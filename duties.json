@@ -563,7 +563,7 @@
         "--home",
         "{home}"
       ],
-      "every": 120,
+      "every": 150,
       "timeout": 60,
       "max_age": 600,
       "unknown_codes": [
