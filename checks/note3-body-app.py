@@ -118,9 +118,10 @@ def node_comments(boundary: Path, now: float, node: str = NODE) -> list:
 
     Two facts, each read from the same single boundary file:
 
-    * a frozen cursor: the server stopped advancing the app's sequence, which
-      happens when the app stops sending samples at all, not when it merely
-      stops delivering them; and
+    * a frozen cursor: the server stopped advancing the app's sequence. That is
+      consistent with the app having stopped sending samples, but also with a
+      session that sends nothing by design (collect-only) or a failed delivery
+      path, so it is named as a frozen sequence, not as proof the app is dead; and
     * the durable node-state record the host last published (OFF/ON_*/UNKNOWN),
       which is only meaningful while it is fresh — a stale one is reported as
       UNKNOWN, never as a broken app, because no fresh observation supports it.
@@ -134,8 +135,9 @@ def node_comments(boundary: Path, now: float, node: str = NODE) -> list:
         age = delivery.get("cursor_age_seconds")
         when = (f"{age / 86400:.1f} days ago" if isinstance(age, (int, float)) and age >= 0
                 else "at an unknown time")
-        comments.append(f"the cursor froze at {cursor}, {when}: the app stopped sending "
-                        "samples, not just delivering them")
+        comments.append(f"the cursor froze at {cursor}, {when}: the app's sequence "
+                        "stopped advancing (a stopped app, a collect-only session or a "
+                        "failed delivery path all fit)")
 
     state = observations.get("node_state") or {}
     status = str(state.get("status") or "")

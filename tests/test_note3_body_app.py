@@ -119,16 +119,18 @@ def test_main_writes_the_state_file_and_returns_red(tmp_path):
     assert not state.with_suffix(".json.tmp").exists()   # written through a rename, not in place
 
 
-def test_a_frozen_cursor_is_named_when_the_stream_is_red(tmp_path):
-    # the real 2026-11-30 case: the app stopped sending samples at all, and the
-    # boundary's own channel_delivery block says the cursor froze
+def test_a_frozen_cursor_is_named_without_claiming_the_app_is_dead(tmp_path):
+    # the real case (found 2026-12-07): the cursor froze while the app was alive in a
+    # collect-only session that sends no HTTP by design, so a frozen sequence must be
+    # named as ambiguous, not as proof that the app stopped sending samples
     path = _boundary(tmp_path, light=NOW - 47.6 * 86400, rssi=NOW - 47.6 * 86400,
                      cursor=265956,
                      delivery={"reason": "cursor-freeze", "cursor_age_seconds": 46.1 * 86400})
     code, lines = nb.evaluate(path, NOW)
     assert code == 2
     assert "cursor froze at 265956" in lines[0] and "46.1 days ago" in lines[0]
-    assert "stopped sending" in lines[0]
+    assert "collect-only" in lines[0]
+    assert "stopped sending" not in lines[0]
 
 
 def test_a_stale_node_state_is_unknown_not_off_in_the_red_reason(tmp_path):
