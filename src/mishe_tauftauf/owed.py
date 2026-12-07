@@ -30,18 +30,22 @@ class Snapshot:
     consumed: list = field(default_factory=list)
     tape_seq: int = 0
     spontaneous_only: bool = False
+    owed_at: dict = field(default_factory=dict)      # name -> when a non-OK edge last owed a wake
+    damped: list = field(default_factory=list)
 
     def to_json(self) -> dict:
         return {"reasons": self.reasons, "held": self.held, "inbox_ns": self.inbox_ns,
                 "signal_revs": self.signal_revs, "consumed": self.consumed,
-                "tape_seq": self.tape_seq, "spontaneous_only": self.spontaneous_only}
+                "tape_seq": self.tape_seq, "spontaneous_only": self.spontaneous_only,
+                "owed_at": self.owed_at}
 
     @classmethod
     def from_json(cls, data: dict) -> "Snapshot":
         return cls(list(data.get("reasons", [])), list(data.get("held", [])),
                    int(data.get("inbox_ns", 0)), dict(data.get("signal_revs", {})),
                    list(data.get("consumed", [])),
-                   int(data.get("tape_seq", 0)), data.get("spontaneous_only") is True)
+                   int(data.get("tape_seq", 0)), data.get("spontaneous_only") is True,
+                   dict(data.get("owed_at", {})))
 
 
 def inbox_path(home, role: str) -> Path:
@@ -140,8 +144,26 @@ def check(home, role: str, *, now: float) -> Snapshot:
                 # only when the reading is actionable: not OK (silence, expiry or a failed read), or a
                 # fresh OK reading whose verdict word is RED or UNKNOWN (signal-coverage, DM #304212:
                 # a fresh RED is observation state OK, so the state test alone never woke its resolver).
-                if entry.get("wake_on", "change") != "state" or _actionable(signal_store.read(home, name, now=now)):
+                state_wake = entry.get("wake_on", "change") == "state"
+                reading = signal_store.read(home, name, now=now)
+                if not state_wake or _actionable(reading):
+                    # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
+                    # registered reoffer of that wake, is recorded as damped, not owed. A different value is a
+                    # different fault and always owes. Recovery (OK) edges still owe, so the resolver sees the close.
+                    # owed_at holds [when, value, reason] of the last owed non-OK edge; a damped or recovery edge keeps it.
+                    # A reason that changed is a new fault even when the value word is the same (RED with a new cause).
+                    last = cursor.get("owed_at", {}).get(name)
+                    reoffer = entry.get("reoffer")
+                    if (_actionable(reading) and reoffer and last is not None
+                            and last[1:] == [reading.value, reading.reason] and now - last[0] < float(reoffer)):
+                        snap.damped.append(name)
+                        snap.owed_at[name] = last
+                        continue
                     snap.reasons.append(f"signal:{name}")
+                    if _actionable(reading):
+                        snap.owed_at[name] = [now, reading.value, reading.reason]
+                    elif last is not None:
+                        snap.owed_at[name] = last
     spontaneous_allowed = None
     spontaneous_count = 0
     for item in intentions.list_(home, role):
@@ -217,7 +239,7 @@ def advance(home, role: str, snap: Snapshot, *, now: float | None = None) -> Non
     """
     now = time.time() if now is None else now
     write_json(cursor_path(home, role), {"inbox_ns": snap.inbox_ns, "signals": _settled_signal_revs(home, snap, now=now),
-                                         "tape_seq": snap.tape_seq})
+                                         "owed_at": dict(snap.owed_at), "tape_seq": snap.tape_seq})
     listed = intentions.list_(home, role)
     consumed = set(snap.consumed)
     pairs = {e["pair"] for e in listed if e["id"] in consumed and e.get("pair")}

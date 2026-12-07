@@ -390,3 +390,111 @@ def test_mid_wake_recovery_of_a_retired_signal_keeps_the_snapshot_rev(tmp_path):
     owed.advance(tmp_path, "health", snap, now=102.0)
     cursor = read_json(tmp_path / "cursors" / "health.json")
     assert cursor["signals"] == {"probe": 1}
+
+
+def test_flapping_change_signal_is_damped_within_reoffer(tmp_path):
+    """A RED/OK flapper owes its first RED and the recovery, then stays silent inside the reoffer window."""
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t")
+    snap = owed.check(tmp_path, "genome", now=100.0)
+    assert snap.reasons == ["signal:flap"]
+    owed.advance(tmp_path, "genome", snap, now=100.0)
+    store.observe(tmp_path, "flap", "GREEN", now=200.0, source="t")
+    snap = owed.check(tmp_path, "genome", now=200.0)
+    assert snap.reasons == ["signal:flap"]                      # recovery still owes
+    owed.advance(tmp_path, "genome", snap, now=200.0)
+    store.observe(tmp_path, "flap", "RED", now=300.0, source="t")
+    snap = owed.check(tmp_path, "genome", now=300.0)
+    assert snap.reasons == [] and snap.damped == ["flap"]       # flap inside reoffer of the wake at t=100
+    owed.advance(tmp_path, "genome", snap, now=300.0)
+    store.observe(tmp_path, "flap", "RED: second flap", now=4000.0, source="t")  # reoffer elapsed: owes
+    assert owed.check(tmp_path, "genome", now=4000.0).reasons == ["signal:flap"]
+
+
+def test_sustained_red_first_edge_owes_without_reoffer_history(tmp_path):
+    store.register(tmp_path, "down", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "down", "RED", now=100.0, source="t")
+    assert owed.check(tmp_path, "genome", now=100.0).reasons == ["signal:down"]
+
+
+def test_a_different_red_inside_reoffer_owes_a_new_fault(tmp_path):
+    """Counterexample (Genome, DM 310233): a RED with a new reason is a new fault, not a flap."""
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=100.0), now=100.0)
+    store.observe(tmp_path, "flap", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=200.0), now=200.0)
+    store.observe(tmp_path, "flap", "RED", now=300.0, source="t", reason="NEW fault B")
+    snap = owed.check(tmp_path, "genome", now=300.0)
+    assert snap.reasons == ["signal:flap"] and snap.damped == []
+
+
+def test_same_value_new_reason_inside_reoffer_owes(tmp_path):
+    """Field-review counterexample: value RED unchanged, cause changed on a new edge (event), no OK between: owes."""
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t", event="e1", reason="disk fault A")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=100.0), now=100.0)
+    store.observe(tmp_path, "flap", "RED", now=200.0, source="t", event="e2", reason="NEW fault B")
+    snap = owed.check(tmp_path, "genome", now=200.0)
+    assert snap.reasons == ["signal:flap"] and snap.damped == []
+
+
+def test_two_damped_edges_in_a_row_stay_damped_and_keep_anchor(tmp_path):
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t", reason="a")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=100.0), now=100.0)
+    store.observe(tmp_path, "flap", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=200.0), now=200.0)
+    for t in (300.0, 400.0):
+        store.observe(tmp_path, "flap", "RED", now=t, source="t", reason="a")
+        snap = owed.check(tmp_path, "genome", now=t)
+        assert snap.reasons == [] and snap.damped == ["flap"]
+        owed.advance(tmp_path, "genome", snap, now=t)
+        store.observe(tmp_path, "flap", "GREEN", now=t + 50, source="t")
+        owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=t + 50), now=t + 50)
+    store.observe(tmp_path, "flap", "RED", now=500.0, source="t", reason="a")
+    assert owed.check(tmp_path, "genome", now=500.0).damped == ["flap"]
+    store.observe(tmp_path, "flap", "GREEN", now=4200.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=4200.0), now=4200.0)
+    store.observe(tmp_path, "flap", "RED", now=4300.0, source="t", reason="a")
+    assert owed.check(tmp_path, "genome", now=4300.0).reasons == ["signal:flap"]
+
+
+def test_a_damped_flap_keeps_the_reoffer_anchor(tmp_path):
+    """A damped repeat must not reset the window: the same RED after a recovery stays damped until it elapses."""
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=100.0), now=100.0)
+    store.observe(tmp_path, "flap", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=200.0), now=200.0)
+    store.observe(tmp_path, "flap", "RED", now=300.0, source="t")
+    snap = owed.check(tmp_path, "genome", now=300.0)
+    assert snap.damped == ["flap"]
+    owed.advance(tmp_path, "genome", snap, now=300.0)
+    store.observe(tmp_path, "flap", "GREEN", now=400.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=400.0), now=400.0)
+    store.observe(tmp_path, "flap", "RED", now=500.0, source="t")
+    assert owed.check(tmp_path, "genome", now=500.0).damped == ["flap"]
+
+
+def test_flap_damping_survives_the_wake_json_boundary(tmp_path):
+    """Review DM 310282: owed_at must survive to_json -> from_json before advance, as in a real yield."""
+    import json
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+
+    def through_wake(now):
+        snap = owed.check(tmp_path, "genome", now=now)
+        snap = owed.Snapshot.from_json(json.loads(json.dumps(snap.to_json())))
+        owed.advance(tmp_path, "genome", snap, now=now)
+        return snap
+
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t")
+    assert through_wake(100.0).reasons == ["signal:flap"]
+    store.observe(tmp_path, "flap", "GREEN", now=200.0, source="t")
+    assert through_wake(200.0).reasons == ["signal:flap"]
+    store.observe(tmp_path, "flap", "RED", now=300.0, source="t")
+    assert through_wake(300.0).reasons == []                    # damped: not owed across the JSON boundary
+    from mishe_tauftauf.state_files import read_json
+    assert read_json(tmp_path / "cursors" / "genome.json")["owed_at"]["flap"][0] == 100.0  # anchor kept
+    store.observe(tmp_path, "flap", "RED: second flap", now=4000.0, source="t")
+    assert owed.check(tmp_path, "genome", now=4000.0).reasons == ["signal:flap"]
