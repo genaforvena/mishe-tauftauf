@@ -949,7 +949,7 @@ def daylight_lines(now):
         known = [h for h, v in enumerate(vals) if v is not None]
         latest = ("latest %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
         out.append("  DAYLIGHT %-12s %s  %s" % (room, hour_spark(vals, 255.0), latest))
-    out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma" + stale_note(mtime, now))
+    out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the median of all retained days, not today" + stale_note(mtime, now))
     if cam_age:
         out.append("           " + cam_age)
     return out
