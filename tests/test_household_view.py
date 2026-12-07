@@ -107,6 +107,29 @@ def test_daylight_row_shows_each_room_with_missing_hours_as_dots(tmp_path, monke
     assert not any("STALE" in line for line in lines)
 
 
+def test_daylight_row_states_how_many_days_each_hour_rests_on(tmp_path, monkeypatch):
+    import json
+    daylight = tmp_path / "daylight.json"
+    hours = {f"{h:02d}": {"samples": 0, "median_luma": None, "lamp_steps": 0, "days": 0} for h in range(24)}
+    hours["05"] = {"samples": 9, "median_luma": 60.4, "lamp_steps": 0, "days": 12}
+    hours["07"] = {"samples": 4, "median_luma": 68.6, "lamp_steps": 0, "days": 1}
+    daylight.write_text(json.dumps({"rooms": {"living room": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
+    row = next(line for line in lines if "DAYLIGHT living room" in line)
+    assert "days per hour 1-12" in row, lines
+
+
+def test_daylight_day_depth_is_unknown_when_the_curve_has_no_day_count(tmp_path, monkeypatch):
+    import json
+    daylight = tmp_path / "daylight.json"
+    hours = {"07": {"samples": 4, "median_luma": 68.6, "lamp_steps": 0}}
+    daylight.write_text(json.dumps({"rooms": {"living room": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
+    assert any("day depth UNKNOWN" in line for line in lines), lines
+
+
 def test_old_daylight_file_says_stale_not_current(tmp_path, monkeypatch):
     import json
     daylight = tmp_path / "daylight.json"

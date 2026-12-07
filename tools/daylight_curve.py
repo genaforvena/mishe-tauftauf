@@ -79,13 +79,16 @@ def lamp_steps(samples: list[tuple[float, float]]) -> list[float]:
 
 def daylight_by_hour(samples: list[tuple[float, float]], steps: list[float]) -> dict:
     bins: dict[int, list[float]] = defaultdict(list)
+    days: dict[int, set[tuple[int, int]]] = defaultdict(set)
     lamp_counts: dict[int, int] = defaultdict(int)
     for s in steps:
         lamp_counts[time.gmtime(s).tm_hour] += 1
     for t, luma in samples:
         if any(abs(t - s) < LAMP_GUARD_S for s in steps):
             continue
-        bins[time.gmtime(t).tm_hour].append(luma)
+        stamp = time.gmtime(t)
+        bins[stamp.tm_hour].append(luma)
+        days[stamp.tm_hour].add((stamp.tm_year, stamp.tm_yday))
     out = {}
     for hour in range(24):
         vals = bins.get(hour, [])
@@ -93,6 +96,10 @@ def daylight_by_hour(samples: list[tuple[float, float]], steps: list[float]) -> 
             "samples": len(vals),
             "median_luma": round(statistics.median(vals), 1) if vals else None,
             "lamp_steps": lamp_counts.get(hour, 0),
+            # How many distinct UTC days the hour's median summarises: one night
+            # barely moves a median taken over dozens of days, so a thin hour
+            # must be readable as thin rather than as a confident average.
+            "days": len(days[hour]),
         }
     return out
 

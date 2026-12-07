@@ -937,6 +937,30 @@ def hour_spark(values, top):
     return "".join("·" if v is None else SPARK[min(7, int(v / top * 7.999))] for v in values)
 
 
+def _hour_days(hours, h):
+    """Distinct UTC days behind an hour's median; 0 when the curve predates the count."""
+    days = (hours.get("%02d" % h) or {}).get("days")
+    return days if isinstance(days, int) else 0
+
+
+def _day_span(hours, known):
+    """Days behind the shown hours' medians, as a readable range.
+
+    A median over many days barely moves for one odd night, so the reader must
+    see how thin an hour is: the bedroom's night hours rest on a handful of days
+    while its daytime hours rest on dozens. A curve without the count is UNKNOWN
+    about its own depth, never assumed deep.
+    """
+    days = [_hour_days(hours, h) for h in known]
+    if not days:
+        return "days: none"
+    counted = [d for d in days if d]
+    if not counted:
+        return "day depth UNKNOWN (curve has no day count)"
+    lo, hi = min(counted), max(counted)
+    return "days per hour %d-%d" % (lo, hi) if lo != hi else "days per hour %d" % lo
+
+
 def daylight_lines(now):
     data, mtime = read_json_file(DAYLIGHT_FILE)
     if not isinstance(data, dict) or not data.get("rooms"):
@@ -948,7 +972,8 @@ def daylight_lines(now):
         vals = [hours.get("%02d" % h, {}).get("median_luma") for h in range(24)]
         known = [h for h, v in enumerate(vals) if v is not None]
         latest = ("latest %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
-        out.append("  DAYLIGHT %-12s %s  %s" % (room, hour_spark(vals, 255.0), latest))
+        span = _day_span(hours, known)
+        out.append("  DAYLIGHT %-12s %s  %s  %s" % (room, hour_spark(vals, 255.0), latest, span))
     out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the median of all retained days, not today" + stale_note(mtime, now))
     if cam_age:
         out.append("           " + cam_age)

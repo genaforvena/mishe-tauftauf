@@ -49,7 +49,16 @@ def test_empty_hour_is_unknown_not_guessed():
     report = dc.build(rows)
     empty_hour = f"{(dc.time.gmtime(T0).tm_hour + 5) % 24:02d}"
     cell = report["rooms"]["living room"]["hours"][empty_hour]
-    assert cell == {"samples": 0, "median_luma": None, "lamp_steps": 0}
+    assert cell == {"samples": 0, "median_luma": None, "lamp_steps": 0, "days": 0}
+
+
+def test_hour_day_count_counts_distinct_utc_days_not_samples():
+    # Two samples on the same UTC day are one day; a sample 24 h later is a second.
+    day = 86400
+    samples = [(T0, 40.0), (T0 + 60, 50.0), (T0 + day, 60.0)]
+    hours = dc.daylight_by_hour(samples, [])
+    hour = f"{dc.time.gmtime(T0).tm_hour:02d}"
+    assert hours[hour]["samples"] == 3 and hours[hour]["days"] == 2
 
 
 def test_main_writes_daylight_json(tmp_path):
