@@ -269,6 +269,28 @@
       "covers": "no published DEV.to article repeats a paragraph verbatim"
     },
     {
+      "name": "devto-title-duplication",
+      "command": [
+        "{python}",
+        "{repo}/checks/pub-title-duplication.py",
+        "--live",
+        "--env",
+        "{home}/pub/access/devto.env"
+      ],
+      "every": 1800,
+      "timeout": 180,
+      "max_age": 3600,
+      "resolver": "pub",
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "replaces": [],
+      "covers": "no two published DEV.to articles share a title with an identical or truncated copy"
+    },
+    {
       "name": "pub-index-self-claims",
       "command": [
         "{python}",
