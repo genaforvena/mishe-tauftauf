@@ -290,6 +290,32 @@ def test_a_wait_that_overran_its_own_start_is_unknown(tmp_path, capsys):
     code, out = _run(_site(tmp_path, [rec]), capsys)
     assert code == 3 and "has been waiting-for-wakes for 90 min" in out.err
 
+def test_a_wait_within_its_own_activation_hold_is_green(tmp_path, capsys):
+    """A promotion waiting on a wake with a legal 4200 s cap must not read UNKNOWN at minute 61.
+
+    activation_hold_s is the bound the promotion used (the site hard cap plus the quiet poll),
+    so a 66-minute wait within a 72-minute hold is healthy, not stuck.
+    """
+    rec = _rec("waiting-for-wakes", created_at=NOW - 9000, waiting_since=NOW - 4000,
+               activation_hold_s=4320.0, quiet_poll_s=120)
+    code, out = _run(_site(tmp_path, [rec]), capsys)
+    assert code == 0 and "waiting-for-wakes (67 min)" in out.out
+
+
+def test_a_wait_past_its_own_activation_hold_is_unknown(tmp_path, capsys):
+    rec = _rec("waiting-for-wakes", created_at=NOW - 12000, waiting_since=NOW - 4500,
+               activation_hold_s=4320.0, quiet_poll_s=120)
+    code, out = _run(_site(tmp_path, [rec]), capsys)
+    assert code == 3 and "has been waiting-for-wakes for 75 min" in out.err
+
+
+def test_a_short_activation_hold_does_not_lower_the_default_bound(tmp_path, capsys):
+    """A record stamped with a shorter hold must not make the check stricter than --stuck-min."""
+    rec = _rec("waiting-for-wakes", created_at=NOW - 5400, waiting_since=NOW - 3000,
+               activation_hold_s=600.0)
+    code, out = _run(_site(tmp_path, [rec]), capsys)
+    assert code == 0 and "waiting-for-wakes (50 min)" in out.out
+
 
 def test_activation_is_aged_from_its_own_start(tmp_path, capsys):
     rec = _rec("activating", created_at=NOW - 9000, activation_started_at=NOW - 120)
