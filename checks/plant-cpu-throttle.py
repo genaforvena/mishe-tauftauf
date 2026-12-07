@@ -7,7 +7,9 @@ that cause; producers only reported their own "Failed with result 'timeout'" aft
 fact. This check reads the cumulative cpu.stat counters of the plant slice and reports
 the share of enforcement periods in which the quota bound, measured between this run
 and the previous one. It reports cpu.max from the same sample because the configured
-quota can change independently of the stored sample history.
+quota can change independently of the stored sample history, and, when it is told the
+machine's CPU count, the slice's average CPU use next to that count: a quota that binds
+while the slice uses far less than the machine has is mis-sized, not overloaded.
 
 State: one JSON file (--state) holding the previous sample. The first run, a stale
 previous sample, or counters that went backwards are UNKNOWN, never GREEN.
@@ -52,7 +54,7 @@ def read_cpu_stat(slice_dir: str) -> dict[str, int] | None:
     needed = ("nr_periods", "nr_throttled", "throttled_usec")
     if not all(key in values for key in needed):
         return None
-    return {key: values[key] for key in needed}
+    return {key: values[key] for key in needed + ("usage_usec",) if key in values}
 
 
 def read_quota(slice_dir: str) -> str | None:
@@ -92,8 +94,13 @@ def save_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
-def decide(previous: dict | None, current: dict, now: float) -> tuple[int, str]:
-    """Return (exit code, line) for the sample `current` taken at wall time `now`."""
+def decide(previous: dict | None, current: dict, now: float,
+           cpus: int | None = None) -> tuple[int, str]:
+    """Return (exit code, line) for the sample `current` taken at wall time `now`.
+
+    With `cpus`, the line also states the slice's average CPU use next to the machine's
+    count, so a binding quota can be told from a slice that is merely busy.
+    """
     if previous is None:
         return 3, "UNKNOWN: no previous sample; the throttle share needs two samples"
     gap = now - float(previous.get("at", 0.0))
@@ -109,6 +116,11 @@ def decide(previous: dict | None, current: dict, now: float) -> tuple[int, str]:
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
             f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
+    used = current.get("usage_usec")
+    before = previous.get("usage_usec")
+    if cpus and isinstance(used, int) and isinstance(before, int) and used >= before:
+        avg = (used - before) / 1e6 / gap
+        line += f"; used {avg:.1f} of {cpus} cpus ({avg / cpus:.0%})"
     if fraction >= FAIL_FRACTION:
         return 2, ("FAIL: " + line + "; producer timeouts were observed during the "
                    "2026-12-06 CPU-starvation incident")
@@ -128,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"UNKNOWN: cannot read cpu.stat of {slice_dir}")
         return 3
     previous = load_state(args.state)
-    code, line = decide(previous, current, now)
+    code, line = decide(previous, current, now, cpus=os.cpu_count())
     quota = read_quota(slice_dir)
     save_state(args.state, {"at": now, **current, "cpu_max": quota})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")

@@ -101,3 +101,21 @@ def test_malformed_previous_state_is_unknown_not_traceback(tmp_path, capsys, sta
     code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
     assert code == 3
     assert capsys.readouterr().out.startswith("UNKNOWN")
+
+
+def _sample(periods, throttled, usage):
+    return {"at": 100.0, "nr_periods": periods, "nr_throttled": throttled,
+            "throttled_usec": 0, "usage_usec": usage}
+
+
+def test_cpu_count_adds_headroom_to_the_line():
+    # 100 s of CPU over 60 s on a 16-CPU machine: the quota binds while the plant is idle-ish.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000),
+                                 160.0, cpus=16)
+    assert code == 2
+    assert "used 1.7 of 16 cpus (10%)" in line
+
+
+def test_no_cpu_count_keeps_the_line_unchanged():
+    _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0)
+    assert "cpus" not in line
