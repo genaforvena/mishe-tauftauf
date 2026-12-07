@@ -53,7 +53,9 @@ def evaluate(props: dict, ratio: float) -> tuple[int, str]:
     """(exit code, one-line verdict) for one scope reading."""
     state = props["ActiveState"]
     if state != "active":
-        return 3, f"UNKNOWN {SCOPE} is {state}; its peak says nothing about the present"
+        return 3, (f"UNKNOWN {SCOPE} is {state}; its peak says nothing about the present "
+                   f"(the plants tmux server is not in this scope: check where its server runs, "
+                   f"`tmux -S /tmp/tmux-$(id -u)/default display -p '#{{pid}}'` then /proc/<pid>/cgroup)")
     cap_text = props["MemoryMax"]
     if cap_text in ("", "infinity") or not cap_text.isdigit():
         return 3, f"UNKNOWN {SCOPE} has no MemoryMax (value {cap_text!r})"

@@ -41,7 +41,8 @@ def test_exactly_at_ratio_is_red():
 
 def test_inactive_scope_is_unknown_not_green(capsys):
     assert mod.main([], run=fake_run(props(state="failed"))) == 3
-    assert "UNKNOWN" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "UNKNOWN" in out and "/proc/<pid>/cgroup" in out
 
 
 def test_unlimited_cap_is_unknown():
