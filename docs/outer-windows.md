@@ -389,8 +389,10 @@ the only evidence, and they say nothing about where a person was.
 The map draws a `rssi vantages` line directly beneath the phone-outage line. It says which RSSI
 vantage is stale over the same seven days: `redmi10 fresh in N% of M rows; router-station fresh in N% of M
 rows`. A flat phone `UNKNOWN` is often one vantage going stale while the other stays fresh, so
-the clause shows the surviving evidence. A vantage with no rows reads `UNKNOWN (no rows)`; a
-missing or unreadable `rssi-history.jsonl` reads `rssi vantages UNKNOWN`, never silence. It is
+the clause shows the surviving evidence. A vantage with no rows reads `UNKNOWN (no rows)`; when
+the file is readable but holds no vantage rows at all in the seven days, the whole line reads
+`rssi vantages UNKNOWN (no vantage rows in 7d)`; a missing or unreadable `rssi-history.jsonl`
+reads `rssi vantages UNKNOWN (rssi-history unreadable)`, never silence. It is
 derived from history only and reads no sensor.
 The `phone Redmi10 acceleration` line names a gap the stream-fresh `status ok` hides: the
 collector's ok covers the stream row, not every channel inside it, and the accelerometer
