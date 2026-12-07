@@ -93,12 +93,46 @@ def test_resample_wav_is_stdlib_mono_16k_and_keeps_duration(tmp_path):
     assert 6000 <= peak <= 8500  # amplitude survives the resample (8000 in, tolerance for sampling)
 
 
+def _fake_piper_wav(path):
+    import array
+    import wave
+
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(22050)
+        w.writeframes(array.array("h", [0, 1000, -1000, 0] * 500).tobytes())
+
+
 def test_hint_calibration_has_no_ffmpeg_call(monkeypatch):
+    # Piper succeeds and writes a real WAV, so resample_wav and the whisper call both run.
     import subprocess
 
     cal = load("hint_calibration")
     calls = []
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: calls.append(argv[0]) or
-                        subprocess.CompletedProcess(argv, 1, b"", b""))
+
+    def fake_run(argv, **kw):
+        calls.append(argv[0])
+        if argv[0] == "piper":
+            _fake_piper_wav(argv[argv.index("-f") + 1])
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
     cal.run_phrase("piper", "v.onnx", "whisper", "m.bin", "Маша", "Маша", ["маша"])
+    assert calls == ["piper", "whisper"]
     assert "ffmpeg" not in calls
+
+
+def test_hint_calibration_malformed_piper_wav_is_unavailable(monkeypatch):
+    import subprocess
+
+    cal = load("hint_calibration")
+
+    def fake_run(argv, **kw):
+        if argv[0] == "piper":
+            Path(argv[argv.index("-f") + 1]).write_bytes(b"not a wav")
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    out = cal.run_phrase("piper", "v.onnx", "whisper", "m.bin", "Маша", "Маша", ["маша"])
+    assert out.get("status") == "unavailable"
