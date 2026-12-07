@@ -22,9 +22,12 @@ def minute(at=NOW - 1):
 
 
 def probes_in_window(i, n):
-    """n distinct probe-seconds in 30-min window i (0 = most recent)."""
+    """n distinct probe-seconds in 30-min window i (0 = most recent).
+
+    Spaced wider than RATE_CLUSTER_S: probes a second apart are one probe-second.
+    """
     base = NOW - W * i - 1
-    return [slow(base - k) for k in range(n)]
+    return [slow(base - 10 * k) for k in range(n)]
 
 
 def baseline_quiet():
@@ -41,7 +44,7 @@ def test_no_probes_in_the_last_hour_is_not_rising():
 
 
 def test_red_line_dates_the_worst_and_the_newest_probe_separately():
-    recent = [slow(NOW - 360 - k, total=1.5) for k in range(5)]
+    recent = [slow(NOW - 360 - 10 * k, total=1.5) for k in range(5)]
     records = [minute()] + baseline_quiet() + recent + [slow(NOW - 400, total=2.75)]
     code, lines = mod.evaluate(records, NOW)
     assert code == 2
@@ -53,7 +56,7 @@ def test_old_worst_is_not_reported_as_a_fresh_stall():
     # 2026-11-30: a 5.61 s stall 24 min old sat in the window while 2.4/2.8 s probes
     # kept arriving. The detail used to read "worst 5.61s, most recent 2 min ago",
     # which made the old stall look fresh.
-    recent = [slow(NOW - 120 - k, total=2.8) for k in range(5)]
+    recent = [slow(NOW - 120 - 10 * k, total=2.8) for k in range(5)]
     records = [minute()] + baseline_quiet() + recent + [slow(NOW - 1500, total=5.61)]
     code, lines = mod.evaluate(records, NOW)
     assert code == 2
@@ -87,9 +90,18 @@ def test_sub_one_second_probes_do_not_make_the_band_rise():
 
 
 def test_one_second_is_inside_the_rate_population():
-    recent = [slow(NOW - 360 - k, total=1.0) for k in range(5)]
+    recent = [slow(NOW - 360 - 10 * k, total=1.0) for k in range(5)]
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
     assert code == 2 and "rising" in lines[0] and "worst 1.00s" in lines[0]
+
+
+def test_probes_within_one_cluster_are_one_probe_second():
+    # 2026-12-07: two probe processes saw one cliff 40 ms apart, and the shared log
+    # held 55 such pairs, so a single stall counted twice toward the rate.
+    recent = [slow(NOW - 300 - 0.04 * k, total=1.1) for k in range(5)]
+    records = [minute()] + baseline_quiet() + recent
+    code, lines = mod.evaluate(records, NOW)
+    assert code == 0 and "probes >= 1 s: 1 in the last 30 min" in lines[0]
 
 
 def test_stale_log_is_undecidable_not_ok():

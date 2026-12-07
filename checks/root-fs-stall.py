@@ -310,6 +310,10 @@ def sub_threshold_band_suffix(seen: list[dict], now: float) -> str:
 RATE_WINDOW_S = 1800.0
 RATE_BASELINE_WINDOWS = 12
 RATE_MIN_S = 1.0
+RATE_CLUSTER_S = 1.5
+"""Probes closer than this are one probe-second: the probe interval is 1 s, so distinct
+seconds are at least that apart, while a cliff seen by two probes lands within milliseconds."""
+
 
 
 def rising_rate_suffix(seen: list[dict], now: float) -> str:
@@ -329,14 +333,25 @@ def rising_rate_suffix(seen: list[dict], now: float) -> str:
 
 
 def rate_counts(seen: list[dict], now: float) -> tuple[int, float, bool]:
-    """(probe-seconds >= RATE_MIN_S in the last RATE_WINDOW_S, their 6 h median, any such probe at all)."""
-    times = [r["at"] for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= RATE_MIN_S
-             and now - r["at"] < RATE_WINDOW_S * (RATE_BASELINE_WINDOWS + 1)]
+    """(probe-seconds >= RATE_MIN_S in the last RATE_WINDOW_S, their 6 h median, any such probe at all).
+
+    A probe-second is one second in which some probe was slow, not one record: the
+    probes run at a 1 s interval, so records closer than RATE_CLUSTER_S are the same
+    second seen twice (two probe processes, a restart overlap, a legacy untagged row
+    beside a tagged one). Counting records made a single 8 s cliff into 2, and
+    /dev/shm/dual-probe.jsonl holds 55 such near-duplicate pairs.
+    """
+    times = sorted(r["at"] for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= RATE_MIN_S
+                   and now - r["at"] < RATE_WINDOW_S * (RATE_BASELINE_WINDOWS + 1))
+    seconds: list[float] = []
+    for at in times:
+        if not seconds or at - seconds[-1] >= RATE_CLUSTER_S:
+            seconds.append(at)
     def count(i: int) -> int:
         lo, hi = RATE_WINDOW_S * i, RATE_WINDOW_S * (i + 1)
-        return len({int(t) for t in times if lo <= now - t < hi})
+        return sum(1 for t in seconds if lo <= now - t < hi)
     baseline = statistics.median(count(i) for i in range(1, RATE_BASELINE_WINDOWS + 1))
-    return count(0), baseline, bool(times)
+    return count(0), baseline, bool(seconds)
 
 
 def is_rising(recent: int, baseline: float) -> bool:
