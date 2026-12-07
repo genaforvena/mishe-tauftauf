@@ -48,6 +48,14 @@ def test_progressive_jpeg_is_unavailable_not_guessed(tmp_path):
     assert "progressive" in out["reason"]
 
 
+def test_truncated_jpeg_is_unavailable_not_a_guessed_grid(tmp_path):
+    """A cut entropy stream used to decode into a dark grid by reading zero bits; half a stream must not pass as a signature."""
+    out = cam.run("file", None, "", _frame(tmp_path / "cut.jpg", JPEG_GRAY200[:len(JPEG_GRAY200) // 2]))
+    assert out["status"] == "unavailable" and "grid" not in out
+    assert "truncated" in out["reason"]
+
+
+
 def test_restart_markers_do_not_disturb_the_grid():
     """Restart intervals reset the DC predictor and skip RSTn markers; a solid frame would drift if they did not."""
     # 40x40 solid gray 200, encoded with restart_marker_blocks=1 (RST after every block).

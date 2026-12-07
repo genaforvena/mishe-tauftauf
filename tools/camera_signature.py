@@ -52,21 +52,27 @@ def _huffman_table(counts: list[int], symbols: bytes) -> dict:
 
 class _Bits:
     """MSB-first bit reader over entropy-coded JPEG data: undoes 0xFF00 stuffing,
-    feeds zero bits once a marker is reached, and steps over RSTn markers."""
+    flags a truncated scan once a marker or the data end is reached, and steps
+    over RSTn markers."""
 
     def __init__(self, data: bytes, pos: int):
         self.data, self.pos, self.acc, self.n = data, pos, 0, 0
+        self.truncated = False
 
     def bit(self) -> int:
         if self.n == 0:
             d, p = self.data, self.pos
-            if p < len(d) and d[p] == 0xFF:
+            if p >= len(d):  # entropy data ended before the blocks did
+                self.truncated = True
+                return 0
+            if d[p] == 0xFF:
                 if p + 1 < len(d) and d[p + 1] == 0:
                     self.pos, self.acc = p + 2, 0xFF
                 else:  # a marker ends the scan's data
+                    self.truncated = True
                     self.acc = 0
             else:
-                self.acc = d[p] if p < len(d) else 0
+                self.acc = d[p]
                 self.pos = p + 1
             self.n = 8
         self.n -= 1
@@ -120,6 +126,8 @@ def _parse_jpeg_headers(data: bytes):
             p += 2
             continue
         seglen = int.from_bytes(data[p + 2:p + 4], "big")
+        if p + 2 + seglen > len(data):
+            raise ValueError(f"JPEG segment {m:#x} truncated: needs {seglen} bytes at {p}, file has {len(data)}")
         body = data[p + 4:p + 2 + seglen]
         if m == 0xDB:  # DQT
             i = 0
@@ -224,6 +232,8 @@ def luma_block_means(data: bytes) -> tuple[list[list[float]], int, int]:
                     if is_luma:
                         mean = st["pred"] * st["q0"] / 8 + 128
                         means[my * st["v"] + vb][mx * st["h"] + hb] = min(255.0, max(0.0, mean))
+    if bits.truncated:
+        raise ValueError("JPEG scan data truncated before the last block")
     return means, rows_out, cols_out
 
 
