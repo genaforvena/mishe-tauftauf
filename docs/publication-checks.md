@@ -56,6 +56,17 @@ semantic questions remain explicitly **untested**. This bootstrap mode establish
 no semantic clearance. A configured checker has no fail-open override: suspicious,
 unknown, unavailable, skipped questions, malformed output and timeouts refuse.
 
+## The two duplication detectors
+
+`checks/pub-article-duplication.py` (duty `pub-article-duplication`) reports a
+paragraph repeated verbatim inside one article body; the write path refuses a
+draft that trips it. `checks/pub-title-duplication.py` (duty
+`devto-title-duplication`, every 1800 s) does the complementary check across
+the account: two published articles carrying the same title — identical or
+truncated to a shared prefix — read RED, because a revision is not a copy.
+The paragraph detector never looked at titles, so two same-title pairs once
+sat live unflagged. Both detectors ship with a controlled-failure self-test.
+
 ## The privacy scan's own duty
 
 `checks/pub-privacy-scan.py --all` is the check that reads every live and draft
@@ -79,9 +90,10 @@ minute window; every other HTTP error is an answer and is not retried.
 The check is a committed file, not a site-local script. A reviewer can only
 judge bytes it is given, so a check whose contract lives outside the repository
 can never be reviewed; the scanner therefore lives in `checks/`, not under
-`SITE_HOME/pub/bin/`. Its three siblings — `pub-index-self-claims.py`,
-`pub-account-count-claims.py` and `pub-article-duplication.py` — are all
-committed under `checks/`, and this one is now the fourth.
+`SITE_HOME/pub/bin/`. Its four siblings — `pub-index-self-claims.py`,
+`pub-account-count-claims.py`, `pub-article-duplication.py` and
+`pub-title-duplication.py` — are all committed under `checks/`, and this one is
+now the fifth.
 
 What stays site-local is the rule *terms*: the names, places, devices and
 handles live in `SITE_HOME/pub/privacy-terms.json` and are never committed.
