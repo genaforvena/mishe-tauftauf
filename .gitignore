@@ -68,3 +68,7 @@ rust/*/target/
 
 # Analyses and findings live under SITE_HOME/analysis; the repo is public and they may hold household-derived numbers (operator decision 2026-11-19)
 /analysis/
+
+# Local build-cache fallback of tools/delivery_check.py when SITE_HOME is unset
+# (build_cache(): root/target-delivery-check). Regenerable cargo output, never committed.
+/target-delivery-check/
