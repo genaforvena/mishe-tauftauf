@@ -128,7 +128,7 @@ def test_camera_freshness_note_names_a_long_dark_room(monkeypatch):
     assert note == "camera dark for 9 h in at least one room — curve is the outage, not the room"
 
 
-def test_camera_freshness_note_is_silent_when_any_room_is_fresh(monkeypatch):
+def test_camera_freshness_note_is_silent_when_every_room_is_fresh(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv, "CAMERAS", {
         "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 60}]},
@@ -193,6 +193,28 @@ def test_once_writes_the_view_without_a_none_line(tmp_path, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert "MISHE SENSES" in out
     assert "None" not in out.splitlines()
+
+def test_once_refreshes_cameras_before_drawing(tmp_path, monkeypatch, capsys):
+    import json
+    now = time.time()
+    log = tmp_path / "signatures.jsonl"
+    row = {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 5 * 3600,
+           "grid": [50] * 48, "grid_w": 8, "grid_h": 6, "mean_luma": 50.0}
+    log.write_text(json.dumps(row) + "\n")
+    monkeypatch.setattr(hv, "LOG", log)
+    daylight = tmp_path / "daylight.json"
+    hours = {"%02d" % h: {"samples": 1, "median_luma": 50.0, "lamp_steps": 0} for h in range(24)}
+    daylight.write_text(json.dumps({"rooms": {"bedroom": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"source": "mac", "target": None, "every": 240,
+                    "last": 0.0, "hist": [], "dist": [], "reading": None},
+    })
+    monkeypatch.setattr(sys, "argv", ["household_view.py", "--once"])
+    hv.main()
+    out = capsys.readouterr().out
+    assert "camera dark for 5 h" in out
+    assert "no ok frame on record" not in out
 
 def test_phones_render_note3_sampler_and_redmi10_battery(tmp_path, monkeypatch):
     import json

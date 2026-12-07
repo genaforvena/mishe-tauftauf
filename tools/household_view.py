@@ -960,7 +960,8 @@ def camera_freshness_note(now, window_s=2 * 3600):
 
     A daylight curve built from a camera that has been dark for hours describes
     the outage, not the room; say so beside the curve instead of letting the
-    stale numbers read as fresh darkness. None when any room saw a frame recently.
+    stale numbers read as fresh darkness. None only when every room saw a frame
+    recently (the oldest room's newest ok frame is within window_s).
     """
     ages = []
     for cam in CAMERAS.values():
@@ -1182,6 +1183,11 @@ def draw():
 def main():
     global STAMP, VERSION, VERSION_AT
     if "--once" in sys.argv:
+        for room, cam in CAMERAS.items():
+            try:
+                refresh(room, cam)
+            except Exception as exc:
+                cam["reading"] = {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"[:120]}
         sys.stdout.write(draw())
         sys.stdout.flush()
         return
