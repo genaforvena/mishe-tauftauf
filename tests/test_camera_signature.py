@@ -55,6 +55,17 @@ def test_truncated_jpeg_is_unavailable_not_a_guessed_grid(tmp_path):
     assert "truncated" in out["reason"]
 
 
+def test_short_huffman_table_is_named_not_a_bare_index_error(tmp_path):
+    """A DHT whose counts claim more symbols than the segment carries raised IndexError from the slice; name the table."""
+    data = bytearray(JPEG_GRAY200)
+    p = 2
+    while data[p + 1] != 0xC4:
+        p += 2 + int.from_bytes(data[p + 2:p + 4], "big")
+    data[p + 5] += 2  # length-1 count claims two symbols the segment does not carry
+    out = cam.run("file", None, "", _frame(tmp_path / "dht.jpg", bytes(data)))
+    assert out["status"] == "unavailable" and "grid" not in out
+    assert "Huffman table 0,0 claims" in out["reason"] and "IndexError" not in out["reason"]
+
 
 def test_restart_markers_do_not_disturb_the_grid():
     """Restart intervals reset the DC predictor and skip RSTn markers; a solid frame would drift if they did not."""

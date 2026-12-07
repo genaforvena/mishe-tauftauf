@@ -147,8 +147,12 @@ def _parse_jpeg_headers(data: bytes):
             i = 0
             while i < len(body):
                 tc, th = body[i] >> 4, body[i] & 15
+                if i + 17 > len(body):
+                    raise ValueError(f"JPEG Huffman table {tc},{th} truncated: needs 17 count bytes at {i}, segment has {len(body)}")
                 counts = list(body[i + 1:i + 17])
                 total = sum(counts)
+                if i + 17 + total > len(body):
+                    raise ValueError(f"JPEG Huffman table {tc},{th} claims {total} symbols but its segment has {len(body) - i - 17}")
                 hts[(tc, th)] = _huffman_table(counts, body[i + 17:i + 17 + total])
                 i += 17 + total
         elif m in (0xC0, 0xC1):  # baseline / extended sequential, Huffman, 8-bit
