@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Detector: the inner plants tmux server scope is running out of its memory cap.
 
-The gap this closes.  ``mishe-tmux-server-plants.scope`` carries ``MemoryMax=512M``
+The gap this closes.  ``mishe-tmux-server-plants.scope`` carries ``MemoryMax=1G``
 (plant_boot.py, tools/tmux_restore.py).  On 2026-12-06 the scope was OOM-killed at
 04:34:17Z with the view panes inside it, and the kill took the inner tmux server
 and two producer units down with it.  No signal fired before the kill: the tending
