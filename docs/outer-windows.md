@@ -286,9 +286,11 @@ Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour
 (or a single `days per hour N`), the range of distinct UTC days behind the shown hours. An
 hour is the median of every retained `ok` sample for that UTC hour, so one odd night barely
 moves it; the count lets a thin hour read as thin (a bedroom night hour resting on a handful
-of days is not as trustworthy as a daytime hour resting on dozens). A curve written before
-the count existed reads `day depth UNKNOWN (curve has no day count)`, never an assumed deep
-curve, and a room with no usable hour reads `days: none`.
+of days is not as trustworthy as a daytime hour resting on dozens). An hour with no count
+rests on no recorded day and is left out of the range, which then ends with
+`(N hour uncounted)` so the gap stays visible instead of hiding inside `0-M`. A curve
+written before the count existed reads `day depth UNKNOWN (curve has no day count)`, never
+an assumed deep curve, and a room with no usable hour reads `days: none`.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`

@@ -130,6 +130,20 @@ def test_daylight_day_depth_is_unknown_when_the_curve_has_no_day_count(tmp_path,
     assert any("day depth UNKNOWN" in line for line in lines), lines
 
 
+def test_daylight_depth_range_ignores_hours_without_a_day_count(tmp_path, monkeypatch):
+    # A curve written during the transition: one hour has a count, one predates it.
+    # The uncounted hour must not be read as 0 days and hidden inside a "1-12" range.
+    import json
+    daylight = tmp_path / "daylight.json"
+    hours = {"05": {"samples": 9, "median_luma": 60.4, "lamp_steps": 0, "days": 12},
+             "07": {"samples": 4, "median_luma": 68.6, "lamp_steps": 0}}
+    daylight.write_text(json.dumps({"rooms": {"living room": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    lines = hv.daylight_lines(daylight.stat().st_mtime + 60)
+    row = next(line for line in lines if "DAYLIGHT living room" in line)
+    assert "days per hour 12 (1 hour uncounted)" in row, lines
+
+
 def test_old_daylight_file_says_stale_not_current(tmp_path, monkeypatch):
     import json
     daylight = tmp_path / "daylight.json"

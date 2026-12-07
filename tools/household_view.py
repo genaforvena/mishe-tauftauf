@@ -949,7 +949,9 @@ def _day_span(hours, known):
     A median over many days barely moves for one odd night, so the reader must
     see how thin an hour is: the bedroom's night hours rest on a handful of days
     while its daytime hours rest on dozens. A curve without the count is UNKNOWN
-    about its own depth, never assumed deep.
+    about its own depth, never assumed deep. An hour counted as 0 rests on no
+    recorded day, so it is not evidence of depth and must not widen the range:
+    a mixed curve would otherwise read as `N-N` when only one end is backed.
     """
     days = [_hour_days(hours, h) for h in known]
     if not days:
@@ -958,7 +960,11 @@ def _day_span(hours, known):
     if not counted:
         return "day depth UNKNOWN (curve has no day count)"
     lo, hi = min(counted), max(counted)
-    return "days per hour %d-%d" % (lo, hi) if lo != hi else "days per hour %d" % lo
+    range_text = "days per hour %d-%d" % (lo, hi) if lo != hi else "days per hour %d" % lo
+    uncounted = len(days) - len(counted)
+    if uncounted:
+        range_text += " (%d hour%s uncounted)" % (uncounted, "" if uncounted == 1 else "s")
+    return range_text
 
 
 def daylight_lines(now):
