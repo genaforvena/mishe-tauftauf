@@ -941,6 +941,7 @@ def daylight_lines(now):
     data, mtime = read_json_file(DAYLIGHT_FILE)
     if not isinstance(data, dict) or not data.get("rooms"):
         return ["  DAYLIGHT: UNKNOWN (no daylight curve yet)"]
+    cam_age = camera_freshness_note(now)
     out = []
     for room, info in data["rooms"].items():
         hours = info.get("hours", {})
@@ -949,7 +950,30 @@ def daylight_lines(now):
         latest = ("latest %02d:00Z luma %.1f" % (known[-1], vals[known[-1]])) if known else "no usable hour yet"
         out.append("  DAYLIGHT %-12s %s  %s" % (room, hour_spark(vals, 255.0), latest))
     out.append("           hours 00Z..23Z, lamp steps removed, scale 0-255 luma" + stale_note(mtime, now))
+    if cam_age:
+        out.append("           " + cam_age)
     return out
+
+
+def camera_freshness_note(now, window_s=2 * 3600):
+    """Age of the newest ok camera row across all rooms, as a person-readable note.
+
+    A daylight curve built from a camera that has been dark for hours describes
+    the outage, not the room; say so beside the curve instead of letting the
+    stale numbers read as fresh darkness. None when any room saw a frame recently.
+    """
+    ages = []
+    for cam in CAMERAS.values():
+        rows = cam.get("rows") or []
+        ok = [r for r in rows if r.get("status") == "ok" and isinstance(r.get("captured_at_epoch_s"), (int, float))]
+        if ok:
+            ages.append(now - max(r["captured_at_epoch_s"] for r in ok))
+    if not ages:
+        return "camera: no ok frame on record (curve is UNKNOWN, not dark)"
+    oldest = max(ages)
+    if oldest <= window_s:
+        return None
+    return "camera dark for %s in at least one room — curve is the outage, not the room" % _age_text(oldest)
 
 
 def rhythm_lines(now):

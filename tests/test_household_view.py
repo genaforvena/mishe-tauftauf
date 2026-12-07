@@ -116,6 +116,50 @@ def test_old_daylight_file_says_stale_not_current(tmp_path, monkeypatch):
     assert any("STALE" in line for line in lines)
 
 
+def test_camera_freshness_note_names_a_long_dark_room(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 9 * 3600},
+                             {"status": "unavailable", "reason_code": "mac_unreachable",
+                              "captured_at_epoch_s": now - 100}]},
+        "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}]},
+    })
+    note = hv.camera_freshness_note(now)
+    assert note == "camera dark for 9 h in at least one room — curve is the outage, not the room"
+
+
+def test_camera_freshness_note_is_silent_when_any_room_is_fresh(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 60}]},
+        "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}]},
+    })
+    assert hv.camera_freshness_note(now) is None
+
+
+def test_camera_freshness_note_says_unknown_without_any_ok_frame(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "unavailable", "reason_code": "mac_unreachable",
+                              "captured_at_epoch_s": now - 100}]},
+    })
+    assert hv.camera_freshness_note(now) == "camera: no ok frame on record (curve is UNKNOWN, not dark)"
+
+
+def test_daylight_lines_append_the_camera_freshness_note(tmp_path, monkeypatch):
+    import json
+    daylight = tmp_path / "daylight.json"
+    hours = {f"{h:02d}": {"samples": 1, "median_luma": 50.0, "lamp_steps": 0} for h in range(24)}
+    daylight.write_text(json.dumps({"rooms": {"bedroom": {"hours": hours}}}))
+    monkeypatch.setattr(hv, "DAYLIGHT_FILE", daylight)
+    now = daylight.stat().st_mtime + 60
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 5 * 3600}]},
+    })
+    lines = hv.daylight_lines(now)
+    assert any("camera dark for 5 h" in line for line in lines), lines
+
+
 def test_rhythm_line_comes_from_the_activity_summary(tmp_path, monkeypatch):
     import json
     activity = tmp_path / "activity.json"
