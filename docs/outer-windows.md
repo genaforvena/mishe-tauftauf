@@ -282,6 +282,14 @@ least one room (that curve is UNKNOWN, not dark)`. The note is omitted only when
 frame within two hours, so a curve backed by fresh frames in all rooms never carries the warning. The `--once` draw refreshes each camera before it draws, so the
 note reflects the frames on disk at that moment.
 
+Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour N-M`
+(or a single `days per hour N`), the range of distinct UTC days behind the shown hours. An
+hour is the median of every retained `ok` sample for that UTC hour, so one odd night barely
+moves it; the count lets a thin hour read as thin (a bedroom night hour resting on a handful
+of days is not as trustworthy as a daytime hour resting on dozens). A curve written before
+the count existed reads `day depth UNKNOWN (curve has no day count)`, never an assumed deep
+curve, and a room with no usable hour reads `days: none`.
+
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
 node in `body/space.json` and goes RED when the stalest of them is older than an hour: a
