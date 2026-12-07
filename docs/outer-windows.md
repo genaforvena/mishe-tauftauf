@@ -276,9 +276,10 @@ hourly curves. A daylight curve built from a camera that has been dark for hours
 the outage, not the room, so when the newest `ok` camera row in at least one room is older than
 two hours the block appends `camera dark for N in at least one room — curve is the outage,
 not the room`, where N is the age of the stalest room. With no `ok` frame on record at all it
-appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. The note is omitted only
-when every room saw a frame within two hours, so a curve backed by fresh frames in all rooms
-never carries the warning. The `--once` draw refreshes each camera before it draws, so the
+appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. When some room has a fresh
+frame but another room has no `ok` frame at all, it appends `camera: no ok frame on record in at
+least one room (that curve is UNKNOWN, not dark)`. The note is omitted only when every room saw a
+frame within two hours, so a curve backed by fresh frames in all rooms never carries the warning. The `--once` draw refreshes each camera before it draws, so the
 note reflects the frames on disk at that moment.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
