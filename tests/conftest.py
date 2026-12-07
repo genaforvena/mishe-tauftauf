@@ -6,6 +6,23 @@ from pathlib import Path
 import pytest
 
 LIFELINE_SLICE = "mishe-lifeline.slice"
+# Test temp trees go to the spare /var/tmp drive, not the root drive whose fsync band
+# the observer watches. A full run left about 2.2 GB under /tmp/pytest-of-* on root on
+# 2026-12-07, and root-fs-band rose only during the suite. Per-pid dirs let concurrent
+# runs coexist; a passing run removes its own tree, a failing one keeps it for reading.
+SPARE_TEMP_ROOT = Path("/var/tmp")
+
+
+def pytest_configure(config):
+    if config.option.basetemp is None and SPARE_TEMP_ROOT.is_dir() and os.access(SPARE_TEMP_ROOT, os.W_OK):
+        config.option.basetemp = str(SPARE_TEMP_ROOT / f"mishe-pytest-{os.getuid()}-{os.getpid()}")
+
+
+def pytest_sessionfinish(session, exitstatus):
+    base = session.config.option.basetemp
+    if exitstatus == 0 and base and os.path.basename(base).startswith(f"mishe-pytest-{os.getuid()}-"):
+        import shutil
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def lifeline_refusal(cgroup_text):
