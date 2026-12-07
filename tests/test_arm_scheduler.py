@@ -1,7 +1,6 @@
 import fcntl
 import time
 
-import pytest
 
 from fnmatch import fnmatchcase
 from mishe_tauftauf import arm
@@ -79,7 +78,7 @@ def test_timer_name_and_glob_are_plant_scoped(monkeypatch):
     assert unit.startswith(f"--unit={base}-")
     globs = [c[-1] for c in fake.calls
              if c[:4] == ["systemctl", "--user", "list-units", "--type=timer"]]
-    assert globs == [f"{base}-*.timer"]
+    assert globs == [f"{base}-*.timer"] * 2   # the read-only fast path, then the recheck under the lock
 
 
 def test_without_home_keeps_the_untagged_name(monkeypatch):
@@ -223,14 +222,18 @@ def test_concurrent_rearms_serialise_so_no_arm_cancels_its_peer(monkeypatch, tmp
     second = threading.Thread(target=arm_once, name="b")
     second.start()
     time.sleep(0.2)                                  # b is contending for the lock
-    assert {name for name, _ in log} == {"a"}, "b ran before the first arm released the lock"
+    # b may run its read-only queries before the lock; it must not reach the mutating start.
+    assert not any(name == "b" and argv[0] == "systemd-run" for name, argv in log), \
+        "b started a timer before the first arm released the lock"
     release.set()
     first.join(5)
     second.join(5)
     assert not first.is_alive() and not second.is_alive()
-    names = [name for name, _ in log]
-    assert set(names) == {"a", "b"}
-    assert names == sorted(names)                    # every "a" call precedes every "b" call
+    # Every mutating call is serialised: all of a's stop/start precede all of b's.
+    mutating = [(name, argv) for name, argv in log if argv[0] in ("systemd-run",)
+                or argv[:3] == ("systemctl", "--user", "stop")]
+    assert [name for name, _ in mutating] == sorted(name for name, _ in mutating)
+    assert {name for name, _ in mutating} == {"a", "b"}
 
 def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_path):
     """A dead holder must not kill every arming producer at systemd's 60 s start timeout."""
@@ -239,7 +242,8 @@ def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_pat
     fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.2)
     calls = []
-    monkeypatch.setattr(arm.subprocess, "run", lambda argv, **kw: calls.append(argv))
+    fake = FakeRun(listed="mishe-next-due-local-aaaa1111.timer loaded active waiting\n")
+    monkeypatch.setattr(arm.subprocess, "run", lambda argv, **kw: (calls.append(argv), fake(argv, **kw))[1])
     try:
         started = time.monotonic()
         try:
@@ -249,7 +253,8 @@ def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_pat
         else:
             raise AssertionError("a wedged lock must fail, not arm")
         assert time.monotonic() - started < 2
-        assert not calls                      # no stop/start outside the lock
+        # The pre-lock listing may have run; no stop or start may happen outside the lock.
+        assert not any(c[0] == "systemd-run" or c[:3] == ["systemctl", "--user", "stop"] for c in calls)
     finally:
         holder.close()
 
@@ -451,17 +456,16 @@ def test_overdue_target_keeps_an_in_window_retry_armed_by_the_pin(monkeypatch, t
     arm.systemd_scheduler(time.time() - 3600, command=["python", "due"], source=pin)
     assert not any(c[0] == "systemd-run" for c in fake.calls)
 
-
-@pytest.mark.xfail(strict=True, reason=(
-    "2026-12-07: a no-op arm (pending timer already fires in time) holds next-due.lock for its whole "
-    "systemctl query sequence, so a burst of concurrent signal writes queues behind the lock and times "
-    "out at LOCK_WAIT_SECONDS (17 'arming skipped' in 24 h, audio-listener-coverage RED 19:02-19:31Z). "
-    "Strict xfail: remove the marker when the no-op check moves outside the lock and this passes."))
 def test_a_burst_of_no_op_arms_does_not_time_out_on_the_lock(monkeypatch, tmp_path):
     """Many producers re-arming the same pending timer must all get the lock in time.
 
+    2026-12-07: a no-op arm (pending timer already fires in time) held next-due.lock for its whole
+    systemctl query sequence, so a burst of concurrent signal writes queued behind the lock and
+    timed out at LOCK_WAIT_SECONDS (17 "arming skipped" in 24 h, audio-listener-coverage RED
+    19:02-19:31Z). The no-op decision now runs before the lock.
+
     Each slow systemctl call is simulated at 50 ms (real list-timers takes 0.16-0.83 s). A no-op
-    arm makes four such calls while holding the lock. With a 1 s wait, 25 concurrent no-op arms
+    arm made four such calls while holding the lock. With a 1 s wait, 25 concurrent no-op arms
     (about 5 s of serial lock time) must not time out, and exactly the one pending timer must remain.
     """
     import threading

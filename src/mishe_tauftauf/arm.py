@@ -166,18 +166,29 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
     from an old-release process still names the pin. It defaults to this process's release."""
     root = str(Path(source).resolve()) if source else _source_root()
     base = timer_base(_command_home(command))
+    now = time.time()
+    # A genuinely upcoming time keeps its precision (at least a second out); one that is already overdue backs off.
+    when = None if epoch is None else (max(epoch, now + 1) if epoch > now
+                                      else now + OVERDUE_RETRY_SECONDS)
+    # A pending timer that already fires no later than the target stays. Every producer signal write
+    # arms, and replacing the timer each time restarted it every few seconds with the same or a later
+    # NEXT (measured 2026-11-18: unit name changed every 5 s sample, ~17 replacements/min), so the
+    # journal and systemd only saw churn. Only a timer armed by this release is kept: an old-pin
+    # timer must be replaced (c14bac1f move observe failure). The same rule keeps an overdue retry
+    # inside the backoff window instead of pushing it out again (2026-11-14 churn).
+    # This read-only decision runs before taking the lock: it is the common case in a burst of
+    # concurrent signal writes, and four systemctl queries inside the critical section made the
+    # waiters time out at LOCK_WAIT_SECONDS (17 "arming skipped" in 24 h on 2026-12-07). The lock
+    # still serialises the mutations and the decision is rechecked under it.
+    pending = _pending_timers(base)
+    if when is not None and pending:
+        earliest = _pending_next_instant(base)
+        if (earliest is not None and earliest <= when + 1.0
+                and _armed_by_this_release(pending, root)):
+            return
     with replacement_lock(lock):
-        now = time.time()
-        # A genuinely upcoming time keeps its precision (at least a second out); one that is already overdue backs off.
-        when = None if epoch is None else (max(epoch, now + 1) if epoch > now
-                                          else now + OVERDUE_RETRY_SECONDS)
         pending = _pending_timers(base)
-        # A pending timer that already fires no later than the target stays. Every producer signal write
-        # arms, and replacing the timer each time restarted it every few seconds with the same or a later
-        # NEXT (measured 2026-11-18: unit name changed every 5 s sample, ~17 replacements/min), so the
-        # journal and systemd only saw churn. Only a timer armed by this release is kept: an old-pin
-        # timer must be replaced (c14bac1f move observe failure). The same rule keeps an overdue retry
-        # inside the backoff window instead of pushing it out again (2026-11-14 churn).
+        # Rechecked under the lock: a peer may have armed while this arm waited.
         if when is not None and pending:
             earliest = _pending_next_instant(base)
             if (earliest is not None and earliest <= when + 1.0
