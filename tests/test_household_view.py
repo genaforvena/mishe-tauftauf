@@ -137,6 +137,17 @@ def test_camera_freshness_note_is_silent_when_every_room_is_fresh(monkeypatch):
     assert hv.camera_freshness_note(now) is None
 
 
+def test_camera_freshness_note_is_not_silent_when_one_room_has_no_ok_frame(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 300}]},
+        "living room": {"rows": [{"status": "unavailable", "reason_code": "mac_unreachable",
+                                  "captured_at_epoch_s": now - 100}]},
+    })
+    assert hv.camera_freshness_note(now) == (
+        "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)")
+
+
 def test_camera_freshness_note_says_unknown_without_any_ok_frame(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv, "CAMERAS", {

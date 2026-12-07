@@ -964,17 +964,21 @@ def camera_freshness_note(now, window_s=2 * 3600):
     recently (the oldest room's newest ok frame is within window_s).
     """
     ages = []
+    no_frame_rooms = 0
     for cam in CAMERAS.values():
         rows = cam.get("rows") or []
         ok = [r for r in rows if r.get("status") == "ok" and isinstance(r.get("captured_at_epoch_s"), (int, float))]
         if ok:
             ages.append(now - max(r["captured_at_epoch_s"] for r in ok))
+        else:
+            no_frame_rooms += 1
     if not ages:
         return "camera: no ok frame on record (curve is UNKNOWN, not dark)"
-    oldest = max(ages)
-    if oldest <= window_s:
-        return None
-    return "camera dark for %s in at least one room — curve is the outage, not the room" % _age_text(oldest)
+    if max(ages) > window_s:
+        return "camera dark for %s in at least one room — curve is the outage, not the room" % _age_text(max(ages))
+    if no_frame_rooms:
+        return "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)"
+    return None
 
 
 def rhythm_lines(now):
