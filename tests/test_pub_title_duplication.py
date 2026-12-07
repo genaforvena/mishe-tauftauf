@@ -1,5 +1,6 @@
 """The same-title copy detector reads RED on a copy and GREEN on a revision."""
 import importlib.util
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,3 +48,44 @@ def test_correction_notice_does_not_hide_a_copy():
 
 def test_self_test_passes():
     assert check._self_test() == 0
+
+
+class _Reply:
+    def __init__(self, payload):
+        self._data = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._data
+
+
+def _opener_for(pages):
+    """A fake opener that serves pages[n-1] for page n and records the URLs asked."""
+    asked = []
+
+    def opener(request, timeout=None):
+        url = request.full_url
+        asked.append(url)
+        page = int(url.rsplit("page=", 1)[1])
+        return _Reply(pages[page - 1])
+
+    return opener, asked
+
+
+def _articles(count):
+    return [{"title": "t%d" % i, "body_markdown": BODY} for i in range(count)]
+
+
+def test_a_full_page_is_followed_to_the_short_page():
+    pages = [_articles(check.PER_PAGE), _articles(3)]
+    opener, asked = _opener_for(pages)
+    got = check._fetch_published("https://dev.test", "k", opener=opener)
+    assert len(got) == check.PER_PAGE + 3
+    assert len(asked) == 2 and asked[1].endswith("page=2")
+
+
+def test_a_read_that_never_ends_is_an_error_not_a_partial_list():
+    import pytest
+    pages = [_articles(check.PER_PAGE)] * check.MAX_PAGES
+    opener, _ = _opener_for(pages)
+    with pytest.raises(ValueError, match="partial"):
+        check._fetch_published("https://dev.test", "k", opener=opener)

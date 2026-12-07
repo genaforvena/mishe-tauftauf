@@ -123,16 +123,34 @@ def _live_articles(env_file: str) -> list[dict]:
     if not key:
         raise ValueError("no DEVTO_API_KEY in %s" % (env_file or "the environment"))
     base = os.environ.get("MESH_DEVTO_API", "https://dev.to")
-    request = urllib.request.Request(
-        base + "/api/articles/me/published?per_page=1000",
-        headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
-    payload = json.load(urllib.request.urlopen(request, timeout=30))
-    if not isinstance(payload, list):
-        raise ValueError("the API did not answer with a list of articles")
-    for article in payload:
-        if not isinstance(article, dict) or not isinstance(article.get("body_markdown"), str):
-            raise ValueError("an API article carries no body")
-    return payload
+    return _fetch_published(base, key)
+
+
+PER_PAGE = 1000
+MAX_PAGES = 50
+
+
+def _fetch_published(base: str, key: str, opener=urllib.request.urlopen) -> list[dict]:
+    """Page through the DEV published list until a short page ends it.
+
+    A full page means more may follow, so the read continues; hitting MAX_PAGES
+    with a full last page is a partial read and raises, never a GREEN verdict.
+    """
+    articles: list[dict] = []
+    for page in range(1, MAX_PAGES + 1):
+        request = urllib.request.Request(
+            "%s/api/articles/me/published?per_page=%d&page=%d" % (base, PER_PAGE, page),
+            headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
+        payload = json.load(opener(request, timeout=30))
+        if not isinstance(payload, list):
+            raise ValueError("the API did not answer with a list of articles")
+        for article in payload:
+            if not isinstance(article, dict) or not isinstance(article.get("body_markdown"), str):
+                raise ValueError("an API article carries no body")
+        articles.extend(payload)
+        if len(payload) < PER_PAGE:
+            return articles
+    raise ValueError("more than %d pages of published articles; the read is partial" % MAX_PAGES)
 
 
 def _self_test() -> int:
