@@ -613,6 +613,14 @@ the planner consumes decoded values.
 - A run with nothing to do prints `nothing to restore`. A run right after a successful apply
   should act on nothing, unless a restorable pane has died again.
 
+The scope matters because the outer server's memory is charged to it, not to whoever started it.
+`checks/plants-scope-memory-headroom.py` reads the scope's `MemoryMax` and peak, and reports UNKNOWN
+when `mishe-tmux-server-plants.scope` is inactive: an inactive scope says nothing about the present.
+A server started before the scoped launch existed keeps running in its starter's cgroup
+(`plant-mishe-ui.service` for a plain `tmux new-session`) until it is restarted under the scope.
+To check where a live server runs, read its pid and cgroup:
+`tmux -S /tmp/tmux-$(id -u)/default display -p '#{pid}'`, then `/proc/<pid>/cgroup`.
+
 The `tmux-restorer` duty is in place (every 300 s, `max_age` 900 s, resolver steward). It runs
 `tools/tmux_restore.py --apply`, so a missing or dead restorable window comes back without a hand. It
 exits 2 (RED) when a restore command failed and 3 (UNKNOWN) when the registry or its sessions cannot be
