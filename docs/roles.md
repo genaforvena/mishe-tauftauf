@@ -17,11 +17,14 @@ developed in, the roles are:
 | `network` | Seeing the home network clearly: reachability, latency, loss and the router's own state. |
 | `system1` | The ladder of work: moving each recurring decision to the lowest rung that can carry it — deterministic code, then a typed decision model, then a mind. |
 | `operator` | The human owner's standing delegate: it answers the requests addressed to `operator`. It is not an area. |
+| `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
+| `discover` | The evidence and idea frontier: finding useful new directions and turning them into evidence-backed experiments. |
+| `research-methods` | Decision-relevant experiments and justified methods for the planted project. |
 
 They divide attention, not file ownership, and any of them may fix a bounded problem it finds.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
-this repository is developed in has no `witness`, `discover` or `research-methods` charter.
+this repository is developed in keeps all seven and declares seven more.
 Messages to a role are visible to everyone, not private. **The operator is you**, the human owner;
 the `operator` shell is a convenience for you, never a place an agent waits.

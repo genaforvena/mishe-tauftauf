@@ -53,8 +53,8 @@ own top-of-page notes file; a *signal* is one producer's latest stored reading. 
 `discover`, `health`, `docs` and `research-methods`. A role exists when its charter
 is in `SITE_HOME/charters/`, so a site keeps, edits or drops any of them and can add
 its own (the site this repository is developed in also declares `field-review`, `pub`,
-`rust-plan`, `steward`, `network`, `system1` and `operator`, and has no `witness`, `discover` or `research-methods`
-charter).
+`rust-plan`, `steward`, `network`, `system1` and `operator`, and keeps the starter `witness`,
+`discover` and `research-methods` charters).
 
 ## 3. Choose engines
 

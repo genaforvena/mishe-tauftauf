@@ -212,11 +212,13 @@ The eight are:
 - **Steward** owns cross-area priorities and budget allocation.
 - **Network** owns seeing the home network clearly.
 
-Three more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
+Six more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
 alongside the areas. `operator` is the human owner's standing delegate: it answers the requests
 addressed to it. `system1` owns the ladder of work: it moves each recurring decision to the lowest
 rung that can carry it — deterministic code, then a typed decision model, then a mind
-(see [Decision rungs](decision-rungs.md)).
+(see [Decision rungs](decision-rungs.md)). `witness` follows the plant's conversation, live
+channels and unresolved work until results are checked; `discover` works the evidence and idea
+frontier; `research-methods` builds decision-relevant experiments and justified methods.
 
 An area's dashboard is rendered on demand by `mishe pain read ROLE --launcher dashboard`: it calls
 no model and prints plain text for people, with no JSON or raw timestamps. It shows the role's wake
@@ -265,8 +267,8 @@ window and pane.) They live in the inner tmux server, on the socket
 `presentation.json`. The prefix is `Ctrl-a`, and `Ctrl-a [` scrolls. Attach through the `mishe`
 window of the outer `plants` session, or point `tmux -S` at the socket directly.
 
-This plant runs eleven role windows — one for each of the eight durable areas plus `rust-plan`,
-`operator` and `system1` — alongside the four shared windows below. A resting role still has its
+This plant runs fourteen role windows — one for each of the eight durable areas plus `rust-plan`,
+`operator`, `system1`, `witness`, `discover` and `research-methods` — alongside the four shared windows below. A resting role still has its
 window; it simply shows no running wake.
 
 - **Role windows.** Each active or resting role has a window named after the role, with
