@@ -271,6 +271,14 @@ parentheses, when the phone detail is missing, malformed or lacks a body entry, 
 collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
+The `senses` window's `DAYLIGHT` block can also carry a camera-freshness note beneath the
+hourly curves. A daylight curve built from a camera that has been dark for hours describes
+the outage, not the room, so when the newest `ok` camera row in every room is older than
+two hours the block appends `camera dark for N in at least one room — curve is the outage,
+not the room`; with no `ok` frame on record at all it appends `camera: no ok frame on record
+(curve is UNKNOWN, not dark)`. When any room saw a frame within two hours the note is
+omitted, so a fresh curve never carries the warning.
+
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
 node in `body/space.json` and goes RED when the stalest of them is older than an hour: a
