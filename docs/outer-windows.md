@@ -273,11 +273,13 @@ Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
 The `senses` window's `DAYLIGHT` block can also carry a camera-freshness note beneath the
 hourly curves. A daylight curve built from a camera that has been dark for hours describes
-the outage, not the room, so when the newest `ok` camera row in every room is older than
+the outage, not the room, so when the newest `ok` camera row in at least one room is older than
 two hours the block appends `camera dark for N in at least one room — curve is the outage,
-not the room`; with no `ok` frame on record at all it appends `camera: no ok frame on record
-(curve is UNKNOWN, not dark)`. When any room saw a frame within two hours the note is
-omitted, so a fresh curve never carries the warning.
+not the room`, where N is the age of the stalest room. With no `ok` frame on record at all it
+appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. The note is omitted only
+when every room saw a frame within two hours, so a curve backed by fresh frames in all rooms
+never carries the warning. The `--once` draw refreshes each camera before it draws, so the
+note reflects the frames on disk at that moment.
 
 The silence of the Note3 body app is also a duty, not only a line in this pane. The
 `note3-body-app` duty ages the `light` and `wifi_link_rssi` consumer receipts of the `note3`
@@ -384,6 +386,12 @@ mind: the run count can be one higher than the transition count for this reason 
 the named start time is a lower bound on the outage, not its true beginning. The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
+The map draws a `rssi vantages` line directly beneath the phone-outage line. It says which RSSI
+vantage is stale over the same seven days: `redmi10 fresh in N% of M rows; router-station fresh in N% of M
+rows`. A flat phone `UNKNOWN` is often one vantage going stale while the other stays fresh, so
+the clause shows the surviving evidence. A vantage with no rows reads `UNKNOWN (no rows)`; a
+missing or unreadable `rssi-history.jsonl` reads `rssi vantages UNKNOWN`, never silence. It is
+derived from history only and reads no sensor.
 The `phone Redmi10 acceleration` line names a gap the stream-fresh `status ok` hides: the
 collector's ok covers the stream row, not every channel inside it, and the accelerometer
 can stop hours before the stream does. The line reads the same read-only coverage reader
