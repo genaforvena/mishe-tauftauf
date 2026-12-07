@@ -1,6 +1,8 @@
 import fcntl
 import time
 
+import pytest
+
 from fnmatch import fnmatchcase
 from mishe_tauftauf import arm
 
@@ -448,3 +450,43 @@ def test_overdue_target_keeps_an_in_window_retry_armed_by_the_pin(monkeypatch, t
     monkeypatch.setattr(arm.subprocess, "run", fake)
     arm.systemd_scheduler(time.time() - 3600, command=["python", "due"], source=pin)
     assert not any(c[0] == "systemd-run" for c in fake.calls)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "2026-12-07: a no-op arm (pending timer already fires in time) holds next-due.lock for its whole "
+    "systemctl query sequence, so a burst of concurrent signal writes queues behind the lock and times "
+    "out at LOCK_WAIT_SECONDS (17 'arming skipped' in 24 h, audio-listener-coverage RED 19:02-19:31Z). "
+    "Strict xfail: remove the marker when the no-op check moves outside the lock and this passes."))
+def test_a_burst_of_no_op_arms_does_not_time_out_on_the_lock(monkeypatch, tmp_path):
+    """Many producers re-arming the same pending timer must all get the lock in time.
+
+    Each slow systemctl call is simulated at 50 ms (real list-timers takes 0.16-0.83 s). A no-op
+    arm makes four such calls while holding the lock. With a 1 s wait, 25 concurrent no-op arms
+    (about 5 s of serial lock time) must not time out, and exactly the one pending timer must remain.
+    """
+    import threading
+
+    fake = TimerListing(_listing(_row(30, "mishe-next-due-local-aaaa1111.timer")))
+
+    def slow(argv, **kwargs):
+        time.sleep(0.05)
+        return fake(argv, **kwargs)
+
+    monkeypatch.setattr(arm.subprocess, "run", slow)
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 1.0)
+    lock = tmp_path / "next-due.lock"
+    errors = []
+
+    def arm_once():
+        try:
+            arm.systemd_scheduler(time.time() + 600, command=["python", "due"], lock=lock)
+        except TimeoutError as exc:
+            errors.append(str(exc))
+
+    threads = [threading.Thread(target=arm_once) for _ in range(25)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert not errors, f"{len(errors)} of 25 no-op arms timed out on the lock: {errors[0]}"
+    assert not any(c[0] == "systemd-run" for c in fake.calls)   # nothing was replaced
