@@ -127,7 +127,7 @@ def run_phrase(piper: str, voice: str, whisper: str, model: str, prompt: str, ph
         heard = out.with_suffix(".txt").read_text().strip() if out.with_suffix(".txt").exists() else ""
         return {"said": phrase, "heard": heard, "hint_ok": hint_ok(heard, variants),
                 "word_match": word_match(phrase, heard)}
-    except (OSError, subprocess.SubprocessError, wave.Error, ValueError) as exc:
+    except (OSError, subprocess.SubprocessError, wave.Error, EOFError, ValueError) as exc:
         return {"said": phrase, "status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"[:200]}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

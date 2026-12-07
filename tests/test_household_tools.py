@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 
@@ -123,14 +125,16 @@ def test_hint_calibration_has_no_ffmpeg_call(monkeypatch):
     assert "ffmpeg" not in calls
 
 
-def test_hint_calibration_malformed_piper_wav_is_unavailable(monkeypatch):
+@pytest.mark.parametrize("payload", [b"not a wav", b""], ids=["garbage", "empty"])
+def test_hint_calibration_malformed_piper_wav_is_unavailable(monkeypatch, payload):
+    # An empty file raises EOFError from wave.open, not wave.Error; both must report unavailable.
     import subprocess
 
     cal = load("hint_calibration")
 
     def fake_run(argv, **kw):
         if argv[0] == "piper":
-            Path(argv[argv.index("-f") + 1]).write_bytes(b"not a wav")
+            Path(argv[argv.index("-f") + 1]).write_bytes(payload)
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
