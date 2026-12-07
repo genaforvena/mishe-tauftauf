@@ -375,8 +375,8 @@ between collector rows is not measured. A run still open at the draw is named as
 gap between them is visible. With no ok row in the seven-day window it says
 `current non-ok run at least`, measuring from the first non-ok row; a future-dated row never
 starts a run. A recovered phone does not erase the outage behind it. Missing, malformed or
-empty history reads `phone outages UNKNOWN`,
-and a window with no non-ok rows reads `phone outages: none in 7d`. A run whose first non-ok
+empty history reads `phone outages UNKNOWN (no usable collector rows in 7d)`,
+and a window with no non-ok rows reads `phone outages: none in 7d (all collector rows ok)`. A run whose first non-ok
 row is the window's oldest row began outside the seven-day window, so the line names it:
 `oldest one was already non-ok at the 7d window edge (from T), so the drop count is 1 short`.
 Its onset is earlier than that run's own first row, and the same pane's
