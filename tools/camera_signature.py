@@ -15,6 +15,10 @@ Usage:
   python tools/camera_signature.py mac USER@HOST
   python tools/camera_signature.py file FRAME.jpg     (derive only; keeps the file)
 
+Only baseline JPEG is decoded, in the standard library. A progressive, lossless
+or arithmetic JPEG (or a 12-bit one) is reported unavailable with its reason,
+never a guessed grid; PNG and other formats are not read.
+
 One JSON object per run goes to stdout. A failed capture prints a JSON object
 with "status": "unavailable" and a reason; it never reports a fabricated
 signature. An unreachable Mac also carries "reason_code": "mac_unreachable".
