@@ -498,3 +498,18 @@ def test_flap_damping_survives_the_wake_json_boundary(tmp_path):
     assert read_json(tmp_path / "cursors" / "genome.json")["owed_at"]["flap"][0] == 100.0  # anchor kept
     store.observe(tmp_path, "flap", "RED: second flap", now=4000.0, source="t")
     assert owed.check(tmp_path, "genome", now=4000.0).reasons == ["signal:flap"]
+
+
+def test_quiet_check_keeps_the_damping_anchor_of_an_unvisited_signal(tmp_path):
+    """DM 310300: a check with no edge for a signal (here a quiet OK sample of a state-wake signal) must not drop
+    that signal's damping anchor; the same RED inside the reoffer window stays damped, not a new owed wake."""
+    store.register(tmp_path, "flap", max_age=10000, subscribers=["genome"], reoffer=3600)
+    store.register(tmp_path, "drift", max_age=10000, subscribers=["genome"], wake_on="state")
+    store.observe(tmp_path, "drift", "anon=1.00GiB", now=50.0, source="t")
+    store.observe(tmp_path, "flap", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=100.0), now=100.0)
+    store.observe(tmp_path, "drift", "anon=1.00GiB", now=200.0, source="t")  # drifting reading: quiet, no edge owed
+    owed.advance(tmp_path, "genome", owed.check(tmp_path, "genome", now=200.0), now=200.0)
+    store.observe(tmp_path, "flap", "RED", now=300.0, source="t", event="e2")  # same value, same reason, new edge
+    snap = owed.check(tmp_path, "genome", now=300.0)
+    assert snap.reasons == [] and snap.damped == ["flap"]

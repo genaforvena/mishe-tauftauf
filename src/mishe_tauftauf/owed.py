@@ -127,6 +127,9 @@ def check(home, role: str, *, now: float) -> Snapshot:
     if cursor is None:
         snap.reasons.append("cursor-unreadable")       # never mistaken for "nothing owed"
         return snap
+    # Carry the damping anchors forward: advance() rewrites owed_at whole, so a signal without an edge
+    # this pass (a recovery, an OK sample, another signal's edge) must keep its anchor.
+    snap.owed_at = dict(cursor.get("owed_at") or {})
     try:
         snap.inbox_ns = inbox_path(home, role).stat().st_mtime_ns
     except FileNotFoundError:
