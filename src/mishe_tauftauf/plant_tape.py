@@ -128,7 +128,8 @@ def wakes_step(home, cursor):
             continue
         if (root / (key + '.work.json')).exists() or (root / (key + '.yield.json')).exists():
             continue
-        outputs = sorted(root.glob(key + '.prompt.out.*'))
+        # Cheap checks first: each glob scans the whole retained directory (over 100k names), and most unfinished
+        # starts are older than any wake can run. Globbing them every poll cost about 2 CPU-seconds per 5 s.
         age = now - start.stat().st_mtime
         if age > PROGRESS_MAX_AGE:
             continue
@@ -145,7 +146,10 @@ def wakes_step(home, cursor):
             model_marks.add(mark)
         bucket = int(age // PROGRESS_SECONDS)
         mark = f'progress:{key}:{bucket}'
-        if not outputs or bucket < 1 or mark in known:
+        if bucket < 1 or mark in known:
+            continue
+        outputs = sorted(root.glob(key + '.prompt.out.*'))
+        if not outputs:
             continue
         progress.add(mark)
         # A Claude wake writes one JSON document at its end: nothing to tail while it runs, and that is not a failure.
