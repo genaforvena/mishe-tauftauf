@@ -123,6 +123,8 @@ A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,
 are listed under "Terms used below" near the top of [Decision rungs](decision-rungs.md).
+For the step-by-step of one turn — how a mind chooses what to do with its wake —
+see [How a mind chooses](how-a-mind-chooses.md).
 
 ## What the couplings actually are
 
