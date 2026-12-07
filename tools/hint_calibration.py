@@ -1,7 +1,7 @@
 """Calibrate hint-word recognition: synthesize known phrases, transcribe, compare.
 
 Machinery only; the phrases, the voice and the models are passed in, none of the
-household's words or data live here. Needs piper (text to speech), ffmpeg and a
+household's words or data live here. Needs piper (text to speech) and a
 whisper.cpp wrapper that accepts `-m MODEL -f WAV -l auto --prompt TEXT -nt -np -otxt -of OUT`
 (for example mesh-whisper-run). Intermediate audio is written to a private temp
 directory and deleted before returning.
@@ -14,12 +14,51 @@ words of VOCAB_PROMPT, exactly; fuzz is only for stop words, see stop_ok), word_
 """
 from __future__ import annotations
 
+import array
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import wave
 from pathlib import Path
+
+
+def resample_wav(src: Path, dst: Path, rate: int = 16000) -> None:
+    """Write `src` as mono 16-bit PCM WAV at `rate` Hz, using only the standard library.
+
+    Channels are averaged and samples are linearly interpolated. Accepts 8-, 16- and 32-bit
+    integer PCM (8-bit is unsigned); anything else raises ValueError rather than guessing."""
+    with wave.open(str(src), "rb") as r:
+        channels, width, in_rate = r.getnchannels(), r.getsampwidth(), r.getframerate()
+        raw = r.readframes(r.getnframes())
+    if width == 1:
+        floats = [(b - 128) / 128.0 for b in raw]
+    elif width in (2, 4):
+        ints = array.array("h" if width == 2 else "i")
+        ints.frombytes(raw)
+        full = float(2 ** (8 * width - 1))
+        floats = [v / full for v in ints]
+    else:
+        raise ValueError(f"unsupported sample width {width} bytes")
+    if channels > 1:
+        frames = len(floats) // channels
+        floats = [sum(floats[i * channels:(i + 1) * channels]) / channels for i in range(frames)]
+    n_out = int(len(floats) * rate / in_rate)
+    last = len(floats) - 1
+    out = array.array("h")
+    for k in range(n_out):
+        pos = k * in_rate / rate
+        i = int(pos)
+        a = floats[min(i, last)]
+        b = floats[min(i + 1, last)]
+        v = a + (b - a) * (pos - i)
+        out.append(max(-32768, min(32767, int(round(v * 32768)))))
+    with wave.open(str(dst), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(out.tobytes())
 
 
 def words(text: str) -> list[str]:
@@ -81,9 +120,7 @@ def run_phrase(piper: str, voice: str, whisper: str, model: str, prompt: str, ph
         raw, wav, out = tmp / "p.wav", tmp / "s.wav", tmp / "t"
         subprocess.run([piper, "-m", voice, "-f", str(raw)], input=phrase.encode(),
                        capture_output=True, timeout=120, check=True)
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-ar", "16000",
-                        "-ac", "1", str(wav)], capture_output=True, timeout=60, check=True,
-                       stdin=subprocess.DEVNULL)
+        resample_wav(raw, wav, 16000)
         subprocess.run([whisper, "-m", model, "-f", str(wav), "-l", "auto", "--prompt", prompt,
                         "-nt", "-np", "-otxt", "-of", str(out)], capture_output=True, timeout=300,
                        stdin=subprocess.DEVNULL)

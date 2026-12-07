@@ -66,3 +66,39 @@ def test_sound_panel_is_honest_about_missing_and_stale_audio(tmp_path, monkeypat
     lines = "\n".join(view.sound_lines(1000.0))
     assert "HINT" in lines and "hello" in lines and "STALE" not in lines
     assert "STALE" in "\n".join(view.sound_lines(5000.0))
+
+
+def test_resample_wav_is_stdlib_mono_16k_and_keeps_duration(tmp_path):
+    import array
+    import math
+    import wave
+
+    cal = load("hint_calibration")
+    src, dst = tmp_path / "in.wav", tmp_path / "out.wav"
+    rate_in, seconds = 22050, 0.5
+    tone = array.array("h", (int(8000 * math.sin(2 * math.pi * 440 * i / rate_in))
+                             for i in range(int(rate_in * seconds))))
+    with wave.open(str(src), "wb") as w:
+        w.setnchannels(2)  # stereo: both channels carry the same tone, output must be mono
+        w.setsampwidth(2)
+        w.setframerate(rate_in)
+        w.writeframes(array.array("h", [v for s in tone for v in (s, s)]).tobytes())
+    cal.resample_wav(src, dst, 16000)
+    with wave.open(str(dst), "rb") as r:
+        assert (r.getnchannels(), r.getsampwidth(), r.getframerate()) == (1, 2, 16000)
+        assert abs(r.getnframes() - 8000) <= 1
+        out = array.array("h")
+        out.frombytes(r.readframes(r.getnframes()))
+    peak = max(abs(v) for v in out)
+    assert 6000 <= peak <= 8500  # amplitude survives the resample (8000 in, tolerance for sampling)
+
+
+def test_hint_calibration_has_no_ffmpeg_call(monkeypatch):
+    import subprocess
+
+    cal = load("hint_calibration")
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: calls.append(argv[0]) or
+                        subprocess.CompletedProcess(argv, 1, b"", b""))
+    cal.run_phrase("piper", "v.onnx", "whisper", "m.bin", "Маша", "Маша", ["маша"])
+    assert "ffmpeg" not in calls
