@@ -269,7 +269,14 @@ def vantage_freshness_clause(site, now, window_s=None):
     path = os.path.join(site, "senses", "map", "rssi-history.jsonl")
     try:
         with open(path, encoding="utf-8") as fh:
-            rows = [json.loads(line) for line in fh if line.strip()]
+            rows = []
+            for line in fh:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if not isinstance(row, dict):        # a bare list or number is malformed, not a row
+                    raise ValueError("history row is not an object")
+                rows.append(row)
     except (OSError, ValueError):
         return prefix + " UNKNOWN (rssi-history unreadable)"
     window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
