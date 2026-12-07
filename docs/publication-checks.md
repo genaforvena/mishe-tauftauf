@@ -65,7 +65,10 @@ draft that trips it. `checks/pub-title-duplication.py` (duty
 the account: two published articles carrying the same title — identical or
 truncated to a shared prefix — read RED, because a revision is not a copy.
 The paragraph detector never looked at titles, so two same-title pairs once
-sat live unflagged. Both detectors ship with a controlled-failure self-test.
+sat live unflagged. The title read pages through the whole published list
+(1000 per page) until a short page ends it; an account past 50 full pages reads
+UNKNOWN rather than a verdict on a partial list. Both detectors ship with a
+controlled-failure self-test.
 
 ## The privacy scan's own duty
 
