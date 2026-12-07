@@ -264,8 +264,9 @@ The live tmux views show the same information on screen while the plant runs. (t
 multiplexer: one program that shows several terminal sessions on one screen, each session in its own
 window and pane.) They live in the inner tmux server, on the socket
 `/tmp/tmux-<uid>/mishe-tauftauf/tmux-<uid>/default`, in the session named in the site's
-`presentation.json`. The prefix is `Ctrl-a`, and `Ctrl-a [` scrolls. Attach through the `mishe`
-window of the outer `plants` session, or point `tmux -S` at the socket directly.
+`presentation.json`. The prefix is `Ctrl-b` (tmux's default; a user's `~/.tmux.conf` can change
+it), and `Ctrl-b [` scrolls. Attach through the `mishe` window of the outer `plants` session,
+or point `tmux -S` at the socket directly.
 
 This plant runs fourteen role windows — one for each of the eight durable areas plus `rust-plan`,
 `operator`, `system1`, `witness`, `discover` and `research-methods` — alongside the three shared windows in
