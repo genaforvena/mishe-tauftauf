@@ -34,18 +34,213 @@ GRID_H = 6
 SWIFT_SOURCE = Path(__file__).with_name("mac_camera_snap.swift")
 
 
+class JpegUnsupported(ValueError):
+    """A JPEG this decoder does not read: progressive, lossless, arithmetic or 12-bit."""
+
+
+def _huffman_table(counts: list[int], symbols: bytes) -> dict:
+    """Canonical Huffman table keyed by (code length, code)."""
+    table, code, idx = {}, 0, 0
+    for length in range(1, 17):
+        for _ in range(counts[length - 1]):
+            table[(length, code)] = symbols[idx]
+            idx += 1
+            code += 1
+        code <<= 1
+    return table
+
+
+class _Bits:
+    """MSB-first bit reader over entropy-coded JPEG data: undoes 0xFF00 stuffing,
+    feeds zero bits once a marker is reached, and steps over RSTn markers."""
+
+    def __init__(self, data: bytes, pos: int):
+        self.data, self.pos, self.acc, self.n = data, pos, 0, 0
+
+    def bit(self) -> int:
+        if self.n == 0:
+            d, p = self.data, self.pos
+            if p < len(d) and d[p] == 0xFF:
+                if p + 1 < len(d) and d[p + 1] == 0:
+                    self.pos, self.acc = p + 2, 0xFF
+                else:  # a marker ends the scan's data
+                    self.acc = 0
+            else:
+                self.acc = d[p] if p < len(d) else 0
+                self.pos = p + 1
+            self.n = 8
+        self.n -= 1
+        return (self.acc >> self.n) & 1
+
+    def bits(self, k: int) -> int:
+        v = 0
+        for _ in range(k):
+            v = (v << 1) | self.bit()
+        return v
+
+    def restart(self) -> None:
+        """Drop buffered bits and step past fill bytes and the next RSTn marker."""
+        self.n = 0
+        d, p = self.data, self.pos
+        while p + 1 < len(d) and d[p] == 0xFF and d[p + 1] == 0xFF:
+            p += 1
+        if p + 1 < len(d) and d[p] == 0xFF and 0xD0 <= d[p + 1] <= 0xD7:
+            p += 2
+        self.pos = p
+
+
+def _huff(bits: _Bits, table: dict) -> int:
+    code = 0
+    for length in range(1, 17):
+        code = (code << 1) | bits.bit()
+        sym = table.get((length, code))
+        if sym is not None:
+            return sym
+    raise ValueError("invalid Huffman code in scan")
+
+
+def _parse_jpeg_headers(data: bytes):
+    """Walk the marker segments up to the first SOS. Returns frame, quant tables,
+    Huffman tables, scan components, restart interval and the scan's data offset."""
+    if data[:2] != b"\xff\xd8":
+        raise ValueError("not a JPEG (no SOI)")
+    qt: dict[int, list[int]] = {}
+    hts: dict[tuple[int, int], dict] = {}
+    frame, restart, p = None, 0, 2
+    while p + 4 <= len(data):
+        if data[p] != 0xFF:
+            raise ValueError("JPEG marker expected")
+        m = data[p + 1]
+        if m == 0xFF:
+            p += 1
+            continue
+        if m == 0xD9:
+            break
+        if m == 0x01 or 0xD0 <= m <= 0xD7:
+            p += 2
+            continue
+        seglen = int.from_bytes(data[p + 2:p + 4], "big")
+        body = data[p + 4:p + 2 + seglen]
+        if m == 0xDB:  # DQT
+            i = 0
+            while i < len(body):
+                pq, tq = body[i] >> 4, body[i] & 15
+                if pq == 0:
+                    qt[tq] = list(body[i + 1:i + 65])
+                    i += 65
+                else:
+                    qt[tq] = [int.from_bytes(body[i + 1 + 2 * k:i + 3 + 2 * k], "big") for k in range(64)]
+                    i += 129
+        elif m == 0xC4:  # DHT
+            i = 0
+            while i < len(body):
+                tc, th = body[i] >> 4, body[i] & 15
+                counts = list(body[i + 1:i + 17])
+                total = sum(counts)
+                hts[(tc, th)] = _huffman_table(counts, body[i + 17:i + 17 + total])
+                i += 17 + total
+        elif m in (0xC0, 0xC1):  # baseline / extended sequential, Huffman, 8-bit
+            if body[0] != 8:
+                raise JpegUnsupported(f"JPEG precision {body[0]} not read")
+            frame = {"h": int.from_bytes(body[1:3], "big"), "w": int.from_bytes(body[3:5], "big"), "comps": []}
+            for c in range(body[5]):
+                cid, hv, tq = body[6 + 3 * c], body[7 + 3 * c], body[8 + 3 * c]
+                frame["comps"].append({"id": cid, "h": hv >> 4, "v": hv & 15, "tq": tq})
+        elif 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            raise JpegUnsupported(f"JPEG marker {m:#x} (progressive, lossless or arithmetic) not read")
+        elif m == 0xDD:  # DRI
+            restart = int.from_bytes(body[0:2], "big")
+        elif m == 0xDA:  # SOS
+            if frame is None:
+                raise ValueError("JPEG scan before frame header")
+            ns = body[0]
+            scan = [(body[1 + 2 * i], body[2 + 2 * i] >> 4, body[2 + 2 * i] & 15) for i in range(ns)]
+            return frame, qt, hts, scan, restart, p + 2 + seglen
+        p += 2 + seglen
+    raise ValueError("JPEG has no scan")
+
+
+def luma_block_means(data: bytes) -> tuple[list[list[float]], int, int]:
+    """Mean luma of every 8x8 block of the first (luma) component of a baseline JPEG.
+    Only the DC coefficient is kept: block mean = DC * quant[0] / 8 + 128. The AC
+    coefficients are read to keep the bitstream in step, then discarded.
+    Returns (block means, block rows, block columns) covering the image."""
+    frame, qt, hts, scan, restart, start = _parse_jpeg_headers(data)
+    comps = frame["comps"]
+    if not comps:
+        raise ValueError("JPEG frame has no components")
+    by_id = {c["id"]: c for c in comps}
+    luma = comps[0]
+    hmax = max(c["h"] for c in comps)
+    vmax = max(c["v"] for c in comps)
+    if len(scan) == len(comps):
+        mcux = -(-frame["w"] // (8 * hmax))
+        mcuy = -(-frame["h"] // (8 * vmax))
+    elif len(scan) == 1 and len(comps) == 1:  # non-interleaved single component: one block per MCU
+        mcux, mcuy = -(-frame["w"] // 8), -(-frame["h"] // 8)
+    else:
+        raise JpegUnsupported("multi-scan JPEG not read")
+    single = len(scan) == 1
+    states = []
+    for sid, td, ta in scan:
+        c = by_id[sid]
+        states.append({"c": c, "dc": hts[(0, td)], "ac": hts[(1, ta)], "pred": 0,
+                       "h": 1 if single else c["h"], "v": 1 if single else c["v"],
+                       "q0": qt[c["tq"]][0]})
+    def ceil_div(a: int, b: int) -> int:
+        return -(-a // b)
+    # Luma blocks that cover the picture: ceil(ceil(size * sampling / max sampling) / 8).
+    rows_out = ceil_div(ceil_div(frame["h"] * luma["v"], vmax), 8)
+    cols_out = ceil_div(ceil_div(frame["w"] * luma["h"], hmax), 8)
+    means = [[0.0] * (mcux * (1 if single else luma["h"])) for _ in range(mcuy * (1 if single else luma["v"]))]
+    bits = _Bits(data, start)
+    for mcu in range(mcux * mcuy):
+        if restart and mcu and mcu % restart == 0:
+            bits.restart()
+            for st in states:
+                st["pred"] = 0
+        my, mx = divmod(mcu, mcux)
+        for st in states:
+            is_luma = st["c"] is luma
+            for vb in range(st["v"]):
+                for hb in range(st["h"]):
+                    s = _huff(bits, st["dc"])
+                    diff = 0
+                    if s:
+                        v = bits.bits(s)
+                        diff = v if v >= 1 << (s - 1) else v - (1 << s) + 1
+                    st["pred"] += diff
+                    k = 1
+                    while k < 64:  # AC coefficients: read past them, keep none
+                        rs = _huff(bits, st["ac"])
+                        r, sz = rs >> 4, rs & 15
+                        if sz == 0:
+                            if r == 15:
+                                k += 16
+                                continue
+                            break
+                        k += r + 1
+                        bits.bits(sz)
+                    if is_luma:
+                        mean = st["pred"] * st["q0"] / 8 + 128
+                        means[my * st["v"] + vb][mx * st["h"] + hb] = min(255.0, max(0.0, mean))
+    return means, rows_out, cols_out
+
+
 def signature(frame: Path) -> dict:
-    """Brightness signature of an image file, using ffmpeg to downscale."""
-    proc = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", str(frame),
-         "-vf", f"scale={GRID_W}:{GRID_H}:flags=area,format=gray",
-         "-frames:v", "1", "-f", "rawvideo", "-"],
-        capture_output=True, timeout=30)
-    cells = proc.stdout
-    if proc.returncode != 0 or len(cells) != GRID_W * GRID_H:
-        raise RuntimeError(f"ffmpeg could not derive a {GRID_W}x{GRID_H} grid "
-                           f"(rc={proc.returncode}, bytes={len(cells)})")
-    grid = list(cells)
+    """Brightness signature of a JPEG frame: mean luma per 8x8 block, averaged into an 8x6 grid.
+    Decoded in the stdlib (no ffmpeg). Only derived numbers leave this function."""
+    try:
+        means, rows, cols = luma_block_means(Path(frame).read_bytes())
+    except (ValueError, IndexError, KeyError, TypeError) as exc:
+        raise RuntimeError(f"jpeg decode failed: {type(exc).__name__}: {exc}") from exc
+    grid = []
+    for gy in range(GRID_H):
+        r0, r1 = gy * rows // GRID_H, max(gy * rows // GRID_H + 1, (gy + 1) * rows // GRID_H)
+        for gx in range(GRID_W):
+            c0, c1 = gx * cols // GRID_W, max(gx * cols // GRID_W + 1, (gx + 1) * cols // GRID_W)
+            vals = [means[r][c] for r in range(r0, r1) for c in range(c0, c1)]
+            grid.append(int(round(sum(vals) / len(vals))))
     return {"grid": grid, "grid_w": GRID_W, "grid_h": GRID_H,
             "mean_luma": round(sum(grid) / len(grid), 2)}
 
@@ -155,8 +350,6 @@ def _capture_mac(out: Path, host: str) -> None:
 
 def run(source: str, host: str | None, device: str, frame: Path | None) -> dict:
     record: dict = {"captured_at_epoch_s": round(time.time(), 1), "source": source}
-    if shutil.which("ffmpeg") is None:
-        return {**record, "status": "unavailable", "reason": "ffmpeg missing"}
     tmp = Path(tempfile.mkdtemp(prefix="camsig-"))
     capture: dict = {}  # filled by the capture step; kept on failure so the record shows what was tried
     try:

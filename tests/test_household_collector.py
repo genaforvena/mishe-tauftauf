@@ -322,8 +322,8 @@ def test_mac_failure_without_the_code_stays_a_crash(tmp_path, monkeypatch):
     assert _mac_exit(monkeypatch, tmp_path, row) == 1
 
 
-def test_missing_ffmpeg_on_mac_stays_a_crash(tmp_path, monkeypatch):
-    assert _mac_exit(monkeypatch, tmp_path, {"status": "unavailable", "reason": "ffmpeg missing"}) == 1
+def test_unknown_mac_failure_without_code_stays_a_crash(tmp_path, monkeypatch):
+    assert _mac_exit(monkeypatch, tmp_path, {"status": "unavailable", "reason": "some unclassified error"}) == 1
 
 
 def test_mac_config_error_stays_a_crash(tmp_path, monkeypatch):
@@ -336,7 +336,6 @@ def test_captured_unreachable_mac_record_exits_unknown(tmp_path, monkeypatch):
     import shutil
     import subprocess as sp
     camsig = hc.load_camsig()
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/ffmpeg")
 
     def scp_refused(args, check=False, **kwargs):
         if check:  # the first scp is check=True; ssh's rm cleanup is not and returns quietly
