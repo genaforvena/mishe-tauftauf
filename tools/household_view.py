@@ -467,12 +467,14 @@ def redmi10_stability(now, window_s=None, rows=None):
 
 
 def phone_body_coverage_line(now=None, detail=None, rows=None):
-    """Joint body-sense coverage: how many phones are current, and redmi10's 24h base rate.
+    """Joint body-sense coverage: how many phones are current, redmi10's 24h base
+    rate, and the longest redmi10 non-ok span in 7d.
 
     A note3 collector row marked `ok` is a sampler reading, not a body-app
     receipt; only the producer's detail says whether that body app is live.
-    The redmi10 fraction comes from the same collector rows as
-    `redmi10_stability`. Unreadable detail or no rows in 24h is UNKNOWN.
+    The redmi10 fraction and the outage span come from the same collector rows
+    as `redmi10_stability`; multi-day outages are visible in the span, not in
+    the 24h fraction. Unreadable detail or no rows in 24h is UNKNOWN.
     """
     now = time.time() if now is None else now
     if detail is None:
@@ -504,9 +506,44 @@ def phone_body_coverage_line(now=None, detail=None, rows=None):
         return "  phone bodies: UNKNOWN (no collector rows in 24h)"
     parts = [p if isinstance(p, dict) else {} for p in (r.get("redmi10") for r in window)]
     fresh = sum(1 for p in parts if p.get("status") == "ok")
+
+    span = _longest_nonok_span(rows, now)
+    span_text = ""
+    if span is not None:
+        span_text = "; longest non-ok span %.1f h in 7d" % (span / 3600.0)
     return (f"  phone bodies: {current} of 2 current (note3 body app {app_status}, "
             f"redmi10 {redmi_status}) — redmi10 fresh in {100 * fresh // len(parts)}% "
-            f"of {len(parts)} samples in 24h")
+            f"of {len(parts)} samples in 24h{span_text}")
+
+
+def _longest_nonok_span(rows, now, window_s=None):
+    """Longest redmi10 non-ok run span in the trailing window, in seconds.
+
+    A run spans its first to its last non-ok row, so the span is a lower
+    bound. None when there is no usable window, mirroring
+    `redmi10_stability`'s fail-closed contract.
+    """
+    window_s = STABILITY_WINDOW_S if window_s is None else window_s
+    window = [r for r in rows
+              if isinstance(r.get("t"), (int, float)) and r["t"] >= now - window_s]
+    if not window:
+        return None
+    statuses = []
+    for r in window:
+        part = r.get("redmi10")
+        statuses.append(part.get("status") if isinstance(part, dict) else None)
+    if any(not isinstance(s, str) for s in statuses):
+        return None
+    longest = 0.0
+    start = None
+    for row, status in zip(window, statuses):
+        if status != "ok":
+            if start is None:
+                start = row["t"]
+            longest = max(longest, row["t"] - start)
+        else:
+            start = None
+    return longest or None
 
 
 def signal_stability(name, now, window_s=None):

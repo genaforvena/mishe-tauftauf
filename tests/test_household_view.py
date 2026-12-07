@@ -831,6 +831,34 @@ def test_phone_body_coverage_line_fails_closed(tmp_path, monkeypatch):
     line = hv.phone_body_coverage_line(now, detail, [
         {"t": now - 10, "redmi10": 7}, {"t": now - 20, "redmi10": {"status": "ok"}}])
     assert "fresh in 50% of 2 samples in 24h" in line
+
+
+def test_phone_body_coverage_line_names_longest_nonok_span_in_7d():
+    now = 1796000000.0
+    detail = {"note3": {"status": "ok", "body_app": {"status": "silent"}},
+              "redmi10": {"status": "ok"}}
+    rows = [
+        {"t": now - 8 * 86400, "redmi10": {"status": "stale"}},  # outside 7d window
+        {"t": now - 3 * 86400, "redmi10": {"status": "stale"}},
+        {"t": now - 3 * 86400 + 37 * 3600, "redmi10": {"status": "stale"}},
+        {"t": now - 100, "redmi10": {"status": "ok"}},
+    ]
+    line = hv.phone_body_coverage_line(now, detail, rows)
+    assert "longest non-ok span 37.0 h in 7d" in line
+    assert "fresh in 100% of 1 samples in 24h" in line
+
+
+def test_phone_body_coverage_line_omits_span_when_all_ok_or_window_empty():
+    now = 1796000000.0
+    detail = {"note3": {"status": "ok", "body_app": {"status": "live"}},
+              "redmi10": {"status": "ok"}}
+    ok_rows = [{"t": now - 100, "redmi10": {"status": "ok"}}]
+    assert "longest non-ok span" not in hv.phone_body_coverage_line(now, detail, ok_rows)
+    # all non-ok rows older than 7d: the span window is empty, so no span is named
+    old_stale = [{"t": now - 8 * 86400, "redmi10": {"status": "stale"}},
+                 {"t": now - 100, "redmi10": {"status": "ok"}}]
+    line = hv.phone_body_coverage_line(now, detail, old_stale)
+    assert "longest non-ok span" not in line
 def test_redmi10_clock_line_names_offset_and_drift():
     now = 1796002000.0
     rows = [
