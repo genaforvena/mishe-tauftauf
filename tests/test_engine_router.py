@@ -1307,3 +1307,23 @@ def test_measured_tally_reads_the_ledger_once_per_change(tmp_path, monkeypatch):
     changed = router.measured_tally(tmp_path, now_ms=now_ms)
     assert len(decoded) == 2
     assert changed == router.outcome_tally(real(ledger), since_ms=now_ms - router.TALLY_WINDOW_S * 1000)
+
+
+def test_success_that_started_before_a_no_yield_cool_off_does_not_clear_it(routed):
+    # An overlapping wake's yield must not erase a cool-off written after that wake started.
+    eng = router.for_role(routed, "health")
+    started = NOW_MS - 60_000
+    failed_at = NOW_MS - 1_000
+    eng._cool(GO, failed_at, off_ms=1_800_000)
+    eng._clear(router.candidate_key(GO), started)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    assert router.candidate_key(GO) in cooling
+
+
+def test_success_started_after_a_cool_off_still_clears_it(routed):
+    eng = router.for_role(routed, "health")
+    eng._cool(GO, NOW_MS - 60_000, off_ms=1_800_000)
+    eng._clear(router.candidate_key(GO), NOW_MS - 1_000)
+    state = json.loads((routed / "engine" / router.STATE).read_text())
+    assert router.candidate_key(GO) not in state["cooling"]
+    assert router.candidate_key(GO) not in state["cooled_at"]

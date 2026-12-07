@@ -221,12 +221,14 @@ def retired_keys(routes: dict | None) -> frozenset:
 def _load_state(home) -> dict:
     path = _dir(home) / STATE
     if not path.is_file():
-        return {"cooling": {}, "rate_limits": {}, "timeouts": {}}
+        return {"cooling": {}, "cooled_at": {}, "rate_limits": {}, "timeouts": {}}
     value = load_json(path)
     cooling = value.get("cooling") if isinstance(value, dict) else None
+    cooled_at = value.get("cooled_at") if isinstance(value, dict) else None
     rate_limits = value.get("rate_limits") if isinstance(value, dict) else None
     timeouts = value.get("timeouts") if isinstance(value, dict) else None
     return {"cooling": cooling if isinstance(cooling, dict) else {},
+            "cooled_at": cooled_at if isinstance(cooled_at, dict) else {},
             "rate_limits": rate_limits if isinstance(rate_limits, dict) else {},
             "timeouts": timeouts if isinstance(timeouts, dict) else {}}
 
@@ -782,7 +784,9 @@ class RoutedEngine:
         key = candidate_key(cand)
         with _state_lock(self.home):
             state = _load_state(self.home)
-            state["cooling"][role_key(self.role, key) if role_only else key] = now_ms + (off_ms or self.cool_off_ms)
+            cooling_key = role_key(self.role, key) if role_only else key
+            state["cooling"][cooling_key] = now_ms + (off_ms or self.cool_off_ms)
+            state["cooled_at"][cooling_key] = now_ms
             _save_state(self.home, state)
 
     def quota_cool_off_ms(self, engine, now_ms: float) -> float:
@@ -799,10 +803,18 @@ class RoutedEngine:
                 return min(left, MAX_QUOTA_COOL_OFF_S * 1000)
         return self.account_cool_off_ms
 
-    def _clear(self, key: str) -> None:
+    def _clear(self, key: str, since_ms: float | None = None) -> None:
+        # A success clears only the cool-offs written before the wake that succeeded started. A wake that
+        # overlaps a failure says nothing about the candidate after it: on 2026-12-07 a field-review yield
+        # that started at 23:11:47 erased the no-yield cool-off that pub wrote at 23:21:59, and pub was
+        # routed back to the same silent candidate at 23:24:27.
         with _state_lock(self.home):
             state = _load_state(self.home)
-            hit = [state["cooling"].pop(k, None) for k in (key, role_key(self.role, key))]
+            hit = []
+            for k in (key, role_key(self.role, key)):
+                if k in state["cooling"] and (since_ms is None or state["cooled_at"].get(k, 0) <= since_ms):
+                    hit.append(state["cooling"].pop(k))
+                    state["cooled_at"].pop(k, None)
             # A candidate that worked resets both its timeout and the role's rate-limit backoff.
             count = state["rate_limits"].pop(role_key(self.role, key), None)
             timeout_count = state["timeouts"].pop(key, None)
@@ -840,6 +852,7 @@ class RoutedEngine:
             if not _is_safety_net(cand):
                 cooling_key = role_key(self.role, key) if (timed_out and past == 0 and not silent) else key
                 state["cooling"][cooling_key] = now_ms + off
+                state["cooled_at"][cooling_key] = now_ms
                 written = off
             _save_state(self.home, state)
         return written, past + 1
@@ -893,6 +906,7 @@ class RoutedEngine:
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, spontaneous_only=False,
             on_select=None) -> int:
         key_wake = env.get("MISHE_WAKE_KEY")
+        started_ms = time.time() * 1000
         tried: set = set()
         prompt = Path(prompt_file)
         base = None
@@ -984,7 +998,7 @@ class RoutedEngine:
                 if key_wake and yielding.receipt_path(self.home, key_wake).exists():
                     # The wake already yielded before the engine was cut off: record it as yielded
                     # and clear the candidate's cooling instead of cooling a healthy candidate.
-                    self._clear(key)
+                    self._clear(key, started_ms)
                     record(self.home, {**attempt, "event": "outcome", "outcome": "yielded"}, now_ms=now)
                     self._observe(now)
                     return 0
@@ -1009,7 +1023,7 @@ class RoutedEngine:
             # to the same no-yield candidate 40 s after its cool-off, and the state held no entry for it).
             cooled: dict = {}
             if yielded:
-                self._clear(key)
+                self._clear(key, started_ms)
             elif spent:
                 now = time.time() * 1000
                 off = self.quota_cool_off_ms(engine, now)
