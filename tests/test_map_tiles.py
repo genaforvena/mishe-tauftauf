@@ -1258,3 +1258,60 @@ def test_model_from_site_adds_audio_line(tmp_path):
     site = _audio_site(tmp_path, [{"t": t - 5, "room": "livingroom", "status": "NO_HINT"}])
     model = mt.model_from_site(site, NOW)
     assert any(s.startswith("audio livingroom: speech") for s in model["status"])
+
+
+def _write_rssi_history(site, rows):
+    path = Path(site) / "senses" / "map" / "rssi-history.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _rssi_row(t_s, redmi_age, station_age):
+    at = datetime.datetime.fromtimestamp(t_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"at": at, "vantages": [
+        {"vantage": "redmi10", "rssi": -50, "rssi_age_s": redmi_age, "reason": None, "ble_sightings": "0"},
+        {"vantage": "router-station", "rssi": -30, "rssi_age_s": station_age, "reason": None, "ble_sightings": None},
+    ]}
+
+
+def test_vantage_freshness_clause_names_each_vantage(tmp_path):
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [
+        _rssi_row(t - 600, 30, 100),
+        _rssi_row(t - 300, 5000, 200),   # redmi10 stale, router-station fresh
+        _rssi_row(t - 60, 25, 150),
+    ])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert line == ("rssi vantages: redmi10 fresh in 66% of 3 rows; "
+                    "router-station fresh in 100% of 3 rows")
+
+
+def test_vantage_freshness_clause_fails_closed(tmp_path):
+    assert mt.vantage_freshness_clause(str(tmp_path / "absent"), NOW) == \
+        "rssi vantages UNKNOWN (rssi-history unreadable)"
+    _write_rssi_history(tmp_path, [])
+    assert mt.vantage_freshness_clause(str(tmp_path), NOW) == \
+        "rssi vantages UNKNOWN (no vantage rows in 7d)"
+    # malformed JSON line -> whole file UNKNOWN
+    p = tmp_path / "senses" / "map" / "rssi-history.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("not json\n", encoding="utf-8")
+    assert "UNKNOWN" in mt.vantage_freshness_clause(str(tmp_path), NOW)
+
+
+def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
+    t = NOW.timestamp()
+    at = datetime.datetime.fromtimestamp(t - 60, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _write_rssi_history(tmp_path, [{"at": at, "vantages": [
+        {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30}]}])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10 fresh in 100% of 1 rows" in line
+    assert "router-station UNKNOWN (no rows)" in line
+
+
+def test_model_from_site_adds_vantage_line(tmp_path):
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 25, 150)])
+    model = mt.model_from_site(str(tmp_path), NOW)
+    assert any(s.startswith("rssi vantages:") for s in model["status"])

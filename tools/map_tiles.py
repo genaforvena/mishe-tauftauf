@@ -254,6 +254,52 @@ def _gap_text(seconds):
         return "%.1fh" % (seconds / 3600)
     return "%.1fd" % (seconds / 86400)
 
+RSSI_STALE_S = 330          # a vantage row older than this is stale, same bound as the fingerprint
+
+def vantage_freshness_clause(site, now, window_s=None):
+    """Name which RSSI vantage is stale, from rssi-history.jsonl; fail closed.
+
+    A flat phone UNKNOWN is usually one vantage, not the whole phone: over the
+    trailing window the redmi10 vantage goes stale in multi-day runs while the
+    router-station vantage stays fresh. Naming the stale vantage lets a reader
+    see the surviving evidence instead of a flat UNKNOWN. Derived-only; no new
+    sensor reads. Missing or malformed history is UNKNOWN, never silence.
+    """
+    prefix = "rssi vantages"
+    path = os.path.join(site, "senses", "map", "rssi-history.jsonl")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+    except (OSError, ValueError):
+        return prefix + " UNKNOWN (rssi-history unreadable)"
+    window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
+    now_s = now.timestamp() if hasattr(now, "timestamp") else now
+    per_vantage = {}
+    for r in rows:
+        t = r.get("at")
+        if not isinstance(t, str):
+            continue
+        try:
+            ts = datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if now_s - window_s <= ts <= now_s:
+            for vt in r.get("vantages") or []:
+                v = vt.get("vantage")
+                age = vt.get("rssi_age_s")
+                if v in ("redmi10", "router-station") and _num(age):
+                    per_vantage.setdefault(v, []).append(age)
+    if not per_vantage:
+        return prefix + " UNKNOWN (no vantage rows in 7d)"
+    parts = []
+    for v in ("redmi10", "router-station"):
+        ages = per_vantage.get(v)
+        if not ages:
+            parts.append("%s UNKNOWN (no rows)" % v)
+        else:
+            fresh = sum(1 for a in ages if a < RSSI_STALE_S)
+            parts.append("%s fresh in %d%% of %d rows" % (v, 100 * fresh // len(ages), len(ages)))
+    return prefix + ": " + "; ".join(parts)
 
 def phone_outage_line(site, now):
     """Describe the shape of phone unavailability: blocks, not a daily dip.
@@ -1454,6 +1500,7 @@ def derived_status_lines(site, state, now):
         camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
+        vantage_freshness_clause(site, now),
         phone_accel_line(site, now),
     ]
 
