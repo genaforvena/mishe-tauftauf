@@ -2128,6 +2128,63 @@ def test_promotion_records_lock_holder_and_phase_on_delivery_busy(tree, monkeypa
     assert sha[:8] in detail and "delivery-busy" in detail and "2400s activation hold" in detail
 
 
+def test_the_activation_hold_outlasts_the_wake_hard_cap(tree):
+    """A wake may legally hold the dispatch lock for the site's hard cap.
+
+    34 promotions recorded ``delivery-busy`` through 2026-12-06 because the
+    activation hold was a fixed 2400 s while a wake's own cap was 3300 s and the
+    site cap 4200 s: a passing suite was thrown away while a legal wake still ran.
+    The bound must come from the route table.
+    """
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None}]}}))
+    assert p.activation_hold_s(home) == 4200 + p.QUIET_POLL_S
+
+
+def test_the_activation_hold_falls_back_when_the_route_table_is_unreadable(tree):
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text('{"version": 1, "roles": {,}}')
+    assert p.activation_hold_s(home) == p.ACTIVATION_HOLD_S
+
+
+def test_the_activation_hold_falls_back_when_there_is_no_route_table(tree):
+    repo, home, old, sha = tree
+    assert p.activation_hold_s(home) == p.ACTIVATION_HOLD_S
+
+
+def test_a_promotion_records_the_activation_hold_it_used(tree, monkeypatch):
+    repo, home, old, sha = tree
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "cool_off_s": 1800, "hard_timeout_s": 4200,
+         "roles": {"health": [{"engine": "claude", "model": "claude-haiku-5-5", "account": None}]}}))
+    seen = {}
+
+    def lock(home_arg, wait_s, **kw):
+        seen["wait_s"] = wait_s
+        return _NoHold()
+
+    class _NoHold:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(p, "held_delivery_lock", lock)
+    p.promote(home, repo, sha, check=[sys.executable, "-c", "assert True"], observe=["probe"],
+              previous=old, activate=lambda *a: None, probe=lambda *a, **k: dict(code=0, output="ok"),
+              reviewer=lambda *a: None, closure=lambda *a: None,
+              wait_s=p.activation_hold_s(home))
+    assert seen["wait_s"] == 4200 + p.QUIET_POLL_S
+    record = read_json(list((home / "work/releases").glob("*.json"))[0])
+    assert record["activation_hold_s"] == 4200 + p.QUIET_POLL_S
+
+
 def test_a_failed_import_closure_publishes_failed(tree):
     from mishe_tauftauf import signal_store
     repo, home, old, sha = tree

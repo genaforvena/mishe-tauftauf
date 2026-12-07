@@ -254,11 +254,21 @@ def main(argv=None):
     age_min = (now - record["created_at"]) / 60
     # A RUNNING phase is aged from its own start when the record stamps one: the check stage can
     # take 25 min and a healthy wait for the dispatch lock spans its quiet poll (120 s now,
-    # 600 s in legacy records without quiet_poll_s) plus wait_s=2400s, so created_at reached
-    # --stuck-min 60 while a live promotion was still waiting for wakes that had to yield first.
+    # 600 s in legacy records without quiet_poll_s) plus the activation hold, so created_at
+    # reached --stuck-min 60 while a live promotion was still waiting for wakes that had to
+    # yield first. The hold bound is the site's wake hard cap plus the poll (4320 s at the
+    # 4200 s site cap), so a wait is aged against the bound the promotion actually used
+    # rather than a fixed minute count.
     since = record.get({"waiting-for-wakes": "waiting_since",
                         "activating": "activation_started_at"}.get(phase))
     phase_min = (now - since) / 60 if isinstance(since, (int, float)) else age_min
+    stuck_min = a.stuck_min
+    hold_s = record.get("activation_hold_s")
+    # activation_hold_s already includes the quiet poll (activation_hold_s() in
+    # release_promotion adds QUIET_POLL_S), so it is the bound the promotion used,
+    # not a quantity to add the poll to again.
+    if phase == "waiting-for-wakes" and isinstance(hold_s, (int, float)) and not isinstance(hold_s, bool):
+        stuck_min = max(stuck_min, float(hold_s) / 60.0)
     if phase == "delivered" or phase in RUNNING:
         status = f"{sha} is recorded delivered" if phase == "delivered" else f"promotion of {sha} is {phase}"
         try:
@@ -297,7 +307,7 @@ def main(argv=None):
         keep_outcome_current(a.home, record, now)
         return 0
     if phase in RUNNING:
-        if phase_min > a.stuck_min:
+        if phase_min > stuck_min:
             print(f"pin-delivery: promotion of {sha} has been {phase} for {phase_min:.0f} min", file=sys.stderr)
             return 3
         print(f"pin-delivery: GREEN promotion of {sha} is {phase} ({phase_min:.0f} min)")

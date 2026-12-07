@@ -156,6 +156,19 @@ The observer now enforces wall_patch.OBSERVE_BUDGET_S with one end-to-end deadli
 a hang net above that budget, so it never records a slow-but-correct pin as failed (review #303025)."""
 
 
+ACTIVATION_HOLD_S = 2400
+"""Fallback bound for the activation hold when the site's route table cannot be read.
+
+A promotion waits for every running wake to release the dispatch lock. The wait
+must outlast the longest wake the site itself permits, or a passing suite is
+thrown away while a legal wake still runs (35 ``delivery-busy`` records through
+2026-12-06; the 2026-12-06 23:03Z one gave up at 2400 s while a health wake
+whose own hard cap was 3300 s still held the lock). This fallback is only used
+when the route table is missing or unreadable; with a readable table the bound
+comes from it.
+"""
+
+
 QUIET_POLL_S = 120
 """Seconds to look for a dispatch-lock gap before holding new wakes (2026-11-20).
 
@@ -165,6 +178,31 @@ keeps the six shortest observed gaps free of a hold while suppressing 74/85 of
 those fence-extending starts. The value is recorded on each promotion so the
 delivery view can classify old and new fences by the rule in force at the time.
 """
+
+
+def activation_hold_s(home):
+    """Seconds a promotion may hold new wakes waiting for the dispatch lock.
+
+    The site route table names the hard cap a wake may reach (``hard_timeout_s``,
+    site-wide). A wake holding the dispatch lock shared can legally run that
+    long, so the activation hold must outlast it: the promotion's whole point is
+    to activate the pin, and giving up before the lock frees discards a passing
+    suite and leaves the pin a delivery cycle behind. The bound is the site's cap
+    plus the quiet poll, so a wake that starts inside the poll is also covered.
+    An unreadable or invalid route table falls back to ``ACTIVATION_HOLD_S``
+    (2400 s, the pre-existing default): behaviour is unchanged for a site whose
+    route table cannot be read, and only the readable-table path gains the
+    derived bound.
+    """
+    from . import engine_router
+    try:
+        routes = engine_router.load_routes(Path(home))
+    except (OSError, ValueError):
+        routes = None
+    cap = routes.get("hard_timeout_s") if isinstance(routes, dict) else None
+    if not isinstance(cap, (int, float)) or isinstance(cap, bool) or cap <= 0:
+        return float(ACTIVATION_HOLD_S)
+    return float(cap) + QUIET_POLL_S
 
 
 def run(argv, *, cwd, env, timeout=900):
@@ -1126,6 +1164,10 @@ def review_queue_path(home, record):
 def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=run,
             reviewer=None, closure=closure, strong_patch=None, request_id=None, wait_s=0):
     home, repo = Path(home), Path(repo)
+    # wait_s 0 means "no hold at all" to held_delivery_lock, so the derived bound is used
+    # only when the caller asks for a hold without naming its length.
+    if wait_s is None:
+        wait_s = activation_hold_s(home)
     boundary.full_sha(repo, sha); boundary.full_sha(repo, previous)
     paths = boundary.changed_paths(repo, previous, sha)
     kind = classification(paths)
@@ -1179,11 +1221,12 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         record["tests_passed"]=True
         # Only now the dispatch lock: the check above ran the whole suite without holding wakes back.
         # waiting_since lets checks/pin-delivery.py age this phase from its own start: a healthy
-        # wait spans QUIET_POLL_S (120s) plus wait_s (2400s from the runtime CLI), and the check
-        # stage before it may take CHECK_TIMEOUT_S=1500s, so created_at exceeds --stuck-min 60
-        # for a promotion doing exactly what it was told.
+        # wait spans QUIET_POLL_S (120s) plus the activation hold (the site's wake hard cap plus
+        # the poll), and the check stage before it may take CHECK_TIMEOUT_S=1500s, so created_at
+        # exceeds --stuck-min 60 for a promotion doing exactly what it was told.
         record["phase"]="waiting-for-wakes"; record["waiting_since"]=time.time()
         record["quiet_poll_s"]=QUIET_POLL_S
+        record["activation_hold_s"] = wait_s
         save()
         from .delivery_requests import DeliveryOwned
         try:
