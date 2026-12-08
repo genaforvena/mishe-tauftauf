@@ -327,9 +327,10 @@ that composes it:
   milliseconds, name, state, value, source — and the binary appends a batch or
   reads it back in one pass. `signal_samples.append_samples` and
   `signal_samples.read_samples` compose it. The `memory-samples` producer runs
-  every three minutes and appends one row each for memory PSI avg10 and anonymous
-  memory, plus charged memory (Cached and Slab) when it can be read, into
-  `SITE/samples/memory/`; a reading that cannot be taken writes no row for it. A gap
+  every three minutes and appends one row per reading it can take: memory PSI
+  avg10, anonymous memory, charged memory (Cached and Slab) and the plants tmux
+  scope's current and peak memory, into `SITE/samples/memory/`; a reading that
+  cannot be taken writes no row for it. A gap
   is a gap: no record means no sample, never a zero and never a carried-forward
   value. The `footprint` duty, also every three minutes, is the production reader:
   it reads the last 15 minutes of that store and raises `SignalSampleUnknown` when
