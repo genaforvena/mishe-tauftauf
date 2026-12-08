@@ -346,6 +346,18 @@ wake reason, and `changed_all_cofired: true` means the signal added no changed
 wake on its own. A candidate with zero changed wakes needs the same judgment,
 not a vacuous pass. A ledger with no readable start reports UNKNOWN.
 
+`projected_skip` counts every ended same-dossier wake in the window, but a gate is
+not allowed to skip all of them: the escapes required above force a wake when a
+role has had none for three hours. `skip_eligible` and `skip_forced` apply that
+escape to the same wakes, using each role's previous start in the ledger (not only
+starts inside the window), and `changed_rate_skip_eligible` is the changed rate of
+the wakes a gate could actually skip. On 2026-12-08 (system1 wake 19:33Z) the
+2 810-row ledger read `skip_eligible` 437 against `skip_forced` 5, with a
+changed rate of 0.092 among the eligible ones against 0.387 for all ended wakes:
+the escape removes almost nothing, and the skip-eligible population changes on
+about one wake in eleven, not one in twenty-five as the raw projection suggested.
+`projected_skip` still counts every same-dossier wake, so read the two together.
+
 Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts and how many wakes had an attributed commit or a registered artifact. Missing, malformed or mismatched receipts count as unknown. Before retiring a trigger, read the evidence behind its receipts and check for findings recorded only in walls or local notes.
 
 ## Docs-naming seam (repo-change, System 0)

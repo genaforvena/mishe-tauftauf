@@ -67,6 +67,32 @@ def test_measures_trigger_classes_and_projected_skip(tmp_path):
     assert out["decision"]["calls_today"] == 3
 
 
+def test_three_hour_role_idle_escape_leaves_same_dossier_wake_out_of_projected_skip(tmp_path):
+    rows = _wake("idle", NOW - 20000, "intention:again", True, "verified")
+    rows += _wake("busy", NOW - 100, "intention:again", True, "verified")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # The role's first wake has no earlier start; the second is 19 900 s later, past the
+    # 3 h escape. Both are forced, so a gate with that escape would skip neither.
+    assert out["projected_skip"] == 2
+    assert out["skip_eligible"] == 0
+    assert out["skip_forced"] == 2
+
+
+def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp_path):
+    rows = _wake("first", NOW - 300, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 200, "intention:again", True, "verified")
+    rows += _wake("third", NOW - 100, "intention:again", True, "changed")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    assert out["skip_eligible"] == 2
+    assert out["skip_forced"] == 0
+    assert out["changed_rate_skip_eligible"] == 0.5
+    assert out["changed_rate_projected_skip"] == 0.5
+
+
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):
     rows = _wake("changed", NOW - 100, "signal:ci", False, "changed")
     rows += _wake("blocked", NOW - 90, "signal:ci", False, "blocked")

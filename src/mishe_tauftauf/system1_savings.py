@@ -97,6 +97,33 @@ def _rate(num: int, den: int):
     return None if den == 0 else round(num / den, 4)
 
 
+ROLE_IDLE_S = 3 * 3600
+
+
+def _projected_skip(history: list) -> tuple[list, int]:
+    """Same-dossier ended wakes a gate with the documented escapes would skip, and those forced.
+
+    ``docs/decision-rungs.md`` requires a future gate to force a wake when a role has had
+    none for more than three hours, so a same-dossier wake of a role idle that long is not
+    skip-eligible and is counted as forced. ``history`` is every readable start of the role in
+    ledger order with its end, not only the ones in the window, so a role's idle time is
+    measured from its real previous wake. This is a projection over recorded starts, not a
+    gate: nothing here skips a wake.
+    """
+    last_by_role = {}
+    eligible, forced = [], 0
+    for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
+        role = start.get("role")
+        previous = last_by_role.get(role)
+        if start.get("same_dossier_as_last") is True and end is not None:
+            if previous is None or start["ts"] - previous > ROLE_IDLE_S:
+                forced += 1
+            else:
+                eligible.append((start, end))
+        last_by_role[role] = start["ts"]
+    return eligible, forced
+
+
 def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] | None:
     """Read factual output from the exact wake receipt. None means evidence is unknown."""
     key = start["key"]
@@ -138,6 +165,7 @@ def measure(home, *, now: float) -> dict:
     since = now - WINDOW_S
     starts = {}
     ends = {}
+    history = {}
     saw_start = False
     for row in rows:
         if not isinstance(row, dict):
@@ -158,6 +186,7 @@ def measure(home, *, now: float) -> dict:
             saw_start = True
             if started_at >= since:
                 starts[key] = row
+            history[key] = row
         elif row.get("kind") == "end":
             ends[key] = row
     if not saw_start:
@@ -165,6 +194,7 @@ def measure(home, *, now: float) -> dict:
 
     by_trigger = Counter(_trigger_class(r.get("trigger")) for r in starts.values())
     ended = [(s, ends[k]) for k, s in starts.items() if k in ends]
+    history = [(s, ends.get(k)) for k, s in history.items()]
     ended_by_trigger = Counter()
     yielded_by_trigger = Counter()
     changed_by_trigger = Counter()
@@ -248,8 +278,10 @@ def measure(home, *, now: float) -> dict:
     }
     results = Counter(e.get("result") or "none" for _, e in ended)
     same = [(s, e) for s, e in ended if s.get("same_dossier_as_last") is True]
+    skip_eligible, skip_forced = _projected_skip(history)
     changed_all = sum(1 for _, e in ended if e.get("result") == "changed")
     changed_same = sum(1 for _, e in same if e.get("result") == "changed")
+    changed_eligible = sum(1 for _, e in skip_eligible if e.get("result") == "changed")
 
     live_path = home / LIVE_LOG
     live_rows = state_files.read_json_lines(live_path) if live_path.exists() else []
@@ -278,6 +310,9 @@ def measure(home, *, now: float) -> dict:
         "projected_skip": len(same),
         "changed_rate_all": _rate(changed_all, len(ended)),
         "changed_rate_projected_skip": _rate(changed_same, len(same)),
+        "skip_eligible": len(skip_eligible),
+        "skip_forced": skip_forced,
+        "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
         "rules": _rules(home, now),
         "decision": budget,
     }
