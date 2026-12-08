@@ -1276,11 +1276,18 @@ def learned_prior_line(site, now):
     aggregate_days = night.get("heldout_days") if isinstance(night, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (night held-out hour/day counts missing)"
-    usable = sum(1 for hours, days, wins in counts
-                 if adopted is True and hours >= LEARNED_PRIOR_MIN_HELDOUT
+    clears = sum(1 for hours, days, wins in counts
+                 if hours >= LEARNED_PRIOR_MIN_HELDOUT
                  and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True)
+    usable = clears if adopted is True else 0
+    # A cell can clear both count gates and its own Brier yet sit in a night gate
+    # that loses on the aggregate: the renderer then keeps the hand-set prior for
+    # every hour, so the count must not read as hours in use.
     verdict = ("hand-set only" if not usable else
                "%dh usable, rest hand-set" % usable)
+    if usable == 0 and clears:
+        verdict = ("%dh clear the hour gates, but the aggregate is not adopted: none in use"
+                   % clears)
     ceiling = _supply_ceiling(doc, aggregate_days)
     # One status line bounded to the pane width: when the ceiling rides in the
     # gate clause, drop the "best" clause, which restates the aggregate's

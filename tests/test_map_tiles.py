@@ -879,7 +879,7 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior (bedroom): not adopted; best 40h/20 10d/20, night 80h/25d "
-        "(need 20d) — hand-set only")
+        "(need 20d) — 2h clear the hour gates, but the aggregate is not adopted: none in use")
     doc["rooms"]["bedroom"]["night_gate"]["adopted"] = True
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
@@ -923,6 +923,21 @@ def test_learned_prior_line_counts_only_hours_the_renderer_scores_at_night(tmp_p
         "(need 20d) — 1h usable, rest hand-set")
 
 
+def test_learned_prior_line_does_not_read_gate_clearing_hours_as_in_use(tmp_path):
+    """A night gate that loses on the aggregate keeps the hand-set prior everywhere.
+
+    Live shape (2026-12-08): the bedroom hours 11 and 19 clear both count gates
+    and their own Brier, while the aggregate night gate is not adopted (0.268 vs
+    0.232). Counted as "usable", those hours read as learned priors in use,
+    contradicting the same line's "hand-set only" verdict and the renderer, which
+    keeps the hand-set prior for every hour of a non-adopted gate.
+    """
+    site, _ = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=81)
+    line = mt.learned_prior_line(site, NOW)
+    assert "1h clear the hour gates, but the aggregate is not adopted: none in use" in line
+    assert "usable" not in line
+
+
 def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)
     doc = json.loads(path.read_text())
@@ -930,7 +945,7 @@ def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(
     path.write_text(json.dumps(doc))
     line = mt.learned_prior_line(site, NOW)
     assert line == ("learned night prior (bedroom): not adopted; best 20h/20 20d/20, night 63h/19d "
-                    "(need 20d) — hand-set only")
+                    "(need 20d) — 1h clear the hour gates, but the aggregate is not adopted: none in use")
 
 
 
