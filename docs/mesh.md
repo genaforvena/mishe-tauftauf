@@ -396,8 +396,9 @@ A change to a wall or to source can also reach the running release as a *patch*:
 a recorded set of changed files, each with its after-text, that the *patch gate*
 (the `wall_patch` module) checks in a detached copy of the committed release and
 applies only when the release tree matches those bytes. The patch gate's
-[terms and boundaries](protocol-boundaries.md) are in the protocol-boundaries
-page; its commit step is described under
+request format and boundaries are under
+[delivery and patch requests](protocol-boundaries.md#delivery-and-patch-requests)
+in the protocol-boundaries page; its commit step is described under
 [committing and requesting delivery](wall-coordination.md#committing-and-requesting-delivery).
 
 For the choosing itself, told as one short newcomer's journey, see
