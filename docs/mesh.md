@@ -28,6 +28,28 @@ files and operator records live there, and Git never tracks them. [Getting
 started](getting-started.md) explains how to select a different initialized
 site home, including one in another checkout.
 
+## One day, followed
+
+A worked example, using the pieces the sections below define. Genome's `ci`
+reading turns RED because a test failed on `main`.
+
+1. The `ci` producer writes the RED reading with its cause (the failing
+   check and step). Genome follows the `ci` signal, so Genome is owed a wake.
+2. The wake starts. Genome reads the dossier: the RED signal with its cause,
+   its charter and wall, unread mail, and the commits since its last wake.
+3. Genome reproduces the failure, fixes it, and runs the checks.
+4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
+   trailers. The checkout's post-commit hook pushes it to `origin/main`.
+5. Delivery picks up the checked commit: it moves the pin,
+   `runtime/current`, restarts the consumers and observes them. A failed
+   observation rolls the pin back on its own.
+6. Genome reads the new CI result. When the new reading is GREEN, the
+   incident is closed. If it cannot read the result, it records UNKNOWN
+   with the reason, never a pass.
+
+Nothing in that day needed a human, and nothing was declared done from a
+report alone: each step leaves a record someone can read afterwards.
+
 ## Signals and recovery
 
 A *signal* is a named reading, such as the CI status or the budget. A check
