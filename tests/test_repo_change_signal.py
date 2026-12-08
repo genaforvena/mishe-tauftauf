@@ -260,6 +260,18 @@ def test_system1_verdict_picks_the_newest_code_commit_and_none_without_one():
     assert rcs.system1_verdict({"commits": commits[1:3]}) is None
 
 
+def test_system1_verdict_skips_a_detector_or_test_only_commit():
+    # checks/ is the tools area, so area alone would wake system1 for a detector edit.
+    detector = {"sha": "e" * 40, "areas": ["tools"], "internal_only": False,
+                "paths": ["checks/inotify-headroom.py", "tests/test_inotify_headroom.py"]}
+    mixed = {"sha": "f" * 40, "areas": ["tools"], "internal_only": False,
+             "paths": ["checks/inotify-headroom.py", "tools/house_view.py"]}
+    no_paths = {"sha": "g" * 40, "areas": ["tools"], "internal_only": False}
+    assert rcs.system1_verdict({"commits": [detector]}) is None
+    assert rcs.system1_verdict({"commits": [detector, mixed]}) == "f" * 40
+    assert rcs.system1_verdict({"commits": [no_paths]}) == "g" * 40
+
+
 def test_checks_and_tests_only_commits_do_not_wake_pub_either():
     assert rcs.docs_only({"paths": ["checks/a.py", "docs/b.md", "tests/test_a.py"], "areas": ["tools", "docs", "tests"]}) is True
     assert rcs.docs_only({"paths": ["checks/a.py", "tools/house_view.py"], "areas": ["tools"]}) is False   # a view is reader-facing
