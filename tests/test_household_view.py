@@ -80,6 +80,55 @@ def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     assert not any("UNKNOWN: unreachable" in l for l in lines), lines
 
 
+def test_room_box_names_wifi_presence_when_the_sleeping_mac_still_answers_the_router(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    monkeypatch.setattr(hv, "_wifi_presence", lambda target: -27 if target == "ilya@192.168.8.214" else None)
+    cam = {"target": "ilya@192.168.8.214", "rows": [
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "ssh: No route to host", "captured_at_epoch_s": now - 7200},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "ssh: No route to host", "captured_at_epoch_s": now - 60},
+    ], "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "ssh: No route to host", "captured_at_epoch_s": now - 60},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("still on Wi-Fi (-27 dBm): may be asleep" in l for l in lines), lines
+    assert any("last reason: ssh: No route to host" in l for l in lines), lines
+
+
+def test_room_box_keeps_the_bare_reason_when_the_router_did_not_see_the_mac(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    monkeypatch.setattr(hv, "_wifi_presence", lambda target: None)
+    cam = {"target": "ilya@192.168.8.214", "rows": [
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "ssh: No route to host", "captured_at_epoch_s": now - 60},
+    ], "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "ssh: No route to host", "captured_at_epoch_s": now - 60},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert not any("still on Wi-Fi" in l for l in lines), lines
+    assert any("last reason: ssh: No route to host" in l for l in lines), lines
+
+
+def test_wifi_presence_matches_the_resolved_host_name_to_the_router(tmp_path, monkeypatch):
+    import json
+    import time
+    log = tmp_path / "router.jsonl"
+    log.write_text(json.dumps({"ts": time.time() - 60, "ok": True, "clients": [
+        {"name": "iMac-Rozalia", "dbm": -31}]}) + "\n")
+    monkeypatch.setattr(hv.socket, "gethostbyaddr", lambda host: ("iMac-Rozalia.lan", [], [host]))
+    hv._wifi_presence("ilya@iMac-Rozalia")  # loads network_view once, against the live log
+    network_view = sys.modules["network_view"]
+    # wifi_presence binds ROUTER_LOG as a default at definition time, so patch the default.
+    monkeypatch.setattr(network_view.wifi_presence, "__defaults__", (None, log))
+    assert hv._wifi_presence("ilya@192.168.8.214") == -31  # resolved host, not the ssh user
+    assert hv._wifi_presence(None) is None
+    monkeypatch.setattr(hv.socket, "gethostbyaddr", lambda host: (_ for _ in ()).throw(hv.socket.herror()))
+    assert hv._wifi_presence("ilya@192.168.8.214", now=1_800_000_000.0) is None
+
+
 def test_unreachable_streak_is_none_without_unreachable_newest_row():
     assert hv._unreachable_streak({"rows": []}, now=100.0) is None
     cam = {"rows": [{"reason_code": "mac_no_camera", "captured_at_epoch_s": 50.0}]}

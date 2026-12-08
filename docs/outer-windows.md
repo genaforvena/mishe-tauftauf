@@ -307,6 +307,8 @@ the body app are two different paths; a fresh raw light sample from one never an
 
 When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also gives the age of the current outage streak and the latest raw reason. The compact line keeps the duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer keeps the newest 600 duty rows, then selects the bedroom rows; if the log is longer and the oldest retained bedroom row is still `mac_unreachable`, earlier adjacent failures may have fallen out, so the age is a lower bound, not a measured outage start. Otherwise the age runs from the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable row ends the streak, so a fresh camera or another failure reason does not inherit the age.
 
+Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. A sleeping Mac stays associated with the router while it stops answering ssh, so an overnight `UNKNOWN` is the Mac's sleep, not necessarily a fault; the hint appears only from a fresh, successful router read (the same staleness rule as the network view), and its absence means the router did not see the Mac or has no fresh listing, not that the Mac is off.
+
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
 reason from the same view — an unreadable budget, a stale or missing 7d row, unreadable

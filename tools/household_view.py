@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import socket
 import sys
 import time
 from datetime import datetime, timezone
@@ -1055,6 +1056,38 @@ def box(title, lines, width):
     return [top] + body + ["└" + "─" * (width - 2) + "┘"]
 
 
+def _wifi_presence(target, now=None):
+    """The camera host's Wi-Fi signal in dBm from the newest fresh router read, or None.
+
+    A Mac that is still associated answers ARP but often not ssh (it sleeps), so "No route to
+    host" alone reads like a fault. network_view already owns that reading and its staleness
+    rule; reuse it rather than reading the router log a second way. The router names the host
+    itself (`iMac-Rozalia.lan` for its address), so resolve the target's host rather than
+    matching the ssh user or the address text.
+    """
+    if not target or "@" not in str(target):
+        return None
+    host = str(target).split("@", 1)[1]
+    try:
+        # mDNS appends `.lan` (or `.local`); the router lists the bare host name.
+        name = socket.gethostbyaddr(host)[0].split(".", 1)[0]
+    except (OSError, socket.herror):
+        return None
+    nv = sys.modules.get("network_view")
+    try:
+        if nv is None:
+            spec = importlib.util.spec_from_file_location(
+                "network_view", Path(__file__).with_name("network_view.py"))
+            if spec is None or spec.loader is None:
+                return None
+            nv = importlib.util.module_from_spec(spec)
+            sys.modules["network_view"] = nv
+            spec.loader.exec_module(nv)
+        return nv.wifi_presence(now).get(nv.plain_name(name))
+    except (OSError, ValueError):
+        return None
+
+
 def room_box(name, cam, width):
     lines = []
     res = cam["reading"]
@@ -1073,6 +1106,11 @@ def room_box(name, cam, width):
             duration = ("≥ " + age) if lower_bound else ("for " + age)
             lines.append("UNKNOWN: unreachable " + duration)
             lines.append("  last reason: " + reason[:width - 16])
+            # A sleeping Mac stays on Wi-Fi while it stops answering ssh, so name that
+            # when the router saw it: a night-time outage then reads as sleep, not a fault.
+            dbm = _wifi_presence(cam.get("target"))
+            if dbm is not None:
+                lines.append("  still on Wi-Fi (%d dBm): may be asleep" % dbm)
         else:
             lines.append("camera: UNKNOWN - " + reason[:width - 20])
     else:
