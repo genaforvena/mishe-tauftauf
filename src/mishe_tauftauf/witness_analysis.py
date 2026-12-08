@@ -35,7 +35,7 @@ ANALYSES = {
     'unknown': 'Context is insufficient to choose; inspect the original evidence.',
 }
 from mishe_tauftauf.chat_protocol import decode_lifecycle
-from mishe_tauftauf.work_boundary import wake_role
+from mishe_tauftauf.work_boundary import wake_file_key, wake_role
 
 
 def _hash(value):
@@ -144,7 +144,7 @@ def _wake_role(home: Path, wake: int) -> str | None:
     for entry in Feed(home).entries():
         if entry.sequence == wake and (control := decode_lifecycle(entry)) and control.kind == 'wake':
             return control.role
-    found = {wake_role(path.name.split('.')[0])
+    found = {wake_role(wake_file_key(path))
              for path in (Path(home) / 'wakes').glob(f'wake-*-{wake}.*')}
     if found:     # a recorded wake with no tape line: its file name is its identity
         return found.pop() if len(found) == 1 else None

@@ -302,6 +302,15 @@ def wake_role(key):
     return role if prefix == "wake" and role else None
 
 
+def wake_file_key(path):
+    """The wake key (``wake-ROLE-N``) a ``wakes/`` file belongs to, whatever its suffix."""
+    name = path.name
+    for suffix in (".prompt.md", ".snapshot.json"):
+        if name.endswith(suffix):
+            return name.removesuffix(suffix)
+    return name[: name.find(".")] if "." in name else name
+
+
 def snapshot_key(path):
     return path.name.removesuffix(".snapshot.json")
 

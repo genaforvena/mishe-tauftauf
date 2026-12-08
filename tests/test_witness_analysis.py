@@ -245,3 +245,12 @@ def test_settlement_alone_is_not_historical_analysis(tmp_path):
     state = snapshot(home, transport.sequence)
     assert state['previous_context'] is None
     assert state['since_context_sequence'] == 0
+
+
+def test_wake_file_key_strips_each_wake_file_suffix():
+    from pathlib import Path
+    from mishe_tauftauf.work_boundary import wake_file_key, wake_role
+
+    assert wake_file_key(Path('wake-witness-12.prompt.md')) == 'wake-witness-12'
+    assert wake_file_key(Path('wake-witness-12.snapshot.json')) == 'wake-witness-12'
+    assert wake_role(wake_file_key(Path('wake-witness-12.snapshot.json'))) == 'witness'
