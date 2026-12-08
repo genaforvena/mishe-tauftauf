@@ -1286,8 +1286,16 @@ def learned_prior_line(site, now):
     verdict = ("hand-set only" if not usable else
                "%dh usable, rest hand-set" % usable)
     if usable == 0 and clears:
-        verdict = ("%dh clear the hour gates, but the aggregate is not adopted: none in use"
-                   % clears)
+        # "not adopted" is a verdict the artifact gave; a gate with no verdict at
+        # all is UNKNOWN, and naming it "not adopted" would state a decision no
+        # evidence supports. The renderer consumes a learned hour only when
+        # adopted is True (map_render.room_prior), so "none in use" holds in both.
+        if adopted is False:
+            verdict = ("%dh clear the hour gates, but the aggregate is not adopted: none in use"
+                       % clears)
+        else:
+            verdict = ("%dh clear the hour gates, but the aggregate's adoption is UNKNOWN: none in use"
+                       % clears)
     ceiling = _supply_ceiling(doc, aggregate_days)
     # One status line bounded to the pane width: when the ceiling rides in the
     # gate clause, drop the "best" clause, which restates the aggregate's

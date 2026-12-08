@@ -938,6 +938,26 @@ def test_learned_prior_line_does_not_read_gate_clearing_hours_as_in_use(tmp_path
     assert "usable" not in line
 
 
+def test_learned_prior_line_does_not_call_an_unknown_gate_not_adopted(tmp_path):
+    """A gate with no adoption verdict is UNKNOWN, not a losing decision.
+
+    ``learned_prior_line`` names the state ``adoption UNKNOWN`` when
+    ``night_gate.adopted`` is absent, and the verdict clause must not then
+    assert the aggregate "is not adopted": that states a verdict the artifact
+    never gave, the same error the line avoids elsewhere by printing UNKNOWN.
+    The renderer consumes a learned hour only when adopted is True
+    (``map_render.room_prior``), so "none in use" still holds.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=81)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].pop("adopted")
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert "adoption UNKNOWN" in line
+    assert "adoption is UNKNOWN: none in use" in line
+    assert "is not adopted" not in line
+
+
 def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)
     doc = json.loads(path.read_text())
