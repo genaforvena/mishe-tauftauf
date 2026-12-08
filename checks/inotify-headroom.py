@@ -31,15 +31,20 @@ def read_limit(path: str = LIMIT_PATH) -> int | None:
         return None
 
 
-def count_instances(proc: str = "/proc") -> tuple[int, int]:
-    """Return (inotify instances held by this uid, processes that could not be read)."""
+def count_instances(proc: str = "/proc") -> tuple[int, int, list[str]]:
+    """Return (inotify instances held by this uid, processes that could not be read, their comms).
+
+    A uid-owned process whose fd table is denied to us (non-dumpable, e.g. an ssh session, gpg-agent
+    or sd-pam) may hold instances we cannot count, so it is reported by name rather than as a bare
+    number: the next reader can tell a transient exit from a hidden holder.
+    """
     uid = os.getuid()
     total = 0
-    unreadable = 0
+    unreadable: list[str] = []
     try:
         entries = os.listdir(proc)
     except OSError:
-        return 0, -1
+        return 0, -1, []
     for entry in entries:
         if not entry.isdigit():
             continue
@@ -50,7 +55,7 @@ def count_instances(proc: str = "/proc") -> tuple[int, int]:
             fds = os.listdir(os.path.join(base, "fd"))
         except OSError:
             # The process exited between listdir and stat, or is not ours to read.
-            unreadable += 1
+            unreadable.append(f"{entry}:{_comm(base)}")
             continue
         for fd in fds:
             try:
@@ -59,7 +64,16 @@ def count_instances(proc: str = "/proc") -> tuple[int, int]:
                 continue
             if target == "anon_inode:inotify":
                 total += 1
-    return total, unreadable
+    return total, len(unreadable), unreadable
+
+
+def _comm(base: str) -> str:
+    """The process's own name, or '?' when even that is unreadable."""
+    try:
+        with open(os.path.join(base, "comm")) as handle:
+            return handle.read().strip() or "?"
+    except OSError:
+        return "?"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if not limit or limit <= 0:
         print("UNKNOWN: cannot read fs.inotify.max_user_instances")
         return 3
-    used, unreadable = count_instances()
+    used, unreadable, hidden = count_instances()
     if unreadable < 0:
         print("UNKNOWN: cannot list /proc")
         return 3
@@ -85,7 +99,8 @@ def main(argv: list[str] | None = None) -> int:
     fraction = lower / limit
     line = (f"inotify instances at least {lower} of {limit} ({fraction:.0%}; "
             f"{used} readable, {paths if paths is not None else 'unknown'} active path units); "
-            f"warn at {args.warn:.0%}; processes unreadable {unreadable}")
+            f"warn at {args.warn:.0%}; processes unreadable {unreadable}"
+            + (f" ({', '.join(hidden)})" if hidden else ""))
     if fraction >= args.warn:
         print("FAIL: " + line + "; a new watcher can fail with EMFILE (2026-11-24, 2026-12-06 revive)")
         return 2
