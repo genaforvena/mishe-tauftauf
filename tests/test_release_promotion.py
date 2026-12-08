@@ -554,6 +554,22 @@ def test_described_paths_drop_an_ambiguous_bare_page_name(tmp_path):
     assert p._described_paths(source, ["docs/page.md"], []) == []
 
 
+def test_described_paths_read_a_non_page_file_that_names_code(tmp_path):
+    # A changed tool or check, not only a Markdown page, can name code it does
+    # not change: tools/wake_view.py says its outcome classes match
+    # checks/wake-waste.py:classify. Measured 2026-12-08 on release a5504a5f:
+    # with pages only, nothing joined and the reviewer answered "insufficient
+    # context ... checks/wake-waste.py is not in the supplied bytes"; with this
+    # file the check joins as an unchanged entry. Non-UTF-8 bytes still drop.
+    source = tmp_path / "release"
+    (source / "tools").mkdir(parents=True)
+    (source / "checks").mkdir()
+    (source / "checks" / "waste.py").write_text("KEEP = 1\n")
+    (source / "checks" / "blob.py").write_bytes(b"\xff\xfe\x00")
+    (source / "tools" / "view.py").write_text("see `checks/waste.py` and `checks/blob.py`\n")
+    assert p._described_paths(source, ["tools/view.py"], []) == ["checks/waste.py"]
+
+
 def test_ordinary_review_drops_a_described_file_that_is_not_utf8(tree,monkeypatch):
     # wall_patch.review reads every entry as UTF-8, so a described file with
     # non-UTF-8 bytes would raise UnicodeDecodeError there and lose the whole

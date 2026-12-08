@@ -1359,7 +1359,7 @@ _DESCRIBED_TOTAL_BYTES = 320_000
 
 
 def _described_paths(source, paths, included):
-    """Repo files a changed page names, which the reviewer would otherwise never see.
+    """Repo files a changed file names, which the reviewer would otherwise never see.
 
     A review supplies the bytes of ``record["paths"]`` and bounded caller/import
     excerpts from the reviewed tree (``wall_patch.symbol_context``). A changed page
@@ -1371,9 +1371,14 @@ def _described_paths(source, paths, included):
     the fix: it returns those files as unchanged review entries so the rules can
     be traced to their source.
 
-    ``page_paths_text`` decodes the path tokens a page spells; here they are
+    ``page_paths_text`` decodes the path tokens a file spells; here they are
     resolved against the release tree and returned as unchanged review entries;
-    a token that escapes that tree is dropped, never read or handed over.
+    a token that escapes that tree is dropped, never read or handed over. Every
+    changed UTF-8 file is a source, not only a Markdown page: on release
+    a5504a5f ``tools/wake_view.py`` said its outcome classes match
+    ``checks/wake-waste.py``, which the reviewer could not see and reported as
+    insufficient context. A non-page source must itself be UTF-8 text, because
+    code and data files carry no page suffix to mark them readable.
     Deterministic: first-appearance order, capped at ``DESCRIBED_PATH_MAX``;
     an over-size file is skipped, never truncated, and a file whose bytes are
     not UTF-8 is skipped too, because ``wall_patch.review`` decodes every entry
@@ -1383,10 +1388,10 @@ def _described_paths(source, paths, included):
     found, seen, total = [], set(included), 0
     source_root = source.resolve()
     for name in paths:
-        if not page_paths_text.is_page(name):
-            continue
         file = source / name
         if not file.is_file() or file.is_symlink() or file.stat().st_size > _DESCRIBED_MAX_BYTES:
+            continue
+        if not page_paths_text.is_page(name) and not patch_text.is_utf8(file.read_bytes()):
             continue
         text = file.read_text(errors="replace")
         # A bare page name (``claude-quota.md``) and a dotted module

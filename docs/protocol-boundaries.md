@@ -135,9 +135,11 @@ so none needs trimming. Whether a token names an existing file, and whether it
 joins a delivery review, is the caller's decision, not the adapter's.
 `release_promotion._described_paths` composes it: a review supplies the changed
 paths' bytes and bounded caller/import excerpts from the reviewed tree; on its
-own a changed page describing a rule implemented elsewhere lacks that
-implementation, leaving the reviewer unable to trace it. This composer closes
-the gap: it adds at most `DESCRIBED_PATH_MAX` (12) described files, each at most
+own a changed file describing a rule implemented elsewhere lacks that
+implementation, leaving the reviewer unable to trace it. Every changed file is a
+source, not only a Markdown page (release a5504a5f: `tools/wake_view.py` names
+`checks/wake-waste.py`); a non-page source must itself be UTF-8 text. The
+composer adds at most `DESCRIBED_PATH_MAX` (12) described files, each at most
 256 000 bytes and 320 000 bytes in total, as unchanged review entries. Under
 byte pressure those added entries are pruned first, in reverse order, before
 symbol excerpts; each omission is named in `omitted_over_limit` and makes
