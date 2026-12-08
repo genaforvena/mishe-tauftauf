@@ -177,6 +177,29 @@ def _natural_dm_pattern(source: str, me: str) -> re.Pattern:
     return re.compile(rf"(?:(?:{re.escape(source)}|{re.escape(me)})\s+)?to[=\s]\s*([a-z][a-z0-9-]*)(?![\w/-])", re.IGNORECASE)
 
 
+def _dm_recipient_of(first: str, source: str, roles) -> str | None:
+    """The recipient named by an already-computed first line (see ``dm_recipient``)."""
+    match = _DM_CANONICAL.fullmatch(first)
+    me = source.removeprefix("mind/")                          # the sender's own role, whether it signs as ROLE or mind/ROLE
+    if match is None:
+        if "to" not in first.lower():                          # the natural form needs a literal "to"; most first lines lack it
+            return None
+        natural = _natural_dm_pattern(source, me).match(first)   # a malformed [dm] line stays rejected
+        if natural is None:
+            return None
+        named = natural.group(1).lower()
+        if named in set(roles) and named != me:
+            return named
+        return None
+    if match.group(1) in {me, f"mind/{me}"}:
+        return None
+    try:
+        validate_slug(match.group(1))
+    except ValueError:
+        return None
+    return match.group(1)
+
+
 def dm_recipient(text: str, source: str, roles=()) -> str | None:
     """The recipient of an addressed first line, or None.
 
@@ -186,23 +209,7 @@ def dm_recipient(text: str, source: str, roles=()) -> str | None:
     names one of ``roles`` (declared roles), so ordinary prose beginning with "to" never touches an inbox.
     ``append`` uses it so a DM written through the plain CLI wakes its recipient like ``wall dm``.
     """
-    first = first_line(text)
-    match = _DM_CANONICAL.fullmatch(first)
-    me = source.removeprefix("mind/")                          # the sender's own role, whether it signs as ROLE or mind/ROLE
-    if match is None:
-        if "to" not in first.lower():                          # the natural form needs a literal "to"; most first lines lack it
-            return None
-        natural = _natural_dm_pattern(source, me).match(first)   # a malformed [dm] line stays rejected
-        if natural is not None and natural.group(1).lower() in set(roles) and natural.group(1).lower() != me:
-            return natural.group(1).lower()
-        return None
-    if match.group(1) in {me, f"mind/{me}"}:
-        return None
-    try:
-        validate_slug(match.group(1))
-    except ValueError:
-        return None
-    return match.group(1)
+    return _dm_recipient_of(first_line(text), source, roles)
 
 
 FAILURE_NOTICE = ("{unit} failed. Signal {name} is RED. Find the cause "
@@ -270,4 +277,4 @@ def addressed(entry, role: str) -> bool:
             return decision.group(1) == role
     # One definition of "addressed" for waking AND reading: the canonical [dm] to=ROLE line, or natural prose that names this role
     # ("health to genome: ..."). A wake whose message the reader cannot find would be a new useless wake.
-    return entry.source not in {role, f"mind/{role}"} and dm_recipient(entry.body, entry.source, (role,)) == role
+    return entry.source not in {role, f"mind/{role}"} and _dm_recipient_of(first, entry.source, (role,)) == role
