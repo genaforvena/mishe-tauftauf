@@ -15,24 +15,24 @@ one is `genome`, running on a Claude model):
 ## The wake log
 
 The wake log has no mind. It shows every role's wakes as they start, settle and report, whichever
-engine and model ran them:
+engine and model ran them. The lines it writes are `WAKE`, `MODEL`, `SETTLED` and `OUTPUT`.
 
 A `WAKE` line appears only after a model has been selected and the wake-start record has been
 written. That record names the actual engine and model; a pending dispatch with no model is not
 shown as started. If routing falls through before the engine runs, the tape appends a `MODEL` line
 with the current state, including `model: none ran` when every candidate was refused. `SETTLED` and
 `OUTPUT` name the last model that actually ran, or `none ran`; a wake that ends without any model
-evidence stays `UNKNOWN`. The budget window's `running now` column is the live per-role open
-selection; its `next wake (router)` column is a forecast from the last budget snapshot, not another run.
+evidence stays `UNKNOWN`.
 
 ![The wake log: wake, settled and output blocks for several roles](screens/wakes-window.png)
 
 ## The budget window
 
 The budget window has no mind either. It shows how much of each provider account's limit is used,
-how fast it is burning, when it resets, and which model each mind will run on at its next wake. A
-reading that is not current is marked STALE instead of being shown as a pass, as `minimax-a` is
-here:
+how fast it is burning, when it resets, and which model each mind will run on at its next wake. The
+`running now` column is the live per-role open selection; the `next wake (router)` column is a
+forecast from the last budget snapshot, not another run. A reading that is not current is marked
+STALE instead of being shown as a pass, as `minimax-a` is here:
 
 ![The budget window: account limits and burn rates, the model each mind uses next](screens/budget-window.png)
 
