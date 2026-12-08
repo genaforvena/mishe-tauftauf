@@ -64,6 +64,8 @@ draft that trips it. `checks/pub-title-duplication.py` (duty
 `devto-title-duplication`, every 1800 s) does the complementary check across
 the account: two published articles carrying the same title — identical or
 truncated to a shared prefix — read RED, because a revision is not a copy.
+Bodies are compared after trimming their edge whitespace, so a truncated copy
+that opens with a blank line still counts as the same post.
 The paragraph detector never looked at titles, so two same-title pairs once
 sat live unflagged. The title read pages through the whole published list
 (1000 per page) until a short page ends it; an account past 50 full pages reads
