@@ -22,8 +22,9 @@ mishe view ROLE [--follow]                    # the same plant view in a termina
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin
-and wrapper match, release promotion probes pass, every duty's resolver role has a
-charter, the tape (the shared message log) parses, and the site is out of Git.
+(`runtime/current`, the release the units load) and wrapper match, release promotion
+probes pass, every duty (a periodic check that writes a signal; see [Mesh](mesh.md))
+has a resolver role (the role that repairs its failures) with a charter, the tape (the shared message log) parses, and the site is out of Git.
 "Pin and wrapper match" means the Mishe pin and the operator wrapper import every
 module they name. Any failed check after the unit read is RED; a unit that cannot be
 read at all is UNKNOWN. Missing or unreadable evidence is never GREEN. Each problem
@@ -44,7 +45,9 @@ being covered while every run still succeeds — and doctor turns RED with a
 `feed-verify-stalled` problem naming the last completed cycle's age.
 
 Signal states are `OK` (a fresh value), `STALE` and `UNKNOWN`. A value is `GREEN` or
-`RED` for the duty signals. A source that has stopped reporting becomes UNKNOWN on its
+`RED` for the duty signals. Some duties also use `AMBER`, a middle colour for a reading
+that is not yet a fault: pin lag from 60 min to 3 h, and a code-health count below its
+baseline (see below). A source that has stopped reporting becomes UNKNOWN on its
 own after its `max_age`.
 
 `mishe stats` reads OMP's own usage database (by default `~/.omp/stats.db`) and prints
