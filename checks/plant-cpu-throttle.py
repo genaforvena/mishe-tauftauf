@@ -184,6 +184,8 @@ def process_hint(slice_dir: str, unit: str, limit: int = 2, proc: str = "/proc")
     names = []
     for pid in pids:
         name = _process_name(proc, pid)
+        # Bounded and printable: a name is shown on the FAIL line, so no newline or flood.
+        name = "".join(c if c.isprintable() else "?" for c in name or "")[:60] or None
         if name and name not in names:
             names.append(name)
         if len(names) >= limit:
@@ -205,6 +207,8 @@ def _process_name(proc: str, pid: str) -> str | None:
         for index, arg in enumerate(rest):
             if arg == "-m" and index + 1 < len(rest):
                 return rest[index + 1].rsplit(".", 1)[-1]
+            if arg == "-c":
+                break  # `python -c CODE`: the argument is program text, not a name; use comm
             if not arg.startswith("-"):
                 return os.path.basename(arg)
     return comm or None

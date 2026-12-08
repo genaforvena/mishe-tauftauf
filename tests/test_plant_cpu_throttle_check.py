@@ -330,3 +330,15 @@ def test_unreadable_unit_processes_are_omitted_not_an_error(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code == 2
     assert "busiest units: a.service 1.0 cpu" in out
+
+
+def test_process_hint_never_prints_inline_program_text(tmp_path):
+    # `python -c CODE` is program text, not a name; the FAIL line must not carry it.
+    d = tmp_path / "slice"
+    (d / "u.scope").mkdir(parents=True)
+    (d / "u.scope" / "cgroup.procs").write_text("21\n22\n")
+    _fake_proc(tmp_path, 21, "python3", ["python3", "-c", "import os\nprint(1)"])
+    _fake_proc(tmp_path, 22, "python3", ["python3", "-c", "x" * 500])
+    hint = throttle.process_hint(str(d), "u.scope", proc=str(tmp_path / "proc"))
+    assert hint == " (python3)"
+    assert "\n" not in hint and len(hint) < 20
