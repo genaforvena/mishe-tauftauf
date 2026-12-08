@@ -927,3 +927,21 @@ def test_ledger_lock_wait_is_bounded_and_starter_runs_outside_it(home):
         return True
 
     assert wake._ledger_start(home, "genome", starter, clock=lambda: NOW) == "start"
+
+
+def test_contended_lock_settles_against_the_request_time_read_under_the_lock(home):
+    # Review of 16da59c5: _start read its clock before the lock wait, while _start_once re-read it
+    # under the lock. The settle must use the locked read, or a refused start leaves its
+    # write-ahead record behind and an accepted one keeps the write-ahead value.
+    import itertools
+    def contended():
+        ticks = itertools.count()
+        # Outer read NOW, locked read NOW+10 (a contended lock between them), settle reads NOW+10.
+        return lambda: NOW + (0 if next(ticks) == 0 else 10)
+    assert wake._start(home, "genome", lambda _role: False, contended())[0] == "refused"
+    path = home / wake.START_LEDGER
+    ledger = json.loads(path.read_text()) if path.exists() else {}
+    assert "genome" not in ledger, ledger
+
+    assert wake._start(home, "genome", lambda _role: True, contended())[0] == "start"
+    assert json.loads(path.read_text())["genome"] == NOW + 10

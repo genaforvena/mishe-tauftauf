@@ -225,7 +225,7 @@ def record_wake_start(home, role: str, *, now: float) -> None:
 def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, float | None]:
     """Check the spacing and reserve the start under the held ledger lock.
 
-    Returns ("start", ledger) to request the start after the lock is released, ("wait", seconds_left)
+    Returns ("start", request_at) to request the start after the lock is released, ("wait", seconds_left)
     or nothing. The record is written AHEAD of the request, so a process that dies inside the starter
     (review of e77d2c1a: os._exit in the second starter) still leaves a spacing record. That
     write-ahead value is request_at + START_WRITE_AHEAD_SECONDS (request + 60 s bound + 150 s
@@ -240,7 +240,9 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
     write_json(Path(home) / START_LEDGER, ledger)
-    return "start", ledger[role]
+    # The caller settles against this request time, not its own earlier clock read: the lock wait
+    # can put them apart (review of 16da59c5: a contended lock made the settle miss its own record).
+    return "start", request_at
 
 
 def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -> tuple[str, float | None]:
@@ -283,7 +285,6 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
 
 def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
     """Reserve under the ledger lock, request outside it, settle under it. See _start_once."""
-    request_at = clock()
     seen: dict = {}
 
     def _reserve(ledger: dict) -> None:
@@ -293,7 +294,8 @@ def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
     kind, value = seen["result"]
     if kind != "start":
         return kind, value
-    return _settle_start(home, role, starter, clock, request_at=request_at, last=seen["last"])
+    # value is the request time read under the lock: the write-ahead record is request_at + ahead.
+    return _settle_start(home, role, starter, clock, request_at=value, last=seen["last"])
 
 
 def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
