@@ -298,8 +298,9 @@ ordinary path starts a transient unit that runs `mishe release review --id
 RELEASE_ID`, and the periodic `mishe work poll` merges the verdict into the
 delivery record (`merge_reviews`). The record then reads `review_pending: false`
 with a `review_state` of `clear` (no concrete defect), `action-needed` (the
-reviewer named a concrete defect; a delivered release then raises an intention due
-within six hours for the owner to decide a concrete fix or a revert) or
+reviewer named a concrete defect; a delivered release then raises an intention —
+a scheduled follow-up owed to a role at a due time or on a signal condition — for
+the owner to decide a concrete fix or a revert within six hours) or
 `inconclusive` (the reviewer answered `unknown` because essential evidence was
 missing — that gap is recorded, and it asks nobody to repair what the reviewer
 never alleged). The review reads the scoped release diff for concrete
