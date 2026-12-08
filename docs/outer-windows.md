@@ -78,8 +78,10 @@ An outcome with no retained select has an UNKNOWN duration. A candidate key suff
 
 The `wake-seconds by outcome class` line uses the same classes as `wake-waste`: `hard cap`,
 `tool wait past grace` (a live tool wait cut after its grace), `no output`, `silent stall` (a
-childless engine quiet before its soft deadline), `timeout` for the rest, and `no yield`. The seven-day `hard cap` class pools recorded timeout reasons across cap
-settings. For a recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
+childless engine quiet before its soft deadline), `context overflow` (the prompt exceeded the
+available context), `timeout` for the rest, and `no yield`. The seven-day `hard cap` class pools
+recorded timeout reasons across cap settings. For a recent comparison, run
+`python3 tools/wake_view.py --window 86400`. For a specific outlier,
 read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
 site home. The router records the hard cap when it applies and the fixed deadline otherwise.
 For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's
