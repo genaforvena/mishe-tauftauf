@@ -310,9 +310,11 @@ def sub_threshold_band_suffix(seen: list[dict], now: float) -> str:
 RATE_WINDOW_S = 1800.0
 RATE_BASELINE_WINDOWS = 12
 RATE_MIN_S = 1.0
-RATE_CLUSTER_S = 1.5
-"""Probes closer than this are one probe-second: the probe interval is 1 s, so distinct
-seconds are at least that apart, while a cliff seen by two probes lands within milliseconds."""
+RATE_CLUSTER_S = 0.5
+"""Probes closer than this are one probe-second. The probe interval is 1 s, so distinct
+probe-seconds sit about 1 s apart and must NOT merge; a cliff seen by two probe processes
+lands within milliseconds. 1.5 s merged 1.0-1.49 s neighbours and halved the sustained-rate count
+(review finding on cf86f3fa, 2026-12-08)."""
 
 
 
@@ -336,9 +338,9 @@ def rate_counts(seen: list[dict], now: float) -> tuple[int, float, bool]:
     """(probe-seconds >= RATE_MIN_S in the last RATE_WINDOW_S, their 6 h median, any such probe at all).
 
     A probe-second is one second in which some probe was slow, not one record: the
-    probes run at a 1 s interval, so records closer than RATE_CLUSTER_S are the same
+    probes run at a 1 s interval, so records closer than RATE_CLUSTER_S (0.5 s) are the same
     second seen twice (two probe processes, a restart overlap, a legacy untagged row
-    beside a tagged one). Counting records made a single 8 s cliff into 2, and
+    beside a tagged one); records 1 s apart are distinct probe-seconds. Counting records made a single 8 s cliff into 2, and
     /dev/shm/dual-probe.jsonl holds 55 such near-duplicate pairs.
     """
     times = sorted(r["at"] for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= RATE_MIN_S

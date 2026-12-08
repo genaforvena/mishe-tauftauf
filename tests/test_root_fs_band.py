@@ -104,6 +104,15 @@ def test_probes_within_one_cluster_are_one_probe_second():
     assert code == 0 and "probes >= 1 s: 1 in the last 30 min" in lines[0]
 
 
+def test_probes_one_second_apart_are_distinct_probe_seconds():
+    # Review of cf86f3fa: a 1.5 s cluster window merged 1.0-1.49 s neighbours, so sustained
+    # 1 s slowness counted at about half its rate. Five slow probes 1 s apart are five seconds.
+    recent = [slow(NOW - 300 - 1.0 * k, total=1.1) for k in range(5)]
+    records = [minute()] + baseline_quiet() + recent
+    code, lines = mod.evaluate(records, NOW)
+    assert "probes >= 1 s: 5 in the last 30 min" in lines[0]
+
+
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
     assert mod.evaluate(records, NOW)[0] == 3
