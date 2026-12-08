@@ -115,10 +115,24 @@ reads as a loop. Output while the window is looping is not progress.
 
 
 def note_tool_call(line, repeat):
-    """Record one tool call in ``repeat`` and set ``repeat['looping']`` for the window it ends.
+    """Record one tool call in ``repeat`` and update the loop verdict.
 
     The call's ``toolCallId`` is left out of the key: each call gets a fresh id, so a loop only
     shows as repetition in the tool name and its arguments.
+
+    Two rules, because a loop is not always the same calls in the last window:
+
+    * a short cycle: the window is full and the calls it holds are one pattern of at most
+      ``REPEAT_KEYS`` calls repeated start to finish (``ABA``/``AAB`` counted 0.48 of turns for a
+      health wake re-running one probe 38x; the fix-verify loop reads ``sed -n``, ``grep``,
+      ``sed -n``, ``grep``, ...). Counting distinct calls missed it: such a window holds a dozen
+      near-identical commands, so it read as varied work.
+    * the long tail of near-repeats: at most ``REPEAT_KEYS`` distinct calls in the whole window,
+      which catches a loop whose commands slowly accumulate one more id or path.
+
+    Once looping, it stays looping until a call that is neither in the repeating pattern nor in
+    the window's set arrives: a wake stuck in a loop does not get its time back by issuing one
+    more variation of the same command.
     """
     try:
         row = json.loads(line)
@@ -130,7 +144,41 @@ def note_tool_call(line, repeat):
     window = repeat.setdefault('window', [])
     window.append(key)
     del window[:-REPEAT_WINDOW]
-    repeat['looping'] = len(window) == REPEAT_WINDOW and len(set(window)) <= REPEAT_KEYS
+    if repeat.get('looping'):
+        # Only a call outside the loop's own set is new work; one more variation of the same
+        # command keeps the verdict, so a loop cannot buy progress by re-issuing itself.
+        if key in repeat.get('loop_keys', ()):
+            return
+        repeat['looping'] = False
+        repeat.pop('loop_keys', None)
+        return
+    if len(window) < REPEAT_WINDOW:
+        return
+    distinct = set(window)
+    keys = _cycle(window)
+    if keys:
+        repeat['looping'] = True
+        repeat['loop_keys'] = tuple(sorted(keys))
+
+
+def _cycle(window):
+    """The keys of the repeating cycle the window ends in, or None.
+
+    Tries each period p up to ``REPEAT_KEYS`` and keeps the one that repeats longest: at least
+    ``REPEAT_WINDOW // 2`` calls must agree with it, so a window that is an exact repeat of p
+    calls qualifies in full, and a loop that has run for a while is still seen when its last few
+    calls drifted to one more variation of the same command.
+    """
+    best, best_span = None, 0
+    for period in range(1, REPEAT_KEYS + 1):
+        span = 0
+        for i in range(len(window) - 1 - period, -1, -1):
+            if window[i] != window[i + period]:
+                break
+            span += 1
+        if span >= REPEAT_WINDOW // 2 and span > best_span:
+            best, best_span = set(window[-period:]), span
+    return best
 
 
 def progress_bytes(data, jobs=None, states=None, repeat=None):

@@ -80,3 +80,27 @@ def test_heartbeats_are_still_not_progress_inside_a_loop():
     data = b"".join(call("ls", f"c{i}") for i in range(WINDOW + 5)) + heartbeat
     progress, _ = boundary.progress_bytes(data, repeat=repeat)
     assert progress < len(data) - len(heartbeat)
+
+
+
+def test_a_full_cycle_window_is_a_loop():
+    repeat: dict = {}
+    pattern = ["sed -n 1,5p f", "grep a f", "sed -n 1,5p f", "grep a f"]
+    data = b"".join(call(pattern[i % 4], f"c{i}") for i in range(WINDOW))
+    boundary.progress_bytes(data, repeat=repeat)
+    assert repeat["looping"] is True
+
+
+def test_a_loop_stays_a_loop_through_one_more_variation():
+    # After the loop, a single new command must not hand the whole run back its progress: the
+    # latch clears only on a call outside the repeating pattern.
+    repeat: dict = {}
+    loop = b"".join(call("sed -n 1,5p f" if i % 2 else "grep a f", f"c{i}") for i in range(WINDOW))
+    boundary.progress_bytes(loop, repeat=repeat)
+    assert repeat["looping"] is True
+    one_off = call("git status", "zz")
+    boundary.progress_bytes(one_off, repeat=repeat)
+    assert repeat["looping"] is False
+    # ... and the calls after it count again.
+    after = call("git log -1", "yy")
+    assert boundary.progress_bytes(after, repeat=repeat)[0] == len(after)
