@@ -295,7 +295,8 @@ def wake_time(key):
 def wake_role(key):
     """The role a wake key names (``wake-ROLE-N``), or None when it is not a wake key."""
     try:
-        prefix, role, number = key.rsplit("-", 2)
+        prefix, rest = key.split("-", 1)
+        role, number = rest.rsplit("-", 1)
         int(number)
     except (ValueError, TypeError):
         return None

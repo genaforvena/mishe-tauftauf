@@ -253,3 +253,6 @@ def test_wake_file_key_strips_each_wake_file_suffix():
     assert wake_file_key(Path('wake-witness-12.prompt.md')) == 'wake-witness-12'
     assert wake_file_key(Path('wake-witness-12.snapshot.json')) == 'wake-witness-12'
     assert wake_role(wake_file_key(Path('wake-witness-12.snapshot.json'))) == 'witness'
+    assert wake_role('wake-field-review-7') == 'field-review'
+    assert wake_role('wake-field-review-x') is None
+    assert wake_role('witness-12') is None
