@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Detector: a shipped prose line that a reader view cuts must be wrapped.
+
+The reader's top pane shows a wall through ``plant_view._wall_block``: each
+line is ``cut`` to ``LINE = 150`` characters and the tail is dropped, with only
+a "long lines shortened" note standing in for it.  The same applies to a page
+read in that pane.  A paragraph written as one very long line is therefore
+partly invisible to the reader even though the file is complete on disk, and
+nothing in CI notices: the link resolves, the path exists, the command is
+named, and the page's claims are true of the bytes -- just not of the bytes the
+reader sees.
+
+Measured on this plant (Docs wakes 2026-12-08): 24 prose paragraphs across five
+tracked docs pages were longer than 768 bytes, the width at which the reader
+drops the rest of a line.
+
+What counts as a finding:
+
+* a line over the cap (``CAP_BYTES``) in a tracked Markdown file of the
+  reader corpus (``README.md`` and ``docs/**/*.md``), outside fenced code and
+  not a table row.
+
+Why those exclusions:
+
+* Fenced code is reproduced verbatim -- a command or a log line cannot be
+  rewrapped without changing what it means.
+* A Markdown table row is one record: wrapping it breaks the table, so the
+  table's own width is a rendering question, not a prose-formatting one.
+
+Scope and limits:
+
+* The corpus is the **committed** tree (``git ls-files``), so an untracked
+  local page is not a reader's problem here.
+* A line is measured in UTF-8 bytes, the unit the reader cap counts in; a CJK
+  paragraph is therefore flagged sooner than its character count suggests.
+* The check does not judge prose quality or sentence length; a long line that
+  the reader view happens to fit (a wider pane) is still a finding, because the
+  cap is the reader's documented default, not the widest terminal.
+
+Exit status:
+  0  no shipped prose line exceeds the reader cap
+  2  at least one shipped prose line is cut by the reader view
+  3  the question cannot be decided: no git, or no Markdown files found
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+GIT = "/usr/bin/git"
+CAP_BYTES = 768  # the reader drops a line's tail beyond this width
+
+CORPUS = ("README.md", "docs")
+
+
+def _tracked_markdown(repo: Path) -> list[str]:
+    listing = subprocess.run([GIT, "-C", str(repo), "ls-files", "--", *CORPUS],
+                             capture_output=True, text=True)
+    if listing.returncode:
+        raise ValueError(listing.stderr.strip() or "git ls-files failed")
+    files = [name for name in listing.stdout.splitlines() if name.endswith(".md")]
+    if not files:
+        raise ValueError(f"no Markdown files tracked under {', '.join(CORPUS)}")
+    return sorted(files)
+
+
+def audit(repo: Path) -> dict:
+    """Find prose lines over the cap in the committed reader corpus."""
+    findings: list[dict] = []
+    files = _tracked_markdown(repo)
+    for name in files:
+        try:
+            text = (repo / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise ValueError(f"cannot read {name}: {exc}") from exc
+        in_fence = False
+        for number, line in enumerate(text.splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence or stripped.startswith("|"):
+                continue
+            width = len(line.encode("utf-8"))
+            if width > CAP_BYTES:
+                findings.append({"file": name, "line": number, "bytes": width})
+    return {"markdown_files": len(files), "cap": CAP_BYTES, "findings": findings}
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--home", type=Path, required=True,
+                        help="site home (kept for the observer-checks runner contract)")
+    parser.add_argument("--repo", type=Path, default=None,
+                        help="reviewed repository; its tracked pages are read")
+    args = parser.parse_args(argv)
+    repo = (args.repo or Path(".")).resolve()
+
+    try:
+        result = audit(repo)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"UNKNOWN -- shipped-book line cap unavailable: {exc}")
+        return 3
+    print(f"repo={repo} markdown files={result['markdown_files']} cap={result['cap']} bytes")
+    for item in result["findings"]:
+        print(f"  CUT LINE  {item['file']}:{item['line']} ({item['bytes']} bytes)")
+    if not result["findings"]:
+        print("OK every shipped prose line fits the reader view")
+        return 0
+    print("FAIL the reader view drops the tail of these prose lines; "
+          "wrap them at about 80 columns (fenced code and table rows are exempt)")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

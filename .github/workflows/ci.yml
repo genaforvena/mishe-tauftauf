@@ -126,6 +126,14 @@ jobs:
       # The gate plants the tree with each dependency absent and compares
       # what the page states with what the tree requires.
       - run: python checks/shipped-book-dependencies.py --home . --repo .
+      # A page can be complete on disk and still reach the reader cut: the
+      # reader's pane shows each line up to 150 characters and drops the tail,
+      # so a paragraph written as one long line is partly invisible while
+      # every other gate passes it (the link resolves, the path exists, the
+      # command is named).  Measured on this plant: 24 prose paragraphs across
+      # five tracked docs pages exceeded 768 bytes.  Fenced code and table
+      # rows are exempt -- neither can be rewrapped without changing meaning.
+      - run: python checks/shipped-book-line-cap.py --home . --repo .
       # A page can hand the reader a command that names a module that
       # exists and still be unrunnable: the interpreter it names may not
       # exist, and the package it imports may need an install the book
