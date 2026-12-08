@@ -144,7 +144,17 @@ Reading:
 
 ### 2.5 Existing tests for the read path
 
-`tests/test_feed.py` covers the role-view cache directly (9 tests in the role-view and cache group, lines 90–225: streaming instead of whole reads, cache extension from the canonical tail, verification of discarded records, refusal of corruption, rejection of a bad appended record, rewrite and corrupt index). It also covers corruption refusal (line 314), corrupt index failing closed (355), checkpoint rebuild (403), identity index crash rebuild (436) and a reader failing closed mid-parse (679). At the 949feffe baseline `tests/test_records_verified_store.py` covered the Python verified store; that store and its tests were retired in `9cecab64` (slice B), so the file is gone. Coverage of the role-view cache across processes is absent: no test covers a cold process reusing state, because the cache is process-local.
+`tests/test_feed.py` covers the role-view cache directly (9 tests in the
+role-view and cache group, lines 90–225: streaming instead of whole reads, cache
+extension from the canonical tail, verification of discarded records, refusal of
+corruption, rejection of a bad appended record, rewrite and corrupt index). It
+also covers corruption refusal (line 314), corrupt index failing closed (355),
+checkpoint rebuild (403), identity index crash rebuild (436) and a reader
+failing closed mid-parse (679). At the 949feffe baseline
+`tests/test_records_verified_store.py` covered the Python verified store; that
+store and its tests were retired in `9cecab64` (slice B), so the file is gone.
+Coverage of the role-view cache across processes is absent: no test covers a
+cold process reusing state, because the cache is process-local.
 
 ### 2.6 Not measured (UNKNOWN, with safe trigger)
 
@@ -510,7 +520,21 @@ is the template), with a differential test that runs without the Python runtime.
 
 **S0. Python hoist in `_verify_records`.** No predecessor is retired; this is an optimization that lowers the baseline B must beat. Acceptance: `wall show --owner genome` user time at or below 10 s, with identical output. Rollback: revert the commit. Build budget: none. It is sequenced after A because both touch `feed.py`.
 
-**B. Tape verify and verified store.** Retires `records.VerifiedStore`, `lookup`, `store`, `cached_payload`, `verified_store` and `feed._verify_records`. Consumers: all `entries` and `role_entries` callers, through A's wrapper. Acceptance: byte-identical output on the full tape; a kill during a write leaves the store consistent; the threshold in 3.3 (cold `wall show` at or below 1.5 s user and 70 MB peak RSS); and, measured 2026-11-10 (section 10.14), at least 2 CPU-s of the 2.53 CPU-s store lookup removed with identical output. The store contract is `rust/mishe-records/CONTRACT.md`. Rollback: pin revert. The store format is unchanged, so Python reads it again. Build budget, now measured instead of estimated (section 10.13): six crates fetched (~5.4 MB), a 24-package lock, a single-core bundled-sqlite C build of 39.5 s wall and 378 MB peak RSS — all inside the headroom rule. The build is not reproducible offline from a bare checkout, so the release ships a prebuilt artifact recorded by sha256 (plan 4.3's "no build on the live host" is unchanged) or vendors the crate set.
+**B. Tape verify and verified store.** Retires `records.VerifiedStore`,
+`lookup`, `store`, `cached_payload`, `verified_store` and
+`feed._verify_records`. Consumers: all `entries` and `role_entries` callers,
+through A's wrapper. Acceptance: byte-identical output on the full tape; a kill
+during a write leaves the store consistent; the threshold in 3.3 (cold `wall
+show` at or below 1.5 s user and 70 MB peak RSS); and, measured 2026-11-10
+(section 10.14), at least 2 CPU-s of the 2.53 CPU-s store lookup removed with
+identical output. The store contract is `rust/mishe-records/CONTRACT.md`.
+Rollback: pin revert. The store format is unchanged, so Python reads it again.
+Build budget, now measured instead of estimated (section 10.13): six crates
+fetched (~5.4 MB), a 24-package lock, a single-core bundled-sqlite C build of
+39.5 s wall and 378 MB peak RSS — all inside the headroom rule. The build is not
+reproducible offline from a bare checkout, so the release ships a prebuilt
+artifact recorded by sha256 (plan 4.3's "no build on the live host" is
+unchanged) or vendors the crate set.
 
 **C. Role projection.** Retires `feed._role_fold` and `_ROLE_ENTRIES_CACHE`. Acceptance: output identical to `_force_full`; at least 10× faster cold. Rollback: delete the derived file. Depends on B. **Abandoned on measurement 2026-11-11 (§10.21):** the derived file already exists (`367e3775`, live) and a live read is 0.22 CPU-s, 26× below the rebuild this slice would attack, so there is no cold-read prize left to win.
 
