@@ -111,6 +111,20 @@ def test_no_valid_row_leaves_summary_without_history_claim(tmp_path):
     assert "newest valid row" not in out["sample"]
 
 
+def test_stale_line_does_not_repeat_an_in_window_valid_row_as_history(tmp_path):
+    # The newest valid row is 3 min old, inside the window: the coverage counts already
+    # describe it, so the "(before the window)" history clause would be false and must
+    # be absent. The stale line keeps its own age.
+    rows, seq = valid_rows(1, START, NOW - 180, every=5)
+    stale = [f"{seq + i} {NOW - 175 + i * 5} acceleration unavailable reason=stale age_ms={i * 5000}"
+             for i in range(36)]
+    path = write(tmp_path, rows + stale)
+    out = read_redmi10_accel_coverage(path, now=NOW)
+    assert out["state"] == "unknown"
+    assert out["covered_bins"] > 0
+    assert "before the window" not in out["sample"]
+
+
 def test_no_acceleration_rows_is_unknown(tmp_path):
     path = write(tmp_path, [f"{i} {START + i} light lux=5.0 accuracy=3" for i in range(10)])
     out = read_redmi10_accel_coverage(path, now=NOW)
