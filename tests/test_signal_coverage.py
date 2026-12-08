@@ -201,7 +201,8 @@ def test_lapsed_disposition_names_resolver_wake_after_deadline(tmp_path, monkeyp
     code, report = mod.run(home, NOW, sigdir=sigdir)
     cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
     assert cause, report["causes"]
-    assert "resolver senses wake seen since the lapse" in cause[0]
+    # The wake proves the resolver ran, not that it answered: the record is still expired.
+    assert "resolver senses woken since, answer not renewed" in cause[0]
 
 
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):

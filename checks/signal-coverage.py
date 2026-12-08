@@ -464,8 +464,14 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                         if isinstance(owner, str) and owner:
                             if owner not in resolver_wakes:
                                 resolver_wakes[owner] = _wake_intervals(Path(home) / "wakes", [owner])
+                            # A wake after the deadline proves only that the resolver ran, not
+                            # that it answered: the record is still expired, or this branch is
+                            # not taken. Say exactly that, so the clause is not read as a
+                            # recheck. Health woke at 01:19Z after the boot-admission lapse and
+                            # renewed nothing; "wake seen since the lapse" read as covered.
                             if _attended(resolver_wakes[owner], [owner], inactive["recheck_at"]):
-                                cause += f"; resolver {owner} wake seen since the lapse"
+                                cause += (f"; resolver {owner} woken since, answer not renewed "
+                                          f"({name} is still unread)")
                     else:
                         cause += (f"; known disposition by {inactive.get('owner')} predates "
                                   "the current reading — recheck that resolver")
