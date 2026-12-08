@@ -287,6 +287,14 @@ prospective saving at all; `ci.yml` can still gate delivery and has only two
 votes. The savings signal for the same 24 hours reads `rule_share` 0.8775:
 179 commits settled by a rule (178 path, 1 subject), 14 by the model and 11
 escalated to a mind.
+A pass on 2026-12-08 (system1, wake 21:19Z) measured a `system1:` subject rule
+and added none. Over the 2 465-row ledger, a `system1:` area token returning
+`ordinary` on the residual settles 4 escalations with 0 System 0 flips and 0
+proposal conflicts, but it disagrees with a decided model row: `repo_change_signal.py`
+was answered `dispatch-path` (0.73) on "system1: wire the repo-change producer
+into the duty list", and that path is the producer wake admission reads. A
+subject token that hides a dispatch answer is exactly what the no-prefix-shortcut
+rule in the subject-rule paragraph forbids, so the rule stays absent.
 
 ## Retired System 1 entries
 
