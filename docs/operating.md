@@ -122,14 +122,16 @@ boot-guard hold survive both and resume only through `hold off`.
   next retry rung and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
-  past the grace, or a rung that never fired. A review that merged with no clear
-  verdict (`review_state` `inconclusive`) still owes a review: it is named on
+- verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure
   reason of its earlier call, because only a re-run with the missing evidence
-  settles it. The line splits that debt by whether the record's own `source`
-  directory still exists: without it the release is named as evidence debt, with
-  it as re-runnable now. That is the path a re-run starts from, so the line says
-  what a re-run would actually find instead of assuming `releases/<sha>`. The
+  settles it. Such a record is re-runnable: `review()` re-runs it, and
+  `merge_review` adopts a later verdict only when it ranks no lower, so a
+  re-run cannot erase a clear verdict or a finding. The line splits that debt
+  by whether the record's own `source` directory still exists: without it the
+  release is named as evidence debt, with it as re-runnable now. That is the
+  path a re-run starts from, so the line says what a re-run would actually
+  find instead of assuming `releases/<sha>`.
   signal layer has no intermediate code, so the recovering queue is RED, not
   AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails
   the producer unit (measured 22:29Z). A record that never delivered
