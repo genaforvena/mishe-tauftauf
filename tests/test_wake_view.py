@@ -51,6 +51,8 @@ def test_classes_align_with_wake_waste():
     assert view.classify("timeout", "exceeded 2100s (hard cap)") == "hard cap"
     assert view.classify("timeout", "exceeded 1800s (no output for 180s)") == "no output"
     assert view.classify("timeout", "silent 600s before the 1800s deadline (no live child)") == "silent stall"
+    assert view.classify("timeout", "tool wait ran past 300s grace with a live child") == "tool wait past grace"
+    assert view.classify("timeout", "context overflow: prompt exceeds the available context") == "context overflow"
     assert view.classify("no yield (exit 1)", "") == "no yield"
 
 def test_a_pre_deadline_silent_stall_is_not_counted_as_a_generic_timeout():

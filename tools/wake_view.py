@@ -120,15 +120,22 @@ def classify(outcome: str, reason: str) -> str:
     The pre-deadline silent stall is named apart from a generic timeout: the wrapper cuts a
     childless engine that has been quiet before its soft deadline, and a reader who sees only
     "timeout" cannot tell that boundary from a run that used its whole slot (2026-11-30 docs
-    wake; the same split is in wake-waste).
+    wake; the same split is in wake-waste). The tool-wait cut and the context-overflow cut
+    carry their own classes there too: a live child outliving its grace is not a provider
+    that went silent, and an oversized prompt is a different repair from a timeout. This
+    function once fell behind on both, so the two views disagreed about one ledger row.
     """
     text = reason.lower()
     if "hard cap" in text:
         return "hard cap"
+    if "tool wait ran past" in text:
+        return "tool wait past grace"
     if "no output" in text:
         return "no output"
     if "silent" in text and "deadline" in text:
         return "silent stall"
+    if "context overflow" in text or "exceeds the available context" in text:
+        return "context overflow"
     if outcome.startswith("timeout"):
         return "timeout"
     return "yielded" if outcome == "yielded" else "no yield"
