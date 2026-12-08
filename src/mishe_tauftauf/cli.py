@@ -321,6 +321,30 @@ def cmd_pain_read(args) -> int:
     return cmd_pain_render(args)
 
 
+def cmd_view(args) -> int:
+    """Read-only terminal view of one declared mind's plant_view; --follow repaints it. Never starts work."""
+    slug = validate_slug(args.role)
+    from .roles import declared
+    if slug not in declared(args.home):
+        sys.stderr.write(f"view: unknown role {slug!r}\n")
+        return 2
+    from . import plant_view
+    clear = "\033[H\033[2J\033[3J"
+    try:
+        while True:
+            try:
+                text = plant_view.render(args.home, slug, now=time.time())
+            except Exception as exc:  # the view must outlive any input, as plant_view's own follower does
+                text = f"View UNKNOWN: {type(exc).__name__}: {exc}"
+            sys.stdout.write((clear if args.follow else "") + text.rstrip("\n") + "\n")
+            sys.stdout.flush()
+            if not args.follow:
+                return 0
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        return 0
+
+
 
 
 
@@ -541,6 +565,8 @@ def parser() -> argparse.ArgumentParser:
     p = pain.add_parser("list"); p.set_defaults(func=cmd_pain_list)
     p = pain.add_parser("render"); p.add_argument("slug"); p.add_argument("--timeout", type=float, default=None); p.set_defaults(func=cmd_pain_render)
     p = pain.add_parser("read"); p.add_argument("slug"); p.add_argument("--launcher", choices=("headless", "dashboard"), default="headless"); p.add_argument("--session"); p.add_argument("--timeout", type=float, default=None); p.set_defaults(func=cmd_pain_read)
+    p = sub.add_parser("view", help="read-only terminal view of one mind's plant view; --follow repaints it")
+    p.add_argument("role"); p.add_argument("--follow", action="store_true"); p.add_argument("--interval", type=float, default=5.0); p.set_defaults(func=cmd_view)
     p = sub.add_parser("publication").add_subparsers(dest="publication_command", required=True)
     c = p.add_parser("status"); c.set_defaults(func=cmd_publication)
     c = p.add_parser("check"); c.add_argument("--source", required=True); c.add_argument("--file", type=Path, required=True); c.add_argument("--stage", choices=("post", "selection", "handoff"), default="post"); c.add_argument("--task"); c.set_defaults(func=cmd_publication)
