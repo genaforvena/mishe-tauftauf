@@ -1707,3 +1707,14 @@ def test_review_survives_a_binary_manifest_entry(tmp_path, monkeypatch):
     shot = seen["files"]["docs/screens/shot.png"]
     # A new binary file has a diff (from empty), so it keeps the marker in its diff.
     assert "binary, not UTF-8: 10 bytes" in shot["source_diff"]
+
+
+def test_bare_package_import_does_not_abort_the_reference_index():
+    # `import pkg.sub` with no alias binds `pkg`; it must not index source_parts
+    # (which is [] for a dotted name) and abort the whole review context.
+    text = ("import mishe_tauftauf.feed\n"
+            "import mishe_tauftauf\n"
+            "mishe_tauftauf.feed.nonblank('x')\n"
+            "from mishe_tauftauf.example import nonblank\n")
+    index = wall_patch._reference_index(text, {"nonblank"})
+    assert index["nonblank"] == [2, 3]

@@ -510,7 +510,9 @@ def _reference_index(text, wanted):
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if in_package(alias.name):
-                    aliases.add(alias.asname or source_parts(alias.name)[0])
+                    # A bare `import pkg.sub` binds the root `pkg`; source_parts
+                    # is for patched src/ paths and returns [] for dotted names.
+                    aliases.add(alias.asname or alias.name.split(".")[0])
         elif isinstance(node, ast.Attribute):
             if node.attr in wanted and _alias_root(node.value) in aliases:
                 attr.setdefault(node.attr, set()).add(node.lineno - 1)
