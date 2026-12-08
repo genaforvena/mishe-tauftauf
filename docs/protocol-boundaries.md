@@ -151,7 +151,17 @@ file keeps only the diff, because the diff already holds its new bytes and both
 together overflowed the request budget (1d2f45b9). A hunk that calls a same-file
 helper needs the after-text to see it (01764e6c was judged `unknown` for missing
 `PACE_MIN_WINDOW_MS` and `_is_num`); an unchanged entry, which has an empty diff,
-always carries its after-text. Measured cause: the docs releases
+always carries its after-text. Every patch review request must also fit
+`MAX_REVIEW_REQUEST_BYTES` (1 750 000 bytes) once encoded. `_bounded_review_request`
+then removes only optional context, in this order: the added described files,
+last first; then context modules, last first. Each removal is named in
+`omitted_over_limit` and makes `context_complete` false, so the reviewer knows
+evidence is missing. Changed entries are never removed by this step. If the
+mandatory evidence alone still exceeds the budget, no review is sent: the call
+raises `complete review request exceeds ... split the release`, and the release
+must be split. Pinned by `tests/test_wall_patch.py::test_review_prunes_low_priority_context_to_transport_budget`
+and `::test_review_refuses_oversized_mandatory_evidence_before_worker`.
+Measured cause: the docs releases
 19fb7646 and c87cd884 reviewed "unknown" because `docs/network-view.md` describes
 `checks/network-care.py`'s RED/UNKNOWN arms, which the reviewer never received.
 `tests/test_release_promotion.py::test_ordinary_review_supplies_a_file_the_changed_document_describes`
