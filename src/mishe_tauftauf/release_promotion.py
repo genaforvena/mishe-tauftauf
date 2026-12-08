@@ -1434,7 +1434,11 @@ def review(home, identity):
     path = record_path(home,identity); record=read_json(path)
     if not record or (record["phase"] not in ("delivered", "reverting", "reverted") and record.get("observed") is not True):
         raise ValueError("review needs a delivered or reverted committed release")
-    if record.get("review_pending") is False:
+    # An inconclusive review (the reviewer answered `unknown`) is re-runnable: its
+    # merged answer settled nothing, and 141 delivered records carried it with no
+    # path back (2026-12-08). Any other merged state is final.
+    rerun = record.get("review_pending") is False and record.get("review_state") == "inconclusive"
+    if record.get("review_pending") is False and not rerun:
         return dict(phase="reviewed", id=identity)
     queued = Path(home)/"work/reviews"/f"{identity}.result.json"
     if queued.exists():
@@ -1446,7 +1450,9 @@ def review(home, identity):
             # return without re-running the model.
             archive = queued.parent/f"{identity}-{time.time_ns()}.failed-attempt.json"
             write_json(archive, prior)
-        else:
+        elif not (rerun and prior.get("merged") is True):
+            # A merged answer is already in the record; on a re-run it is
+            # replaced, not merged again (merge_review never revisits it).
             merge_review(home, queued)
             current = read_json(path)
             return dict(phase="reviewed" if current.get("review_pending") is False else "review-pending", id=identity)
@@ -1557,6 +1563,16 @@ def merged_review_state(review):
     return "inconclusive"
 
 
+_VERDICT_RANK = {"inconclusive": 0, "clear": 1, "action-needed": 2}
+"""How much a review verdict settles: a re-run may only move a record up.
+
+An inconclusive answer is missing evidence, a clear one is a checked answer and
+a finding names a concrete defect. A re-run that ranks lower (a clear review
+re-run into ``unknown``, or a finding re-run into a clear) is a worse answer to
+the same question, so the record keeps the better one.
+"""
+
+
 def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                  retry_s=REVIEW_MERGE_RETRY_S, deadline=None):
     outcome = read_json(queued)
@@ -1573,7 +1589,14 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                     if not current:
                         raise ValueError("review target record disappeared")
                     result = outcome["result"]
-                    if "review" in result and current.get("review_pending") is not False:
+                    # An inconclusive review (the reviewer lacked evidence) is the one
+                    # merged state a re-run may improve: a later verdict is adopted only
+                    # when it ranks no lower (see _VERDICT_RANK), so a re-run that is
+                    # still inconclusive or worse cannot erase a clear or a finding.
+                    if ("review" in result and (current.get("review_pending") is not False
+                                               or (current.get("review_state") == "inconclusive"
+                                                   and _VERDICT_RANK[merged_review_state(result["review"])]
+                                                   > _VERDICT_RANK["inconclusive"]))):
                         current.update(result, review_pending=False)
                         current["reviewed_at"] = time.time()
                         review_state = merged_review_state(result["review"])

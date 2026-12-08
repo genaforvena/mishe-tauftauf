@@ -737,6 +737,49 @@ def test_inconclusive_review_records_the_gap_without_a_fix_obligation(tree,monke
     assert intentions.list_(home,"docs")==[] and sent==[]
 
 
+def test_inconclusive_review_can_be_rerun_and_keeps_the_better_verdict(tree,monkeypatch):
+    # 141 delivered releases carried `inconclusive` (unknown-only) with
+    # review_pending false, and review() returned early for every one: the only
+    # way past it was hand-editing the record. A re-run is now allowed, and a
+    # re-run that ranks lower than the recorded verdict is not adopted.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="inconclusive-rerun"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        owner="docs",source=str(source),paths=["docs/page.md"],check=dict(output="pass"),
+        review_pending=False,review_state="inconclusive",
+        review=dict(clear=False,response=dict(results=[dict(id="PATCH",verdict="unknown")]))))
+    monkeypatch.setattr(p,"config_paths",lambda *a:[])
+    answers=iter([dict(clear=False,response=dict(results=[dict(id="PATCH",verdict="unknown")])),
+                  dict(clear=True,response=dict(results=[dict(id="PATCH",verdict="clear")]))])
+    monkeypatch.setattr(p.wall_patch,"review",lambda *a:next(answers))
+    # A still-inconclusive re-run leaves the recorded verdict unchanged.
+    p.review(home,identity)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_state"]=="inconclusive" and record["review"]["clear"] is False
+    # A clear re-run replaces it.
+    p.review(home,identity)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_state"]=="clear" and record["review"]["clear"] is True
+
+
+def test_a_worse_review_rerun_does_not_erase_a_finding(tree,monkeypatch):
+    # A finding (action-needed) re-run into `unknown` is a worse answer to the
+    # same question; the record keeps the finding so a re-run cannot hide it.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="finding-rerun"
+    finding=dict(clear=False,response=dict(results=[dict(id="PATCH",verdict="suspicious")]))
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        owner="docs",source=str(source),paths=["docs/page.md"],check=dict(output="pass"),
+        review_pending=False,review_state="action-needed",review=finding))
+    write_json(home/"work/reviews"/f"{identity}.result.json",dict(id=identity,merged=False,result=dict(
+        review=dict(clear=False,response=dict(results=[dict(id="PATCH",verdict="unknown")])))))
+    p.merge_reviews(home)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_state"]=="action-needed" and record["review"]==finding
+
+
 def test_suspicious_review_raises_the_fix_revert_obligation(tree,monkeypatch):
     from mishe_tauftauf import failure, intentions
     repo,home,old,sha=tree
