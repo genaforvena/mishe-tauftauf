@@ -60,3 +60,33 @@ def test_outer_plants_server_launches_in_its_own_scope():
     assert argv[0] == 'systemd-run' and '--scope' in argv
     assert f'--unit={OUTER_SCOPE}' == '--unit=mishe-tmux-server-plants.scope'
     assert '--slice=mishe-plants.slice' in argv
+
+
+def test_start_outer_server_migrates_only_an_unscoped_server(tmp_path, monkeypatch):
+    from mishe_tauftauf import plant_boot
+    from mishe_tauftauf.state_files import write_json
+    (tmp_path / 'charters').mkdir()
+    (tmp_path / 'charters/genome.md').write_text('owned area')
+    write_json(tmp_path / 'presentation.json', {'active': ['genome'], 'resting': [], 'session': 'inner'})
+    outer = str(tmp_path / 'outer.sock')
+    env = {k: v for k, v in os.environ.items() if k != 'TMUX'}
+    subprocess.run(['tmux', '-S', outer, 'new-session', '-d', '-s', 'plants', '-n', 'op', '/bin/cat'],
+                   env=env, check=True)
+    before = subprocess.check_output(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'],
+                                     env=env, text=True).strip()
+    monkeypatch.setattr(plant_boot.shutil, 'which', lambda name: None)
+    try:
+        # A server already running outside the scope is restarted, even without systemd-run.
+        assert plant_boot.outer_server_scoped(outer, env) is False
+        plant_boot.start_outer_server(outer, '/bin/cat', env, migrate=True)
+        after = subprocess.check_output(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'],
+                                        env=env, text=True).strip()
+        assert after != before
+        # A scoped server is left alone: layout keeps the operator's panes.
+        monkeypatch.setattr(plant_boot, 'outer_server_scoped', lambda *a: True)
+        plant_boot.layout(tmp_path, tmp_path, outer=outer, inner=str(tmp_path / 'inner.sock'),
+                          command=['/bin/cat'], inner_setup=False)
+        assert subprocess.check_output(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'],
+                                       env=env, text=True).strip() == after
+    finally:
+        subprocess.run(['tmux', '-S', outer, 'kill-server'], env=env, capture_output=True)

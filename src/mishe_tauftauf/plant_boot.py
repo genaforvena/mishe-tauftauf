@@ -43,9 +43,33 @@ def outer_launch_argv():
             '--property=CPUQuota=50%']
 
 
-def start_outer_server(outer, command, env):
-    """Create the outer 'plants' session, scoped when systemd-run is available (plain otherwise)."""
+def outer_server_scoped(outer, env):
+    """Whether the running outer server already sits in the scoped unit. Unknown pid reads as scoped."""
+    pid = subprocess.run(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'], env=env, text=True,
+                         capture_output=True).stdout.strip()
+    if not pid.isdigit():
+        return True
+    try:
+        cgroup = Path(f'/proc/{pid}/cgroup').read_text()
+    except OSError:
+        return True
+    return OUTER_SCOPE in cgroup
+
+
+def start_outer_server(outer, command, env, *, migrate=False):
+    """Create the outer 'plants' session, scoped when systemd-run is available (plain otherwise).
+
+    ``migrate`` restarts an existing server that runs outside the scope (for example one started
+    plainly by an older UI unit): the server is left with no windows first, so its sessions and
+    windows must already be saved and are recreated by the caller."""
     prefix = outer_launch_argv() if shutil.which('systemd-run') else []
+    if migrate:
+        subprocess.run(['tmux', '-S', outer, 'kill-server'], env=env, capture_output=True)
+        for _ in range(50):
+            if subprocess.run(['tmux', '-S', outer, 'list-sessions'], env=env,
+                              capture_output=True).returncode != 0:
+                break
+            time.sleep(0.1)
     if prefix:
         # A failed scope of the same name blocks the transient unit ("already loaded").
         subprocess.run(['systemctl', '--user', 'reset-failed', OUTER_SCOPE], capture_output=True, text=True)
