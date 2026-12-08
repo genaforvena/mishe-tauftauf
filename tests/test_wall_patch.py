@@ -753,6 +753,36 @@ def test_review_body_carries_full_text_of_unchanged_dependency(tmp_path, monkeyp
     assert files["src/mishe_tauftauf/dependency.py"]["source_diff"] == ""
 
 
+def test_review_sends_after_text_only_without_a_diff(tmp_path, monkeypatch):
+    # 1d2f45b9 overflowed MAX_REVIEW_REQUEST_BYTES: every changed file carried both
+    # its full after-text and its diff. The diff already holds the new bytes.
+    home, source, deployed = layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    (home / "patch-review.json").write_text(json.dumps({"command": [sys.executable, "-c", "pass"]}))
+    seen = {}
+
+    def spy(command, encoded, timeout):
+        seen["request"] = json.loads(encoded.decode())
+        raise RuntimeError("stop after capture")
+
+    monkeypatch.setattr(wall_patch, "_worker", spy)
+    record = wall_patch.status(home, "change")
+    import base64
+    record["files"]["src/mishe_tauftauf/example.py"]["after"] = {
+        "bytes": base64.b64encode(source.read_bytes()).decode(), "mode": 0o644}
+    record["test"] = {"log": str(tmp_path / "test.log")}
+    (tmp_path / "test.log").write_text("ok\n")
+    with pytest.raises(RuntimeError, match="stop after capture"):
+        wall_patch.review(home, record)
+    changed = seen["request"]["context"]["patch"]["files"]["src/mishe_tauftauf/example.py"]
+    assert "+after" in changed["source_diff"]
+    assert changed["after_text"] == ""
+    # The running tree equals the source tree here, so a runtime diff would repeat
+    # source_diff; the old "same as source_diff" marker was not a diff at all.
+    assert "runtime_diff" not in changed
+
+
 def test_verify_refused_inside_the_wake_holding_the_dispatch_lock(tmp_path, monkeypatch):
     import fcntl
     from mishe_tauftauf.core.state import DispatchStore
@@ -1613,4 +1643,5 @@ def test_review_survives_a_binary_manifest_entry(tmp_path, monkeypatch):
         "after": {"bytes": base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\xff").decode(), "mode": 0o644}}
     wall_patch.review(home, record)
     shot = seen["files"]["docs/screens/shot.png"]
-    assert shot["after_text"].startswith("<binary, not UTF-8: 10 bytes")
+    # A new binary file has a diff (from empty), so it keeps the marker in its diff.
+    assert "binary, not UTF-8: 10 bytes" in shot["source_diff"]

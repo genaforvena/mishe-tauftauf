@@ -497,7 +497,10 @@ def test_ordinary_review_can_omit_large_unchanged_document_reference(tree, monke
     monkeypatch.setattr(p, "schedule_review_retry_if_needed", lambda *args: None)
     assert p.review(home, identity)["phase"] == "reviewed"
     assert list(seen["patch"]["files"]) == ["docs/page.md"]
-    assert reference in seen["patch"]["files"]["docs/page.md"]["after_text"]
+    # docs/page.md changed from "old", so its diff carries the new text and
+    # after_text is omitted (it would repeat the diff); the named reference is
+    # still visible to the reviewer in the diff.
+    assert reference in seen["patch"]["files"]["docs/page.md"]["source_diff"]
     assert reference in seen["patch"]["context_modules"]["omitted_over_limit"]
     assert seen["context_complete"] is False
     assert read_json(p.record_path(home, identity))["review_state"] == "inconclusive"

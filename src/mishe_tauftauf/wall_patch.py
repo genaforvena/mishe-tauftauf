@@ -851,14 +851,23 @@ def review(home, record):
 
     for name, values in record["files"].items():
         texts = {key: _reviewable_text(values[key]) for key in ("before", "after", "runtime_before")}
-        # Full after-text for every manifest file: an unchanged dependency has an
-        # empty diff, so without this the reviewer sees only its hash.
-        changes = {"after_text": texts["after"],
+        source_diff = "".join(difflib.unified_diff(
+            texts["before"].splitlines(True), texts["after"].splitlines(True),
+            fromfile=name+" before", tofile=name+" after"))
+        # Full after-text only when there is no diff: an unchanged dependency has an
+        # empty diff, so without this the reviewer sees only its hash. For a changed
+        # file the diff already carries the new bytes, and sending both repeated
+        # 937 KB of after-text next to an 86 KB diff in the 1d2f45b9 review.
+        changes = {"after_text": "" if source_diff else texts["after"],
                    "modes": {key: values[key]["mode"] if values[key] else None for key in texts},
                    "hashes": {key: hashlib.sha256(text.encode()).hexdigest() for key, text in texts.items()},
-                   "source_diff": "".join(difflib.unified_diff(texts["before"].splitlines(True), texts["after"].splitlines(True), fromfile=name+" before", tofile=name+" after"))}
-        changes["runtime_diff"] = "same as source_diff" if values["runtime_before"] == values["before"] else "".join(
-            difflib.unified_diff(texts["runtime_before"].splitlines(True), texts["after"].splitlines(True), fromfile=name+" running before", tofile=name+" after"))
+                   "source_diff": source_diff}
+        # Omit runtime_diff when the running tree is the source tree: the diff would
+        # be byte-identical to source_diff, and the old "same as source_diff" marker
+        # was not a diff a reviewer could apply to a hunk.
+        if values["runtime_before"] != values["before"]:
+            changes["runtime_diff"] = "".join(
+                difflib.unified_diff(texts["runtime_before"].splitlines(True), texts["after"].splitlines(True), fromfile=name+" running before", tofile=name+" after"))
         evidence["files"][name] = changes
     evidence["gate_source"] = Path(__file__).read_text()
     if "recovery" in record:
