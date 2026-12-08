@@ -207,7 +207,10 @@ def emfile_floor(window: int) -> tuple[str | None, bool]:
         return None, True
     try:
         out = subprocess.run(
-            ["journalctl", "--user", f"--since=-{window}s", "-g", JOURNAL_MATCH,
+            # Priority first: an unfiltered -g scan of six hours took ~32 s on 2026-12-08 and
+            # tripped the 20 s limit below, reading the journal as "unreadable". The EMFILE lines
+            # are priority 3 (err), so -p err keeps every real match and the query takes ~0.3 s.
+            ["journalctl", "--user", f"--since=-{window}s", "-p", "err", "-g", JOURNAL_MATCH,
              "-o", "short-iso", "--no-pager"],
             capture_output=True, text=True, timeout=20, check=False,
         )

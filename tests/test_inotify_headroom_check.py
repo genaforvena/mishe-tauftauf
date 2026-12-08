@@ -208,6 +208,8 @@ def test_emfile_floor_reads_the_bounded_journal_and_reports_its_newest_line(monk
     assert read_ok is True
     assert line.startswith("2026-12-06T11:47:52")
     assert "--since=-21600s" in seen["argv"]
+    # The priority filter is what keeps the query fast; the EMFILE lines are priority err.
+    assert seen["argv"][seen["argv"].index("-p") + 1] == "err"
 
 
 def test_emfile_floor_no_match_is_read_but_empty(monkeypatch):
