@@ -140,6 +140,26 @@ mishe signal observe failed-mishe-wake-docs-service GREEN
 Clearing without a repair is the failure this system is built to make visible.
 `resolvers.json` in the site home overrides which role resolves which unit.
 
+A fault that cannot be repaired yet, or one whose answer is known, is *dispositioned*
+rather than cleared. A disposition is the resolver's recorded answer with an owner, its
+evidence and an expiry; it lives under `SITE_HOME/dispositions/` and every watcher reads
+it back, so the finding returns when the answer expires instead of being hidden:
+
+```sh
+mishe disposition set NAME known --owner ROLE --evidence "what was observed" --ttl-hours 6
+mishe disposition park ROLE --owner ROLE --evidence "why ROLE is absent" --ttl-hours 24
+mishe disposition clear NAME        # the answer no longer holds
+mishe disposition list             # every record, with expired: true/false
+```
+
+`set` takes `known` or `benign`, and `--ttl-hours` is required (at most 30 days): there
+are no open-ended mutes. The key for a signal is the signal's bare name, not
+`signal:NAME`. `park` records an intentional absence of a role, so a missing service on
+a parked role reads as PARKED rather than as a fault. A `known` answer replaces the
+re-offer with a recheck at its expiry, and the wake that carries that recheck re-reads
+the signal and renews or clears the answer ([Wall coordination](wall-coordination.md)).
+An answer recorded before a newer RED reading does not cover that new incident.
+
 ## Code health
 
 Three duties watch the source: `code-health-lint` (ruff's pyflakes and syntax rules),
