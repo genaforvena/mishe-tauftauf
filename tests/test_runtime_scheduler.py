@@ -361,6 +361,16 @@ def test_signal_killed_start_request_is_unresolved_not_refused(tmp_path, monkeyp
     assert "unresolved" in capsys.readouterr().err
 
 
+def test_write_ahead_round_trips_exactly_at_epoch_scale():
+    # Non-author review of fe121fe8e (senses, DM 310447): request_at is recovered as value - AHEAD.
+    # That is exact only while AHEAD is an integer or binary fraction, so the float round trip is
+    # lossless at epoch scale. A non-dyadic value (e.g. 240.1) could miss the node's own record by one ulp.
+    assert float(wake.START_WRITE_AHEAD_SECONDS).is_integer()
+    for request in (1.8e9, 1.8e9 + 0.1, 1786000000.123456, 1.9e9 + 7.3, 1.8e9 + 1 / 3):
+        value = request + wake.START_WRITE_AHEAD_SECONDS
+        assert value - wake.START_WRITE_AHEAD_SECONDS == request
+
+
 def test_unresolved_start_keeps_the_forward_write_ahead_record(tmp_path):
     # Field review of 9f1c9c1e: an unresolved request (timeout or signal, None) at 1001 replaced its
     # write-ahead record with 1001, so a request at 1151 was allowed while acceptance could still land
