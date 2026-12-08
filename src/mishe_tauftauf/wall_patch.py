@@ -471,35 +471,60 @@ def _parsed(text):
         return None
 
 
+def _alias_root(node):
+    """The root name of a dotted value chain (`a.b.c` -> `a`), or None."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
 def _reference_index(text, wanted):
-    """Per-file map of the `wanted` names a file imports from the package and uses.
+    """Per-file map of the `wanted` names a file references, with use lines.
 
     One parse and one walk answer every changed symbol at once. Asking
     ``_symbol_references`` per symbol re-walked (and, past the 512-entry parse
     cache, re-parsed) the whole corpus for every name: a 2026-11-17 release
     changing 231 names over a 562-file corpus parsed ~7 MB 231 times and held a
-    review unit at one core for 20 minutes. The filter is the old one exactly: a
-    ``from``-import of the name in this file, at package depth, makes its uses
-    references; a file that merely uses the name does not.
+    review unit at one core for 20 minutes. A reference is any of: a
+    ``from``-import of the name in this file, at package depth, whose uses count;
+    an attribute use `module.name` where `module` is bound to a package submodule
+    (``from mishe_tauftauf import early_floor`` then ``early_floor._own_cgroup``);
+    or a string constant exactly naming it (``monkeypatch.setattr(mod, "name", ...)``).
+    A file that merely uses the bare name without importing it does not count.
     """
     tree = _parsed(text)
     if tree is None:
         return {}
-    imported, lines = set(), {}
+    imported, bare, attr, aliases = set(), {}, {}, set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             if node.level or in_package(node.module or ""):
                 for alias in node.names:
                     if alias.name in wanted:
                         imported.add(alias.name)
-                        lines.setdefault(alias.name, set()).add(node.lineno - 1)
+                        bare.setdefault(alias.name, set()).add(node.lineno - 1)
+                    else:
+                        # A submodule named here (`from pkg import sub`) binds a
+                        # name through which attribute uses reach the package.
+                        aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if in_package(alias.name):
+                    aliases.add(alias.asname or source_parts(alias.name)[0])
+        elif isinstance(node, ast.Attribute):
+            if node.attr in wanted and _alias_root(node.value) in aliases:
+                attr.setdefault(node.attr, set()).add(node.lineno - 1)
+        elif isinstance(node, ast.Constant):
+            if aliases and isinstance(node.value, str) and node.value in wanted:
+                attr.setdefault(node.value, set()).add(node.lineno - 1)
         elif isinstance(node, ast.Name):
             if node.id in wanted:
-                lines.setdefault(node.id, set()).add(node.lineno - 1)
-        elif isinstance(node, ast.Attribute):
-            if node.attr in wanted:
-                lines.setdefault(node.attr, set()).add(node.lineno - 1)
-    return {name: sorted(lines[name]) for name in imported}
+                bare.setdefault(node.id, set()).add(node.lineno - 1)
+    # Bare-name uses count only for from-imported names; attribute and string
+    # uses (`module.name`, `setattr(mod, "name", ...)`) count by construction.
+    lines = {name: bare.get(name, set()) | attr.get(name, set()) for name in imported}
+    lines.update({name: attr[name] for name in attr if name not in imported})
+    return {name: sorted(lines[name]) for name in lines}
 
 
 def _statement_names(node):
@@ -711,7 +736,7 @@ def symbol_context(home, record):
             # A removed name with no surviving reference is evidence, not silence:
             # say the search ran so the reviewer does not assume unseen callers.
             callers.append((f"callers:{symbol}", caller_source,
-                            "no imported reference found in src/, checks/, tests/ or tools/"))
+                            "no imported, attribute or named reference found in src/, checks/, tests/ or tools/"))
 
     cut_bytes, reduced = {}, []
     for label, path, text in ordered:

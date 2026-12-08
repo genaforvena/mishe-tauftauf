@@ -1209,7 +1209,53 @@ def test_removed_symbol_without_callers_records_the_search(tmp_path):
                   "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
                   "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
     context = wall_patch.symbol_context(home, record)
-    assert "no imported reference found" in context["modules"]["callers:WEDGE_LIMIT"]["text"]
+    assert "no imported, attribute or named reference found" in context["modules"]["callers:WEDGE_LIMIT"]["text"]
+    assert context["omitted_over_limit"] == [] and context["unresolved"] == []
+
+
+def test_attribute_only_callers_reach_the_reviewer(tmp_path):
+    # A changed name whose only users are attribute access (`module.name`) or
+    # `monkeypatch.setattr(module, "name", ...)` in unpatched files has no
+    # from-import, yet those call sites are exactly what the reviewer needs:
+    # tests/test_wake_memory.py used `early_floor._own_cgroup` invisible to the
+    # old index (1d2f45b9 review came back unknown).
+    import base64
+    home, source, deployed = layout(tmp_path)
+    user = tmp_path / "tests"
+    user.mkdir()
+    (user / "test_user.py").write_text(
+        "from mishe_tauftauf import example\n"
+        "def test_it(monkeypatch):\n"
+        "    monkeypatch.setattr(example, '_own_cgroup', lambda: 1)\n"
+        "    assert example.WEDGE_LIMIT == 3\n")
+    old = "WEDGE_LIMIT = 3\n\ndef _own_cgroup():\n    return 0\n"
+    new = "WEDGE_LIMIT = 4\n\ndef _own_cgroup():\n    return 1\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "example.WEDGE_LIMIT" in context["modules"]["callers:WEDGE_LIMIT"]["text"]
+    assert "monkeypatch.setattr(example, '_own_cgroup'" in context["modules"]["callers:_own_cgroup"]["text"]
+    assert context["omitted_over_limit"] == [] and context["unresolved"] == []
+
+
+def test_bare_name_without_import_is_still_not_a_caller(tmp_path):
+    # The old filter stays: a file that merely uses a wanted bare name without
+    # importing it is not a caller window.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "src/mishe_tauftauf/other.py").write_text("print(nonblank)\n")
+    old = "def nonblank(text):\n    return text\n"
+    new = "def nonblank(text):\n    return text.strip()\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "callers:nonblank" not in context["modules"]
     assert context["omitted_over_limit"] == [] and context["unresolved"] == []
 
 
