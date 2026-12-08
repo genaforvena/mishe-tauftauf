@@ -1007,6 +1007,27 @@
       "covers": "watched user units restarting before systemd's start limit trips. RED when a unit is failed or reaches its threshold in 15 min (3 restarts for light-cycle-monitor.service, 1 for mishe-dual-probe.service). The root filesystem probe needs the lower threshold because a single crash can restart it without OnFailure (2026-11-29 17:18Z TypeError). A delta in mishe-plants.slice's memory.events oom_kill within the 15-minute window reports slice OOM activity, but does not identify a victim or prove it caused a unit restart; a missing baseline or unreadable counter keeps the check UNKNOWN. GREEN requires comparable prior samples for the counter and each unit. Without a verdict, the duty leaves the previous signal to expire."
     },
     {
+      "name": "failed-unit-residue",
+      "command": [
+        "{python}",
+        "{repo}/checks/failed-unit-residue.py",
+        "--max-age",
+        "3600"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "resolver": "health",
+      "replaces": [],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "covers": "user units left failed for more than an hour, named with their age. Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
+    },
+    {
       "name": "inkling-server-exits",
       "command": [
         "{python}",
