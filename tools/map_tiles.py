@@ -1296,6 +1296,12 @@ def learned_prior_line(site, now):
         else:
             verdict = ("%dh clear the hour gates, but the aggregate's adoption is UNKNOWN: none in use"
                        % clears)
+    if adopted is False and aggregate_days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS:
+        # The day count is met here; the night gate is held back by its Brier,
+        # so "need 20d" would name a gate the night already passes.
+        gate_text = "days met, Brier not beaten"
+    else:
+        gate_text = "need %dd" % LEARNED_PRIOR_MIN_HELDOUT_DAYS
     ceiling = _supply_ceiling(doc, aggregate_days)
     # One status line bounded to the pane width: when the ceiling rides in the
     # gate clause, drop the "best" clause, which restates the aggregate's
@@ -1303,9 +1309,9 @@ def learned_prior_line(site, now):
     best = ("" if ceiling else
             "best %dh/%d %dd/%d, " % (largest, LEARNED_PRIOR_MIN_HELDOUT,
                                      largest_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS))
-    return ("%s: %s; %snight %dh/%dd (need %dd%s) — %s"
+    return ("%s: %s; %snight %dh/%dd (%s%s) — %s"
             % (prefix, adopted_text, best,
-               aggregate, aggregate_days, LEARNED_PRIOR_MIN_HELDOUT_DAYS,
+               aggregate, aggregate_days, gate_text,
                ceiling, verdict))
 
 

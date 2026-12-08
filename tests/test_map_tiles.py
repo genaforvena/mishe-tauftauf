@@ -879,7 +879,7 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior (bedroom): not adopted; best 40h/20 10d/20, night 80h/25d "
-        "(need 20d) — 2h clear the hour gates, but the aggregate is not adopted: none in use")
+        "(days met, Brier not beaten) — 2h clear the hour gates, but the aggregate is not adopted: none in use")
     doc["rooms"]["bedroom"]["night_gate"]["adopted"] = True
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
@@ -991,7 +991,7 @@ def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path
     doc = json.loads(path.read_text())
     doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2866, brier_hand_set=0.2444)
     path.write_text(json.dumps(doc))
-    assert "(need 20d)" in mt.learned_prior_line(site, NOW)
+    assert "(days met, Brier not beaten)" in mt.learned_prior_line(site, NOW)
     line = mt.learned_prior_brier_line(site, NOW)
     assert line == "learned Brier (bedroom): 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept"
 
