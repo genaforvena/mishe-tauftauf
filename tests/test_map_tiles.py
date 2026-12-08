@@ -1164,6 +1164,22 @@ def test_bedroom_quiet_line_says_how_many_days_each_hour_rests_on(tmp_path):
     assert "03Z thinnest: 1 day" in line
 
 
+def test_bedroom_quiet_line_counts_an_hour_without_a_usable_date_as_uncounted(tmp_path):
+    # 05Z has buckets but no offset-aware utc_iso, so it rests on no recorded day.
+    # It must not be read as 0 days and hidden inside the "1-12" range, nor be
+    # silently dropped while 03Z is still named the thinnest hour.
+    buckets = [{"utc": "03:00Z", "utc_iso": "2026-11-13T03:00:00+00:00", "activity": 0.001}]
+    buckets.append({"utc": "05:00Z", "utc_iso": "not a date", "activity": 0.01})
+    for i in range(12):
+        for h in (10, 11):
+            d = "2026-11-%02d" % (1 + i)
+            buckets.append({"utc": "%02d:00Z" % h, "utc_iso": "%sT%02d:00:00+00:00" % (d, h),
+                            "activity": 0.01 if h == 10 else 0.05})
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "days per hour 1-12 (1 hour uncounted)" in line
+    assert "thinnest" not in line
+
+
 def test_bedroom_quiet_line_names_weekday_vs_weekend_peak(tmp_path):
     # 4 weekday dates (Mon-Thu) peak at 11Z, 2 weekend dates (Sat-Sun) peak at 18Z
     buckets = []

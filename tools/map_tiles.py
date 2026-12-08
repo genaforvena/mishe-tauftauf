@@ -1167,11 +1167,18 @@ def bedroom_quiet_line(site, now):
     # An hour's median summarises its days, not its samples: the bedroom camera is
     # unreachable most nights (the Mac sleeps), so night hours rest on a handful of
     # days while daytime hours rest on dozens. The peaks must read as thin when thin.
-    depth = "; days per hour %d-%d" % (min(map(len, by_hour_days.values())), max(map(len, by_hour_days.values())))
-    if len(by_hour_days) > 1:
+    # An hour with buckets but no usable date rests on no recorded day: it is
+    # uncounted, not zero-deep, so it must not widen the range or be silently
+    # dropped from it (the daylight row makes the same distinction).
+    uncounted = len(by_hour) - len(by_hour_days)
+    depth = "; days per hour %d-%d" % (min(map(len, by_hour_days.values())),
+                                       max(map(len, by_hour_days.values())))
+    if uncounted:
+        depth += " (%d hour%s uncounted)" % (uncounted, "" if uncounted == 1 else "s")
+    elif len(by_hour_days) > 1:
         depth += " (%02dZ thinnest: %d day%s)" % (min(by_hour_days, key=lambda h: len(by_hour_days[h])),
-                                                 min(map(len, by_hour_days.values())),
-                                                 "" if min(map(len, by_hour_days.values())) == 1 else "s")
+                                                  min(map(len, by_hour_days.values())),
+                                                  "" if min(map(len, by_hour_days.values())) == 1 else "s")
     return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
                sum(len(v) for v in by_hour.values()), rhythm, depth,
