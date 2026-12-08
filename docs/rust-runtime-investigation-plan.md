@@ -1161,3 +1161,43 @@ A/B on identical folds. The harness is
 
 Runs after these were refused by the host guard (`cpu pressure some avg10`
 5.35 then 22.56 against the 5 bar), so the A/B is UNKNOWN until a quiet host.
+
+### 10.103 The encode/decode seam is real but tiny; verification, not writing, is the cost (2026-12-08)
+
+Measured on pin `a0962200` (site home, 273 MB `chat.log`, 310,592 framed entries)
+without the fold A/B the guard kept refusing: a direct measurement of each
+suspected cost on the live tape.
+
+- Decode in `_iter_streamed_feed` and re-encode in `_RecordsChild.write`:
+  198,189 record-bearing bodies, 55,121,027 bytes. Decoding all of them costs
+  0.020 CPU-s and encoding them 0.019 CPU-s (three trials each, same result), so
+  the whole seam is ~0.04 CPU-s of a ~3 CPU-s fold. Not worth a slice: it is
+  two orders below the ~0.5 CPU-s run-to-run spread.
+- Per-entry write calls into the child: the same stream written as three
+  `write`s against one concatenated `write` measured 0.85-1.23 against
+  0.32-0.37 writer-thread CPU-s in a bare pipe microbenchmark, but through the
+  real `_RecordsChild` with its drain thread the difference disappeared
+  (three: 0.251/0.244, one: 0.210/0.232 CPU-s, 198,157 identical `V` kinds both
+  ways). The pipe microbenchmark overstates it because it has no reader
+  buffering; the real path already does. Not committed.
+- The phase split of one forced fold (`fold-phases-20261208.py`): framing parse
+  alone 0.93/0.73 CPU-s over 310,592 entries, framing + record verification
+  2.07/1.58 CPU-s, whole fold 3.29/3.09 CPU-s (36,393 rows). So the records
+  pass is about 0.8-0.9 CPU-s and the role projection about 1.0-1.5 CPU-s of
+  Python work.
+
+Where the records child's own CPU goes, measured directly on this host: the
+same 198,189-entry stream through `mishe-records verify` costs 0.9-1.0 user +
+1.0-1.1 sys CPU-s, and 198,157 of the decisions are `V` (the store answered)
+against 32 `S`. The 12.3% of references that repeat (173,819 distinct digests
+for 198,157 references) are already served from the store, so the remaining
+cost is per-entry SQLite lookup plus the stdin/stdout pipe traffic, not envelope
+verification. A per-entry cost that is mostly sys time and already V is not a
+promising Rust seam: it is already Rust.
+
+Conclusion for the standing question: no seam measured this wake clears the
+spread. The next candidate should target the Python side the phase split names
+(the ~1.0-1.5 CPU-s role projection), and its golden contract is the same
+identical view digest over rows. The A/B harness
+`ab_bytes_passthrough-20261208.py` is kept for when the guard passes, with the
+prediction above as its refutation criterion.
