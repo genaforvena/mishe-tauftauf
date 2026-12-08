@@ -1361,6 +1361,7 @@ def learned_day_prior_line(site, now):
             if (cell.get("beats_hand_set") is True
                     and _num(cell.get("heldout_n"))
                     and _num(cell.get("heldout_days"))
+                    and _num(cell.get("p_active"))
                     and cell["heldout_n"] >= LEARNED_PRIOR_MIN_HELDOUT
                     and cell["heldout_days"] >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
                 usable += 1

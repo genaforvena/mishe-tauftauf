@@ -993,6 +993,28 @@ def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
     assert all("UNKNOWN" not in s for s in (bed, brier, day))
 
 
+
+def test_learned_day_prior_line_counts_only_cells_the_renderer_can_score(tmp_path):
+    """A cell without a numeric p_active is not one the renderer consumes.
+
+    map_render.room_prior needs p_active to return a learned value: a cell that
+    clears the count and accuracy gates but carries no p_active still keeps the
+    hand-set prior. The line must not credit it, or "N daytime hours usable"
+    promises guesses the renderer never makes.
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {
+            "12": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True, "p_active": 0.9},
+            "13": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True},
+        },
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert "adopted; 1 daytime hours usable" in line
+
+
 def test_learned_day_prior_line_fails_closed(tmp_path):
     """A gate that is not adopted, or missing counts, never credits a learned guess."""
     site, path = _priors_site(tmp_path)
