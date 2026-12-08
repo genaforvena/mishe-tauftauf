@@ -144,7 +144,8 @@ A run that has written output and then goes quiet for 600 seconds before the dea
 until the deadline.
 A role's *wake slot* is its one running wake: a role never runs two wakes at once.
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
-`stall`, `hard_cap` or `first_output`); a clean finish records `none`, so a cut never reads as a finish.
+`stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
+awaited tools or job, last job states), and a clean finish records `none`, so a cut never reads as a finish.
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,
