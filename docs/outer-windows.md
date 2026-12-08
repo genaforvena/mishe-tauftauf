@@ -77,8 +77,8 @@ with the outcome. This starts after dispatch admission and can include routing f
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`; its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
 
 The `wake-seconds by outcome class` line uses the same classes as `wake-waste`: `hard cap`,
-`no output`, `silent stall` (a childless engine quiet before its soft deadline), `timeout` for
-the rest, and `no yield`. The seven-day `hard cap` class pools recorded timeout reasons across cap
+`tool wait past grace` (a live tool wait cut after its grace), `no output`, `silent stall` (a
+childless engine quiet before its soft deadline), `timeout` for the rest, and `no yield`. The seven-day `hard cap` class pools recorded timeout reasons across cap
 settings. For a recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
 read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
 site home. The router records the hard cap when it applies and the fixed deadline otherwise.
