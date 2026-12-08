@@ -62,50 +62,6 @@ def load_rows(path):
     return rows
 
 
-def _quartiles(xs):
-    xs = sorted(xs)
-    if len(xs) < 2:
-        return xs[0], xs[0]
-    q = statistics.quantiles(xs, n=4)
-    return q[0], q[2]
-
-
-def describe(rows):
-    """Per hour-of-day median and interquartile spread of motion, light and sound, with sample counts.
-
-    Descriptive only: nothing here feeds the renderer. Hour-of-week needs more weeks than the store
-    holds (about 16 days, so about two samples per cell); it is deferred to 2026-12-12 when three
-    weeks of history exist. Sound comes from the living room's derived rms_p50 (no raw audio).
-    """
-    fields = {
-        "bedroom_motion": ("camera", "bedroom", "motion"),
-        "bedroom_luma": ("camera", "bedroom", "luma_mean"),
-        "livingroom_luma": ("camera", "living room", "luma_mean"),
-        "livingroom_motion": ("camera", "living room", "motion"),
-        "livingroom_sound_rms_p50": ("audio", "livingroom", "rms_p50"),
-    }
-    acc = {k: {h: [] for h in range(24)} for k in fields}
-    for r in rows:
-        h = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc).hour
-        for key, (sec, room, field) in fields.items():
-            v = r.get(sec, {}).get(room, {})
-            if isinstance(v, dict) and isinstance(v.get(field), (int, float)):
-                acc[key][h].append(float(v[field]))
-    out = {}
-    for key, per_hour in acc.items():
-        cells = {}
-        for h in range(24):
-            xs = per_hour[h]
-            if not xs:
-                cells[str(h)] = {"n": 0, "median": None, "iqr": None}
-                continue
-            lo, hi = _quartiles(xs)
-            cells[str(h)] = {"n": len(xs), "median": round(statistics.median(xs), 4),
-                             "iqr": [round(lo, 4), round(hi, 4)]}
-        out[key] = cells
-    return out
-
-
 def _room_series(rows, camera_room):
     """Camera-available (time, motion) series for one camera room, sorted by time.
 
@@ -240,7 +196,6 @@ def build(site, now):
     if rows is None or not rows:
         out["rooms_error"] = "feature store missing or empty: UNKNOWN"
         return out
-    out["descriptive"] = describe(rows)
     hours = {}
     for camera_room, key in ROOM_KEYS.items():
         series, hours_total, hours_usable, night_dates = _room_series(rows, camera_room)
