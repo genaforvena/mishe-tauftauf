@@ -89,8 +89,14 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float) -> tuple[int, str
     where = f"pid {pid} in {cgroup}"
     cap_text = props["memory.max"]
     if cap_text == "max" or not cap_text.isdigit():
-        return 3, (f"UNKNOWN {where} has no memory cap (memory.max {cap_text!r}); "
-                   f"the server is unbounded, so there is no headroom to report")
+        # Name what the unbounded cgroup has already used: the live outer server's lifetime
+        # peak is the evidence that it is past the 1G the scoped launch sets, not a guess.
+        peak_text = props["memory.peak"]
+        used = (f"peak {int(peak_text) / (1024 * 1024):.0f}M in this life"
+                if peak_text.isdigit() else f"memory.peak {peak_text!r}")
+        return 3, (f"UNKNOWN {where} has no memory cap (memory.max {cap_text!r}, {used}); "
+                   f"the server is unbounded, so there is no headroom to report; "
+                   f"restart it under the scoped launch to give it a cap")
     peak_text = props["memory.peak"]
     if not peak_text.isdigit():
         return 3, f"UNKNOWN {where} memory.peak unreadable ({peak_text!r})"
