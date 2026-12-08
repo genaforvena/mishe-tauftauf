@@ -299,6 +299,36 @@ def test_owed_owner_line_groups_by_role_oldest_first_and_keeps_unknown_age_visib
     assert view.owed_owner_line([], now=2000.0) is None
 
 
+def test_rebind_spans_counts_distinct_targets_once_and_names_both_bounds():
+    backlog = [{"spec": {"sha": "a" * 40}}, {"spec": {"sha": "a" * 40}},
+               {"spec": {"sha": "b" * 40}}]
+    answers = {f"pin..{'a' * 40}": "1", f"{'a' * 40}..pin": "550",
+               f"pin..{'b' * 40}": "2365", f"{'b' * 40}..pin": "550"}
+    saved = view.git
+    view.git = lambda repo, *args: (0, answers.get(args[-1], ""))
+    try:
+        spans = view.rebind_spans(backlog, Path("/nope"), "pin")
+    finally:
+        view.git = saved
+    assert spans == {"targets": 2, "ahead_min": 1, "ahead_max": 2365,
+                     "behind_min": 550, "behind_max": 550, "trivial": 1}
+    assert view.rebind_span_line(spans) == (
+        "  owed targets vs pin: 2 distinct, ahead 1-2365 commit(s), behind 550;"
+        " 1 within one commit of the pin")
+
+
+def test_rebind_spans_is_unknown_rather_than_partial():
+    backlog = [{"spec": {"sha": "a" * 40}}, {"spec": {"sha": "b" * 40}}]
+    saved = view.git
+    view.git = lambda repo, *args: (0, "1") if args[-2] == "a" * 40 else (128, "")
+    try:
+        assert view.rebind_spans(backlog, Path("/nope"), "pin") is None
+    finally:
+        view.git = saved
+    assert view.rebind_spans(backlog, Path("/nope"), None) is None
+    assert view.rebind_spans([], Path("/nope"), "pin") is None
+
+
 def test_restore_error_reports_the_stage_before_the_rollback_probe(tmp_path):
     rolled = record(phase="UNKNOWN", delivered_at=None, reviewed_at=None,
                     failure="pin observation failed", rollback_at=2700.0,

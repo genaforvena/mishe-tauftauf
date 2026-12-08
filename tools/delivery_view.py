@@ -836,6 +836,49 @@ def owed_owner_line(backlog: list[dict], now: float, limit: int = 4) -> str | No
     return ("  owed by owner: " + ", ".join(parts)
             + (f"; {missing} row(s) UNKNOWN age" if missing else ""))
 
+def rebind_spans(backlog: list[dict], repo: Path, pin: str | None) -> dict | None:
+    """How far each owed target is from the pin, so a reader knows a rebind is not one commit.
+
+    A request is bound to the pin its wake started from; re-enqueuing over the current pin
+    therefore delivers a tree that is ``ahead`` commits newer than the pin but ``behind``
+    every commit the pin gained since. A target one commit ahead is a trivial rebind; one
+    thousands ahead carries thousands of unrelated commits, and its owner must decide
+    whether to re-enqueue it, re-do only its paths, or reconcile it as superseded.
+    Counts are per distinct target sha, deduplicated across request rows.
+
+    None when there is no pin, the backlog is empty, or git cannot answer for one target:
+    a partial distribution would look complete.
+    """
+    if not pin or not backlog:
+        return None
+    shas = sorted({row["spec"].get("sha") for row in backlog
+                   if isinstance(row["spec"].get("sha"), str) and row["spec"]["sha"]})
+    if not shas:
+        return None
+    aheads, behinds = [], []
+    for sha in shas:
+        code, ahead = git(repo, "rev-list", "--count", f"{pin}..{sha}")
+        if code != 0 or not ahead.strip().isdigit():
+            return None
+        code, behind = git(repo, "rev-list", "--count", f"{sha}..{pin}")
+        if code != 0 or not behind.strip().isdigit():
+            return None
+        aheads.append(int(ahead))
+        behinds.append(int(behind))
+    return {"targets": len(shas), "ahead_min": min(aheads), "ahead_max": max(aheads),
+            "behind_min": min(behinds), "behind_max": max(behinds),
+            "trivial": sum(1 for a in aheads if a <= 1)}
+
+
+def rebind_span_line(spans: dict) -> str:
+    """One line: the smallest and largest target spans and how many are a one-commit rebind."""
+    ahead = (f"{spans['ahead_min']}" if spans["ahead_min"] == spans["ahead_max"]
+             else f"{spans['ahead_min']}-{spans['ahead_max']}")
+    behind = (f"{spans['behind_min']}" if spans["behind_min"] == spans["behind_max"]
+              else f"{spans['behind_min']}-{spans['behind_max']}")
+    return (f"  owed targets vs pin: {spans['targets']} distinct, ahead {ahead} commit(s),"
+            f" behind {behind}; {spans['trivial']} within one commit of the pin")
+
 
 def wrong_pin_failures(recoveries: list[dict]) -> dict[str, int] | None:
     """Wrong-pin consumer failures by recorded phase, independent of rollback-probe outcome.
@@ -1095,6 +1138,9 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         by_owner = owed_owner_line(backlog, now)
         if by_owner:
             lines.append(by_owner)
+        spans = rebind_spans(backlog, repo, pin)
+        if spans:
+            lines.append(rebind_span_line(spans))
         # The count is the backlog; the rows are a bounded sample, so say what is cut.
         shown = backlog[:4]
         for row in shown:
