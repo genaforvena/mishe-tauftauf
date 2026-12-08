@@ -141,7 +141,7 @@ def test_pressure_separates_a_stalling_throttle_from_a_busy_slice():
 
 def test_no_pressure_keeps_the_line_unchanged():
     _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0)
-    assert "cpu.pressure" not in line
+    assert "cpu.pressure full" not in line
 
 
 def test_unreadable_pressure_file_is_not_a_failure(tmp_path, capsys):
@@ -162,3 +162,26 @@ def test_pressure_file_is_read_from_the_slice(tmp_path):
         "full avg10=3.95 avg60=4.77 avg300=6.58 total=2\n"
     )
     assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95}
+def test_binding_quota_with_idle_slice_is_not_fail():
+    # The live 2026-12-08 shape: 4.5-cpu quota on 16 cpus, 70% of periods bound but the
+    # slice uses a tenth of the machine and stalls nothing. A mis-sized ceiling, not starvation.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, pressure={"some": 6.2, "full": 6.1})
+    assert code == 0
+    assert line.startswith("OK: ")
+    assert "mis-sized ceiling, not starvation" in line
+
+
+def test_binding_quota_with_stalled_work_is_fail():
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, pressure={"some": 14.0, "full": 10.5})
+    assert code == 2
+    assert "cpu.pressure full avg10 is at least 10%" in line
+
+
+def test_binding_quota_without_pressure_stays_fail():
+    # Unreadable pressure cannot rule out stalling, so it keeps the FAIL.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16)
+    assert code == 2
+    assert "cpu.pressure is unreadable" in line

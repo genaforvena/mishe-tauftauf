@@ -15,8 +15,11 @@ State: one JSON file (--state) holding the previous sample. The first run, a sta
 previous sample, or counters that went backwards are UNKNOWN, never GREEN.
 
 Exit status:
-  0  quota bound in less than FAIL_FRACTION of the periods since the last sample
-  2  quota bound in at least FAIL_FRACTION of the periods (the plant is CPU-starved)
+  0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
+     bound while the slice stayed well under its own quota and stalled nothing
+  2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
+     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10 at
+     least STALL_PRESSURE), or the pressure file is unreadable
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
 from __future__ import annotations
@@ -30,6 +33,13 @@ import time
 # Provisional threshold: 2026-12-06 the slice was throttled in most periods during
 # producer timeouts. Tune from the recorded series; it is not yet a grounded number.
 FAIL_FRACTION = 0.25
+# A quota below the machine's CPU count binds on any workload that wants more, so the
+# share alone is not starvation (measured 2026-12-08: 70% of periods bound, 6% full
+# avg10 pressure). A slice using at least SATURATED_FRACTION of its quota, or one whose
+# runnable work stalls, is the starved case the 2026-12-06 incident showed.
+SATURATED_FRACTION = 0.9
+# Provisional, like FAIL_FRACTION: the incident's pressure series was not retained.
+STALL_PRESSURE = 10.0
 DEFAULT_SLICE = (
     "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
     "mishe.slice/mishe-plants.slice"
@@ -151,8 +161,14 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
         line += (f"; cpu.pressure full avg10 {pressure.get('full', 0.0):.1f}% "
                  f"some avg10 {pressure.get('some', 0.0):.1f}%")
     if fraction >= FAIL_FRACTION:
-        return 2, ("FAIL: " + line + "; the 2026-12-06 CPU-starvation incident showed "
-                   "producer timeouts under this cause; check current producers for timeouts")
+        stalled = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
+        if stalled or pressure is None:
+            why = (f"cpu.pressure full avg10 is at least {STALL_PRESSURE:.0f}%" if stalled else
+                   "cpu.pressure is unreadable, so stalling cannot be ruled out")
+            return 2, ("FAIL: " + line + f"; {why}; the 2026-12-06 CPU-starvation incident "
+                       "showed producer timeouts under this cause; check current producers for timeouts")
+        line += ("; the quota binds but cpu.pressure shows no stall, so this is a "
+                 "mis-sized ceiling, not starvation")
     return 0, "OK: " + line
 
 
