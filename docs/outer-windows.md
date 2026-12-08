@@ -363,7 +363,69 @@ the duty is promoted — it was not present under release `35748377`. The viewer
 flags a render older than 30 minutes as stale, so a fresh render keeps the pane
 from reading STALE.
 
-Several lines in that pane are easy to misread. `activity living` and `activity bedroom` give the age of the newest usable 15-minute motion bucket, and their `(fresh)`/`(stale)` tag comes from the producer's own `current`/`historical` verdict (a bucket older than 30 minutes), so the map text and `map-state.json` cannot disagree; the bar uses that same 30-minute scale. A `historical` room prints `not current` in the footer, and when activity.json records the camera as unreachable or blind over that stretch, the footer adds `(camera unreachable or blind)` and the room's reason says so: `historical` means "no recent usable camera data", never "the room is empty". A healthy camera can read an 18-minute-old bucket at a draw just before the next bucket completes — bucket cadence, not a camera failure. The shared `camera frame` line reports the producer's shared frame timestamp, but the renderer labels it `one room only; see each room below`; it is not room-specific camera health and must not be read as evidence for both rooms. Per-room `last usable ... frame` lines appear when the producer supplies room-specific stamps; a supplied but undated or malformed room stamp reads `UNKNOWN`. The shared line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid. These frame ages are separate from per-room activity freshness and the 30-minute render staleness above. In each person's evidence phrase, `camera busiest room` cites the room with the highest current activity and the age of its newest usable bucket; it is camera evidence only and never raises that person's confidence. A tolerated timestamp up to one minute in the future is described as `less than 1 min in future`, not as a negative age. The `phone Redmi10` bar is not a reliability score: it measures only the newest collector row's age, so a phone that reported seconds ago reads a full bar however often it was silent before. The `phone history` line counts each transition from a `current` row to an `unavailable` row between consecutive collector samples in the trailing seven days, then gives the current share of those samples, not elapsed time. For example, `phone history: Redmi10 went from current to unavailable 6 times in 7d; current in 18% of 4506 collector samples (sample share, not elapsed time; bar = newest-row age only)`. Collector rows are samples, not continuous phone uptime; with no usable history the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under the `PHONES` heading, a `signal` line per phone that is not current gives the reason from the household-phones signal detail (for example the Redmi10 row age against its limit, and since commit ffeb860f the UTC time the phone last sent a row, such as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok prints no line unless its detail carries a note, in which case it prints `signal <body> ok, but <note>` (the Redmi10 case: fresh lux and battery while the Wi-Fi RSSI is not current, so the ok line is not presence evidence and the note says so; the GREEN verdict itself is unchanged), a body with no entry in the detail prints `signal <body> UNKNOWN (no entry in detail)`, and a missing or unreadable detail prints a `signal` line naming `household-phones detail: UNKNOWN (no readable detail)` (or `(malformed detail)`), never ok. The `night prior 21-05Z` line checks the assumed local-night window against measured living-room daylight and activity: it says `matches` only when 21Z is both the darkest and quietest hour, prints the measured values when it is `unvalidated`, and stays `timing UNKNOWN` when a curve is missing or older than 30 minutes, or the renderer publishes a different window. The legend's person lines date the last label instead of counting its hours, for example `? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)`: the date comes from the label's own timestamp when it is a valid ISO date, a missing or malformed timestamp falls back to `h old` rather than claiming a day it cannot support, and on a guess line the date still belongs to the last label, which may be in another room. A last label in a room the floorplan does not draw is named with `(not drawn on this map)` and gets no sprite, so a recorded place is never reported as `no place recorded`. The `rssi` line is one Wi-Fi feature, not a room claim: its `nearest` or `tie between` wording only names the closest labelled room in dBm, and when every label reads the same dBm the line appends `(all 3 labels -60 dBm, no room spread)`, because equal values cannot rank rooms. The leave-one-out count against the majority baseline is what says whether the feature places anyone at all; a missing phone table or stale live vector reads `rssi UNKNOWN`, never a guess.
+Several lines in that pane are easy to misread. `activity living` and
+`activity bedroom` give the age of the newest usable 15-minute motion bucket,
+and their `(fresh)`/`(stale)` tag comes from the producer's own
+`current`/`historical` verdict (a bucket older than 30 minutes), so the map text
+and `map-state.json` cannot disagree; the bar uses that same 30-minute scale. A
+`historical` room prints `not current` in the footer, and when activity.json
+records the camera as unreachable or blind over that stretch, the footer adds
+`(camera unreachable or blind)` and the room's reason says so: `historical`
+means "no recent usable camera data", never "the room is empty". A healthy
+camera can read an 18-minute-old bucket at a draw just before the next bucket
+completes — bucket cadence, not a camera failure. The shared `camera frame` line
+reports the producer's shared frame timestamp, but the renderer labels it
+`one room only; see each room below`; it is not room-specific camera health and
+must not be read as evidence for both rooms. Per-room `last usable ... frame`
+lines appear when the producer supplies room-specific stamps; a supplied but
+undated or malformed room stamp reads `UNKNOWN`. The shared line reads
+`camera frame UNKNOWN` when its own timestamp is absent or invalid. These frame
+ages are separate from per-room activity freshness and the 30-minute render
+staleness above. In each person's evidence phrase, `camera busiest room` cites
+the room with the highest current activity and the age of its newest usable
+bucket; it is camera evidence only and never raises that person's confidence. A
+tolerated timestamp up to one minute in the future is described as
+`less than 1 min in future`, not as a negative age. The `phone Redmi10` bar is
+not a reliability score: it measures only the newest collector row's age, so a
+phone that reported seconds ago reads a full bar however often it was silent
+before. The `phone history` line counts each transition from a `current` row to
+an `unavailable` row between consecutive collector samples in the trailing seven
+days, then gives the current share of those samples, not elapsed time. For
+example,
+`phone history: Redmi10 went from current to unavailable 6 times in 7d; current in 18% of 4506 collector samples (sample share, not elapsed time; bar = newest-row age only)`.
+Collector rows are samples, not continuous phone uptime; with no usable history
+the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under
+the `PHONES` heading, a `signal` line per phone that is not current gives the
+reason from the household-phones signal detail (for example the Redmi10 row age
+against its limit, and since commit ffeb860f the UTC time the phone last sent a
+row, such as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok
+prints no line unless its detail carries a note, in which case it prints
+`signal <body> ok, but <note>` (the Redmi10 case: fresh lux and battery while
+the Wi-Fi RSSI is not current, so the ok line is not presence evidence and the
+note says so; the GREEN verdict itself is unchanged), a body with no entry in
+the detail prints `signal <body> UNKNOWN (no entry in detail)`, and a missing or
+unreadable detail prints a `signal` line naming
+`household-phones detail: UNKNOWN (no readable detail)` (or
+`(malformed detail)`), never ok. The `night prior 21-05Z` line checks the
+assumed local-night window against measured living-room daylight and activity:
+it says `matches` only when 21Z is both the darkest and quietest hour, prints
+the measured values when it is `unvalidated`, and stays `timing UNKNOWN` when a
+curve is missing or older than 30 minutes, or the renderer publishes a different
+window. The legend's person lines date the last label instead of counting its
+hours, for example
+`? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)`: the date
+comes from the label's own timestamp when it is a valid ISO date, a missing or
+malformed timestamp falls back to `h old` rather than claiming a day it cannot
+support, and on a guess line the date still belongs to the last label, which may
+be in another room. A last label in a room the floorplan does not draw is named
+with `(not drawn on this map)` and gets no sprite, so a recorded place is never
+reported as `no place recorded`. The `rssi` line is one Wi-Fi feature, not a
+room claim: its `nearest` or `tie between` wording only names the closest
+labelled room in dBm, and when every label reads the same dBm the line appends
+`(all 3 labels -60 dBm, no room spread)`, because equal values cannot rank
+rooms. The leave-one-out count against the majority baseline is what says
+whether the feature places anyone at all; a missing phone table or stale live
+vector reads `rssi UNKNOWN`, never a guess.
 The tile map also carries a `latest bedroom camera attempt` line, kept separate from the
 `last usable bedroom frame` age: the frame line says when the last usable picture arrived,
 the attempt line says how the newest capture attempt ended. It reads only a bounded 64 KiB
@@ -441,7 +503,32 @@ absent, never `ok`. Like the `NOTE3 sampler` line in the `senses` window above, 
 body-app path, not the adb sampler: a fresh `phone Redmi10` row never answers for it.
 
 
-The `rssi` line uses the Wi-Fi level only. A study beside it asks whether the *jitter* of the same phone's RSSI follows camera-seen activity better than the level does: the `rssi-motion` duty re-runs it hourly over 15-minute buckets and writes `senses/map/rssi-motion.json`. Every run also refreshes a senses archive of the router-station client (`senses/map/router-station-redmi10.jsonl`, the Redmi-10 rows from `network/router.jsonl`, one per poll) and writes the router-station result (`senses/map/rssi-motion-router-station.json`); the exit code follows the requested vantage only. A bucket counts as active when a room's camera activity reaches that room's own 90th percentile, the score is AUC (0.5 is chance), and the null is the same score with the RSSI shifted by whole days, so a shared daily rhythm cannot pass for a signal. The verdict is `SIGNAL`, `NO_SIGNAL` or `UNKNOWN` (missing, stale or too little data); it measures correlation with the camera, not presence or room. Beside that pooled verdict the study also writes `stratified_by_hour`: the mean over UTC hours of the per-hour AUC, under the same day-shift null, so the daily rhythm cannot carry the score. It reports `hours_used`, and the pooled verdict does not depend on it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored 0.60 against 0.48 for the level, but p was 0.12 against the day-shift null. The map footer now reports the fresh router-station house result, its pooled and hour-stratified p values, and the number of buckets with phone motion UNKNOWN; it labels this as a house-wide correlation only, not room presence or occupancy. Missing, stale, malformed or incomplete reports stay UNKNOWN. AUC and p values outside 0–1, non-integer counts, or an active count greater than the joined count make the summary malformed and keep it UNKNOWN. The adopted router-station result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN when its RSSI row is stale.
+The `rssi` line uses the Wi-Fi level only. A study beside it asks whether the
+*jitter* of the same phone's RSSI follows camera-seen activity better than the
+level does: the `rssi-motion` duty re-runs it hourly over 15-minute buckets and
+writes `senses/map/rssi-motion.json`. Every run also refreshes a senses archive
+of the router-station client (`senses/map/router-station-redmi10.jsonl`, the
+Redmi-10 rows from `network/router.jsonl`, one per poll) and writes the
+router-station result (`senses/map/rssi-motion-router-station.json`); the exit
+code follows the requested vantage only. A bucket counts as active when a room's
+camera activity reaches that room's own 90th percentile, the score is AUC (0.5
+is chance), and the null is the same score with the RSSI shifted by whole days,
+so a shared daily rhythm cannot pass for a signal. The verdict is `SIGNAL`,
+`NO_SIGNAL` or `UNKNOWN` (missing, stale or too little data); it measures
+correlation with the camera, not presence or room. Beside that pooled verdict
+the study also writes `stratified_by_hour`: the mean over UTC hours of the
+per-hour AUC, under the same day-shift null, so the daily rhythm cannot carry
+the score. It reports `hours_used`, and the pooled verdict does not depend on
+it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored
+0.60 against 0.48 for the level, but p was 0.12 against the day-shift null. The
+map footer now reports the fresh router-station house result, its pooled and
+hour-stratified p values, and the number of buckets with phone motion UNKNOWN;
+it labels this as a house-wide correlation only, not room presence or occupancy.
+Missing, stale, malformed or incomplete reports stay UNKNOWN. AUC and p values
+outside 0–1, non-integer counts, or an active count greater than the joined
+count make the summary malformed and keep it UNKNOWN. The adopted router-station
+result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
+when its RSSI row is stale.
 
 The `measured N s ago` part of that line is the vector's real age. The Redmi10 stamps rows with a clock that runs about 150 s behind the host, so the map subtracts the lag measured by `rssi-table.json` and prints the phone-stamp offset and raw stamp age beside the corrected age. The SVG footer prints the same numbers. Without a usable lag, or when the corrected age passes the 180 s limit, the vector reads `UNKNOWN` with the reason; a raw stamp age above the limit alone is not a stale sample.
 
@@ -456,11 +543,67 @@ missing archive or fewer than two observed dates with usable Redmi-10 rows reads
 daily data remains. This is an SVG footer line, not one of the terminal tile
 map's derived status lines.
 
-The `audio livingroom` line is a derived freshness, not a person or transcript claim. It reads a bounded tail (200 KB, about 70 minutes) of the living-room audio log and prints the age of the newest speech row alongside the newest listener row, or `no speech in last X` when no speech row is present; `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means speech was heard without a hint word), and the line ends `(not a person claim)`. It also prints a seven-day wake-word hint count, `wake-word hints N in 7d, newest Y ago`: a hint is the listener hearing the wake word, and the age is that of the newest one, so "heard yesterday" cannot read as "heard a week ago". It scans the log backward from the end, stopping at the first dated row older than seven days (or at 24 MB, since the log grows about 2.2 MB a day), and counts living-room `HINT` rows inside that window. When the 24 MB cap, not the window, ends the scan, the line reads `wake-word hints N in latest X MB searched (7d cutoff not reached, oldest scanned Y ago, newest Z ago)` so a capped count is never read as a full seven days; an unreadable log reads `wake-word hints UNKNOWN`. Undated rows are skipped because they cannot locate the window edge. A listener row older than 150 seconds, a missing log, a malformed or partial row, or a log with no dated living-room row reads `audio livingroom UNKNOWN` with the reason. When the listener's own status file is fresh, says `LISTENING`, and shows capture coverage of at least 90% with analysis coverage at least 10 points lower, the stale line adds `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave the newest analysed row old while the microphone is still capturing. Both cases stay UNKNOWN, and the clause is omitted when the status file is stale, absent or does not show that gap. This is separate from the `LISTENER` line in the `senses` window above, which is the listener process's own heartbeat; neither draws audio content.
+The `audio livingroom` line is a derived freshness, not a person or transcript
+claim. It reads a bounded tail (200 KB, about 70 minutes) of the living-room
+audio log and prints the age of the newest speech row alongside the newest
+listener row, or `no speech in last X` when no speech row is present;
+`speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means
+speech was heard without a hint word), and the line ends `(not a person claim)`.
+It also prints a seven-day wake-word hint count,
+`wake-word hints N in 7d, newest Y ago`: a hint is the listener hearing the wake
+word, and the age is that of the newest one, so "heard yesterday" cannot read as
+"heard a week ago". It scans the log backward from the end, stopping at the
+first dated row older than seven days (or at 24 MB, since the log grows about
+2.2 MB a day), and counts living-room `HINT` rows inside that window. When the
+24 MB cap, not the window, ends the scan, the line reads
+`wake-word hints N in latest X MB searched (7d cutoff not reached, oldest scanned Y ago, newest Z ago)`
+so a capped count is never read as a full seven days; an unreadable log reads
+`wake-word hints UNKNOWN`. Undated rows are skipped because they cannot locate
+the window edge. A listener row older than 150 seconds, a missing log, a
+malformed or partial row, or a log with no dated living-room row reads
+`audio livingroom UNKNOWN` with the reason. When the listener's own status file
+is fresh, says `LISTENING`, and shows capture coverage of at least 90% with
+analysis coverage at least 10 points lower, the stale line adds
+`mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave
+the newest analysed row old while the microphone is still capturing. Both cases
+stay UNKNOWN, and the clause is omitted when the status file is stale, absent or
+does not show that gap. This is separate from the `LISTENER` line in the
+`senses` window above, which is the listener process's own heartbeat; neither
+draws audio content.
 
-The `night prior 21-05Z` line checks the assumed sleep window against measured hourly living-room light and camera movement. It reads `matches` only when both the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with the measured hours and numbers. It prints `timing UNKNOWN` when either hourly curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and `UNKNOWN (renderer publishes a different window)` when a renderer marker carries a different sleep window — so no window is judged that nobody agreed on. The saved map file and the terminal `senses-map` pane draw their derived status lines from one shared builder, so a reader sees the same lines and the same fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses the learned value only when the prior file has a timezone-aware `generated_utc` no more than 48 hours old and not future-dated, the room's own `night_gate` is adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`) from 20 distinct dates, and the learned value beats the hand-set prior; otherwise the map keeps the hand-set prior and its label says so (`hand-set prior`). The label includes the retained adoption reason when available, or names thin per-hour evidence and a held-out loss, so a reader can tell why a learned value was withheld. A stopped feature-update chain therefore cannot leave an old learned value presented as current.
+The `night prior 21-05Z` line checks the assumed sleep window against measured
+hourly living-room light and camera movement. It reads `matches` only when both
+the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with
+the measured hours and numbers. It prints `timing UNKNOWN` when either hourly
+curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and
+`UNKNOWN (renderer publishes a different window)` when a renderer marker carries
+a different sleep window — so no window is judged that nobody agreed on. The
+saved map file and the terminal `senses-map` pane draw their derived status
+lines from one shared builder, so a reader sees the same lines and the same
+fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes
+from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses
+the learned value only when the prior file has a timezone-aware `generated_utc`
+no more than 48 hours old and not future-dated, the room's own `night_gate` is
+adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`) from 20
+distinct dates, and the learned value beats the hand-set prior; otherwise the
+map keeps the hand-set prior and its label says so (`hand-set prior`). The label
+includes the retained adoption reason when available, or names thin per-hour
+evidence and a held-out loss, so a reader can tell why a learned value was
+withheld. A stopped feature-update chain therefore cannot leave an old learned
+value presented as current.
 
-The separate `bedroom quietest` line summarizes the retained bedroom camera-activity buckets by UTC hour: it reports the lowest and highest per-hour median, total buckets and newest-bucket age. It also compares weekday and weekend busiest hours using dated buckets, considering only hours with at least two samples within that group; it names both peaks when they differ and stays silent when they agree or either series is too thin. A missing or older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or no dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in the past, including a UTC `Z` suffix; a bucket with no valid date, or a future-dated one, is not aged. These are camera-activity rhythms, not claims about a person's sleep or presence.
+The separate `bedroom quietest` line summarizes the retained bedroom
+camera-activity buckets by UTC hour: it reports the lowest and highest per-hour
+median, total buckets and newest-bucket age. It also compares weekday and
+weekend busiest hours using dated buckets, considering only hours with at least
+two samples within that group; it names both peaks when they differ and stays
+silent when they agree or either series is too thin. A missing or
+older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or no
+dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket
+age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in
+the past, including a UTC `Z` suffix; a bucket with no valid date, or a
+future-dated one, is not aged. These are camera-activity rhythms, not claims
+about a person's sleep or presence.
 
 The line also states how many days each hour's median rests on (`days per hour N-M`, naming the thinnest hour when hours differ). A median over many days barely moves for one odd night, and the bedroom camera is unreachable most nights while the Mac sleeps, so night hours rest on a handful of days while daytime hours rest on dozens; a peak taken from a one-day hour reads as thin. The count is distinct UTC dates of dated usable buckets, and an hour with no recorded count is not assumed deep: an hour that produced buckets but no usable date rests on no recorded day, so it is left out of the range and the line says `(N hour(s) uncounted)` instead of naming a thinnest hour that would then be false.
 

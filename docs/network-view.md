@@ -190,7 +190,19 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `not answering the LAN (no ARP answer)`: the device is asleep or firewalled, not a fault on the
   router side. When the newest router read does not list that device as a client, it has left the
   Wi-Fi, and the line says `off the Wi-Fi (not listed by the router) and not answering the LAN`
-  instead: absent from Wi-Fi must not read the same as a powered-on device that dropped ARP. A device that is still associated on Wi-Fi also gets `still on Wi-Fi` on the same line, and, when its router counters have not moved over the last six reads, gets `router counters unchanged over the last 6 reads (associated but not answering; a sleeping device or a dead link can look like this)`. Frozen counters cannot separate a sleeping device from a dead link, so that case stays neutral. An associated silent device whose counters have not been seen frozen gets `(associated but not answering; no router counters to tell a sleeping device from a dead link)`. The "sleeping device, not a network fault" verdict is not shown until a per-device check can prove its counters are moving; no line claims "not a network fault" without that evidence. A missing or unreadable reading, a timestamp more than five seconds in the future,
+  instead: absent from Wi-Fi must not read the same as a powered-on device that
+  dropped ARP. A device that is still associated on Wi-Fi also gets
+  `still on Wi-Fi` on the same line, and, when its router counters have not
+  moved over the last six reads, gets
+  `router counters unchanged over the last 6 reads (associated but not answering; a sleeping device or a dead link can look like this)`.
+  Frozen counters cannot separate a sleeping device from a dead link, so that
+  case stays neutral. An associated silent device whose counters have not been
+  seen frozen gets
+  `(associated but not answering; no router counters to tell a sleeping device from a dead link)`.
+  The "sleeping device, not a network fault" verdict is not shown until a
+  per-device check can prove its counters are moving; no line claims "not a
+  network fault" without that evidence. A missing or unreadable reading, a
+  timestamp more than five seconds in the future,
   or a reading older than 15 minutes also shows UNKNOWN. Readings older than 15 minutes are marked STALE.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history
   phrase on the same line. A gap of more than 15 minutes between two samples was not measured, so it
@@ -282,7 +294,27 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   the line names the measured count and the span of those rows, for example `5 of last 10 probes
   (14 min) measured`: the minutes come from the five phase-measured probes, not all ten web-good
   probes that supplied the web median.
-- `SLOW SINCE`: since when the secure handshake has stayed above 600 ms (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the newest hour while each hour's median stays slow; an hour with fewer than three measured rows is UNKNOWN and ends the run, so the start is then only `at least`, and the start of the loaded window also ends it. When the newest hour is not slow it says `not slow in the newest hour (median N ms)`; with no measured rows it says UNKNOWN, and a newest hour that is still below the three-row minimum says it is still filling (`newest hour 21:00Z still filling: 2 of 3 handshake rows so far; expected this early in the hour`), because probes land every ~3.4 minutes and every hour starts that way. When a probe silence longer than 15 minutes (`PROBE_GAP_S`) sits just before that start, the line names the gap (`no probes 11-29 07:16Z–11:09Z`) and what the earlier measured hours showed — `earlier slow too`, `earlier not slow` or `earlier UNKNOWN`. When the hours before the gap were also slow, the line names the longer run across the gap too (`57 h across the gap since 11-28 05:00Z`), so a resume after a silence does not read as a fresh onset. That hour count adds only the measured slow hours on both sides of the gap; the unmeasured silence is not counted as slow. A long line continues on an indented row under `SLOW SINCE` rather than wrapping at the pane edge. The resume time is not the onset: a gap must not be read as a fresh start of the slowdown.
+- `SLOW SINCE`: since when the secure handshake has stayed above 600 ms
+  (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the
+  newest hour while each hour's median stays slow; an hour with fewer than three
+  measured rows is UNKNOWN and ends the run, so the start is then only
+  `at least`, and the start of the loaded window also ends it. When the newest
+  hour is not slow it says `not slow in the newest hour (median N ms)`; with no
+  measured rows it says UNKNOWN, and a newest hour that is still below the
+  three-row minimum says it is still filling
+  (`newest hour 21:00Z still filling: 2 of 3 handshake rows so far; expected this early in the hour`),
+  because probes land every ~3.4 minutes and every hour starts that way. When a
+  probe silence longer than 15 minutes (`PROBE_GAP_S`) sits just before that
+  start, the line names the gap (`no probes 11-29 07:16Z–11:09Z`) and what the
+  earlier measured hours showed — `earlier slow too`, `earlier not slow` or
+  `earlier UNKNOWN`. When the hours before the gap were also slow, the line
+  names the longer run across the gap too
+  (`57 h across the gap since 11-28 05:00Z`), so a resume after a silence does
+  not read as a fresh onset. That hour count adds only the measured slow hours
+  on both sides of the gap; the unmeasured silence is not counted as slow. A
+  long line continues on an indented row under `SLOW SINCE` rather than wrapping
+  at the pane edge. The resume time is not the onset: a gap must not be read as
+  a fresh start of the slowdown.
 - `USUAL`: is the web slower than usual? The recent figure is the **median of the last ten web
   samples**, and the line names that window — `last 10 probes (31 min)` — because at the current
   cadence it covers about half an hour, not the instant: the `gstatic.com` and `cloudflare.com`

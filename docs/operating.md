@@ -115,8 +115,45 @@ boot-guard hold survive both and resume only through `hold off`.
   - UNKNOWN when there is no record, or when the pointer is unusable (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
   - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
 - **Pin lag:** `checks/pin-lag.py` reads the pin and local `main`. The oldest commit not yet in the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h, RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of HEAD. While a promotion is still running for this HEAD (a `work/releases` record in a non-terminal phase, no older than `--red-age`), a lag is progress and reads GREEN with the run's stage named; a promotion that outlives `--red-age` still reads RED. It also prints the last delivery stage and failure from the newest run log.
-- **Review backlog:** a review runs after delivery, so a delivered record can sit with `review_pending` true. `checks/review-backlog.py` counts those records: GREEN when every delivered release's review merged, and RED once any delivered release owes a review — the signal detail carries the count, the next retry rung and the newest reviewer failure reason (a spent reviewer quota shows there, verbatim, instead of hiding behind the ladder), and names the records that cannot recover on their own: ladder exhausted, no rung recorded past the grace, or a rung that never fired. A review that merged with no clear verdict (`review_state` `inconclusive`) still owes a review: it is named on its own line with its release shas, and it does not borrow the stale failure reason of its earlier call, because only a re-run with the missing evidence settles it. The line splits that debt by whether the record's own `source` directory still exists: without it the release is named as evidence debt, with it as re-runnable now. That is the path a re-run starts from, so the line says what a re-run would actually find instead of assuming `releases/<sha>`. The signal layer has no intermediate code, so the recovering queue is RED, not AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails the producer unit (measured 22:29Z). A record that never delivered (`check-failed`, `rolled-back`) owes no review and is not counted.
-- **Root-fs band:** `checks/root-fs-band.py` is the lead signal for `root-fs-stall`. It reads the same root-filesystem probe logs (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps only this home's own records (rows whose `source` is this site), so another plant's stalls in the shared log never count here; it streams the logs rather than holding the whole history in memory. It uses the same rate rule: RED when probes >= 1 s in the last 30 min are at least twice the 6 h median and at least 5 probe-seconds. A probe-second is one second in which some probe was slow, not one log record: probes closer than 0.5 s are one cluster, because the probe interval is 1 s (so distinct probe-seconds sit about 1 s apart and must not merge) while a cliff seen twice (two probe processes, a restart overlap, a legacy untagged row beside a tagged one) lands within milliseconds. Its detail line names the worst 1 s+ fsync in the window with its age and the newest one's age, and, when the 2 s episode grouping (the same one `root-fs-stall` uses) differs from one episode per record, appends `N episode(s), longest M probe-second(s)`: a broad rise of separate bursts reads many short episodes, one sustained cliff on a dirty inode reads few long ones. It is stateless — each run decides from the window. Exit 0 is not rising, 2 is rising, 3 is undecidable (no readable local root probe record, or a stale one). The resolver is `health`.
+- **Review backlog:** a review runs after delivery, so a delivered record can
+  sit with `review_pending` true. `checks/review-backlog.py` counts those
+  records: GREEN when every delivered release's review merged, and RED once any
+  delivered release owes a review — the signal detail carries the count, the
+  next retry rung and the newest reviewer failure reason (a spent reviewer quota
+  shows there, verbatim, instead of hiding behind the ladder), and names the
+  records that cannot recover on their own: ladder exhausted, no rung recorded
+  past the grace, or a rung that never fired. A review that merged with no clear
+  verdict (`review_state` `inconclusive`) still owes a review: it is named on
+  its own line with its release shas, and it does not borrow the stale failure
+  reason of its earlier call, because only a re-run with the missing evidence
+  settles it. The line splits that debt by whether the record's own `source`
+  directory still exists: without it the release is named as evidence debt, with
+  it as re-runnable now. That is the path a re-run starts from, so the line says
+  what a re-run would actually find instead of assuming `releases/<sha>`. The
+  signal layer has no intermediate code, so the recovering queue is RED, not
+  AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails
+  the producer unit (measured 22:29Z). A record that never delivered
+  (`check-failed`, `rolled-back`) owes no review and is not counted.
+- **Root-fs band:** `checks/root-fs-band.py` is the lead signal for
+  `root-fs-stall`. It reads the same root-filesystem probe logs
+  (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps only this
+  home's own records (rows whose `source` is this site), so another plant's
+  stalls in the shared log never count here; it streams the logs rather than
+  holding the whole history in memory. It uses the same rate rule: RED when
+  probes >= 1 s in the last 30 min are at least twice the 6 h median and at
+  least 5 probe-seconds. A probe-second is one second in which some probe was
+  slow, not one log record: probes closer than 0.5 s are one cluster, because
+  the probe interval is 1 s (so distinct probe-seconds sit about 1 s apart and
+  must not merge) while a cliff seen twice (two probe processes, a restart
+  overlap, a legacy untagged row beside a tagged one) lands within milliseconds.
+  Its detail line names the worst 1 s+ fsync in the window with its age and the
+  newest one's age, and, when the 2 s episode grouping (the same one
+  `root-fs-stall` uses) differs from one episode per record, appends
+  `N episode(s), longest M probe-second(s)`: a broad rise of separate bursts
+  reads many short episodes, one sustained cliff on a dirty inode reads few long
+  ones. It is stateless — each run decides from the window. Exit 0 is not
+  rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
+  a stale one). The resolver is `health`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
   `mishe signal observe NAME VALUE` records a reading; `mishe wall dm --source ROLE --to
   ROLE --text TEXT` sends a message, which also touches the recipient's inbox.
