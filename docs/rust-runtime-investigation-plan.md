@@ -1095,3 +1095,39 @@ digests are not interleaved in time (one switch at 2026-11-22T05:18Z and one
 at 2026-12-01T17:40Z), so a pair never straddles a binary swap; but a digest
 can recur (both groups contain pins from weeks apart), so a pair may still
 straddle a caller change, which is why this stays diagnostic.
+
+### 10.101 The fold profile puts Python self-time in framing and DM parsing; two micro-candidates did not measure (2026-12-08)
+
+One forced full fold of the senses tape (`Feed.role_entries(role,
+_force_full=True)` in a fresh process, 36,396 entries) under `cProfile`
+cost 8.68 CPU-s and 353 MB peak RSS, so no host guard was crossed. The
+largest Python self-times were:
+
+| function | self CPU-s |
+| --- | ---: |
+| `BufferedWriter.write` into `mishe-records` ((594,472 calls)) | 2.88 |
+| `_iter_streamed_feed` (framer output parsing) | 1.36 |
+| `str.splitlines` | 0.83 |
+| `_verified_stream` | 0.64 |
+| the `[record]` line generator | 0.56 |
+| `_role_fold`'s `addressed` -> `dm_recipient`/`_natural_dm_pattern` | 0.37 + 0.36 |
+
+The first row is the call that hands framed entries to the Rust verifier
+child, so most of the fold is either that pipe or the Python framing loop over
+it, not the role projection. Two bounded candidates were tested on an
+interleaved A/B of identical forced folds (same entries and view digest):
+
+- one concatenated write (`header + body + b"\n"`) instead of three: base
+  2.923/3.417/2.924 against patched 2.994/3.200/3.102 CPU-s, inside the
+  ~0.5 CPU-s run-to-run spread. Not committed.
+- a `"[record]" in body` substring test before the per-line `lstrip` scan in
+  `_VerificationPass.verify`: the predicate itself is 0.364 -> 0.188 CPU-s
+  over the 310,571 live bodies, but whole-fold A/B showed no effect (base
+  3.622/4.455/3.454 against patched 3.610/4.005/4.005). Reverted, uncommitted.
+
+So the profile does not yet name a Rust seam that would beat the spread of
+one A/B pair. Next measurement: a larger fold sample (several pairs per
+variant) or a per-entry counter split of `mishe-records` versus `mishe-tape`
+time, before any further slice is proposed. The ordinary read stays cheap
+(0.084-0.400 CPU-s, no cache miss in 517 readings), so nothing here changes
+the unranked state of the next-rust-slice candidate.
