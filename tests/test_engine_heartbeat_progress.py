@@ -166,6 +166,7 @@ def test_a_silent_child_wait_is_cut_after_the_bounded_grace(tmp_path: Path, monk
     elapsed = time.monotonic() - started
     assert "hard cap" not in str(caught.value), "the stuck wait ran to the hard cap"
     assert 2.5 <= elapsed < 12, f"the stuck wait was cut {elapsed:.1f}s in, not at soft + grace"
+    assert caught.value.cut == "tool_wait_grace", "a live wait past grace must not be labelled a silent idle"
 
 
 # A table that cannot be read is UNKNOWN, not "no children": the stall cut that acts on it

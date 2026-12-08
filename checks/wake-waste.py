@@ -69,6 +69,11 @@ def classify(ev):
     reason = ev["reason"]
     if "hard cap" in reason:
         return "hard cap"
+    if "tool wait ran past" in reason:
+        # The engine cut a run whose tool wait (a live job or child) outlived its grace. Output
+        # was not flowing, but the work was live, not a provider that went silent (witness
+        # 2026-12-08 14:50Z: a 326 s wait with live jobs read as "no output").
+        return "tool wait past grace"
     if "no output" in reason:
         return "no output"
     if "silent" in reason and "deadline" in reason:

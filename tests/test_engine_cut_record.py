@@ -74,3 +74,14 @@ def test_complete_writes_the_cut_into_the_work_record(tmp_path: Path, monkeypatc
     assert seen["data"]["cut"] == {"kind": "stall", "at": 1794000000.0}
     work_receipts.complete(tmp_path, "k1", now=1.0, engine_seconds=2.0)
     assert seen["data"]["cut"] == {"kind": "none", "at": None}
+
+
+def test_a_silent_childless_engine_past_the_soft_deadline_is_an_idle_gap_cut(tmp_path: Path, monkeypatch):
+    # No live child and no job wait: the silence is real, so the cut stays idle_gap and is not
+    # relabelled as a tool wait by the grace-bound split.
+    monkeypatch.setattr(proc.proc_table, "children_by_parent", lambda: {})
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", "print('x', flush=True)\nimport time\ntime.sleep(60)\n"],
+                         env=dict(os.environ), cwd=tmp_path, timeout=2, stdout_to=tmp_path / "stream",
+                         hard_timeout=60, idle_gap=1.0, stall_gap=600.0)
+    assert caught.value.cut == "idle_gap"

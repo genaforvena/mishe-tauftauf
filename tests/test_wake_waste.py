@@ -50,6 +50,14 @@ def test_timeout_with_yield_receipt_is_separately_classified(tmp_path):
     assert "1x timeout after yield receipt" in msg
     assert "1x hard cap" in msg
 
+def test_a_live_tool_wait_past_grace_is_not_named_no_output(tmp_path):
+    # The witness wake 2026-12-08 14:50Z was cut at the tool-wait grace bound with live jobs; that is
+    # a separate class from a provider that went silent.
+    reason = "engine timed out: exceeded 1800s (a tool wait ran past its 600s grace; no output growth for 300s)"
+    _, msg, _ = mod.evaluate([ev(wake="grace", reason=reason)], tmp_path, NOW)
+    assert "tool wait past grace" in msg and "no output" not in msg
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"
