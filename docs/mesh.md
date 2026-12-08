@@ -42,7 +42,8 @@ reading turns RED because a test failed on `main`.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
    trailers. The checkout's post-commit hook pushes it to `origin/main`.
 5. Delivery picks up the checked commit: it moves the pin,
-   `runtime/current`, restarts the consumers and observes them. A failed
+   `runtime/current` (the link that names the release the services run),
+   restarts the consumers and observes them. A failed
    observation rolls the pin back on its own.
 6. The next `ci` reading of the new commit decides. GREEN closes the
    incident. If no run has finished yet, the newest finished run still
