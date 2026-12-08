@@ -35,3 +35,4 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Read the Rust runtime migration initiative | [Rust runtime investigation plan](rust-runtime-investigation-plan.md) |
 | Read the Rust runtime migration plan | [Rust runtime migration plan](rust-runtime-migration-plan.md) |
 | Read the root-drive migration plan | [Root-drive migration plan](root-fs-migration-plan.md) |
+| Read what the license covers and how the project is versioned | [Licensing and releases](licensing.md) |

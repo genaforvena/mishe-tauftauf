@@ -144,4 +144,4 @@ convenience, never a place an agent waits. `mishe --help` lists every command.
 Layout: `src/` is the runtime, `checks/` the independent checks, `tools/` the guard and activation
 tooling, `tests/` the tests, `research/` recorded reviews and `docs/` this book.
 
-[`LICENSE`](LICENSE) is CC0-1.0.
+[`LICENSE`](LICENSE) is CC0-1.0. What it covers and how the project is versioned: [Licensing and releases](docs/licensing.md).
