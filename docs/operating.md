@@ -12,6 +12,7 @@ one is exported.
 mishe doctor                                  # installed units vs generated, tape, git hygiene
 systemctl --user list-units 'mishe*'          # wake paths, producer timers, failures
 mishe signal show NAME                        # one signal: value, state, reason
+mishe stats --window 24h                      # model tokens and cost per provider/model, from OMP's stats.db
 cat SITE_HOME/dispatch/ROLE.json              # the role's last dispatch
 mishe pain read ROLE --launcher dashboard     # the read-only evidence view for a role
 ```
@@ -42,6 +43,12 @@ being covered while every run still succeeds — and doctor turns RED with a
 Signal states are `OK` (a fresh value), `STALE` and `UNKNOWN`. A value is `GREEN` or
 `RED` for the duty signals. A source that has stopped reporting becomes UNKNOWN on its
 own after its `max_age`.
+
+`mishe stats` reads OMP's own usage database (by default `~/.omp/stats.db`) and prints
+tokens and cost per provider and model for a window (`--window`, default 24h) with
+`--provider`, `--model` and `--folder` filters; `--json` gives the same rows as JSON.
+It is read-only and local: it measures what the agents spent, not what Mishe owed, and a
+model with no price shows as `unpriced` rather than as a guessed cost.
 
 ## Holding and releasing
 
