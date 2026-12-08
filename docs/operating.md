@@ -47,8 +47,8 @@ own after its `max_age`.
 `mishe stats` reads OMP's own usage database (by default `~/.omp/stats.db`) and prints
 tokens and cost per provider and model for a window (`--window`, default 24h) with
 `--provider`, `--model` and `--folder` filters; `--json` gives the same rows as JSON.
-It is read-only and local: it measures what the agents spent, not what Mishe owed, and a
-model with no price shows as `unpriced` rather than as a guessed cost.
+It is read-only and local: it measures what the agents spent, not what Mishe owed. A
+row with unpriced requests and no priced cost prints `UNKNOWN` rather than `$0`.
 
 ## Holding and releasing
 
