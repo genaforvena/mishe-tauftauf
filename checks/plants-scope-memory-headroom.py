@@ -84,7 +84,28 @@ def read_cgroup(cgroup: str, read_file=None) -> dict:
     return {k: read_file(f"{base}/{k}").strip() for k in ("memory.current", "memory.max", "memory.peak")}
 
 
-def evaluate(pid: int, cgroup: str, props: dict, ratio: float) -> tuple[int, str]:
+def nearest_cap(cgroup: str, read_file=None) -> tuple[str, int | None]:
+    """(cgroup path, cap) of the nearest ancestor-or-self with a numeric memory.max, or (cgroup, None).
+
+    An uncapped cgroup is still bounded by whatever slice above it sets: the outer server sat in
+    plant-mishe-ui.service (memory.max 'max', every ancestor to the root also 'max') while
+    mishe-plants.slice above it was capped at 17.4G, so "no cap here" was not "no cap anywhere".
+    """
+    read_file = read_file or (lambda p: open(p, encoding="utf-8").read())
+    path = cgroup
+    while True:
+        try:
+            text = read_file(f"/sys/fs/cgroup{path}/memory.max").strip()
+        except OSError:
+            text = ""
+        if text.isdigit():
+            return path, int(text)
+        if path in ("", "/"):
+            return cgroup, None
+        path = path.rsplit("/", 1)[0]
+
+
+def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[str, int | None] | None = None) -> tuple[int, str]:
     """(exit code, one-line verdict) for one server cgroup reading."""
     where = f"pid {pid} in {cgroup}"
     cap_text = props["memory.max"]
@@ -94,6 +115,12 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float) -> tuple[int, str
         peak_text = props["memory.peak"]
         used = (f"peak {int(peak_text) / (1024 * 1024):.0f}M in this life"
                 if peak_text.isdigit() else f"memory.peak {peak_text!r}")
+        if cap_from and cap_from[1] is not None:
+            ancestor, cap = cap_from
+            return 3, (f"UNKNOWN {where} has no memory cap of its own (memory.max {cap_text!r}, {used}); "
+                       f"its nearest bounded ancestor {ancestor} allows {cap / (1024 * 1024):.0f}M, which "
+                       f"this reading cannot attribute to the server alone; restart it under the "
+                       f"scoped launch to give it a cap")
         return 3, (f"UNKNOWN {where} has no memory cap (memory.max {cap_text!r}, {used}); "
                    f"the server is unbounded, so there is no headroom to report; "
                    f"restart it under the scoped launch to give it a cap")
@@ -116,7 +143,8 @@ def read_server(pid: int, ratio: float, read_file) -> tuple[int, str]:
     """(exit code, verdict) for one pid's cgroup, UNKNOWN with the cause when it cannot be read."""
     try:
         cgroup = cgroup_path(pid, read_file)
-        return evaluate(pid, cgroup, read_cgroup(cgroup, read_file), ratio)
+        props = read_cgroup(cgroup, read_file)
+        return evaluate(pid, cgroup, props, ratio, nearest_cap(cgroup, read_file))
     except (RuntimeError, OSError) as exc:
         return 3, f"UNKNOWN cgroup of pid {pid} unreadable: {exc}"
 

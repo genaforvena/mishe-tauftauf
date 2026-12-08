@@ -67,6 +67,26 @@ def test_unlimited_cap_is_unknown_and_names_the_cgroup():
     assert code == 3 and "UNKNOWN" in line and "plant-mishe-ui.service" in line and "no memory cap" in line
 
 
+def test_nearest_cap_walks_to_the_bounded_ancestor():
+    # 2026-12-08 live shape: the server's own cgroup and every ancestor to the root are 'max',
+    # so an explicit slice cap above them is the only bound the reading can find.
+    f = {
+        "/sys/fs/cgroup/a/b/c/memory.max": "max\n",
+        "/sys/fs/cgroup/a/b/memory.max": "max\n",
+        "/sys/fs/cgroup/a/memory.max": "18253611008\n",
+    }
+    assert mod.nearest_cap("/a/b/c", fake_read(f)) == ("/a", 18253611008)
+    assert mod.nearest_cap("/a/b/c", fake_read({})) == ("/a/b/c", None)
+
+
+def test_uncapped_cgroup_names_its_bounded_ancestor_instead_of_claiming_unbounded():
+    code, line = mod.evaluate(3894204, "/app.slice/plant-mishe-ui.service",
+                              {"memory.current": "1", "memory.max": "max", "memory.peak": "1"}, 0.9,
+                              ("/mishe.slice/mishe-plants.slice", 18253611008))
+    assert code == 3 and "no memory cap of its own" in line and "mishe-plants.slice" in line
+    assert "17408M" in line
+
+
 def test_missing_proc_cgroup_is_unknown_not_green(capsys):
     f = files()
     del f["/proc/4242/cgroup"]
