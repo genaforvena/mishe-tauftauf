@@ -203,11 +203,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   after the last usable observation.
 
   When a device has at least three answered spaced passes in the last hour, the line adds
-  `spaced trend` beside the newest average: those averages as a sparkline, how many of the period's
-  readings answered (`6 of the last 19 readings`) and the largest of them (`max 21 ms`), so a reader
-  can judge "was it worse than usual?" without a threshold. Readings whose spaced pass did not
-  answer count as readings without the answer, not as fast ones, and a producer gap longer than
-  15 minutes starts the trend over: only the run after the latest such gap is drawn (the newest run, not the oldest one), and the readings before it are left out rather than joined to it as one series. Below three
+  `spaced trend` beside the newest average: those averages as a sparkline, how many readings in
+  the drawn run answered (`6 of the last 19 readings`) and the largest of them (`max 21 ms`), so a
+  reader can judge "was it worse than usual?" without a threshold. Readings whose spaced pass did
+  not answer count as readings without the answer, not as fast ones. A producer gap longer than
+  15 minutes starts the trend over: only the run after the latest such gap is drawn (the newest
+  run, not the oldest one), and the readings before it are left out rather than joined to it as
+  one series. Below three
   answered readings no trend is drawn at all and the newest number stands alone, because two
   samples are not a baseline. With at least twenty answered spaced passes in the last day the
   line also adds `day trend`: a sparkline of the whole day, the day's typical (median of the
