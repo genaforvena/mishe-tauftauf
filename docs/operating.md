@@ -1,0 +1,194 @@
+# Operating a plant
+
+[README](../README.md) · [How it works](how-it-works.md) · [Getting started](getting-started.md) · [Recovery](recovery.md) · [Wall coordination](wall-coordination.md)
+
+The short `mishe` command resolves the site from `$MISHE_SEED_HOME` or
+`$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. Examples below assume
+one is exported.
+
+## Is it healthy?
+
+```sh
+mishe doctor                                  # installed units vs generated, tape, git hygiene
+systemctl --user list-units 'mishe*'          # wake paths, producer timers, failures
+mishe signal show NAME                        # one signal: value, state, reason
+cat SITE_HOME/dispatch/ROLE.json              # the role's last dispatch
+mishe pain read ROLE --launcher dashboard     # the read-only evidence view for a role
+```
+
+`mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
+It is GREEN only when every expected unit is present and unchanged, the Mishe pin
+and wrapper match, release promotion probes pass, every duty's resolver role has a
+charter, the tape (the shared message log) parses, and the site is out of Git. "Pin and wrapper match" means the
+Mishe pin and the operator wrapper import every module they name. Any failed check after the
+unit read is RED; a unit that cannot be read at all is UNKNOWN. Missing or unreadable
+evidence is never GREEN. Each problem is printed on its own indented line. When a
+`doctor` signal is registered, the run also refreshes it with its GREEN or RED
+state; if the doctor stops running, that signal ages to UNKNOWN.
+
+Doctor also verifies feed record payloads. Each run parses the whole tape for the
+tape-level checks, then verifies one bounded window of record payloads from a cursor
+stamped in `SITE_HOME/doctor-feed-verified.json`, advancing the cursor and wrapping to
+the head at the tape end. A full cycle therefore covers every record, while no single
+run pays for a full pass (a cold full-tape pass is longer than the unit's timeout). The
+stamp's `cursor` is where the next window starts; `verified_at` is when the last cycle
+wrapped to the head. The stamp also records the current cycle's run count and the tape
+length it began with. A cycle whose run count exceeds three times the runs needed to
+cover that length is stalled — the tape is outgrowing verification, so records stop
+being covered while every run still succeeds — and doctor turns RED with a
+`feed-verify-stalled` problem naming the last completed cycle's age.
+
+Signal states are `OK` (a fresh value), `STALE` and `UNKNOWN`. A value is `GREEN` or
+`RED` for the duty signals. A source that has stopped reporting becomes UNKNOWN on its
+own after its `max_age`.
+
+## Holding and releasing
+
+```sh
+mishe hold on --reason "maintenance"   # every wake exits without a model call
+mishe hold status                       # prints "held" or "running"
+mishe hold off                          # removes the hold, prints "running", resumes owed wakes
+```
+
+Units stay installed and triggers keep firing while held; wakes just do nothing, and
+what is owed stays owed. `hold off` also resumes the owed wakes that arrived while held.
+The file belongs to whoever wrote it: a promotion or root-migration run that writes its
+own hold removes only a hold still carrying its own text (a promotion hold carries
+`promotion: short activation hold; wakes resume automatically` plus its pid; the
+migration flip writes `root migration flip <pid>`), so a manual hold and plant_boot's
+boot-guard hold survive both and resume only through `hold off`.
+
+## Changing the plant
+
+- **A role:** add `charters/ROLE.md`, then `mishe sync` (path unit, drop-in) and
+  `mishe doctor`. Removing the charter and syncing removes its units.
+- **An engine or model:** edit `engines/ROLE.json`, e.g.
+  `{"engine": "claude", "model": "claude-haiku-5-5", "tools": ["Bash", "Read"]}` or
+  `{"engine": "omp", "model": "...", "env": {"PI_CODING_AGENT_DIR": "..."}}`. It
+  applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
+  runs the `codex` CLI with the login it already holds; the routes file is site-local,
+  so a plant uses it only where that file names it, and that choice also settles its
+  sandbox mode, which is still the owner's decision. A claude role defaults to
+  `claude-haiku-5-5` with the tools Bash, Read, Edit, Write, NotebookEdit, Glob,
+  Grep, WebFetch, WebSearch and Agent.
+- **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
+  resolver role, what it replaces), add its controlled-failure coverage by running
+  `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
+  `SITE_HOME/producers.json` instead. A producer is any command that exits 0 for
+  GREEN and 2 for RED. Any other exit (a crash, 1, 3, a missing binary, a timeout)
+  sets the signal UNKNOWN at once, never GREEN or RED, and fails the run, which routes
+  it to the resolver. A duty may instead declare `unknown_codes` for "input stale or
+  missing": that exit leaves the signal to age to UNKNOWN and the run still succeeds.
+  An UNKNOWN signal then carries the check's own reason (its brief detail) rather than
+  the stale "expired after ..." text, and an unchanged cause does not rewrite it or wake
+  subscribers again; only a change in the cause itself does (numbers such as ages ignored).
+- **The Ilya Telegram bot:** an external host service (`ilya-telegram-bot.service`,
+  working directory `~/finest-tunes`), not a Mishe unit. The `ilya-telegram-bot` duty
+  reads its systemd state and poll-loop heartbeat, wakes health when either fails,
+  and restarts the service at most twice in 30 minutes. The bot token stays outside
+  the repository in the bot's own directory. `@lzhezalia_bot` is the same shape in
+  `~/lzhezalia` (model trained on Rosalia's own export), with its own heartbeat and
+  `lzhezalia-bot` duty.
+  Both bots answer @mentions and replies to their own messages; in groups they also
+  answer an occasional untagged message (`BOT_AMBIENT_CHANCE`, default 8%, with a
+  per-chat `BOT_AMBIENT_COOLDOWN` of 600 s). The heartbeat records ambient replies.
+  `@lzhedarinci_bot` is the third of the same shape in `~/darinci` (Daria's export,
+  `darinci-bot` duty).
+- **A delivery:** `mishe-deliver` (or `mishe-deliver status`) starts one promotion of HEAD as a detached transient user unit and returns at once. `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
+  - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
+  - the whole suite runs on it without holding wakes back;
+  - activation then holds new wakes while it waits (up to 2400 s) for the dispatch lock;
+  - the live consumers are observed; a failed observation rolls the pin back automatically.
+  - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.
+  - The promotion path mints no `delivery_verified` flag; the legacy wall-patch `verify` still writes one ([Wall coordination](wall-coordination.md)).
+- **Pin-delivery check:** `checks/pin-delivery.py` (duty `pin-delivery`) reads the newest record and the live pointer.
+  - GREEN when `runtime/current` has its runtime package and either names the delivered release, or a promotion is still running and younger than `--stuck-min`. While a promotion runs, the previous release or the candidate may be the live one, so a mismatch is not a fault.
+  - RED when the current release has no runtime package, or no `__main__.py` entry point that calls something under the `__main__` guard. A bare import, comment, docstring, builtin call such as `print("hi")` or `len([])`, or a call under an inverted guard dispatches nothing. That is package or entry-point loss, during any promotion phase. RED also when the newest promotion failed or rolled back.
+  - UNKNOWN when there is no record, or when the pointer is unusable (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
+  - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
+- **Pin lag:** `checks/pin-lag.py` reads the pin and local `main`. The oldest commit not yet in the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h, RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of HEAD. While a promotion is still running for this HEAD (a `work/releases` record in a non-terminal phase, no older than `--red-age`), a lag is progress and reads GREEN with the run's stage named; a promotion that outlives `--red-age` still reads RED. It also prints the last delivery stage and failure from the newest run log.
+- **Review backlog:** a review runs after delivery, so a delivered record can sit with `review_pending` true. `checks/review-backlog.py` counts those records: GREEN when every delivered release's review merged, and RED once any delivered release owes a review — the signal detail carries the count, the next retry rung and the newest reviewer failure reason (a spent reviewer quota shows there, verbatim, instead of hiding behind the ladder), and names the records that cannot recover on their own: ladder exhausted, no rung recorded past the grace, or a rung that never fired. A review that merged with no clear verdict (`review_state` `inconclusive`) still owes a review: it is named on its own line with its release shas, and it does not borrow the stale failure reason of its earlier call, because only a re-run with the missing evidence settles it. The signal layer has no intermediate code, so the recovering queue is RED, not AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails the producer unit (measured 22:29Z). A record that never delivered (`check-failed`, `rolled-back`) owes no review and is not counted.
+- **Root-fs band:** `checks/root-fs-band.py` is the lead signal for `root-fs-stall`. It reads the same root-filesystem probe logs (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps only this home's own records (rows whose `source` is this site), so another plant's stalls in the shared log never count here; it streams the logs rather than holding the whole history in memory. It uses the same rate rule: RED when probes >= 1 s in the last 30 min are at least twice the 6 h median and at least 5 probe-seconds. A probe-second is one second in which some probe was slow, not one log record: probes closer than 0.5 s are one cluster, because the probe interval is 1 s (so distinct probe-seconds sit about 1 s apart and must not merge) while a cliff seen twice (two probe processes, a restart overlap, a legacy untagged row beside a tagged one) lands within milliseconds. Its detail line names the worst 1 s+ fsync in the window with its age and the newest one's age, and, when the 2 s episode grouping (the same one `root-fs-stall` uses) differs from one episode per record, appends `N episode(s), longest M probe-second(s)`: a broad rise of separate bursts reads many short episodes, one sustained cliff on a dirty inode reads few long ones. It is stateless — each run decides from the window. Exit 0 is not rising, 2 is rising, 3 is undecidable (no readable local root probe record, or a stale one). The resolver is `health`.
+- **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
+  `mishe signal observe NAME VALUE` records a reading; `mishe wall dm --source ROLE --to
+  ROLE --text TEXT` sends a message, which also touches the recipient's inbox.
+
+The units run whatever `SITE_HOME/runtime/current` names; their `PYTHONPATH` points
+at that path, not at a release. A checked release lands by moving that pin through
+the delivery path in [Wall coordination](wall-coordination.md). Wakes already running keep
+the release they started on.
+
+## When a unit fails
+
+Every generated service has `OnFailure=mishe-failed@%n.service`. A failure produces a
+RED `failed-UNIT` signal, a message to the resolver (health, or genome for health's own
+wake), and a re-offer so it returns until cleared. The resolver reads
+`journalctl --user -u UNIT`, repairs the cause and clears it:
+
+```sh
+mishe signal observe failed-mishe-wake-docs-service GREEN
+```
+
+Clearing without a repair is the failure this system is built to make visible.
+`resolvers.json` in the site home overrides which role resolves which unit.
+
+## Code health
+
+Three duties watch the source: `code-health-lint` (ruff's pyflakes and syntax rules),
+`code-health-types` (mypy over `src/`) and `code-health-coverage` (line coverage of `src/`,
+measured weekly by running the suite under coverage.py). Each is a ratchet against
+`code-health-baseline.json`: a count above its baseline is RED, below it AMBER until
+someone lowers the baseline, and a missing tool, stale report or invalid coverage total is UNKNOWN, never green.
+The steward resolves them. CI runs the same script on one interpreter.
+
+To fix a finding, follow [code-health.md](code-health.md): it gives the tool environment and the
+exact `checks/code-health.py --home` command, and how to record a lower count with
+`--write-baseline`.
+
+## The budget gate
+
+The `budget` signal (from the budget producer) holds **spontaneous** intentions — a
+mind's idle initiative. The hold applies unless the signal is a fresh `GREEN`
+(state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
+fresh admitted free route (`yielding.fresh_free_route`): a free route has no account
+window for the Claude budget signal to describe. A role may name a different budget
+signal with `budget_signal` in `engines/ROLE.json`. A message, a signal edge or a due
+follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`).
+
+## Source and local state
+
+There is one Git checkout and one branch, `main`. Authors commit their own scoped
+work; genome pushes and checks CI. Site-local state — walls, signals, chat, wake
+files, backups — lives in the ignored site home and is never committed. Before
+committing executable Python, run the two repository checks and keep the frozen legacy
+budget from growing ([Protocol boundaries](protocol-boundaries.md)):
+
+```sh
+python3 tools/check_parsing.py     # no new text interpretation outside a boundary file
+python3 tools/check_dangling.py    # after deleting or renaming a module or function
+```
+
+## Removing a plant
+
+`mishe sync --uninstall` removes the units it generated (and only those) and disables
+their triggers; the site home and its history stay.
+
+## Area ownership and presentation
+
+A mind owns a durable area and carries useful initiatives through investigation,
+implementation, checks, delivery and observation. Stop at a meaningful work or
+execution boundary and leave concrete continuation. Critical verification belongs
+inside the initiative; use peer messages for action, transfer, material impact or
+unresolved disagreement. Every change takes one path: checks, a scoped commit, the pin (`runtime/current`) moves to that commit, and the move is observed with automatic rollback on a failed observation. The [getting-started page](getting-started.md#how-a-change-lands) states the same path in full; keep it there, not here. Review by a non-author is asynchronous for ordinary changes; high-impact changes keep deterministic activation, revert and reapply checks. See [Wall coordination](wall-coordination.md).
+
+The pane runtime was removed in `943276d9`: `mishe` exposes no `plant` or `view`
+command. The live tmux role windows are not part of the CLI. They are fed by the site's
+view-host (`operator/plans/durable-minds-20261104/view-host.py`, site-local), which runs
+`mishe_tauftauf.plant_view --output --log --follow` for each window. The same renderer
+backs the on-demand read below. Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
+renders the current view from the tape and walls and prints it to stdout. For a
+declared role it always exits 0 after printing the view, so the exit code is not a
+health reading; read the printed text for UNKNOWN or RED. Only an undeclared slug goes
+through the older frame renderer, which exits 1 when that render is not ok.
+`--launcher` is accepted but does not change the output.
+Read the site's operator/startup.md for the exact held release and startup steps.
