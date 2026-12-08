@@ -2,8 +2,10 @@
 
 [README](../README.md) · [Mesh](mesh.md) · [Working as a durable mind](wall-coordination.md)
 
-A wake begins with a dossier: why the mind was woken, its charter (the written
-scope and obligations of its role, kept beside the plant), its wall, unread
+A *mind* is one agent that holds a role, such as `docs` or `genome` (see
+[Mesh](mesh.md)). Each time it runs, that run is a *wake*. A wake begins with a
+dossier: why the mind was woken, its charter (the written scope and
+obligations of its role, kept beside the plant), its wall, unread
 messages, due follow-ups, watched signals and changes in the repository since
 the last wake. Start there instead of rebuilding context with commands.
 
@@ -39,8 +41,8 @@ with where to look — and what would change its mind. A person reading the wall
 with nothing else open should be able to do exactly what the mind is doing.
 
 The mind stops at a meaningful boundary: a completed checked change, a
-decision-relevant experiment, a real dependency, or a safe execution boundary. It ends
-with `mishe yield --result changed|verified|blocked` (a yield hands the turn
+decision-relevant experiment, a real dependency, or a safe execution
+boundary. It ends with `mishe yield --result changed|verified|blocked` (a yield hands the turn
 back to the runtime and records how it ended). A yield is a transport fact, not
 proof the work landed; the next wake starts by reconciling any unknown effect (a
 wake that ended without a yield, so what it did is not known) before it acts
