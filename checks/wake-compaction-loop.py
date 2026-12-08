@@ -7,8 +7,10 @@ the engine cuts it.  The 2026-11-27 pub wake (16:53Z) overflowed three times and
 before it yielded; no detector read its stream while it was overflowing.
 
 An overflow is two length stops or context-full compactions in total, three threshold handoffs,
-or one length-recovery give-up. Twenty assistant turns without visible prose on any engine is
-also a tool-only loop. A looping stream written within ``ACTIVE_S`` is RED if its tail shows no yield
+or one length-recovery give-up. Twenty assistant turns without visible prose on any engine, half
+of them repeating an earlier tool call, is also a tool-only loop: a wake that keeps doing
+distinct work is busy, not looping, however long it runs. A looping stream written within
+``ACTIVE_S`` is RED if its tail shows no yield
 command and it has no completion receipt. A matching work receipt records
 the engine's exit and whether it yielded. Completed overflows and older overflow evidence remain
 visible in the history for ``WINDOW_S``.
@@ -37,7 +39,16 @@ LONG_WAKE_S = 25 * 60  # ten minutes before the common 35-minute engine hard cap
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
 MIN_HANDOFFS = 3
+# A loop repeats itself; a busy wake does not. The turn count alone flagged productive wakes: the
+# 2026-12-08 field-review wake made 67 calls in 68 turns with one repeat and yielded `changed`
+# (commit bba9c686b) while the rule called it a loop, and wakes of 145, 137 and 128 turns with no
+# prose all completed with receipts. A repeated identical call is the loop evidence; see
+# REPEAT_FRACTION.
 TOOL_ONLY_TURNS = 20
+# Half the turns repeating an earlier call: the 2026-11-27 pub overflow repeated the same turns,
+# while the productive field-review wake repeated 1 of 67. Provisional until a caught loop is
+# measured against it.
+REPEAT_FRACTION = 0.5
 # The shape is engine-independent: the 2026-12-02 24 h cut streams wrote zero prose past 20 assistant
 # turns on mistral-large (4 of 8 cuts), nemotron (4 of 4), minimax (3 of 3), inkling (5 of 6) and
 # step-5-preview (1 of 2), while no yielded wake on any engine did (64 checked). The earlier
@@ -65,14 +76,29 @@ def _tail_text(path):
     return raw.decode("utf-8", "replace")
 
 
+def _signature(block):
+    """One tool call's identity: its name and arguments, order-insensitive inside arguments."""
+    args = block.get("arguments")
+    if args is None:
+        args = block.get("input")
+    try:
+        return (block.get("name"), json.dumps(args, sort_keys=True))
+    except (TypeError, ValueError):
+        return (block.get("name"), repr(args))
+
+
 def scan(path):
     """Return stream-shape counts and engine for one stream tail.
 
     ``engine`` is the provider/model of the first assistant turn in the tail, or "". A reader
     triaging a RED has to see that the loop is on a candidate already known to discard wakes;
     the 2026-11-30 senses wake ran 43 min on inkling-2-mini after two earlier hard caps on it.
+    ``repeated_calls`` counts calls whose signature already appeared in the tail: the loop shape,
+    unlike a long run of distinct work.
     """
     length_turns = compactions = handoffs = gave_up = assistant_turns = prose_chars = 0
+    repeated_calls = 0
+    seen_calls = set()
     yielded = False
     engine = ""
     for line in _tail_text(path).splitlines():
@@ -107,9 +133,19 @@ def scan(path):
                 assistant_turns += 1
                 content = message.get("content")
                 if isinstance(content, list):
-                    prose_chars += sum(len(block.get("text", "")) for block in content
-                                       if isinstance(block, dict) and isinstance(block.get("text"), str))
-    return length_turns, compactions, handoffs, yielded, gave_up, engine, assistant_turns, prose_chars
+                    for block in content:
+                        if not isinstance(block, dict):
+                            continue
+                        if isinstance(block.get("text"), str):
+                            prose_chars += len(block["text"])
+                        elif block.get("type") in ("toolCall", "tool_use"):
+                            signature = _signature(block)
+                            if signature in seen_calls:
+                                repeated_calls += 1
+                            else:
+                                seen_calls.add(signature)
+    return (length_turns, compactions, handoffs, yielded, gave_up, engine, assistant_turns,
+            prose_chars, repeated_calls)
 
 
 def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
@@ -166,7 +202,7 @@ def evaluate(wakes_dir, now):
             if age > WINDOW_S:
                 continue
             (length_turns, compactions, handoffs, yield_command, gave_up, engine,
-             assistant_turns, prose_chars) = scan(path)
+             assistant_turns, prose_chars, repeated_calls) = scan(path)
             overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up)
             started_at = wake_started_at(key, now)
             elapsed = wake_elapsed(key, now, age)
@@ -175,7 +211,8 @@ def evaluate(wakes_dir, now):
                 continue
             long_active = age <= ACTIVE_S and started_at is not None and now - started_at >= LONG_WAKE_S
             tool_only_loop = (bool(engine) and assistant_turns >= TOOL_ONLY_TURNS
-                              and prose_chars == 0)
+                              and prose_chars == 0
+                              and repeated_calls >= REPEAT_FRACTION * assistant_turns)
             if not overflowing and not long_active and not tool_only_loop:
                 continue
             record = completion(path, key)
@@ -193,7 +230,8 @@ def evaluate(wakes_dir, now):
             history.append(f"{wake}: {outcome} ({counts})")
         elif age <= ACTIVE_S and not yield_command:
             if tool_only_loop:
-                hits.append(f"{wake}: {assistant_turns} assistant turns without prose on {engine}")
+                hits.append(f"{wake}: {assistant_turns} assistant turns without prose on "
+                            f"{engine}, {repeated_calls} repeated tool call(s)")
             elif overflowing:
                 hits.append(f"{wake}: {counts}")
             elif elapsed >= LONG_WAKE_S:

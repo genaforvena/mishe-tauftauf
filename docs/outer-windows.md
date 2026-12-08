@@ -88,13 +88,15 @@ stay RED until the incident ages out; a reported running job was running when th
 Read the current dispatch and later yield receipts to establish recovery separately.
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
-turns with no visible prose and no yield command or completion receipt. The shape is not engine-specific:
-in the 24 h of cut streams to 2026-12-02 23:43Z, 17 of 23 hard-cap cuts wrote no prose at all
-(mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3, inkling 5 of 6, step-5-preview 1 of 2) while no
-yielded wake on any engine passed 20 turns without prose. A later successful sample shows why this
-remains an early warning, not a failure verdict: on 2026-12-03, the Docs wake on Nemotron crossed 21
-turns without visible prose while active, then exited 0 and yielded `verified` four minutes after start.
-Its completion receipt cleared it from the next signal reading. The detector also warns when a recently
+turns with no visible prose, half of those turns repeating an earlier tool call, and no yield
+command or completion receipt. A wake doing distinct work is busy, not looping: on 2026-12-08 the
+field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
+128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
+The prose gap is still common on hard-cap cuts: in the 24 h of cut streams to 2026-12-02 23:43Z, 17
+of 23 hard-cap cuts wrote no prose at all (mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3,
+inkling 5 of 6, step-5-preview 1 of 2), which is why a repeating tail without a yield stays an early
+warning rather than a failure verdict. Its completion receipt clears it from the next signal
+reading. The detector also warns when a recently
 written stream belongs to a wake at least 25 minutes old with no yield command or completion receipt.
 That is an early warning ahead of that candidate's hard cap; this site's route table currently ranges
 from 2100 to 4200 seconds. A RED alone does not mean the long investigation is wasted. A missing or

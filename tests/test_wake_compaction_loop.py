@@ -249,6 +249,34 @@ def test_running_inkling_with_visible_prose_is_not_tool_only_red(wakes):
     assert "without prose" not in message
 
 
+def test_a_busy_tool_only_wake_with_distinct_calls_is_not_a_loop(wakes):
+    """2026-12-08 field-review: 67 distinct calls in 68 turns, then a yield of `changed`.
+
+    The turn count alone called this a loop while it was doing real work; a loop repeats itself.
+    """
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    turns = "".join(
+        f'{{"type":"message_end","message":{{"role":"assistant","content":'
+        f'[{{"type":"toolCall","name":"bash","arguments":{{"command":"step {n}"}}}}]}}}}\n'
+        for n in range(module.TOOL_ONLY_TURNS + 5))
+    write_wake(wakes, started_ns, "field-review", ASSISTANT + turns, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "without prose" not in message
+
+
+def test_a_tool_only_wake_repeating_its_calls_is_red(wakes):
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    turn = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"toolCall","name":"bash","arguments":{"command":"cat same"}}]}}\n')
+    write_wake(wakes, started_ns, "genome", ASSISTANT + turn * module.TOOL_ONLY_TURNS, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "repeated tool call(s)" in message
+
+
 WAKE_START_NS = str(int((NOW - 43 * 60) * 1_000_000_000))
 ASSISTANT = ('{"type":"message_start","message":{"role":"assistant","provider":"inkling-local",'
              '"model":"inkling-2-mini"}}\n')
