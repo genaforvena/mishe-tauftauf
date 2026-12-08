@@ -345,7 +345,7 @@ be admitted. A queued request bound to any other pin is split by whether its
 target is already on the pin: *live* means the target is contained in the pin,
 so nothing is owed; *superseded* means it never can be admitted and its owner
 must re-enqueue over the current pin. If the ancestry check cannot run, the
-whole report is UNKNOWN.
+report is UNKNOWN.
 Read a superseded row like a refusal (below) and never expect it to run.
 
 An interrupted request retains UNKNOWN and its admission record. Do not replay
