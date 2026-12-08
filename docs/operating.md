@@ -19,12 +19,13 @@ mishe pain read ROLE --launcher dashboard     # the read-only evidence view for 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin
 and wrapper match, release promotion probes pass, every duty's resolver role has a
-charter, the tape (the shared message log) parses, and the site is out of Git. "Pin and wrapper match" means the
-Mishe pin and the operator wrapper import every module they name. Any failed check after the
-unit read is RED; a unit that cannot be read at all is UNKNOWN. Missing or unreadable
-evidence is never GREEN. Each problem is printed on its own indented line. When a
-`doctor` signal is registered, the run also refreshes it with its GREEN or RED
-state; if the doctor stops running, that signal ages to UNKNOWN.
+charter, the tape (the shared message log) parses, and the site is out of Git.
+"Pin and wrapper match" means the Mishe pin and the operator wrapper import every
+module they name. Any failed check after the unit read is RED; a unit that cannot be
+read at all is UNKNOWN. Missing or unreadable evidence is never GREEN. Each problem
+is printed on its own indented line. When a `doctor` signal is registered, the run
+also refreshes it with its GREEN or RED state; if the doctor stops running, that
+signal ages to UNKNOWN.
 
 Doctor also verifies feed record payloads. Each run parses the whole tape for the
 tape-level checks, then verifies one bounded window of record payloads from a cursor
