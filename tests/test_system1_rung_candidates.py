@@ -244,6 +244,8 @@ def test_evaluate_excludes_candidate_when_a_below_threshold_proposal_conflicts(m
     status, reason = check.evaluate(tmp_path, ledger)
     assert status == 0
     assert "1 below-threshold proposal conflicts" in reason
+    # The per-candidate reason must name the conflict, not only the escape case.
+    assert "EXCLUDED: below-threshold proposals conflict" in reason
     assert "0 without refusals or conflicts, 1 excluded" in reason
 
 

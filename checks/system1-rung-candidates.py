@@ -226,7 +226,10 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{e['stale_system0']} stale, {e['missing']} missing, "
                 f"{e['escape_settled']} model escape choices, "
                 f"{e['proposal_conflicts']} below-threshold proposal conflicts] "
-                f"{'EXCLUDED: escape refusals are not agreement' if e['escape_settled'] else 'no escape refusals'}"
+                + ("EXCLUDED: " + ", ".join(
+                    reason for reason, count in (("escape refusals are not agreement", e["escape_settled"]),
+                                                 ("below-threshold proposals conflict", e["proposal_conflicts"]))
+                    if count) if e["escape_settled"] or e["proposal_conflicts"] else "no escape refusals")
                 for c, e in zip(found, effects)
             )
             excluded = sum(1 for e in effects if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0)

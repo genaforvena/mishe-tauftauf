@@ -126,11 +126,13 @@ The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
 truncated tail that would push the choice back to a mind. Its System 0 decision
 is now explicit: a candidate whose full-ledger effect settles at least one
-escalation where the model chose the escape option is marked
-`EXCLUDED: escape refusals are not agreement`, and the check counts how many
-candidates were excluded; a refusal is not agreement, so that rule is not
-proposed. A candidate path that is no longer in the checkout's HEAD tree is
-skipped and named in the report
+escalation where the model chose the escape option, or carries a
+below-threshold proposal that contradicts the rule, is marked `EXCLUDED` with
+the reason (`escape refusals are not agreement`,
+`below-threshold proposals conflict`), and the check counts how many
+candidates were excluded; neither a refusal nor a contradictory proposal is
+agreement, so that rule is not proposed. A candidate path that is no longer in
+the checkout's HEAD tree is skipped and named in the report
 (`retired path(s) skipped (not in the HEAD tree)`): the path cannot receive
 future commits, so an exact-path rule for it settles nothing. The retirement
 commit stays in the replay, so its historical model votes still count as decided
