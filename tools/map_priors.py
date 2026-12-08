@@ -27,6 +27,9 @@ window it is used is open, not decided: a day-window gate for the bedroom would 
 (275h/31d, 0.230 vs 0.270), but the prior is only read when the camera busiest room is not
 the guess room, which the store does not retain, so that adoption cannot yet be shown to
 improve a guess. The next measurement is a retained busiest-room field in the hourly store.
+A 2026-12-08 replay scored the same series per window: the bedroom's learned night prior
+loses to the hand-set constant (81h, 0.251 vs 0.224), so the bedroom's day-window win is
+carried by daytime hours its prior never reads; the living room wins in both windows.
 
 Writes SITE/senses/map/priors.json (derived numbers only; never committed).
 
