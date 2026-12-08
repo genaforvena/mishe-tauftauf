@@ -204,9 +204,35 @@ def test_inconclusive_split_names_pruned_tree_as_final_debt(tmp_path):
         body = json.loads(path.read_text())
         body['review_state'] = 'inconclusive'
         body['review_retry_state'] = 'scheduled in 83485s'
+        body['source'] = str(tmp_path / 'releases' / sha)
         path.write_text(json.dumps(body))
     (tmp_path / 'releases' / live_sha).mkdir(parents=True)
     code, lines = backlog.evaluate(tmp_path, NOW)
     assert code == 2
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines)
     assert any('re-runnable now: 1 release(s)' in line for line in lines)
+
+
+def test_re_rummable_reads_the_records_own_source_not_a_sha_directory(tmp_path):
+    """A tree under a source path other than releases/<sha> is re-runnable; a pruned one is not.
+
+    The split used to test releases/<sha>, so a record whose source had been
+    pruned still read as re-runnable while every re-run failed with
+    "reviewed tree is missing" (2026-12-08).
+    """
+    kept_sha = 'b' * 40
+    gone_sha = 'c' * 40
+    record(tmp_path, sha=kept_sha, pending=False)
+    record(tmp_path, sha=gone_sha, pending=False, name=f'{gone_sha}-1.json')
+    kept_tree = tmp_path / 'custom-store' / kept_sha
+    kept_tree.mkdir(parents=True)
+    for sha, source in ((kept_sha, kept_tree), (gone_sha, tmp_path / 'releases' / gone_sha)):
+        path = tmp_path / 'work' / 'releases' / f'{sha}-1.json'
+        body = json.loads(path.read_text())
+        body['review_state'] = 'inconclusive'
+        body['source'] = str(source)
+        path.write_text(json.dumps(body))
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert any('re-runnable now: 1 release(s)' in line for line in lines)
+    assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines)

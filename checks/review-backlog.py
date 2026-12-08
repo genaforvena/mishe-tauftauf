@@ -94,9 +94,17 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     return "stranded" if isinstance(delivered, (int, float)) and now - delivered >= grace else "rung"
 
 
-def _tree_exists(site: Path, sha: object) -> bool:
-    """Whether the reviewed release tree is still on disk (releases/<sha>)."""
-    return isinstance(sha, str) and bool(sha) and (site / "releases" / sha).is_dir()
+def _tree_exists(site: Path, record: dict) -> bool:
+    """Whether the reviewed release tree is still on disk (the record's own ``source``).
+
+    ``releases/<sha>`` was assumed, but a record's tree is whatever its
+    ``source`` names, and the reclaim and the manual re-run both key on that
+    path. A record whose source was pruned read as re-runnable here while every
+    re-run failed with "reviewed tree is missing" (measured 2026-12-08: 8 of
+    the 10 exhausted records named a missing tree under releases/<sha>).
+    """
+    source = record.get("source")
+    return isinstance(source, str) and bool(source) and Path(source).is_dir()
 
 
 def _when(epoch: float) -> str:
@@ -161,7 +169,7 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         # evidence, and that needs the reviewed release tree. Split the debt by whether
         # the tree still exists: a pruned tree is a final, preserved verdict (still owed,
         # still RED, named as evidence debt), a live tree is re-runnable now.
-        rerunnable = [r for r in inconclusive if _tree_exists(site, r.get("sha"))]
+        rerunnable = [r for r in inconclusive if _tree_exists(site, r)]
         final = [r for r in inconclusive if r not in rerunnable]
         if final:
             lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no release tree left, so no re-run can settle them")
