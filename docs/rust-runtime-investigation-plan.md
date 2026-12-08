@@ -1241,3 +1241,39 @@ break-character cases. This is a Python-only cut of the same seam; it does not
 retire the Rust candidate, but the remaining projection cost is now smaller, so
 a Rust slice must be measured against the new baseline (plan 10.104 numbers are
 pre-change).
+
+### 10.106 Re-profile after 10.105: no new seam clears the spread (2026-12-08)
+
+The re-profile 10.105 asked for, run on the checkout source (the pin predates
+``47e951ae0``) with ``PYTHONPATH=src`` and the stream collected once outside
+the profiler (310,622 verified entries, ``fold-projection-reprofile-20261208b.py``
+in the site artifacts): ``_role_fold`` plain trials 0.779/0.749 CPU-s (the
+1.979 s cProfile trial is profiler overhead; its relative split is the evidence).
+Top of the profile, tottime:
+
+- ``_role_fold`` self 0.314;
+- ``first_line`` 0.220 over 617,014 calls (two per entry);
+- ``addressed`` 0.189 self, ``_dm_recipient_of`` 0.186,
+  ``re.Pattern.fullmatch`` 0.176 over 677,836 calls;
+- ``re.Pattern.search`` 0.146 (the break-character scan in ``first_line``).
+
+So the remaining projection is spread thin over per-entry dispatch, two
+``first_line`` calls and one DM fullmatch each; no single term is the ~1 CPU-s
+kind of target a slice needs. Micro-candidates measured and refuted on the same
+stream, no code changed:
+
+- ``entry_timestamp`` (0.074-0.118 CPU-s profiled): replacing ``removesuffix``
+  with an ``endswith`` branch or slicing is not faster; interleaved trials put
+  the shipped form at or below every variant (shipped 0.162/0.183/0.174 against
+  0.090-0.220 for the variants, three trials).
+- ``_dm_recipient_of`` (0.121 CPU-s isolated): dropping the per-call ``set(roles)``
+  and the duplicate ``first.lower()`` measured 0.098 CPU-s, a ~0.02 CPU-s gain
+  inside a ~0.25 CPU-s noise band. Not worth a commit.
+
+Conclusion for the standing question: the Python cuts of 10.105 have taken the
+projection's easy cost; what is left is per-entry call overhead across several
+small functions, which is exactly where a Rust slice of the whole projection
+(not one helper) would have to be measured, and a build is still gated by host
+load (9.0 against the guard's 4.0 bar). Next: compare a single-pass Rust
+projection design against the 0.75 CPU-s baseline when the guard allows a
+cgroup-capped build outside the checkout.
