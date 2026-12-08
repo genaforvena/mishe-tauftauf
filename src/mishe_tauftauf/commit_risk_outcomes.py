@@ -61,6 +61,37 @@ def follow_ups(rows: list[dict], commits: list[dict], now: float, *, window: int
         results.append({"sha": sha, "status": "followed" if hit else "clean", "fix": hit})
     return results
 
+def same_commit_measure(rows: list[dict], commits: list[dict], now: float, *, window: int = WINDOW) -> list[dict]:
+    """The weaker control for ``follow_ups``: did *any* later commit touch the same paths?
+
+    A fix or revert is only evidence if shared-path follow-up is not universal. This
+    counts any later commit in the window, whatever its subject, so comparing the two
+    rates shows how much of ``followed`` a label can actually explain.
+    """
+    by_sha = {c["sha"]: c for c in commits}
+    later = sorted(commits, key=lambda c: c["ct"])
+    results = []
+    for row in rows:
+        commit = by_sha.get(row.get("sha"))
+        if commit is None:
+            results.append({"sha": row.get("sha"), "status": "missing", "touch": None})
+            continue
+        if not commit["paths"]:
+            results.append({"sha": commit["sha"], "status": "unscored", "touch": None})
+            continue
+        if now - commit["ct"] < window:
+            results.append({"sha": commit["sha"], "status": "pending", "touch": None})
+            continue
+        hit = None
+        for other in later:
+            if other["sha"] == commit["sha"] or not (commit["ct"] < other["ct"] <= commit["ct"] + window):
+                continue
+            if commit["paths"] & other["paths"]:
+                hit = other["sha"]
+                break
+        results.append({"sha": commit["sha"], "status": "touched" if hit else "untouched", "touch": hit})
+    return results
+
 def fill_outcomes(rows: list[dict], results: list[dict]) -> tuple[list[dict], int]:
     """Pair decisions with scored outcomes; leave missing, pending and unscored rows alone.
 

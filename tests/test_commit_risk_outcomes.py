@@ -159,3 +159,38 @@ def test_fill_outcomes_does_not_overwrite_a_stronger_outcome():
     results = [{"sha": "a", "status": "followed", "fix": "f"}]
     filled, count = cro.fill_outcomes(rows, results)
     assert count == 0 and filled == rows
+
+
+def test_touch_control_counts_non_fix_follow_up_that_fix_ignores():
+    commits = [
+        _commit("a", NOW - 200 * H, "feat", ["src/x.py"]),
+        _commit("later", NOW - 200 * H + 10 * H, "docs: x", ["src/x.py"]),
+    ]
+    rows = [{"sha": "a"}]
+    assert cro.follow_ups(rows, commits, NOW)[0]["status"] == "clean"
+    control = cro.same_commit_measure(rows, commits, NOW)
+    assert control[0]["status"] == "touched"
+    assert control[0]["touch"] == "later"
+
+
+def test_touch_control_excludes_the_commit_itself_and_the_window():
+    commits = [
+        _commit("a", NOW - 200 * H, "feat", ["src/x.py"]),
+        _commit("late", NOW - 200 * H + 100 * H, "feat", ["src/x.py"]),
+        _commit("other", NOW - 200 * H + 10 * H, "docs", ["src/y.py"]),
+    ]
+    control = cro.same_commit_measure([{"sha": "a"}], commits, NOW)
+    assert control[0]["status"] == "untouched"
+
+
+def test_touch_control_keeps_missing_pending_and_merge_unknown():
+    commits = [
+        _commit("young", NOW - 2 * H, "feat", ["src/x.py"]),
+        _commit("merge", NOW - 200 * H, "merge: x", []),
+    ]
+    rows = [{"sha": "young"}, {"sha": "merge"}, {"sha": "gone"}]
+    assert [r["status"] for r in cro.same_commit_measure(rows, commits, NOW)] == [
+        "pending",
+        "unscored",
+        "missing",
+    ]

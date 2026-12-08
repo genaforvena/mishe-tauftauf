@@ -93,6 +93,19 @@ The threshold therefore stays 0.7 until outcomes separate the bands; the duty
 pairs new rows each hour, and a later pass should repeat this comparison before
 any change.
 
+The fix/revert proxy needs a control before a label can be called risky: how often
+does *any* later commit touch the same paths in the same 72 h window? On
+2026-12-08 (system1 wake 23:31Z) the ledger was replayed against full history
+both ways: the fix rate is 0.19 for `routine` (241 aged rows) and `ordinary` (78),
+0.43 for `delivery-path` (7) and `dispatch-path` (14); the any-touch rate is 0.87,
+0.94, 0.71 and 0.71. Almost every aged commit has *some* follow-up on its paths,
+so the absolute fix rate is a small slice of a near-universal event. Only the
+path classes that gate delivery stand out, and on 7 and 14 rows their intervals
+(roughly 0.1-0.8) still contain the `routine` rate. `same_commit_measure` in
+`commit_risk_outcomes.py` computes the control; treat a label difference as
+evidence only when the fix rate separates from both the base rate and this
+control on many more rows.
+
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
 The recorder accepts only an escalation whose `label` is null and whose `proposed_label` is a string;
