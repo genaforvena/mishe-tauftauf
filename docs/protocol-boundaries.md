@@ -145,7 +145,13 @@ described files as readable text. The changed manifest is different:
 `wall_patch.review` reads each entry through `patch_text.reviewable_text`, so a
 binary entry (an image in a release) reaches the reviewer as a size-and-sha256
 marker instead of failing the whole review as a `review_error` (bc2e7941,
-cf64f762). Measured cause: the docs releases
+cf64f762). Each changed entry also carries its full after-text beside the diff
+when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (65 536 bytes); a larger
+file keeps only the diff, because the diff already holds its new bytes and both
+together overflowed the request budget (1d2f45b9). A hunk that calls a same-file
+helper needs the after-text to see it (01764e6c was judged `unknown` for missing
+`PACE_MIN_WINDOW_MS` and `_is_num`); an unchanged entry, which has an empty diff,
+always carries its after-text. Measured cause: the docs releases
 19fb7646 and c87cd884 reviewed "unknown" because `docs/network-view.md` describes
 `checks/network-care.py`'s RED/UNKNOWN arms, which the reviewer never received.
 `tests/test_release_promotion.py::test_ordinary_review_supplies_a_file_the_changed_document_describes`
