@@ -136,7 +136,9 @@ existing plant to copy from. `PLANT` is a short lowercase prefix, `SITE` is
    If it reports a missing literal, `main` has moved: update the script, do not patch by hand.
 3. **Wrapper, init, helpers.** Write `SITE/bin/mishe`: export `PYTHONPATH=SITE/runtime/current/src`
    and `MISHE_SEED_HOME=SITE`, unset `MISHE_TAUFTAUF_HOME`, refuse `sync` without
-   `--prefix PLANT`, then `exec python3 -m mishe_tauftauf "$@"`. Run `SITE/bin/mishe init`
+   `--prefix PLANT`, then `env PYTHONPATH="$PLANT_RELEASE/src" python3 -m mishe_tauftauf "$@"` with
+   `PLANT_RELEASE=SITE/runtime/current` (the import path must be on the command line, or a clone
+   that has not installed the package cannot run it). Run `SITE/bin/mishe init`
    (without it every command says "not an initialized site"), then
    `SRC/tools/install-rust-binaries.sh SITE`, delete the default charters, write one
    `charters/ROLE.md` per role and one `engines/ROLE.json`:
