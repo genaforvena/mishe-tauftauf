@@ -38,9 +38,11 @@ site home, including one in another checkout.
 A worked example, using the pieces the sections below define. Genome's `ci`
 reading turns RED because a test failed on `main`.
 
-1. The `ci` duty writes the RED reading with its cause: the failed run, its
-   commit and URL, and the failing check and step when it could look them up.
-   Genome is the `ci` duty's resolver, so Genome is owed a wake.
+1. The `ci` duty (a periodic check that writes a signal, see
+   [signals and recovery](#signals-and-recovery)) writes the RED reading with
+   its cause: the failed run, its commit and URL, and the failing check and
+   step when it could look them up. Genome is the `ci` duty's *resolver* (the
+   role that answers for a signal when it goes RED), so Genome is owed a wake.
 2. The wake starts. Genome reads its dossier (the briefing a wake starts from): the RED signal with its cause,
    its charter and wall, unread mail, and the commits since its last wake.
 3. Genome reproduces the failure, fixes it, and runs the checks.
