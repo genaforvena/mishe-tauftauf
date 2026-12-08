@@ -1279,3 +1279,31 @@ small functions, which is exactly where a Rust slice of the whole projection
 load (9.0 against the guard's 4.0 bar). Next: compare a single-pass Rust
 projection design against the 0.75 CPU-s baseline when the guard allows a
 cgroup-capped build outside the checkout.
+
+### 10.107 `mishe-tape-facts` retired: built, never consumed (2026-12-08, commit 1593187fc)
+
+The standing rule is that every path either goes ahead wired to a consumer or
+is retired. `mishe-tape-facts` was the second case: built, installed,
+differential-tested, and with no production caller. `docs/protocol-boundaries.md`
+said so in its own words ("No production module imports `tape_facts`; only
+`tests/test_tape_facts_reader.py` calls it"), and 10.104's consumer profile
+already put byte-level extraction under 5% of the disposition duty. Keeping the
+crate, its Python reader and two test files alive only kept a second
+implementation of a responsibility nothing uses.
+
+The commit deletes `rust/mishe-tape-facts/`, `src/mishe_tauftauf/tape_facts.py`,
+`tests/test_mishe_tape_facts.py`, `tests/test_tape_facts_reader.py`, its install
+entry in `tools/install-rust-binaries.sh`, its `parsing-policy.json` boundary
+registration, its cache stub and measurement crate entry, and every doc
+reference (posix-binaries, protocol-boundaries, component-deploy's step 3 no
+longer names it). `tests/test_install_rust_binaries.py` now expects six
+binaries; 20 affected tests pass and `tools/check_parsing.py` PASSes (no new
+legacy sites).
+
+What is left on the site and who owns it: `$SITE/bin/mishe-tape-facts` and its
+install record, and the promoted component with its ledger. They are the
+site's data, not the repository's; the components detector reports all
+promoted components GREEN. If the site copy is removed, the detector's
+install-digest comparison simply has nothing to compare, and the component
+ledger keeps the promotion history. Rebuilding the crate from history is the
+route back if a consumer ever wants the one-pass facts.
