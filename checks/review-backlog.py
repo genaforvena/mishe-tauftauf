@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -94,17 +95,30 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     return "stranded" if isinstance(delivered, (int, float)) and now - delivered >= grace else "rung"
 
 
-def _tree_exists(site: Path, record: dict) -> bool:
-    """Whether the reviewed release tree is still on disk (the record's own ``source``).
+def _rematerializable(site: Path, record: dict) -> bool:
+    """Whether a re-run can rebuild the reviewed trees instead of failing on a prune.
 
-    ``releases/<sha>`` was assumed, but a record's tree is whatever its
-    ``source`` names, and the reclaim and the manual re-run both key on that
-    path. A record whose source was pruned read as re-runnable here while every
-    re-run failed with "reviewed tree is missing" (measured 2026-12-08: 8 of
-    the 10 exhausted records named a missing tree under releases/<sha>).
+    ``review()`` reads the release's own tree and its ``previous`` tree. A
+    missing tree is not fatal: it re-materializes each from Git
+    (``release_promotion._rematerialize``), so the criterion is the commit, not
+    the directory. Testing only ``source`` existence undercounted the
+    re-runnable debt: measured 2026-12-08 all 136 inconclusive records still
+    named both commits in the shared checkout (131 had no tree on disk), while
+    the split called those 131 final. The repository is the site's parent,
+    resolved the same way the review path resolves it.
     """
-    source = record.get("source")
-    return isinstance(source, str) and bool(source) and Path(source).is_dir()
+    repo = site.resolve().parent
+    for sha in (record.get("sha"), record.get("previous")):
+        if not isinstance(sha, str) or not sha:
+            return False
+        try:
+            code = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", sha + "^{commit}"],
+                                  capture_output=True).returncode
+        except OSError:
+            return False
+        if code != 0:
+            return False
+    return True
 
 
 def _when(epoch: float) -> str:
@@ -165,16 +179,18 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if inconclusive:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in inconclusive[:8])
         lines.append(f"reviewer returned no clear verdict ({len(inconclusive)} release(s), missing evidence): {shas}")
-        # An inconclusive verdict can only be settled by a re-run with the missing
-        # evidence, and that needs the reviewed release tree. Split the debt by whether
-        # the tree still exists: a pruned tree is a final, preserved verdict (still owed,
-        # still RED, named as evidence debt), a live tree is re-runnable now.
-        rerunnable = [r for r in inconclusive if _tree_exists(site, r)]
+        # An inconclusive verdict can only be settled by a re-run with the
+        # missing evidence, and that needs the reviewed trees. Split the debt by
+        # whether Git can still rebuild them: a verdict whose commits are gone
+        # is final, preserved evidence (still owed, still RED, named as evidence
+        # debt); one whose trees the review path can re-materialize is
+        # re-runnable now.
+        rerunnable = [r for r in inconclusive if _rematerializable(site, r)]
         final = [r for r in inconclusive if r not in rerunnable]
         if final:
-            lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no release tree left, so no re-run can settle them")
+            lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no commit left to rebuild their trees, so no re-run can settle them")
         if rerunnable:
-            lines.append(f"re-runnable now: {len(rerunnable)} release(s) still have a release tree")
+            lines.append(f"re-runnable now: {len(rerunnable)} release(s) still name commits the checkout holds")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")

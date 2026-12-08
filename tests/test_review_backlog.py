@@ -10,6 +10,7 @@ fails the producer unit (measured 22:29Z), so exit 1 must never come back.
 """
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -194,45 +195,36 @@ def test_inflight_review_without_error_is_not_described_as_a_fault(tmp_path):
     assert 'no reason recorded' not in detail
 
 
-def test_inconclusive_split_names_pruned_tree_as_final_debt(tmp_path):
-    """Pruned tree = final verdict (evidence debt, still RED); live tree = re-runnable now. Verdict unchanged."""
-    live_sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9011223344'
-    record(tmp_path, sha=SHA, pending=False)
-    record(tmp_path, sha=live_sha, pending=False, name=f'{live_sha}-1.json')
-    for sha in (SHA, live_sha):
-        path = tmp_path / 'work' / 'releases' / f'{sha}-1.json'
-        body = json.loads(path.read_text())
-        body['review_state'] = 'inconclusive'
-        body['review_retry_state'] = 'scheduled in 83485s'
-        body['source'] = str(tmp_path / 'releases' / sha)
-        path.write_text(json.dumps(body))
-    (tmp_path / 'releases' / live_sha).mkdir(parents=True)
-    code, lines = backlog.evaluate(tmp_path, NOW)
-    assert code == 2
-    assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines)
-    assert any('re-runnable now: 1 release(s)' in line for line in lines)
+def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
+    """Both release trees gone but both commits in Git = re-runnable; the review path rebuilds them.
 
-
-def test_re_rummable_reads_the_records_own_source_not_a_sha_directory(tmp_path):
-    """A tree under a source path other than releases/<sha> is re-runnable; a pruned one is not.
-
-    The split used to test releases/<sha>, so a record whose source had been
-    pruned still read as re-runnable while every re-run failed with
-    "reviewed tree is missing" (2026-12-08).
+    Measured 2026-12-08: all 136 inconclusive records named both commits in the
+    shared checkout (131 with no tree on disk), so the source-existence split
+    called 131 settleable verdicts final. The repository is the site home's
+    parent, so the fixture makes the site a child of a real checkout; a record
+    whose own commit was garbage-collected stays final.
     """
-    kept_sha = 'b' * 40
-    gone_sha = 'c' * 40
-    record(tmp_path, sha=kept_sha, pending=False)
-    record(tmp_path, sha=gone_sha, pending=False, name=f'{gone_sha}-1.json')
-    kept_tree = tmp_path / 'custom-store' / kept_sha
-    kept_tree.mkdir(parents=True)
-    for sha, source in ((kept_sha, kept_tree), (gone_sha, tmp_path / 'releases' / gone_sha)):
-        path = tmp_path / 'work' / 'releases' / f'{sha}-1.json'
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    def run(*argv):
+        return subprocess.run(['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@x', *argv],
+                              capture_output=True, text=True, check=True)
+    run('init', '-q')
+    run('commit', '-q', '--allow-empty', '-m', 'base')
+    base = run('rev-parse', 'HEAD').stdout.strip()
+    home = repo / '.site'
+    home.mkdir()
+    kept_sha, gone_sha = base, 'e' * 40
+    record(home, sha=kept_sha, pending=False)
+    record(home, sha=gone_sha, pending=False, name=f'{gone_sha}-1.json')
+    for sha in (kept_sha, gone_sha):
+        path = home / 'work' / 'releases' / f'{sha}-1.json'
         body = json.loads(path.read_text())
         body['review_state'] = 'inconclusive'
-        body['source'] = str(source)
+        body['previous'] = base
+        body['source'] = str(home / 'releases' / sha)
         path.write_text(json.dumps(body))
-    code, lines = backlog.evaluate(tmp_path, NOW)
+    code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('re-runnable now: 1 release(s)' in line for line in lines)
-    assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines)
+    assert any('re-runnable now: 1 release(s)' in line for line in lines), lines
+    assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines
