@@ -39,7 +39,7 @@ def test_first_run_is_unknown_and_writes_state(tmp_path, capsys):
 
 def test_binding_quota_is_fail(tmp_path, capsys):
     state = tmp_path / "state.json"
-    d = _slice(tmp_path, 1000, 500)
+    d = _slice(tmp_path, 1000, 500, quota="450000 100000")
     throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
     capsys.readouterr()
     d = _slice(tmp_path, 1200, 700, usec=50_000_000, quota="450000 100000")  # 200 periods, 200 throttled
@@ -119,3 +119,15 @@ def test_cpu_count_adds_headroom_to_the_line():
 def test_no_cpu_count_keeps_the_line_unchanged():
     _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0)
     assert "cpus" not in line
+
+
+def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    throttle.main(["--slice", str(_slice(tmp_path, 1000, 500, quota="300000 100000")),
+                   "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    code = throttle.main(["--slice", str(_slice(tmp_path, 1200, 700, quota="450000 100000")),
+                          "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 3
+    assert out.startswith("UNKNOWN: cpu.max changed between samples (300000 100000 -> 450000 100000)")

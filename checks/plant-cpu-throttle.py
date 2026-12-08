@@ -95,11 +95,13 @@ def save_state(path: str, state: dict) -> None:
 
 
 def decide(previous: dict | None, current: dict, now: float,
-           cpus: int | None = None) -> tuple[int, str]:
+           cpus: int | None = None, quota: str | None = None) -> tuple[int, str]:
     """Return (exit code, line) for the sample `current` taken at wall time `now`.
 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
-    count, so a binding quota can be told from a slice that is merely busy.
+    count, so a binding quota can be told from a slice that is merely busy. With `quota`,
+    a configured limit that differs from the previous sample's is UNKNOWN: the share
+    would mix two quotas.
     """
     if previous is None:
         return 3, "UNKNOWN: no previous sample; the throttle share needs two samples"
@@ -112,6 +114,9 @@ def decide(previous: dict | None, current: dict, now: float,
         return 3, "UNKNOWN: cpu.stat counters went backwards (cgroup reset?)"
     if periods == 0:
         return 3, "UNKNOWN: no enforcement periods since the previous sample"
+    if quota is not None and previous.get("cpu_max") not in (None, quota):
+        return 3, (f"UNKNOWN: cpu.max changed between samples "
+                   f"({previous.get('cpu_max')} -> {quota}); the throttle share would mix two quotas")
     fraction = throttled / periods
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
@@ -140,8 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"UNKNOWN: cannot read cpu.stat of {slice_dir}")
         return 3
     previous = load_state(args.state)
-    code, line = decide(previous, current, now, cpus=os.cpu_count())
     quota = read_quota(slice_dir)
+    code, line = decide(previous, current, now, cpus=os.cpu_count(), quota=quota)
     save_state(args.state, {"at": now, **current, "cpu_max": quota})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
