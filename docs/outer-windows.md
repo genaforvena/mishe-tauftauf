@@ -42,9 +42,11 @@ Look for an UNKNOWN record inside the gap before blaming a failed attempt.
 The `waiting for wakes (fence)` row is broken out below into quiet gaps (under a second),
 polled fences where the gap fell inside the quiet poll, and hold-waits that wait for a
 running wake to release the shared dispatch lock. The overlap, wake-start and
-holder-attribution lines divide those hold-waits by which wakes held the lock. A fence the
-routing ledger cannot cover reads UNKNOWN and is left out of the mean — it is not zero
-overlap and not evidence of a failed attempt. For the measured cost and why the quiet poll
+holder-attribution lines divide those hold-waits by which wakes held the lock. The `holder end`
+line splits the same overlap by how each holder ended: `yielded`, `timeout`, or the recorded
+outcome verbatim, with `UNKNOWN` where the ledger has none. A fence the routing ledger cannot
+cover reads UNKNOWN and is left out of the mean — it is not zero overlap and not evidence of a
+failed attempt. For the measured cost and why the quiet poll
 is short, see [Wall coordination](wall-coordination.md).
 
 The `fence-holder wake lengths` line counts a holder under `over cap+5s` when one of its
