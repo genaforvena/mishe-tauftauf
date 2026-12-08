@@ -269,6 +269,22 @@ audio. Neither touches a router, guard, pin or wake state.
 `src/mishe_tauftauf/commit_risk.py` remains the only three-vote candidate, still
 excluded because its replay settles two rows where the model chose the escape
 option, and it is the classifier itself.
+A pass on 2026-12-08 (system1, wake 16:38Z) re-ran both thresholds on 421
+decided rows over 377 paths and added no rule. At the default three-row bar,
+`src/mishe_tauftauf/commit_risk.py` is the only candidate (3 `ordinary` votes,
+1 newly settled, 0 disagreements, 0 flips, 8 escalations settled, 0 stale or
+missing rows, 2 model escape choices), excluded for the same two reasons as
+before. At `--min-rows 2` ten paths are uncovered and three are excluded by
+refusals or conflicts: `tools/audio_hint.py` and `tools/inkling_proxy.py`
+(each 1 below-threshold proposal conflict) and `commit_risk.py`. Of the other
+seven, the measured settling each would add is 2 decisions for `ci.yml`,
+`audio_hint.py` and `daylight_curve.py`, 1 each for `claude_quota.py`,
+`page_paths_text.py` and `unit_paths.py`, and 0 for `memory_reading.py` and
+`witness_analysis.py`. `page_paths_text.py` and `witness_analysis.py` have no
+prospective saving at all; `ci.yml` can still gate delivery and has only two
+votes. The savings signal for the same 24 hours reads `rule_share` 0.8775:
+179 commits settled by a rule (178 path, 1 subject), 14 by the model and 11
+escalated to a mind.
 
 ## Retired System 1 entries
 
