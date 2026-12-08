@@ -95,7 +95,11 @@ Read the current dispatch and later yield receipts to establish recovery separat
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
 turns with no visible prose, at least 30% of those turns repeating an earlier tool call, and no yield
-command or completion receipt. A wake doing distinct work is busy, not looping: on 2026-12-08 the
+command or completion receipt. A separate hit names every active stream that has run 25 minutes with
+no yield command or completion receipt, whatever its prose: it reports the assistant turns, prose
+characters and repeated tool calls so a reader can judge progress from the counts instead of the
+length alone.
+A wake doing distinct work is busy, not looping: on 2026-12-08 the
 field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
 128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
 The 30% share is measured, not guessed: over the 72 h of no-prose streams to 2026-12-08 01:12Z, the
