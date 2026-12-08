@@ -418,8 +418,12 @@ unreadable detail prints a `signal` line naming
 `household-phones detail: UNKNOWN (no readable detail)` (or
 `(malformed detail)`), never ok. The `night prior 21-05Z` line checks the
 assumed local-night window against measured living-room daylight and activity:
-it says `matches` only when 21Z is both the darkest and quietest hour, prints
-the measured values when it is `unvalidated`, and stays `timing UNKNOWN` when a
+it says `contains the darkest and quietest hour` only when both of those hours
+fall inside the window (the living-room curve's darkest hour is usually 03Z, not
+21Z, so judging the first hour alone would call a sound window wrong). It prints
+the window's mean luma and activity, and `unvalidated` with the hours that fall
+outside the window when they do not; it names `scored N of M window hours` when a
+curve is thin, and stays `timing UNKNOWN` when a
 curve is missing or older than 30 minutes, or the renderer publishes a different
 window. The legend's person lines date the last label instead of counting its
 hours, for example
@@ -582,10 +586,12 @@ does not show that gap. This is separate from the `LISTENER` line in the
 draws audio content.
 
 The `night prior 21-05Z` line checks the assumed sleep window against measured
-hourly living-room light and camera movement. It reads `matches` only when both
-the darkest and quietest hours are 21Z; otherwise it prints `unvalidated` with
-the measured hours and numbers. It prints `timing UNKNOWN` when either hourly
-curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and
+hourly living-room light and camera movement over the whole window. It reads
+`contains the darkest and quietest hour` when both fall inside 21-05Z (the
+darkest living-room hour is usually 03Z, inside the window); otherwise it prints
+`unvalidated` with the measured hours, the window means, and which hours fall
+outside. It prints `timing UNKNOWN` when either hourly curve is missing, older
+than 30 minutes, or has no hour in the window, and
 `UNKNOWN (renderer publishes a different window)` when a renderer marker carries
 a different sleep window — so no window is judged that nobody agreed on. The
 saved map file and the terminal `senses-map` pane draw their derived status
