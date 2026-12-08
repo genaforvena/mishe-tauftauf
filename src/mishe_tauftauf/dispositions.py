@@ -41,6 +41,11 @@ def park(home, role, owner, evidence, *, ttl, now=None):
 
 def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=None):
     """Record a resolver's answer. ``ttl`` (seconds) is required: no open-ended mutes."""
+    if key.startswith("signal:"):
+        # Readers look a signal's answer up by its bare name (yielding, failure, signal-coverage),
+        # so a prefixed key is stored where nobody reads it: the answer looks recorded and
+        # answers nothing. Observed 2026-12-08 on note3-body-app and household-phones.
+        raise ValueError(f"a signal's disposition key is its bare name, not {key!r}: use {key[len('signal:'):]!r}")
     if kind not in KINDS:
         raise ValueError("kind must be one of " + ", ".join(KINDS))
     if not (owner and evidence):

@@ -44,6 +44,15 @@ def test_disposition_expires_and_requires_evidence(tmp_path):
         dispositions.set_disposition(tmp_path, "k", "mute", "health", "e", ttl=10)
 
 
+def test_signal_prefixed_key_is_refused(tmp_path):
+    # 2026-12-08: note3-body-app's answer was recorded as "signal:note3-body-app", which every
+    # reader misses (they look up the bare name), so the signal stayed unanswered while a
+    # valid-looking record sat on disk. The write must fail instead of storing a shadow key.
+    with pytest.raises(ValueError, match="bare name"):
+        dispositions.set_disposition(tmp_path, "signal:note3-body-app", "known", "senses", "e", ttl=3600, now=T0)
+    assert dispositions.listing(tmp_path) == []
+
+
 def test_broken_record_never_mutes(tmp_path):
     (tmp_path / "dispositions").mkdir()
     (tmp_path / "dispositions" / "model-change_x.json").write_text("{not json")
