@@ -901,10 +901,8 @@ def _fingerprint_module():
 
 
 def test_loo_majority_baseline_is_a_tie_aware_guess():
-    # A tie is no credit for nearest-neighbour, but a majority guess between the tied
-    # leaders would still land on one of them. Counting the tie as a baseline miss
-    # makes the baseline look weaker than it is, which is the opposite direction:
-    # here the held-out point IS in a tied leading room, so the baseline scores it.
+    # A tie is no credit for nearest-neighbour. A majority guess between k tied
+    # leaders is right with expected probability 1/k, so the baseline gets that share.
     fp = _fingerprint_module()
     moments = [
         {"who": "a", "room": "bedroom", "dbm": -60},
@@ -912,10 +910,10 @@ def test_loo_majority_baseline_is_a_tie_aware_guess():
         {"who": "c", "room": "kitchen_stall", "dbm": -60},
     ]
     res = fp.loo(moments)
-    # each fold leaves 2 bedroom + 1 kitchen_stall, so bedroom leads 2:1; the held-out
-    # bedroom moments tie between both rooms and must still count as baseline hits
+    # fold a leaves bedroom(b) + kitchen_stall(c): a 1:1 tie, held-out bedroom -> 1/2;
+    # fold b is the same -> 1/2; fold c leaves bedroom 2:0, held-out kitchen -> 0
     assert res["correct"] == 0
-    assert res["majority_baseline_accuracy"] == round(2 / 3, 2)
+    assert res["majority_baseline_accuracy"] == round(1 / 3, 2)
 
 
 def test_loo_majority_baseline_counts_a_held_out_leader_as_a_hit():
@@ -932,5 +930,5 @@ def test_loo_majority_baseline_counts_a_held_out_leader_as_a_hit():
         {"who": "e", "room": "kitchen_stall", "dbm": -60},
     ]
     res = fp.loo(moments)
-    # folds c/d/e tie 2:2 and are hits; folds a/b miss
-    assert res["majority_baseline_accuracy"] == 0.6
+    # folds c/d/e tie 2:2, each worth 1/2; folds a/b miss (kitchen leads 3:1)
+    assert res["majority_baseline_accuracy"] == round(1.5 / 5, 2)
