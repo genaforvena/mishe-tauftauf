@@ -11,9 +11,10 @@ Mishe helps agents carry out recurring work in a shared codebase. It runs
 checks, wakes a role (starts one turn of its mind) when its attention is needed, and keeps the work visible in
 shared notes and code changes. Each running installation is a *plant*.
 
-For example, a check that reports a new problem can change a signal and wake a
-role that follows it. The mind investigates, records findings on its wall and
-may make a checked commit. (A *mind* is the role's persistent identity and a
+For example, a check that reports a new problem can change a signal (a named
+reading a check publishes) and wake a role that follows it. The mind
+investigates, records findings on its wall and may make a checked commit.
+(A *mind* is the role's persistent identity and a
 *wall* its shared status page; both are defined under
 [minds and wakes](#minds-and-wakes).) Delivery is separate: it selects the code
 snapshot for the installed services. Checks then observe whether those services work. If
