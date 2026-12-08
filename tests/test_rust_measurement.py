@@ -112,6 +112,28 @@ def test_calm_pair_at_the_gap_bar_is_closed():
     assert mod.calm_pair_state(rows)["state"] == "closed"
 
 
+def test_pair_state_reports_the_median_gap_so_one_outlier_is_visible():
+    # Plan 10.100: the digest verdict is the largest of 8 pairs, so the median
+    # has to travel with it or a single outlier reads as the whole result.
+    mod = check_module()
+    users = [2.0, 2.2, 2.4, 3.2]
+    rows = [_calm_pair_row(f"2026-11-01T0{hour}:00:00Z", "same-pin", user)
+            for hour, user in enumerate(users)]
+    state = mod.calm_pair_state(rows)
+    gaps = sorted(1 - first / second for first, second in zip(users, users[1:]))
+    assert state["state"] == "open"
+    assert state["max_user_gap"] == pytest.approx(gaps[-1])
+    assert state["median_user_gap"] == pytest.approx(gaps[1])
+
+
+def test_digest_pair_names_the_installed_binaries_it_compared():
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0, digest="d1"),
+            _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 1.1, digest="d2")]
+    state = mod.digest_pair_state(rows)
+    assert state["digests"] == ["d1", "d2"]
+
+
 @pytest.mark.parametrize("rows", [
     [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0),
      _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 2.0)],

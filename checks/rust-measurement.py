@@ -514,6 +514,13 @@ def _fmt_decisions(counts) -> str:
 CALM_PSI_BAR = 10.0
 USER_TIME_GAP_BAR = 0.20
 
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
 
 def _history_rows(home: Path) -> tuple[list[dict], str | None]:
     """Read retained measurement samples; malformed or missing input stays visible."""
@@ -646,8 +653,8 @@ def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
     return {"state": "open" if opened else "closed",
             "reason": (f"largest comparable records user-time gap is {largest:.1%}; "
                        f"max pair {pressure}"),
-            "user_gap_bar": USER_TIME_GAP_BAR, "pairs": len(gaps),
-            "max_user_gap": largest, "max_psi": max_psi, "key": key_name}
+            "max_user_gap": largest, "median_user_gap": _median(gaps),
+            "pairs": len(gaps), "max_psi": max_psi, "key": key_name}
 
 
 def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
@@ -676,6 +683,9 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
                         "mishe-records digest in retained history"),
         history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "records_digest")
+    digests = sorted({digest for row in rows
+                      if (digest := _records_digest_of(row))})
+    state["digests"] = [digest[:8] for digest in digests]
     return state
 
 

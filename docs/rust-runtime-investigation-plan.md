@@ -1067,3 +1067,31 @@ a reader trigger is crossed, or calm recurring cost materially exceeds the
 retained range. Source: site-local
 `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured
 06:40:53Z.
+
+### 10.100 The open digest verdict is one old outlier across 8 pairs (2026-12-08)
+
+The `digest_pair` summary has been quoted as "open, 23.0%" since 10.81 as if it
+described the current `mishe-records` child. Mining the 505 retained rows
+(`artifacts/rust-plan-20261107/rust-measurement-history.jsonl`, never
+committed) shows it does not. There are eight calm, equal-decision pairs under
+one installed digest, and their gaps are:
+
+- genome, digest `49104857`: 16.0%, 10.0%, 8.1%;
+- senses, digest `49104857`: 20.4%, 1.9%;
+- genome, digest `f446a233`: 8.5%, 4.1%;
+- senses, digest `f446a233`: **23.0%**.
+
+The maximum is the only sample under `f446a233`, a digest last measured
+2026-12-01T17:35Z; every pair under the current `49104857` is at or below
+20.4%, and the median over all eight pairs is 9.2% (genome alone 8.1%). So the
+open verdict is carried by one old pair, and "max" alone hides that: a wake
+only reads the summary cannot tell one outlier from a systematic gap.
+
+Two changes follow in `checks/rust-measurement.py`: the pair state now
+publishes `median_user_gap` beside `max_user_gap`, and `digest_pair` lists the
+installed digests it compared (`digests`, 8 characters each), so a reader can
+see both the spread and whether two samples ran the same bytes. The two
+digests are not interleaved in time (one switch at 2026-11-22T05:18Z and one
+at 2026-12-01T17:40Z), so a pair never straddles a binary swap; but a digest
+can recur (both groups contain pins from weeks apart), so a pair may still
+straddle a caller change, which is why this stays diagnostic.
