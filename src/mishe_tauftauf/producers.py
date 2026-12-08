@@ -328,9 +328,10 @@ PLANTS_TMUX_SCOPE = "mishe-tmux-server-plants.scope"
 
 
 def memory_samples(home, *, now: float, **_) -> str:
-    """Append one row each for memory PSI avg10 and anon memory to the signal sample store.
+    """Append one row per memory reading it can take to the signal sample store.
 
-    Also one row for charged memory (Cached + Slab) so the footprint reads anon beside charged.
+    The rows are memory PSI avg10, anon memory, charged memory (Cached + Slab, so the
+    footprint reads anon beside charged) and the plants tmux scope's current and peak memory.
     Gaps stay gaps: a reading that cannot be taken writes no row for it, and a missing store
     binary raises (the unit fails, the signal ages to UNKNOWN). Nothing is filled or carried.
     """
