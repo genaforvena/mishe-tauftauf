@@ -218,3 +218,56 @@ def test_saturation_needs_a_readable_quota():
                                            (None, None), ("bogus", None), ("100000 0", None)])
 def test_quota_cpus(quota, expected):
     assert throttle.quota_cpus(quota) == expected
+
+
+def _slice_with_children(tmp_path, periods, throttled, usec, children, quota="450000 100000"):
+    d = _slice(tmp_path, periods, throttled, usec=usec, quota=quota)
+    for name, usage in children.items():
+        child = d / name
+        child.mkdir(exist_ok=True)
+        (child / "cpu.stat").write_text(f"usage_usec {usage}\n")
+    return d
+
+
+def test_child_usage_names_the_busiest_units_between_samples(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 10_000_000, "b.service": 5_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice_with_children(tmp_path, 1200, 700, 50_000_000,
+                             {"a.service": 70_000_000, "b.service": 7_000_000, "c.service": 30_000_000})
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 2
+    # 60 s window: a grew 60 s (1.0 cpu), c appeared at 30 s (0.5 cpu), b grew 2 s (0.03 cpu)
+    assert "busiest units: a.service 1.0 cpu, c.service 0.5 cpu, b.service 0.0 cpu" in out
+
+
+def test_first_sample_has_no_consumer_names(tmp_path, capsys):
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 10_000_000})
+    throttle.main(["--slice", str(d), "--state", str(tmp_path / "s.json"), "--now", "100"])
+    assert "busiest units" not in capsys.readouterr().out
+
+
+def test_reset_child_usage_is_skipped_not_negative(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 50_000_000, "b.service": 10_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice_with_children(tmp_path, 1200, 700, 50_000_000, {"a.service": 5_000_000, "b.service": 40_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert "a.service" not in out
+    assert "b.service 0.5 cpu" in out
+
+
+def test_child_usage_absent_from_the_slice_is_not_an_error(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice(tmp_path, 1200, 700, usec=50_000_000)
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "busiest units" not in out

@@ -95,6 +95,60 @@ def read_pressure(slice_dir: str) -> dict[str, float] | None:
         return None
     return values or None
 
+
+def read_child_usage(slice_dir: str) -> dict[str, int] | None:
+    """usage_usec per child cgroup (the slice itself as ""), or None when unreadable.
+
+    A throttled slice cannot say which of its units wanted the CPU; the children's
+    cumulative usage between two samples can, so the FAIL names the consumers to check.
+    """
+    try:
+        names = os.listdir(slice_dir)
+    except OSError:
+        return None
+    usage = {"": _usage_usec(slice_dir)}
+    for name in names:
+        path = os.path.join(slice_dir, name)
+        if os.path.isdir(path):
+            value = _usage_usec(path)
+            if value is not None:
+                usage[name] = value
+    if usage[""] is None:
+        return None
+    return usage
+
+
+def _usage_usec(directory: str) -> int | None:
+    try:
+        with open(os.path.join(directory, "cpu.stat")) as handle:
+            for line in handle:
+                key, _, raw = line.partition(" ")
+                if key == "usage_usec" and raw.strip().isdigit():
+                    return int(raw)
+    except OSError:
+        return None
+    return None
+
+
+def top_consumers(previous: dict, current: dict, now: float, limit: int = 3) -> str | None:
+    """The busiest children between the previous sample and `now`, or None without samples."""
+    before = previous.get("children")
+    after = current.get("children")
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    gap = now - float(previous.get("at", 0.0))
+    if gap <= 0:
+        return None
+    rows = []
+    for name, used in after.items():
+        earlier = before.get(name, 0)
+        if name and isinstance(earlier, int) and isinstance(used, int) and used >= earlier:
+            rows.append(((used - earlier) / 1e6 / gap, name))
+    rows.sort(reverse=True)
+    if not rows or rows[0][0] <= 0:
+        return None
+    return ", ".join(f"{name} {cpu:.1f} cpu" for cpu, name in rows[:limit] if cpu > 0)
+
 STATE_KEYS = ("at", "nr_periods", "nr_throttled", "throttled_usec")
 
 
@@ -166,6 +220,8 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
             f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
+    consumers = top_consumers(previous, current, now)
+    detail = f"; busiest units: {consumers}" if consumers else ""
     used = current.get("usage_usec")
     before = previous.get("usage_usec")
     avg = None
@@ -183,13 +239,13 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
         if stalled or pressure is None:
             why = (f"cpu.pressure full avg10 is at least {STALL_PRESSURE:.0f}%" if stalled else
                    "cpu.pressure is unreadable, so stalling cannot be ruled out")
-            return 2, ("FAIL: " + line + f"; {why}; the 2026-12-06 CPU-starvation incident "
+            return 2, ("FAIL: " + line + f"; {why}{detail}; the 2026-12-06 CPU-starvation incident "
                        "showed producer timeouts under this cause; check current producers for timeouts")
         if saturated:
             return 2, ("FAIL: " + line + f"; the slice used {avg / limit:.0%} of its "
                        f"{limit:.1f}-cpu quota, so the quota is starving real work even though "
-                       "cpu.pressure shows no full stall; the 2026-12-06 incident showed producer "
-                       "timeouts under this cause; check current producers for timeouts")
+                       f"cpu.pressure shows no full stall{detail}; the 2026-12-06 incident showed "
+                       "producer timeouts under this cause; check current producers for timeouts")
         line += ("; the quota binds but the slice stays under it and cpu.pressure shows no stall, "
                  "so this is a mis-sized ceiling, not starvation")
     return 0, "OK: " + line
@@ -207,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
     if current is None:
         print(f"UNKNOWN: cannot read cpu.stat of {slice_dir}")
         return 3
+    children = read_child_usage(slice_dir)
+    if children is not None:
+        current["children"] = children
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
     code, line = decide(previous, current, now, cpus=os.cpu_count(), quota=quota,
