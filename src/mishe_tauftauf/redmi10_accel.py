@@ -87,10 +87,14 @@ def read_redmi10_accel_coverage(path: Path | str = DEFAULT_LOG, *, now: float) -
     # window, name the newest one so a reader does not take "covered_bins=0" for "no
     # acceleration for hours". A valid row inside the window is already described by the
     # coverage counts, and a stale line already names its own age.
+    # An in-window newest valid row is named too ("last valid row Ns ago"): a reader of
+    # "covered_bins=0/18" otherwise cannot tell a 3-minute gap from a 3-hour one.
     history = ""
     newest_valid_epoch = max(valid_epochs) + (lag or 0.0) if valid_epochs else None
     if newest_valid_epoch is not None and newest_valid_epoch < start:
         history = f"; newest valid row {max(0.0, now - newest_valid_epoch):.0f}s old (before the window)"
+    elif newest_valid_epoch is not None:
+        history = f"; last valid row {max(0.0, now - newest_valid_epoch):.0f}s ago"
     summary = (f"window={WINDOW_S // 3600}h covered_bins={sum(covered)}/{len(covered)} "
                f"coverage={coverage:.0%} longest_gap={gap_bins * BIN_S // 60}min{history}")
     if not newest_valid:

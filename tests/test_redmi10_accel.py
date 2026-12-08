@@ -136,3 +136,17 @@ def test_missing_log_is_unknown(tmp_path):
     out = read_redmi10_accel_coverage(tmp_path / "absent.log", now=NOW)
     assert out["state"] == "unknown"
     assert BIN_S == 600
+
+
+def test_stale_stretch_inside_window_names_when_acceleration_last_worked(tmp_path):
+    # Valid rows until 33 min ago, then only stale rows: the coverage counts alone hide
+    # how long the sensor has been silent, so the sample names the last valid row's age.
+    last_valid = NOW - 33 * 60
+    rows, seq = valid_rows(1, START, last_valid + 1, every=5)
+    stale = [f"{seq + i} {last_valid + 5 + i * 5} acceleration unavailable reason=stale age_ms={i * 5000}"
+             for i in range(int(33 * 60 / 5))]
+    path = write(tmp_path, rows + stale)
+    out = read_redmi10_accel_coverage(path, now=NOW)
+    assert out["state"] == "unknown"
+    assert "last valid row 1980s ago" in out["sample"]
+    assert "before the window" not in out["sample"]
