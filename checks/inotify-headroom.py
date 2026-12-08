@@ -5,13 +5,18 @@ On 2026-11-24 the user systemd manager held about 300 to 320 inotify instances
 (one per path unit) against fs.inotify.max_user_instances=512. A new watcher then
 fails with EMFILE, and the plant's revive service failed with "Too many open
 files" before any signal went RED. This check counts every inotify instance the
-current uid holds (from /proc/<pid>/fd) and compares it with the kernel limit.
+current uid holds and compares it with the kernel limit.
+
+The count is exact when sudo is available (passwordless on this host): fd tables
+of non-dumpable processes, including the user systemd manager, are read as root.
+On 2026-12-08 the unprivileged lower bound read 233 while the real count was 511
+of 1024, so without root the count is a lower bound and, when anything is
+hidden, the verdict is UNKNOWN rather than GREEN.
 
 The limit was later raised to 1024 and EMFILE still recurred (2026-12-06,
 mishe-wake-operator.path and mishe-wake-health.path), so the warn fraction is 0.8
 rather than 0.85: exhausting the last fifth of the budget is a known failure, not
-headroom. The user systemd manager is the dominant holder and is unreadable from
-/proc, so its active path units (one instance each) are counted as a lower bound.
+headroom.
 
 Exit status:
   0  used is below WARN_FRACTION of the limit
@@ -27,6 +32,17 @@ import sys
 
 WARN_FRACTION = 0.8
 LIMIT_PATH = "/proc/sys/fs/inotify/max_user_instances"
+# Exact count as root. Non-dumpable uid-owned processes (sd-pam, sshd, gpg-agent, the systemd
+# manager itself) hide their fd tables from an unprivileged reader, so the readable count is
+# only a lower bound: on 2026-12-08 it read 233 while the real usage was 511 of 1024. sudo is
+# passwordless on this host; where it is not available the lower bound is reported as UNKNOWN.
+ROOT_COUNT_SCRIPT = (
+    "uid=$1; total=0; "
+    "for p in /proc/[0-9]*; do "
+    "[ \"$(awk '/^Uid:/{print $2}' \"$p/status\" 2>/dev/null)\" = \"$uid\" ] || continue; "
+    "n=$(ls -l \"$p/fd\" 2>/dev/null | grep -c inotify); "
+    "total=$((total+n)); done; echo $total"
+)
 
 
 def read_limit(path: str = LIMIT_PATH) -> int | None:
@@ -97,8 +113,18 @@ def main(argv: list[str] | None = None) -> int:
     if unreadable < 0:
         print("UNKNOWN: cannot list /proc")
         return 3
-    # The user systemd manager is not readable from /proc (non-dumpable) and holds one
-    # inotify instance per active path unit (2026-12-06: 232 path units, 10 readable
+    exact = exact_instances()
+    if exact is not None:
+        fraction = exact / limit
+        line = (f"inotify instances {exact} of {limit} ({fraction:.0%}, exact as root); "
+                f"warn at {args.warn:.0%}")
+        if fraction >= args.warn:
+            print("FAIL: " + line + "; a new watcher can fail with EMFILE (2026-11-24, 2026-12-06 revive)")
+            return 2
+        print("OK: " + line)
+        return 0
+    # No privileged count: the user systemd manager is not readable from /proc (non-dumpable) and
+    # holds one inotify instance per active path unit (2026-12-06: 232 path units, 10 readable
     # instances). Its active path units are therefore a lower bound on the real count.
     paths = active_path_units()
     lower = max(used, paths) if paths is not None else used
@@ -131,6 +157,27 @@ def active_path_units() -> int | None:
     if out.returncode != 0:
         return None
     return sum(1 for line in out.stdout.splitlines() if line.strip())
+
+
+def exact_instances() -> int | None:
+    """Count every inotify instance of this uid by reading fd tables as root.
+
+    None when the privileged count is unavailable (no sudo, denied, timeout, garbage), so the
+    caller can fall back to the honest lower bound instead of trusting a partial number.
+    """
+    try:
+        out = subprocess.run(
+            ["sudo", "-n", "sh", "-c", ROOT_COUNT_SCRIPT, "sh", str(os.getuid())],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        return int(out.stdout.strip())
+    except ValueError:
+        return None
 
 
 if __name__ == "__main__":

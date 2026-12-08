@@ -7,6 +7,7 @@ does not depend on the host's real inotify holders.
 
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,10 @@ spec = importlib.util.spec_from_file_location(
 )
 headroom = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(headroom)
+
+# The autouse fixture stubs the privileged count so tests never touch the host's sudo; the tests
+# that exercise it restore the real function.
+REAL_EXACT_INSTANCES = headroom.exact_instances
 
 
 def make_proc(root: Path, holders: int, others: int = 0) -> Path:
@@ -40,8 +45,10 @@ def make_proc(root: Path, holders: int, others: int = 0) -> Path:
 
 @pytest.fixture(autouse=True)
 def no_systemd(monkeypatch):
-    # Default: the user manager's active path units are unknown; tests that need a count set it.
+    # Default: the user manager's active path units are unknown and the privileged count is
+    # unavailable; tests that need either set it.
     monkeypatch.setattr(headroom, "active_path_units", lambda: None)
+    monkeypatch.setattr(headroom, "exact_instances", lambda: None)
 
 
 def test_count_instances_counts_only_inotify_fds(tmp_path, monkeypatch):
@@ -112,3 +119,47 @@ def test_unknown_when_limit_unreadable(monkeypatch, capsys):
     monkeypatch.setattr(headroom, "read_limit", lambda *a, **k: None)
     assert headroom.main([]) == 3
     assert capsys.readouterr().out.startswith("UNKNOWN: cannot read")
+
+
+def test_exact_privileged_count_is_authoritative_and_can_fail(monkeypatch, capsys):
+    # Hidden holders no longer force UNKNOWN: the exact count decides OK and FAIL.
+    monkeypatch.setattr(headroom, "count_instances", lambda: (10, 4, ["1367:sd-pam"]))
+    monkeypatch.setattr(headroom, "exact_instances", lambda: 500)
+    monkeypatch.setattr(headroom, "read_limit", lambda *a, **k: 1024)
+    assert headroom.main([]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("OK: inotify instances 500 of 1024")
+    assert "exact as root" in out
+
+    monkeypatch.setattr(headroom, "exact_instances", lambda: 820)
+    assert headroom.main([]) == 2
+    assert capsys.readouterr().out.startswith("FAIL:")
+
+
+def test_exact_count_is_not_read_as_green_when_limit_unreadable(monkeypatch, capsys):
+    monkeypatch.setattr(headroom, "exact_instances", lambda: 500)
+    monkeypatch.setattr(headroom, "read_limit", lambda *a, **k: None)
+    assert headroom.main([]) == 3
+    assert capsys.readouterr().out.startswith("UNKNOWN: cannot read")
+
+
+def test_exact_instances_returns_none_when_sudo_is_denied(monkeypatch):
+    def denied(*a, **k):
+        return subprocess.CompletedProcess(a[0], 1, "", "sudo: a password is required")
+
+    monkeypatch.setattr(headroom.subprocess, "run", denied)
+    assert headroom.exact_instances() is None
+
+
+def test_exact_instances_passes_the_invoking_uid(monkeypatch):
+    monkeypatch.setattr(headroom, "exact_instances", REAL_EXACT_INSTANCES)
+    seen = {}
+
+    def capture(argv, **k):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(argv, 0, "42\n", "")
+
+    monkeypatch.setattr(headroom.subprocess, "run", capture)
+    assert headroom.exact_instances() == 42
+    assert seen["argv"][:3] == ["sudo", "-n", "sh"]
+    assert seen["argv"][-1] == str(os.getuid())
