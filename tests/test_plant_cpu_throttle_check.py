@@ -279,3 +279,54 @@ def test_visible_cpus_is_the_affinity_set_not_the_host_count(monkeypatch):
     monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0, 1, 2, 3})
     monkeypatch.setattr(os, "cpu_count", lambda: 16)
     assert throttle.visible_cpus() == 4
+
+
+def _fake_proc(tmp_path, pid, comm, argv):
+    entry = tmp_path / "proc" / str(pid)
+    entry.mkdir(parents=True)
+    (entry / "comm").write_text(comm + "\n")
+    (entry / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    return tmp_path / "proc"
+
+
+def test_consumer_line_names_the_processes_a_unit_holds(tmp_path, capsys):
+    # An opaque cgroup name (`a.service`) is useless to a human; the process names inside it are not.
+    state = tmp_path / "state.json"
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 10_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice_with_children(tmp_path, 1200, 700, 50_000_000, {"a.service": 70_000_000})
+    (d / "a.service" / "cgroup.procs").write_text("4242\n")
+    proc = _fake_proc(tmp_path, 4242, "python", ["python", "-m", "mishe_tauftauf.plant_tape", "--follow"])
+    assert throttle.process_hint(str(d), "a.service", proc=str(proc)) == " (plant_tape)"
+
+
+def test_process_hint_names_a_script_by_basename_and_dedupes():
+    # Direct unit tests: no dependence on which processes this host happens to run.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp) / "slice"
+        (d / "u.scope").mkdir(parents=True)
+        (d / "u.scope" / "cgroup.procs").write_text("11\n12\n13\n")
+        for pid, comm, argv in [(11, "python3", ["python3", "tools/network_view.py"]),
+                               (12, "python3", ["python3", "tools/network_view.py"]),
+                               (13, "arecord", ["arecord", "-q"])]:
+            entry = Path(tmp) / "proc" / str(pid)
+            entry.mkdir(parents=True)
+            (entry / "comm").write_text(comm + "\n")
+            (entry / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+        assert throttle.process_hint(str(d), "u.scope", proc=str(Path(tmp) / "proc")) == " (network_view.py, arecord)"
+
+
+def test_unreadable_unit_processes_are_omitted_not_an_error(tmp_path, capsys):
+    # A pid that vanished (no /proc entry) still reports the unit's CPU share, unnamed.
+    state = tmp_path / "state.json"
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 10_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice_with_children(tmp_path, 1200, 700, 50_000_000, {"a.service": 70_000_000})
+    (d / "a.service" / "cgroup.procs").write_text("999999999\n")
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "busiest units: a.service 1.0 cpu" in out

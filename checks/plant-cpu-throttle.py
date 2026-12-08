@@ -144,7 +144,8 @@ def _usage_usec(directory: str) -> int | None:
     return None
 
 
-def top_consumers(previous: dict, current: dict, now: float, limit: int = 3) -> str | None:
+def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
+                  slice_dir: str | None = None) -> str | None:
     """The busiest children between the previous sample and `now`, or None without samples."""
     before = previous.get("children")
     after = current.get("children")
@@ -161,7 +162,52 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3) -> 
     rows.sort(reverse=True)
     if not rows or rows[0][0] <= 0:
         return None
-    return ", ".join(f"{name} {cpu:.1f} cpu" for cpu, name in rows[:limit] if cpu > 0)
+    return ", ".join(f"{name}{process_hint(slice_dir, name) if slice_dir else ''} {cpu:.1f} cpu"
+                     for cpu, name in rows[:limit] if cpu > 0)
+
+
+def process_hint(slice_dir: str, unit: str, limit: int = 2, proc: str = "/proc") -> str:
+    """` (name1, name2)` naming the processes a unit holds, or "" when unreadable.
+
+    A cgroup name like `tmux-spawn-fa597c50-….scope` says nothing to a human reading the
+    FAIL line; the process names inside it (`plant_tape`) say what to inspect. An
+    interpreter's comm is just `python`, so its script or `-m` module is named instead:
+    measured here 2026-12-08, the busiest pane was `python -m mishe_tauftauf.plant_tape`.
+    Best-effort: an unreadable unit or pid is omitted, never an error, and only the unit
+    name is stored in the state.
+    """
+    try:
+        with open(os.path.join(slice_dir, unit, "cgroup.procs")) as handle:
+            pids = handle.read().split()
+    except OSError:
+        return ""
+    names = []
+    for pid in pids:
+        name = _process_name(proc, pid)
+        if name and name not in names:
+            names.append(name)
+        if len(names) >= limit:
+            break
+    return f" ({', '.join(names)})" if names else ""
+
+
+def _process_name(proc: str, pid: str) -> str | None:
+    """The comm, or for a python interpreter the script basename or `-m` module."""
+    try:
+        with open(os.path.join(proc, pid, "comm")) as handle:
+            comm = handle.read().strip()
+        with open(os.path.join(proc, pid, "cmdline"), "rb") as handle:
+            argv = [part.decode("utf-8", "replace") for part in handle.read().split(b"\0") if part]
+    except OSError:
+        return None
+    if comm.startswith("python") and argv:
+        rest = argv[1:]
+        for index, arg in enumerate(rest):
+            if arg == "-m" and index + 1 < len(rest):
+                return rest[index + 1].rsplit(".", 1)[-1]
+            if not arg.startswith("-"):
+                return os.path.basename(arg)
+    return comm or None
 
 STATE_KEYS = ("at", "nr_periods", "nr_throttled", "throttled_usec")
 
@@ -206,7 +252,8 @@ def quota_cpus(quota: str | None) -> float | None:
 
 
 def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
-           quota: str | None = None, pressure: dict[str, float] | None = None) -> tuple[int, str]:
+           quota: str | None = None, pressure: dict[str, float] | None = None,
+           slice_dir: str | None = None) -> tuple[int, str]:
     """Return (exit code, line) for the sample `current` taken at wall time `now`.
 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
@@ -234,7 +281,7 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
             f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
-    consumers = top_consumers(previous, current, now)
+    consumers = top_consumers(previous, current, now, slice_dir=slice_dir)
     detail = f"; busiest units: {consumers}" if consumers else ""
     used = current.get("usage_usec")
     before = previous.get("usage_usec")
@@ -283,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
     code, line = decide(previous, current, now, cpus=visible_cpus(), quota=quota,
-                        pressure=read_pressure(slice_dir))
+                        pressure=read_pressure(slice_dir), slice_dir=slice_dir)
     save_state(args.state, {"at": now, **current, "cpu_max": quota})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
