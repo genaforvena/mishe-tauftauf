@@ -124,9 +124,10 @@ def test_red_line_says_how_many_episodes_make_the_count():
 
 
 def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
-    # 2026-12-08 04:0xZ: swap-out ran 702 MiB in the hour while swap-in stayed 66 MiB and the
-    # root swap file grew 7.63 -> 7.91 GB. The band line gave no way to tell paging pressure
-    # from a dirty-inode stall; the swap counters are already in the probe log for exactly this.
+    # 2026-12-08 04:0xZ: swap-out ran 115 MiB in the hour (8.3 pages/s) while 62 MiB came back
+    # in, and around each 1 s+ probe the swap-out in +/-30 s was 0 MiB. (An earlier note said
+    # 702 MiB; that read KiB as MiB.) Paging is a possible driver of the band, not a measured
+    # one, so the line carries the counters and a reader can tell pressure from a dirty inode.
     recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
     swaps = [{"event": "swap", "at": NOW - W - 10, "pswpin": 1000, "pswpout": 5000},
              {"event": "swap", "at": NOW - 5, "pswpin": 1384, "pswpout": 6484}]
