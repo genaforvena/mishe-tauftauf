@@ -72,13 +72,38 @@ def test_fresh_but_repeating_unit_is_red(check):
     # 2026-12-08: bssh-human-typed-relay.service failed every 5 min for days; each failure was
     # fresh at a sample, so the age test alone read GREEN and no signal named it.
     listing = "bssh-human-typed-relay.service loaded failed failed Relay\n"
-    journal = ("bssh-human-typed-relay.service: Failed with result 'exit-code'.\n" * 3
-               + "rtail-wake@rerun.service: Failed with result 'exit-code'.\n")
+    journal = ("1796750000 bssh-human-typed-relay.service: Failed with result 'exit-code'.\n"
+               "1796750300 bssh-human-typed-relay.service: Failed with result 'exit-code'.\n"
+               "1796750600 bssh-human-typed-relay.service: Failed with result 'exit-code'.\n"
+               "1796750300 rtail-wake@rerun.service: Failed with result 'exit-code'.\n")
     run = fake_run(listing, {"bssh-human-typed-relay.service": str(9000 * 1_000_000)}, journal=journal)
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
     assert code == 2
-    assert "bssh-human-typed-relay.service x3" in line
+    assert "bssh-human-typed-relay.service x3 over 10 min" in line
     assert "rtail-wake@rerun.service" not in line      # not a failed unit here: never invented
+
+
+def test_two_failures_a_window_apart_are_red_by_span(check):
+    # A slower timer gives fewer than min_repeats lines in the window, but the span is direct
+    # evidence the failure is continuous: the bssh relay at 49 runs a week sat exactly at 3.
+    listing = "slow.service loaded failed failed Slow\n"
+    journal = ("1796750000 slow.service: Failed with result 'exit-code'.\n"
+               "1796750700 slow.service: Failed with result 'exit-code'.\n")
+    run = fake_run(listing, {"slow.service": str(9000 * 1_000_000)}, journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "slow.service x2 over 12 min" in line
+
+
+def test_two_failures_seconds_apart_stay_green(check):
+    # Retry noise inside one run is not a repeating failure: only the span separates them.
+    listing = "noisy.service loaded failed failed Noisy\n"
+    journal = ("1796750000 noisy.service: Failed with result 'exit-code'.\n"
+               "1796750005 noisy.service: Failed with result 'exit-code'.\n")
+    run = fake_run(listing, {"noisy.service": str(9000 * 1_000_000)}, journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 0
+    assert line.startswith("GREEN")
 
 
 def test_fresh_unit_without_repeats_is_green(check):

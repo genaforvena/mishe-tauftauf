@@ -13,13 +13,14 @@ a check file absent from its release), so it re-entered failed 17 times in one h
 older than --max-age at a sample: the age test alone said GREEN while the unit had been failing
 continuously for days, had no OnFailure signal, and was not in unit-restart-churn's watched set. A
 unit whose current failure is not older than --max-age is therefore RED when the journal shows its
-identical failure line at least --min-repeats times inside --repeat-window seconds.
+identical failure line at least --min-repeats times inside --repeat-window seconds, or spans at
+least --repeat-span seconds (its first and last failure inside the window).
 
 It reads only ``systemctl --user list-units --state=failed``, each unit's
 ``InactiveEnterTimestampMonotonic`` (the time it entered the failed state, on the monotonic clock
 measured against /proc/uptime), and, for units that are not old, the journal's repeated failure
-lines. It does not reset anything: a reset would erase the state the operator and the journal still
-need. Journal evidence is the record.
+lines with their timestamps. It does not reset anything: a reset would erase the state the operator
+and the journal still need. Journal evidence is the record.
 
 Exit status:
   0  no failed user unit is older than --max-age, or repeating (GREEN)
@@ -34,6 +35,11 @@ import subprocess
 import sys
 
 REPEAT_WINDOW_SECONDS = 900
+#: How far apart a unit's first and last failure inside the window must be to count as repeating.
+#: A fixed repeat count alone misses a slower timer: at one run per 300 s, a 900 s window holds at
+#: most three failures (the bssh relay at 49 runs a week was exactly 3, one short sample from GREEN).
+#: Kept above one retry pair (two failures seconds apart) and below two timer periods.
+REPEAT_SPAN_SECONDS = 700
 MIN_REPEATS = 3
 #: The journal's own phrasing for a unit's run ending badly; counted per unit over the window.
 FAILURE_MARK = ": Failed with result"
@@ -75,34 +81,56 @@ def failed_since_monotonic(run, unit: str) -> float | None:
         return None
 
 
-def failure_repeats(run, units: list[str], window: float) -> dict[str, int] | None:
-    """How many times each unit failed inside ``window`` seconds, or None when the journal is unreadable.
+def failure_repeats(run, units: list[str], window: float) -> dict[str, list[int]] | None:
+    """Each unit's failure times (epoch seconds) inside ``window``, or None when the journal is unreadable.
 
     A unit that re-enters failed from a timer is never old at a sample, so the age test alone cannot
     see it. The journal's per-unit ``Failed with result`` line is the record of each run ending badly;
-    counting it is the only evidence on disk that the failure is continuous rather than fresh.
+    its timestamps are the only evidence on disk of how long the failure has been continuous.
     """
-    res = run(["journalctl", "--user", "--since", f"-{int(window)}s", "--no-pager", "-o", "cat"])
+    res = run(["journalctl", "--user", "--since", f"-{int(window)}s", "--no-pager",
+               "-o", "short-unix"])
     if res.returncode != 0:
         return None
-    counts = {name: 0 for name in units}
+    times = {name: [] for name in units}
     for line in res.stdout.splitlines():
         if FAILURE_MARK not in line:
             continue
-        name = line.partition(FAILURE_MARK)[0].strip()   # "unit.service: Failed with result ..."
-        if name in counts:
-            counts[name] += 1
-    return counts
+        stamp, _, rest = line.partition(" ")
+        # "short-unix" is "<stamp> <host> <ident>[pid]: unit: Failed with result ..." and the
+        # plain-cat fixture starts at the unit, so the unit is the last token before the mark.
+        head = rest.partition(FAILURE_MARK)[0].split()
+        name = head[-1] if head else None
+        if name not in times:
+            continue
+        try:
+            times[name].append(int(float(stamp)))
+        except ValueError:
+            continue        # a line without its timestamp is not evidence of when it failed
+    return times
+
+
+def is_repeating(stamps: list[int], min_repeats: int = MIN_REPEATS,
+                 min_span: float = REPEAT_SPAN_SECONDS) -> bool:
+    """Whether one unit's failure times show a continuous failure, not one fresh event.
+
+    A count alone misses a slow timer (a 5-minute unit gives at most three lines in a 900 s window):
+    the span between the first and last failure inside the window is the direct evidence that the
+    unit kept failing, and it does not depend on the timer's period.
+    """
+    return len(stamps) >= min_repeats or (len(stamps) >= 2 and max(stamps) - min(stamps) >= min_span)
 
 
 def classify(units: dict[str, float | None], uptime: float, max_age: float,
-             repeats: dict[str, int | None] | None = None,
-             min_repeats: int = MIN_REPEATS) -> tuple[int, str]:
+             repeats: dict[str, list[int] | None] | None = None,
+             min_repeats: int = MIN_REPEATS,
+             min_span: float = REPEAT_SPAN_SECONDS) -> tuple[int, str]:
     """Return (exit code, line) for failed units mapped to the boot-relative second they failed at.
 
-    ``repeats`` maps a failed unit to how often it failed inside the repeat window (None when the
+    ``repeats`` maps a failed unit to its failure times inside the repeat window (None when the
     journal could not be read). A unit younger than ``max_age`` is still RED when it repeated at
-    least ``min_repeats`` times: a timer-driven unit that fails every run never ages.
+    least ``min_repeats`` times or its failures span ``min_span`` seconds: a timer-driven unit that
+    fails every run never ages.
     """
     if not units:
         return 0, "GREEN: no failed user unit"
@@ -110,9 +138,14 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     ages = {name: uptime - since for name, since in units.items() if since is not None}
     old = sorted(((age, name) for name, age in ages.items() if age > max_age), reverse=True)
     repeats = repeats or {}
-    repeating = sorted(((count, name) for name, count in repeats.items()
-                        if isinstance(count, int) and count >= min_repeats
-                        and (name not in ages or ages[name] <= max_age)), reverse=True)
+    repeating = []
+    for name, stamps in repeats.items():
+        if stamps is None or (name in ages and ages[name] > max_age):
+            continue
+        if is_repeating(stamps, min_repeats, min_span):
+            span = max(stamps) - min(stamps) if stamps else 0
+            repeating.append((len(stamps), span, name))
+    repeating.sort(reverse=True)
     causes = []
     if old:
         shown = ", ".join(f"{name} {age / 60:.0f} min" for age, name in old[:12])
@@ -120,14 +153,14 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
         causes.append(f"{len(old)} failed user unit(s) older than {max_age / 60:.0f} min not reset: "
                       f"{shown}{more}; the failure reports for these were lost or never ran")
     if repeating:
-        shown = ", ".join(f"{name} x{count}" for count, name in repeating[:12])
+        shown = ", ".join(f"{name} x{count} over {span / 60:.0f} min" for count, span, name in repeating[:12])
         causes.append(f"{len(repeating)} failed user unit(s) repeating (each failure younger than "
                       f"{max_age / 60:.0f} min, so the age test alone called them fresh): {shown}")
     if causes:
         return 2, "RED: " + "; ".join(causes)
     if unknown:
         return 3, f"UNKNOWN: failed user unit(s) without a failure timestamp: {', '.join(unknown)}"
-    unmeasured = sorted(name for name, count in repeats.items() if count is None)
+    unmeasured = sorted(name for name, stamps in repeats.items() if stamps is None)
     if unmeasured:
         return 3, (f"UNKNOWN: {len(units)} failed user unit(s) younger than {max_age / 60:.0f} min, "
                    f"but the journal is unreadable so a repeating failure cannot be ruled out: "
@@ -138,7 +171,8 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
 
 def sample(run, uptime: float | None, max_age: float,
            repeat_window: float = REPEAT_WINDOW_SECONDS,
-           min_repeats: int = MIN_REPEATS) -> tuple[int, str]:
+           min_repeats: int = MIN_REPEATS,
+           min_span: float = REPEAT_SPAN_SECONDS) -> tuple[int, str]:
     if uptime is None:
         return 3, "UNKNOWN: /proc/uptime is unreadable"
     names = failed_units(run)
@@ -147,11 +181,11 @@ def sample(run, uptime: float | None, max_age: float,
     units = {name: failed_since_monotonic(run, name) for name in names}
     # Only units the age test would call fresh need the journal: an old unit is RED anyway.
     fresh = [name for name, since in units.items() if since is not None and uptime - since <= max_age]
-    repeats: dict[str, int | None] | None = None
+    repeats: dict[str, list[int] | None] | None = None
     if fresh:
-        counts = failure_repeats(run, fresh, repeat_window)
-        repeats = {name: None for name in fresh} if counts is None else counts
-    return classify(units, uptime, max_age, repeats, min_repeats)
+        times = failure_repeats(run, fresh, repeat_window)
+        repeats = {name: None for name in fresh} if times is None else times
+    return classify(units, uptime, max_age, repeats, min_repeats, min_span)
 
 
 def _run(args):
@@ -166,10 +200,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="seconds of journal searched for repeated failures (default 900)")
     parser.add_argument("--min-repeats", type=int, default=MIN_REPEATS,
                         help="failures of one unit inside the window that make it RED (default 3)")
+    parser.add_argument("--repeat-span", type=float, default=REPEAT_SPAN_SECONDS,
+                        help="seconds between a unit's first and last failure inside the window "
+                             "that make it RED regardless of count (default 600)")
     args = parser.parse_args(argv)
     try:
         code, line = sample(_run, read_uptime(), args.max_age, args.repeat_window,
-                            args.min_repeats)
+                            args.min_repeats, args.repeat_span)
     except (OSError, subprocess.SubprocessError) as error:
         code, line = 3, f"UNKNOWN: {error}"
     print(line)
