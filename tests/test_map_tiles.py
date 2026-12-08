@@ -933,6 +933,24 @@ def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(
                     "(need 20d) — hand-set only")
 
 
+
+def test_learned_prior_line_fails_closed_on_a_malformed_night_cell(tmp_path):
+    """A malformed night cell is not silently dropped while the line reads cases.
+
+    The docstring promises malformed evidence stays UNKNOWN. Skipping a cell
+    whose held-out counts are not numbers let the line print the remaining
+    well-formed hours as if the artifact were sound, which is the one reading
+    a reader cannot distinguish from a clean artifact.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=True, aggregate=81)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["by_hour_utc"]["22"] = {
+        "heldout_n": "bogus", "heldout_days": 20, "p_active": 0.9, "beats_hand_set": True}
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_line(site, NOW) == (
+        "learned night prior (bedroom) UNKNOWN (malformed night hour cell)")
+
+
 def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=64)
     doc = json.loads(path.read_text())

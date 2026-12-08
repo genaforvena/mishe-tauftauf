@@ -1253,11 +1253,19 @@ def learned_prior_line(site, now):
                 continue
             # map_render.room_prior returns a learned value only for a cell that also
             # carries a numeric p_active, so a cell without one is not a usable hour
-            # whatever its held-out counts say.
-            if (_num(cell.get("heldout_n")) and _num(cell.get("heldout_days"))
-                    and _num(cell.get("p_active"))):
-                counts.append((cell.get("heldout_n"), cell.get("heldout_days"),
-                               cell.get("beats_hand_set")))
+            # whatever its held-out counts say. An absent count is that kind of
+            # incomplete cell; a count that is present but not a number is malformed
+            # evidence, and skipping it would let the line report the remaining hours
+            # as a sound artifact, so it fails closed instead.
+            fields = ("heldout_n", "heldout_days", "p_active")
+            for field in fields:
+                value = cell.get(field)
+                if field in cell and not _num(value):
+                    return prefix + " UNKNOWN (malformed night hour cell)"
+            if not all(_num(cell.get(field)) for field in fields):
+                continue
+            counts.append((cell.get("heldout_n"), cell.get("heldout_days"),
+                           cell.get("beats_hand_set")))
     if not counts:
         return prefix + " UNKNOWN (no held-out night hour/day counts in priors artifact)"
     largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))
