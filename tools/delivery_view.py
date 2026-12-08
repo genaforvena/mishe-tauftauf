@@ -805,6 +805,38 @@ def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, li
     return out
 
 
+def owed_owner_line(backlog: list[dict], now: float, limit: int = 4) -> str | None:
+    """Owed requests grouped by role, oldest first, with each owner's count and oldest wait.
+
+    The backlog is per-owner work: only that role can re-enqueue over the current pin, so a
+    reader needs to know who is owed and for how long, not just one sha-sorted sample. A row
+    with no ``created_at`` contributes a count but no wait, and the line says how many waits
+    are UNKNOWN rather than printing a zero. None when nothing is owed.
+    """
+    groups: dict[str, list[float | None]] = {}
+    for row in backlog:
+        at = row.get("created_at")
+        groups.setdefault(str(row.get("role") or "?"), []).append(
+            at if type(at) in (int, float) else None)
+    if not groups:
+        return None
+    ranked = []
+    for role, stamps in groups.items():
+        known = [s for s in stamps if s is not None]
+        ranked.append((role, len(stamps), min(known) if known else None,
+                       len(stamps) - len(known)))
+    ranked.sort(key=lambda item: (item[2] is None, item[2] or 0.0, item[0]))
+    parts = []
+    for role, count, oldest, unknown in ranked[:limit]:
+        age = f"oldest {fmt_s(now - oldest)}" if oldest is not None else "oldest UNKNOWN"
+        parts.append(f"{role} {count} ({age})")
+    if len(ranked) > limit:
+        parts.append(f"+{len(ranked) - limit} more roles")
+    missing = sum(item[3] for item in ranked)
+    return ("  owed by owner: " + ", ".join(parts)
+            + (f"; {missing} row(s) UNKNOWN age" if missing else ""))
+
+
 def wrong_pin_failures(recoveries: list[dict]) -> dict[str, int] | None:
     """Wrong-pin consumer failures by recorded phase, independent of rollback-probe outcome.
 
@@ -1060,6 +1092,9 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         backlog = sorted(owed["owed"], key=lambda r: r["spec"].get("sha") or "")
         lines.append(f"  delivery requests owed (failed, target not on the pin): {len(backlog)}"
                      + ("" if backlog else "  every failed request's change is already live"))
+        by_owner = owed_owner_line(backlog, now)
+        if by_owner:
+            lines.append(by_owner)
         # The count is the backlog; the rows are a bounded sample, so say what is cut.
         shown = backlog[:4]
         for row in shown:

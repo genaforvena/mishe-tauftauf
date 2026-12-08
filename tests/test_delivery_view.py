@@ -286,6 +286,19 @@ def test_a_reconciled_request_is_not_owed_again(tmp_path):
     assert [r["spec"]["sha"] for r in out["owed"]] == ["d" * 40]
 
 
+def test_owed_owner_line_groups_by_role_oldest_first_and_keeps_unknown_age_visible():
+    backlog = [
+        {"role": "health", "created_at": 1000.0},
+        {"role": "health", "created_at": 500.0},
+        {"role": "rust-plan", "created_at": 800.0},
+        {"role": "genome"},
+    ]
+    line = view.owed_owner_line(backlog, now=2000.0)
+    assert line == ("  owed by owner: health 2 (oldest 25m00s), rust-plan 1 (oldest 20m00s),"
+                    " genome 1 (oldest UNKNOWN); 1 row(s) UNKNOWN age")
+    assert view.owed_owner_line([], now=2000.0) is None
+
+
 def test_restore_error_reports_the_stage_before_the_rollback_probe(tmp_path):
     rolled = record(phase="UNKNOWN", delivered_at=None, reviewed_at=None,
                     failure="pin observation failed", rollback_at=2700.0,
