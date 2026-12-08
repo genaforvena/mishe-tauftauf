@@ -248,7 +248,6 @@ def test_settlement_alone_is_not_historical_analysis(tmp_path):
 
 
 def test_wake_file_key_strips_each_wake_file_suffix():
-    from pathlib import Path
     from mishe_tauftauf.work_boundary import wake_file_key, wake_role
 
     assert wake_file_key(Path('wake-witness-12.prompt.md')) == 'wake-witness-12'
