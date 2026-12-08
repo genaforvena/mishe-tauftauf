@@ -844,10 +844,12 @@ def rebind_spans(backlog: list[dict], repo: Path, pin: str | None) -> dict | Non
     every commit the pin gained since. A target one commit ahead is a trivial rebind; one
     thousands ahead carries thousands of unrelated commits, and its owner must decide
     whether to re-enqueue it, re-do only its paths, or reconcile it as superseded.
-    Counts are per distinct target sha, deduplicated across request rows.
+    Counts are per distinct target sha, deduplicated across request rows. A target with no
+    merge-base with the pin is counted ``unrelated`` instead: its whole history would
+    otherwise read as "ahead" commits, which is not rebind work.
 
-    None when there is no pin, the backlog is empty, or git cannot answer for one target:
-    a partial distribution would look complete.
+    None when there is no pin, the backlog is empty, or git cannot answer for one related
+    target: a partial distribution would look complete.
     """
     if not pin or not backlog:
         return None
@@ -855,8 +857,17 @@ def rebind_spans(backlog: list[dict], repo: Path, pin: str | None) -> dict | Non
                    if isinstance(row["spec"].get("sha"), str) and row["spec"]["sha"]})
     if not shas:
         return None
-    aheads, behinds = [], []
+    aheads, behinds, unrelated = [], [], 0
     for sha in shas:
+        # A shallow or squashed checkout can leave a target with no common ancestor at
+        # all. `rev-list pin..sha` then counts the target's whole history as "ahead",
+        # which reads like a normal rebind backlog. Count it apart instead.
+        base = git(repo, "merge-base", pin, sha)[0]
+        if base == 1:
+            unrelated += 1
+            continue
+        if base != 0:
+            return None
         code, ahead = git(repo, "rev-list", "--count", f"{pin}..{sha}")
         if code != 0 or not ahead.strip().isdigit():
             return None
@@ -865,19 +876,31 @@ def rebind_spans(backlog: list[dict], repo: Path, pin: str | None) -> dict | Non
             return None
         aheads.append(int(ahead))
         behinds.append(int(behind))
-    return {"targets": len(shas), "ahead_min": min(aheads), "ahead_max": max(aheads),
+    if not aheads:
+        return {"targets": len(shas), "unrelated": unrelated}
+    return {"targets": len(shas), "unrelated": unrelated,
+            "ahead_min": min(aheads), "ahead_max": max(aheads),
             "behind_min": min(behinds), "behind_max": max(behinds),
             "trivial": sum(1 for a in aheads if a <= 1)}
 
 
 def rebind_span_line(spans: dict) -> str:
-    """One line: the smallest and largest target spans and how many are a one-commit rebind."""
+    """One line: the smallest and largest target spans and how many are a one-commit rebind.
+
+    A target with no merge-base is named apart: its "ahead" count would be its whole
+    history, not rebind work, so it never enters the range.
+    """
+    unrelated = spans.get("unrelated", 0)
+    apart = f"; {unrelated} unrelated to the pin (no merge-base, not a rebind)" if unrelated else ""
+    if "ahead_min" not in spans:
+        return f"  owed targets vs pin: {spans['targets']} distinct{apart}"
     ahead = (f"{spans['ahead_min']}" if spans["ahead_min"] == spans["ahead_max"]
              else f"{spans['ahead_min']}-{spans['ahead_max']}")
     behind = (f"{spans['behind_min']}" if spans["behind_min"] == spans["behind_max"]
               else f"{spans['behind_min']}-{spans['behind_max']}")
     return (f"  owed targets vs pin: {spans['targets']} distinct, ahead {ahead} commit(s),"
-            f" behind {behind}; {spans['trivial']} within one commit of the pin")
+            f" behind {behind}; {spans['trivial']} within one commit of the pin{apart}")
+
 
 
 def wrong_pin_failures(recoveries: list[dict]) -> dict[str, int] | None:

@@ -305,22 +305,56 @@ def test_rebind_spans_counts_distinct_targets_once_and_names_both_bounds():
     answers = {f"pin..{'a' * 40}": "1", f"{'a' * 40}..pin": "550",
                f"pin..{'b' * 40}": "2365", f"{'b' * 40}..pin": "550"}
     saved = view.git
-    view.git = lambda repo, *args: (0, answers.get(args[-1], ""))
+    view.git = lambda repo, *args: ((0, "base") if args[0] == "merge-base"
+                                    else (0, answers.get(args[-1], "")))
     try:
         spans = view.rebind_spans(backlog, Path("/nope"), "pin")
     finally:
         view.git = saved
-    assert spans == {"targets": 2, "ahead_min": 1, "ahead_max": 2365,
+    assert spans == {"targets": 2, "unrelated": 0, "ahead_min": 1, "ahead_max": 2365,
                      "behind_min": 550, "behind_max": 550, "trivial": 1}
     assert view.rebind_span_line(spans) == (
         "  owed targets vs pin: 2 distinct, ahead 1-2365 commit(s), behind 550;"
         " 1 within one commit of the pin")
 
 
+def test_rebind_spans_names_an_unrelated_target_apart_from_the_range():
+    """A shallow or squashed tree has no merge-base: its whole history is not rebind work."""
+    backlog = [{"spec": {"sha": "a" * 40}}, {"spec": {"sha": "b" * 40}}]
+    saved = view.git
+
+    def fake(repo, *args):
+        if args[0] == "merge-base":
+            return (0, "base") if args[2] == "a" * 40 else (1, "")
+        return (0, {"pin.." + "a" * 40: "2", "a" * 40 + "..pin": "9"}.get(args[-1], "1006"))
+    view.git = fake
+    try:
+        spans = view.rebind_spans(backlog, Path("/nope"), "pin")
+    finally:
+        view.git = saved
+    assert spans == {"targets": 2, "unrelated": 1, "ahead_min": 2, "ahead_max": 2,
+                     "behind_min": 9, "behind_max": 9, "trivial": 0}
+    assert "1 unrelated to the pin (no merge-base, not a rebind)" in view.rebind_span_line(spans)
+
+
+def test_rebind_spans_with_only_unrelated_targets_prints_no_phony_range():
+    backlog = [{"spec": {"sha": "b" * 40}}]
+    saved = view.git
+    view.git = lambda repo, *args: (1, "") if args[0] == "merge-base" else (0, "1006")
+    try:
+        spans = view.rebind_spans(backlog, Path("/nope"), "pin")
+    finally:
+        view.git = saved
+    assert spans == {"targets": 1, "unrelated": 1}
+    assert view.rebind_span_line(spans) == (
+        "  owed targets vs pin: 1 distinct; 1 unrelated to the pin (no merge-base, not a rebind)")
+
+
 def test_rebind_spans_is_unknown_rather_than_partial():
     backlog = [{"spec": {"sha": "a" * 40}}, {"spec": {"sha": "b" * 40}}]
     saved = view.git
-    view.git = lambda repo, *args: (0, "1") if args[-2] == "a" * 40 else (128, "")
+    view.git = lambda repo, *args: (0, "base") if args[0] == "merge-base" else (
+        (0, "1") if args[-2] == "a" * 40 else (128, ""))
     try:
         assert view.rebind_spans(backlog, Path("/nope"), "pin") is None
     finally:
