@@ -71,6 +71,22 @@ def test_parked_roles(tmp_path):
         dispositions.set_disposition(tmp_path, "x", "parked", "o", "e", ttl=10)
 
 
+def test_parked_key_and_kind_must_agree(tmp_path):
+    # 2026-12-08: `set parked:ROLE known` stored an answer that parked() read as the role being
+    # absent while active(ROLE) found nothing. Only park() may write a parked: key.
+    with pytest.raises(ValueError, match="parked: key is a parked record"):
+        dispositions.set_disposition(tmp_path, "parked:demo", "known", "o", "e", ttl=10, now=T0)
+    with pytest.raises(ValueError, match="parked: key is a parked record"):
+        dispositions.set_disposition(tmp_path, "parked:demo", "benign", "o", "e", ttl=10, now=T0)
+    with pytest.raises(ValueError, match="key is parked:ROLE"):
+        dispositions.set_disposition(tmp_path, "demo", "parked", "o", "e", ttl=10, now=T0, role="demo")
+    with pytest.raises(ValueError, match="key is parked:ROLE"):
+        dispositions.set_disposition(tmp_path, "parked:other", "parked", "o", "e", ttl=10, now=T0, role="demo")
+    assert dispositions.listing(tmp_path) == []
+    dispositions.park(tmp_path, "demo", "o", "e", ttl=10, now=T0)
+    assert dispositions.parked(tmp_path, "demo", now=T0 + 1)
+
+
 
 def test_malformed_parked_record_never_parks_a_role(tmp_path):
     """Witness 127059 controlled failure: a parked record missing owner/evidence,

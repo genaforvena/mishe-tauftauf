@@ -274,13 +274,19 @@ def test_parked_role_before_current_red_turn_still_answers_it(tmp_path, monkeypa
 
 
 def test_non_parked_record_under_parked_key_cannot_answer_signal(tmp_path, monkeypatch):
+    """A parked:mic record that is not parked must not answer mic on the reader's side.
+
+    The writer now refuses this (set_disposition, 2026-12-08), so the record is
+    written directly: the reader must still stay safe against one already on disk.
+    """
     _clear_systemctl(monkeypatch)
-    from mishe_tauftauf import dispositions
     home, sigdir = site(tmp_path, {"mic": {**register_entry(), "reoffer": 3600.0}})
     turned = NOW - 3 * MAX_AGE
     observed(sigdir, "mic", value=None, state="UNKNOWN", at=turned, seen=NOW - 60)
-    dispositions.set_disposition(home, "parked:mic", "known", "operator", "not a parked record",
-                                 ttl=7200, now=turned - 60)
+    (home / "dispositions").mkdir(parents=True, exist_ok=True)
+    (home / "dispositions" / "parked_mic.json").write_text(json.dumps(
+        {"key": "parked:mic", "kind": "known", "owner": "operator",
+         "evidence": "not a parked record", "created": turned - 60, "recheck_at": turned + 7140}))
     code, report = mod.run(home, NOW, sigdir=sigdir)
     assert code == 2
     assert any(c.startswith("ignored: mic") for c in report["causes"])

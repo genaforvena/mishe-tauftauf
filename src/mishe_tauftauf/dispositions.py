@@ -56,8 +56,17 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
     if not 0 < ttl <= 30 * 24 * 3600:
         raise ValueError("ttl must be positive and at most 30 days")
     now = time.time() if now is None else now
-    if (kind == "parked") != bool(role):
-        raise ValueError("a parked record names its role, and only a parked record does")
+    parking = "parked:"
+    if kind == "parked":
+        # A parked record is read as "this role is intentionally absent" (parked, parked_roles,
+        # signal-coverage's parked lookup), so it must name its role and sit under parked:ROLE.
+        if not role or key != "parked:" + role:
+            raise ValueError("a parked record names its role, and its key is parked:ROLE")
+    elif role or key[:len(parking)] == parking:
+        # The reverse mistake: an answer for a role stored under parked:ROLE reads as the role
+        # being absent and answers nothing about it (smoked 2026-12-08: parked() True,
+        # active(ROLE) None). Only park() writes this key.
+        raise ValueError("a parked: key is a parked record; an answer for a role uses its bare name")
     record = {"key": key, "kind": kind, "owner": owner, "evidence": evidence,
               "created": now, "recheck_at": now + ttl}
     if role:
