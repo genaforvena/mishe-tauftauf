@@ -138,6 +138,12 @@ mishe signal observe failed-mishe-wake-docs-service GREEN
 ```
 
 Clearing without a repair is the failure this system is built to make visible.
+
+The `OnFailure` report is itself a unit, so it can time out under load and lose the
+failure it was meant to record. The `failed-unit-residue` duty (under health) is the
+net for that case: a user unit still in the failed state an hour after it failed turns
+RED and names the unit and its age. It only reads systemd; it resets nothing, so the
+journal stays the record.
 `resolvers.json` in the site home overrides which role resolves which unit.
 
 A fault that cannot be repaired yet, or one whose answer is known, is *dispositioned*
