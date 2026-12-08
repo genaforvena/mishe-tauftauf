@@ -1478,6 +1478,10 @@ def review(home, identity):
         rollback_available=record.get("rollback_available"),
         observation_argv=record.get("observe_argv"),
         observation_code=(record.get("observe") or {}).get("code"),
+        # The reviewer asked whether the observed consumer state was checked;
+        # the output the probe printed is that evidence. Bounded so a noisy probe
+        # cannot blow the reviewer request budget.
+        observation_output=str(((record.get("observe") or {}).get("output") or ""))[-20000:],
         revert_argv=[sys.executable,"-m","mishe_tauftauf","--home",str(home),"release","revert","--id",identity],
     )
     try:

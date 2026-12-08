@@ -418,6 +418,7 @@ def test_ordinary_review_supplies_retained_recovery_evidence(tree,monkeypatch):
     assert recovery["previous"]==old
     assert recovery["observation_argv"]==["probe"]
     assert recovery["observation_code"]==0
+    assert recovery["observation_output"]=="ok"
     assert recovery["rollback_available"] is True
     assert recovery["revert_argv"][-2:]==["--id",identity]
     assert "delivery_plan" not in seen["patch"]
