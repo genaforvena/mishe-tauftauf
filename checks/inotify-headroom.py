@@ -13,6 +13,14 @@ On 2026-12-08 the unprivileged lower bound read 233 while the real count was 511
 of 1024, so without root the count is a lower bound and, when anything is
 hidden, the verdict is UNKNOWN rather than GREEN.
 
+The lower bound has a second blind spot: it cannot see instances held by
+processes that are not running now. The user manager hands instances back as
+units stop, so right after an EMFILE burst the live count can sit well below the
+level that just failed (2026-12-06: 17 EMFILE lines, then about 480 of 1024 live).
+A successful kernel allocation is therefore a floor: if the user journal has an
+EMFILE line within the last FLOOR_WINDOW seconds, the verdict is at least RED,
+whatever the live count says. The journal scan is bounded to that window.
+
 The limit was later raised to 1024 and EMFILE still recurred (2026-12-06,
 mishe-wake-operator.path and mishe-wake-health.path), so the warn fraction is 0.8
 rather than 0.85: exhausting the last fifth of the budget is a known failure, not
@@ -32,6 +40,12 @@ import sys
 
 WARN_FRACTION = 0.8
 LIMIT_PATH = "/proc/sys/fs/inotify/max_user_instances"
+# A successful inotify allocation is a floor on the real usage: right after an EMFILE burst the
+# manager has already released the instances of the units that stopped, so the live count can sit
+# far below the level that just failed (2026-12-06: 17 EMFILE lines, then ~480 of 1024 live).
+# The user journal is the only retained record of those lines, so it is scanned, bounded.
+FLOOR_WINDOW = 6 * 3600
+JOURNAL_MATCH = "Failed to allocate inotify fd"
 # Exact count as root. Non-dumpable uid-owned processes (sd-pam, sshd, gpg-agent, the systemd
 # manager itself) hide their fd tables from an unprivileged reader, so the readable count is
 # only a lower bound: on 2026-12-08 it read 233 while the real usage was 511 of 1024. sudo is
@@ -104,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="override the kernel limit (used to exercise the RED path)")
     parser.add_argument("--warn", type=float, default=WARN_FRACTION,
                         help="fraction of the limit at which the signal goes RED")
+    parser.add_argument("--floor-window", type=int, default=FLOOR_WINDOW,
+                        help="seconds to look back for an inotify EMFILE line (0 disables)")
     args = parser.parse_args(argv)
     limit = args.limit if args.limit is not None else read_limit()
     if not limit or limit <= 0:
@@ -114,6 +130,12 @@ def main(argv: list[str] | None = None) -> int:
         print("UNKNOWN: cannot list /proc")
         return 3
     exact = exact_instances()
+    # The EMFILE floor decides first: right after a burst the live count can be far below the
+    # level that just failed, so a fresh failure line outranks any OK-looking live number.
+    floor, journal_read = emfile_floor(args.floor_window)
+    if floor:
+        print(f"FAIL: {floor}; a new watcher can fail with EMFILE (2026-11-24, 2026-12-06 revive)")
+        return 2
     if exact is not None:
         fraction = exact / limit
         line = (f"inotify instances {exact} of {limit} ({fraction:.0%}, exact as root); "
@@ -121,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
         if fraction >= args.warn:
             print("FAIL: " + line + "; a new watcher can fail with EMFILE (2026-11-24, 2026-12-06 revive)")
             return 2
+        if not journal_read:
+            print("UNKNOWN: " + line + f"; the journal was not readable, so an EMFILE burst "
+                  f"within {args.floor_window}s cannot be ruled out")
+            return 3
         print("OK: " + line)
         return 0
     # No privileged count: the user systemd manager is not readable from /proc (non-dumpable) and
@@ -140,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         # A readable count can undercount while uid-owned processes are hidden; do not call it GREEN.
         print("UNKNOWN: " + line + "; hidden holders make this a lower bound only")
         return 3
+    if not journal_read:
+        print("UNKNOWN: " + line + f"; the journal was not readable, so an EMFILE burst "
+              f"within {args.floor_window}s cannot be ruled out")
+        return 3
     print("OK: " + line)
     return 0
 
@@ -157,6 +187,32 @@ def active_path_units() -> int | None:
     if out.returncode != 0:
         return None
     return sum(1 for line in out.stdout.splitlines() if line.strip())
+
+
+def emfile_floor(window: int) -> tuple[str | None, bool]:
+    """(newest inotify EMFILE line in the last ``window`` seconds, whether the journal was read).
+
+    A successful kernel allocation is a floor: after an EMFILE burst units stop and their
+    instances are released, so the live count can read well below the level that just failed.
+    The journal is the only retained record of the failure, so this is the evidence that the
+    live number cannot provide. ``(None, True)`` means no line in the window; ``(None, False)``
+    means the journal could not be read, so a burst cannot be ruled out.
+    """
+    if window <= 0:
+        return None, True
+    try:
+        out = subprocess.run(
+            ["journalctl", "--user", f"--since=-{window}s", "-g", JOURNAL_MATCH,
+             "-o", "short-iso", "--no-pager"],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None, False
+    # journalctl exits 1 when nothing matches; any other code means the journal was unreadable.
+    if out.returncode not in (0, 1):
+        return None, False
+    lines = [line for line in out.stdout.splitlines() if JOURNAL_MATCH in line]
+    return (lines[-1].strip() if lines else None), True
 
 
 def exact_instances() -> int | None:

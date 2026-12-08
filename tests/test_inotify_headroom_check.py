@@ -22,6 +22,7 @@ spec.loader.exec_module(headroom)
 # The autouse fixture stubs the privileged count so tests never touch the host's sudo; the tests
 # that exercise it restore the real function.
 REAL_EXACT_INSTANCES = headroom.exact_instances
+REAL_EMFILE_FLOOR = headroom.emfile_floor
 
 
 def make_proc(root: Path, holders: int, others: int = 0) -> Path:
@@ -45,10 +46,11 @@ def make_proc(root: Path, holders: int, others: int = 0) -> Path:
 
 @pytest.fixture(autouse=True)
 def no_systemd(monkeypatch):
-    # Default: the user manager's active path units are unknown and the privileged count is
-    # unavailable; tests that need either set it.
+    # Default: the user manager's active path units are unknown, the privileged count is
+    # unavailable and the journal was read with no EMFILE line; tests that need any of them set it.
     monkeypatch.setattr(headroom, "active_path_units", lambda: None)
     monkeypatch.setattr(headroom, "exact_instances", lambda: None)
+    monkeypatch.setattr(headroom, "emfile_floor", lambda window: (None, True))
 
 
 def test_count_instances_counts_only_inotify_fds(tmp_path, monkeypatch):
@@ -163,3 +165,61 @@ def test_exact_instances_passes_the_invoking_uid(monkeypatch):
     assert headroom.exact_instances() == 42
     assert seen["argv"][:3] == ["sudo", "-n", "sh"]
     assert seen["argv"][-1] == str(os.getuid())
+
+
+def test_recent_emfile_outranks_an_ok_live_count(monkeypatch, capsys):
+    # 2026-12-06: the live count fell back after the burst; the journal line is the proof it failed.
+    monkeypatch.setattr(headroom, "exact_instances", lambda: 10)
+    monkeypatch.setattr(headroom, "read_limit", lambda *a, **k: 1024)
+    monkeypatch.setattr(headroom, "emfile_floor",
+                        lambda window: ("2026-12-06T11:47:52+00:00 systemd[1359]: Failed to allocate inotify fd: Too many open files", True))
+    assert headroom.main([]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("FAIL: 2026-12-06T11:47:52")
+    assert "EMFILE" in out
+
+
+def test_unreadable_journal_is_never_green(monkeypatch, capsys):
+    # Without the journal an EMFILE burst cannot be ruled out, so a low live count is not GREEN.
+    monkeypatch.setattr(headroom, "exact_instances", lambda: 10)
+    monkeypatch.setattr(headroom, "read_limit", lambda *a, **k: 1024)
+    monkeypatch.setattr(headroom, "emfile_floor", lambda window: (None, False))
+    assert headroom.main([]) == 3
+    out = capsys.readouterr().out
+    assert out.startswith("UNKNOWN:")
+    assert "journal was not readable" in out
+
+
+def test_emfile_floor_reads_the_bounded_journal_and_reports_its_newest_line(monkeypatch):
+    monkeypatch.setattr(headroom, "emfile_floor", REAL_EMFILE_FLOOR)
+    seen = {}
+
+    def capture(argv, **k):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(
+            argv, 0,
+            "2026-12-06T11:45:15+00:00 systemd[1359]: Failed to allocate inotify fd: Too many open files\n"
+            "unrelated line\n"
+            "2026-12-06T11:47:52+00:00 systemd[1359]: Failed to allocate inotify fd: Too many open files\n",
+            "")
+
+    monkeypatch.setattr(headroom.subprocess, "run", capture)
+    line, read_ok = headroom.emfile_floor(21600)
+    assert read_ok is True
+    assert line.startswith("2026-12-06T11:47:52")
+    assert "--since=-21600s" in seen["argv"]
+
+
+def test_emfile_floor_no_match_is_read_but_empty(monkeypatch):
+    monkeypatch.setattr(headroom, "emfile_floor", REAL_EMFILE_FLOOR)
+    # journalctl exits 1 when nothing matches; that is an empty window, not an unreadable journal.
+    monkeypatch.setattr(headroom.subprocess, "run",
+                        lambda argv, **k: subprocess.CompletedProcess(argv, 1, "-- No entries --\n", ""))
+    assert headroom.emfile_floor(21600) == (None, True)
+
+
+def test_emfile_floor_failed_journal_is_unread(monkeypatch):
+    monkeypatch.setattr(headroom, "emfile_floor", REAL_EMFILE_FLOOR)
+    monkeypatch.setattr(headroom.subprocess, "run",
+                        lambda argv, **k: subprocess.CompletedProcess(argv, 2, "", "Failed to open journal"))
+    assert headroom.emfile_floor(21600) == (None, False)
