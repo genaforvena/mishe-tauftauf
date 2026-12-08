@@ -111,8 +111,12 @@ warning rather than a failure verdict. Its completion receipt clears it from the
 reading. The detector also warns when a recently
 written stream belongs to a wake at least 25 minutes old with no yield command or completion receipt.
 That is an early warning ahead of that candidate's hard cap; this site's route table currently ranges
-from 2100 to 4200 seconds. A RED alone does not mean the long investigation is wasted. A missing or
-invalid start time on such an active non-overflowing stream is UNKNOWN.
+from 2100 to 4200 seconds. The hit names the stream's assistant turns, prose characters and repeated
+tool calls, because length alone does not separate a busy wake from a loop: over the 72 h of receipts
+to 2026-12-08 20:00Z, 97 wakes ran 25 min or more and 68 yielded (every scanned yielding stream had
+prose and none repeated calls), while 17 of the 28 cut ones wrote no prose. A RED alone does not mean
+the long investigation is wasted. A missing or invalid start time on such an active non-overflowing
+stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
