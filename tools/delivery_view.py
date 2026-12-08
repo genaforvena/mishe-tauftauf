@@ -262,7 +262,7 @@ def _paired_wake_spans(events: list[dict] | None) -> list[tuple[str, str, str, f
 
 
 def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str, dict[str, float]] | None:
-    """Attribute hold-wait fence coverage to the wakes that supplied it, by candidate, role and origin.
+    """Attribute hold-wait fence coverage to the wakes that supplied it, by candidate, role, origin and end.
 
     Only a wake with a paired select/outcome span counts: a bare select is a start, not evidence
     that the wake held the lock for any interval. Each overlap is clipped to one fence, so a
@@ -272,15 +272,19 @@ def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str,
     wakes were already running when the wait began (the exclusive lock must drain them under
     today's gate), ``quiet-poll start`` wakes grabbed the shared lock during the poll and extended
     it (what the 120 s patience suppresses), and ``after hold`` should be empty while the hold
-    stands. Returns None when no hold-wait fence has a measured holder, so a broken ledger stays
-    UNKNOWN instead of reading as an empty distribution.
+    stands. ``by_end`` splits them by how the holder ended (``yielded``, ``timeout``, or the
+    recorded outcome verbatim), so the share that was an engine cut rather than completed work
+    stays visible. Returns None when no hold-wait fence has a measured holder, so a broken
+    ledger stays UNKNOWN instead of reading as an empty distribution.
     """
     spans = _paired_wake_spans(events)
     if not spans:
         return None
+    outcomes = _wake_outcomes(events)
     by_candidate: dict[str, float] = {}
     by_role: dict[str, float] = {}
     by_origin: dict[str, float] = {}
+    by_end: dict[str, float] = {}
     distinct: list[int] = []
     for rec in delivered:
         fence = stages(rec)["wake_wait_s"]
@@ -301,11 +305,13 @@ def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str,
             origin = ("pre-existing" if a < ws else
                       "quiet-poll start" if a < poll_end else "after hold")
             by_origin[origin] = by_origin.get(origin, 0.0) + overlap
+            end = outcomes.get(wake, {}).get("outcome") or "UNKNOWN"
+            by_end[end] = by_end.get(end, 0.0) + overlap
         if holders:
             distinct.append(len(holders))
     if not by_candidate:
         return None
-    return {"by_candidate": by_candidate, "by_role": by_role,
+    return {"by_candidate": by_candidate, "by_role": by_role, "by_end": by_end,
             "by_origin": by_origin, "distinct": distinct}
 
 
@@ -1060,6 +1066,7 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                 lines.append(_holder_line("role", holders["by_role"]))
                 lines.append(_holder_line(f"holder origin ({patience_text} patience)",
                                           holders["by_origin"], limit=3))
+                lines.append(_holder_line("holder end", holders["by_end"], limit=3))
                 d = holders["distinct"]
                 lines.append(f"  distinct wakes per hold-wait fence: mean {sum(d) / len(d):.1f}"
                              f" (max {max(d)}), {len(d)} fences")

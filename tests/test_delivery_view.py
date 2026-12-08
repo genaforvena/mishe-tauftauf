@@ -878,6 +878,19 @@ def test_fence_holders_splits_holder_seconds_by_wake_origin():
     assert out["distinct"] == [3]
 
 
+def test_fence_holders_splits_holder_seconds_by_how_the_holder_ended():
+    # A cut wake and a yielded one both hold the lock; only the ending tells them apart.
+    held = record(waiting_since=2010.0, activation_started_at=3010.0)
+    events = [
+        _holder_event("w1", "select", 1900.0, "genome", "model-a"),
+        _holder_event("w2", "select", 2600.0, "pub", "model-b"),
+        _holder_event("w1", "outcome", 2500.0, "genome", "model-a", outcome="timeout"),
+        _holder_event("w2", "outcome", 2900.0, "pub", "model-b", outcome="yielded"),
+    ]
+    out = view.fence_holders(events, [held])
+    assert out["by_end"] == {"timeout": 490.0, "yielded": 300.0}
+
+
 def test_fence_holders_ignores_a_select_without_an_outcome():
     held = record(waiting_since=2010.0, activation_started_at=3010.0)
     events = [_holder_event("w1", "select", 2000.0, "genome", "model-a")]
