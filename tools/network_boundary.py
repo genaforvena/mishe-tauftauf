@@ -710,7 +710,9 @@ def device_ping_steady_history(rows, name, now, horizon=3600.0, gap=None):
     we do not have: it records None rather than being dropped, and the window can then say how many
     readings it is looking at instead of flattening a timed-out probe into a fast number. A gap
     longer than `gap` between two rows means the producer was not running (a quiet host, a paused
-    plant), so the rows on either side are not one series and the older one is left out.
+    plant), so the rows on either side are not one series: only the newest run is returned, because
+    that is the series the current trend describes. Walking oldest-first and stopping at the first
+    gap used to return the OLD run and discard the fresh one (review of f37dd8f4, 2026-12-08).
     """
     gap = DEVICE_GAP_S if gap is None else gap
     usable = [row for row in rows
@@ -722,7 +724,7 @@ def device_ping_steady_history(rows, name, now, horizon=3600.0, gap=None):
     values, previous = [], None
     for row in sorted(usable, key=lambda row: row["ts"]):
         if previous is not None and row["ts"] - previous > gap:
-            break  # the series restarted: readings before the break are not this one
+            values = []  # the series restarted: readings before the break are not this one
         previous = row["ts"]
         result = (row.get("devices") or {}).get(name)
         result = result if isinstance(result, dict) else {}

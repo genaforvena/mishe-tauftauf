@@ -322,14 +322,17 @@ def test_spaced_trend_counts_a_missing_pass_as_missing(monkeypatch, tmp_path):
 
 def test_spaced_trend_breaks_across_a_producer_gap(monkeypatch, tmp_path):
     """A quiet host leaves a gap longer than the run interval; that is a new series, so the older
-    readings are left out rather than drawn as one calm trend."""
+    readings are left out rather than drawn as one calm trend. The kept series must be the NEW one:
+    both runs lie inside the hour horizon, so returning the old run still reads "3 of the last 3"
+    and the old max (review of f37dd8f4, 2026-12-08)."""
     now = 10_000.0
-    old = spaced_rows(now - 4000.0, 3, [19.9, 20.0, 20.1])
+    old = spaced_rows(now - 2000.0, 3, [19.9, 20.0, 20.1])
     fresh = spaced_rows(now, 3, [110.0, 120.0, 115.0])
     point_at(monkeypatch, tmp_path, old + fresh)
     line = view.devices_line(now=now)
     assert "3 of the last 3 readings" in line
     assert "max 120 ms" in line
+    assert "max 20 ms" not in line
 
 
 def test_spaced_trend_is_absent_for_a_device_without_the_pass(monkeypatch, tmp_path):
