@@ -15,6 +15,9 @@ MONTHS = {m: i for i, m in enumerate(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
 LINE = re.compile(r"(?P<label>Current session|Current week \(all models\)): "
                   r"(?P<used>\d{1,3})% used"
+                  # Elapsed-time annotations the native report adds (observed 2026-12-08):
+                  # "· 7m of 5h" in the session line, "· day 7 of 7" in the week line.
+                  r"(?: · (?:\d+h )?\d+m of 5h| · day \d of 7)?"
                   r"(?: · resets (?P<month>[A-Z][a-z]{2}) "
                   r"(?P<day>\d{1,2}), (?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?"
                   r"(?P<period>am|pm) \(UTC\))?")

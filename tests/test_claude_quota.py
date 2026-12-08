@@ -26,6 +26,20 @@ def test_native_usage_without_inference():
     assert row["reset_precision_seconds"] == 60
 
 
+def test_elapsed_time_and_day_annotations_are_accepted():
+    # Exact native text observed 2026-12-08T15:07Z, which the strict regex rejected.
+    from mishe_tauftauf.claude_quota_text import read_usage
+    r = report()
+    r["result"] = ("You are currently using your subscription to power your Claude Code usage\n\n"
+                   "Current session: 5% used · 7m of 5h · resets Nov 6, 8pm (UTC)\n"
+                   "Current week (all models): 87% used · day 7 of 7 · resets Nov 11, 3am (UTC)\n")
+    now = datetime(2026, 11, 6, 15, 30, tzinfo=timezone.utc).timestamp()  # 4h30m before the 8pm reset
+    row = read_usage(json.dumps(r), now=now)
+    assert row["state"] == "FRESH"
+    assert row["five_hour"]["used_percentage"] == 5
+    assert row["seven_day"]["used_percentage"] == 87
+
+
 @pytest.mark.parametrize("change", [dict(local_command="other"), dict(num_turns=1),
     dict(duration_api_ms=1), dict(modelUsage={"haiku": {}}), dict(total_cost_usd=.01),
     dict(is_error=True), dict(usage={}), dict(usage=dict(input_tokens=1)),
