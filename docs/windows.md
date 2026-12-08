@@ -17,12 +17,15 @@ one is `genome`, running on a Claude model):
 The wake log has no mind. It shows every role's wakes as they start, settle and report, whichever
 engine and model ran them. The lines it writes are `WAKE`, `MODEL`, `SETTLED` and `OUTPUT`.
 
-A `WAKE` line appears only after a model has been selected and the wake-start record has been
-written. That record names the actual engine and model; a pending dispatch with no model is not
-shown as started. If routing falls through before the engine runs, the tape appends a `MODEL` line
-with the current state, including `model: none ran` when every candidate was refused. `SETTLED` and
-`OUTPUT` name the last model that actually ran, or `none ran`; a wake that ends without any model
-evidence stays `UNKNOWN`.
+A `WAKE` line appears once the wake-start record is written, and waits up to five minutes
+for a model: while no model is selected yet, a start with no settlement is held back. After
+that grace it is shown anyway, with `model UNKNOWN` rather than an invented name. The model
+name comes from the router's current selection, so a wake shows the model it is running on
+now, not only the first one selected. While a wake runs and its router state changes (a
+fallback, or a new selection), the tape appends a `MODEL` line with the current state,
+including `model: none ran` when every candidate was refused. `SETTLED` and `OUTPUT` name
+the last model that actually ran, or `none ran`; a wake that ends without any model evidence
+stays `UNKNOWN`.
 
 ![The wake log: wake, settled and output blocks for several roles](screens/wakes-window.png)
 
