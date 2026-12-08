@@ -188,6 +188,27 @@ def test_transcribe_does_not_stack_nice_on_the_unit_nice(tmp_path, monkeypatch):
     assert seen["session"] is True
 
 
+def test_transcribe_caps_whisper_threads(tmp_path, monkeypatch):
+    # whisper.cpp defaults to 4 threads; the tiny model costs more CPU that way
+    # (2.41 vs 1.65 CPU-s measured), and this host is shared and throttled.
+    ah = load()
+    seen = {}
+
+    class Done:
+        returncode = 0
+
+        def communicate(self, timeout=None):
+            return "ok", ""
+
+    def fake_popen(argv, **kw):
+        seen["argv"] = argv
+        return Done()
+
+    monkeypatch.setattr(ah.subprocess, "Popen", fake_popen)
+    ah.transcribe(tmp_path / "a.wav", "vocab", "ru")
+    assert seen["argv"][-2:] == ["-t", ah.WHISPER_THREADS]
+
+
 def test_transcribe_timeout_kills_the_whole_group_and_leaves_no_orphan(tmp_path, monkeypatch):
     # Regression: subprocess.run(timeout=) killed only the wrapper; its flock
     # waiter survived and later ran whisper for nobody.

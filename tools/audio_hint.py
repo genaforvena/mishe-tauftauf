@@ -214,6 +214,12 @@ LANGS = ("ru", "en")  # pinned, never "auto": base on real English collapsed to 
 
 WHISPER_TIMEOUT_S = 120
 
+# whisper.cpp defaults to `-t 4` here, but the tiny spot model is mostly serial:
+# on sample-jfk.wav (5 reps) 4 threads cost 2.41 CPU-s and 1 thread 1.65 CPU-s
+# for the same text (wall 1.22 vs 1.70 s). On a 4-core host shared with the
+# plants slice, the extra CPU delays every pass, so one thread is the default.
+WHISPER_THREADS = "1"
+
 
 def transcribe(path: Path, prompt: str, lang: str, model: Path = MODEL) -> str:
     if lang not in LANGS:
@@ -227,7 +233,7 @@ def transcribe(path: Path, prompt: str, lang: str, model: Path = MODEL) -> str:
     # cap, then ran whisper for nobody once the lock freed (orphan waiters).
     proc = subprocess.Popen(
         [WHISPER, "-m", str(model), "-f", str(path), "-l", lang,
-         "--prompt", prompt, "-np", "-nt"],
+         "--prompt", prompt, "-np", "-nt", "-t", WHISPER_THREADS],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
         start_new_session=True)
     try:
