@@ -209,6 +209,67 @@ def test_report_counts_wrong_pin_failures_by_cause_not_probe_outcome(tmp_path):
     assert "rolled-back/UNKNOWN 2" in text
     assert "wrong-pin consumer failures in window: 2 (rolled back 1, UNKNOWN phase 1)" in text
 
+
+def request(home, state="failed", sha="b" * 40, previous="a" * 40, error="",
+            role="field-review", created_at=1000.0):
+    path = home / "work" / "delivery-requests"
+    path.mkdir(parents=True, exist_ok=True)
+    row = {"id": f"req-{sha[:8]}-{state}", "state": state, "role": role, "created_at": created_at,
+           "error": error, "spec": {"sha": sha, "previous": previous}}
+    (path / f"{row['id']}.json").write_text(json.dumps(row), encoding="utf-8")
+    return row
+
+
+def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
+    # Two SHAs reachable from the fake repo, one not: git is stubbed to answer ancestry.
+    home = home_with(tmp_path, [record()])
+    live = request(home, sha="c" * 40)
+    owed = request(home, sha="d" * 40)
+    queued = request(home, state="queued", sha="e" * 40)
+    delivered = request(home, state="delivered", sha="f" * 40)
+    reachable = {live["spec"]["sha"]}
+    monkeypatch_git = view.git
+    view.git = lambda repo, *args: (0, "") if args[-2] in reachable else (1, "")
+    try:
+        rows, unreadable = view.load_requests(home)
+        out = view.owed_requests(rows, tmp_path, "pin")
+    finally:
+        view.git = monkeypatch_git
+    assert unreadable == 0
+    assert [r["spec"]["sha"] for r in out["owed"]] == [owed["spec"]["sha"]]
+    assert [r["spec"]["sha"] for r in out["queued"]] == [queued["spec"]["sha"]]
+    assert delivered["spec"]["sha"] not in json.dumps(out)
+
+
+def test_owed_requests_is_unknown_without_a_pin(tmp_path):
+    home = home_with(tmp_path, [record()])
+    request(home, sha="d" * 40)
+    rows, _ = view.load_requests(home)
+    assert view.owed_requests(rows, tmp_path, None) is None
+
+
+def test_a_torn_request_file_is_unreadable_not_absent(tmp_path):
+    home = home_with(tmp_path, [record()])
+    request(home, sha="d" * 40)
+    (home / "work" / "delivery-requests" / "torn.json").write_text("{not json", encoding="utf-8")
+    rows, unreadable = view.load_requests(home)
+    assert len(rows) == 1 and unreadable == 1
+
+
+
+def test_a_reconciled_request_is_not_owed_again(tmp_path):
+    home = home_with(tmp_path, [record()])
+    request(home, sha="d" * 40)
+    reconciled = request(home, sha="e" * 40)
+    path = home / "work" / "delivery-requests" / f"{reconciled['id']}.json"
+    path.write_text(json.dumps(dict(reconciled, reconciliation={"by": "genome", "at": "2026-11-08T16:18Z"})),
+                    encoding="utf-8")
+    rows, _ = view.load_requests(home)
+    view.git = lambda repo, *args: (1, "")
+    out = view.owed_requests(rows, tmp_path, "pin")
+    assert [r["spec"]["sha"] for r in out["owed"]] == ["d" * 40]
+
+
 def test_restore_error_reports_the_stage_before_the_rollback_probe(tmp_path):
     rolled = record(phase="UNKNOWN", delivered_at=None, reviewed_at=None,
                     failure="pin observation failed", rollback_at=2700.0,

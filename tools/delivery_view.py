@@ -731,6 +731,62 @@ def windowed(records: list[dict], window_s: float, now: float) -> list[dict]:
     return [r for r in records if now - r["created_at"] <= window_s]
 
 
+def load_requests(home: Path) -> tuple[list[dict], int]:
+    """Delivery request rows, and how many request files could not be read.
+
+    The queue writes ``work/delivery-requests/<id>.json``; a torn or malformed file counts
+    as unreadable, never as absent.
+    """
+    rows, unreadable = [], 0
+    for path in sorted((home / "work" / "delivery-requests").glob("*.json")):
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            unreadable += 1
+            continue
+        if not isinstance(row, dict) or not isinstance(row.get("spec"), dict) \
+                or not isinstance(row.get("state"), str):
+            unreadable += 1
+            continue
+        rows.append(row)
+    return rows, unreadable
+
+
+def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, list[dict]] | None:
+    """Failed requests whose target commit is not contained in the pin, plus queued ones.
+
+    A request is bound to the pin its wake started from, so a promotion that moved the pin
+    before admission refuses it with a stale-previous error. Most such refusals are
+    harmless: the change is already live as an ancestor of the installed pin. The rest are
+    real backlog, and a still-queued request is a pending effect, not backlog. A row that
+    carries a ``reconciliation`` was already dispositioned by a named resolver; its
+    failure is preserved evidence, not owed work.
+
+    Ancestry is the only test: a change whose content reached main by another commit
+    (a re-applied or squashed history) reads as owed here even when it is live. Over-
+    reporting is the safe direction; the row's sha and subject are the evidence to check.
+
+    None when there is no pin or the checkout cannot answer ancestry: without a pin every
+    refusal would look owed, so it stays UNKNOWN.
+    """
+    if not pin or not repo.exists():
+        return None
+    out: dict[str, list[dict]] = {"owed": [], "queued": []}
+    for row in rows:
+        if row["state"] == "queued":
+            out["queued"].append(row)
+        elif row["state"] == "failed" and not row.get("reconciliation"):
+            sha = row["spec"].get("sha")
+            if not isinstance(sha, str) or not sha:
+                continue
+            code, _ = git(repo, "merge-base", "--is-ancestor", sha, pin)
+            if code == 1:
+                out["owed"].append(row)
+            elif code != 0:
+                return None
+    return out
+
+
 def wrong_pin_failures(recoveries: list[dict]) -> dict[str, int] | None:
     """Wrong-pin consumer failures by recorded phase, independent of rollback-probe outcome.
 
@@ -975,6 +1031,25 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                      " not on the pin")
     else:
         lines.append("no checked fix is waiting: the pin is at HEAD")
+    requests, unreadable_requests = load_requests(home)
+    owed = owed_requests(requests, repo, pin)
+    if unreadable_requests:
+        lines.append("  delivery requests: UNKNOWN"
+                     f" (unreadable request files: {unreadable_requests})")
+    if owed is None:
+        lines.append("  delivery requests owed: UNKNOWN (no pin or checkout to check ancestry)")
+    else:
+        backlog = sorted(owed["owed"], key=lambda r: r["spec"].get("sha") or "")
+        lines.append(f"  delivery requests owed (failed, target not on the pin): {len(backlog)}"
+                     + ("" if backlog else "  every failed request's change is already live"))
+        for row in backlog[:4]:
+            lines.append(f"    {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
+                         f" prev {str(row['spec'].get('previous', '?'))[:8]}"
+                         f" {str(row.get('error') or '')[:80]}")
+        queued = sorted(owed["queued"], key=lambda r: r.get("created_at") or 0.0)
+        for row in queued:
+            lines.append(f"  delivery request queued: {str(row['spec'].get('sha', '?'))[:8]}"
+                         f" {row.get('role') or '?'} since {fmt_ts(row.get('created_at'))}")
     in_flight = [r for r in records if r.get("phase") in ("checking", "waiting-for-wakes", "activating",
                                                           "review", "applying")]
     if in_flight:
