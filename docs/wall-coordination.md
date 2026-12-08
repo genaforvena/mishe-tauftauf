@@ -341,8 +341,11 @@ remains separate. Requests and results live under `SITE_HOME/work/delivery-reque
 `python3 tools/delivery_view.py --home SITE_HOME` sorts requests by what can still
 happen to them. *Owed* is a failed request whose target is not on the pin.
 *Queued* is a request still waiting whose `previous` is the installed pin: it can
-be admitted. *Superseded* is a queued request bound to any other pin: the
-consumer refuses it as stale before admission, so it is not work still coming.
+be admitted. A queued request bound to any other pin is split by whether its
+target is already on the pin: *live* means the target is contained in the pin,
+so nothing is owed; *superseded* means it never can be admitted and its owner
+must re-enqueue over the current pin. If the ancestry check cannot run, the
+whole report is UNKNOWN.
 Read a superseded row like a refusal (below) and never expect it to run.
 
 An interrupted request retains UNKNOWN and its admission record. Do not replay
