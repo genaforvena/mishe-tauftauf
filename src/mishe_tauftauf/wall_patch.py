@@ -352,6 +352,8 @@ def prepare(home, identity, paths, base=None):
 CONTEXT_EXCERPT_BYTES = 64_000  # at 12 000 twelve call-path modules were cut; at 48 000 wall.py still was
 CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
 MAX_REVIEW_REQUEST_BYTES = 1_750_000
+# Changed files at or below this size also carry their after-text next to the diff.
+MAX_CHANGED_AFTER_TEXT_BYTES = 65_536
 """Complete JSON transport ceiling, including full patch evidence and context.
 
 Claude rejected the 15a8b159 review at its 1M-token prompt limit. A replay of
@@ -862,7 +864,11 @@ def review(home, record):
         # empty diff, so without this the reviewer sees only its hash. For a changed
         # file the diff already carries the new bytes, and sending both repeated
         # 937 KB of after-text next to an 86 KB diff in the 1d2f45b9 review.
-        changes = {"after_text": "" if source_diff else texts["after"],
+        # A changed file keeps its full after-text when it is small: a hunk that calls
+        # a same-file helper (engine_router 4fa-era paced route) was otherwise judged
+        # `unknown` for missing PACE_MIN_WINDOW_MS/_is_num (01764e6c, 2026-12-08).
+        after_text = texts["after"] if not source_diff or len(texts["after"]) <= MAX_CHANGED_AFTER_TEXT_BYTES else ""
+        changes = {"after_text": after_text,
                    "modes": {key: values[key]["mode"] if values[key] else None for key in texts},
                    "hashes": {key: hashlib.sha256(text.encode()).hexdigest() for key, text in texts.items()},
                    "source_diff": source_diff}

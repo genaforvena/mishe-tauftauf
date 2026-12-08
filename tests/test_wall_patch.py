@@ -753,7 +753,7 @@ def test_review_body_carries_full_text_of_unchanged_dependency(tmp_path, monkeyp
     assert files["src/mishe_tauftauf/dependency.py"]["source_diff"] == ""
 
 
-def test_review_sends_after_text_only_without_a_diff(tmp_path, monkeypatch):
+def test_review_sends_after_text_for_small_changed_files(tmp_path, monkeypatch):
     # 1d2f45b9 overflowed MAX_REVIEW_REQUEST_BYTES: every changed file carried both
     # its full after-text and its diff. The diff already holds the new bytes.
     home, source, deployed = layout(tmp_path)
@@ -777,7 +777,8 @@ def test_review_sends_after_text_only_without_a_diff(tmp_path, monkeypatch):
         wall_patch.review(home, record)
     changed = seen["request"]["context"]["patch"]["files"]["src/mishe_tauftauf/example.py"]
     assert "+after" in changed["source_diff"]
-    assert changed["after_text"] == ""
+    # A small changed file also carries its full after-text (same-file helpers).
+    assert changed["after_text"] == "after\n"
     # The running tree equals the source tree here, so a runtime diff would repeat
     # source_diff; the old "same as source_diff" marker was not a diff at all.
     assert "runtime_diff" not in changed
