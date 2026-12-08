@@ -240,7 +240,14 @@ def evaluate(wakes_dir, now):
             elif overflowing:
                 hits.append(f"{wake}: {counts}")
             elif elapsed >= LONG_WAKE_S:
-                hits.append(f"{wake}: long-running wake without a yield command or completion receipt; "
+                # 72 h of receipts: 97 wakes ran 25 min or more and 68 yielded (69 with a result;
+                # every one of the 68 scanned streams carried prose and none repeated calls), while
+                # 17 of the 28 cut ones wrote no prose at all. Length alone is therefore not the
+                # loop: the hit asks a reader whether this wake is still making progress, and
+                # names the shape counts so they can answer from the stream.
+                hits.append(f"{wake}: long-running wake ({assistant_turns} assistant turn(s), "
+                            f"{prose_chars} prose char(s), {repeated_calls} repeated tool call(s)) "
+                            f"without a yield command or completion receipt; "
                             f"stream updated {age / 60:.0f} min ago")
         elif age > ACTIVE_S:
             outcome = "yield command seen" if yield_command else "no yield command seen"
