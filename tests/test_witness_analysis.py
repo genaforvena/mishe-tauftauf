@@ -16,6 +16,16 @@ def site(tmp_path):
     return home, entry.sequence
 
 
+def file_named_wake(home, role='witness', number=5):
+    """A wake as the current runtime records it: files under wakes/, no tape line."""
+    wakes = home / 'wakes'
+    wakes.mkdir(exist_ok=True)
+    key = f'wake-{role}-{number}'
+    (wakes / f'{key}.snapshot.json').write_text('{}')
+    (wakes / f'{key}.prompt.md').write_text('prompt')
+    return number
+
+
 def configure(home, tmp_path, response=None):
     worker = tmp_path / 'worker.py'
     calls = tmp_path / 'calls'
@@ -69,6 +79,27 @@ def test_invalid_wake_cannot_run_model(tmp_path):
     calls = configure(home, tmp_path)
     with pytest.raises(ValueError, match='witness wake'):
         advise(home, 1)
+    assert not calls.exists()
+
+
+def test_file_named_witness_wake_is_canonical(tmp_path):
+    # The observation-driven runtime writes wakes/ files and no `seed wake` line, so the
+    # advice check must accept that form; otherwise every current wake is refused.
+    from mishe_tauftauf.witness_analysis import advise
+    home, _ = site(tmp_path)
+    wake = file_named_wake(home)
+    calls = configure(home, tmp_path)
+    assert advise(home, wake)['wake'] == wake
+    assert calls.exists()
+
+
+def test_file_named_wake_of_another_role_is_refused(tmp_path):
+    from mishe_tauftauf.witness_analysis import advise
+    home, _ = site(tmp_path)
+    wake = file_named_wake(home, role='docs')
+    calls = configure(home, tmp_path)
+    with pytest.raises(ValueError, match='witness wake'):
+        advise(home, wake)
     assert not calls.exists()
 
 

@@ -292,6 +292,16 @@ def wake_time(key):
         return None
 
 
+def wake_role(key):
+    """The role a wake key names (``wake-ROLE-N``), or None when it is not a wake key."""
+    try:
+        prefix, role, number = key.rsplit("-", 2)
+        int(number)
+    except (ValueError, TypeError):
+        return None
+    return role if prefix == "wake" and role else None
+
+
 def snapshot_key(path):
     return path.name.removesuffix(".snapshot.json")
 

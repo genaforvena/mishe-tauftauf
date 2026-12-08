@@ -35,6 +35,7 @@ ANALYSES = {
     'unknown': 'Context is insufficient to choose; inspect the original evidence.',
 }
 from mishe_tauftauf.chat_protocol import decode_lifecycle
+from mishe_tauftauf.work_boundary import wake_role
 
 
 def _hash(value):
@@ -131,9 +132,27 @@ def snapshot(home: Path, cutoff: int) -> dict:
             'meaning': 'Suggest an investigation focus, not a defect verdict. The mind must read full evidence and honor its wake and tasks.'}
 
 
+def _wake_role(home: Path, wake: int) -> str | None:
+    """Who wake ``wake`` belongs to, from either form a wake leaves behind.
+
+    A legacy wake is a ``seed wake ROLE observation=N`` line on the tape. The current
+    observation-driven runtime appends no such line (the seed source's last entry is
+    sequence 296323, 2026-11-04), so it identifies a wake by the files it writes under
+    ``wakes/`` (``wake-ROLE-N.prompt.md`` / ``.snapshot.json``); ``wake_role`` reads that
+    name. Requiring only the tape form refused every current wake after the model load.
+    """
+    for entry in Feed(home).entries():
+        if entry.sequence == wake and (control := decode_lifecycle(entry)) and control.kind == 'wake':
+            return control.role
+    found = {wake_role(path.name.split('.')[0])
+             for path in (Path(home) / 'wakes').glob(f'wake-*-{wake}.*')}
+    if found:     # a recorded wake with no tape line: its file name is its identity
+        return found.pop() if len(found) == 1 else None
+    return None
+
+
 def advise(home: Path, wake: int, *, config_path: Path | None = None) -> dict:
-    entries = Feed(home).entries()
-    if not any(e.sequence == wake and (control := decode_lifecycle(e)) and control.kind == 'wake' and control.role == 'witness' for e in entries):
+    if _wake_role(home, wake) != 'witness':
         raise ValueError('not a canonical witness wake')
     with _lock(home) as directory:
         path = directory / f'{wake}.json'
