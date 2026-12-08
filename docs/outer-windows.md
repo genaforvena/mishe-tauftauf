@@ -648,14 +648,23 @@ server is bounded at 1G in an anonymous `run-*.scope`. A named `mishe-tmux-serve
 only while the server is launched through `systemd-run --scope`, so reading that name alone said
 UNKNOWN forever and watched nothing. `plant_boot.layout` now checks the live server's cgroup
 (`outer_server_scoped`) and, when it is outside the scope and `systemd-run` is available, restarts it
-under the scoped launch before recreating the windows, so a UI restart cannot put it back in the
+under the scoped launch. That restart kills the old server, and layout then creates only the windows
+it names itself (`op`, `budget`, `bash`, `mishe`, `android-body`): registry windows come back from
+the `tmux-restorer` duty (below) within five minutes, while ad-hoc windows and extra panes are lost.
+A UI restart therefore cannot put the server back in the
 uncapped unit. Without `systemd-run` it keeps the plain server rather than lose it. To see where a live
 server runs: `tmux -S /tmp/tmux-$(id -u)/default display -p '#{pid}'`, then `/proc/<pid>/cgroup`.
 
 The `tmux-restorer` duty is in place (every 300 s, `max_age` 900 s, resolver steward). It runs
 `tools/tmux_restore.py --apply`, so a missing or dead restorable window comes back without a hand. It
 exits 2 (RED) when a restore command failed and 3 (UNKNOWN) when the registry or its sessions cannot be
-read. Still open:
+read.
+
+The restorer is also the only recovery after a `migrate` restart of the outer server (see "The scope
+matters" above): only registry entries with `restore: true` come back, so an ad-hoc window or an extra
+pane in a registered window is gone for good unless someone re-creates it by hand.
+
+Still open:
 
 - Many inner `mind-view` windows are `pending-decision`; they are not restored until someone
   classifies them as per-duty or drops them.
