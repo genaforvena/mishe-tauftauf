@@ -632,7 +632,9 @@ whoever started it. `checks/plants-scope-memory-headroom.py` follows the live se
 unit name: it asks the default socket for the outer server's pid (then the inner plant socket), reads
 `/proc/<pid>/cgroup`, and reports the kernel's `memory.peak` against `memory.max` for every answering
 server, worst reading first. It is RED at 90% or more of the cap, GREEN below it, and UNKNOWN when a
-server is missing, its cgroup is unreadable, or its cgroup has no cap. The last case is the live one
+server is missing, its cgroup is unreadable, or its cgroup has no cap. In that last case it names the
+nearest ancestor with a numeric `memory.max` and that ancestor's allowance, which bounds the server
+but is not the server's own cap. The last case is the live one
 as of 2026-12-08: the outer server was started plainly and sits uncapped in `plant-mishe-ui.service`
 (peak 1.0G of unlimited), while the inner server is bounded at 1G in an anonymous `run-*.scope`
 (peak 77M, 8%). A named `mishe-tmux-server-plants.scope` exists only while the server is launched
