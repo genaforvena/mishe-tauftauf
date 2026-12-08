@@ -8,7 +8,7 @@ For a short journey through how a mind chooses and completes a piece of work,
 see [How a mind chooses what to do](how-a-mind-chooses.md).
 
 Mishe helps agents carry out recurring work in a shared codebase. It runs
-checks, wakes a role when its attention is needed, and keeps the work visible in
+checks, wakes a role (starts one turn of its mind) when its attention is needed, and keeps the work visible in
 shared notes and code changes. Each running installation is a *plant*.
 
 For example, a check that reports a new problem can change a signal and wake a
