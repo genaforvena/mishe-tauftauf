@@ -793,6 +793,32 @@ def test_review_rematerialises_a_pruned_source_tree(tree,monkeypatch):
     assert read_json(p.record_path(home,identity))["review"]["clear"] is True
 
 
+def test_review_rematerialises_a_pruned_previous_tree(tree,monkeypatch):
+    # The disk-budget prune also reclaims the previous release worktree. With
+    # it missing, every file became an unchanged entry carrying its full
+    # after_text and the request for 15a8b159 reached 2,159,780 bytes (844,328
+    # with the real before bytes), over the 1,750,000 review budget.
+    repo,home,old,sha=tree
+    site=repo/"core"; site.mkdir(); home.rename(site); home=site
+    source=p.materialize(home,repo,sha);previous=p.materialize(home,repo,old)
+    identity="pruned-previous"
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",
+        source=str(source),paths=["docs/page.md"],check=dict(output="pass",code=0),
+        review_pending=True,review_retry_state="exhausted"))
+    import shutil as _sh; _sh.rmtree(previous)  # the prune removed the previous worktree
+    seen={}
+    def reviewer(home_arg,patch):
+        seen["patch"]=patch;return dict(clear=True,response={})
+    monkeypatch.setattr(p.wall_patch,"review",reviewer)
+    monkeypatch.setattr(p,"config_paths",lambda *a:[])
+    p.review(home,identity)
+    entry=seen["patch"]["files"]["docs/page.md"]
+    import base64
+    assert entry["before"] is not None and entry["before"]!=entry["after"]
+    assert base64.b64decode(entry["before"]["bytes"])==b"old"
+    assert base64.b64decode(entry["after"]["bytes"]).startswith(b"new")
+
+
 def test_retry_ladder_advances_on_each_failed_attempt(tree,monkeypatch):
     # Gating the retry on review_retry_state alone latched after the first
     # scheduling and left review_retry_delay's eight attempts unreachable: the

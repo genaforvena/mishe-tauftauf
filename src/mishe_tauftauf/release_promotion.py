@@ -1437,7 +1437,14 @@ def review(home, identity):
         # ``add --force`` replaces it, and a plain ``add`` fails with
         # "already registered worktree".
         source=_rematerialize(Path(home),record["sha"])
+    # The disk-budget prune reclaims old release worktrees too. A missing
+    # previous tree made every file an unchanged entry carrying its full
+    # after_text, and the reviewer request for 15a8b159 grew to 2,159,780 bytes
+    # (844,328 with the real before bytes) past the 1,750,000 budget. Rebuild it
+    # from Git so the diff carries the before bytes.
     old=Path(home)/"releases"/record["previous"]
+    if not old.is_dir():
+        old=_rematerialize(Path(home),record["previous"])
     patch=dict(runtime=str(old),sha=record["sha"],tree=str(source),phase="ordinary-delivered-awaiting-review",test=record["check"],files={})
     log=Path(home)/"work/reviews"/f"{record['sha']}.test.txt"; log.parent.mkdir(parents=True,exist_ok=True)
     log.write_text(record["check"]["output"]); patch["test"]=dict(record["check"],log=str(log))
