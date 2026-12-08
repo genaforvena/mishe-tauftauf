@@ -353,7 +353,11 @@ CONTEXT_EXCERPT_BYTES = 64_000  # at 12 000 twelve call-path modules were cut; a
 CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
 MAX_REVIEW_REQUEST_BYTES = 1_750_000
 # Changed files at or below this size also carry their after-text next to the diff.
-MAX_CHANGED_AFTER_TEXT_BYTES = 65_536
+# 65_536 cut the rest of a changed file the reviewer named: 6ba7e300's
+# tools/map_tiles.py (75,871 bytes, 1,312-byte diff) was judged unknown for the
+# "rest of learned_prior_line" it could not see. 131_072 adds 216,698 bytes on
+# that record (request 460,017 -> 686,358), still inside MAX_REVIEW_REQUEST_BYTES.
+MAX_CHANGED_AFTER_TEXT_BYTES = 131_072
 """Complete JSON transport ceiling, including full patch evidence and context.
 
 Claude rejected the 15a8b159 review at its 1M-token prompt limit. A replay of

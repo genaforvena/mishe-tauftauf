@@ -784,6 +784,36 @@ def test_review_sends_after_text_for_small_changed_files(tmp_path, monkeypatch):
     assert "runtime_diff" not in changed
 
 
+def test_review_after_text_cap_is_a_boundary(tmp_path, monkeypatch):
+    # 6ba7e300 was judged unknown for the rest of a changed file the 65_536 cap
+    # cut. A file one byte over the cap still drops its after-text (the diff
+    # carries the new bytes); one at the cap keeps it.
+    home, source, deployed = layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    (home / "patch-review.json").write_text(json.dumps({"command": [sys.executable, "-c", "pass"]}))
+    seen = {}
+
+    def spy(command, encoded, timeout):
+        seen["request"] = json.loads(encoded.decode())
+        raise RuntimeError("stop after capture")
+
+    monkeypatch.setattr(wall_patch, "_worker", spy)
+    import base64
+    at_cap = "a" * (wall_patch.MAX_CHANGED_AFTER_TEXT_BYTES - len("after\n")) + "after\n"
+    for text, expect in ((at_cap, at_cap), (at_cap + "b", "")):
+        source.write_text(text)
+        record = wall_patch.status(home, "change")
+        record["files"]["src/mishe_tauftauf/example.py"]["after"] = {
+            "bytes": base64.b64encode(text.encode()).decode(), "mode": 0o644}
+        record["test"] = {"log": str(tmp_path / "test.log")}
+        (tmp_path / "test.log").write_text("ok\n")
+        with pytest.raises(RuntimeError, match="stop after capture"):
+            wall_patch.review(home, record)
+        changed = seen["request"]["context"]["patch"]["files"]["src/mishe_tauftauf/example.py"]
+        assert changed["after_text"] == expect
+
+
 def test_verify_refused_inside_the_wake_holding_the_dispatch_lock(tmp_path, monkeypatch):
     import fcntl
     from mishe_tauftauf.core.state import DispatchStore
