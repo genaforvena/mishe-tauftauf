@@ -155,6 +155,13 @@ binary entry (an image in a release) reaches the reviewer as a size-and-sha256
 marker instead of failing the whole review as a `review_error` (bc2e7941,
 cf64f762).
 
+Which files count as callers of a changed name is decided by
+`wall_patch._reference_index`. A file counts when it `from`-imports the name, reaches
+it as an attribute of a package submodule (`early_floor._own_cgroup` after
+`from mishe_tauftauf import early_floor`), or names it in an exact string constant
+(`monkeypatch.setattr(mod, "name", ...)`). A file that uses the bare name without
+importing it does not count.
+
 Each changed entry also carries its full after-text beside the diff
 when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (65 536 bytes); a larger
 file keeps only the diff, because the diff already holds its new bytes and both
