@@ -275,7 +275,8 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
     """
     counts: dict = {}
     open_at: dict = {}
-    for event in ledger_events(_dir(home) / LEDGER):
+    path = _dir(home) / LEDGER
+    for event in _ledger_rows(path) if path.is_file() else []:
         key, wake = event.get("key"), event.get("wake")
         if not key:
             continue
@@ -493,28 +494,34 @@ def rank_candidates(candidates: list, tally: dict) -> list:
     return [c for _, c in sorted(enumerate(candidates), key=score)]
 
 
-_OUTCOME_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), outcome rows)
+_LEDGER_ROWS_CACHE: dict = {}  # ledger path -> ((st_mtime_ns, st_size), decoded rows)
 
 
-def _outcome_rows(path: Path) -> list:
-    """The ledger's outcome rows, re-read only when the file's stat signature changes.
+def _ledger_rows(path: Path) -> list:
+    """The ledger's decoded rows, re-read only when the file's stat signature changes.
 
-    ``admission`` runs once per owed role on every arm pass; re-decoding the whole ledger
-    each time (7.7 MB, I/O-bound) starved the producers past their start limit (2026-12-06).
-    The stat is taken before the read, so a row appended during the read only causes one
-    extra re-read on the next call.
+    ``admission`` runs once per owed role on every arm pass and reads the ledger twice
+    (open selections and outcome tally); re-decoding the whole file each time (8.5 MB,
+    30k rows, ~1.4 s) starved the producers past their start limit (2026-12-06) and
+    overran the arm's unit timeout (2026-12-08). The stat is taken before the read, so a
+    row appended during the read only causes one extra re-read on the next call.
     """
     try:
         st = path.stat()
     except OSError:  # removed between is_file() and stat(): no ledger, no rows
         return []
     sig = (st.st_mtime_ns, st.st_size)
-    cached = _OUTCOME_ROWS_CACHE.get(str(path))
+    cached = _LEDGER_ROWS_CACHE.get(str(path))
     if cached is not None and cached[0] == sig:
         return cached[1]
-    rows = [row for row in ledger_events(path) if row.get("event") == "outcome"]
-    _OUTCOME_ROWS_CACHE[str(path)] = (sig, rows)
+    rows = list(ledger_events(path))
+    _LEDGER_ROWS_CACHE[str(path)] = (sig, rows)
     return rows
+
+
+def _outcome_rows(path: Path) -> list:
+    """The ledger's outcome rows, from the stat-cached decode."""
+    return [row for row in _ledger_rows(path) if row.get("event") == "outcome"]
 
 
 def measured_tally(home, *, now_ms: float, window_s: float = TALLY_WINDOW_S) -> dict:

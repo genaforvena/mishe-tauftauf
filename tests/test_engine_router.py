@@ -1285,7 +1285,7 @@ def test_measured_tally_reads_the_ledger_once_per_change(tmp_path, monkeypatch):
             {"event": "outcome", "key": "a", "ts_ms": now_ms - 999_999_999, "status": "failed", "reason": "old"},
             {"event": "choice", "key": "a"}]
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    router._OUTCOME_ROWS_CACHE.clear()
+    router._LEDGER_ROWS_CACHE.clear()
 
     decoded = []
     real = router.ledger_events
@@ -1295,6 +1295,10 @@ def test_measured_tally_reads_the_ledger_once_per_change(tmp_path, monkeypatch):
     again = router.measured_tally(tmp_path, now_ms=now_ms)
     assert first == again
     assert len(decoded) == 1, "a second tally on an unchanged ledger must not re-read it"
+
+    # admission reads the ledger twice (open selections and tally): the second reader reuses the decode
+    assert router.running_candidates(tmp_path, now_ms=now_ms, horizon_s=3600) == {}
+    assert len(decoded) == 1, "running_candidates must reuse the cached decode"
 
     # the window is applied after the cache: a later clock drops the old failure without a re-read
     later = router.measured_tally(tmp_path, now_ms=now_ms + 1000)
