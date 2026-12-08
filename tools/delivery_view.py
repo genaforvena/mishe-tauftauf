@@ -758,7 +758,9 @@ def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, li
     A request is bound to the pin its wake started from, so a promotion that moved the pin
     before admission refuses it with a stale-previous error. Most such refusals are
     harmless: the change is already live as an ancestor of the installed pin. The rest are
-    real backlog, and a still-queued request is a pending effect, not backlog. A row that
+    real backlog, and a still-queued request is a pending effect, not backlog -- but only
+    while its ``previous`` is the installed pin, since the consumer refuses any other
+    binding as stale. A queued row bound elsewhere is reported as ``superseded``. A row that
     carries a ``reconciliation`` was already dispositioned by a named resolver; its
     failure is preserved evidence, not owed work.
 
@@ -771,10 +773,13 @@ def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, li
     """
     if not pin or not repo.exists():
         return None
-    out: dict[str, list[dict]] = {"owed": [], "queued": []}
+    out: dict[str, list[dict]] = {"owed": [], "queued": [], "superseded": []}
     for row in rows:
         if row["state"] == "queued":
-            out["queued"].append(row)
+            # The consumer admits a request only while ``previous`` is the installed pin
+            # (delivery_requests._StalePrevious). A queued row bound to another pin will
+            # never be admitted, so it is a superseded request, not a pending effect.
+            out["queued" if row["spec"].get("previous") == pin else "superseded"].append(row)
         elif row["state"] == "failed" and not row.get("reconciliation"):
             sha = row["spec"].get("sha")
             if not isinstance(sha, str) or not sha:
@@ -1050,6 +1055,12 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         for row in queued:
             lines.append(f"  delivery request queued: {str(row['spec'].get('sha', '?'))[:8]}"
                          f" {row.get('role') or '?'} since {fmt_ts(row.get('created_at'))}")
+        superseded = sorted(owed["superseded"], key=lambda r: r.get("created_at") or 0.0)
+        for row in superseded:
+            lines.append(f"  delivery request superseded (queued over another pin, never admitted):"
+                         f" {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
+                         f" prev {str(row['spec'].get('previous', '?'))[:8]}"
+                         f" since {fmt_ts(row.get('created_at'))}")
     in_flight = [r for r in records if r.get("phase") in ("checking", "waiting-for-wakes", "activating",
                                                           "review", "applying")]
     if in_flight:

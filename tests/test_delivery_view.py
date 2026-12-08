@@ -225,7 +225,8 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     home = home_with(tmp_path, [record()])
     live = request(home, sha="c" * 40)
     owed = request(home, sha="d" * 40)
-    queued = request(home, state="queued", sha="e" * 40)
+    queued = request(home, state="queued", sha="e" * 40, previous="pin")
+    superseded = request(home, state="queued", sha="a" * 40, previous="b" * 40)
     delivered = request(home, state="delivered", sha="f" * 40)
     reachable = {live["spec"]["sha"]}
     monkeypatch_git = view.git
@@ -238,6 +239,7 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     assert unreadable == 0
     assert [r["spec"]["sha"] for r in out["owed"]] == [owed["spec"]["sha"]]
     assert [r["spec"]["sha"] for r in out["queued"]] == [queued["spec"]["sha"]]
+    assert [r["spec"]["sha"] for r in out["superseded"]] == [superseded["spec"]["sha"]]
     assert delivered["spec"]["sha"] not in json.dumps(out)
 
 
