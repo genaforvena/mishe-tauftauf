@@ -499,6 +499,9 @@ count clause the `best` clause is dropped rather than letting the line overflow 
 clause stays silent when the artifact carries no camera-night count or the day gate is not short.
 Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
 future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
+A cell carrying one of those fields with a non-numeric value is malformed evidence, not a thin
+one: the whole line reads `UNKNOWN (malformed night hour cell)` rather than reporting the other
+hours as if the artifact were sound.
 The next line, `learned Brier (bedroom)`, names the accuracy gate the count line cannot fit: it
 prints the artifact's held-out Brier score against the hand-set one (`learned Brier (bedroom):
 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept`), so a reader can see that
@@ -693,6 +696,3 @@ then confirm recovery resumes, including the tmux windows coming back) was propo
 Until a drill runs through the real detectors and recovery path, nothing shows that crash
 recovery works end to end. The restorer runs on its 300 s duty, but that only restores windows;
 it does not stop the plant and check that nothing continues on its own, so it is not a drill.
-A cell carrying one of those fields with a non-numeric value is malformed evidence, not a thin
-one: the whole line reads `UNKNOWN (malformed night hour cell)` rather than reporting the other
-hours as if the artifact were sound.
