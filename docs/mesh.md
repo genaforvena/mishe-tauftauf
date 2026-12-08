@@ -118,7 +118,7 @@ A *hold* is an operator's site-wide stop, set with `mishe hold on` and released 
 
 The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the pane's HOST GUARD line names the trip.
 
-The *revive* service uses the guard's *rearm* command, which clears the trip latch once its own checks pass (`host_containment.py`, `rearm`). Automatic rearm requires two minutes of healthy readings, fewer than 24 restores in the past day and a trip at least ten minutes old. Each restore for the same reason in the past three hours doubles that age, up to one hour, so a repeating fault slows revival without ending it. An emergency latch requires host-side action. After its own successful rearm, revive starts this plant's producers whose last condition evaluation failed on the trip file. When it cannot read that evidence, the producers wait for their timers and revive returns an undecidable result. `plant-mishe-revive.service` follows the moving pin, `runtime/current`. To tell which revive code can run, inspect its loaded `PYTHONPATH` and `--repo` with `systemctl --user show plant-mishe-revive.service -p Environment -p ExecStart`.
+The *revive* service uses the guard's *rearm* command, which clears the trip latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of healthy readings and fewer than 24 restores in the past day; an unattended run also requires the trip to be at least ten minutes old. Each restore for the same reason in the past three hours doubles that age, up to one hour, so a repeating fault slows revival without ending it. An emergency latch requires host-side action. After its own successful rearm, revive starts this plant's producers whose last condition evaluation failed on the trip file. When it cannot read that evidence, the producers wait for their timers and revive returns an undecidable result. `plant-mishe-revive.service` follows the moving pin, `runtime/current`. To tell which revive code can run, inspect its loaded `PYTHONPATH` and `--repo` with `systemctl --user show plant-mishe-revive.service -p Environment -p ExecStart`.
 
 ## Minds and wakes
 
@@ -126,7 +126,7 @@ A *mind* is a persistent identity for a role, such as Genome (which pushes `main
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
 recorded hand-back, with its result.
-Before a wake starts (its *dispatch*, defined in the next paragraph), the engine router (the step that picks which model runner may take a wake) must have at least one admitted candidate: a model runner it may pick for this wake.
+Before a wake starts (its *dispatch*, defined below), the engine router (the step that picks which model runner may take a wake) must have at least one admitted candidate: a model runner it may pick for this wake.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
