@@ -313,26 +313,46 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
     recovery.check(tmp_path, config(), observation=sample(), now=100)
     marker = tmp_path / "helper.pid"
     child = "import os,time;from pathlib import Path;Path(" + repr(str(marker)) + ").write_text(str(os.getpid()));time.sleep(60)"
-    code = "from pathlib import Path;import sys;from mishe_tauftauf import render_admission as a;original=a.run_probe;a.run_probe=lambda argv,**kw:original(argv,timeout=1.5,**({'pass_fds':kw['pass_fds']} if 'pass_fds' in kw else {}));a.render(Path(sys.argv[1]),'health',[sys.executable,'-c',sys.argv[2]],now=100)"
+    code = "from pathlib import Path;import sys;from mishe_tauftauf import render_admission as a;original=a.run_probe;a.run_probe=lambda argv,**kw:original(argv,timeout=30,**({'pass_fds':kw['pass_fds']} if 'pass_fds' in kw else {}));a.render(Path(sys.argv[1]),'health',[sys.executable,'-c',sys.argv[2]],now=100)"
+    started = time.monotonic()
     wrapper = subprocess.Popen([sys.executable, "-c", code, str(tmp_path), child])
     try:
-        cutoff = time.monotonic() + 4
+        # Starting a probe is several processes; under a loaded suite that is
+        # seconds, not milliseconds. A 4 s bound was exceeded (delivery of
+        # f660e2ff); measured 7.4 s at load ~35. Keep the wait long, then
+        # report how long it actually took.
+        cutoff = started + 30
         while not marker.exists() and time.monotonic() < cutoff:
             time.sleep(.01)
-        assert marker.exists()
+        assert marker.exists(), f"helper did not start within 30 s (waited {time.monotonic() - started:.1f} s; wrapper poll={wrapper.poll()})"
+        pid = int(marker.read_text())
+        def helper_alive():
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+            except FileNotFoundError:
+                return False
         wrapper.kill()
         wrapper.wait(timeout=2)
         row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('overlap')"], now=100)
-        assert row["code"] != 0 and "overlap" not in row["stdout"]
+        # The helper holds the inherited slot until the supervisor ends it on
+        # wrapper death. Under a loaded suite that kill can already have
+        # happened, so a free slot is only acceptable when the helper is gone;
+        # a slot admitted while it lives would be the overlap bug.
+        if row["code"] == 0:
+            assert not helper_alive()
+        else:
+            assert "overlap" not in row["stdout"]
         # The slot frees once the helper exits; under a loaded suite that can
         # take longer than a fixed sleep, so retry within a bounded deadline.
         cutoff = time.monotonic() + 10
         while True:
-            row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=100)
+            # An admitted attempt starts the cooldown, so the retry must move the
+            # clock forward; a frozen now=100 would stay deferred forever.
+            row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=100 + time.monotonic() - started)
             if row["code"] == 0 or time.monotonic() > cutoff:
                 break
             time.sleep(.2)
-        assert row["code"] == 0 and "recovered" in row["stdout"]
+        assert row["code"] == 0 and "recovered" in row["stdout"], row
     finally:
         if wrapper.poll() is None:
             wrapper.kill()
@@ -342,14 +362,22 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
 def test_wrapper_death_cannot_leave_a_detached_pipe_descendant(tmp_path):
     marker = tmp_path / "grandchild.pid"
     grandchild = "import os,time;from pathlib import Path;Path(" + repr(str(marker)) + ").write_text(str(os.getpid()));time.sleep(60)"
-    child = "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1]]);time.sleep(.4)"
-    wrapper_code = "import sys;from mishe_tauftauf.recovery_io import run_probe;run_probe([sys.executable,'-c',sys.argv[1],sys.argv[2]],timeout=2)"
-    wrapper = subprocess.Popen([sys.executable, "-c", wrapper_code, child, grandchild])
+    # The supervisor kills the whole process group when the direct child exits,
+    # so the child must stay alive until the grandchild has written its marker.
+    # A fixed 0.4 s sleep let a loaded host kill the grandchild before it started.
+    child = ("import os,subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1]]);"
+             "deadline=time.monotonic()+30\n"
+             "while not os.path.exists(sys.argv[2]) and time.monotonic()<deadline: time.sleep(.02)\n"
+             "time.sleep(60)")
+    wrapper_code = "import sys;from mishe_tauftauf.recovery_io import run_probe;run_probe([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]],timeout=60)"
+    started = time.monotonic()
+    wrapper = subprocess.Popen([sys.executable, "-c", wrapper_code, child, grandchild, str(marker)])
     try:
-        cutoff = time.monotonic() + 4
+        # See the helper-start note above: a loaded suite needs seconds.
+        cutoff = started + 30
         while not marker.exists() and time.monotonic() < cutoff:
             time.sleep(.01)
-        assert marker.exists()
+        assert marker.exists(), f"grandchild did not start within 30 s (waited {time.monotonic() - started:.1f} s; wrapper poll={wrapper.poll()})"
         pid = int(marker.read_text())
         wrapper.kill()
         wrapper.wait(timeout=2)
