@@ -888,3 +888,47 @@ def test_day_learned_prior_places_only_household_members_not_unlabeled_bruno(mon
     assert rows["ilya"]["guess"]["room"] == "living_room"
     assert rows["rozalia"]["guess"]["room"] == "living_room"
     assert rows["bruno"]["guess"]["room"] is None
+
+
+def _fingerprint_module():
+    spec = importlib.util.spec_from_file_location(
+        "rssi_fingerprint", ROOT / "tools/rssi_fingerprint.py")
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    return fp
+
+
+def test_loo_majority_baseline_is_a_tie_aware_guess():
+    # A tie is no credit for nearest-neighbour, but a majority guess between the tied
+    # leaders would still land on one of them. Counting the tie as a baseline miss
+    # makes the baseline look weaker than it is, which is the opposite direction:
+    # here the held-out point IS in a tied leading room, so the baseline scores it.
+    fp = _fingerprint_module()
+    moments = [
+        {"who": "a", "room": "bedroom", "dbm": -60},
+        {"who": "b", "room": "bedroom", "dbm": -60},
+        {"who": "c", "room": "kitchen_stall", "dbm": -60},
+    ]
+    res = fp.loo(moments)
+    # each fold leaves 2 bedroom + 1 kitchen_stall, so bedroom leads 2:1; the held-out
+    # bedroom moments tie between both rooms and must still count as baseline hits
+    assert res["correct"] == 0
+    assert res["majority_baseline_accuracy"] == round(2 / 3, 2)
+
+
+def test_loo_majority_baseline_counts_a_held_out_leader_as_a_hit():
+    # 2 bedroom vs 3 kitchen_stall, all at one dBm. Each kitchen_stall fold leaves a
+    # 2:2 leader tie; the held-out room is kitchen_stall, which sorts after bedroom,
+    # so a first-of-sorted tie-break scores it as a miss while a real majority guess
+    # has nowhere else to land. Each bedroom fold leaves a 3:1 kitchen_stall lead.
+    fp = _fingerprint_module()
+    moments = [
+        {"who": "a", "room": "bedroom", "dbm": -60},
+        {"who": "b", "room": "bedroom", "dbm": -60},
+        {"who": "c", "room": "kitchen_stall", "dbm": -60},
+        {"who": "d", "room": "kitchen_stall", "dbm": -60},
+        {"who": "e", "room": "kitchen_stall", "dbm": -60},
+    ]
+    res = fp.loo(moments)
+    # folds c/d/e tie 2:2 and are hits; folds a/b miss
+    assert res["majority_baseline_accuracy"] == 0.6

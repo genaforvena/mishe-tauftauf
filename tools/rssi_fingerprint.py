@@ -113,11 +113,16 @@ def loo(moments):
         counts = {}
         for r in rest:
             counts[r["room"]] = counts.get(r["room"], 0) + 1
-        maj = max(sorted(counts), key=lambda r: counts[r])
-        majority_hits += int(maj == m["room"])
+        top = max(counts.values())
+        leaders = sorted(room for room, n in counts.items() if n == top)
+        # A tie gets no credit for the fingerprint, but a tie among the most common
+        # rooms is what a majority guess does, so it is a hit for the baseline. Charging
+        # the tie only to the fingerprint makes the baseline look stronger than a guess
+        # that cannot pick between the leaders actually is.
+        majority_hits += int(m["room"] in leaders)
         rows.append({"who": m["who"], "room": m["room"], "dbm": m["dbm"],
                      "predicted": pred, "tied": tied if pred is None else None,
-                     "correct": correct})
+                     "correct": correct, "majority_correct": m["room"] in leaders})
     n = len(rows)
     return {"n": n, "correct": hits,
             "accuracy": round(hits / n, 2) if n else None,
