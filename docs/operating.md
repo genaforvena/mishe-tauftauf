@@ -15,7 +15,10 @@ mishe signal show NAME                        # one signal: value, state, reason
 mishe stats --window 24h                      # model tokens and cost per provider/model, from OMP's stats.db
 cat SITE_HOME/dispatch/ROLE.json              # the role's last dispatch
 mishe pain read ROLE --launcher dashboard     # the read-only evidence view for a role
+mishe view ROLE [--follow]                    # the same plant view in a terminal; --follow repaints it
 ```
+
+`mishe view` starts no work and writes nothing. An unknown role exits 2.
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin

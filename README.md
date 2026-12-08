@@ -104,6 +104,7 @@ mishe doctor                                # installed units match what was gen
 systemctl --user list-units 'mishe*' 'moving-pin-delivery-*'  # wake paths, timers, failures, a delivery in flight
 mishe signal show NAME                      # one signal: its value, source, state and reason
 mishe pain read ROLE --launcher dashboard   # a read-only evidence view for one role
+mishe view ROLE [--follow]                  # the same plant view in a terminal, without tmux
 ```
 
 A signal is a named live reading. A failed unit turns its signal RED and wakes the role that
