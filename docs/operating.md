@@ -155,8 +155,11 @@ mishe disposition list             # every record, with expired: true/false
 `set` takes `known` (the only kind the CLI offers), and `--ttl-hours` is required (at most 30 days): there
 are no open-ended mutes. The key for a signal is the signal's bare name, not
 `signal:NAME` (a prefixed key is refused: nothing would read it back). `park` records
-an intentional absence of a role, so a missing service on a parked role reads as
-PARKED rather than as a fault. `known` is the one answer that changes the schedule:
+an intentional absence of a role under the key `parked:ROLE`, so a missing service on a
+parked role reads as PARKED rather than as a fault. The two forms are checked against
+each other: a `parked:` key given any other kind, or a parked answer under a bare or
+wrong role key, is refused, because it would read as the role being absent while
+answering nothing about it. `known` is the one answer that changes the schedule:
 while it is unexpired it suppresses the re-offer, and at expiry it arms a recheck wake
 that re-reads the signal and renews or clears the answer ([Wall coordination](wall-coordination.md)).
 A `benign` kind was removed from the CLI on 2026-12-08: it was counted as an answer by
