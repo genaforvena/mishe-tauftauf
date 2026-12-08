@@ -318,6 +318,18 @@ def test_process_hint_names_a_script_by_basename_and_dedupes():
         assert throttle.process_hint(str(d), "u.scope", proc=str(Path(tmp) / "proc")) == " (network_view.py, arecord)"
 
 
+def test_process_hint_skips_an_interpreter_option_value():
+    # `python3 -W ignore tools/x.py` runs tools/x.py; "ignore" is -W's value, not the script.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp) / "slice"
+        (d / "u.scope").mkdir(parents=True)
+        (d / "u.scope" / "cgroup.procs").write_text("31\n32\n")
+        _fake_proc(tmp_path=Path(tmp), pid=31, comm="python3", argv=["python3", "-W", "ignore", "tools/x.py"])
+        _fake_proc(tmp_path=Path(tmp), pid=32, comm="python3", argv=["python3", "-X", "dev", "-m", "mishe_tauftauf.plant_tape"])
+        assert throttle.process_hint(str(d), "u.scope", proc=str(Path(tmp) / "proc")) == " (x.py, plant_tape)"
+
+
 def test_unreadable_unit_processes_are_omitted_not_an_error(tmp_path, capsys):
     # A pid that vanished (no /proc entry) still reports the unit's CPU share, unnamed.
     state = tmp_path / "state.json"

@@ -204,11 +204,18 @@ def _process_name(proc: str, pid: str) -> str | None:
         return None
     if comm.startswith("python") and argv:
         rest = argv[1:]
+        skip = False
         for index, arg in enumerate(rest):
+            if skip:
+                skip = False  # the previous option's value (`-W ignore`), not a script name
+                continue
             if arg == "-m" and index + 1 < len(rest):
                 return rest[index + 1].rsplit(".", 1)[-1]
             if arg == "-c":
                 break  # `python -c CODE`: the argument is program text, not a name; use comm
+            if arg in ("-W", "-X"):
+                skip = True
+                continue
             if not arg.startswith("-"):
                 return os.path.basename(arg)
     return comm or None
