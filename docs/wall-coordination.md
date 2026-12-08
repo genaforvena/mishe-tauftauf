@@ -472,6 +472,10 @@ next check and retires any deadline; reserve that form for a value the signal do
 yet hold, and use `--again` when the condition you want is already true. The yield
 reports either outcome in the same message that flags an unregistered signal: an armed
 already-true wait warns that it fires at once, and an unarmed one says the timer stands.
+A wait longer than two hours is cut to two hours while the role has an open lane:
+unread inbox mail or a `ready` task in its work record. The yield says it clamped the
+wait, and a clamped `--again` keeps its requested deadline as a separate recheck
+intention, so waking at the clamp does not retire the return the mind asked for.
 
 At yield the settle step also walks the signals you subscribe to that declare a `reoffer`.
 If one still reads RED or otherwise not-OK and you have not acknowledged its incident wait,
