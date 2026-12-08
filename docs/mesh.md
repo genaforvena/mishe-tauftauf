@@ -1,9 +1,13 @@
 # Mesh
 
 To set up a plant, start with [Getting started](getting-started.md). To
-understand a running plant, start here: this page begins with the main ideas,
-then follows [signals and recovery](#signals-and-recovery), [minds and
-wakes](#minds-and-wakes), and [roles and live views](#roles-and-live-views).
+understand a running plant, start here: this page begins with the main ideas
+and one followed day, then goes through
+[signals and recovery](#signals-and-recovery), [minds and
+wakes](#minds-and-wakes), [what the couplings actually
+are](#what-the-couplings-actually-are), [roles and live
+views](#roles-and-live-views) and [work, authority, and
+delivery](#work-authority-and-delivery).
 For a short journey through how a mind chooses and completes a piece of work,
 see [How a mind chooses what to do](how-a-mind-chooses.md).
 
