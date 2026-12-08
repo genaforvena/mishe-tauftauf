@@ -601,7 +601,7 @@ def _comments_404_get(path, key=None):
             "cover_image": None, "comments_count": 0}
 
 
-def test_a_404_on_an_article_with_no_comments_is_an_empty_thread():
+def test_a_404_on_an_article_with_no_comments_is_an_empty_thread(monkeypatch):
     """Measured 2026-12-08: DEV 404s /comments?a_id=5215572, which has none.
 
     The article read succeeds and says comments_count=0, and the rendered page
@@ -611,7 +611,7 @@ def test_a_404_on_an_article_with_no_comments_is_an_empty_thread():
     """
     scan = load_scan()
     scan.get = _comments_404_get
-    scan.time.sleep = lambda seconds: None
+    monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)  # scan.time is the global time module
     fields = scan.read_item({"id": 5215572, "state": "live"}, "key", "owner")
     assert fields.get("_reply_error") is None
     assert fields["replies"] == []
@@ -619,7 +619,7 @@ def test_a_404_on_an_article_with_no_comments_is_an_empty_thread():
     assert verdict == "GREEN" and not violations
 
 
-def test_a_404_on_an_article_that_claims_comments_stays_unknown():
+def test_a_404_on_an_article_that_claims_comments_stays_unknown(monkeypatch):
     """A thread the article says exists but the API will not answer is UNKNOWN.
 
     Mapping every 404 to an empty thread would read GREEN over comments nobody
@@ -635,7 +635,7 @@ def test_a_404_on_an_article_that_claims_comments_stays_unknown():
                 "cover_image": None, "comments_count": 3}
 
     scan.get = get
-    scan.time.sleep = lambda seconds: None
+    monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)  # scan.time is the global time module
     fields = scan.read_item({"id": 1, "state": "live"}, "key", "owner")
     assert fields.get("_reply_error") == "HTTPError"
     verdict, violations = scan.verdict_for(fields, **NO_TERMS)
