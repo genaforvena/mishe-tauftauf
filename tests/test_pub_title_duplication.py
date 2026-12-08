@@ -29,6 +29,16 @@ def test_truncated_copy_is_found_once():
     assert [f["class"] for f in found] == ["truncated"]
     assert found[0]["ids"] == ["4", "3"]
 
+def test_truncated_copy_is_found_when_the_short_body_starts_on_a_blank_line():
+    # The live shape (2026-12-08): the short copy led with a blank line, so the
+    # untrimmed prefix test called it a revision and the pair stayed GREEN.
+    found = check.find_duplicates([
+        {"id": 10, "title": "Y", "body_markdown": "\n" + BODY + "\n"},
+        {"id": 11, "title": "Y", "body_markdown": BODY + "\n\nA closing note."},
+    ])
+    assert [f["class"] for f in found] == ["truncated"]
+    assert found[0]["ids"] == ["10", "11"]
+
 
 def test_revision_and_distinct_titles_are_not_copies():
     assert check.find_duplicates([
@@ -36,6 +46,17 @@ def test_revision_and_distinct_titles_are_not_copies():
         {"id": 6, "title": "V", "body_markdown": "A different, revised post."},
         {"id": 7, "title": "W", "body_markdown": BODY},
     ]) == []
+
+def test_an_identical_pair_is_reported_once_and_a_longer_copy_separately():
+    found = check.find_duplicates([
+        {"id": 12, "title": "Z", "body_markdown": BODY},
+        {"id": 13, "title": "Z", "body_markdown": BODY},
+        {"id": 14, "title": "Z", "body_markdown": BODY + "\n\nA closing note."},
+    ])
+    pairs = sorted((f["class"], tuple(f["ids"])) for f in found)
+    assert pairs == [("identical", ("12", "13")),
+                     ("truncated", ("12", "14")),
+                     ("truncated", ("13", "14"))]
 
 
 def test_correction_notice_does_not_hide_a_copy():

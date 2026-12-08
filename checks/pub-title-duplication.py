@@ -14,7 +14,7 @@ The rule, the same as ``devto_dupes.find_duplicates`` in the site:
   body (after this plant's own leading correction notice is stripped);
 * ``truncated`` -- two articles with the same title where one body is the
   other body minus its trailing block (the same post republished with its
-  closing note dropped).
+  closing note dropped), after each body's edge whitespace is trimmed.
 
 A revision is a different post and is not reported: only an exact copy or a
 prefix of the same post is a duplicate.
@@ -41,6 +41,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import itertools
 from collections import defaultdict
 from pathlib import Path
 
@@ -72,6 +73,11 @@ def find_duplicates(articles: list[dict]) -> list[dict]:
         by_key: dict[str, list[int]] = defaultdict(list)
         for index, body in enumerate(bodies):
             by_key[body].append(index)
+        # A pair already reported as identical is not reported again as a
+        # truncation of itself (equal bodies are not a strict prefix, but a
+        # group of three where two are equal and one is longer would otherwise
+        # yield both classes for the same text).
+        identical: set[frozenset[int]] = set()
         for body, indexes in by_key.items():
             if len(indexes) > 1:
                 findings.append({
@@ -79,16 +85,23 @@ def find_duplicates(articles: list[dict]) -> list[dict]:
                     "title": title,
                     "ids": sorted(str(group[i].get("id")) for i in indexes),
                 })
+                identical.update(frozenset(pair) for pair in itertools.combinations(indexes, 2))
         for short_i, short in enumerate(bodies):
             for long_i, long_ in enumerate(bodies):
                 # A strict prefix is the same post with its tail dropped; only
                 # the longer side can be the prefixed one, so each pair is seen once.
-                if short and len(short) < len(long_) and long_.startswith(short):
+                # Edge whitespace is trimmed: a body starting with a blank line,
+                # or a prefix that ends on one, is still the same post. Measured
+                # 2026-12-08: 4221092 is 4218940's text minus the closing note and
+                # began with a blank line, so the untrimmed test read it as a
+                # revision and the signal kept the pair GREEN.
+                short_core, long_core = short.strip(), long_.strip()
+                if short_core and len(short_core) < len(long_core) and long_core.startswith(short_core):
                     findings.append({
                         "class": "truncated",
                         "title": title,
                         "ids": [str(group[short_i].get("id")), str(group[long_i].get("id"))],
-                        "dropped_characters": len(long_) - len(short),
+                        "dropped_characters": len(long_core) - len(short_core),
                     })
     return findings
 
