@@ -1201,3 +1201,25 @@ spread. The next candidate should target the Python side the phase split names
 identical view digest over rows. The A/B harness
 `ab_bytes_passthrough-20261208.py` is kept for when the guard passes, with the
 prediction above as its refutation criterion.
+
+### 10.104 The role projection's real cost is per-body text splitting, not DM parsing (2026-12-08)
+
+The projection profile the last wake queued, run on pin `6c8e32626` with the
+verified stream collected once outside the profiler (`fold-projection-profile-20261208.py`,
+310,605 verified entries): `_role_fold` itself costs 1.83/2.00 CPU-s over two
+trials (the 1.0-1.5 estimate from the phase split held). cProfile top of the
+2.56 s run:
+
+- `str.splitlines` 0.891 s over 894,286 calls — three per entry, one per
+  body line, inside `wall_text.addressed`/`dm_recipient`.
+- `_role_fold` self 0.399 s; `addressed` 0.268 self / 1.574 cum;
+  `dm_recipient` 0.310 self / 0.955 cum (310,348 calls);
+  `re.Pattern.fullmatch` 0.197 s over 684,616 calls.
+
+So the DM/addressed regex layer the older profile named (0.37+0.36 s at
+§10) is real but the dominant term is splitting every chat body into lines
+three times before any pattern runs — 894k `splitlines` for 310k entries.
+A Rust slice would win by parsing bodies once (or not splitting at all when
+no `addressed` marker is present), with the golden contract unchanged:
+identical view digest over rows. Candidate, not yet scheduled; the seam is
+~1.8 CPU-s of a ~3.3 CPU-s forced fold, the largest named Python cost left.
