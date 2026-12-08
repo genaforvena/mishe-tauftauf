@@ -487,7 +487,11 @@ A daytime bedroom hour is not counted either, and cannot supply the `best` claus
 renderer asks for the bedroom prior only in 21-05Z and uses the living-room prior by day,
 so a strong 12Z bedroom cell would otherwise advertise a night guess that never happens.
 All other hours keep the hand-set prior. The counts prevent many repeated hours from a few
-days from looking like broad evidence.
+days from looking like broad evidence. When the night aggregate is not adopted, hours that clear
+the hour gates are still counted, but the verdict reads `Nh clear the hour gates, but the aggregate
+is not adopted: none in use`: the renderer keeps the hand-set prior for every night hour of a
+non-adopted gate, so those hours are not in use, and `hand-set only` appears only when no hour
+clears the gates.
 A day count short of the 20-day gate can mean weak validation or blocked sensors, and the two read
 the same in the number, so the line names the sensor ceiling when it can: a `camera 19d` clause
 beside the count means the artifact holds fewer camera-available nights than the gate, because an
