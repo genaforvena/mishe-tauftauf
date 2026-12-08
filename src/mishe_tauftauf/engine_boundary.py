@@ -154,7 +154,6 @@ def note_tool_call(line, repeat):
         return
     if len(window) < REPEAT_WINDOW:
         return
-    distinct = set(window)
     keys = _cycle(window)
     if keys:
         repeat['looping'] = True
