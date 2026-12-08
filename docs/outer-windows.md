@@ -693,3 +693,6 @@ then confirm recovery resumes, including the tmux windows coming back) was propo
 Until a drill runs through the real detectors and recovery path, nothing shows that crash
 recovery works end to end. The restorer runs on its 300 s duty, but that only restores windows;
 it does not stop the plant and check that nothing continues on its own, so it is not a drill.
+A cell carrying one of those fields with a non-numeric value is malformed evidence, not a thin
+one: the whole line reads `UNKNOWN (malformed night hour cell)` rather than reporting the other
+hours as if the artifact were sound.
