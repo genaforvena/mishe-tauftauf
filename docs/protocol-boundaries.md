@@ -163,9 +163,10 @@ it as an attribute of a package submodule (`early_floor._own_cgroup` after
 importing it does not count.
 
 Each changed entry also carries its full after-text beside the diff
-when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (65 536 bytes); a larger
-file keeps only the diff, because the diff already holds its new bytes and both
-together overflowed the request budget (1d2f45b9). A hunk that calls a same-file
+when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (131 072 bytes, raised from
+65 536 by cf61c3faf); a larger file keeps only the diff, because the diff already holds
+its new bytes and both together overflowed the request budget (1d2f45b9). At 65 536 a
+large file's rest was cut out of review (6ba7e300's `tools/map_tiles.py`, 75,871 bytes). A hunk that calls a same-file
 helper needs the after-text to see it (01764e6c was judged `unknown` for missing
 `PACE_MIN_WINDOW_MS` and `_is_num`); an unchanged entry, which has an empty diff,
 always carries its after-text.
