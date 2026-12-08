@@ -212,6 +212,7 @@ mishe hold off              # releases the hold and requests a wake for each rol
 
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not started again by this call.
 That spacing delays a start rather than dropping the owed work: the next scheduler arm retries it while the role remains owed.
+The spacing ledger is a lock shared by every producer that may start a wake, and its wait is bounded: a caller that cannot take the lock within 30 s raises instead of hanging until its unit is killed, and the `systemctl start` request runs outside the lock, so a burst of producers does not queue behind one start (2026-12-08 03:36Z: roughly 20 producer units were terminated inside the unbounded wait). The role stays owed either way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 
 Owed means something happened that the role has not seen: a message, a signal that
