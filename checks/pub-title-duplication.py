@@ -41,7 +41,6 @@ import os
 import sys
 import urllib.error
 import urllib.request
-import itertools
 from collections import defaultdict
 from pathlib import Path
 
@@ -69,33 +68,28 @@ def find_duplicates(articles: list[dict]) -> list[dict]:
     for title, group in by_title.items():
         if len(group) < 2 or not title:
             continue
-        bodies = [core(a.get("body_markdown") or "") for a in group]
+        # Edge whitespace is trimmed before any comparison: 'X' and '\nX\n' are
+        # the same post. Equal trimmed bodies are never a strict prefix, so an
+        # identical pair is not reported again as a truncation.
+        bodies = [core(a.get("body_markdown") or "").strip() for a in group]
         by_key: dict[str, list[int]] = defaultdict(list)
         for index, body in enumerate(bodies):
             by_key[body].append(index)
-        # A pair already reported as identical is not reported again as a
-        # truncation of itself (equal bodies are not a strict prefix, but a
-        # group of three where two are equal and one is longer would otherwise
-        # yield both classes for the same text).
-        identical: set[frozenset[int]] = set()
         for body, indexes in by_key.items():
-            if len(indexes) > 1:
+            if body and len(indexes) > 1:
                 findings.append({
                     "class": "identical",
                     "title": title,
                     "ids": sorted(str(group[i].get("id")) for i in indexes),
                 })
-                identical.update(frozenset(pair) for pair in itertools.combinations(indexes, 2))
         for short_i, short in enumerate(bodies):
             for long_i, long_ in enumerate(bodies):
                 # A strict prefix is the same post with its tail dropped; only
                 # the longer side can be the prefixed one, so each pair is seen once.
-                # Edge whitespace is trimmed: a body starting with a blank line,
-                # or a prefix that ends on one, is still the same post. Measured
-                # 2026-12-08: 4221092 is 4218940's text minus the closing note and
-                # began with a blank line, so the untrimmed test read it as a
-                # revision and the signal kept the pair GREEN.
-                short_core, long_core = short.strip(), long_.strip()
+                # Measured 2026-12-08: 4221092 is 4218940's text minus the closing
+                # note and began with a blank line, so an untrimmed test read it as
+                # a revision and the signal kept the pair GREEN. Bodies are trimmed above.
+                short_core, long_core = short, long_
                 if short_core and len(short_core) < len(long_core) and long_core.startswith(short_core):
                     findings.append({
                         "class": "truncated",

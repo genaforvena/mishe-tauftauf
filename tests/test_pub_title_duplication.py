@@ -40,6 +40,17 @@ def test_truncated_copy_is_found_when_the_short_body_starts_on_a_blank_line():
     assert found[0]["ids"] == ["10", "11"]
 
 
+def test_identical_copies_differing_only_in_edge_whitespace_are_found():
+    # Reviewer finding on release e244c71a: 'X' and '\nX\n' were neither
+    # identical (raw bodies differ) nor truncated (equal lengths), so they escaped.
+    found = check.find_duplicates([
+        {"id": 15, "title": "S", "body_markdown": BODY},
+        {"id": 16, "title": "S", "body_markdown": "\n" + BODY + "\n"},
+    ])
+    assert [f["class"] for f in found] == ["identical"]
+    assert found[0]["ids"] == ["15", "16"]
+
+
 def test_revision_and_distinct_titles_are_not_copies():
     assert check.find_duplicates([
         {"id": 5, "title": "V", "body_markdown": "Revised post."},
