@@ -295,6 +295,23 @@ was answered `dispatch-path` (0.73) on "system1: wire the repo-change producer
 into the duty list", and that path is the producer wake admission reads. A
 subject token that hides a dispatch answer is exactly what the no-prefix-shortcut
 rule in the subject-rule paragraph forbids, so the rule stays absent.
+A pass on 2026-12-08 (system1, wake 22:23Z) re-ran the replay over the
+2 478-row ledger (426 decided rows over 383 paths) and added no rule.
+`.github/workflows/ci.yml` now has a third decided vote
+(`285de018` 0.91, `73ad6666` 0.85, `df9afd43` 0.89, all `routine`): the
+proposed rule settles 3 model rows with 0 System 0 flips, 0 conflicts,
+0 stale or missing rows. It stays with the model anyway, for the file's
+content rather than its vote count: `delivery.py` waits on the `CI`
+workflow, and the three votes are a comment, a test-time report and a
+docs-check step, while a step that stops or narrows CI would carry the
+same path and the same `routine` label. At `--min-rows 4` no candidate
+remains. The other two-vote paths each settle at most one row in the
+current ledger, measured with the full-ledger effect: `daylight_curve.py`,
+`claude_quota.py`, `unit_paths.py` and `page_paths_text.py` all read
+0 escalations settled, 0 flips, 0 conflicts. `audio_hint.py`,
+`inkling_proxy.py` and `code-health-baseline.json` are excluded by
+below-threshold proposal conflicts, and `commit_risk.py` by escape
+refusals.
 
 ## Retired System 1 entries
 
