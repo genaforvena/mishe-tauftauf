@@ -12,6 +12,12 @@ page directory it names and returns the repo-relative path tokens a page spells;
 whether a token exists, and whether it joins a review, is the caller's decision.
 Prose that merely resembles a path stays a token like any other — the caller
 resolves it against the release tree and drops what does not exist.
+
+A page also names code by dotted module: ``mishe_tauftauf.wall_patch`` is
+``src/mishe_tauftauf/wall_patch.py``. Measured 2026-12-08 on the 140 owed
+reviews: of 66 dotted tokens a page spelled, 50 named a module file under
+``src/`` and the path-token rule could not see any of them, so the reviewer was
+asked to judge prose about code it was never given.
 """
 from __future__ import annotations
 
@@ -34,3 +40,31 @@ def is_page(name: str) -> bool:
 def referenced_paths(text: str) -> list[str]:
     """The repo-relative path tokens ``text`` spells, in first-appearance order."""
     return REFERENCE.findall(text)
+
+
+MODULE = re.compile(r"\bmishe_tauftauf(?:\.[A-Za-z_]\w*)+")
+"""A dotted name of this package: ``mishe_tauftauf`` then one or more parts."""
+
+
+def referenced_modules(text: str) -> list[tuple[str, ...]]:
+    """One candidate group per dotted module name ``text`` spells, in first-appearance order.
+
+    Each group lists ``src/`` paths longest name first (the module file, then
+    its package ``__init__``, then the parent module, and so on), because a page
+    writes a function as ``mishe_tauftauf.wall_patch.review``: the reviewer
+    wants ``wall_patch.py``, not a nonexistent ``wall_patch/review.py``. The
+    caller keeps the first candidate that exists, so existence stays its
+    decision and this adapter stays pure text.
+    """
+    groups, seen = [], set()
+    for name in MODULE.findall(text):
+        if name in seen:
+            continue
+        seen.add(name)
+        parts = name.split(".")
+        candidates = []
+        for end in range(len(parts), 1, -1):
+            stem = "src/" + "/".join(parts[:end])
+            candidates += [stem + ".py", stem + "/__init__.py"]
+        groups.append(tuple(candidates))
+    return groups

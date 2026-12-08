@@ -522,6 +522,38 @@ def test_described_paths_cannot_escape_the_release_tree(tmp_path):
     assert p._described_paths(source, ["docs/page.md"], []) == ["checks/care.py"]
 
 
+def test_described_paths_resolve_a_bare_page_name_and_a_dotted_module(tmp_path):
+    # Measured 2026-12-08 on the owed reviews: a page writes `mesh.md` for
+    # docs/mesh.md and `mishe_tauftauf.wall_patch.review` for wall_patch.py, and
+    # the path-token rule saw neither, so the reviewer was asked to judge the
+    # prose without the code it describes. A bare name joins only when exactly
+    # one file carries it, and a dotted function name resolves to its module.
+    source = tmp_path / "release"
+    (source / "docs").mkdir(parents=True)
+    (source / "src" / "mishe_tauftauf").mkdir(parents=True)
+    (source / "docs" / "mesh.md").write_text("# mesh\n")
+    (source / "docs" / "other.md").write_text("# other\n")
+    (source / "src" / "mishe_tauftauf" / "wall_patch.py").write_text("def review():\n    pass\n")
+    (source / "docs" / "page.md").write_text(
+        "see `mesh.md` and `mishe_tauftauf.wall_patch.review`; also `other.md`\n")
+    got = p._described_paths(source, ["docs/page.md"], [])
+    assert "docs/mesh.md" in got
+    assert "src/mishe_tauftauf/wall_patch.py" in got
+    assert not any(name.startswith("src/mishe_tauftauf/wall_patch/") for name in got)
+
+
+def test_described_paths_drop_an_ambiguous_bare_page_name(tmp_path):
+    # Two files named `mesh.md`: the reader cannot know which one the page
+    # meant, so neither joins rather than guessing one.
+    source = tmp_path / "release"
+    (source / "docs").mkdir(parents=True)
+    (source / "notes").mkdir()
+    (source / "docs" / "mesh.md").write_text("# mesh\n")
+    (source / "notes" / "mesh.md").write_text("# mesh notes\n")
+    (source / "docs" / "page.md").write_text("see `mesh.md`\n")
+    assert p._described_paths(source, ["docs/page.md"], []) == []
+
+
 def test_ordinary_review_drops_a_described_file_that_is_not_utf8(tree,monkeypatch):
     # wall_patch.review reads every entry as UTF-8, so a described file with
     # non-UTF-8 bytes would raise UnicodeDecodeError there and lose the whole

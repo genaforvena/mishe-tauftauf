@@ -1388,10 +1388,28 @@ def _described_paths(source, paths, included):
         file = source / name
         if not file.is_file() or file.is_symlink() or file.stat().st_size > _DESCRIBED_MAX_BYTES:
             continue
-        for token in page_paths_text.referenced_paths(file.read_text(errors="replace")):
-            if token in seen or token in paths:
+        text = file.read_text(errors="replace")
+        # A bare page name (``claude-quota.md``) and a dotted module
+        # (``mishe_tauftauf.wall_patch``) are the two spellings a page uses most
+        # for code it does not change; the path-token rule sees neither. Measured
+        # 2026-12-08 on the owed reviews: 1848 bare page names and 50 resolvable
+        # dotted modules. A bare name joins only when exactly one file in the tree
+        # carries it, so an ambiguous name is dropped rather than guessed.
+        tokens = page_paths_text.referenced_paths(text)
+        for group in page_paths_text.referenced_modules(text):
+            tokens.append(next((c for c in group if (source / c).is_file()), ""))
+        for token in tokens:
+            if not token or token in seen or token in paths:
                 continue
             candidate = source / token
+            if not candidate.is_file() and "/" not in token:
+                matches = [_ for _ in source_root.rglob(token) if _.is_file()]
+                if len(matches) != 1:
+                    continue
+                candidate = matches[0]
+                token = candidate.relative_to(source_root).as_posix()
+                if token in seen or token in paths:
+                    continue
             if not candidate.resolve().is_relative_to(source_root):
                 continue
             if not candidate.is_file() or candidate.is_symlink():
