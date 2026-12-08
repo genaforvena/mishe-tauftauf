@@ -2,7 +2,8 @@
 
 [README](../README.md) · [Mesh](mesh.md) · [Working as a durable mind](wall-coordination.md)
 
-A wake begins with a dossier: why the mind was woken, its charter, wall, unread
+A wake begins with a dossier: why the mind was woken, its charter (the written
+scope and obligations of its role, kept beside the plant), its wall, unread
 messages, due follow-ups, watched signals and changes in the repository since
 the last wake. Start there instead of rebuilding context with commands.
 
