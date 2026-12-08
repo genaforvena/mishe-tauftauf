@@ -124,6 +124,19 @@ def save_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
+def quota_cpus(quota: str | None) -> float | None:
+    """The quota in CPUs (`450000 100000` -> 4.5), or None when it is unreadable or unlimited."""
+    if not quota:
+        return None
+    try:
+        limit, _, period = quota.partition(" ")
+        if limit == "max":
+            return None
+        return int(limit) / int(period)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
 def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
            quota: str | None = None, pressure: dict[str, float] | None = None) -> tuple[int, str]:
     """Return (exit code, line) for the sample `current` taken at wall time `now`.
@@ -131,7 +144,8 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
     count, so a binding quota can be told from a slice that is merely busy. With `quota`,
     a configured limit that differs from the previous sample's is UNKNOWN: the share
-    would mix two quotas. With `pressure`, the slice's PSI averages say whether the
+    would mix two quotas, and a slice using SATURATED_FRACTION of it is a FAIL even
+    without a pressure stall. With `pressure`, the slice's PSI averages say whether the
     throttle actually stalls runnable work.
     """
     if previous is None:
@@ -154,21 +168,30 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
             f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
     used = current.get("usage_usec")
     before = previous.get("usage_usec")
-    if cpus and isinstance(used, int) and isinstance(before, int) and used >= before:
+    avg = None
+    if isinstance(used, int) and isinstance(before, int) and used >= before:
         avg = (used - before) / 1e6 / gap
+    if cpus and avg is not None:
         line += f"; used {avg:.1f} of {cpus} cpus ({avg / cpus:.0%})"
     if pressure:
         line += (f"; cpu.pressure full avg10 {pressure.get('full', 0.0):.1f}% "
                  f"some avg10 {pressure.get('some', 0.0):.1f}%")
     if fraction >= FAIL_FRACTION:
         stalled = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
+        limit = quota_cpus(quota)
+        saturated = avg is not None and limit is not None and avg >= SATURATED_FRACTION * limit
         if stalled or pressure is None:
             why = (f"cpu.pressure full avg10 is at least {STALL_PRESSURE:.0f}%" if stalled else
                    "cpu.pressure is unreadable, so stalling cannot be ruled out")
             return 2, ("FAIL: " + line + f"; {why}; the 2026-12-06 CPU-starvation incident "
                        "showed producer timeouts under this cause; check current producers for timeouts")
-        line += ("; the quota binds but cpu.pressure shows no stall, so this is a "
-                 "mis-sized ceiling, not starvation")
+        if saturated:
+            return 2, ("FAIL: " + line + f"; the slice used {avg / limit:.0%} of its "
+                       f"{limit:.1f}-cpu quota, so the quota is starving real work even though "
+                       "cpu.pressure shows no full stall; the 2026-12-06 incident showed producer "
+                       "timeouts under this cause; check current producers for timeouts")
+        line += ("; the quota binds but the slice stays under it and cpu.pressure shows no stall, "
+                 "so this is a mis-sized ceiling, not starvation")
     return 0, "OK: " + line
 
 

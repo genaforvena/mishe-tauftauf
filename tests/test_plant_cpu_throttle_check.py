@@ -185,3 +185,36 @@ def test_binding_quota_without_pressure_stays_fail():
                                  cpus=16)
     assert code == 2
     assert "cpu.pressure is unreadable" in line
+
+
+def test_binding_quota_with_saturated_slice_is_fail_without_pressure_stall():
+    # A whole 4.5-cpu quota used with only 5% full pressure: the work itself is capped, so the
+    # documented "saturated at its quota" case (SATURATED_FRACTION) must still FAIL.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 270_000_000), 160.0,
+                                 cpus=16, quota="450000 100000", pressure={"some": 6.0, "full": 5.0})
+    assert code == 2
+    assert "used 4.5 of 16 cpus" in line
+    assert "100% of its 4.5-cpu quota" in line
+    assert "mis-sized ceiling" not in line
+
+
+def test_binding_quota_just_below_saturation_is_still_ok():
+    # 4.0 cpus is 89% of the 4.5-cpu quota: just under SATURATED_FRACTION, so the no-stall OK holds.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 240_000_000), 160.0,
+                                 cpus=16, quota="450000 100000", pressure={"some": 6.0, "full": 5.0})
+    assert code == 0
+    assert "mis-sized ceiling, not starvation" in line
+
+
+def test_saturation_needs_a_readable_quota():
+    # Without a quota the average cannot be compared to a limit; the no-stall OK is unchanged.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 270_000_000), 160.0,
+                                 cpus=16, pressure={"some": 6.0, "full": 5.0})
+    assert code == 0
+    assert "mis-sized ceiling, not starvation" in line
+
+
+@pytest.mark.parametrize("quota,expected", [("450000 100000", 4.5), ("max 100000", None),
+                                           (None, None), ("bogus", None), ("100000 0", None)])
+def test_quota_cpus(quota, expected):
+    assert throttle.quota_cpus(quota) == expected
