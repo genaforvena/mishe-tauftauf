@@ -243,9 +243,13 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
                 handle.close()
 
 
-def _cut(kind: str, message: str) -> EngineTimeout:
-    """The timeout for a run cut at ``kind`` (none is recorded for a clean finish), stamped at the cut."""
-    return EngineTimeout(message, cut=kind, cut_at=time.time())
+def _cut(kind: str, message: str, **detail) -> EngineTimeout:
+    """The timeout for a run cut at ``kind`` (none is recorded for a clean finish), stamped at the cut.
+
+    ``detail`` is the state that decided the cut, recorded so a later reader can tell why the
+    bound that fired was the one that fired.
+    """
+    return EngineTimeout(message, cut=kind, cut_at=time.time(), detail=detail or None)
 
 
 def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeout: float,
@@ -290,7 +294,11 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
     while True:
         now = time.monotonic()
         if now >= hard_at:
-            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)")
+            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
+                       idle_s=round(now - last_growth, 1),
+                       awaiting_tools=_awaiting_tools(process),
+                       awaiting_job=reader.awaiting_job(now, stall_gap),
+                       jobs=dict(reader.job_states))
         size = reader.poll()
         if size is not None and last_size is not None and size > last_size:
             last_size = size
@@ -342,7 +350,11 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             last_size = size
             last_growth = now
         if now >= hard_at:
-            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)")
+            raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
+                       idle_s=round(now - last_growth, 1),
+                       awaiting_tools=_awaiting_tools(process),
+                       awaiting_job=reader.awaiting_job(now, stall_gap),
+                       jobs=dict(reader.job_states))
         if first_at is not None and now >= first_at and not saw_first(size):
             raise _cut("first_output", f"no first output within {first_output_s:g}s")
         if now >= soft_at and (size is None or now - last_growth >= idle_gap):

@@ -36,6 +36,26 @@ def test_a_hard_cap_cut_is_named(tmp_path: Path):
     assert caught.value.cut is not None
 
 
+def test_a_hard_cap_records_the_state_that_deferred_earlier_cuts(tmp_path: Path):
+    # The child prints once and sleeps with no children of its own: the stall and idle
+    # branches can each see a confirmed childless engine, but their gaps are far longer
+    # than the cap, so the hard cap is the bound that fires and its detail says why.
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", "import time,sys\nprint('x',flush=True)\ntime.sleep(60)\n"],
+                         env=dict(os.environ), cwd=tmp_path, timeout=0.4, stdout_to=tmp_path / "stream",
+                         hard_timeout=1.0, idle_gap=30.0, stall_gap=30.0)
+    assert caught.value.cut == "hard_cap"
+    detail = caught.value.detail
+    assert detail["awaiting_tools"] is False
+    assert detail["awaiting_job"] is False
+    assert detail["jobs"] == {}
+    assert detail["idle_s"] >= 0
+
+
+def test_a_cut_without_a_bound_has_no_detail():
+    assert EngineTimeout("exceeded").detail is None
+
+
 def test_a_timeout_without_a_bound_has_no_cut_kind():
     assert EngineTimeout("exceeded").cut is None
 
