@@ -90,9 +90,23 @@ def ends_with_newline(text: str) -> bool:
     return text[-1:] == "\n"
 
 
+_OTHER_LINE_BREAK = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
 def first_line(text: str) -> str:
-    """The first line of a message body; later lines are prose."""
-    return text.splitlines()[0] if text else ""
+    """The first line of a message body; later lines are prose.
+
+    Exactly ``text.splitlines()[0]`` (or ''), but it cuts at the first break
+    instead of splitting and allocating every line of the body: 894,286
+    ``splitlines`` calls over 310,605 entries were the role projection's
+    largest cost (2026-12-08 profile). A body whose first line holds another
+    ``str.splitlines`` break character is rare, so it keeps the exact slow path.
+    """
+    if not text:
+        return ""
+    newline = text.find("\n")
+    candidate = text[:newline] if newline >= 0 else text
+    return text.splitlines()[0] if _OTHER_LINE_BREAK.search(candidate) else candidate
 
 
 _TAG_RE = re.compile(r"^\[([a-z0-9-]+)\]")
@@ -104,7 +118,7 @@ def record_tag(text: str) -> str | None:
     This is the one form a classifier may read from a first line besides the DM
     address forms; the rest of the line and body stay opaque prose.
     """
-    first = text.splitlines()[0] if text else ""
+    first = first_line(text)
     match = _TAG_RE.match(first)
     return match.group(1) if match else None
 
@@ -172,7 +186,7 @@ def dm_recipient(text: str, source: str, roles=()) -> str | None:
     names one of ``roles`` (declared roles), so ordinary prose beginning with "to" never touches an inbox.
     ``append`` uses it so a DM written through the plain CLI wakes its recipient like ``wall dm``.
     """
-    first = text.splitlines()[0] if text else ""
+    first = first_line(text)
     match = _DM_CANONICAL.fullmatch(first)
     me = source.removeprefix("mind/")                          # the sender's own role, whether it signs as ROLE or mind/ROLE
     if match is None:
@@ -219,7 +233,7 @@ def failure_notice(text: str) -> tuple[str, str] | None:
 
 def near_miss_dm(text: str) -> str | None:
     """The role named by a first line that looks like a DM but is not exactly ``[dm] to=ROLE`` (words follow it), else None."""
-    first = text.splitlines()[0] if text else ""
+    first = first_line(text)
     near = re.match(r"\[dm\] to=(\S+)\s+\S", first)
     return near.group(1) if near else None
 
@@ -249,7 +263,7 @@ def names_sender(body: str, sender: str) -> bool:
 
 def addressed(entry, role: str) -> bool:
     """Whether a feed entry is addressed to ROLE. Lives here so ``feed`` can import it at module level."""
-    first = entry.body.splitlines()[0] if entry.body else ""
+    first = first_line(entry.body)
     if entry.source == "operator/permissions":
         decision = re.match(r"\[permission\] id=\S+ decision=(?:granted|revoked) owner=([A-Za-z0-9._:/-]+)(?:\s|$)", first)
         if decision:

@@ -1,7 +1,7 @@
 """Ownership comparison for wall notes: the approved wall-text adapter."""
 import hashlib
 import pytest
-from mishe_tauftauf.wall_text import decode_audit_entries, dm_recipient, document_digest, is_peer_copy
+from mishe_tauftauf.wall_text import decode_audit_entries, dm_recipient, document_digest, first_line, is_peer_copy
 
 
 def test_identical_notes_are_a_peer_copy():
@@ -97,3 +97,11 @@ def test_dm_recipient_natural_and_canonical_forms_survive_the_cached_fast_path()
     # first lines without a literal "to" never match
     assert dm_recipient("tokens and totals", "senses", roles) is None
     assert dm_recipient("", "senses", roles) is None
+
+
+def test_first_line_is_exactly_splitlines_first_over_every_break_character():
+    # str.splitlines breaks on these besides LF; the fast path must agree on all
+    for text in ("", "\n", "a", "a\nb", "a\r\nb", "a\rb", "a\vb", "a\fb",
+                 "a\x1cb", "a\x1db", "a\x1eb", "a\x85b", "a\u2028b", "a\u2029b",
+                 "\x85first\nsecond", "\rfirst\nsecond", "x\u2028y\nz"):
+        assert first_line(text) == (text.splitlines()[0] if text else ""), repr(text)
