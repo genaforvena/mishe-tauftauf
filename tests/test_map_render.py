@@ -308,7 +308,7 @@ def test_saved_twin_carries_night_prior_and_audio_lines(tmp_path):
     # The twin wraps at 118 columns, so a long status line can break mid-phrase;
     # match on the whitespace-joined text, not on the wrapped layout.
     twin = " ".join((Path(site) / "senses" / "map" / "apartment-map.txt").read_text().split())
-    assert "night prior 21-05Z is unvalidated: at 21Z living-room luma 114" in twin
+    assert "night prior 21-05Z contains the darkest and quietest hour (03Z" in twin
     assert "audio livingroom: speech " in twin and "not a person claim" in twin
 
 

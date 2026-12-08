@@ -1083,8 +1083,8 @@ def _night_window_published(state):
 
 
 def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
-    start, _end = ASSUMED_NIGHT_UTC
-    prefix = "night prior %02d-%02dZ" % (start, _end)
+    start, end = ASSUMED_NIGHT_UTC
+    prefix = "night prior %02d-%02dZ" % (start, end)
     published = _night_window_published(state)
     if published is not None and published != ASSUMED_NIGHT_UTC:
         return prefix + ": UNKNOWN (renderer publishes a different window)"
@@ -1093,14 +1093,24 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         return prefix + ": timing UNKNOWN (no fresh daylight and activity curve)"
     lumas = _luma_by_hour(daylight)
     acts = _activity_by_hour(activity)
-    if not lumas or not acts or start not in lumas or start not in acts:
-        return prefix + ": timing UNKNOWN (a needed hour is missing from the curves)"
+    window = [h for h in range(24) if (h >= start or h < end) and h in lumas and h in acts]
+    if not window:
+        return prefix + ": timing UNKNOWN (no window hour in both curves)"
+    # Judge the whole window, not its first hour: 21Z is usually lamp-lit (the darkest
+    # living-room hour is 03Z, inside the window), so "21Z is bright" alone would wrongly call
+    # the window unvalidated. Scored hours are those present in both curves, named as such.
+    mean_l = statistics.mean(lumas[h] for h in window)
+    mean_a = statistics.mean(acts[h] for h in window)
     dark_h, quiet_h = min(lumas, key=lumas.get), min(acts, key=acts.get)
-    if dark_h == start and quiet_h == start:
-        return (prefix + " matches the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f)"
-                % (start, lumas[start], acts[start]))
-    return (prefix + " is unvalidated: at %02dZ living-room luma %.0f (darkest %02dZ %.0f), camera activity %.3f (quietest %02dZ %.3f)"
-            % (start, lumas[start], dark_h, lumas[dark_h], acts[start], quiet_h, acts[quiet_h]))
+    expected = end - start if end > start else 24 - start + end
+    partial = "" if len(window) == expected else " (scored %d of %d window hours)" % (len(window), expected)
+    if dark_h in window and quiet_h in window:
+        return (prefix + " contains the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f; "
+                "window mean luma %.0f, activity %.3f)%s"
+                % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial))
+    return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
+            "are outside it; window mean luma %.0f, activity %.3f%s"
+            % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))
 
 
 def night_prior_line(site, state, now):

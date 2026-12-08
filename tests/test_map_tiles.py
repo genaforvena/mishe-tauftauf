@@ -726,23 +726,25 @@ def _night_state(evidence="night prior 21-05 UTC (assumed local night); last lab
     return {"markers": markers}
 
 
-def test_night_prior_line_reports_measured_mismatch():
+def test_night_prior_line_counts_a_dark_hour_inside_the_window():
+    # 21Z is lamp-lit and 11Z is sunny, but the darkest and quietest hour, 03Z, is inside
+    # 21-05Z: the window holds and must not be called unvalidated for its bright start.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "night prior 21-05Z is unvalidated" in line
-    assert "at 21Z living-room luma 114" in line
-    assert "darkest 03Z 16" in line
-    assert "camera activity 0.005 (quietest 03Z 0.002)" in line
+    assert "night prior 21-05Z contains the darkest and quietest hour (03Z" in line
+    assert "window mean luma" in line
+    # Only 21Z and 03Z are in both curves here; the line must say so rather than imply all 8.
+    assert "(scored 2 of 8 window hours)" in line
 
 
-def test_night_prior_line_names_a_window_that_holds():
+def test_night_prior_line_reports_dark_hour_outside_the_window():
     daylight, activity = _night_curves()
-    daylight["rooms"]["living room"]["hours"]["21"]["median_luma"] = 12.0
-    daylight["rooms"]["living room"]["hours"]["03"]["median_luma"] = 100.0
-    activity["rooms"]["living room"]["buckets"][0]["activity"] = 0.001
-    activity["rooms"]["living room"]["buckets"][1]["activity"] = 0.009
+    daylight["rooms"]["living room"]["hours"]["11"]["median_luma"] = 5.0
+    activity["rooms"]["living room"]["buckets"][2]["activity"] = 0.001
     line = mt._night_prior_text(daylight, 60, activity, 60, None)
-    assert "night prior 21-05Z matches the darkest and quietest hour (21Z" in line
+    assert "night prior 21-05Z is unvalidated" in line
+    assert "darkest hour 11Z (luma 5)" in line
+    assert "quietest 11Z (activity 0.001)" in line
 
 
 def test_night_prior_line_fails_closed():
