@@ -107,6 +107,15 @@ RULES = (
     # including one below-threshold escalation, with no disagreements or flips.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/redmi10_accel\.py\Z")),
     ("ordinary", re.compile(r"^tools/wake_view\.py\Z")),
+    # Two more exact files from the 2 398-row ledger (2026-12-08 replay):
+    # audio_listener.py 4 unanimous `ordinary`, hint_calibration.py 3. The
+    # full-ledger replay settles 4 model rows and 1 escalation for the first,
+    # 3 model rows for the second, with 0 flips, 0 stale, 0 missing and no
+    # escape refusals. Each writes only its own status ledger or temp audio
+    # (the listener's suspend file is the household's speaking state, not a
+    # router, guard, pin or wake state), so neither changes a risk class.
+    ("ordinary", re.compile(r"^tools/audio_listener\.py\Z")),
+    ("ordinary", re.compile(r"^tools/hint_calibration\.py\Z")),
     ("ordinary", re.compile(r"^tools/household_features\.py\Z")),
     # Four stable helper paths, each with two unanimous `ordinary` model answers
     # in the 1771-row ledger: claude_quota_text 0.92/1.0, disk_budget 0.99/1.0,
