@@ -35,7 +35,12 @@ _SPEC.loader.exec_module(stall)
 
 
 def band_detail(seen: list[dict], now: float) -> str:
-    """Worst and newest 1 s+ root fsync inside the rate window, each with its age."""
+    """Worst and newest 1 s+ root fsync inside the rate window, each with its age.
+
+    Also names how many separate episodes make the count, so a reader can tell a broad
+    rise from one long cliff counted several times: sustained multi-second fsyncs on one
+    dirty inode produce consecutive 1 s+ probe-seconds with no quiet second between them.
+    """
     slow = [r for r in seen if r.get("event") == "slow"
             and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
             and now - r["at"] < stall.RATE_WINDOW_S]
@@ -43,8 +48,11 @@ def band_detail(seen: list[dict], now: float) -> str:
         return ""
     worst = max(slow, key=lambda r: r["total"])
     last = max(slow, key=lambda r: r["at"])
+    eps = stall.episodes(slow)
+    episodes = (f"; {len(eps)} episode(s), longest {max(len(ep) for ep in eps)} probe-second(s)"
+                if len(eps) < len(slow) or len(eps) > 1 else "")
     return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
-            f"most recent {(now - last['at']) / 60:.0f} min ago")
+            f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}")
 
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:

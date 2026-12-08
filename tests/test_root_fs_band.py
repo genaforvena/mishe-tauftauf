@@ -113,6 +113,16 @@ def test_probes_one_second_apart_are_distinct_probe_seconds():
     assert "probes >= 1 s: 5 in the last 30 min" in lines[0]
 
 
+def test_red_line_says_how_many_episodes_make_the_count():
+    # 2026-12-08 02:29Z: 12 probe-seconds against a median of 1 read as a broad rise, but the
+    # line could not show whether it was 12 separate bursts or one long cliff. It was 12
+    # episodes; naming that keeps a sustained single-inode stall distinguishable.
+    recent = [slow(NOW - 1 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "5 episode(s), longest 1 probe-second(s)" in lines[0]
+
+
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
     assert mod.evaluate(records, NOW)[0] == 3
