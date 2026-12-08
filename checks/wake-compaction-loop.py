@@ -228,9 +228,11 @@ def evaluate(wakes_dir, now):
         wake = f"{role} {key}{age_label}{engine_label}"
         counts = (f"{length_turns} length-stopped turn(s), {compactions} context-full compaction(s), "
                   f"{handoffs} handoff(s), {gave_up} length-recovery give-up(s)")
+        cut_kind = (record.get("cut") or {}).get("kind") if record is not None else None
+        cut_label = f", cut {cut_kind}" if cut_kind and cut_kind != "none" else ""
         if record is not None:
             outcome = "yielded" if record["claimed_result"] is not None else "exited without a yield"
-            history.append(f"{wake}: {outcome} ({counts})")
+            history.append(f"{wake}: {outcome}{cut_label} ({counts})")
         elif age <= ACTIVE_S and not yield_command:
             if tool_only_loop:
                 hits.append(f"{wake}: {assistant_turns} assistant turns without prose on "

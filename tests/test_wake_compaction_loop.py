@@ -30,11 +30,13 @@ def write_wake(wakes: Path, key: str, role: str, body: str, age_s: float) -> Pat
     return path
 
 
-def write_completion(path: Path, *, result: str | None) -> Path:
+def write_completion(path: Path, *, result: str | None, cut: str | None = None) -> Path:
     key = path.name.removesuffix(".prompt.out.jsonl")
     receipt = path.with_name(f"{key}.work.json")
-    receipt.write_text(json.dumps({"wake_key": key, "ended_at": path.stat().st_mtime,
-                                   "claimed_result": result}), encoding="utf-8")
+    record = {"wake_key": key, "ended_at": path.stat().st_mtime, "claimed_result": result}
+    if cut is not None:
+        record["cut"] = {"at": path.stat().st_mtime, "kind": cut}
+    receipt.write_text(json.dumps(record), encoding="utf-8")
     return receipt
 
 
@@ -67,6 +69,19 @@ def test_finished_overflow_without_yield_is_not_reported_as_a_yield(wakes):
     assert "pub wake-pub-666" in message
     assert "exited without a yield" in message
     assert "yielded" not in message
+
+
+def test_history_names_the_hard_cap_that_ended_a_wake(wakes):
+    # 92 of 129 hard caps in the site's retained records show no overflow in their stream tail
+    # (a busy wake cut at the 70-min route cap), so without the cut kind a GREEN history line
+    # reads as a finished wake and hides the cap that ended it.
+    module = load()
+    path = write_wake(wakes, "668", "steward", COMPACT * 3 + LENGTH, age_s=module.ACTIVE_S + 600)
+    write_completion(path, result=None, cut="hard_cap")
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "steward wake-steward-668" in message
+    assert "exited without a yield, cut hard_cap" in message
 
 
 def test_fresh_completed_overflow_is_history_even_if_a_yield_was_attempted(wakes):
