@@ -1238,9 +1238,13 @@ def learned_prior_line(site, now):
     cells = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
     counts = []
     if isinstance(cells, dict):
+        # map_render.room_prior returns a learned value only for a cell that also
+        # carries a numeric p_active, so a cell without one is not a usable hour
+        # whatever its held-out counts say.
         counts = [(c.get("heldout_n"), c.get("heldout_days"), c.get("beats_hand_set"))
                   for c in cells.values() if isinstance(c, dict)
-                  and _num(c.get("heldout_n")) and _num(c.get("heldout_days"))]
+                  and _num(c.get("heldout_n")) and _num(c.get("heldout_days"))
+                  and _num(c.get("p_active"))]
     if not counts:
         return prefix + " UNKNOWN (no held-out hour/day counts in priors artifact)"
     largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))

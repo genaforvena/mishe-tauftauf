@@ -886,6 +886,23 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
         "learned night prior (bedroom): adopted; best 40h/20 10d/20, night 80h/25d "
         "(need 20d) — 2h usable, rest hand-set")
 
+def test_learned_prior_line_counts_only_cells_the_renderer_can_score(tmp_path):
+    """A cell without a numeric p_active is not one the renderer consumes.
+
+    map_render.room_prior returns a learned value only for a cell that also
+    carries a numeric p_active, so a cell clearing the count and accuracy gates
+    without one still keeps the hand-set prior. The line must not credit it, or
+    "Nh usable" promises night guesses the renderer never makes.
+    """
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["by_hour_utc"]["21"] = {
+        "heldout_n": 25, "heldout_days": 25, "beats_hand_set": True}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert "1h usable" in line
+
+
 
 def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)
