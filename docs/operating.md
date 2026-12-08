@@ -125,7 +125,8 @@ boot-guard hold survive both and resume only through `hold off`.
   next retry rung and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
-- verdict (`review_state` `inconclusive`) still owes a review: it is named on
+  past the grace, or a rung that never fired. A review that merged with no clear
+  verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure
   reason of its earlier call, because only a re-run with the missing evidence
   settles it. Such a record is re-runnable: `review()` re-runs it, and
@@ -140,10 +141,10 @@ boot-guard hold survive both and resume only through `hold off`.
   listed but not re-armed by the work-poll scan, which only acts on a lost rung
   or a `review_pending` record; re-running it is a manual
   `mishe release review --id <record>`, and its queued earlier result is
-  archived rather than merged again.
-  signal layer has no intermediate code, so the recovering queue is RED, not
-  AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails
-  the producer unit (measured 22:29Z). A record that never delivered
+  archived rather than merged again. The signal layer has no intermediate code,
+  so the recovering queue is RED, not AMBER: an exit 1 publishes UNKNOWN with
+  the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
+  record that never delivered
   (`check-failed`, `rolled-back`) owes no review and is not counted.
 - **Root-fs band:** `checks/root-fs-band.py` is the lead signal for
   `root-fs-stall`. It reads the same root-filesystem probe logs
