@@ -125,8 +125,7 @@ executing as a Mishe wake.
   subprocess wrappers, dispatch/locking/settlement/reconciliation, host probes,
   and release paths. Starting points include `feed.py`, `feed_errors.py`,
   `core/dispatch_record.py`, `signal_store.py`, `live_signal.py`,
-  `release_boundary.py`, `release_promotion.py`, `release_readiness.py`, and
-  `release_retention.py`. Follow actual call sites; these are not target choices.
+  `release_boundary.py`, `release_promotion.py`, and `release_retention.py`. Follow actual call sites; these are not target choices.
 - [ ] Read recent history and incident evidence for architectural changes and
   observed stalls, OOMs, startup costs or repeated work. Distinguish current
   failures from historical ones. Resource contention and a recent recovery were
