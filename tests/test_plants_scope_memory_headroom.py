@@ -1,3 +1,4 @@
+"""plants-scope-memory-headroom reads the live tmux server's cgroup, not one fixed unit name."""
 import importlib.util
 import subprocess
 from pathlib import Path
@@ -8,57 +9,126 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 MIB = 1024 * 1024
+CGROUP = "/user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice/run-u1.scope"
 
 
-def fake_run(text, returncode=0, stderr=""):
-    def run(args):
-        return subprocess.CompletedProcess(args, returncode, stdout=text, stderr=stderr)
+def fake_tmux(answers):
+    """tmux runner: socket -> (pid text, returncode); an unknown socket has no server."""
+    def run(args, socket):
+        text, code = answers.get(socket, ("", 1))
+        return subprocess.CompletedProcess(args, code, stdout=text, stderr="")
     return run
 
 
-def props(state="active", cap=512 * MIB, peak=100 * MIB, current=10 * MIB):
-    return (f"ActiveState={state}\nMemoryMax={cap}\nMemoryPeak={peak}\nMemoryCurrent={current}\n")
+def fake_read(files):
+    def read(path):
+        if path not in files:
+            raise FileNotFoundError(path)
+        return files[path]
+    return read
+
+
+def files(cgroup=CGROUP, cap=1024 * MIB, peak=100 * MIB, current=10 * MIB):
+    base = f"/sys/fs/cgroup{cgroup}"
+    return {
+        "/proc/4242/cgroup": f"0::{cgroup}\n",
+        f"{base}/memory.max": f"{cap if cap is not None else 'max'}\n",
+        f"{base}/memory.peak": f"{peak}\n",
+        f"{base}/memory.current": f"{current}\n",
+    }
+
+
+def main(argv=(), *, tmux, read):
+    return mod.main(["--pid", "4242", *argv], run_tmux=tmux, read_file=read)
 
 
 def test_below_ratio_is_green(capsys):
-    assert mod.main([], run=fake_run(props(peak=100 * MIB))) == 0
-    assert "GREEN" in capsys.readouterr().out
+    assert main(tmux=fake_tmux({}), read=fake_read(files())) == 0
+    out = capsys.readouterr().out
+    assert "GREEN" in out and CGROUP in out and "pid 4242" in out
 
 
 def test_peak_at_observed_level_is_red(capsys):
     # 2026-12-06 04:52Z reading: peak 521744384 B against a 512 MiB cap.
-    text = props(peak=521744384, cap=536870912)
-    assert mod.main([], run=fake_run(text)) == 2
+    assert main(tmux=fake_tmux({}), read=fake_read(files(cap=536870912, peak=521744384))) == 2
     out = capsys.readouterr().out
     assert "RED" in out and "97%" in out
 
 
 def test_exactly_at_ratio_is_red():
-    code, _ = mod.evaluate(
-        {"ActiveState": "active", "MemoryMax": str(100), "MemoryPeak": "90", "MemoryCurrent": "0"}, 0.9)
+    code, _ = mod.evaluate(1, CGROUP, {"memory.current": "0", "memory.max": "100", "memory.peak": "90"}, 0.9)
     assert code == 2
 
 
-def test_inactive_scope_is_unknown_not_green(capsys):
-    assert mod.main([], run=fake_run(props(state="failed"))) == 3
+def test_unlimited_cap_is_unknown_and_names_the_cgroup():
+    # The live outer server on 2026-12-08 sat in plant-mishe-ui.service with memory.max 'max'.
+    code, line = mod.evaluate(3894204, "/app.slice/plant-mishe-ui.service",
+                              {"memory.current": "1", "memory.max": "max", "memory.peak": "1"}, 0.9)
+    assert code == 3 and "UNKNOWN" in line and "plant-mishe-ui.service" in line and "no memory cap" in line
+
+
+def test_missing_proc_cgroup_is_unknown_not_green(capsys):
+    f = files()
+    del f["/proc/4242/cgroup"]
+    assert main(tmux=fake_tmux({}), read=fake_read(f)) == 3
+    assert "UNKNOWN cgroup of pid 4242 unreadable" in capsys.readouterr().out
+
+
+def test_missing_memory_file_is_unknown(capsys):
+    f = files()
+    del f[f"/sys/fs/cgroup{CGROUP}/memory.peak"]
+    assert main(tmux=fake_tmux({}), read=fake_read(f)) == 3
+    assert "UNKNOWN cgroup of pid 4242 unreadable" in capsys.readouterr().out
+
+
+def test_no_server_answering_is_unknown_not_green(capsys):
+    assert mod.main([], run_tmux=fake_tmux({}), read_file=fake_read({})) == 3
+    assert "UNKNOWN no tmux server answers" in capsys.readouterr().err
+
+
+def test_server_pids_lists_outer_then_inner_and_skips_silent_sockets():
+    outer, inner = mod.default_socket(), mod.inner_socket()
+    assert mod.server_pids(fake_tmux({outer: ("111", 0), inner: ("222", 0)})) == [(111, outer), (222, inner)]
+    assert mod.server_pids(fake_tmux({inner: ("222", 0)})) == [(222, inner)]
+    assert mod.server_pids(fake_tmux({})) == []
+
+
+def test_combine_keeps_the_worst_reading_and_names_every_server():
+    green = (0, "GREEN pid 2 in /a: below 90%")
+    unknown = (3, "UNKNOWN pid 1 in /b has no memory cap")
+    red = (2, "RED pid 3 in /c: at or above 90%")
+    assert mod.combine([green, unknown]) == (3, "GREEN pid 2 in /a: below 90%; UNKNOWN pid 1 in /b has no memory cap")
+    assert mod.combine([unknown, red, green])[0] == 2
+
+
+def test_both_servers_are_read_and_the_uncapped_one_is_reported(capsys):
+    # 2026-12-08 live shape: the outer server is uncapped in plant-mishe-ui.service, the inner one bounded.
+    outer, inner = mod.default_socket(), mod.inner_socket()
+    tmux = fake_tmux({outer: ("111", 0), inner: ("222", 0)})
+    f = {
+        "/proc/111/cgroup": "0::/app.slice/plant-mishe-ui.service\n",
+        "/sys/fs/cgroup/app.slice/plant-mishe-ui.service/memory.max": "max\n",
+        "/sys/fs/cgroup/app.slice/plant-mishe-ui.service/memory.peak": "1000\n",
+        "/sys/fs/cgroup/app.slice/plant-mishe-ui.service/memory.current": "10\n",
+        "/proc/222/cgroup": f"0::{CGROUP}\n",
+        f"/sys/fs/cgroup{CGROUP}/memory.max": f"{1024 * MIB}\n",
+        f"/sys/fs/cgroup{CGROUP}/memory.peak": f"{100 * MIB}\n",
+        f"/sys/fs/cgroup{CGROUP}/memory.current": f"{10 * MIB}\n",
+    }
+    assert mod.main([], run_tmux=tmux, read_file=fake_read(f)) == 3
     out = capsys.readouterr().out
-    assert "UNKNOWN" in out and "/proc/<pid>/cgroup" in out
+    assert "plant-mishe-ui.service" in out and "GREEN pid 222" in out
 
 
-def test_unlimited_cap_is_unknown():
-    code, line = mod.evaluate(
-        {"ActiveState": "active", "MemoryMax": "infinity", "MemoryPeak": "5", "MemoryCurrent": "0"}, 0.9)
-    assert code == 3 and "no MemoryMax" in line
+def test_cgroup_path_requires_the_unified_line():
+    read = fake_read({"/proc/9/cgroup": "1:name=systemd:/legacy\n"})
+    try:
+        mod.cgroup_path(9, read)
+    except RuntimeError as exc:
+        assert "unified" in str(exc)
+    else:
+        raise AssertionError("a cgroup file without 0:: must not be read as a path")
 
 
-def test_unreadable_systemctl_is_unknown(capsys):
-    assert mod.main([], run=fake_run("", returncode=1, stderr="no bus")) == 3
-    assert "unreadable" in capsys.readouterr().err
-
-
-def test_missing_property_is_unknown(capsys):
-    assert mod.main([], run=fake_run("ActiveState=active\nMemoryMax=5\n")) == 3
-
-
-def test_scope_and_ratio_are_arguments(capsys):
-    assert mod.main(["--ratio", "0.99"], run=fake_run(props(peak=500 * MIB, cap=512 * MIB))) == 0
+def test_ratio_is_an_argument(capsys):
+    assert main(["--ratio", "0.99"], tmux=fake_tmux({}), read=fake_read(files(peak=500 * MIB, cap=512 * MIB))) == 0

@@ -136,11 +136,11 @@ INVENTORY = (
     # persistence window so a guard repair in progress is not a fault.  Plant
     # level.  Revert: remove this row.
     ("wake-memory-floor.py", False, False, (), None),
-    # The inner plants tmux server scope's peak memory against its 512M
-    # MemoryMax.  The 2026-12-06 04:34Z OOM kill of that scope came with no
-    # signal before the cap; the scope's MemoryPeak is kept for its whole life,
-    # so this reads how close it came, RED at 90 %.  Plant level.  Revert:
-    # remove this row and the duties.json entry.
+    # The plants tmux servers' cgroup memory against their caps.  The 2026-12-06
+    # 04:34Z OOM kill of the inner server's scope came with no signal before the
+    # cap.  The check follows the live server pid to its cgroup and reads
+    # memory.peak, RED at 90 %, UNKNOWN when a server is uncapped or unreadable.
+    # Plant level.  Revert: remove this row and the duties.json entry.
     ("plants-scope-memory-headroom.py", False, False, (), None),
     # engine/routes.json is hand-edited by humans and minds; the reader retries a
     # torn read for 30 s, which a ~4-minute in-place edit outlasts (2026-11-30

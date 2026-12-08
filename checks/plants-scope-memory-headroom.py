@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
-"""Detector: the inner plants tmux server scope is running out of its memory cap.
+"""Detector: the plants tmux server is running out of its memory cap.
 
-The gap this closes.  ``mishe-tmux-server-plants.scope`` carries ``MemoryMax=1G``
-(plant_boot.py, tools/tmux_restore.py).  On 2026-12-06 the scope was OOM-killed at
+The gap this closes.  The plants tmux server is capped (``MemoryMax=1G``,
+plant_boot.py, tools/tmux_restore.py).  On 2026-12-06 the scope was OOM-killed at
 04:34:17Z with the view panes inside it, and the kill took the inner tmux server
 and two producer units down with it.  No signal fired before the kill: the tending
 pass saw "inner tmux DOWN" only after the cap had been crossed.
 
-systemd records ``MemoryPeak`` for a scope's whole life.  The peak is the highest
-memory the scope reached since it started, so reading it at any time shows how
-close the scope has come to its cap, without a race against the kill.
+This check finds the live server first: the outer ``plants`` server on the default
+socket (``tmux -S /tmp/tmux-<uid>/default display -p '#{pid}'``), falling back to the
+inner plant server socket when that server has no session.  It then reads the
+cgroup of that pid (``/proc/<pid>/cgroup``) and reports the kernel's
+``memory.peak`` against ``memory.max``.
 
-This check reads the scope's ``MemoryPeak`` and ``MemoryMax`` and reports the ratio.
+Following the pid instead of one unit name matters.  The named scope
+``mishe-tmux-server-plants.scope`` existed only while the server was launched
+through ``systemd-run --scope``.  A server started plainly (as the live one was)
+lives in its starter's cgroup, ``plant-mishe-ui.service``, with no cap; reading
+the named scope then said UNKNOWN forever while the real server went unwatched,
+and the inner server sits in an anonymous ``run-*.scope`` whose name changes
+every restart.
 
-  * peak at or above ``--ratio`` (default 0.9) of MemoryMax is RED (exit 2): the
-    scope has already used most of its headroom in this life.
-  * a readable scope below the ratio is GREEN (exit 0).
-  * an unreadable scope, missing MemoryMax, or an unlimited cap is UNKNOWN (exit 3).
-    A scope that is not running is UNKNOWN too, because its peak then says nothing
-    about the present; it is not GREEN.
+  * peak at or above ``--ratio`` (default 0.9) of memory.max is RED (exit 2): the
+    server's cgroup has already used most of its headroom in this life.
+  * a readable cgroup below the ratio is GREEN (exit 0).
+  * an unreadable cgroup, no memory.max, or an unlimited cap is UNKNOWN (exit 3),
+    naming the cgroup and pid it read.  A missing server is UNKNOWN too, never GREEN.
 
 Stdlib only.  Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -28,64 +35,106 @@ import argparse
 import subprocess
 import sys
 
-SCOPE = "mishe-tmux-server-plants.scope"
+SERVER_UNIT = "mishe-tmux-server-plants.scope"
 DEFAULT_RATIO = 0.9
-PROPS = "ActiveState,MemoryPeak,MemoryMax,MemoryCurrent"
 
 
-def run_systemctl(args):
-    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=20)
+def default_socket() -> str:
+    import os
+    return f"/tmp/tmux-{os.getuid()}/default"
 
 
-def read_scope(run, scope: str) -> dict:
-    """Properties of the scope as a dict, raising RuntimeError when unreadable."""
-    res = run(["show", scope, "-p", PROPS])
-    if res.returncode != 0:
-        raise RuntimeError(f"show {scope} failed: {res.stderr.strip() or res.returncode}")
-    props = dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
-    missing = [k for k in PROPS.split(",") if k not in props]
-    if missing:
-        raise RuntimeError(f"show {scope} returned no {','.join(missing)}")
-    return props
+def inner_socket() -> str:
+    import os
+    return f"/tmp/tmux-{os.getuid()}/mishe-tauftauf/tmux-{os.getuid()}/default"
 
 
-def evaluate(props: dict, ratio: float) -> tuple[int, str]:
-    """(exit code, one-line verdict) for one scope reading."""
-    state = props["ActiveState"]
-    if state != "active":
-        return 3, (f"UNKNOWN {SCOPE} is {state}; its peak says nothing about the present "
-                   f"(the plants tmux server is not in this scope: check where its server runs, "
-                   f"`tmux -S /tmp/tmux-$(id -u)/default display -p '#{{pid}}'` then /proc/<pid>/cgroup)")
-    cap_text = props["MemoryMax"]
-    if cap_text in ("", "infinity") or not cap_text.isdigit():
-        return 3, f"UNKNOWN {SCOPE} has no MemoryMax (value {cap_text!r})"
-    peak_text = props["MemoryPeak"]
+def server_pid(run_tmux, socket: str) -> int | None:
+    """pid of the tmux server bound to this socket, or None when no server answers."""
+    res = run_tmux(["display", "-p", "#{pid}"], socket)
+    text = res.stdout.strip()
+    return int(text) if res.returncode == 0 and text.isdigit() else None
+
+
+def server_pids(run_tmux) -> list[tuple[int, str]]:
+    """(pid, socket) of every answering plant tmux server: outer first, then inner."""
+    found = [(pid, socket) for socket in (default_socket(), inner_socket())
+             if (pid := server_pid(run_tmux, socket)) is not None]
+    return found
+
+
+def run_tmux(args, socket):
+    return subprocess.run(["tmux", "-S", socket, *args], capture_output=True, text=True, timeout=20)
+
+
+def cgroup_path(pid: int, read_file=None) -> str:
+    """The unified cgroup path of a pid, from /proc/<pid>/cgroup."""
+    read_file = read_file or (lambda p: open(p, encoding="utf-8").read())
+    for line in read_file(f"/proc/{pid}/cgroup").splitlines():
+        fields = line.split(":", 2)
+        if len(fields) == 3 and fields[0] == "0":
+            return fields[2]
+    raise RuntimeError(f"/proc/{pid}/cgroup has no unified (0::) line")
+
+
+def read_cgroup(cgroup: str, read_file=None) -> dict:
+    """memory.current/max/peak of a cgroup as a dict of raw strings."""
+    read_file = read_file or (lambda p: open(p, encoding="utf-8").read())
+    base = f"/sys/fs/cgroup{cgroup}"
+    return {k: read_file(f"{base}/{k}").strip() for k in ("memory.current", "memory.max", "memory.peak")}
+
+
+def evaluate(pid: int, cgroup: str, props: dict, ratio: float) -> tuple[int, str]:
+    """(exit code, one-line verdict) for one server cgroup reading."""
+    where = f"pid {pid} in {cgroup}"
+    cap_text = props["memory.max"]
+    if cap_text == "max" or not cap_text.isdigit():
+        return 3, (f"UNKNOWN {where} has no memory cap (memory.max {cap_text!r}); "
+                   f"the server is unbounded, so there is no headroom to report")
+    peak_text = props["memory.peak"]
     if not peak_text.isdigit():
-        return 3, f"UNKNOWN {SCOPE} MemoryPeak unreadable ({peak_text!r})"
+        return 3, f"UNKNOWN {where} memory.peak unreadable ({peak_text!r})"
     cap = int(cap_text)
     peak = int(peak_text)
     share = peak / cap
     mib = lambda n: f"{n / (1024 * 1024):.0f}M"  # noqa: E731
-    detail = (f"peak {mib(peak)} of MemoryMax {mib(cap)} ({share:.0%}), "
-              f"current {mib(int(props.get('MemoryCurrent', '0') or 0))}")
+    detail = (f"peak {mib(peak)} of memory.max {mib(cap)} ({share:.0%}), "
+              f"current {mib(int(props['memory.current']) if props['memory.current'].isdigit() else 0)}")
     if share >= ratio:
-        return 2, (f"RED {SCOPE} {detail}: at or above {ratio:.0%} of its cap in this life; "
-                   f"a memory kill of the inner tmux server is the next step")
-    return 0, f"GREEN {SCOPE} {detail}: below {ratio:.0%} of its cap"
+        return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap in this life; "
+                   f"a memory kill of the tmux server is the next step")
+    return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
 
 
-def main(argv=None, run=run_systemctl) -> int:
+def read_server(pid: int, ratio: float, read_file) -> tuple[int, str]:
+    """(exit code, verdict) for one pid's cgroup, UNKNOWN with the cause when it cannot be read."""
+    try:
+        cgroup = cgroup_path(pid, read_file)
+        return evaluate(pid, cgroup, read_cgroup(cgroup, read_file), ratio)
+    except (RuntimeError, OSError) as exc:
+        return 3, f"UNKNOWN cgroup of pid {pid} unreadable: {exc}"
+
+
+def combine(readings: list[tuple[int, str]]) -> tuple[int, str]:
+    """The worst of several server readings (RED beats UNKNOWN beats GREEN), all of them named."""
+    rank = {2: 0, 3: 1, 0: 2}
+    code = min((c for c, _ in readings), key=rank.__getitem__)
+    return code, "; ".join(line for _, line in readings)
+
+
+def main(argv=None, run_tmux=run_tmux, read_file=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--home", help="site home; accepted for the runner's argv")
-    parser.add_argument("--scope", default=SCOPE)
+    parser.add_argument("--pid", type=int, action="append",
+                        help="server pid to read (repeatable) instead of finding the live servers")
     parser.add_argument("--ratio", type=float, default=DEFAULT_RATIO)
     args = parser.parse_args(argv)
-    try:
-        props = read_scope(run, args.scope)
-    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-        print(f"plants-scope-memory-headroom: UNKNOWN {args.scope} unreadable: {exc}", file=sys.stderr)
+    servers = [(pid, "explicit --pid") for pid in args.pid] if args.pid else server_pids(run_tmux)
+    if not servers:
+        print(f"plants-scope-memory-headroom: UNKNOWN no tmux server answers on "
+              f"{default_socket()} or {inner_socket()}; nothing to watch", file=sys.stderr)
         return 3
-    code, line = evaluate(props, args.ratio)
+    code, line = combine([read_server(pid, args.ratio, read_file) for pid, _ in servers])
     print(f"plants-scope-memory-headroom: {line}")
     return code
 
