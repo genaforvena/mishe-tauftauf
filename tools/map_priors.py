@@ -18,6 +18,15 @@ scores compare the learned prior (or hand-set fallback) with the hand-set consta
 Adoption requires both MIN_HELDOUT night hours and MIN_HELDOUT_DAYS distinct held-out
 dates, then a strict aggregate Brier win. This is leave-one-day-out evidence, not a
 prospective trial; the renderer keeps the hand-set prior for every thin or losing hour.
+One aggregate decides a whole room, but the renderer uses that room's hours in different
+windows: the bedroom prior only at night, the living-room prior only by day. So on
+2026-12-08 the night-scored gate refused the bedroom a prior that wins on its full-day
+held-out score (356h, 0.239 vs 0.261) and adopted the living room despite 9 losing hours,
+because the gate and the use measure different windows. Whether to score each room in the
+window it is used is open, not decided: a day-window gate for the bedroom would adopt here
+(275h/31d, 0.230 vs 0.270), but the prior is only read when the camera busiest room is not
+the guess room, which the store does not retain, so that adoption cannot yet be shown to
+improve a guess. The next measurement is a retained busiest-room field in the hourly store.
 
 Writes SITE/senses/map/priors.json (derived numbers only; never committed).
 
