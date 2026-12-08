@@ -193,11 +193,11 @@ own units or probes (for example the `wrapper`, the launcher the `mishe` command
 - `--no-slices` skips the systemd resource groups the units are otherwise placed in. Use it
   for scratch namespaces only.
 
-A delivery (promoting a checked commit to the running code, with automatic rollback if it
-fails to observe) in flight is a transient `moving-pin-delivery-HHMMSS.service`. Its name
-carries no `mishe-` prefix, so pass that pattern too:
-`list-units 'mishe*' 'moving-pin-delivery-*'`. The *pin* is `runtime/current`, the release
-the running code was loaded from. *How a change lands* below explains it.
+The *pin* is `runtime/current`, the release the running code was loaded from. A delivery
+(promoting a checked commit to the running code, with automatic rollback if it fails to
+observe) in flight is a transient `moving-pin-delivery-HHMMSS.service`. Its name carries
+no `mishe-` prefix, so pass that pattern too:
+`list-units 'mishe*' 'moving-pin-delivery-*'`. *How a change lands* below explains it.
 
 On a host with more than one plant, `doctor` also reads sibling plants' pinned releases
 without writing to them. A fork that still promotes or starts units under this plant's
