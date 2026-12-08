@@ -592,6 +592,56 @@ def test_a_by_id_404_without_a_listing_row_stays_unknown():
     assert fields.get("_read_error") == "HTTPError"
 
 
+def _comments_404_get(path, key=None):
+    """The comments read 404s; the article read answers, as on article 5215572."""
+    if path.startswith("/comments?"):
+        raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+    return {"title": "A post", "body_markdown": "A clean body.",
+            "tag_list": ["one"], "description": None, "canonical_url": None,
+            "cover_image": None, "comments_count": 0}
+
+
+def test_a_404_on_an_article_with_no_comments_is_an_empty_thread():
+    """Measured 2026-12-08: DEV 404s /comments?a_id=5215572, which has none.
+
+    The article read succeeds and says comments_count=0, and the rendered page
+    says data-comments-count="0", so there is no thread to read.  Treating the
+    404 as a failure turned the whole --all run UNKNOWN (and the devto signal
+    with it) for an article with nothing in it.
+    """
+    scan = load_scan()
+    scan.get = _comments_404_get
+    scan.time.sleep = lambda seconds: None
+    fields = scan.read_item({"id": 5215572, "state": "live"}, "key", "owner")
+    assert fields.get("_reply_error") is None
+    assert fields["replies"] == []
+    verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "GREEN" and not violations
+
+
+def test_a_404_on_an_article_that_claims_comments_stays_unknown():
+    """A thread the article says exists but the API will not answer is UNKNOWN.
+
+    Mapping every 404 to an empty thread would read GREEN over comments nobody
+    could see, which is the failure the UNKNOWN state exists to prevent.
+    """
+    scan = load_scan()
+
+    def get(path, key=None):
+        if path.startswith("/comments?"):
+            raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+        return {"title": "A post", "body_markdown": "A clean body.",
+                "tag_list": ["one"], "description": None, "canonical_url": None,
+                "cover_image": None, "comments_count": 3}
+
+    scan.get = get
+    scan.time.sleep = lambda seconds: None
+    fields = scan.read_item({"id": 1, "state": "live"}, "key", "owner")
+    assert fields.get("_reply_error") == "HTTPError"
+    verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "UNKNOWN" and not violations
+
+
 # ---- the owner-name rule, contradicted by the grant, fixed 2026-11-14 ------------
 #
 # Ilya's voice answer of 2026-11-12 14:45Z says naming him is fine: "it is

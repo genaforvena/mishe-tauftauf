@@ -595,7 +595,19 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
     own: list[str] = []
     foreign: list[str] = []
     try:
-        tree = get(f"/comments?a_id={item['id']}")
+        try:
+            tree = get(f"/comments?a_id={item['id']}")
+        except urllib.error.HTTPError as err:
+            # Measured 2026-12-08: DEV answers 404 for /api/comments?a_id= on
+            # article 5215572, which has no comments (the by-id read says
+            # comments_count=0, the page says data-comments-count="0"), while
+            # its neighbours answer 200 [].  With no comments to read the
+            # thread is empty; a 404 on an article that claims comments is a
+            # thread nobody could read and stays UNKNOWN, as does any other
+            # status.
+            if err.code != 404 or expected != 0:
+                raise
+            tree = []
         if not isinstance(tree, list):
             raise ValueError("the comments of article %r are not a list" % item["id"])
         every = flatten_comments(tree)
