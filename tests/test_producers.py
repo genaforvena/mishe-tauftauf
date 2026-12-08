@@ -204,6 +204,23 @@ def test_an_unknown_cause_whose_only_change_is_a_number_does_not_rewrite_the_sig
     assert (home / "signals" / "devto.json").read_bytes() == before
 
 
+def test_a_sign_flip_is_the_same_unknown_cause(home):
+    # household-phones prints raw accelerometer values, so a sample's sign flips between runs.
+    # The sign belongs to the number: otherwise a by-design UNKNOWN rewrites its signal on every
+    # sample, wakes every subscriber, and no disposition of it can answer the current reading.
+    producers.run(home, "devto", [PY, "-c", "pass"], now=NOW, timeout=10)
+    store.expire(home, now=NOW + 5000)
+    first = "print('note3 accel [-0.1, 0.1, 10.2], age_s 44.2'); import sys; sys.exit(4)"
+    assert producers.run(home, "devto", [PY, "-c", first], now=NOW + 5001, timeout=10, unknown_codes=(4,)) == 0
+    before = (home / "signals" / "devto.json").read_bytes()
+    later = "print('note3 accel [0.0, 0.1, 10.3], age_s 48.7'); import sys; sys.exit(4)"
+    assert producers.run(home, "devto", [PY, "-c", later], now=NOW + 5300, timeout=10, unknown_codes=(4,)) == 0
+    assert (home / "signals" / "devto.json").read_bytes() == before
+    # A sign that is not in front of a number stays part of the cause.
+    assert producers._cause_key("took -1 min") == producers._cause_key("took 2 min")
+    assert producers._cause_key("x - y") != producers._cause_key("x - z")
+
+
 def test_declared_unknown_code_logs_its_reason_to_the_journal(home, capsys):
     # A Mac-down camera exits 4 and writes its reason only to stdout; the journal must still carry it.
     script = "print('{\"reason_code\": \"mac_unreachable\"}'); import sys; sys.exit(4)"

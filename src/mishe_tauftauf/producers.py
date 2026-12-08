@@ -69,17 +69,32 @@ def _restore_memory_floor(home, name: str) -> dict:
 def _cause_key(text: str) -> str:
     """A reason with its numbers removed: the same cause at a later age or count compares equal.
 
-    Each run of digits becomes one "#", so "age 9m" and "age 12m" compare equal.
+    A number is an optional sign and one or more digit runs, so "age 9m" and "age 12m" compare
+    equal, and so do "-0.0" and "0.1": the sign is part of the number, not of the cause. Leaving
+    it behind made household-phones alternate between "accel [-#.#, ...]" and "accel [#.#, ...]"
+    on every sample whose sign flipped, so a by-design UNKNOWN kept rewriting its signal and
+    waking every subscriber, and no disposition of it could answer the current reading.
     """
     out, in_number = [], False
+    pending_sign = None
     for ch in text:
         if ch.isdigit():
             if not in_number:
                 out.append("#")
-            in_number = True
+            in_number, pending_sign = True, None
+        elif ch in "+-" and not in_number:
+            # held until a digit follows: a sign in front of a number is part of it
+            if pending_sign is not None:
+                out.append(pending_sign)
+            pending_sign = ch
         else:
+            if pending_sign is not None:
+                out.append(pending_sign)
+                pending_sign = None
             out.append(ch)
             in_number = False
+    if pending_sign is not None:
+        out.append(pending_sign)
     return "".join(out)
 
 
