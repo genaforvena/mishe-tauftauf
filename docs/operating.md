@@ -1,6 +1,6 @@
 # Operating a plant
 
-[README](../README.md) · [How it works](how-it-works.md) · [Getting started](getting-started.md) · [Recovery](recovery.md) · [Wall coordination](wall-coordination.md)
+[README](../README.md) · [Getting started](getting-started.md) · [Wall coordination](wall-coordination.md)
 
 The short `mishe` command resolves the site from `$MISHE_SEED_HOME` or
 `$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. Examples below assume
