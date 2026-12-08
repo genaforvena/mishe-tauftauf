@@ -123,6 +123,18 @@ def test_red_line_says_how_many_episodes_make_the_count():
     assert "5 episode(s), longest 1 probe-second(s)" in lines[0]
 
 
+def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
+    # 2026-12-08 04:0xZ: swap-out ran 702 MiB in the hour while swap-in stayed 66 MiB and the
+    # root swap file grew 7.63 -> 7.91 GB. The band line gave no way to tell paging pressure
+    # from a dirty-inode stall; the swap counters are already in the probe log for exactly this.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [{"event": "swap", "at": NOW - W - 10, "pswpin": 1000, "pswpout": 5000},
+             {"event": "swap", "at": NOW - 5, "pswpin": 1384, "pswpout": 6484}]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert "swap across band: 1484 pages out, 384 in over 1805s" in lines[0]
+
+
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
     assert mod.evaluate(records, NOW)[0] == 3

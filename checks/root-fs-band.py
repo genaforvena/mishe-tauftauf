@@ -54,6 +54,28 @@ def band_detail(seen: list[dict], now: float) -> str:
     return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
             f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}")
 
+def swap_detail(records: list[dict], now: float) -> str:
+    """Swap-out and swap-in the probes saw across the band window, bracketed by samples.
+
+    The probes record pswpin/pswpout every 10 s, so the deltas say whether the band rose
+    while the host paged out (dirty pages under memory pressure) or not (a dirty inode).
+    Unmeasured when no sample brackets the window: a missing reading is not zero.
+    """
+    swaps = sorted((r for r in records if r.get("event") == "swap"
+                    and isinstance(r.get("at"), (int, float))), key=lambda r: r["at"])
+    lo, hi = now - stall.RATE_WINDOW_S, now
+    left = [r for r in swaps if r["at"] <= lo]
+    right = [r for r in swaps if r["at"] <= hi]
+    newest = right[-1] if right else None
+    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+            or now - newest["at"] > stall.SWAP_BRACKET_S:
+        return "; swap across band: unmeasured (no bracketing samples)"
+    a, b = left[-1], right[-1]
+    out, inp = b["pswpout"] - a["pswpout"], b["pswpin"] - a["pswpin"]
+    if out < 0 or inp < 0:
+        return "; swap across band: unmeasured (counter reset)"
+    return f"; swap across band: {out} pages out, {inp} in over {b['at'] - a['at']:.0f}s"
+
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))]
@@ -64,7 +86,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {stall.STALE_S:.0f}s)"]
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
-            f"vs 6 h median {baseline:g}" + band_detail(seen, now))
+            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]
