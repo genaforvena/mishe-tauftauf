@@ -247,7 +247,11 @@ def classify(wav: Path, row: dict, vocab: dict, site: Path, spot: Path, confirm:
     hit = None
     rejected = None
     for lang in ah.LANGS:
+        t0 = time.monotonic()
         text = ah.transcribe(wav, vocab["prompt"], lang, spot)
+        # Spot cost per language: which pass spends the worker's time (dropped
+        # audio follows the queue's service time, not the capture).
+        row.setdefault("lang_elapsed_s", {})[lang] = round(time.monotonic() - t0, 2)
         # Derived count only: how many words the transcriber emitted per language.
         # The text itself is never stored unless it is a hint (privacy rule above).
         row.setdefault("words", {})[lang] = len(text.split()) if text else 0

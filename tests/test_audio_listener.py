@@ -168,6 +168,17 @@ def test_unconfirmed_spot_keeps_no_text(monkeypatch, tmp_path):
     assert "hint" not in row and "text" not in row
 
 
+def test_classify_records_per_language_spot_elapsed(monkeypatch, tmp_path):
+    wav = tmp_path / "w.wav"
+    wav.write_bytes(b"")
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "")
+    clock = iter([10.0, 12.5, 13.0, 19.0])
+    monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
+    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
+    assert row["lang_elapsed_s"] == {"ru": 2.5, "en": 6.0}
+
+
 def test_read_chunk_returns_none_on_stall():
     proc = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"],
                             stdout=subprocess.PIPE)
