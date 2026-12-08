@@ -154,10 +154,15 @@ mishe disposition list             # every record, with expired: true/false
 
 `set` takes `known` or `benign`, and `--ttl-hours` is required (at most 30 days): there
 are no open-ended mutes. The key for a signal is the signal's bare name, not
-`signal:NAME`. `park` records an intentional absence of a role, so a missing service on
-a parked role reads as PARKED rather than as a fault. A `known` answer replaces the
-re-offer with a recheck at its expiry, and the wake that carries that recheck re-reads
-the signal and renews or clears the answer ([Wall coordination](wall-coordination.md)).
+`signal:NAME` (a prefixed key is refused: nothing would read it back). `park` records
+an intentional absence of a role, so a missing service on a parked role reads as
+PARKED rather than as a fault. The two kinds are not interchangeable: `known` is the
+one that changes the schedule. While it is unexpired it suppresses the re-offer, and at
+expiry it arms a recheck wake that re-reads the signal and renews or clears the answer
+([Wall coordination](wall-coordination.md)). A `benign` record is still listed and
+still counts as the resolver's answer in the `signal-coverage` report, but it arms no
+recheck and suppresses no re-offer: the fault keeps returning on its own interval
+while the record lasts, and simply expires afterwards.
 An answer recorded before a newer RED reading does not cover that new incident.
 
 ## Code health
