@@ -1277,7 +1277,7 @@ def test_audio_line_reports_speech_age_and_freshness(tmp_path):
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert line == ("audio livingroom: speech 60 s ago; listener row 5 s old; "
-                    "hint events 1 in latest 200 KB (7d cutoff) (not a person claim)")
+                    "hint events 1 in 7d (not a person claim)")
     assert "never drawn" not in line
 
 
@@ -1286,7 +1286,41 @@ def test_audio_line_hint_count_excludes_rows_older_than_7d(tmp_path):
     rows = [{"t": t - 8 * 86400, "room": "livingroom", "status": "HINT"},
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert "hint events 0 in latest 200 KB (7d cutoff)" in line
+    assert "hint events 0 in 7d" in line
+
+
+def test_audio_line_hint_count_reaches_past_the_freshness_tail(tmp_path):
+    # A hint four days back sits far outside the ~1 h freshness tail but inside
+    # the 7-day window: the count must come from the log scan, not the tail.
+    t = NOW.timestamp()
+    rows = [{"t": t - 4 * 86400, "room": "livingroom", "status": "HINT"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    site = _audio_site(tmp_path, rows)
+    log = tmp_path / "site" / "spatial" / "work" / "household" / "audio.jsonl"
+    with open(log, "a") as fh:
+        for k in range(600):
+            fh.write(json.dumps({"t": t - 3 * 86400 + k, "room": "bedroom",
+                                 "status": "NO_SPEECH", "pad": "x" * 400}) + "\n")
+    with open(log, "a") as fh:
+        fh.write(json.dumps({"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}) + "\n")
+    line = mt.audio_room_line(site, NOW)
+    assert "hint events 1 in 7d" in line
+
+
+def test_audio_line_hint_scan_names_its_reach_when_capped(tmp_path, monkeypatch):
+    t = NOW.timestamp()
+    site = _audio_site(tmp_path, [{"t": t - 600, "room": "livingroom", "status": "NO_SPEECH"}])
+    log = tmp_path / "site" / "spatial" / "work" / "household" / "audio.jsonl"
+    with open(log, "a") as fh:
+        for k in range(200):
+            fh.write(json.dumps({"t": t - 200 - k, "room": "livingroom",
+                                 "status": "NO_SPEECH", "pad": "x" * 400}) + "\n")
+    with open(log, "a") as fh:
+        fh.write(json.dumps({"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}) + "\n")
+    monkeypatch.setattr(mt, "AUDIO_HINT_SCAN_BYTES", 4096)
+    line = mt.audio_room_line(site, NOW)
+    assert "7d cutoff not reached" in line
+    assert "oldest scanned" in line
 
 
 def test_audio_line_hint_count_counts_only_livingroom_hints(tmp_path):
@@ -1296,7 +1330,7 @@ def test_audio_line_hint_count_counts_only_livingroom_hints(tmp_path):
             {"t": t - 80, "room": "livingroom", "status": "SPOT_UNCONFIRMED"},
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert "hint events 1 in latest 200 KB (7d cutoff)" in line
+    assert "hint events 1 in 7d" in line
 
 
 def test_audio_line_ignores_other_rooms_and_unconfirmed_status(tmp_path):

@@ -50,6 +50,7 @@ CAMERA_ATTEMPT_TAIL_BYTES = 65536  # enough for recent derived status rows, neve
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
 AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hint count
+AUDIO_HINT_SCAN_BYTES = 24_000_000  # backward scan cap for the 7d hint count; the log grows ~2.2 MB/day
 # The renderer only uses a learned hour with this many held-out hours from this many
 # independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
@@ -1519,13 +1520,80 @@ def audio_room_line(site, now):
         return "audio livingroom UNKNOWN (no fresh listener row%s)" % audio_stall_clause(site, now)
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
-    rhythm = ("; hint events %d in latest %d KB (7d cutoff)" %
-              (hints, AUDIO_TAIL_BYTES // 1000))
+    rhythm = "; " + hint_count_clause(path, now)
     if speech is None:
         return "audio livingroom: no speech in last %s; listener row %s old%s" % (
             _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), rhythm)
     return "audio livingroom: speech %s ago; listener row %s old%s (not a person claim)" % (
         _age_text(max(0.0, now.timestamp() - speech)), _age_text(age), rhythm)
+
+
+def hint_count_clause(path, now):
+    """Living-room HINT rows inside the trailing 7-day window, counted off the log itself.
+
+    The freshness tail (AUDIO_TAIL_BYTES) spans about an hour, so a count taken from
+    it is not a 7-day count: it printed `hint events 0 (7d cutoff)` while the whole
+    file held 13 living-room hints in the same 7 days. Scan backward from the end,
+    stopping at the first row older than the cutoff or at AUDIO_HINT_SCAN_BYTES, and
+    say how far the scan actually reached so a capped scan is never read as 7 days.
+    """
+    cutoff = now.timestamp() - AUDIO_HINT_WINDOW_S
+    hints = 0
+    scanned = 0
+    oldest = None
+    reached = False       # a dated row older than the cutoff was seen
+    chunk = 1 << 20
+    try:
+        with open(path, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            pos = size
+            rest = b""
+            while pos > 0 and scanned < AUDIO_HINT_SCAN_BYTES:
+                step = min(chunk, pos, AUDIO_HINT_SCAN_BYTES - scanned)
+                pos -= step
+                fh.seek(pos)
+                block = fh.read(step) + rest
+                scanned += step
+                lines = block.split(b"\n")
+                # A block that does not begin the file starts mid-row: keep its
+                # first fragment for the next (earlier) read. The file's own first
+                # line is complete and must be counted too.
+                if pos > 0:
+                    rest = lines[0]
+                    lines = lines[1:]
+                else:
+                    rest = b""
+                for line in reversed(lines):
+                    try:
+                        row = json.loads(line)
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(row, dict):
+                        continue
+                    t = row.get("t")
+                    if not _num(t):
+                        continue       # undated rows cannot locate the window edge
+                    if t < cutoff:
+                        reached = True
+                        break
+                    if oldest is None or t < oldest:
+                        oldest = t
+                    if row.get("room") == "livingroom" and row.get("status") == "HINT":
+                        hints += 1
+                if reached:
+                    break
+    except OSError:
+        return "hint events UNKNOWN (audio log unreadable)"
+    exhausted = pos == 0  # the scan saw the file's first row
+    if not reached and not exhausted:
+        # The scan cap, not the window, ended it: say how far it reached so the
+        # count is never read as a full 7-day count.
+        where = ("%d KB" % (scanned // 1000) if scanned < (1 << 20)
+                 else "%d MB" % (scanned // (1 << 20)))
+        span = ("" if oldest is None
+                else ", oldest scanned %s ago" % _age_text(max(0.0, now.timestamp() - oldest)))
+        return "hint events %d in latest %s (7d cutoff not reached%s)" % (hints, where, span)
+    return "hint events %d in 7d" % hints
 
 
 
