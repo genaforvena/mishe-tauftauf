@@ -1151,6 +1151,19 @@ def test_bedroom_quiet_line_fails_closed(tmp_path):
     assert "only 3 bedroom buckets" in mt.bedroom_quiet_line(_quiet_site(tmp_path, thin), NOW)
 
 
+def test_bedroom_quiet_line_says_how_many_days_each_hour_rests_on(tmp_path):
+    # Night hour 03Z is seen on one day only (the Mac sleeps most nights); 10-11Z on twelve.
+    buckets = [{"utc": "03:00Z", "utc_iso": "2026-11-13T03:00:00+00:00", "activity": 0.001}]
+    for i in range(12):
+        for h in (10, 11):
+            d = "2026-11-%02d" % (1 + i)
+            buckets.append({"utc": "%02d:00Z" % h, "utc_iso": "%sT%02d:00:00+00:00" % (d, h),
+                            "activity": 0.01 if h == 10 else 0.05})
+    line = mt.bedroom_quiet_line(_quiet_site(tmp_path, buckets), NOW)
+    assert "days per hour 1-12" in line
+    assert "03Z thinnest: 1 day" in line
+
+
 def test_bedroom_quiet_line_names_weekday_vs_weekend_peak(tmp_path):
     # 4 weekday dates (Mon-Thu) peak at 11Z, 2 weekend dates (Sat-Sun) peak at 18Z
     buckets = []

@@ -450,6 +450,8 @@ The `night prior 21-05Z` line checks the assumed sleep window against measured h
 
 The separate `bedroom quietest` line summarizes the retained bedroom camera-activity buckets by UTC hour: it reports the lowest and highest per-hour median, total buckets and newest-bucket age. It also compares weekday and weekend busiest hours using dated buckets, considering only hours with at least two samples within that group; it names both peaks when they differ and stays silent when they agree or either series is too thin. A missing or older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or no dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in the past, including a UTC `Z` suffix; a bucket with no valid date, or a future-dated one, is not aged. These are camera-activity rhythms, not claims about a person's sleep or presence.
 
+The line also states how many days each hour's median rests on (`days per hour N-M`, naming the thinnest hour when hours differ). A median over many days barely moves for one odd night, and the bedroom camera is unreachable most nights while the Mac sleeps, so night hours rest on a handful of days while daytime hours rest on dozens; a peak taken from a one-day hour reads as thin. The count is distinct UTC dates of dated usable buckets, and an hour with no recorded count is not assumed deep.
+
 That prior uses a crude activity proxy, not an occupancy claim: an hour is active when its
 camera-motion reading is above the median of its training hours. Validation holds out one
 UTC date at a time and fits on every other date. Each fold therefore chooses both its median

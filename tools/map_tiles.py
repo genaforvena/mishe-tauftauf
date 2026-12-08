@@ -1127,6 +1127,7 @@ def bedroom_quiet_line(site, now):
     by_hour = {}
     by_hour_wd = {}
     by_hour_we = {}
+    by_hour_days = {}
     dated_usable = []
     for b in buckets:
         if not isinstance(b, dict):
@@ -1147,6 +1148,7 @@ def bedroom_quiet_line(site, now):
             if when.tzinfo is not None and when <= now:
                 dated_usable.append(when)
                 (by_hour_we if when.weekday() >= 5 else by_hour_wd).setdefault(hour, []).append(value)
+                by_hour_days.setdefault(hour, set()).add(when.date())
     if not by_hour or sum(len(v) for v in by_hour.values()) < CAMERA_BIAS_MIN_BUCKETS:
         return prefix + " UNKNOWN (only %d bedroom buckets)" % sum(len(v) for v in by_hour.values())
     if not dated_usable:
@@ -1162,9 +1164,17 @@ def bedroom_quiet_line(site, now):
         we_busy = max(we_med, key=we_med.get)
         if wd_busy != we_busy:
             rhythm = "; weekday peak %02dZ vs weekend peak %02dZ" % (wd_busy, we_busy)
-    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s, newest %.1f h old) — rhythm, not a person claim"
+    # An hour's median summarises its days, not its samples: the bedroom camera is
+    # unreachable most nights (the Mac sleeps), so night hours rest on a handful of
+    # days while daytime hours rest on dozens. The peaks must read as thin when thin.
+    depth = "; days per hour %d-%d" % (min(map(len, by_hour_days.values())), max(map(len, by_hour_days.values())))
+    if len(by_hour_days) > 1:
+        depth += " (%02dZ thinnest: %d day%s)" % (min(by_hour_days, key=lambda h: len(by_hour_days[h])),
+                                                 min(map(len, by_hour_days.values())),
+                                                 "" if min(map(len, by_hour_days.values())) == 1 else "s")
+    return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-               sum(len(v) for v in by_hour.values()), rhythm,
+               sum(len(v) for v in by_hour.values()), rhythm, depth,
                (now - max(dated_usable)).total_seconds() / 3600.0))
 
 
