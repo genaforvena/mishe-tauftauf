@@ -1325,6 +1325,9 @@ def learned_prior_brier_line(site, now):
     if learned < hand:
         return ("%s: %.3f vs hand-set %.3f — learned more accurate on held-out night hours"
                 % (prefix, learned, hand))
+    if learned == hand:
+        return ("%s: %.3f vs hand-set %.3f — equal on held-out night hours, hand-set kept"
+                % (prefix, learned, hand))
     return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
             % (prefix, learned, hand))
 

@@ -952,6 +952,16 @@ def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
         "learned Brier (bedroom): 0.180 vs hand-set 0.244 — learned more accurate on held-out night hours")
 
 
+def test_learned_brier_line_does_not_call_equal_scores_less_accurate(tmp_path):
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2444, brier_hand_set=0.2444)
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_brier_line(site, NOW)
+    assert "less accurate" not in line and "more accurate" not in line
+    assert line == "learned Brier (bedroom): 0.244 vs hand-set 0.244 — equal on held-out night hours, hand-set kept"
+
+
 def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_path):
     site, path = _priors_site(tmp_path)
     assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)  # fixture has no scores
