@@ -882,3 +882,48 @@ def test_unprintable_engine_error_keeps_the_original_and_closes_the_dispatch(hom
     assert record.state.name == "unknown"
     assert "UnprintableError" in record.detail
     assert owed.check(home, "genome", now=NOW).reasons == ["inbox"]   # cursor unmoved: no silent replay
+
+
+def test_ledger_lock_wait_is_bounded_and_starter_runs_outside_it(home):
+    # 2026-12-08 03:36Z: ~20 producers were SIGTERMed inside _ledger_update's unbounded flock wait,
+    # each holding the ledger while it ran systemctl start --no-block (and, from the standing-start
+    # path, a full engine admission check). A held ledger must fail the caller visibly after the
+    # bound, and a peer must be able to take the lock while the starter runs.
+    import fcntl, threading, time
+    lock = (home / wake.START_LEDGER).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with lock.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    held.wait(5)
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            wake._ledger_update(home, lambda _ledger: None, timeout=0.3)
+    finally:
+        release.set()
+        thread.join(5)
+    assert time.monotonic() - started < 5
+
+    # The starter runs after the ledger is released, so a peer can update the ledger meanwhile.
+    peer_done = threading.Event()
+
+    def peer():
+        wake._ledger_update(home, lambda ledger: ledger.update(peer=1))
+        peer_done.set()
+
+    def starter(_role):
+        thread = threading.Thread(target=peer)
+        thread.start()
+        assert peer_done.wait(5), "ledger still held during the starter"
+        thread.join(5)
+        return True
+
+    assert wake._ledger_start(home, "genome", starter, clock=lambda: NOW) == "start"

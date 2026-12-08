@@ -48,6 +48,11 @@ START_REQUEST_TIMEOUT_SECONDS = 60.0
 START_LAUNCH_SLACK_SECONDS = 30.0
 # The write-ahead record covers the bound, the launch slack and the spacing (see _start_once).
 START_WRITE_AHEAD_SECONDS = START_REQUEST_TIMEOUT_SECONDS + START_LAUNCH_SLACK_SECONDS + START_SPACING_SECONDS
+# Bound on one wait for the shared start ledger. The lock is held across a systemctl start request
+# (up to START_REQUEST_TIMEOUT_SECONDS) and, from the standing-start path, an engine admission check,
+# so a burst of producers queues behind it: 2026-12-08 03:36Z SIGTERMed ~20 units inside an unbounded
+# flock wait. A caller that cannot take the lock in this time fails visibly; the role stays owed.
+LEDGER_LOCK_WAIT_SECONDS = 30.0
 # Name of the ripgrep config written for each wake engine. The site home holds transcripts, release
 # snapshots and work trees (tens of GB, over a million files): one `rg <pattern> .mishe-tauftauf`
 # walks all of it, because ripgrep searches an explicitly named directory even when it is hidden or
@@ -162,17 +167,31 @@ def next_role(home, roles, *, now: float, exclude: str | None = None) -> str | N
     return None
 
 
-def _ledger_update(home, change=None) -> dict:
+def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
     """Read, optionally change, and write the shared start ledger under one lock.
 
     Path-triggered debounce units, resume_owed and run_wake all write it, so the read-modify-write
     is serialised with an exclusive flock on a sibling lock file (DM 300359: unlocked writers could
     drop each other's starts).
+
+    The wait is bounded (LEDGER_LOCK_WAIT_SECONDS): many producers contend for the ledger in a
+    burst, and a start request no longer runs inside it (see _settle_start). A caller that cannot
+    take the lock in time raises TimeoutError instead of being SIGTERMed by its unit with no trace
+    (2026-12-08 burst); the role stays owed.
     """
     import fcntl
     path = Path(home) / START_LEDGER
+    wait = LEDGER_LOCK_WAIT_SECONDS if timeout is None else timeout
     with open(path.with_suffix(".lock"), "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"start ledger lock {lock} held after {wait:.1f}s")
+                time.sleep(0.05)
         try:
             ledger = read_json(path) or {}
             if change is not None:
@@ -204,17 +223,16 @@ def record_wake_start(home, role: str, *, now: float) -> None:
 
 
 def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, float | None]:
-    """Check the spacing, request the start and record it. Runs inside the held ledger lock.
+    """Check the spacing and reserve the start under the held ledger lock.
 
-    Returns ("start", recorded_time), ("wait", seconds_left) or ("refused", None). The record is
-    written AHEAD of the request, so a process that dies inside the starter (review of e77d2c1a:
-    os._exit in the second starter) still leaves a spacing record. That write-ahead value is
-    request_at + START_WRITE_AHEAD_SECONDS (request + 60 s bound + 150 s spacing). The request is
-    killed by its detached `timeout` wrapper no later than request_at + 60, so any acceptance happens at
-    or before request_at + 60 even if the caller dies; the next request therefore waits to at least
-    acceptance + 150 (review of 5716e061: a record of request_at + 150 let a delayed acceptance at
-    +290 be followed by a request at +300, 10 s after it). After acceptance the record is moved to the post-acceptance time,
-    which is exact; a refusal restores the previous record, so a refused start is not recorded.
+    Returns ("start", ledger) to request the start after the lock is released, ("wait", seconds_left)
+    or nothing. The record is written AHEAD of the request, so a process that dies inside the starter
+    (review of e77d2c1a: os._exit in the second starter) still leaves a spacing record. That
+    write-ahead value is request_at + START_WRITE_AHEAD_SECONDS (request + 60 s bound + 150 s
+    spacing). The request is killed by its detached `timeout` wrapper no later than request_at + 60,
+    so any acceptance happens at or before request_at + 60 even if the caller dies; the next request
+    therefore waits to at least acceptance + 150 (review of 5716e061: a record of request_at + 150 let
+    a delayed acceptance at +290 be followed by a request at +300, 10 s after it).
     """
     last = ledger.get(role)
     request_at = clock()
@@ -222,18 +240,60 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
     write_json(Path(home) / START_LEDGER, ledger)
+    return "start", ledger[role]
+
+
+def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -> tuple[str, float | None]:
+    """Request the start with the ledger lock RELEASED, then settle the record under one short update.
+
+    2026-12-08 03:36Z: ~20 producer units were SIGTERMed while queued behind one caller's systemctl
+    request (and, from the standing-start path, a full engine admission check) inside the shared
+    ledger lock. The write-ahead record persisted before the release is what a peer spaces against,
+    so the request needs no lock. After acceptance the record moves to the post-acceptance time,
+    which is exact; a refusal restores the previous record, so a refused start is not recorded.
+    """
     outcome = _start_outcome(starter, role)
-    if outcome == "accepted":
-        ledger[role] = max(clock(), request_at)
-        return "start", ledger[role]
     if outcome == "unresolved":
         # Keep the forward write-ahead record: a late acceptance must still be inside the spacing.
-        return "start", ledger[role]
-    if last is None:
-        ledger.pop(role, None)
-    else:
-        ledger[role] = last
+        return "start", request_at + START_WRITE_AHEAD_SECONDS
+    if outcome == "accepted":
+        recorded = max(clock(), request_at)
+
+        def _accept(current: dict) -> None:
+            # Our own write-ahead value (request_at + ahead) is settled to the exact time; a record a
+            # peer wrote meanwhile (later than it) is kept, never moved back.
+            mine = request_at + START_WRITE_AHEAD_SECONDS
+            current[role] = recorded if float(current.get(role) or 0) <= mine else max(
+                recorded, float(current[role]))
+        _ledger_update(home, _accept)
+        return "start", recorded
+
+    def _restore(current: dict) -> None:
+        mine = request_at + START_WRITE_AHEAD_SECONDS
+        # Forward only: a peer may have reserved this role while the request ran, and that reservation
+        # must not be moved back. Only this caller's own write-ahead value is undone.
+        if float(current.get(role) or 0) <= mine:
+            if last is None:
+                current.pop(role, None)
+            else:
+                current[role] = last
+    _ledger_update(home, _restore)
     return "refused", None
+
+
+def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
+    """Reserve under the ledger lock, request outside it, settle under it. See _start_once."""
+    request_at = clock()
+    seen: dict = {}
+
+    def _reserve(ledger: dict) -> None:
+        seen["last"] = ledger.get(role)
+        seen["result"] = _start_once(home, ledger, role, starter, clock)
+    _ledger_update(home, _reserve)
+    kind, value = seen["result"]
+    if kind != "start":
+        return kind, value
+    return _settle_start(home, role, starter, clock, request_at=request_at, last=seen["last"])
 
 
 def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
@@ -249,24 +309,21 @@ def _ledger_start(home, role: str, starter, *, clock=time.time) -> str:
     if _defer_unavailable_engine(home, role, engine, now=clock(),
                                  spontaneous_only=getattr(snap, "spontaneous_only", False)) is not None:
         return "wait"
-    decision: dict = {}
-    _ledger_update(home, lambda ledger: decision.update(
-        result=_start_once(home, ledger, role, starter or systemd_starter, clock)))
-    return decision["result"][0]
+    return _start(home, role, starter or systemd_starter, clock)[0]
 
 
 def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=time.sleep,
                     starter=None) -> float | None:
     """Wait out the coalescing window, then the start spacing, then start the wake.
 
-    The spacing check, the start request and the ledger record happen in ONE locked ledger change.
-    The spacing clock is read inside the lock before the request, and the recorded time is read AFTER
-    systemd accepted the request. A recorded time is therefore never earlier than the real request, so
-    the next check (reading the clock before its own request) guarantees the real gap between two
-    requests is at least START_SPACING_SECONDS (review of 906a146e: a clock read before a slow starter
-    let a start land 148 s after the recorded time). Only the sleeps run outside the lock. A refused
-    start is NOT recorded, and this raises so the debounce unit fails visibly; the role stays owed and
-    the next resume_owed or arm retries it. Returns the time recorded for the accepted start, or None.
+    The spacing check and the reservation happen in ONE locked ledger step, and the recorded time is
+    read AFTER systemd accepted the request. A recorded time is therefore never earlier than the real
+    request, so the next check (reading the clock before its own request) guarantees the real gap
+    between two requests is at least START_SPACING_SECONDS (review of 906a146e: a clock read before a
+    slow starter let a start land 148 s after the recorded time). Only the sleeps and the request run
+    outside the lock. A refused start is NOT recorded, and this raises so the debounce unit fails
+    visibly; the role stays owed and the next resume_owed or arm retries it. Returns the time
+    recorded for the accepted start, or None.
     """
     starter = systemd_starter if starter is None else starter
     sleep(window)
@@ -277,10 +334,7 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
                                                           "spontaneous_only", False)) is not None:
         return None
     while True:
-        decision: dict = {}
-        _ledger_update(home, lambda ledger: decision.update(
-            result=_start_once(home, ledger, role, starter, clock)))
-        kind, value = decision["result"]
+        kind, value = _start(home, role, starter, clock)
         if kind == "start":
             return value
         if kind == "refused":
