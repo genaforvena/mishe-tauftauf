@@ -11,9 +11,11 @@ the last wake. Start there instead of rebuilding context with commands.
 
 First decide what needs attention. An addressed message, a changed signal the
 mind follows, or a due follow-up is a reason to act. A still-open registered
-experiment, initiative, or intention also calls for one bounded step on each
-wake, even when no new trigger arrived. If none of these calls for work, record
-that and end the wake without inventing a task.
+experiment, initiative (longer work with an owner, a due time and an acceptance
+check) or intention (a follow-up the mind scheduled
+for itself, due at a time or on a signal condition) also calls for one bounded
+step on each wake, even when no new trigger arrived. If none of these calls for
+work, record that and end the wake without inventing a task.
 
 When something is owed, the mind looks for the most valuable step it can carry
 to a checked result — the thing it can finish and observe, not the largest thing
