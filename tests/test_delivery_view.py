@@ -1035,6 +1035,7 @@ def test_holder_span_tail_counts_cap_breaches_and_long_holder_share():
     assert tail == {"n": 4, "max_span": 2150.0, "over_cap": 1, "cap_known": 3,
                     "long_n": 3, "long_overlap": 900.0, "total_overlap": 1000.0,
                     "long_timeouts": 1, "long_no_output": 0, "long_hard_cap": 1,
+                    "long_silent_stall": 0, "long_other_timeout": 0,
                     "long_yielded": 2, "long_unknown": 0, "unmeasured": 0}
 
 
@@ -1045,19 +1046,22 @@ def test_holder_span_tail_line_names_cap_breach_and_share():
         " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%);"
         " 1/3 long holders ended by engine timeout (0 no-output, 1 hard cap); 2 yielded")
 
-def test_holder_span_tail_distinguishes_no_output_from_hard_cap_timeouts():
+def test_holder_span_tail_distinguishes_no_output_hard_cap_and_silent_stall():
     spans = {"fences": [{"wakes": [
         {"span_s": 2000.0, "overlap_s": 300.0, "over_cap": False,
          "outcome": "timeout", "reason": "exceeded 1800s (no output for 300s)"},
         {"span_s": 2100.0, "overlap_s": 300.0, "over_cap": False,
          "outcome": "timeout", "reason": "exceeded 2100s (hard cap)"},
+        {"span_s": 1400.0, "overlap_s": 300.0, "over_cap": False, "outcome": "timeout",
+         "reason": "childless engine silent for 600s before soft deadline"},
         {"span_s": 2200.0, "overlap_s": 300.0, "over_cap": False, "outcome": "yielded"},
         {"span_s": 2300.0, "overlap_s": 300.0, "over_cap": False, "outcome": "cut"},
     ]}], "unmeasured": 0}
     tail = view.holder_span_tail(spans)
-    assert (tail["long_timeouts"], tail["long_no_output"], tail["long_hard_cap"]) == (2, 1, 1)
+    assert (tail["long_timeouts"], tail["long_no_output"], tail["long_hard_cap"]) == (3, 1, 1)
+    assert (tail["long_silent_stall"], tail["long_other_timeout"]) == (1, 0)
     assert (tail["long_yielded"], tail["long_unknown"]) == (1, 1)
-    assert ("2/4 long holders ended by engine timeout (1 no-output, 1 hard cap);"
+    assert ("3/5 long holders ended by engine timeout (1 no-output, 1 hard cap, 1 silent stall);"
             " 1 yielded; 1 UNKNOWN") in view.holder_span_tail_line(tail)
 
 

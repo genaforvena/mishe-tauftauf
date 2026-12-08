@@ -57,8 +57,8 @@ a recorded ceiling, gives an UNKNOWN cap verdict unless another attempt proves a
 The maximum and the `>=20m00s` fence share still use the whole wake span, including fallbacks.
 With no paired wake span the length line is absent and the attribution reads UNKNOWN.
 The same line ends with a timeout tally for those long holders: how many ended by an engine
-`timeout` (split into no-output and hard-cap reasons), how many `yielded`, and how many are
-UNKNOWN. The verdict comes from each wake's last `outcome` in the retained routing ledger,
+`timeout` (split into no-output, hard-cap, silent-stall and other reasons), how many `yielded`,
+and how many are UNKNOWN. The verdict comes from each wake's last `outcome` in the retained routing ledger,
 not from how long the wake ran: a long holder that yielded is not a timeout, and a missing or
 unrecognised outcome is UNKNOWN, never zero timeouts. Read this to tell an engine timeout from
 a wake that simply ran long before yielding.
@@ -76,8 +76,10 @@ window by outcome time and missing finishes by select time. A duration pairs the
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
 An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`; its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
 
-The seven-day `hard cap` class pools recorded timeout reasons across cap settings. For a
-recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
+The `wake-seconds by outcome class` line uses the same classes as `wake-waste`: `hard cap`,
+`no output`, `silent stall` (a childless engine quiet before its soft deadline), `timeout` for
+the rest, and `no yield`. The seven-day `hard cap` class pools recorded timeout reasons across cap
+settings. For a recent comparison, run `python3 tools/wake_view.py --window 86400`. For a specific outlier,
 read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
 site home. The router records the hard cap when it applies and the fixed deadline otherwise.
 For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's

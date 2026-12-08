@@ -28,6 +28,7 @@ per-fence, per-wake spans behind the hold-wait lines for a retained series.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import importlib.util
 import json
 import os
@@ -71,6 +72,25 @@ slack before flagging an overrun.
 
 LONG_HOLDER_S = 20 * 60.0
 """A fence holder at or above this is long enough to impose a near-cap fence on a promotion."""
+
+
+def holder_cause(row: dict) -> str:
+    """Boundary that ended a long fence holder, split the way the wake checks split it.
+
+    A plain "timeout" count pooled the pre-deadline silent stall with the hard cap and the
+    post-deadline no-output watchdog, so the delivery line disagreed with wake-waste and
+    wake-view on the same ledger row (2026-12-08).
+    """
+    if row.get("outcome") != "timeout":
+        return str(row.get("outcome") or "UNKNOWN")
+    reason = str(row.get("reason") or "").lower()
+    if "hard cap" in reason:
+        return "hard cap"
+    if "no output" in reason:
+        return "no output"
+    if "silent" in reason and "deadline" in reason:
+        return "silent stall"
+    return "timeout"
 
 
 def quiet_poll_s(record: dict) -> float:
@@ -427,6 +447,7 @@ def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict 
         return None
     long_rows = [row for row in rows if row["span_s"] >= long_s]
     timeouts = [row for row in long_rows if row.get("outcome") == "timeout"]
+    causes = Counter(holder_cause(row) for row in timeouts)
     yielded = sum(row.get("outcome") == "yielded" for row in long_rows)
     return {"n": len(rows), "max_span": max(row["span_s"] for row in rows),
             "over_cap": sum(row.get("over_cap") is True for row in rows),
@@ -435,8 +456,10 @@ def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict 
             "long_overlap": sum(row["overlap_s"] for row in long_rows),
             "total_overlap": sum(row["overlap_s"] for row in rows),
             "long_timeouts": len(timeouts),
-            "long_no_output": sum("no output for" in str(row.get("reason") or "") for row in timeouts),
-            "long_hard_cap": sum("hard cap" in str(row.get("reason") or "") for row in timeouts),
+            "long_no_output": causes["no output"],
+            "long_hard_cap": causes["hard cap"],
+            "long_silent_stall": causes["silent stall"],
+            "long_other_timeout": causes["timeout"],
             "long_yielded": yielded,
             "long_unknown": len(long_rows) - len(timeouts) - yielded,
             "unmeasured": spans.get("unmeasured", 0)}
@@ -459,8 +482,13 @@ def holder_span_tail_line(tail: dict, long_s: float = LONG_HOLDER_S) -> str:
             f" fence overlap ({share}){unknown}")
     if not tail.get("long_n"):
         return base
+    parts = [f"{tail['long_no_output']} no-output", f"{tail['long_hard_cap']} hard cap"]
+    for count, label in ((tail.get("long_silent_stall"), "silent stall"),
+                         (tail.get("long_other_timeout"), "other timeout")):
+        if count:
+            parts.append(f"{count} {label}")
     causes = (f"; {tail['long_timeouts']}/{tail['long_n']} long holders ended by engine timeout"
-              f" ({tail['long_no_output']} no-output, {tail['long_hard_cap']} hard cap)")
+              f" ({', '.join(parts)})")
     if tail.get("long_yielded"):
         causes += f"; {tail['long_yielded']} yielded"
     if tail.get("long_unknown"):
