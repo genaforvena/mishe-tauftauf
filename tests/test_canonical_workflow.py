@@ -121,13 +121,6 @@ def _respawning_pane_command(before, after, dead="0",
     return command
 
 
-def _settled_genome(tmp_path):
-    """A settled genome wake the supervisor now owes a clear for."""
-    wake = Feed(tmp_path).append("seed", "seed wake genome observation=1\nInvestigate.")
-    note = tmp_path / "note.md"
-    note.write_text("Investigated source; next trigger is changed evidence.")
-    seed.yield_wake(tmp_path, "genome", wake.sequence, note, result="verified")
-    return wake
 
 
 

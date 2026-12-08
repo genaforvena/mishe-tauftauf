@@ -127,7 +127,7 @@ def test_apply_of_empty_plan_writes_no_archive(tmp_path: Path) -> None:
 
 
 
-def _retention_apply(home: Path) -> "subprocess.CompletedProcess[str]":
+def _retention_apply(home: Path):
     import subprocess
     import sys
 

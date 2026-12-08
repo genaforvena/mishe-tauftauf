@@ -20,26 +20,3 @@ class ExternalDeltaViewTests(unittest.TestCase):
         self.assertEqual(pair["previous"].replace("held=1", "held=2"), pair["current"])
         self.assertIn("actionable=0 delete=0 unknowns=0", pair["current"])
 
-    def coordinator(self, home, capture):
-        judge = home / "judge"
-        executable(judge, "import sys\nfrom pathlib import Path\nPath(" + repr(str(capture)) + ").open('a').write(sys.stdin.read() + '\\n---\\n')\nprint('probability 0.9')\n")
-        runner = Coordinator(RuntimeConfig(home, judge=judge, launcher="headless", dispatch=False, external_delta_view_slugs=("sensor",)))
-        runner.control_failures = {}
-        capture.write_text("")
-        return runner
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-if __name__ == "__main__":
-    unittest.main()

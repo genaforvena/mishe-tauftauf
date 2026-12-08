@@ -138,20 +138,3 @@ class FakeFeed:
 
     def append_runtime_once(self, source, body):
         FakeFeed.sent.append(body)
-
-
-@pytest.fixture
-def watch(tmp_path, monkeypatch):
-    (tmp_path / "model-changes" / "abc").mkdir(parents=True)
-    clock = [T0]
-    FakeFeed.sent = []
-    monkeypatch.setattr(model_change, "Feed", FakeFeed)
-    monkeypatch.setattr(model_change, "now", lambda: clock[0])
-    monkeypatch.setattr(model_change, "site_home", lambda home: tmp_path)
-    monkeypatch.setattr(model_change, "advance", lambda *a, **k: {
-        "id": "abc", "state": "unknown", "reason": "stale receipt", "roles": {}, "checked": clock[0]})
-    return tmp_path, clock
-
-
-
-
