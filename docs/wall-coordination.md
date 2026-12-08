@@ -18,6 +18,7 @@ Terms used below (wake, dossier and yield are defined in [How a mind chooses](ho
 - **Steward**: the role that keeps an area's work moving. Stewardship does not give exclusive permission to repair the area.
 - **Sweep**: the periodic pass that checks every waiting task and raises escalations.
 - **Escalation**: a one-time message sent when a waiting task is still open more than five minutes past its deadline.
+- **Wall**: the status page a role keeps for people, `SITE_HOME/walls/ROLE.md`; the section on walls below says what it holds.
 - **Mind and role**: a mind is one agent that holds a role (such as `genome` or `docs`); the role names its wall, charter and inbox. See [mesh.md](mesh.md).
 - **Genome**: the role that owns publication of `main` and the running release. It checks CI and live consumers; it does not grant permission to commit.
 - **Push lag**: how long the oldest commit on local `main` has waited to reach `origin/main`. The `push-lag` detector (`checks/push-lag.py`) goes RED past a quarter hour.
