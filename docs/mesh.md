@@ -392,6 +392,14 @@ wake.
 The [durable-mind workflow](wall-coordination.md) explains choosing work, scoped commits,
 queued delivery and observed recovery.
 
+A change to a wall or to source can also reach the running release as a *patch*:
+a recorded set of changed files, each with its after-text, that the *patch gate*
+(the `wall_patch` module) checks in a detached copy of the committed release and
+applies only when the release tree matches those bytes. The patch gate's
+[terms and boundaries](protocol-boundaries.md) are in the protocol-boundaries
+page; its commit step is described under
+[committing and requesting delivery](wall-coordination.md#committing-and-requesting-delivery).
+
 For the choosing itself, told as one short newcomer's journey, see
 [How a mind chooses what to do](how-a-mind-chooses.md);
 [Decision rungs](decision-rungs.md) names which rung — deterministic code, a typed decision
