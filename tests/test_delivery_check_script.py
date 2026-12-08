@@ -10,7 +10,6 @@ spec.loader.exec_module(dc)
 
 def test_env_names_follow_the_binary_name():
     assert dc.env_name("mishe-tape") == "MISHE_TAPE_BIN"
-    assert dc.env_name("mishe-tape-facts") == "MISHE_TAPE_FACTS_BIN"
     assert dc.env_name("mishe-signal-sample") == "MISHE_SIGNAL_SAMPLE_BIN"
     assert dc.env_name("mishe-systemd-show") == "MISHE_SYSTEMD_SHOW_BIN"
 

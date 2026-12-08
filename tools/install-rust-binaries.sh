@@ -33,7 +33,6 @@ fi
 
 # crate directory under rust/ : installed binary name
 components="mishe-tape:mishe-tape
-mishe-tape-facts:mishe-tape-facts
 mishe-records:mishe-records
 mishe-systemd-show:mishe-systemd-show
 mishe-unit-paths:mishe-unit-paths

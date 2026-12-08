@@ -357,11 +357,6 @@ that composes it:
   facts (`Facts.kind`, via `_attach_kinds`) so a classifying caller reads the kind
   instead of re-peeking the cited record; `S` carries no kind, and an entry whose
   kind stays `None` must resolve it itself.
-- `rust/mishe-tape-facts` (`mishe-tape-facts`, contract
-  `rust/mishe-tape-facts/CONTRACT.md`) extracts byte-level tape facts from framed
-  entries; `tape_facts.read_tape_facts` composes it. No production module imports
-  `tape_facts`; only `tests/test_tape_facts_reader.py` calls it, so the binary's
-  output is decoded by tests and not yet by a live consumer.
 - `rust/mishe-network-probe` (`mishe-network-probe`, contract
   `rust/mishe-network-probe/CONTRACT.md`) writes one probe row per run;
   `tools/network_boundary.py` decodes its JSONL rows for `tools/network_view.py`.
@@ -399,7 +394,7 @@ that composes it:
 A change to any of these binaries' input, output, exit statuses or fault text is a
 change to a protocol boundary: update its `CONTRACT.md` in the same commit and run
 its contract test (`tests/test_mishe_tape_frames.py`,
-`tests/test_mishe_records_verify.py`, `tests/test_mishe_tape_facts.py`,
+`tests/test_mishe_records_verify.py`,
 `tests/test_mishe_network_probe.py`, `tests/test_rust_systemd_show.py`,
 `tests/test_signal_samples.py`, `tests/test_rust_unit_paths.py`).
 

@@ -20,7 +20,7 @@ from pathlib import Path
 
 DEFAULT_CACHE = Path("/mnt/mishe-scratch/mishe-cargo-target")
 BINARY_NAMES = {
-    "mishe-tape", "mishe-tape-facts", "mishe-records", "mishe-systemd-show",
+    "mishe-tape", "mishe-records", "mishe-systemd-show",
     "mishe-signal-sample",
     "mishe-unit-paths", "mishe-cgroup-counters",
 }

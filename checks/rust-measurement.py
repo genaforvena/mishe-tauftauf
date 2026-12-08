@@ -102,7 +102,6 @@ CRATES = {
     "mishe-signal-sample": "mishe-signal-samples",
     "mishe-systemd-show": "mishe-systemd-show",
     "mishe-tape": "mishe-tape",
-    "mishe-tape-facts": "mishe-tape-facts",
     "mishe-unit-paths": "mishe-unit-paths",
 }
 # Files whose change alters the compiled bytes or the dependency graph they fix.

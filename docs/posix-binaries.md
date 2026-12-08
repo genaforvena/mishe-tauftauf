@@ -67,7 +67,6 @@ UNKNOWN for the faulted segments.
 |---|---|---|
 | `mishe-tape` | Tape framing: entries, offsets, eligibility facts | Live, read by `feed.py` through `MISHE_TAPE_BIN` / installed component |
 | `mishe-records` | Record verification and the verified store | Live since the 2026-11-11 cutover, run by `feed._RecordsChild` |
-| `mishe-tape-facts` | One-pass byte-level facts for a disposition reading | Built and installed, differential-tested, **not wired into a live consumer**: its contract says so. Counts as a binary, not as live migration yet |
 | `mishe-network-probe` | One network probe row | Live: the `network-probe` duty runs it |
 | `mishe-systemd-show` | `systemctl show` text decoding | Live since candidate 1: `unit_psi_text.parse_systemd_show` runs it and `discovery.py` reads the result through `read_unit_psi`. The retired Python decoder is deleted; its recorded answers are GOLDEN in `tests/test_rust_systemd_show.py` |
 | `mishe-signal-sample` | The append-only signal sample store | Live on both sides: the `memory-samples` duty appends one row per reading it can take (memory PSI avg10, anonymous memory, charged memory, and the plants tmux scope's current and peak memory) every three minutes into `SITE/samples/memory/`, and the `footprint` duty reads the last 15 minutes of that store back |
