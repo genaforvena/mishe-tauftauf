@@ -427,7 +427,7 @@ again when the request is executed.
 
 The source and command artifacts are validated when the request is submitted and
 again when it is executed (`validate_source` in `src/mishe_tauftauf/delivery_requests.py`).
-There is no path classification any more: `release_classification` returns `ordinary`
+There is no path classification any more: `release_classification` (in `src/mishe_tauftauf/work_boundary.py`) returns `ordinary`
 for every diff, so a request is refused only for what it carries, not for which
 paths it touches. Human wall statements such as "permission required" are not
 parsed into a grant or a delivery decision.
