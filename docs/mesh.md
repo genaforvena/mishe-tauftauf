@@ -73,8 +73,9 @@ A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
 `UNKNOWN` when there is no current reading, its source cannot be read, or a
 check cannot decide from its evidence. A RED verdict includes its cause. For example, `unit-restart-churn` needs
 a comparable earlier restart sample. If it cannot compare, it leaves the run
-unobserved, so the previous reading ages out instead of passing. A unit already
-in systemd's `failed` state is still RED immediately, even when its restart
+unobserved, so the previous reading ages out instead of passing. A systemd unit
+(a service or timer that systemd, Linux's service manager, runs) already in its
+`failed` state is still RED immediately, even when its restart
 counter is frozen and there is no comparable sample. The check also samples the
 plant slice's `memory.events` `oom_kill` counter: a rise records OOM kills among
 processes in the slice during the observation window. The hierarchical counter
@@ -98,7 +99,7 @@ The eight built-in signals are easy to misread from their names alone:
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a writer is GREEN.
 - `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
-- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's own memory, from `/proc/meminfo`) and the current and peak memory of the plants tmux scope (the inner server's hard `MemoryMax`, so a spike can be attributed). A reading that cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
+- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's own memory, from `/proc/meminfo`) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux server, a terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` lets a spike be attributed). A reading that cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
 - `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is missing it is UNKNOWN, not the value of an older sample.
 - `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub for changes outside docs, tests and checks, and System1 (the `system1` role, which judges the residual that System 0 cannot settle) for changes to source, tools or duties. The exact routing rules are in [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
@@ -123,7 +124,7 @@ one could not keep up with the 7-second hop (measured median: 12.7 s per segment
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
 
-The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the pane's HOST GUARD line names the trip.
+The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](#roles-and-live-views)) names the trip.
 
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
