@@ -92,7 +92,10 @@ boot-guard hold survive both and resume only through `hold off`.
   missing": that exit leaves the signal to age to UNKNOWN and the run still succeeds.
   An UNKNOWN signal then carries the check's own reason (its brief detail) rather than
   the stale "expired after ..." text, and an unchanged cause does not rewrite it or wake
-  subscribers again; only a change in the cause itself does (numbers such as ages ignored).
+  subscribers again; only a change in the cause itself does. Numbers are ignored, sign
+  included: an age, a count, or a reading flipping from `-0.4` to `0.4` is the same cause,
+  while a different word or a sign that is not in front of a number (`x - y` vs `x - z`)
+  is a new one.
 - **The Ilya Telegram bot:** an external host service (`ilya-telegram-bot.service`,
   working directory `~/finest-tunes`), not a Mishe unit. The `ilya-telegram-bot` duty
   reads its systemd state and poll-loop heartbeat, wakes health when either fails,
