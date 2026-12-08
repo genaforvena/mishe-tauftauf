@@ -33,7 +33,7 @@ def test_changed_signature_is_a_new_finding():
 
 
 def test_disposition_expires_and_requires_evidence(tmp_path):
-    dispositions.set_disposition(tmp_path, "model-change:x", "benign", "health", "probe ok", ttl=100, now=T0)
+    dispositions.set_disposition(tmp_path, "model-change:x", "known", "health", "probe ok", ttl=100, now=T0)
     assert dispositions.active(tmp_path, "model-change:x", now=T0 + 99)
     assert dispositions.active(tmp_path, "model-change:x", now=T0 + 100) is None
     with pytest.raises(ValueError):

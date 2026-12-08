@@ -187,7 +187,7 @@ def register(sub):
 
     p = cmd.add_parser("set")
     p.add_argument("key", help="e.g. model-change:<id>")
-    p.add_argument("kind", choices=("benign", "known"))
+    p.add_argument("kind", choices=("known",), help="known: suppresses the re-offer and arms a recheck at expiry")
     p2 = cmd.add_parser("park", help="Declare a role intentionally absent until the record expires")
     p2.add_argument("role")
     for q in (p, p2):
