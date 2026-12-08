@@ -506,8 +506,9 @@ for the bedroom while their guesses in that hour are driven by an adopted living
 verdict (`adopted; 8 daytime hours usable`) and the held-out counts behind that verdict, or
 `not adopted — guesses use hand-set 0.4` when the gate is not adopted and no guess uses a
 learned value. The hour count follows the renderer exactly: only a non-night hour whose cell
-clears the same 20-hour/20-day and accuracy gates counts, because those are the only cells
-`room_prior` consumes.
+clears the same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts, because
+those are the only cells `room_prior` consumes: a cell that clears the gates with no `p_active`
+keeps the hand-set 0.4 in the renderer, so the line does not count it.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`
