@@ -192,3 +192,21 @@ def test_inflight_review_without_error_is_not_described_as_a_fault(tmp_path):
     detail = ' '.join(lines)
     assert 'may be in flight' in detail
     assert 'no reason recorded' not in detail
+
+
+def test_inconclusive_split_names_pruned_tree_as_final_debt(tmp_path):
+    """Pruned tree = final verdict (evidence debt, still RED); live tree = re-runnable now. Verdict unchanged."""
+    live_sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9011223344'
+    record(tmp_path, sha=SHA, pending=False)
+    record(tmp_path, sha=live_sha, pending=False, name=f'{live_sha}-1.json')
+    for sha in (SHA, live_sha):
+        path = tmp_path / 'work' / 'releases' / f'{sha}-1.json'
+        body = json.loads(path.read_text())
+        body['review_state'] = 'inconclusive'
+        body['review_retry_state'] = 'scheduled in 83485s'
+        path.write_text(json.dumps(body))
+    (tmp_path / 'releases' / live_sha).mkdir(parents=True)
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 2
+    assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines)
+    assert any('re-runnable now: 1 release(s)' in line for line in lines)

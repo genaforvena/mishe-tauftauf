@@ -94,6 +94,11 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     return "stranded" if isinstance(delivered, (int, float)) and now - delivered >= grace else "rung"
 
 
+def _tree_exists(site: Path, sha: object) -> bool:
+    """Whether the reviewed release tree is still on disk (releases/<sha>)."""
+    return isinstance(sha, str) and bool(sha) and (site / "releases" / sha).is_dir()
+
+
 def _when(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
 
@@ -152,6 +157,16 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if inconclusive:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in inconclusive[:8])
         lines.append(f"reviewer returned no clear verdict ({len(inconclusive)} release(s), missing evidence): {shas}")
+        # An inconclusive verdict can only be settled by a re-run with the missing
+        # evidence, and that needs the reviewed release tree. Split the debt by whether
+        # the tree still exists: a pruned tree is a final, preserved verdict (still owed,
+        # still RED, named as evidence debt), a live tree is re-runnable now.
+        rerunnable = [r for r in inconclusive if _tree_exists(site, r.get("sha"))]
+        final = [r for r in inconclusive if r not in rerunnable]
+        if final:
+            lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no release tree left, so no re-run can settle them")
+        if rerunnable:
+            lines.append(f"re-runnable now: {len(rerunnable)} release(s) still have a release tree")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
