@@ -251,3 +251,25 @@ def test_root_count_script_counts_a_live_inotify_fd_quickly():
         assert elapsed < 10
     finally:
         os.close(fd)
+
+
+def test_root_count_script_counts_only_the_given_uid():
+    # Regression 2026-12-08: `awk -v uid=\"$uid\"` passed the literal quotes, so a[2] == uid
+    # never matched and the script printed 0 for every uid; main() then reported OK from a zero
+    # exact count. A wrong uid must count nothing while ours counts at least one instance.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init()
+    assert fd >= 0
+    try:
+        def run(uid):
+            return int(subprocess.run(
+                ["sh", "-c", headroom.ROOT_COUNT_SCRIPT, "sh", uid],
+                capture_output=True, text=True, timeout=25, check=True,
+            ).stdout.strip())
+
+        assert run(str(os.getuid())) >= 1
+        assert run("99999") == 0
+    finally:
+        os.close(fd)
