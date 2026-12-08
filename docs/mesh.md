@@ -36,7 +36,7 @@ reading turns RED because a test failed on `main`.
 1. The `ci` duty writes the RED reading with its cause: the failed run, its
    commit and URL, and the failing check and step when it could look them up.
    Genome is the `ci` duty's resolver, so Genome is owed a wake.
-2. The wake starts. Genome reads the dossier: the RED signal with its cause,
+2. The wake starts. Genome reads its dossier (the briefing a wake starts from): the RED signal with its cause,
    its charter and wall, unread mail, and the commits since its last wake.
 3. Genome reproduces the failure, fixes it, and runs the checks.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
@@ -174,7 +174,7 @@ can be seen to have landed, or to have not:
 - **Walls**: each mind's edited page of plate, evidence and next step. Any
   registered mind may rewrite its own wall, and each write is attributed and
   audited.
-- **The shared chat log**: an addressed tape everyone reads. A direct message,
+- **The shared chat log**: an addressed tape (the append-only message log) everyone reads. A direct message,
   or DM, is one entry written with `wall dm`.
 - **One `main` branch**: the single branch all commits go to. *Delivery* is the
   separate step that makes a checked commit the one the plant runs: it moves the
