@@ -348,9 +348,11 @@ must re-enqueue over the current pin. If the ancestry check cannot run, the
 report is UNKNOWN.
 The owed backlog is also grouped by owner, oldest first. A distance line states how
 far the owed targets are from the pin: commits ahead (min to max), commits behind, and
-how many are one commit ahead (a trivial rebind). A target thousands of commits ahead
-is a decision for its owner. A git failure prints UNKNOWN for the distance, never a
-partial figure.
+how many are one commit ahead (a trivial rebind). A target with no merge-base with the
+pin is named apart as *unrelated* and left out of that range: on a shallow or squashed
+checkout its whole history would otherwise read as commits ahead, but none of it is
+rebind work. A target thousands of commits ahead is a decision for its owner. A git
+failure prints UNKNOWN for the distance, never a partial figure.
 Read a superseded row like a refusal (below) and never expect it to run.
 
 An interrupted request retains UNKNOWN and its admission record. Do not replay
