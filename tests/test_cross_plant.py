@@ -73,6 +73,10 @@ def cfg(tmp_path):
     (home / "bin").mkdir(parents=True)
     (home / "bin" / "mishe-tauftauf").write_text(
         f"#!/bin/sh\nexport PYTHONPATH={pin}\nexec python -m mishe_tauftauf \"$@\"\n", encoding="utf-8")
+    # units.relay_script_problems reads the relay check from the source doctor names (here the repo);
+    # without it doctor reports a typed-relay gap that this test is not about.
+    (tmp_path / "repo" / "checks").mkdir(parents=True)
+    (tmp_path / "repo" / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
     return units.Config(home=home, repo=tmp_path / "repo", python="/usr/bin/python3",
                         pythonpath=str(pin), unit_dir=tmp_path / "units")
 
