@@ -9,6 +9,8 @@ Append chat through the canonical CLI, for example
 `mishe wall dm --source ROLE --to OTHER --text TEXT`. Give exactly one of `--text`
 or `--file FILE`.
 
+## Terms
+
 Terms used below:
 
 - **Tape**: the shared, append-only message log every mind reads. See
@@ -24,6 +26,8 @@ Terms used below:
   replacement decoder must reproduce the old answers.
 - **Fails closed**: on a malformed or missing input the reader raises or reports
   UNKNOWN, and does not substitute a default.
+
+## Chat and wall adapters
 
 The chat and wall adapters are `src/mishe_tauftauf/chat_protocol.py`, which decodes
 the machine records a feed entry carries, and
@@ -75,6 +79,8 @@ nothing else:
   advisory, has no caller either. They gate nothing and emit no bytes. They are
   not machine records a feed entry carries.
 
+## Wall text
+
 `wall_text.py` reads three kinds of text:
 
 - A message's first line. `dm_recipient` reads the canonical `[dm] to=ROLE` line:
@@ -118,6 +124,8 @@ nothing else:
 than wall text. It accepts a reviewer model id only when the id starts with
 `claude-haiku-`, and `wall_review.py` calls it on the configured id.
 Everything the adapters do not name stays opaque.
+
+## Reader pages and patch review
 
 `page_paths_text.py` reads one form of the reader book: the repository paths a
 Markdown page spells. `SUFFIX` is `.md` and `REFERENCE` matches a token that
@@ -177,6 +185,8 @@ and `::test_ordinary_review_drops_a_described_file_that_is_not_utf8` pins the
 UTF-8 rule.
 Nothing else a page contains is read.
 
+## Repo-change signal
+
 `repo_change_docs.py` reads two forms for the `repo-change` docs listener: a changed
 repo-relative path and the reader corpus already owned by `docs_tools`. It normalizes the
 path (POSIX spelling, no absolute path, empty or parent segment), derives at most three
@@ -193,6 +203,8 @@ separator (sha, subject, body), followed by the `--name-only` path list; and the
 `signals/repo-change-cursors.json`. It splits trailers from the last body paragraph only, drops a record without a
 40-hex sha or without paths, and treats a missing cursor as a bounded tail. Changed paths are matched by prefix to
 area names only; an unknown path is area `other`, never guessed into a behaviour area.
+
+## Engine-account adapters
 
 The engine-account text adapters decode the five external provider text formats the
 router consumes:
@@ -249,6 +261,12 @@ router consumes:
   after that interval and cools again if still exhausted. No extra grace is
   added.
 
+Of those five adapters, `claude_quota_text.py` is the only one currently named
+in a shipped reader page (`docs/claude-quota.md`). The other four are not yet
+named in any shipped page.
+
+## Local Inkling proxy
+
 `tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
 gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
 model served by llama.cpp. It decodes request JSON, declared tool names,
@@ -263,9 +281,7 @@ then appends a bounded harness instruction to write the document without calling
 them; `auto` is only the default when tools are declared.
 A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 
-Of those five adapters, `claude_quota_text.py` is the only one currently named
-in a shipped reader page (`docs/claude-quota.md`). The other four are not yet
-named in any shipped page. The Inkling proxy above is a separate boundary.
+## Checking parse sites
 
 The policy lists approved adapters and frozen legacy sites. For executable
 Python changes run:
@@ -292,6 +308,8 @@ The checker is a static detector with a defined scope, not proof that every
 semantic interpretation is correct. Read a new adapter's input format, malformed
 cases and consumers explicitly. Remove budgets as their consumers migrate.
 
+## Runtime state, CLI and Git
+
 The runtime's small JSON state files — signals, intentions, cursors — are decoded
 through `state_files`, which returns `None` for an absent file and raises for a
 malformed one so the caller keeps the evidence. CLI arguments and external Git,
@@ -312,6 +330,8 @@ block from a `git log` body so a release reviewer reads the author's stated inte
 rather than provenance. `wall_patch.base_snapshot` and `committed_or_none` compose
 the first; `release_promotion` composes the second. A ref that cannot be read, a
 non-blob path or an unsafe ref name raises rather than returning empty bytes.
+
+## Rust binaries
 
 Rust binaries carry several of these protocol pieces, so `tools/check_parsing.py`
 does not scan them; each names its own protocol contract and the Python caller
@@ -373,6 +393,8 @@ its contract test (`tests/test_mishe_tape_frames.py`,
 `tests/test_mishe_network_probe.py`, `tests/test_rust_systemd_show.py`,
 `tests/test_signal_samples.py`, `tests/test_rust_unit_paths.py`).
 
+## Delivery and patch requests
+
 A delivery request's spec holds the repository, the exact commit and its previous
 commit. The author role and the originating wake key are not in the spec; they
 enter the request's identity digest, which covers the spec, role and wake key, and
@@ -402,6 +424,8 @@ There is no path classification any more: `release_classification` returns `ordi
 for every diff, so a request is refused only for what it carries, not for which
 paths it touches. Human wall statements such as "permission required" are not
 parsed into a grant or a delivery decision.
+
+## Where state lives
 
 Keep reusable explanations tracked in Git. Keep runtime snapshots, experiments,
 chat and local notes under the resolved site home. See [Working as a durable
