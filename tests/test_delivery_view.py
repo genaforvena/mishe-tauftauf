@@ -298,6 +298,22 @@ def test_restore_error_reports_the_stage_before_the_rollback_probe(tmp_path):
     assert "failed-probe rollback time" not in text
 
 
+def test_report_says_how_many_owed_rows_it_cut(tmp_path):
+    home = home_with(tmp_path, [record()])
+    (home / "runtime").mkdir()
+    os.symlink(home / "releases" / ("c" * 40), home / "runtime" / "current")
+    for n in range(6):
+        request(home, sha=f"{n:x}" * 40)
+    saved = view.git
+    view.git = lambda repo, *args: (1, "")
+    try:
+        text = view.render(home, tmp_path, 24 * 3600.0, 5000.0)
+    finally:
+        view.git = saved
+    assert "delivery requests owed (failed, target not on the pin): 6" in text
+    assert "+2 more owed (one row per request under SITE_HOME/work/delivery-requests)" in text
+
+
 def test_failed_explicit_revert_is_distinct_from_automatic_rollback(tmp_path):
     reverted = record(phase="UNKNOWN", revert_started_at=3300.0,
                       revert_failed_at=3400.0, revert_probe={"code": 1})

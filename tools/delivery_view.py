@@ -1060,10 +1060,15 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         backlog = sorted(owed["owed"], key=lambda r: r["spec"].get("sha") or "")
         lines.append(f"  delivery requests owed (failed, target not on the pin): {len(backlog)}"
                      + ("" if backlog else "  every failed request's change is already live"))
-        for row in backlog[:4]:
+        # The count is the backlog; the rows are a bounded sample, so say what is cut.
+        shown = backlog[:4]
+        for row in shown:
             lines.append(f"    {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
                          f" prev {str(row['spec'].get('previous', '?'))[:8]}"
                          f" {str(row.get('error') or '')[:80]}")
+        if len(backlog) > len(shown):
+            lines.append(f"    +{len(backlog) - len(shown)} more owed"
+                         " (one row per request under SITE_HOME/work/delivery-requests)")
         queued = sorted(owed["queued"], key=lambda r: r.get("created_at") or 0.0)
         for row in queued:
             lines.append(f"  delivery request queued: {str(row['spec'].get('sha', '?'))[:8]}"
