@@ -102,6 +102,10 @@ def layout(home, artifact, *, outer, inner, command=None, inner_setup=True):
               view_command=[sys.executable, str(artifact / 'view-host.py')])
     if 'plants' not in tmux('list-sessions', '-F', '#{session_name}', check=False).splitlines():
         start_outer_server(outer, shlex.join(command or ['/bin/bash']), env)
+    elif not outer_server_scoped(outer, env) and shutil.which('systemd-run'):
+        # An older UI unit started the server plainly in plant-mishe-ui.service (no cap, so the
+        # headroom detector stays UNKNOWN). Saved sessions/windows are recreated below.
+        start_outer_server(outer, shlex.join(command or ['/bin/bash']), env, migrate=True)
     adapter = str(Path.home() / '.local/bin/mishe-tmux-views')
     commands = {
         'op': command or ['/bin/bash'],

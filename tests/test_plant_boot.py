@@ -4,8 +4,11 @@ import subprocess
 from mishe_tauftauf.plant_boot import layout, boot_start
 
 
-def test_boot_reconstructs_views_without_models_and_preserves_existing_humans(tmp_path):
+def test_boot_reconstructs_views_without_models_and_preserves_existing_humans(tmp_path, monkeypatch):
+    from mishe_tauftauf import plant_boot
     from mishe_tauftauf.state_files import write_json
+    # This server is not in the real scope; migrating it here would collide with the live one.
+    monkeypatch.setattr(plant_boot, 'outer_server_scoped', lambda *a: True)
     (tmp_path / 'charters').mkdir()
     (tmp_path / 'charters/genome.md').write_text('owned area')
     write_json(tmp_path / 'presentation.json', {'active': ['genome'], 'resting': [], 'session': 'inner'})
@@ -82,11 +85,19 @@ def test_start_outer_server_migrates_only_an_unscoped_server(tmp_path, monkeypat
         after = subprocess.check_output(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'],
                                         env=env, text=True).strip()
         assert after != before
-        # A scoped server is left alone: layout keeps the operator's panes.
-        monkeypatch.setattr(plant_boot, 'outer_server_scoped', lambda *a: True)
+        # layout migrates too: an unscoped server is restarted on the next layout. Recorded, not
+        # run: a real scoped launch would collide with the live server's scope.
+        calls = []
+        monkeypatch.setattr(plant_boot.shutil, 'which', lambda name: '/usr/bin/systemd-run')
+        monkeypatch.setattr(plant_boot, 'start_outer_server', lambda *a, **k: calls.append(k))
         plant_boot.layout(tmp_path, tmp_path, outer=outer, inner=str(tmp_path / 'inner.sock'),
                           command=['/bin/cat'], inner_setup=False)
-        assert subprocess.check_output(['tmux', '-S', outer, 'display-message', '-p', '#{pid}'],
-                                       env=env, text=True).strip() == after
+        assert calls == [{'migrate': True}]
+        # A scoped server is left alone: layout keeps the operator's panes.
+        monkeypatch.setattr(plant_boot, 'outer_server_scoped', lambda *a: True)
+        calls.clear()
+        plant_boot.layout(tmp_path, tmp_path, outer=outer, inner=str(tmp_path / 'inner.sock'),
+                          command=['/bin/cat'], inner_setup=False)
+        assert calls == []
     finally:
         subprocess.run(['tmux', '-S', outer, 'kill-server'], env=env, capture_output=True)

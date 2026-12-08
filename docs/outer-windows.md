@@ -645,8 +645,9 @@ started plainly and sat uncapped in `plant-mishe-ui.service` (peak 1.0G of unlim
 server is bounded at 1G in an anonymous `run-*.scope`. A named `mishe-tmux-server-plants.scope` exists
 only while the server is launched through `systemd-run --scope`, so reading that name alone said
 UNKNOWN forever and watched nothing. `plant_boot.layout` now checks the live server's cgroup
-(`outer_server_scoped`) and restarts a server found outside the scope under the scoped launch before it
-recreates the windows, so a UI restart cannot put it back in the uncapped unit. To see where a live
+(`outer_server_scoped`) and, when it is outside the scope and `systemd-run` is available, restarts it
+under the scoped launch before recreating the windows, so a UI restart cannot put it back in the
+uncapped unit. Without `systemd-run` it keeps the plain server rather than lose it. To see where a live
 server runs: `tmux -S /tmp/tmux-$(id -u)/default display -p '#{pid}'`, then `/proc/<pid>/cgroup`.
 
 The `tmux-restorer` duty is in place (every 300 s, `max_age` 900 s, resolver steward). It runs
