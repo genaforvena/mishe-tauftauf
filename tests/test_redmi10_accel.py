@@ -89,6 +89,28 @@ def test_old_valid_rows_are_unknown_not_current(tmp_path):
     assert "stale" in out["sample"]
 
 
+def test_stale_stretch_names_the_newest_valid_row(tmp_path):
+    # A tail that starts 2 h before the window: its valid rows are outside the window,
+    # so they cannot cover a bin, but they are still the newest evidence of when
+    # acceleration last worked and must be named rather than silently dropped.
+    rows, seq = valid_rows(1, NOW - 5 * 3600, NOW - 3 * 3600, every=5)
+    stale = [f"{seq + i} {NOW - 3 * 3600 + i * 5} acceleration unavailable reason=stale age_ms={i * 5000}"
+             for i in range(int(2 * 3600 / 5))]
+    path = write(tmp_path, rows + stale)
+    out = read_redmi10_accel_coverage(path, now=NOW)
+    assert out["state"] == "unknown"
+    assert out["covered_bins"] == 0
+    assert "newest valid row 10805s old (before the window)" in out["sample"]
+
+
+def test_no_valid_row_leaves_summary_without_history_claim(tmp_path):
+    path = write(tmp_path, [f"{i} {NOW - 60 + i} acceleration unavailable reason=stale age_ms={i * 1000}"
+                            for i in range(10)])
+    out = read_redmi10_accel_coverage(path, now=NOW)
+    assert out["state"] == "unknown"
+    assert "newest valid row" not in out["sample"]
+
+
 def test_no_acceleration_rows_is_unknown(tmp_path):
     path = write(tmp_path, [f"{i} {START + i} light lux=5.0 accuracy=3" for i in range(10)])
     out = read_redmi10_accel_coverage(path, now=NOW)
