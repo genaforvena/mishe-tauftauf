@@ -29,6 +29,14 @@ Configure the site with absolute executable and worker paths:
 }
 ```
 
+`timeout_seconds` is capped at 120 s by the advisor regardless of the configured
+value; a worker that exceeds it yields `unavailable`/unknown advice (`error:
+worker timeout`), never a partial or guessed answer. The local Laya worker's
+latency is host-load dependent: recorded advice took 41-68 s on a quiet host and
+exceeded 120 s (and even 600 s) under heavy load. A timeout is therefore an
+honest UNKNOWN, not a reason to raise the cap: the mind falls back to the
+charter and the full log.
+
 Use `env PYTHONPATH=src python3 -m mishe_tauftauf.witness_analysis --home SITE --wake NUMBER` on an
 actual canonical witness wake. Repeated calls return that wake's original advice;
 configuration changes take effect on the next wake. This deliberately keeps
