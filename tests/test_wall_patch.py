@@ -1327,6 +1327,21 @@ def test_annotated_module_constant_is_a_definition(tmp_path):
     assert context["unresolved"] == []
     assert "KINDS: tuple" in context["modules"]["mishe_tauftauf.consts:KINDS"]["text"]
 
+def test_tuple_assigned_module_constants_are_definitions(tmp_path):
+    # plant_view_boundary binds `RAW_OPEN, RAW_CLOSE = ...`; reading only plain
+    # Name targets reported both as unresolved for every patch importing them.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "src/mishe_tauftauf/pair.py").write_text("OPEN, CLOSE = '[', ']'\n")
+    source.write_text("from mishe_tauftauf.pair import OPEN, CLOSE\nvalue = OPEN + CLOSE\n")
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": None,
+                  "after": {"bytes": base64.b64encode(source.read_bytes()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert context["unresolved"] == []
+    assert "OPEN, CLOSE" in context["modules"]["mishe_tauftauf.pair:OPEN"]["text"]
+
 
 def test_generic_name_callers_count_only_real_references(tmp_path):
     # A name like `run` appears in comments, strings and unrelated locals. Only

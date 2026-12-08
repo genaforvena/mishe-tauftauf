@@ -376,9 +376,13 @@ def _definitions(text):
                 found[prefix + node.name] = ast.get_source_segment(text, node) or ""
                 walk(node.body, prefix + node.name + ".")
             elif isinstance(node, ast.Assign) and not prefix:
+                # A tuple target (`A, B = ...`) binds each name to the same line;
+                # reading only plain Name targets called such constants unresolved.
                 for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        found[target.id] = ast.get_source_segment(text, node) or ""
+                    elts = target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]
+                    for name in elts:
+                        if isinstance(name, ast.Name):
+                            found[name.id] = ast.get_source_segment(text, node) or ""
             elif isinstance(node, ast.AnnAssign) and not prefix and isinstance(node.target, ast.Name):
                 found[node.target.id] = ast.get_source_segment(text, node) or ""
 
