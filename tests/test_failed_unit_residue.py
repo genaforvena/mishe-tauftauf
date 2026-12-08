@@ -18,10 +18,15 @@ def check():
     return module
 
 
-def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0):
+def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = ""):
+    """A run stub: unit listing, per-unit timestamps, and the journal text (None = unreadable)."""
     def run(args):
         if "list-units" in args:
             return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
+        if args[0] == "journalctl":
+            if journal is None:
+                return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
+            return subprocess.CompletedProcess(args, 0, stdout=journal, stderr="")
         unit = args[3]
         return subprocess.CompletedProcess(args, 0, stdout=stamps.get(unit, ""), stderr="")
     return run
@@ -61,6 +66,45 @@ def test_missing_timestamp_is_unknown_not_green(check):
     code, line = check.sample(fake_run(listing, {}), uptime=5000.0, max_age=3600)
     assert code == 3
     assert "mishe-producer-z.service" in line
+
+
+def test_fresh_but_repeating_unit_is_red(check):
+    # 2026-12-08: bssh-human-typed-relay.service failed every 5 min for days; each failure was
+    # fresh at a sample, so the age test alone read GREEN and no signal named it.
+    listing = "bssh-human-typed-relay.service loaded failed failed Relay\n"
+    journal = ("bssh-human-typed-relay.service: Failed with result 'exit-code'.\n" * 3
+               + "rtail-wake@rerun.service: Failed with result 'exit-code'.\n")
+    run = fake_run(listing, {"bssh-human-typed-relay.service": str(9000 * 1_000_000)}, journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "bssh-human-typed-relay.service x3" in line
+    assert "rtail-wake@rerun.service" not in line      # not a failed unit here: never invented
+
+
+def test_fresh_unit_without_repeats_is_green(check):
+    listing = "plant-x.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-x.service": str(9000 * 1_000_000)},
+                   journal="plant-x.service: Failed with result 'exit-code'.\n")
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 0
+    assert line.startswith("GREEN")
+
+
+def test_unreadable_journal_on_fresh_unit_is_unknown_not_green(check):
+    # A repeating failure cannot be ruled out when the journal cannot be read.
+    listing = "plant-x.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-x.service": str(9000 * 1_000_000)}, journal=None)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 3
+    assert "plant-x.service" in line
+
+
+def test_old_unit_is_red_without_reading_the_journal(check):
+    listing = "plant-y.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-y.service": str(1000 * 1_000_000)}, journal=None)
+    code, line = check.sample(run, uptime=1000 + 7200, max_age=3600)
+    assert code == 2
+    assert "plant-y.service 120 min" in line
 
 
 def test_unreadable_uptime_is_unknown(check):
