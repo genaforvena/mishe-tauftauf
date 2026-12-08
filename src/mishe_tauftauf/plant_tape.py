@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 
 from .state_files import read_json
-from .plant_view_boundary import git_tape, safe, tape_arguments, output_text, wake_key, last_lines, final_answer, progress_text, wake_model_states, read_records
+from .plant_view_boundary import (git_tape, safe, tape_arguments, output_text, wake_key, last_lines, final_answer,
+                                  progress_text, wake_model_states, read_records, keyed_records)
 
 
 def git_step(repo, cursor):
@@ -31,8 +32,12 @@ def wakes_step(home, cursor):
     # One directory pass; with a cursor, only names not seen before need a stat for ordering (the directory holds
     # thousands of retained records and this runs every few seconds). Which name is which record is the
     # boundary's reading; this module only orders and renders what it is told.
-    listing, starts = read_records([e.name for e in os.scandir(root)])
+    all_names = [e.name for e in os.scandir(root)]
+    listing, starts = read_records(all_names)
     names = {name for _, name in listing}
+    # Every wake's outputs and terminal records, indexed by key once: the progress scan below used to glob the whole
+    # retained directory (over 100k names) for each running start, several CPU-seconds per poll.
+    outputs_by_key, settled_keys = keyed_records(all_names)
     fresh = listing if cursor is None else [(kind, name) for kind, name in listing if name not in known]
     paths = sorted(((kind, root / name) for kind, name in fresh), key=lambda row: (row[1].stat().st_mtime_ns,
                    wake_key(row[1]), {'wake': 0, 'settled': 1, 'output': 2}[row[0]]))
@@ -124,12 +129,11 @@ def wakes_step(home, cursor):
     for start in (root / name for name in starts):
         key = wake_key(start)
         # `names` was listed before this loop; a record that lands in between is caught by the exists() recheck below.
-        if key + '.work.json' in names or key + '.yield.json' in names:
+        if key in settled_keys:
             continue
         if (root / (key + '.work.json')).exists() or (root / (key + '.yield.json')).exists():
             continue
-        # Cheap checks first: each glob scans the whole retained directory (over 100k names), and most unfinished
-        # starts are older than any wake can run. Globbing them every poll cost about 2 CPU-seconds per 5 s.
+        # Cheap checks first: most unfinished starts are older than any wake can run, and their progress is never shown.
         age = now - start.stat().st_mtime
         if age > PROGRESS_MAX_AGE:
             continue
@@ -148,7 +152,7 @@ def wakes_step(home, cursor):
         mark = f'progress:{key}:{bucket}'
         if bucket < 1 or mark in known:
             continue
-        outputs = sorted(root.glob(key + '.prompt.out.*'))
+        outputs = [root / name for name in outputs_by_key.get(key, ())]
         if not outputs:
             continue
         progress.add(mark)

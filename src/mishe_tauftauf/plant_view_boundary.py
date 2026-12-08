@@ -338,6 +338,9 @@ RECORD_KINDS = (
 #: The name a started-but-unfinished wake leaves behind.
 START_SUFFIX = '.work-start.json'
 
+#: The name a running wake's engine output is retained under, before its extension.
+OUTPUT_PREFIX = '.prompt.out.'
+
 
 def record_kind(name: str) -> str | None:
     """The kind of retained record this file name names, or None."""
@@ -381,6 +384,25 @@ def read_records(names: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
         elif name.endswith(START_SUFFIX):
             starts.append(name)
     return records, starts
+
+
+def keyed_records(names: list[str]) -> tuple[dict[str, list[str]], set[str]]:
+    """Per wake key, its output names (sorted) and whether it has a terminal record.
+
+    The progress scan asks this per running start; globbing the retained directory for each one was several
+    CPU-seconds per poll. Deciding what a name means stays here with record_kind.
+    """
+    outputs: dict[str, list[str]] = {}
+    settled = set()
+    for name in names:
+        key = wake_key(Path(name))
+        if name.startswith(key + OUTPUT_PREFIX):
+            outputs.setdefault(key, []).append(name)
+        elif name in (key + '.work.json', key + '.yield.json'):
+            settled.add(key)
+    for found in outputs.values():
+        found.sort()
+    return outputs, settled
 
 
 RAW_OPEN, RAW_CLOSE = '[raw unreadable bytes follow]', '[end of raw bytes]'
