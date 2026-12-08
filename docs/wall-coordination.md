@@ -338,6 +338,12 @@ consumer uses the existing dispatch lock and a separate delivery admission
 record to exclude new engines throughout activation and recovery. Human `hold`
 remains separate. Requests and results live under `SITE_HOME/work/delivery-requests`;
 `mishe release consume` can run the same consumer outside a wake.
+`python3 tools/delivery_view.py --home SITE_HOME` sorts requests by what can still
+happen to them. *Owed* is a failed request whose target is not on the pin.
+*Queued* is a request still waiting whose `previous` is the installed pin: it can
+be admitted. *Superseded* is a queued request bound to any other pin: the
+consumer refuses it as stale before admission, so it is not work still coming.
+Read a superseded row like a refusal (below) and never expect it to run.
 
 An interrupted request retains UNKNOWN and its admission record. Do not replay
 it or remove admission because its parent PID died: child activation processes
