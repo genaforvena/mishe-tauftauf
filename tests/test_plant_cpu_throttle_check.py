@@ -271,3 +271,11 @@ def test_child_usage_absent_from_the_slice_is_not_an_error(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code == 2
     assert "busiest units" not in out
+
+
+def test_visible_cpus_is_the_affinity_set_not_the_host_count(monkeypatch):
+    # os.cpu_count() read 16 on this 4-CPU host; the reader needs the CPUs it can run on.
+    import os
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0, 1, 2, 3})
+    monkeypatch.setattr(os, "cpu_count", lambda: 16)
+    assert throttle.visible_cpus() == 4

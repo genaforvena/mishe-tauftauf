@@ -47,6 +47,20 @@ DEFAULT_SLICE = (
 MAX_SAMPLE_GAP_S = 900.0
 
 
+
+def visible_cpus() -> int:
+    """CPUs this process may run on (cgroup cpuset and taskset), not the host's total.
+
+    `os.cpu_count()` is the host count; a task confined to fewer CPUs should read the
+    smaller set, or the "used X of N cpus" line overstates headroom. Measured here
+    2026-12-08: both read 16 (affinity ffff), so the live line was not inflated.
+    """
+    try:
+        return len(os.sched_getaffinity(0))
+    except AttributeError:  # pragma: no cover - POSIX-only fallback
+        return os.cpu_count() or 1
+
+
 def default_slice() -> str:
     return DEFAULT_SLICE.format(uid=os.getuid())
 
@@ -268,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
         current["children"] = children
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
-    code, line = decide(previous, current, now, cpus=os.cpu_count(), quota=quota,
+    code, line = decide(previous, current, now, cpus=visible_cpus(), quota=quota,
                         pressure=read_pressure(slice_dir))
     save_state(args.state, {"at": now, **current, "cpu_max": quota})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
