@@ -10,6 +10,27 @@ The human should not need to learn the internal commands first. Use this workflo
 observation-driven runtime (signals, short wakes, systemd triggers); do not substitute a
 separate one-shot loop or demo.
 
+## 0. No local checkout: get the code from GitHub
+
+The person may not have Mishe cloned. If they ask to plant it and there is no checkout
+of `genaforvena/mishe-tauftauf` here, do not stop: fetch `main` and plant from that copy.
+Use `gh` (it needs repository access; without it, say so and stop):
+
+```sh
+PLANT_SRC="${PLANT_SRC:-$HOME/mishe-src}"        # any empty directory outside the site
+gh repo clone genaforvena/mishe-tauftauf "$PLANT_SRC" -- --depth 1 --branch main
+cd "$PLANT_SRC" && git log --oneline -1           # confirm the commit you are planting
+```
+
+A shallow clone of `main` is about 25 MB and contains `bin/mishe` and `src/`, which is
+everything the install and first wake need. Work from that directory for every step below
+(`$PWD` is its root). Keep the site inside it at `./.mishe-tauftauf`, as the rest of this
+skill assumes. Limits, stated honestly: `git` history is shallow, so the patch gate and
+`git log`-based checks see only the newest commit until you run
+`git fetch --unshallow`. `gh` only fetches the code: the doctor, signal and unit checks in
+steps 1–3 still run on this machine, and their results are the plant's evidence. Re-run `git pull --ff-only` before a later re-plant, and never
+plant a branch other than `main`.
+
 ## 1. Check what exists before changing anything
 
 Resolve the intended site from local evidence or the person, never from a remembered
