@@ -324,7 +324,7 @@ release.
 
 The consumer binds every changed committed path to the checked bytes and binds the
 delivery plan. It performs the patch apply and recovery exercise after the
-engine exits and the dispatch settles. A changed command artifact, source tree
+A changed command artifact (the bytes of an owned script a check or observe command runs), source tree
 or uncovered committed path is refused. Patch `check` runs the supplied test
 command on the exact bytes and ends in the phase `tested`; use tests with no live
 activation effects. `status` reads the retained patch evidence without applying
