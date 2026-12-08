@@ -183,6 +183,15 @@ def failure_watch(cfg: Config, roles, producers, resolvers=None) -> dict:
     return watched
 
 
+def relay_script_problems(cfg: Config) -> list:
+    """Doctor line when the pinned release lacks the typed-relay check its unit would run."""
+    from .work_boundary import runtime_source
+    relay = runtime_source(cfg.repo, cfg.pythonpath) / "checks" / "human-typed-relayed.py"
+    if relay.is_file():
+        return []
+    return [f"typed relay not emitted: {relay} is missing from the pinned release (run `mishe sync` after a delivery that carries it)"]
+
+
 def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     from .delivery_requests import admission_path
     producers = tuple(producers)
@@ -275,16 +284,20 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     from .work_boundary import runtime_source
     source = runtime_source(cfg.repo, cfg.pythonpath)
     relay = source / "checks" / "human-typed-relayed.py"
-    files[f"{p}-human-typed-relay.service"] = _file(
-        "[Unit]\nDescription=Relay the human's typed lines into the operator chat",
-        "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
-        + f"ExecStart={_exec_word(str(cfg.python))} {_exec_word(str(relay))}"
-        + f" --home {_exec_word(str(cfg.home))} --repo {_exec_word(str(cfg.repo))} --relay\n"
-        + "TimeoutStartSec=60\n")
-    files[f"{p}-human-typed-relay.timer"] = _file(
-        "[Unit]\nDescription=Relay human typed lines every 5 minutes",
-        f"[Timer]\nOnBootSec=90\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-typed-relay.service",
-        "[Install]\nWantedBy=timers.target")
+    # A pin that predates the check would emit a unit that fails on every tick (2026-12-08:
+    # bssh pin b5b75a3e lacked it). Omit the pair so sync retires the stale generated files;
+    # doctor names the gap through relay_script_problems instead of leaving it silent.
+    if relay.is_file():
+        files[f"{p}-human-typed-relay.service"] = _file(
+            "[Unit]\nDescription=Relay the human's typed lines into the operator chat",
+            "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
+            + f"ExecStart={_exec_word(str(cfg.python))} {_exec_word(str(relay))}"
+            + f" --home {_exec_word(str(cfg.home))} --repo {_exec_word(str(cfg.repo))} --relay\n"
+            + "TimeoutStartSec=60\n")
+        files[f"{p}-human-typed-relay.timer"] = _file(
+            "[Unit]\nDescription=Relay human typed lines every 5 minutes",
+            f"[Timer]\nOnBootSec=90\nOnUnitActiveSec=300\nAccuracySec=10s\nUnit={p}-human-typed-relay.service",
+            "[Install]\nWantedBy=timers.target")
     # Replace the handwritten checkout caller under the same unit names, so its timer keeps its schedule.
     if any(prod.name == "human-inbound-relayed" for prod in producers):
         relay = source / "checks" / "human-inbound-relayed.py"
@@ -806,7 +819,8 @@ def doctor(cfg: Config, roles, *, producers=(), resolvers=None) -> DoctorReport:
     except OSError as exc:
         return DoctorReport("UNKNOWN", [f"cannot read installed units: {exc}"])
     pin_problems = _pin_import_problems(cfg.pythonpath)
-    problems = pin_problems + _wrapper_pin_problems(cfg.home, known={cfg.pythonpath: pin_problems})
+    problems = relay_script_problems(cfg)
+    problems += pin_problems + _wrapper_pin_problems(cfg.home, known={cfg.pythonpath: pin_problems})
     problems += cross_plant.release_problems(cfg.home, our_prefix=cfg.prefix, our_marker=MARKER)
     foreign = []                      # (rel, owner) for our paths rewritten by another plant
     for rel, text in expected.items():

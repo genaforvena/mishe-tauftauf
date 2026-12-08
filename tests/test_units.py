@@ -16,6 +16,9 @@ def cfg(tmp_path):
     pin = tmp_path / "rel" / "src"                      # a real (empty) pinned package, so doctor sees a valid pin
     (pin / "mishe_tauftauf").mkdir(parents=True)
     (pin / "mishe_tauftauf" / "__init__.py").write_text("", encoding="utf-8")
+    for root in (pin.parent, tmp_path / "repo"):       # the relay check both sources may name; doctor needs it present
+        (root / "checks").mkdir(parents=True, exist_ok=True)
+        (root / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
     (home / "bin").mkdir(parents=True)                  # a complete operator wrapper, so doctor sees a valid pin
     (home / "bin" / "mishe-tauftauf").write_text(
         f"#!/bin/sh\nexport PYTHONPATH={pin}\nexec python -m mishe_tauftauf \"$@\"\n", encoding="utf-8")
@@ -118,6 +121,23 @@ def test_typed_relay_units_run_the_pinned_check(cfg):
     assert "Type=oneshot" in svc and "TimeoutStartSec=60" in svc
     assert "OnUnitActiveSec=300" in timer
     assert "Unit=mishe-human-typed-relay.service" in timer
+
+
+def test_typed_relay_unit_is_not_emitted_when_the_pinned_release_lacks_the_check(cfg):
+    # 2026-12-08: a pin older than checks/human-typed-relayed.py got a unit that failed every
+    # 5 minutes and sync reported nothing. The pair is omitted and doctor names the gap.
+    source = Path(cfg.pythonpath).resolve().parent
+    (source / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (source / "checks" / "human-typed-relayed.py").unlink(missing_ok=True)
+    files = units.render(cfg, ROLES)
+    assert f"{cfg.prefix}-human-typed-relay.service" not in files
+    assert f"{cfg.prefix}-human-typed-relay.timer" not in files
+    problems = units.relay_script_problems(cfg)
+    assert problems and "typed relay not emitted" in problems[0]
+    (source / "checks").mkdir(exist_ok=True)
+    (source / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
+    assert f"{cfg.prefix}-human-typed-relay.service" in units.render(cfg, ROLES)
+    assert units.relay_script_problems(cfg) == []
 
 
 def test_inbound_relay_units_run_the_pinned_check_where_the_duty_is_declared(cfg):
