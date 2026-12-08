@@ -688,3 +688,24 @@ def test_wake_waste_may_declare_a_stable_incident_event(tmp_path):
     assert coverage_event.declared_event("wake-waste", detail) == "abc123def456aa11"
     assert coverage_event.without_event("wake-waste: RED retained incident\nsignal-event: abc123def456aa11",
                                         "abc123def456aa11") == "wake-waste: RED retained incident"
+
+
+def test_budget_reading_that_is_not_an_object_does_not_crash(tmp_path, monkeypatch):
+    # Review finding on fbe75f5c: a budget signal file holding a JSON list or string
+    # made reading.get() raise AttributeError instead of a verdict.
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"budget-opencode-go": register_entry(),
+                                   "signal-coverage": register_entry()})
+    (sigdir / "budget-opencode-go.json").write_text(json.dumps(["not", "an", "object"]))
+    (sigdir / "budget-opencode-go.seen").touch()
+    observed(sigdir, "signal-coverage", seen=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert "budget-window-care: budget-opencode-go=unmeasured" in report["detail"]
+
+
+def test_absent_dispositions_directory_is_zero_records_not_unreadable(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"signal-coverage": register_entry()})
+    observed(sigdir, "signal-coverage", seen=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert not any("disposition hygiene" in note for note in report["counts"].get("notes", []))

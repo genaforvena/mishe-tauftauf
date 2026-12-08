@@ -309,7 +309,7 @@ def _expired_healthy_dispositions(home: Path, sigdir: Path, registry: dict, now:
         if src not in sys.path:
             sys.path.insert(0, src)
         if not (Path(home) / "dispositions").is_dir():
-            return None, [], 1
+            return None, [], 0  # no dispositions directory: zero records, not unreadable
         from mishe_tauftauf import dispositions
         rows = dispositions.listing(Path(home), now=now)
     except Exception:  # noqa: BLE001 - preserve coverage verdict when the metric is unavailable
@@ -520,9 +520,10 @@ def run(home: Path, now: float, *, repo: Path | None = None,
     for probe in ("budget-opencode-go", "budget-claude", "budget-codex"):
         entry = registry.get(probe)
         if isinstance(entry, dict):
-            reading = _read_json(sigdir / f"{probe}.json") or {}
+            reading = _read_json(sigdir / f"{probe}.json")
+            value = reading.get("value", "unmeasured") if isinstance(reading, dict) else "unmeasured"
             subs = ",".join(entry.get("subscribers", [])) or "none"
-            budget_case.append(f"{probe}={reading.get('value', 'unmeasured')}"
+            budget_case.append(f"{probe}={value}"
                                f" (subs {subs}, max_age {entry.get('max_age', 0) / 60:.0f}m)")
     detail_lines.append("budget-window-care: " + ("; ".join(budget_case) or "no budget signal registered"))
     dark_causes, dark_note, dark_ids = _dark_provider_verdicts(Path(home), registry, now, repo)
