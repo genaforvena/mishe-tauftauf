@@ -660,6 +660,43 @@ def test_night_prior_malformed_documents_fail_closed(tmp_path):
         assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
 
 
+def test_night_guess_uses_an_adopted_living_room_prior(tmp_path):
+    # The living-room night gate is adopted in the retained artifact, but only the
+    # bedroom prior used to be read at night. An adopted living-room cell that beats
+    # the hand-set bedroom prior must drive Ilya's and Rozalia's night guess.
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    doc = _night_prior_doc(now)
+    living_cell = {"p_active": 0.7, "n": 32, "heldout_n": 32,
+                   "heldout_days": 32, "beats_hand_set": True}
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {"23": living_cell},
+        "night_gate": {"adopted": True, "heldout_n": 32, "heldout_days": 32,
+                       "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"}}
+    priors.write_text(json.dumps(doc))
+
+    rows = {p: {"room": None, "confidence": "UNKNOWN", "why": "no room label ever", "age_h": 0.0}
+            for p in mr.PEOPLE}
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "bedroom"   # bedroom 0.9 beats living room 0.7
+    assert "bedroom" in rows["ilya"]["guess"]["evidence"]
+
+    del doc["rooms"]["bedroom"]["by_hour_utc"]["23"]  # bedroom hour now unusable
+    priors.write_text(json.dumps(doc))
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "living_room"
+    assert rows["rozalia"]["guess"]["room"] == "living_room"
+    assert "living_room" in rows["ilya"]["guess"]["evidence"]
+
+    doc["rooms"]["living_room"]["night_gate"]["adopted"] = False
+    priors.write_text(json.dumps(doc))
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "bedroom"   # hand-set night prior kept
+
+
 def _write_rssi_table(site, **vantage):
     mapdir = Path(site) / "senses" / "map"
     mapdir.mkdir(parents=True, exist_ok=True)

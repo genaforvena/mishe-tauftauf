@@ -424,7 +424,9 @@ def add_guesses(rows, activity):
     Sources, combined by taking the highest number for a room:
       - the newest room label, by freshness (medium 0.8, low 0.5);
       - a ghost of the last room label, decaying by half-life 12 h but floored at 0.15;
-      - a night prior: bedroom 0.4 for Ilya and Rozalia during the assumed night.
+      - a night prior during the assumed night: the higher of the bedroom and
+        living-room hour priors (hand-set 0.4 unless a room's learned gate is adopted),
+        applied to Ilya and Rozalia.
     Phone presence and camera activity are cited in the phrase only; they never
     raise a number, because the phone is not tied to a room and the camera
     names a room, not a person.
@@ -459,11 +461,15 @@ def add_guesses(rows, activity):
             base_room, base_why = r["room"], r["why"]
         best_room, best_conf, why = base_room, base_conf, base_why
         if night and person in ("ilya", "rozalia"):
-            prior, prior_note = night_bedroom_prior(NOW.hour)
+            candidates = []
+            for room_key in ("bedroom", "living_room"):
+                prior, prior_note = room_prior(room_key, NOW.hour)
+                candidates.append((prior, room_key, prior_note))
+            prior, prior_room, prior_note = max(candidates, key=lambda c: c[0])
             if prior > best_conf:
-                best_room, best_conf = "bedroom", prior
-                why = "night prior %02d-%02d UTC (assumed local night, %s); last label: %s" % (
-                    NIGHT_UTC[0], NIGHT_UTC[1], prior_note, base_why)
+                best_room, best_conf = prior_room, prior
+                why = "night prior %02d-%02d UTC (assumed local night, %s; %s); last label: %s" % (
+                    NIGHT_UTC[0], NIGHT_UTC[1], prior_room, prior_note, base_why)
         elif not night and person in ("ilya", "rozalia"):
             prior, prior_note = room_prior("living_room", NOW.hour)
             if prior > best_conf:

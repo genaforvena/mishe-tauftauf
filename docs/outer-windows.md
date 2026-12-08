@@ -582,7 +582,7 @@ curve is missing, older than 30 minutes, or lacks the needed 21Z hour, and
 a different sleep window — so no window is judged that nobody agreed on. The
 saved map file and the terminal `senses-map` pane draw their derived status
 lines from one shared builder, so a reader sees the same lines and the same
-fail-closed UNKNOWNs in both. The bedroom night prior that the map draws comes
+fail-closed UNKNOWNs in both. The night prior that the map draws comes
 from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses
 the learned value only when the prior file has a timezone-aware `generated_utc`
 no more than 48 hours old and not future-dated, the room's own `night_gate` is
@@ -629,8 +629,9 @@ hours from 20 distinct dates, a numeric `p_active`, and a score that beats the h
 Brier can supply a learned value: a cell without `p_active` clears the counts in the line
 yet still keeps the hand-set prior in `room_prior`, so the line does not count it either.
 A daytime bedroom hour is not counted either, and cannot supply the `best` clause: the
-renderer asks for the bedroom prior only in 21-05Z and uses the living-room prior by day,
-so a strong 12Z bedroom cell would otherwise advertise a night guess that never happens.
+renderer asks for the bedroom prior only in 21-05Z (it reads the living-room prior in
+the same window and keeps the higher), and uses the living-room prior by day, so a
+strong 12Z bedroom cell would otherwise advertise a night guess that never happens.
 All other hours keep the hand-set prior. The counts prevent many repeated hours from a few
 days from looking like broad evidence. When the night aggregate is not adopted, hours that clear
 the hour gates are still counted, but the verdict reads `Nh clear the hour gates, but the aggregate
