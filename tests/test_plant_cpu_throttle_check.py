@@ -131,3 +131,34 @@ def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, cap
     out = capsys.readouterr().out
     assert code == 3
     assert out.startswith("UNKNOWN: cpu.max changed between samples (300000 100000 -> 450000 100000)")
+
+
+def test_pressure_separates_a_stalling_throttle_from_a_busy_slice():
+    _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0,
+                              pressure={"some": 12.5, "full": 9.0})
+    assert "cpu.pressure full avg10 9.0% some avg10 12.5%" in line
+
+
+def test_no_pressure_keeps_the_line_unchanged():
+    _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0)
+    assert "cpu.pressure" not in line
+
+
+def test_unreadable_pressure_file_is_not_a_failure(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice(tmp_path, 1200, 502)
+    code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    assert code == 0
+    assert "cpu.pressure" not in capsys.readouterr().out
+
+
+def test_pressure_file_is_read_from_the_slice(tmp_path):
+    d = _slice(tmp_path, 1000, 500)
+    (d / "cpu.pressure").write_text(
+        "some avg10=4.16 avg60=4.86 avg300=6.75 total=1\n"
+        "full avg10=3.95 avg60=4.77 avg300=6.58 total=2\n"
+    )
+    assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95}

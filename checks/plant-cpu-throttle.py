@@ -65,6 +65,26 @@ def read_quota(slice_dir: str) -> str | None:
         return None
 
 
+def read_pressure(slice_dir: str) -> dict[str, float] | None:
+    """PSI `full avg10` and `some avg10` of the slice, or None when unreadable.
+
+    `full` is the share of time every runnable task was stalled, so it separates a
+    quota that binds harmfully from one that binds on short bursts while work flows.
+    """
+    values = {}
+    try:
+        with open(os.path.join(slice_dir, "cpu.pressure")) as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] in ("some", "full"):
+                    for field in parts[1:]:
+                        key, _, raw = field.partition("=")
+                        if key == "avg10":
+                            values[parts[0]] = float(raw)
+    except (OSError, ValueError):
+        return None
+    return values or None
+
 STATE_KEYS = ("at", "nr_periods", "nr_throttled", "throttled_usec")
 
 
@@ -94,14 +114,15 @@ def save_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
-def decide(previous: dict | None, current: dict, now: float,
-           cpus: int | None = None, quota: str | None = None) -> tuple[int, str]:
+def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
+           quota: str | None = None, pressure: dict[str, float] | None = None) -> tuple[int, str]:
     """Return (exit code, line) for the sample `current` taken at wall time `now`.
 
     With `cpus`, the line also states the slice's average CPU use next to the machine's
     count, so a binding quota can be told from a slice that is merely busy. With `quota`,
     a configured limit that differs from the previous sample's is UNKNOWN: the share
-    would mix two quotas.
+    would mix two quotas. With `pressure`, the slice's PSI averages say whether the
+    throttle actually stalls runnable work.
     """
     if previous is None:
         return 3, "UNKNOWN: no previous sample; the throttle share needs two samples"
@@ -126,9 +147,12 @@ def decide(previous: dict | None, current: dict, now: float,
     if cpus and isinstance(used, int) and isinstance(before, int) and used >= before:
         avg = (used - before) / 1e6 / gap
         line += f"; used {avg:.1f} of {cpus} cpus ({avg / cpus:.0%})"
+    if pressure:
+        line += (f"; cpu.pressure full avg10 {pressure.get('full', 0.0):.1f}% "
+                 f"some avg10 {pressure.get('some', 0.0):.1f}%")
     if fraction >= FAIL_FRACTION:
-        return 2, ("FAIL: " + line + "; producer timeouts were observed during the "
-                   "2026-12-06 CPU-starvation incident")
+        return 2, ("FAIL: " + line + "; the 2026-12-06 CPU-starvation incident showed "
+                   "producer timeouts under this cause; check current producers for timeouts")
     return 0, "OK: " + line
 
 
@@ -146,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
-    code, line = decide(previous, current, now, cpus=os.cpu_count(), quota=quota)
+    code, line = decide(previous, current, now, cpus=os.cpu_count(), quota=quota,
+                        pressure=read_pressure(slice_dir))
     save_state(args.state, {"at": now, **current, "cpu_max": quota})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
