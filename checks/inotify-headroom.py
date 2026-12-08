@@ -57,9 +57,9 @@ ROOT_COUNT_SCRIPT = (
     "uid=$1; "
     "find /proc/[0-9]*/fd -maxdepth 1 -lname 'anon_inode:inotify' 2>/dev/null "
     "| cut -d/ -f3 | sort | uniq -c | "
-    "awk -v uid=\"$uid\" '{ cnt[$2]=$1 } END { t=0; for (p in cnt) { "
+    "awk -v uid=$uid '{ cnt[$2]=$1 } END { t=0; for (p in cnt) { "
     "f=\"/proc/\" p \"/status\"; "
-    "while ((getline l < f) > 0) { if (l ~ /^Uid:/) { split(l, a); if (a[2] == uid) t += cnt[p]; break } } "
+    "while ((getline l < f) > 0) { if (l ~ /^Uid:/) { split(l, a); if (a[2]+0 == uid+0) t += cnt[p]; break } } "
     "close(f) } print t }'"
 )
 

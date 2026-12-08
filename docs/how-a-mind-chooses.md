@@ -7,7 +7,8 @@ A *mind* is one agent that holds a role, such as `docs` or `genome` (see
 dossier: why the mind was woken, its charter (the written scope and
 obligations of its role, kept beside the plant), its wall (its own edited
 page of plan, evidence and next step, described below), unread
-messages, due follow-ups, watched signals and changes in the repository since
+messages, due follow-ups, watched signals (named readings a check publishes,
+such as CI status) and changes in the repository since
 the last wake. Start there instead of rebuilding context with commands.
 
 First decide what needs attention. An addressed message, a changed signal the
