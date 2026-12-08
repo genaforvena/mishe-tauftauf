@@ -11,6 +11,8 @@ verdict instead of leaving it on a quiet line. Earlier backtests that used the p
 `slow` summary counted probes >= 0.3 s, not >= 1 s, and understated the lead.
 Its line also names the worst 1 s+ fsync in the window with its age and the newest one's age, so a
 reader can tell whether the worst stall is old while the band still rises on later, smaller probes.
+The line also names swap-out and swap-in across the window from the probe's own swap
+samples, so a rising band during paging can be told from one on a dirty inode.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
 twice the 6 h median and at least 5. It is stateless: each run decides from the window.
