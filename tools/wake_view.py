@@ -115,11 +115,20 @@ def interval_coverage(intervals: list[tuple[float, float]], start: float, end: f
 
 
 def classify(outcome: str, reason: str) -> str:
-    """Cause class of a finished wake, aligned with checks/wake-waste.py:classify."""
-    if "hard cap" in reason.lower():
+    """Cause class of a finished wake, aligned with checks/wake-waste.py:classify.
+
+    The pre-deadline silent stall is named apart from a generic timeout: the wrapper cuts a
+    childless engine that has been quiet before its soft deadline, and a reader who sees only
+    "timeout" cannot tell that boundary from a run that used its whole slot (2026-11-30 docs
+    wake; the same split is in wake-waste).
+    """
+    text = reason.lower()
+    if "hard cap" in text:
         return "hard cap"
-    if "no output" in reason.lower():
+    if "no output" in text:
         return "no output"
+    if "silent" in text and "deadline" in text:
+        return "silent stall"
     if outcome.startswith("timeout"):
         return "timeout"
     return "yielded" if outcome == "yielded" else "no yield"

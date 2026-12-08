@@ -50,8 +50,18 @@ def test_classes_align_with_wake_waste():
     assert view.classify("yielded", "") == "yielded"
     assert view.classify("timeout", "exceeded 2100s (hard cap)") == "hard cap"
     assert view.classify("timeout", "exceeded 1800s (no output for 180s)") == "no output"
-    assert view.classify("timeout", "silent 600s before the 1800s deadline") == "timeout"
+    assert view.classify("timeout", "silent 600s before the 1800s deadline (no live child)") == "silent stall"
     assert view.classify("no yield (exit 1)", "") == "no yield"
+
+def test_a_pre_deadline_silent_stall_is_not_counted_as_a_generic_timeout():
+    # The reason distinguishes a quiet cut from a run that used its slot; the class must too,
+    # or the view and wake-waste disagree about the same ledger row.
+    silent = ev("select", NOW - 660, "s"), ev("outcome", NOW, "s", "timeout",
+                                             "silent 600s before the 1800s deadline (no live child)")
+    spent = ev("select", NOW - 1800, "t"), ev("outcome", NOW, "t", "timeout", "exceeded 1800s")
+    s = view.evaluate([*silent, *spent], NOW, 86400)
+    assert s["by_class"]["silent stall"]["n"] == 1
+    assert s["by_class"]["timeout"]["n"] == 1
 
 
 def test_hard_cap_rate_is_reported_by_class_and_role():
