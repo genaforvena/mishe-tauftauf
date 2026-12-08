@@ -88,10 +88,16 @@ stay RED until the incident ages out; a reported running job was running when th
 Read the current dispatch and later yield receipts to establish recovery separately.
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
-turns with no visible prose, half of those turns repeating an earlier tool call, and no yield
+turns with no visible prose, at least 30% of those turns repeating an earlier tool call, and no yield
 command or completion receipt. A wake doing distinct work is busy, not looping: on 2026-12-08 the
 field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
 128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
+The 30% share is measured, not guessed: over the 72 h of no-prose streams to 2026-12-08 01:12Z, the
+two streams that were real loops (a health wake re-running one cgroup probe, a genome wake re-running
+`sleep 120 && pin-delivery`) repeated 0.48 and 0.43 of their turns and were both hard-capped, the
+worst stream that still yielded (blocked) repeated 0.16, and no yielded wake came higher. A half
+share had missed both loops; a sixth would have flagged the yielding one.
+
 The prose gap is still common on hard-cap cuts: in the 24 h of cut streams to 2026-12-02 23:43Z, 17
 of 23 hard-cap cuts wrote no prose at all (mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3,
 inkling 5 of 6, step-5-preview 1 of 2), which is why a repeating tail without a yield stays an early

@@ -45,10 +45,13 @@ MIN_HANDOFFS = 3
 # prose all completed with receipts. A repeated identical call is the loop evidence; see
 # REPEAT_FRACTION.
 TOOL_ONLY_TURNS = 20
-# Half the turns repeating an earlier call: the 2026-11-27 pub overflow repeated the same turns,
-# while the productive field-review wake repeated 1 of 67. Provisional until a caught loop is
-# measured against it.
-REPEAT_FRACTION = 0.5
+# A third of the turns repeating an earlier call. Measured 2026-12-08 over the 72 h of streams with
+# 20+ turns and no prose: the two real loops (a health wake re-running one cgroup probe 38x, a
+# genome wake re-running ``sleep 120 && pin-delivery``) repeated 0.48 and 0.43 of their turns and
+# were both hard-capped, the worst stream that still yielded (blocked) repeated 0.16, and the
+# productive field-review wake repeated 1 of 67. 0.5 missed both loops; 0.16 would flag the yielding
+# wake. Midpoint of the separating 0.16..0.43 range.
+REPEAT_FRACTION = 0.3
 # The shape is engine-independent: the 2026-12-02 24 h cut streams wrote zero prose past 20 assistant
 # turns on mistral-large (4 of 8 cuts), nemotron (4 of 4), minimax (3 of 3), inkling (5 of 6) and
 # step-5-preview (1 of 2), while no yielded wake on any engine did (64 checked). The earlier

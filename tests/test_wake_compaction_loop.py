@@ -277,6 +277,41 @@ def test_a_tool_only_wake_repeating_its_calls_is_red(wakes):
     assert "repeated tool call(s)" in message
 
 
+def _turns(repeats: int, distinct: int) -> str:
+    """A no-prose stream: one repeated call `repeats` times, then `distinct` unique calls."""
+    same = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"toolCall","name":"bash","arguments":{"command":"cat same"}}]}}\n')
+    unique = "".join(
+        f'{{"type":"message_end","message":{{"role":"assistant","content":'
+        f'[{{"type":"toolCall","name":"bash","arguments":{{"command":"step {n}"}}}}]}}}}\n'
+        for n in range(distinct))
+    return same * repeats + unique
+
+
+def test_a_repeating_wake_below_half_still_reads_as_a_loop(wakes):
+    """2026-12-08 genome hard-cap: 151 turns, 65 repeated calls (0.43), cut with no yield.
+
+    At REPEAT_FRACTION 0.5 that stream was GREEN, so the measured worst loops went unflagged.
+    """
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "genome", ASSISTANT + _turns(65, 86), age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "64 repeated tool call(s)" in message
+
+
+def test_a_lightly_repeating_wake_that_yields_is_not_a_loop(wakes):
+    """2026-12-08 genome overflow: 37 turns, 6 repeated calls (0.16), yielded `blocked`."""
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    path = write_wake(wakes, started_ns, "genome", ASSISTANT + _turns(6, 31), age_s=60)
+    write_completion(path, result="blocked")
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "without prose" not in message
+
+
 WAKE_START_NS = str(int((NOW - 43 * 60) * 1_000_000_000))
 ASSISTANT = ('{"type":"message_start","message":{"role":"assistant","provider":"inkling-local",'
              '"model":"inkling-2-mini"}}\n')
