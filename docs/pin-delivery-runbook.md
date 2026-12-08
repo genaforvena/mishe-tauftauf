@@ -108,9 +108,13 @@ debounce can share the damaged entry point.
 ## When `moving-pin-delivery` says `delivery-busy`
 
 `moving-pin-delivery` describes the promotion attempt, not the `pin-delivery`
-checker above. A release record with `phase: delivery-busy` and
-`failure: dispatch lock still held after a 2400s activation hold` means the
-check passed but no promotion could take the dispatch lock. Delivery waits for
+checker above. A release record with `phase: delivery-busy` and a
+`failure: dispatch lock still held after a Ns activation hold` means the
+check passed but no promotion could take the dispatch lock. N is the hold in
+force when the attempt ran: the site route table's `hard_timeout_s` plus the
+120 s quiet poll (4320 s here), or 2400 s only when that table was unreadable.
+An older record may therefore say 2400 even though a later attempt waits
+longer. Delivery waits for
 every running wake: a wake holds that lock shared for its whole run. Read the
 record before changing anything:
 

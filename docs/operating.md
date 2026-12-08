@@ -105,7 +105,7 @@ boot-guard hold survive both and resume only through `hold off`.
 - **A delivery:** `mishe-deliver` (or `mishe-deliver status`) starts one promotion of HEAD as a detached transient user unit and returns at once. `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
   - the whole suite runs on it without holding wakes back;
-  - activation then holds new wakes while it waits (up to 2400 s) for the dispatch lock;
+  - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll (4320 s here), so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
   - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.
   - The promotion path mints no `delivery_verified` flag; the legacy wall-patch `verify` still writes one ([Wall coordination](wall-coordination.md)).
