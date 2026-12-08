@@ -1244,8 +1244,10 @@ pre-change).
 
 ### 10.106 Re-profile after 10.105: no new seam clears the spread (2026-12-08)
 
-The re-profile 10.105 asked for, run on the checkout source (the pin predates
-``47e951ae0``) with ``PYTHONPATH=src`` and the stream collected once outside
+The re-profile 10.105 asked for, run on the checkout source with
+``PYTHONPATH=src`` (the pin predates ``47e951ae0``, and an uncommitted peer
+edit to ``wall_text.py`` was present in the working tree during the run) and
+the stream collected once outside
 the profiler (310,622 verified entries, ``fold-projection-reprofile-20261208b.py``
 in the site artifacts): ``_role_fold`` plain trials 0.779/0.749 CPU-s (the
 1.979 s cProfile trial is profiler overhead; its relative split is the evidence).
