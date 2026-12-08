@@ -760,8 +760,10 @@ def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, li
     harmless: the change is already live as an ancestor of the installed pin. The rest are
     real backlog, and a still-queued request is a pending effect, not backlog -- but only
     while its ``previous`` is the installed pin, since the consumer refuses any other
-    binding as stale. A queued row bound elsewhere is reported as ``superseded``. A row that
-    carries a ``reconciliation`` was already dispositioned by a named resolver; its
+    binding as stale. A queued row bound elsewhere is split by the same ancestry test:
+    ``live`` when its target is already contained in the pin (nothing left to do), else
+    ``superseded`` (never admitted; its owner must re-enqueue over the current pin). A row
+    that carries a ``reconciliation`` was already dispositioned by a named resolver; its
     failure is preserved evidence, not owed work.
 
     Ancestry is the only test: a change whose content reached main by another commit
@@ -773,15 +775,26 @@ def owed_requests(rows: list[dict], repo: Path, pin: str | None) -> dict[str, li
     """
     if not pin or not repo.exists():
         return None
-    out: dict[str, list[dict]] = {"owed": [], "queued": [], "superseded": []}
+    out: dict[str, list[dict]] = {"owed": [], "queued": [], "superseded": [], "live": []}
     for row in rows:
+        sha = row["spec"].get("sha")
         if row["state"] == "queued":
             # The consumer admits a request only while ``previous`` is the installed pin
             # (delivery_requests._StalePrevious). A queued row bound to another pin will
-            # never be admitted, so it is a superseded request, not a pending effect.
-            out["queued" if row["spec"].get("previous") == pin else "superseded"].append(row)
+            # never be admitted; ancestry decides whether anything is still owed.
+            if row["spec"].get("previous") == pin:
+                out["queued"].append(row)
+            elif not isinstance(sha, str) or not sha:
+                out["superseded"].append(row)
+            else:
+                code, _ = git(repo, "merge-base", "--is-ancestor", sha, pin)
+                if code == 0:
+                    out["live"].append(row)
+                elif code == 1:
+                    out["superseded"].append(row)
+                else:
+                    return None
         elif row["state"] == "failed" and not row.get("reconciliation"):
-            sha = row["spec"].get("sha")
             if not isinstance(sha, str) or not sha:
                 continue
             code, _ = git(repo, "merge-base", "--is-ancestor", sha, pin)
@@ -1057,9 +1070,16 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                          f" {row.get('role') or '?'} since {fmt_ts(row.get('created_at'))}")
         superseded = sorted(owed["superseded"], key=lambda r: r.get("created_at") or 0.0)
         for row in superseded:
-            lines.append(f"  delivery request superseded (queued over another pin, never admitted):"
+            lines.append(f"  delivery request superseded (queued over another pin, never admitted;"
+                         f" target not on the pin):"
                          f" {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
                          f" prev {str(row['spec'].get('previous', '?'))[:8]}"
+                         f" since {fmt_ts(row.get('created_at'))}")
+        live = sorted(owed["live"], key=lambda r: r.get("created_at") or 0.0)
+        for row in live:
+            lines.append(f"  delivery request queued over another pin but already live"
+                         f" (target on the pin):"
+                         f" {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
                          f" since {fmt_ts(row.get('created_at'))}")
     in_flight = [r for r in records if r.get("phase") in ("checking", "waiting-for-wakes", "activating",
                                                           "review", "applying")]

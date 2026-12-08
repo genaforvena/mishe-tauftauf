@@ -227,6 +227,7 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     owed = request(home, sha="d" * 40)
     queued = request(home, state="queued", sha="e" * 40, previous="pin")
     superseded = request(home, state="queued", sha="a" * 40, previous="b" * 40)
+    queued_live = request(home, state="queued", sha="c" * 40, previous="b" * 40)
     delivered = request(home, state="delivered", sha="f" * 40)
     reachable = {live["spec"]["sha"]}
     monkeypatch_git = view.git
@@ -240,7 +241,20 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     assert [r["spec"]["sha"] for r in out["owed"]] == [owed["spec"]["sha"]]
     assert [r["spec"]["sha"] for r in out["queued"]] == [queued["spec"]["sha"]]
     assert [r["spec"]["sha"] for r in out["superseded"]] == [superseded["spec"]["sha"]]
+    assert [r["spec"]["sha"] for r in out["live"]] == [queued_live["spec"]["sha"]]
     assert delivered["spec"]["sha"] not in json.dumps(out)
+
+
+def test_owed_requests_is_unknown_when_ancestry_of_a_queued_row_fails(tmp_path):
+    home = home_with(tmp_path, [record()])
+    request(home, state="queued", sha="a" * 40, previous="b" * 40)
+    rows, _ = view.load_requests(home)
+    monkeypatch_git = view.git
+    view.git = lambda repo, *args: (128, "fatal: not a git repository")
+    try:
+        assert view.owed_requests(rows, tmp_path, "pin") is None
+    finally:
+        view.git = monkeypatch_git
 
 
 def test_owed_requests_is_unknown_without_a_pin(tmp_path):
