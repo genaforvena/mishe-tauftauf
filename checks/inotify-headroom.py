@@ -7,6 +7,12 @@ fails with EMFILE, and the plant's revive service failed with "Too many open
 files" before any signal went RED. This check counts every inotify instance the
 current uid holds (from /proc/<pid>/fd) and compares it with the kernel limit.
 
+The limit was later raised to 1024 and EMFILE still recurred (2026-12-06,
+mishe-wake-operator.path and mishe-wake-health.path), so the warn fraction is 0.8
+rather than 0.85: exhausting the last fifth of the budget is a known failure, not
+headroom. The user systemd manager is the dominant holder and is unreadable from
+/proc, so its active path units (one instance each) are counted as a lower bound.
+
 Exit status:
   0  used is below WARN_FRACTION of the limit
   2  used is at or above WARN_FRACTION of the limit (headroom is gone)
@@ -19,7 +25,7 @@ import os
 import subprocess
 import sys
 
-WARN_FRACTION = 0.85
+WARN_FRACTION = 0.8
 LIMIT_PATH = "/proc/sys/fs/inotify/max_user_instances"
 
 
