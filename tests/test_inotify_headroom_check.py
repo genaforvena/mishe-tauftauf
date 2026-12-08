@@ -223,3 +223,29 @@ def test_emfile_floor_failed_journal_is_unread(monkeypatch):
     monkeypatch.setattr(headroom.subprocess, "run",
                         lambda argv, **k: subprocess.CompletedProcess(argv, 2, "", "Failed to open journal"))
     assert headroom.emfile_floor(21600) == (None, False)
+
+
+def test_root_count_script_counts_a_live_inotify_fd_quickly():
+    # Regression for 2026-12-08: the per-process loop took ~35 s on 578 processes and timed the
+    # probe out. The single find+awk pass must count a real inotify instance of this uid and
+    # finish well inside the probe's 30 s limit. Run unprivileged here: it reads our own fds.
+    import ctypes
+    import time
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init()
+    assert fd >= 0
+    try:
+        start = time.monotonic()
+        out = subprocess.run(
+            ["sh", "-c", headroom.ROOT_COUNT_SCRIPT, "sh", str(os.getuid())],
+            capture_output=True, text=True, timeout=25, check=True,
+        )
+        elapsed = time.monotonic() - start
+        script_count = int(out.stdout.strip())
+        python_count, _, _ = headroom.count_instances()
+        assert script_count >= 1
+        assert abs(script_count - python_count) <= 2  # processes may start or exit between reads
+        assert elapsed < 10
+    finally:
+        os.close(fd)

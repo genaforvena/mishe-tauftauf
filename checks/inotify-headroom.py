@@ -50,12 +50,17 @@ JOURNAL_MATCH = "Failed to allocate inotify fd"
 # manager itself) hide their fd tables from an unprivileged reader, so the readable count is
 # only a lower bound: on 2026-12-08 it read 233 while the real usage was 511 of 1024. sudo is
 # passwordless on this host; where it is not available the lower bound is reported as UNKNOWN.
+# One find pass over every fd table, then one awk pass that keeps the processes whose real uid is ours.
+# The earlier per-process loop (awk + ls + grep per pid) took about 35 s on 578 processes on
+# 2026-12-08, past the 30 s probe limit, so the detector timed out instead of measuring.
 ROOT_COUNT_SCRIPT = (
-    "uid=$1; total=0; "
-    "for p in /proc/[0-9]*; do "
-    "[ \"$(awk '/^Uid:/{print $2}' \"$p/status\" 2>/dev/null)\" = \"$uid\" ] || continue; "
-    "n=$(ls -l \"$p/fd\" 2>/dev/null | grep -c inotify); "
-    "total=$((total+n)); done; echo $total"
+    "uid=$1; "
+    "find /proc/[0-9]*/fd -maxdepth 1 -lname 'anon_inode:inotify' 2>/dev/null "
+    "| cut -d/ -f3 | sort | uniq -c | "
+    "awk -v uid=\"$uid\" '{ cnt[$2]=$1 } END { t=0; for (p in cnt) { "
+    "f=\"/proc/\" p \"/status\"; "
+    "while ((getline l < f) > 0) { if (l ~ /^Uid:/) { split(l, a); if (a[2] == uid) t += cnt[p]; break } } "
+    "close(f) } print t }'"
 )
 
 
