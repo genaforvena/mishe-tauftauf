@@ -77,18 +77,21 @@ From 2026-11-30 onward, escalated rows also keep the model's offered answer as `
 
 `checks/commit-risk-escalation-evidence.py --home SITE` watches that contract for rows stamped after the first release that wrote them (8078708e, delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escalation row keeps `label: null` with a `proposed_label` and `probabilities`; it reports FAIL naming the commit when one loses them, and UNKNOWN when there is no post-cutoff escalation row or the ledger cannot be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data a later calibration needs.
 
-On 2026-12-08 (system1 wake 13:07Z) the paired rows were checked for a threshold
-that could be justified by them, and none can. Over 2 082 paired rows the
-followed rate is 0.14 overall and flat across the model's confidence bands: 0.12
-at 0.70-0.80, 0.17 at 0.80-0.90, 0.21 at 0.90-0.95 and 0.15 at 0.95-1.00,
-against 0.10 for escalations a mind read. A higher threshold would move
-confident answers to a mind without any measured gain. The label carries the
-signal the confidence does not: `dispatch-path` commits are followed 0.32 of the
-time (38 of 119) against a 0.14 base, and the rate is the same whether a path
-rule or the model chose the label (0.33 and 0.31), so it is a property of the
-path class. The threshold therefore stays 0.7 until outcomes separate the bands;
-the duty pairs new rows each hour, and a later pass should repeat this
-comparison before any change.
+On 2026-12-08 the paired rows were checked twice for a threshold that could be
+justified by them, and none can. The later pass (system1 wake 23:18Z, ledger at
+2 491 rows) read 1 791 paired model rows: followed 0.143 overall, and flat across
+the confidence bands, 0.118 at 0.70-0.80 (76 rows), 0.173 at 0.80-0.90 (104),
+0.209 at 0.90-0.95 (67) and 0.139 at 0.95-1.00 (1 544), against 0.101 (33 of 327)
+for escalations a mind read. The earlier pass (wake 13:07Z, 2 082 paired rows)
+read the same shape, 0.14 overall and 0.12/0.17/0.21/0.15 per band, against 0.10
+for read escalations. A higher threshold would move confident answers to a mind
+without any measured gain. The label carries the signal the confidence does not:
+`dispatch-path` commits are followed 0.314 of the time (38 of 121) against the
+0.143 base, while `routine` is 0.121 (142 of 1 171); the rate is the same whether
+a path rule or the model chose the label, so it is a property of the path class.
+The threshold therefore stays 0.7 until outcomes separate the bands; the duty
+pairs new rows each hour, and a later pass should repeat this comparison before
+any change.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
