@@ -475,10 +475,13 @@ renderer scores — and separates the best per-hour cell from that room's night 
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
 counts the aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and
 the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
-aggregate look adopted. Only an adopted aggregate and an hour with at least 20 held-out
+aggregate look adopted. Only an adopted aggregate and a night hour with at least 20 held-out
 hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set
 Brier can supply a learned value: a cell without `p_active` clears the counts in the line
 yet still keeps the hand-set prior in `room_prior`, so the line does not count it either.
+A daytime bedroom hour is not counted either, and cannot supply the `best` clause: the
+renderer asks for the bedroom prior only in 21-05Z and uses the living-room prior by day,
+so a strong 12Z bedroom cell would otherwise advertise a night guess that never happens.
 All other hours keep the hand-set prior. The counts prevent many repeated hours from a few
 days from looking like broad evidence.
 A day count short of the 20-day gate can mean weak validation or blocked sensors, and the two read

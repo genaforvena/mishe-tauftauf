@@ -903,6 +903,25 @@ def test_learned_prior_line_counts_only_cells_the_renderer_can_score(tmp_path):
     assert "1h usable" in line
 
 
+def test_learned_prior_line_counts_only_hours_the_renderer_scores_at_night(tmp_path):
+    """A bedroom cell outside the night window is never asked for by the renderer.
+
+    map_render.add_guesses asks room_prior("bedroom", h) only when h is in
+    21-05Z; a daytime hour uses the living-room prior instead. A daytime
+    bedroom cell that clears every gate must not be credited as a usable
+    night hour, and must not supply the "best" clause either.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=True, aggregate=81)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["by_hour_utc"] = {
+        "12": {"heldout_n": 25, "heldout_days": 25, "p_active": 0.64, "beats_hand_set": True},
+        "23": {"heldout_n": 20, "heldout_days": 20, "p_active": 0.9, "beats_hand_set": True},
+    }
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_line(site, NOW) == (
+        "learned night prior (bedroom): adopted; best 20h/20 20d/20, night 81h/20d "
+        "(need 20d) — 1h usable, rest hand-set")
+
 
 def test_learned_prior_line_shows_the_aggregate_shortfall_behind_a_passing_cell(tmp_path):
     site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=63)

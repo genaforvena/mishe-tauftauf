@@ -1238,15 +1238,27 @@ def learned_prior_line(site, now):
     cells = bedroom.get("by_hour_utc") if isinstance(bedroom, dict) else None
     counts = []
     if isinstance(cells, dict):
-        # map_render.room_prior returns a learned value only for a cell that also
-        # carries a numeric p_active, so a cell without one is not a usable hour
-        # whatever its held-out counts say.
-        counts = [(c.get("heldout_n"), c.get("heldout_days"), c.get("beats_hand_set"))
-                  for c in cells.values() if isinstance(c, dict)
-                  and _num(c.get("heldout_n")) and _num(c.get("heldout_days"))
-                  and _num(c.get("p_active"))]
+        for hour, cell in cells.items():
+            if not isinstance(cell, dict):
+                continue
+            # JSON object keys are strings: coerce, and skip a non-hour key.
+            try:
+                hour = int(hour)
+            except (TypeError, ValueError):
+                continue
+            # The renderer asks for the bedroom prior only in the night window;
+            # a daytime bedroom cell is never scored, whatever its counts say.
+            if not _in_night(hour):
+                continue
+            # map_render.room_prior returns a learned value only for a cell that also
+            # carries a numeric p_active, so a cell without one is not a usable hour
+            # whatever its held-out counts say.
+            if (_num(cell.get("heldout_n")) and _num(cell.get("heldout_days"))
+                    and _num(cell.get("p_active"))):
+                counts.append((cell.get("heldout_n"), cell.get("heldout_days"),
+                               cell.get("beats_hand_set")))
     if not counts:
-        return prefix + " UNKNOWN (no held-out hour/day counts in priors artifact)"
+        return prefix + " UNKNOWN (no held-out night hour/day counts in priors artifact)"
     largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))
     night = bedroom.get("night_gate") if isinstance(bedroom, dict) else None
     adopted = night.get("adopted") if isinstance(night, dict) else None
