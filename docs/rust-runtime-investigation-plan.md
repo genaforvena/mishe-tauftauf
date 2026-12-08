@@ -1131,3 +1131,34 @@ variant) or a per-entry counter split of `mishe-records` versus `mishe-tape`
 time, before any further slice is proposed. The ordinary read stays cheap
 (0.084-0.400 CPU-s, no cache miss in 517 readings), so nothing here changes
 the unranked state of the next-rust-slice candidate.
+
+### 10.102 The per-child split names record verification, not framing (2026-12-08)
+
+One guarded forced senses fold per run, with `os.wait4` CPU per child, on pin
+`f56700b2` (site home, 273 MB tape, 36,394 view rows). The persisted
+same-revision role view digest equalled the forced fold's digest in every run,
+so the workload is the ordinary read's.
+
+| run | records child | tape child | Python reader self |
+| --- | ---: | ---: | ---: |
+| a | 2.140 | 1.175 | 3.025 |
+| b | 2.605 | 1.208 | 3.626 |
+| c | 2.389 | 1.221 | 3.199 |
+
+The records child dominates child CPU in every run and the framing child is
+stable at ~1.2 CPU-s, so framing is not the seam. A direct count on the
+records child's `write` (run c) saw **198,157 entries** carrying record
+references while the view keeps 36,394 rows: most of the fold's work is
+per-entry piping and verification of entries the projection later prunes.
+
+Two structural costs follow, both with the same golden contract (identical
+view digest and identical `V`/`N`/`S` decisions): the body is decoded to text
+in `_iter_streamed_feed` and encoded again in `_RecordsChild.write` for every
+entry sent, and the Python loop re-parses the framer's text header per entry.
+The next measurement is the first of these, because it is the smallest: carry
+the framer's body bytes on the entry and write them to the child unchanged,
+A/B on identical folds. The harness is
+`SITE_HOME/artifacts/rust-plan-20261107/fold-child-split-20261208.py`.
+
+Runs after these were refused by the host guard (`cpu pressure some avg10`
+5.35 then 22.56 against the 5 bar), so the A/B is UNKNOWN until a quiet host.
