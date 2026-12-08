@@ -1064,11 +1064,11 @@ def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
     doc["rooms"]["bedroom"]["night_gate"].update(brier_learned=0.2755, brier_hand_set=0.24)
     doc["rooms"]["living_room"] = {
         "by_hour_utc": {
-            # daytime hours the renderer actually consumes: within every gate
+            # hours the renderer actually consumes: within every gate, by day and at night
             "10": {"heldout_n": 22, "heldout_days": 22, "p_active": 0.73, "beats_hand_set": True},
             "13": {"heldout_n": 25, "heldout_days": 25, "p_active": 0.56, "beats_hand_set": True},
             "17": {"heldout_n": 20, "heldout_days": 20, "p_active": 0.61, "beats_hand_set": True},
-            # consumes nothing: inside the night window
+            # consumed in the night window too, where it competes with the bedroom prior
             "23": {"heldout_n": 26, "heldout_days": 26, "p_active": 0.46, "beats_hand_set": True},
             # consumes nothing: fails the accuracy gate despite ample evidence
             "12": {"heldout_n": 26, "heldout_days": 26, "p_active": 0.9, "beats_hand_set": False},
@@ -1086,7 +1086,7 @@ def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
     assert bed.startswith("learned night prior (bedroom): not adopted;")
     assert bed.endswith("— hand-set only")
     # The day line states the verdict and counts only the hours the renderer uses.
-    assert "adopted; 3 daytime hours usable" in day
+    assert "adopted; 4 hours usable" in day
     assert "21-05Z" in day and "196h/27d" in day
     # No pane-wide contradiction remains: both rooms' verdicts are visible.
     assert all("UNKNOWN" not in s for s in (bed, brier, day))
@@ -1111,7 +1111,7 @@ def test_learned_day_prior_line_counts_only_cells_the_renderer_can_score(tmp_pat
         "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
-    assert "adopted; 1 daytime hours usable" in line
+    assert "adopted; 1 hours usable" in line
 
 
 def test_learned_day_prior_line_fails_closed(tmp_path):

@@ -1404,9 +1404,8 @@ def learned_day_prior_line(site, now):
             except (TypeError, ValueError):
                 continue
             # Exactly the cells map_render.room_prior clears at this hour: the
-            # renderer asks for DAY_PRIOR_ROOM only outside the night window.
-            if _in_night(hour):
-                continue
+            # renderer reads DAY_PRIOR_ROOM outside the night window and inside it,
+            # where its value competes with the bedroom prior.
             if (cell.get("beats_hand_set") is True
                     and _num(cell.get("heldout_n"))
                     and _num(cell.get("heldout_days"))
@@ -1418,8 +1417,8 @@ def learned_day_prior_line(site, now):
     aggregate_days = gate.get("heldout_days") if isinstance(gate, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (held-out hour/day counts missing)"
-    return ("%s: adopted; %d daytime hours usable — these drive the person guesses "
-            "outside %02d-%02dZ (held-out %dh/%dd)"
+    return ("%s: adopted; %d hours usable — these drive the person guesses "
+            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)"
             % (prefix, usable, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
                aggregate, aggregate_days))
 
