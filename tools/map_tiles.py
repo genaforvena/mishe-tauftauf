@@ -1529,18 +1529,22 @@ def audio_room_line(site, now):
 
 
 def hint_count_clause(path, now):
-    """Living-room HINT rows inside the trailing 7-day window, counted off the log itself.
+    """Wake-word hints heard in the living room inside the trailing 7-day window, off the log itself.
 
+    A hint is the listener hearing the wake word ("mishe"), so the line says that
+    in plain words and gives the age of the newest one: a count alone leaves a
+    person unable to tell "heard yesterday" from "heard a week ago".
     The freshness tail (AUDIO_TAIL_BYTES) spans about an hour, so a count taken from
-    it is not a 7-day count: it printed `hint events 0 (7d cutoff)` while the whole
-    file held 13 living-room hints in the same 7 days. Scan backward from the end,
-    stopping at the first row older than the cutoff or at AUDIO_HINT_SCAN_BYTES, and
-    say how far the scan actually reached so a capped scan is never read as 7 days.
+    it is not a 7-day count: it printed a 7-day label over a ~1-hour tail. Scan
+    backward from the end, stopping at the first row older than the cutoff or at
+    AUDIO_HINT_SCAN_BYTES, and say how far the scan actually reached so a capped
+    scan is never read as 7 days.
     """
     cutoff = now.timestamp() - AUDIO_HINT_WINDOW_S
     hints = 0
     scanned = 0
     oldest = None
+    newest_hint = None
     reached = False       # a dated row older than the cutoff was seen
     chunk = 1 << 20
     try:
@@ -1580,10 +1584,14 @@ def hint_count_clause(path, now):
                         oldest = t
                     if row.get("room") == "livingroom" and row.get("status") == "HINT":
                         hints += 1
+                        if newest_hint is None or t > newest_hint:
+                            newest_hint = t
                 if reached:
                     break
     except OSError:
-        return "hint events UNKNOWN (audio log unreadable)"
+        return "wake-word hints UNKNOWN (audio log unreadable)"
+    last = ("" if newest_hint is None
+            else ", newest %s ago" % _age_text(max(0.0, now.timestamp() - newest_hint)))
     exhausted = pos == 0  # the scan saw the file's first row
     if not reached and not exhausted:
         # The scan cap, not the window, ended it: say how far it reached so the
@@ -1592,8 +1600,9 @@ def hint_count_clause(path, now):
                  else "%d MB" % (scanned // (1 << 20)))
         span = ("" if oldest is None
                 else ", oldest scanned %s ago" % _age_text(max(0.0, now.timestamp() - oldest)))
-        return "hint events %d in latest %s (7d cutoff not reached%s)" % (hints, where, span)
-    return "hint events %d in 7d" % hints
+        return "wake-word hints %d in latest %s searched (7d cutoff not reached%s%s)" % (
+            hints, where, span, last)
+    return "wake-word hints %d in 7d%s" % (hints, last)
 
 
 

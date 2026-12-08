@@ -1277,7 +1277,7 @@ def test_audio_line_reports_speech_age_and_freshness(tmp_path):
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert line == ("audio livingroom: speech 60 s ago; listener row 5 s old; "
-                    "hint events 1 in 7d (not a person claim)")
+                    "wake-word hints 1 in 7d, newest 60 s ago (not a person claim)")
     assert "never drawn" not in line
 
 
@@ -1286,7 +1286,7 @@ def test_audio_line_hint_count_excludes_rows_older_than_7d(tmp_path):
     rows = [{"t": t - 8 * 86400, "room": "livingroom", "status": "HINT"},
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert "hint events 0 in 7d" in line
+    assert "wake-word hints 0 in 7d" in line
 
 
 def test_audio_line_hint_count_reaches_past_the_freshness_tail(tmp_path):
@@ -1304,7 +1304,7 @@ def test_audio_line_hint_count_reaches_past_the_freshness_tail(tmp_path):
     with open(log, "a") as fh:
         fh.write(json.dumps({"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}) + "\n")
     line = mt.audio_room_line(site, NOW)
-    assert "hint events 1 in 7d" in line
+    assert "wake-word hints 1 in 7d" in line
 
 
 def test_audio_line_hint_scan_names_its_reach_when_capped(tmp_path, monkeypatch):
@@ -1330,8 +1330,19 @@ def test_audio_line_hint_count_counts_only_livingroom_hints(tmp_path):
             {"t": t - 80, "room": "livingroom", "status": "SPOT_UNCONFIRMED"},
             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert "hint events 1 in 7d" in line
+    assert "wake-word hints 1 in 7d" in line
 
+
+
+def test_audio_line_hint_age_is_the_newest_hint(tmp_path):
+    # Two hints 2 days apart: the age must come from the newer one, so "heard
+    # yesterday" is not read as "heard a week ago".
+    t = NOW.timestamp()
+    rows = [{"t": t - 2 * 86400, "room": "livingroom", "status": "HINT"},
+            {"t": t - 86400, "room": "livingroom", "status": "HINT"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "wake-word hints 2 in 7d, newest 24 h ago" in line
 
 def test_audio_line_ignores_other_rooms_and_unconfirmed_status(tmp_path):
     t = NOW.timestamp()
