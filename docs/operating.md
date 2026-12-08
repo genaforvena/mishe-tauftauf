@@ -128,10 +128,16 @@ boot-guard hold survive both and resume only through `hold off`.
   settles it. Such a record is re-runnable: `review()` re-runs it, and
   `merge_review` adopts a later verdict only when it ranks no lower, so a
   re-run cannot erase a clear verdict or a finding. The line splits that debt
-  by whether the record's own `source` directory still exists: without it the
-  release is named as evidence debt, with it as re-runnable now. That is the
-  path a re-run starts from, so the line says what a re-run would actually
-  find instead of assuming `releases/<sha>`.
+  by whether a re-run can rebuild the reviewed trees: it tests that the record
+  names `sha` and `previous` as commits the shared checkout still holds, not
+  that its `source` directory exists, because `review()` re-materializes a
+  pruned tree from Git. A record whose commits are gone is named as evidence
+  debt, the rest as re-runnable now. A re-materializable record with no armed
+  rung and no recorded `review_error` (measured 2026-12-08: 90 of 142) is
+  listed but not re-armed by the work-poll scan, which only acts on a lost rung
+  or a `review_pending` record; re-running it is a manual
+  `mishe release review --id <record>`, and its queued earlier result is
+  archived rather than merged again.
   signal layer has no intermediate code, so the recovering queue is RED, not
   AMBER: an exit 1 publishes UNKNOWN with the reason "check exit 1" and fails
   the producer unit (measured 22:29Z). A record that never delivered
