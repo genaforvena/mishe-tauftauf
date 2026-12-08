@@ -477,7 +477,7 @@ so a blocked camera in one room cannot make another room's gate look thin.
 The `learned night prior (bedroom)` line reads the bedroom gate — the room whose night prior the
 renderer scores — and separates the best per-hour cell from that room's night aggregate:
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
-counts the aggregate across the assumed night. Both the renderer's 20-hour/20-day gates and
+counts the aggregate across the assumed night. Once the day count is met but the aggregate is not adopted on held-out Brier score, the parenthesis reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed. Both the renderer's 20-hour/20-day gates and
 the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
 aggregate look adopted. Only an adopted aggregate and a night hour with at least 20 held-out
 hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set
