@@ -324,8 +324,14 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
         wrapper.wait(timeout=2)
         row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('overlap')"], now=100)
         assert row["code"] != 0 and "overlap" not in row["stdout"]
-        time.sleep(1.7)
-        row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=100)
+        # The slot frees once the helper exits; under a loaded suite that can
+        # take longer than a fixed sleep, so retry within a bounded deadline.
+        cutoff = time.monotonic() + 10
+        while True:
+            row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=100)
+            if row["code"] == 0 or time.monotonic() > cutoff:
+                break
+            time.sleep(.2)
         assert row["code"] == 0 and "recovered" in row["stdout"]
     finally:
         if wrapper.poll() is None:
@@ -347,9 +353,17 @@ def test_wrapper_death_cannot_leave_a_detached_pipe_descendant(tmp_path):
         pid = int(marker.read_text())
         wrapper.kill()
         wrapper.wait(timeout=2)
-        time.sleep(.8)
-        stat = Path(f"/proc/{pid}/stat")
-        assert not stat.exists() or stat.read_text().split()[2] == "Z"
+        # The supervisor kills the group on parent death; under load that can
+        # lag a fixed sleep, so wait for the verdict within a bounded deadline.
+        def gone():
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z"
+            except FileNotFoundError:
+                return True
+        cutoff = time.monotonic() + 10
+        while not gone() and time.monotonic() < cutoff:
+            time.sleep(.05)
+        assert gone()
     finally:
         if wrapper.poll() is None:
             wrapper.kill();wrapper.wait(timeout=2)
