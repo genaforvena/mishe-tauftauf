@@ -730,39 +730,70 @@ def redmi10_hourly(rows=None):
     spark, never a guessed level). Missing, unreadable or malformed history is
     UNKNOWN (None), never a zero.
     """
+    profile = redmi10_hour_profile(rows=rows)
+    if profile is None:
+        return None
+    return [v[0] if v else None for v in profile]
+
+
+def redmi10_hour_profile(rows=None, now=None):
+    """Per UTC hour: (fresh fraction, distinct days, rows), or None for no hour.
+
+    The fraction alone hides its depth: an hour read on two days looks as solid
+    as one read on thirty. A day counts when it has a row in that hour. Same
+    fail-closed rule as redmi10_hourly: unreadable history is None, and an hour
+    with no rows is None, never a zero.
+
+    With `now`, only rows that are not future-dated against it count, so a
+    clock-stepped collector row cannot invent a day.
+    """
     if rows is None:
         rows = _read_phone_rows()
     if not rows:
         return None
-    counts = [[0, 0] for _ in range(24)]
+    counts = [[0, 0, set()] for _ in range(24)]
     for r in rows:
         t = r.get("t")
         if not isinstance(t, (int, float)):
             continue
+        if now is not None and t > now:
+            continue
         try:
-            hour = time.gmtime(t).tm_hour
+            tm = time.gmtime(t)
         except (ValueError, OverflowError, OSError):
             continue
-        counts[hour][1] += 1
+        c = counts[tm.tm_hour]
+        c[1] += 1
+        c[2].add((tm.tm_year, tm.tm_yday))
         if (r.get("redmi10") or {}).get("status") == "ok":
-            counts[hour][0] += 1
-    return [(c[0] / c[1]) if c[1] else None for c in counts]
+            c[0] += 1
+    return [(c[0] / c[1], len(c[2]), c[1]) if c[1] else None for c in counts]
 
 
 def redmi10_daily_lines(now, rows=None):
-    """The redmi10 daily freshness rhythm, as drawn in the senses window."""
-    hourly = redmi10_hourly(rows=rows)
-    if hourly is None:
+    """The redmi10 daily freshness rhythm, as drawn in the senses window.
+
+    The quietest/busiest hours are only named with the days behind them: over
+    the retained history every hour rests on weeks of rows, but a short history
+    could crown an hour from one night. An hour with fewer than two distinct
+    days is not evidence of a rhythm and does not set the extremes.
+    """
+    profile = redmi10_hour_profile(rows=rows, now=now)
+    if profile is None:
         return ["  redmi10  daily shape: UNKNOWN (no collector rows)"]
-    valid = {h: v for h, v in enumerate(hourly) if v is not None}
+    hourly = [v[0] if v else None for v in profile]
+    valid = {h: v[0] for h, v in enumerate(profile) if v is not None and v[1] >= 2}
     if not valid:
-        return ["  redmi10  daily shape: UNKNOWN (no usable hours)"]
+        return ["  redmi10  daily shape: UNKNOWN (no hour has two distinct days)"]
     quiet = min(valid, key=valid.get)
     busy = max(valid, key=valid.get)
+    days = [v[1] for v in profile if v is not None]
+    day_text = "days per hour %d-%d" % (min(days), max(days)) if days else "days UNKNOWN"
     return [
         "  redmi10  daily shape by UTC hour (all retained rows): " + hour_spark(hourly, 1.0),
-        "           quietest %02dZ (%.0f%% fresh), busiest %02dZ (%.0f%%); now %02dZ" % (
-            quiet, 100 * valid[quiet], busy, 100 * valid[busy], time.gmtime(now).tm_hour),
+        "           quietest %02dZ (%.0f%% fresh), busiest %02dZ (%.0f%%); now %02dZ; %s" % (
+            quiet, 100 * valid[quiet], busy, 100 * valid[busy],
+            time.gmtime(now).tm_hour, day_text),
     ]
 
 

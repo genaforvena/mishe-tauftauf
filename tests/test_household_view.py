@@ -489,10 +489,13 @@ def test_redmi10_daily_shape_shows_hourly_rhythm(tmp_path, monkeypatch):
     import calendar, json
     base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))  # 00Z
     rows = []
-    # hour 2 all stale (quiet), hour 14 all ok (busy), hour 5 half fresh
-    for hour, statuses in ((2, ["stale", "stale"]), (14, ["ok", "ok"]), (5, ["ok", "stale"])):
-        for i, st in enumerate(statuses):
-            rows.append({"t": base + hour * 3600 + i * 60, "redmi10": {"status": st}})
+    # hour 2 all stale (quiet), hour 14 all ok (busy), hour 5 half fresh;
+    # two days each so the extremes have depth and may be named
+    for day in (0, 1):
+        for hour, statuses in ((2, ["stale", "stale"]), (14, ["ok", "ok"]), (5, ["ok", "stale"])):
+            for i, st in enumerate(statuses):
+                rows.append({"t": base + day * 86400 + hour * 3600 + i * 60,
+                             "redmi10": {"status": st}})
     path = tmp_path / "phones.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(hv, "PHONES_FILE", path)
@@ -503,13 +506,44 @@ def test_redmi10_daily_shape_shows_hourly_rhythm(tmp_path, monkeypatch):
     assert profile[5] == 0.5
     assert profile[3] is None            # no rows that hour -> dot, never a guess
 
-    lines = hv.redmi10_daily_lines(base + 2 * 3600)
+    lines = hv.redmi10_daily_lines(base + 86400 + 14 * 3600)
     assert "quietest 02Z" in lines[1] and "busiest 14Z" in lines[1]
-    assert "now 02Z" in lines[1]
+    assert "now 14Z" in lines[1]
+    assert "days per hour 2-2" in lines[1]     # days behind each hour, stated not hidden
     assert "▁" in lines[0] and "█" in lines[0]
 
     # one read per draw: passing rows avoids a second file read, keeps the 7d stats
-    assert hv.redmi10_stability(base + 14 * 3600 + 120, window_s=600, rows=rows) == (0, 2, 2)
+    assert hv.redmi10_stability(base + 14 * 3600 + 120, window_s=600, rows=rows) == (2, 5, 8)
+
+
+def test_redmi10_daily_shape_names_days_and_ignores_thin_hours(tmp_path, monkeypatch):
+    import calendar, json
+    base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))  # 00Z
+    rows = []
+    # hour 2: one stale row on one day only -> thin, must not be crowned quietest
+    rows.append({"t": base + 2 * 3600, "redmi10": {"status": "stale"}})
+    # hour 9: two days, half fresh
+    for day in (0, 1):
+        for i, st in enumerate(["ok", "stale"]):
+            rows.append({"t": base + day * 86400 + 9 * 3600 + i * 60,
+                         "redmi10": {"status": st}})
+    # hour 20: two days, all ok -> busiest
+    for day in (0, 1):
+        rows.append({"t": base + day * 86400 + 20 * 3600, "redmi10": {"status": "ok"}})
+    # a future-dated row (clock step) must not invent a day for hour 2
+    rows.append({"t": base + 2 * 3600 + 5 * 86400, "redmi10": {"status": "ok"}})
+    path = tmp_path / "phones.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", path)
+
+    now = base + 2 * 86400
+    profile = hv.redmi10_hour_profile(now=now)
+    assert profile[2] == (0.0, 1, 1)      # future row excluded, one day
+    assert profile[9] == (0.5, 2, 4)
+    lines = hv.redmi10_daily_lines(now)
+    assert "quietest 09Z (50% fresh)" in lines[1]
+    assert "busiest 20Z (100%)" in lines[1]
+    assert "days per hour 1-2" in lines[1]
 
 
 def test_redmi10_daily_shape_fails_closed(tmp_path, monkeypatch):
