@@ -15,13 +15,26 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 - `--view` appends, after that line, one record per view entry in view order:
   `V <sequence> <timestamp> <source> <body-bytes>`, then the body bytes and a
   newline. It is the live-caller shape: the caller rebuilds the same
-  `FeedEntry` objects `_role_view` returns. On the frozen tape its 2,166
-  records are byte-identical to Python's `_role_view` output (2026-12-09).
+  `FeedEntry` objects `_role_view` returns.
+- `--home SITE` verifies records: every entry is run through `mishe-records`'
+  verification pass in this same process (the library, not a child), before it
+  is folded, so an entry the fold prunes is still verified. The fold line gains
+  ` verified=N` (entries that cited a record). A verification fault ends the
+  read with exit 2 and the fault text on stderr; no partial view is printed.
+- `--offset N --size M --start S`: fold the captured byte range, starting at
+  sequence S, as the caller locked it.
 
 Memory: the reader streams the tape one entry at a time and folds it, keeping
 only the bounded projection. The digest is a second pass that re-reads the tape
 and retains only the view entries. On the frozen tape: maxrss 4,948 KB, 0.43
-CPU-s (the plan bound is 204,800 KB).
+CPU-s without verification (the plan bound is 204,800 KB).
+
+Measured 2026-12-09 on `/tmp/rp-ab-3265644/chat.log` (310,978 entries, role
+`genome`, records store beside it): with `--home` the binary is 2.17 user +
+1.33 sys = 3.50 CPU-s, maxrss 46,504 KB, 3.96 s wall, and verifies 198,167
+record-bearing entries. The Python full verified read of the same tape is
+7.76 user + 2.23 sys = 9.99 CPU-s, maxrss 90,884 KB, 14.56 s wall. The view is
+identical: 30,352 entries, digest `d375cacba6f5fe48`, every field equal.
 
 ## Golden contract
 

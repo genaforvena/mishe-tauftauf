@@ -6,6 +6,7 @@ description = "Single-pass tape reader and role fold for the live role view: byt
 license = "CC0-1.0"
 
 [dependencies]
+mishe-records = { path = "../mishe-records" }
 
 [profile.release]
 debug = false

@@ -693,6 +693,12 @@ fn frame_one(r: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<Entr
     }
     Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
 }
+/// A records fault ends the read: the fold is refused, never partially used.
+fn records_error(fault: mishe_records::Fault) -> io::Error {
+    match fault {
+        mishe_records::Fault::Verify(message) | mishe_records::Fault::Unknown(message) => bad(&message),
+    }
+}
 
 fn open(tape: &str) -> io::Result<BufReader<std::fs::File>> {
     Ok(BufReader::with_capacity(1 << 16, std::fs::File::open(tape)?))
@@ -715,6 +721,7 @@ fn main() -> io::Result<()> {
     let mut offset: u64 = 0;
     let mut size: Option<u64> = None;
     let mut start: u64 = 1;
+    let mut home: Option<String> = None;
     let mut i = 3;
     while i < args.len() {
         match args[i].as_str() {
@@ -730,10 +737,19 @@ fn main() -> io::Result<()> {
                 i += 1;
                 start = args.get(i).expect("--start value").parse().expect("--start integer");
             }
+            "--home" => {
+                i += 1;
+                home = Some(args.get(i).expect("--home value").clone());
+            }
             _ => {}
         }
         i += 1;
     }
+    // `--home SITE` turns on record verification: every entry, including the ones
+    // the fold prunes, is verified in this one pass through the `mishe-records`
+    // library. Without it the fold is the pure function of the framed entries.
+    let mut pass = home.as_deref().map(|home| mishe_records::Pass::open(home, false));
+    let mut verified = 0usize;
     let mut reader = open(tape)?;
     if offset > 0 {
         use std::io::Seek;
@@ -743,6 +759,8 @@ fn main() -> io::Result<()> {
     let mut line = Vec::with_capacity(1024);
     let mut row = Row::default();
     let mut count = 0usize;
+    let mut wanted: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut by_index: HashMap<usize, Entry> = HashMap::new();
     while {
         if let Some(end) = end {
             use std::io::Seek;
@@ -753,19 +771,32 @@ fn main() -> io::Result<()> {
     } {
         match frame_one(&mut reader, &mut line)? {
             Some(e) => {
-                fold_entry(&mut row, &e, (start - 1) as usize + count, &role);
+                let index = (start - 1) as usize + count;
+                if let Some(pass) = pass.as_mut() {
+                    let (decision, _) = pass
+                        .entry(&mishe_records::Entry { sequence: e.sequence, body: e.body.clone() })
+                        .map_err(records_error)?;
+                    if decision != mishe_records::Decision::Skip {
+                        verified += 1;
+                    }
+                    pass.advance().map_err(records_error)?;
+                }
+                fold_entry(&mut row, &e, index, &role);
                 count += 1;
             }
             None => break,
         }
+    }
+    if let Some(pass) = pass.as_mut() {
+        pass.flush().map_err(records_error)?;
     }
     drop(reader);
     let view = role_view(&row);
     // The digest covers only the view entries, in view order. Re-read the tape
     // and keep just those entries (a few thousand), then chain one running
     // hash exactly as the retained-entries version did.
-    let wanted: std::collections::HashSet<usize> = view.iter().copied().collect();
-    let mut by_index: HashMap<usize, Entry> = HashMap::with_capacity(view.len());
+    wanted.extend(view.iter().copied());
+    by_index.reserve(view.len());
     let mut reader = open(tape)?;
     if offset > 0 {
         use std::io::Seek;
@@ -794,8 +825,9 @@ fn main() -> io::Result<()> {
     for i in &view {
         h = entry_digest(h, by_index.get(i).expect("view index was read in the second pass"));
     }
+    let verify_summary = if pass.is_some() { format!(" verified={verified}") } else { String::new() };
     println!(
-        "fold entries={} view={} control={} inbox={} recent={} sources={} yield={} view_digest={:016x}",
+        "fold entries={} view={} control={} inbox={} recent={} sources={} yield={} view_digest={:016x}{verify_summary}",
         count,
         view.len(),
         row.control.len(),
