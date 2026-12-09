@@ -51,7 +51,7 @@ Common to all producer units: `Type=oneshot`, `KillMode=control-group`, `MemoryH
 | `mishe-doctor` | `doctor --unit-dir … --prefix mishe --repo … --pythonpath …` | 300 s | 2 min / 1 min 30 s | not a duty |
 | `mishe-wake@<role>` (genome, senses, steward, pub, operator, docs, health, field-review) | `wake <role> --repo … --timeout 1800` | path-triggered (`mishe-wake-<role>.path`) | 1 h 35 min / 20 s | `mishe-wake@.service` |
 
-Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that ages to UNKNOWN (`producers.py:84`, `run`).
+Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that ages to UNKNOWN (`producers.py:84`, `run`). A duty may declare `red_codes`, `unknown_codes` and `green_codes` in `duties.json`; a declared green code (`dispatch-wait`: 1) observes GREEN and the unit succeeds (`9b67bad3`).
 
 ### 1.2 Source call sites (pinned snapshot, `runtime/current/src/mishe_tauftauf/`, line numbers checked against release deac4dd1 on 2026-11-25)
 

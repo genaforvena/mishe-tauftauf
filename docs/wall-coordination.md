@@ -268,7 +268,11 @@ records that cannot recover on their own, and counts the inconclusive ones nothi
 re-runs), because the ladder that keeps an
 outage survivable otherwise hides it. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
-its producer unit, so an owed review is RED.
+its producer unit, so an owed review is RED. The exception is declared: a duty
+may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`
+lists `[1]`, so its AMBER exit (a promotion waiting 15 to 45 minutes) observes
+GREEN, the unit succeeds and the detail keeps the state. An undeclared exit 1 is
+still UNKNOWN.
 
 Every change takes this one path (operator policy, 2026-11-14): delivery is
 automatic, continuous and never held for a mind. A scoped `mishe_tauftauf.wall_patch`
