@@ -413,6 +413,16 @@ single-file commit that removed lines from it (`2e3e4483`, 13 deletions) was
 answered with the escape option. A path rule cannot see whether a diff adds or
 removes lines, so it would also call a future step removal `routine`. The rule
 stays absent until System 0's input carries line counts.
+A pass on 2026-12-09 (system1 wake 11:46Z, 2 604-row ledger) replayed the same
+proposal and still adds no rule. The exact-path rule would settle 3 model rows
+with 0 System 0 flips, 0 stale rows and 0 below-threshold proposal conflicts
+(290 rows are missing commits, a separate pairing matter). The reason stays the
+one above, now measured on the diffs: of the 38 commits that ever touch
+`ci.yml`, only 5 change nothing else, and the largest real changes are
+non-additive or unanswered: `943276d92` (1 added, 38 deleted, no ledger row),
+`e90292baa` (8 added, 7 deleted, no row), `f0081fa12` and `932690863` (1 added,
+1 deleted each, no row). A rule would label a future CI-narrowing step
+`routine`, and `delivery.py` waits on the `CI` workflow.
 
 ## Retired System 1 entries
 
