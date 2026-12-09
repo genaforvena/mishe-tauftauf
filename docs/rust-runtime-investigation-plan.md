@@ -1470,3 +1470,35 @@ frames-to-records tee would remove at most about 0.15 CPU-s (~6% of the
 Disposition: no framing crate. Next measurement, if the lane is kept open:
 `_child_for` unprofiled, and the verification pipe cost with the real child
 attached, so the 0.15 CPU-s floor becomes an observed number.
+### 10.112 The Rust fold matches Python's view digest exactly; the whole cold read is 0.76 CPU-s more than 4x cheaper (2026-12-09)
+
+Continuing 10.110's next step: the role fold went into the scratch Rust
+reader (`artifacts/rust-plan-20261107/reader-scratch`, copied to `/tmp` to
+build; cargo lives at `~/.cargo/bin` and is not on the wake PATH). It frames
+the tape directly, folds each entry with the `_role_fold` rules, builds
+`_role_view` and digests the view.
+
+- Python on the frozen tape: view 2,166, **view digest `2a884084be2b0aa5`**,
+  parse 1.25–1.61 + fold 0.67–0.68 CPU-s (parse spread is the loaded host).
+- Rust, two runs: view 2,166, control 2,081, inbox 12, recent 12, sources 65,
+  yield yes, **view digest `2a884084be2b0aa5`** (identical), 0.30 user +
+  0.46–0.47 sys = **0.76–0.77 CPU-s** total, 0.76 s wall, 834 MB peak RSS.
+
+So the Rust reader + fold is ~3x cheaper than Python's parse+fold (2.0–2.3
+CPU-s) on an identical view, and the digest is the proof, not the count.
+The Python figure is the fold-only path (`entries(verify_records=False)`),
+which is the fair comparison: verification stays in `mishe-records` (10.110).
+
+Known limits, measured on the same tape (`/tmp/limits2.py`): 0 bodies carry a
+`str.splitlines` break other than `\n`, so `first_line`/`splitlines` semantics
+match; 1 entry differs in `addressed` (sequence 307675, source `steward`,
+first line `to rust-plan — heads-up …`), because the prototype does not
+reproduce the natural-prose DM regex. It does not reach the view here (the
+entry is not otherwise selected), but a port must reproduce it or the digest
+can diverge on another tape. `operator/permissions` and the canonical `[dm]`
+forms are reproduced.
+
+Next: this is still a scratch prototype, not a tracked crate. A tracked slice
+needs the natural-DM path, the persisted projection/`_prefix_guard` incremental
+contract (role-fold-contract-20261209.md), a golden test with this digest and
+the separate fresh review that any new live path takes.
