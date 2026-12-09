@@ -297,8 +297,10 @@ def test_a_scratch_unit_dir_render_does_not_register_duties_it_does_not_install(
 
     monkeypatch.setenv("HOME", str(tmp_path))             # now the same render is the live install
     live = tmp_path / ".config" / "systemd" / "user"
+    # A fresh live directory has no binding for the prefix (CI), so the first live sync claims it
+    # explicitly; the plant lock refuses an unbound prefix otherwise.
     assert cli("sync", "--unit-dir", str(live), "--no-systemctl", "--repo", str(REPO_ROOT),
-               "--pythonpath", str(REPO_ROOT / "src")) == 0
+               "--pythonpath", str(REPO_ROOT / "src"), "--claim-prefix") == 0
     assert (live / "mishe-producer-ci.timer").exists()
     assert store.registry(site)["ci"]["subscribers"] == ["genome"]
     assert "signals/ci.json" in (live / "mishe-wake-genome.path").read_text()   # claimed, so watched
