@@ -47,10 +47,15 @@ being covered while every run still succeeds — and doctor turns RED with a
 `feed-verify-stalled` problem naming the last completed cycle's age.
 
 Signal states are `OK` (a fresh value), `STALE` and `UNKNOWN`. A value is `GREEN` or
-`RED` for the duty signals. Some duties also use `AMBER`, a middle colour for a reading
-that is not yet a fault: pin lag from 60 min to 3 h, and a code-health count below its
-baseline (see below). A source that has stopped reporting becomes UNKNOWN on its
-own after its `max_age`.
+`RED` for the duty signals. Some duties also print `AMBER`, a middle colour for a
+reading that is not yet a fault: pin lag from 60 min to 3 h, and a code-health count
+below its baseline (see below). `AMBER` is the check's own word in its output, not a
+stored value. The signal stores only `GREEN` or `RED`: a check that exits 0 reads `GREEN`
+whatever it printed, and one that exits nonzero reads `RED` (or UNKNOWN for a declared
+unknown code), with its printed text kept as the reason and in `signals/NAME.detail`.
+So a code-health `AMBER` (exit 0) shows as `GREEN`, while pin-lag's `AMBER` (exit 1,
+listed in its RED codes) shows as `RED` carrying the `AMBER` words. A source that has
+stopped reporting becomes UNKNOWN on its own after its `max_age`.
 
 `mishe stats` reads OMP's own usage database (by default `~/.omp/stats.db`) and prints
 tokens and cost per provider and model for a window (`--window`, default 24h) with
