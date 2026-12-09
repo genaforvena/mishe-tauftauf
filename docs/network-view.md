@@ -267,9 +267,11 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   handshake in ~0.83 s itself, so the tunnel figure is about that plus the
   direct one; the TCP connect to it is a single 27 ms round trip and ping to it
   loses nothing, while the endpoint path retransmits many segments. That points
-  at the endpoint's TLS answer, paid once per new connection (the router config
-  sets no multiplexing), rather than at a per-packet tunnel penalty. Small
-  samples; the endpoint figure may follow REALITY's decoy fallback.
+  at the endpoint's TLS answer, not at a per-packet tunnel penalty. The outer
+  connections are pooled: conntrack on the router held 140 established ones to
+  the endpoint and four requests added one, so it is not a fresh outer
+  handshake per request. Small samples; the endpoint figure may follow
+  REALITY's decoy fallback.
   It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
   weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
   cannot set its own reference. The displayed span names the baseline rows actually used; the other
