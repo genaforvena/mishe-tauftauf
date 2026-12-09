@@ -1535,3 +1535,27 @@ Next: this is still a scratch prototype, not a tracked crate. A tracked slice
 needs the natural-DM path, the persisted projection/`_prefix_guard` incremental
 contract (role-fold-contract-20261209.md), a golden test with this digest and
 the separate fresh review that any new live path takes.
+
+### 10.113 The fold matches Python for all 50 cached roles; framing lacked the timestamp grammar (2026-12-09, commit 0f88b55ea)
+
+Two results from one live-tape run (`chat.log`, 310,854 entries).
+
+- **Multi-role conformance.** The Rust binary and the Python reference
+  (`entries(verify_records=False)` -> `_role_fold` -> `_role_view`, same FNV
+  digest) were run for every one of the 50 roles that have a role cache. View
+  size, control/inbox/recent/sources counts and `view_digest` were identical
+  for all 50 (for example rust-plan `4246f3bb4d064ce3`, genome
+  `85b904b58cd68471`, senses `804a593e19ca9967`). The earlier one-role golden
+  held; the natural-prose path and the seed lifecycle decode agree across roles.
+- **Framing divergence.** On synthetic one-entry tapes the Rust `frame_tape`
+  accepted timestamps the Python reader rejects: `2026-02-30`, `2026-04-31`,
+  `2027-02-29` (non-leap), hour 24, second 60 and a 7-digit fraction. Python
+  raises `invalid timestamp at sequence 1` (or `malformed header`). The
+  framer `mishe-tape` already enforces the shape and calendar ranges; the
+  prototype had re-implemented framing without them. Fixed in 0f88b55ea
+  with the framer's messages and a test whose reject/accept lists were
+  observed from the Python reader on the same bytes. Live tape digests are
+  unchanged (the live stamps are all valid).
+
+Still not a tracked live crate: no caller, and the natural-prose regex's
+non-ASCII case folding is an open limit (CONTRACT.md).
