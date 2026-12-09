@@ -167,6 +167,13 @@ corpus module counts the same way: a `tools/` script's `import frame_label as fl
 caller (added in 5ae9f12bf; 6695463cc keeps the full-name comparison). A dotted `import <module>.sub` of a repo-root
 module does not bind an alias. A file that uses the bare name without importing it
 does not count.
+A whole submodule the patch imports but does not change (`from . import sub`) is included as an
+excerpt, not whole: `_reduce_definition` keeps its imports and the statements that define a name the
+patch changes or imports, and replaces each other run with a one-line `# omitted lines N-M (bytes)`
+note. What the patch reads through the submodule (`sub.CONFIG.MAX_PAD`) counts as a wanted name, so
+the attribute chain is followed to its root, the name the import binds, and a nested read keeps the
+definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
+imports and docstring).
 
 Each changed name's call sites are sent as bounded windows (two lines either
 side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). Across all
