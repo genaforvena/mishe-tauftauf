@@ -304,6 +304,15 @@ only that file and computes nothing itself.
 - **`routing`** is `engine_router.assess(routes, live_status, cooling, now)` computed by
   the producer at write time, so the view and the router cannot disagree about the next
   selection.
+- **`fleet` and `plant_usage`** appear only in a *sibling's* copy, written by the
+  `fleet-budget` duty (`src/mishe_tauftauf/fleet_budget.py`, config `fleet.json`). One host
+  runs several plants that spend the same subscriptions, so the plant that owns the producer
+  copies its file to each listed sibling's `engine/budget.json`. `fleet` names the source
+  plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept unchanged, so the
+  sibling ages the copy out by the same `MAX_AGE_S` as here. `plant_usage` is 24-hour token
+  and request counts per plant folder read from the OMP stats database, so a sibling can see
+  which plant burns a shared window. A failed read is recorded as `error`, never as an idle
+  plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
 
