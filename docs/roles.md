@@ -26,5 +26,7 @@ Sites can differ. A role exists when its charter file is in the site's `charters
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
 this repository is developed in keeps all seven and declares seven more.
-Messages to a role are visible to everyone, not private. **The operator is you**, the human owner;
-the `operator` shell is a convenience for you, never a place an agent waits.
+Messages to a role are visible to everyone, not private. The human owner of a plant is its
+operator. The `operator` role is that person's standing delegate: it answers the messages addressed
+to `operator`. Nothing routes work to it by default; a message addressed to it is a real request
+to answer, not a one-way note.
