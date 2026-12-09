@@ -25,7 +25,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 import frame_label as fl  # noqa: E402
 
 CHANGE_MIN = 0.06
-ROOMS = {"living room": (fl.LIVING, "webcam", None), "bedroom": (fl.BEDROOM, "mac", "ilya@192.168.8.214")}
+# Camera sources per room. The Mac target is NOT named here: it is house data in
+# SITE/spatial/work/household/rooms.json, the same file the collector reads, so an
+# address change is made once. ROOMS keeps only what is code: the calibration room
+# id and the capture source.
+ROOMS = {"living room": (fl.LIVING, "webcam"), "bedroom": (fl.BEDROOM, "mac")}
+ROOMS_FILE = "spatial/work/household/rooms.json"
 REPLIES = Path.home() / ".mesh" / "tg-replies.jsonl"
 
 
@@ -33,6 +38,19 @@ def site_home() -> Path:
     if "--site" in sys.argv:
         return Path(sys.argv[sys.argv.index("--site") + 1])
     return Path(os.environ.get("MISHE_SEED_HOME") or os.environ["MISHE_TAUFTAUF_HOME"])
+
+
+def room_targets(site: Path) -> dict:
+    """room name -> rooms.json target (the Mac host for source "mac", None for a webcam).
+
+    Missing or malformed rooms.json is no target: capture then fails closed like an
+    unreachable host, never a guessed address.
+    """
+    try:
+        rooms = json.loads((site / ROOMS_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return {r.get("name"): r.get("target") for r in rooms if isinstance(r, dict)}
 
 
 def newest_change(site: Path, room: str):
@@ -94,13 +112,16 @@ def apply_replies(site: Path, now: float | None = None) -> int:
     return n
 
 
-def capture(room_name: str, out: Path) -> bool:
+def capture(room_name: str, out: Path, site: Path) -> bool:
     import camera_signature as cs
-    _, source, host = ROOMS[room_name]
+    _, source = ROOMS[room_name]
     try:
         if source == "webcam":
             cs._capture_webcam(out, "/dev/video0", {})
         else:
+            host = room_targets(site).get(room_name)
+            if not host:  # no configured Mac: fail closed, never a remembered address
+                return False
             cs._capture_mac(out, host)
     except Exception:
         return False
@@ -120,7 +141,7 @@ def tick(site: Path, dry: bool = False, now: float | None = None) -> dict:
     fdir = fl._dir(site) / "frames"
     fdir.mkdir(parents=True, exist_ok=True)
     os.chmod(fdir, 0o700)
-    for room_name, (room, _, _) in ROOMS.items():
+    for room_name, (room, _) in ROOMS.items():
         nc = newest_change(site, room_name)
         if not nc or nc[1] < CHANGE_MIN:
             out["skipped"][room] = "no change" if nc else "no signatures"
@@ -140,7 +161,7 @@ def tick(site: Path, dry: bool = False, now: float | None = None) -> dict:
             continue
         if not fl.reserve(site, cand, now):
             continue
-        if not capture(room_name, frame):
+        if not capture(room_name, frame, site):
             fl.record_send_failed(site, det, "capture failed", now)
             out["skipped"][room] = "capture failed"
             continue

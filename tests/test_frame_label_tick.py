@@ -16,9 +16,32 @@ def _site(tmp_path, delta):
     return tmp_path
 
 
+def _rooms(site, target="ilya@192.168.8.214"):
+    (site / "spatial/work/household/rooms.json").write_text(json.dumps(
+        [{"name": "living room", "source": "webcam"},
+         {"name": "bedroom", "source": "mac", "target": target}]))
+
+
+def test_capture_reads_the_mac_host_from_rooms_json(tmp_path, monkeypatch):
+    import camera_signature as cs
+    site = _site(tmp_path, 0)
+    _rooms(site, "ilya@10.0.0.9")
+    seen = []
+    monkeypatch.setattr(cs, "_capture_mac", lambda out, host: seen.append(host) or out.write_bytes(b"x"))
+    assert t.capture("bedroom", tmp_path / "f.jpg", site)
+    assert seen == ["ilya@10.0.0.9"]
+
+
+def test_capture_without_a_configured_mac_fails_closed(tmp_path, monkeypatch):
+    import camera_signature as cs
+    site = _site(tmp_path, 0)  # no rooms.json at all
+    monkeypatch.setattr(cs, "_capture_mac", lambda out, host: (_ for _ in ()).throw(AssertionError))
+    assert not t.capture("bedroom", tmp_path / "f.jpg", site)
+
+
 def test_send_cap_and_reply(tmp_path, monkeypatch):
     site = _site(tmp_path, 40)
-    monkeypatch.setattr(t, "capture", lambda room, out: out.write_bytes(b"x") or True)
+    monkeypatch.setattr(t, "capture", lambda room, out, site: out.write_bytes(b"x") or True)
     monkeypatch.setattr(t, "send_photo", lambda p, c: (777, ""))
     monkeypatch.setattr(t, "REPLIES", tmp_path / "replies.jsonl")
     r = t.tick(site, now=2000.0)
@@ -38,7 +61,7 @@ def test_no_change_no_send(tmp_path, monkeypatch):
 
 def test_failed_send_releases_slot(tmp_path, monkeypatch):
     site = _site(tmp_path, 40)
-    monkeypatch.setattr(t, "capture", lambda room, out: out.write_bytes(b"x") or True)
+    monkeypatch.setattr(t, "capture", lambda room, out, site: out.write_bytes(b"x") or True)
     monkeypatch.setattr(t, "send_photo", lambda p, c: (None, "boom"))
     monkeypatch.setattr(t, "REPLIES", tmp_path / "none.jsonl")
     t.tick(site, now=2000.0)
