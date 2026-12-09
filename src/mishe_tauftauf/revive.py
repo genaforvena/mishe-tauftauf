@@ -464,9 +464,8 @@ def skipped_by_latch(h: Host, name: str) -> bool | None:
 
 def timer_active(h: Host, service: str) -> bool:
     """True when the producer's own timer is active (``mishe-producer-x.service`` -> ``.timer``)."""
-    timer = service[:-len('.service')] + '.timer' if service.endswith('.service') else service
-    rc, out, _ = h.run(['systemctl', '--user', 'is-active', timer], timeout=10)
-    return rc == 0 and out.strip() == 'active'
+    rc, out, _ = h.run(['systemctl', '--user', 'is-active', b.timer_name(service)], timeout=10)
+    return rc == 0 and b.is_active_output(out)
 
 
 def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:

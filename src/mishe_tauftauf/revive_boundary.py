@@ -128,6 +128,16 @@ def first_line(text, limit=160) -> str:
     return ''
 
 
+def timer_name(service: str) -> str:
+    """``mishe-producer-x.service`` -> ``mishe-producer-x.timer``; other names pass through."""
+    return service[:-len('.service')] + '.timer' if service.endswith('.service') else service
+
+
+def is_active_output(text) -> bool:
+    """True when ``systemctl is-active`` printed the word active."""
+    return (text or '').strip() == 'active'
+
+
 def pinned_path(unit_text):
     """The PYTHONPATH a generated wake unit is pinned to."""
     for line in (unit_text or '').splitlines():
