@@ -12,6 +12,11 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 - Output on stdout: one line `fold entries=N view=N control=N inbox=N recent=N
   sources=N yield=BOOL view_digest=HEX16`. `view_digest` is FNV-1a 64 over the
   view entries (sequence, timestamp, source, body; each field followed by NUL).
+- `--view` appends, after that line, one record per view entry in view order:
+  `V <sequence> <timestamp> <source> <body-bytes>`, then the body bytes and a
+  newline. It is the live-caller shape: the caller rebuilds the same
+  `FeedEntry` objects `_role_view` returns. On the frozen tape its 2,166
+  records are byte-identical to Python's `_role_view` output (2026-12-09).
 
 Memory: the reader streams the tape one entry at a time and folds it, keeping
 only the bounded projection. The digest is a second pass that re-reads the tape

@@ -1663,3 +1663,38 @@ retaining only the 2,166 view entries.
 Disposition: the RSS objection is gone. Next is wiring the Rust fold into the
 live role read behind the moving pin (a fresh review of the live path and the
 activation, revert and reapply checks), not more prototype work.
+
+### 10.118 The fold's view output is byte-identical to `_role_view`; the cutover shape is ready (2026-12-09)
+
+Continuing 10.117. The prototype printed only counts and a digest, but every
+live consumer of `role_entries` (`wall.py:927`, `wall.py:1012`,
+`wake.py:142`, `migrate.py:29`) uses the `FeedEntry` objects themselves:
+`addressed(e, role)`, `e.body`, `decode_lifecycle(e)`, per-source and per-sequence
+filters. A binary that printed counts would need Python to rebuild the view,
+which is the work being removed. So `--view` now appends, after the fold line,
+`V <sequence> <timestamp> <source> <body-bytes>` plus the body bytes for each
+view entry in view order.
+
+Measured this wake on the frozen tape (`/tmp/snap-home/chat.log`, 310,777
+entries, role `rust-plan`), built capped (1G cgroup, one job, nice 19) outside
+the checkout:
+
+- Fold line unchanged: `view=2166 control=2081 inbox=12 recent=12 sources=65
+  yield=true view_digest=2a884084be2b0aa5`, 0.40-0.49 user + 0.05-0.17 sys
+  CPU-s, maxrss 4,828-5,076 KB.
+- `--view` output diffed against Python's `_role_fold` -> `_role_view` output
+  serialized the same way: **all 2,166 records byte-identical** (empty diff).
+  Python on the same tape: 2.41+0.75 CPU-s, 742,864 KB maxrss.
+
+The Python reference's own FNV over the view printed a different digest
+(`433f867b5f36bbd1`) because it hashed `sequence.to_bytes(8, 'little')` while the
+contract hashes the field text followed by NUL; that is a harness detail, not a
+divergence: the serialized records, which is what the caller consumes, agree
+exactly, and the Rust digest is the one the contract defines.
+
+Disposition: the binary now produces everything the live caller needs. Next is
+the wiring in `role_entries` (one path: the binary replaces the in-process
+`_role_fold`; the incremental cached-projection path keeps its Python fold
+until a separate measurement shows the tail fold matters) plus the strong gate
+for a live-path change: fresh review, deterministic activation, revert and
+reapply.

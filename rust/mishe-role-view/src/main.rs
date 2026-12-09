@@ -9,7 +9,7 @@
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 
 struct Entry {
     sequence: u64,
@@ -702,6 +702,11 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let tape = args.get(1).expect("tape path");
     let role = args.get(2).cloned().unwrap_or_else(|| "rust-plan".to_string());
+    // `--view` is the live-caller shape: after the fold line, emit every view
+    // entry's exact fields as `V <sequence> <timestamp> <source> <body-bytes>`,
+    // the body bytes and a newline. The caller rebuilds the same FeedEntry
+    // objects `_role_view` returns, in the same order.
+    let view_output = args.iter().any(|a| a == "--view");
     let mut reader = open(tape)?;
     let mut line = Vec::with_capacity(1024);
     let mut row = Row::default();
@@ -740,6 +745,17 @@ fn main() -> io::Result<()> {
         row.yield_.is_some(),
         h
     );
+    if view_output {
+        let stdout = io::stdout();
+        let mut out = io::BufWriter::new(stdout.lock());
+        for i in &view {
+            let e = by_index.get(i).expect("view index was read in the second pass");
+            writeln!(out, "V {} {} {} {}", e.sequence, e.timestamp, e.source, e.body.len())?;
+            out.write_all(e.body.as_bytes())?;
+            out.write_all(b"\n")?;
+        }
+        out.flush()?;
+    }
     Ok(())
 }
 
