@@ -47,11 +47,11 @@ with nothing else open should be able to do exactly what the mind is doing.
 
 The mind stops at a meaningful boundary: a completed checked change, a
 decision-relevant experiment, a real dependency, or a safe execution
-boundary. It ends with `mishe yield --result changed|verified|blocked` (a yield hands the turn
-back to the runtime and records how it ended). A yield is a transport fact, not
-proof the work landed; the next wake starts by reconciling any unknown effect (a
-wake that ended without a yield, so what it did is not known) before it acts
-again.
+boundary. It ends with `mishe yield --result changed|verified|blocked` (a
+yield hands the turn back to the runtime and records how it ended). A yield is
+a transport fact, not proof the work landed; the next wake starts by
+reconciling any unknown effect (a wake that ended without a yield, so what it
+did is not known) before it acts again.
 
 Longer work can be tracked as an initiative: a piece of work with an owner, due
 time and acceptance check. See
