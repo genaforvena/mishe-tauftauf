@@ -11,7 +11,7 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import time
@@ -1421,10 +1421,10 @@ def _described_rank(token):
     0.02-0.05 s, so order by what a reviewer traces rules to, and let the byte
     budgets stop the addition instead of an arbitrary count.
     """
-    suffix = token.rsplit(".", 1)[-1] if "." in token.rsplit("/", 1)[-1] else ""
-    if suffix == "py":
+    suffix = PurePosixPath(token).suffix
+    if suffix == ".py":
         return 0
-    if suffix in ("md", "txt"):
+    if suffix in (".md", ".txt"):
         return 2
     return 1
 
