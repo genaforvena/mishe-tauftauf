@@ -669,7 +669,7 @@ def test_router_health_says_when_the_busy_hold_ends(tmp_path, monkeypatch):
         fh.write(json.dumps(skip) + "\n")
     line = view.router_health_line(now)
     due = time.strftime("%H:%M", time.gmtime(now - 300 + view.network_router.COOLDOWN_S))
-    assert line.startswith("UNKNOWN (router busy") and f"until about {due} UTC" in line
+    assert line.startswith("UNKNOWN (router paused to spare it") and f"next read about {due} UTC" in line
     assert "skipped: router over its self-limit" in line
 
 

@@ -995,7 +995,7 @@ def router_health_line(now=None):
         if reason.startswith("skipped:") and sample is not None:
             # A busy-router hold is not a failed probe: say when the next read is due, not just "failed".
             due = time.strftime("%H:%M", time.gmtime(now - sample["ago_s"] + network_router.COOLDOWN_S))
-            line = f"UNKNOWN (router busy, no read held until about {due} UTC: {reason})"
+            line = f"UNKNOWN (router paused to spare it; next read about {due} UTC: {reason})"
         else:
             line = f"UNKNOWN (last router read failed {ago:.0f} s ago: {reason})"
         if sample is not None:
