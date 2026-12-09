@@ -444,8 +444,9 @@ reviewer who is not the author examines them after delivery.
 
 Output receipts distinguish actual Git commits and file artifacts from a wall
 rewrite or a claimed “changed” result. Shared author identity does not establish
-which mind made a commit. The bounded useful-work experiment reports these
-facts at six and 24 hours; missing usage and unbound check timings stay UNKNOWN,
+which mind made a commit. The bounded useful-work experiment (a fixed 24-hour
+trial window, run by `work_trial.py`, whose deterministic producer writes a checkpoint at six hours and
+another at 24 hours and tells the steward each time) reports these facts at those two checkpoints; missing usage and unbound check timings stay UNKNOWN,
 and a future report is not a result already achieved.
 
 See the [README](../README.md) for an introduction and setup, and
