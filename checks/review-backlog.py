@@ -183,14 +183,19 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
         # missing evidence, and that needs the reviewed trees. Split the debt by
         # whether Git can still rebuild them: a verdict whose commits are gone
         # is final, preserved evidence (still owed, still RED, named as evidence
-        # debt); one whose trees the review path can re-materialize is
-        # re-runnable now.
+        # debt); one whose trees the review path can re-materialize could be
+        # re-run.
         rerunnable = [r for r in inconclusive if _rematerializable(site, r)]
         final = [r for r in inconclusive if r not in rerunnable]
         if final:
             lines.append(f"evidence debt, verdict final: {len(final)} release(s) have no commit left to rebuild their trees, so no re-run can settle them")
         if rerunnable:
-            lines.append(f"re-runnable now: {len(rerunnable)} release(s) still name commits the checkout holds")
+            # The review path accepts a re-run (release_promotion.review), but
+            # nothing schedules one: measured 2026-12-09 the count had only
+            # grown (147 -> 148) and an explicit re-run of 7fd9252b, with the
+            # same request, answered unknown again. "re-runnable now" read as
+            # "being retried", so the line says what is actually missing.
+            lines.append(f"re-runnable but unscheduled: {len(rerunnable)} release(s) still name commits the checkout holds; no consumer re-runs them")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")

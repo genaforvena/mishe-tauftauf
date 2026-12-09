@@ -203,6 +203,10 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
     called 131 settleable verdicts final. The repository is the site home's
     parent, so the fixture makes the site a child of a real checkout; a record
     whose own commit was garbage-collected stays final.
+
+    Measured 2026-12-09: nothing re-runs the re-runnable ones (the count grew
+    147 -> 148 and an explicit re-run answered unknown again), so the line names
+    that missing consumer instead of reading as a retry in progress.
     """
     repo = tmp_path / 'repo'
     repo.mkdir()
@@ -226,5 +230,5 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
         path.write_text(json.dumps(body))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('re-runnable now: 1 release(s)' in line for line in lines), lines
+    assert any('re-runnable but unscheduled: 1 release(s)' in line for line in lines), lines
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines
