@@ -594,15 +594,24 @@ def test_ordinary_review_drops_a_described_file_that_is_not_utf8(tree,monkeypatc
 
 
 def test_release_intent_is_empty_when_the_worktree_is_gone(tmp_path):
-    assert p._release_intent(tmp_path/"missing","a","b")==""
+    assert p._release_intent(tmp_path/"missing","a","b",["docs/page.md"])==""
 
 
 def test_release_intent_reads_the_shared_checkout_when_the_release_tree_is_pruned(tree):
     # 88 of 91 inconclusive review records had a pruned release worktree, so the
     # intent silently became "". The shared checkout still holds the commits.
     repo,home,old,sha=tree
-    assert "new" in p._release_intent(home/"releases"/sha,old,sha,repo)
-    assert p._release_intent(home/"releases"/sha,old,sha)==""
+    assert "new" in p._release_intent(home/"releases"/sha,old,sha,["docs/page.md"],repo)
+    assert p._release_intent(home/"releases"/sha,old,sha,["docs/page.md"])==""
+
+
+def test_release_intent_names_only_commits_that_touch_a_reviewed_path(tree):
+    # 7fd9252b reviewed docs/operating.md, but its window held commits about
+    # checks/ code the reviewer was never given. Those messages must not reach it.
+    repo,home,old,sha=tree
+    assert "new" in p._release_intent(home/"releases"/sha,old,sha,["docs/page.md"],repo)
+    assert p._release_intent(home/"releases"/sha,old,sha,["checks/other.py"],repo)==""
+    assert p._release_intent(home/"releases"/sha,old,sha,[],repo)==""
 
 
 def test_commit_intent_text_drops_attribution_trailers():

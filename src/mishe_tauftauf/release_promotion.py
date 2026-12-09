@@ -1371,19 +1371,28 @@ def revert(home, identity):
         return record
 
 
-def _release_intent(source, previous, sha, repo=None):
-    """The release window's commit messages, minus attribution trailers.
+def _release_intent(source, previous, sha, paths, repo=None):
+    """The commit messages of the window that touch the reviewed ``paths``.
 
     The messages are the author's own statement of what changed and why; a
-    reviewer reading only the diff cannot always recover that intent. The shared
-    checkout is preferred: a reviewed worktree is pruned once its release is
-    delivered, and a pruned tree used to yield no rationale at all, which is why
-    a re-run could not recover the context its reviewer asked for. Falls back to
-    the release tree, then to "" rather than failing the review.
+    reviewer reading only the diff cannot always recover that intent. A window
+    can hold commits whose files this review does not carry: release 7fd9252b
+    reviewed only docs/operating.md, yet its window held the silent-tool-loop
+    commits, and the reviewer judged that claim unverifiable without the source
+    diff (unknown). Only commits that touch a reviewed path join the intent, so
+    every claim the reviewer reads has its bytes in the request. The pathspec
+    filters inside git, so no text parsing is needed here.
+    The shared checkout is preferred: a reviewed worktree is pruned once its
+    release is delivered, and a pruned tree used to yield no rationale at all,
+    which is why a re-run could not recover the context its reviewer asked for.
+    Falls back to the release tree, then to "" rather than failing the review.
     """
+    scoped = list(paths)
+    if not scoped:
+        return ""
     for base in ((repo,) if repo else ()) + (source,):
         try:
-            raw = boundary.git(base, "log", "--format=%h %s%n%b", f"{previous}..{sha}")
+            raw = boundary.git(base, "log", "--format=%h %s%n%b", f"{previous}..{sha}", "--", *scoped)
         except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
             # AttributeError covers tests that stub the shared subprocess module; this
             # helper must never fail a review, so any git trouble yields no intent.
@@ -1536,7 +1545,7 @@ def review(home, identity):
     # "probe succeeded" line cannot explain a design choice in the diff, and a
     # reviewer measured on ac94997b could not confirm the intent behind a
     # pre-existing comment. Supply the release window's own commit messages.
-    intent=_release_intent(record["source"],record["previous"],record["sha"],_review_repository(home))
+    intent=_release_intent(record["source"],record["previous"],record["sha"],record["paths"],_review_repository(home))
     patch["rationale"]=("Asynchronous ordinary scoped release review. Tests passed and actual caller probe succeeded. Review for concrete source defects; recovery configuration and probe evidence are retained."
         + (f"\n\nAuthor intent — the commits in this release:\n{intent}" if intent else ""))
     patch["review_kind"]="ordinary-post-delivery"
