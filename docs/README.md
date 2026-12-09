@@ -5,6 +5,7 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | You want to… | Read |
 | --- | --- |
 | Set up and operate a running plant | [Getting started](getting-started.md), [Operating a plant](operating.md) |
+| Reach the owner's other home machines | [Reaching the other home machines](home-network.md) |
 | Understand the culture and its couplings | [Mesh](mesh.md) |
 | Read what Mishe thinks a sense is | [New senses](new-senses.md) |
 | See how a wake, a signal and a yield fit together | [Working as a durable mind](wall-coordination.md) |
