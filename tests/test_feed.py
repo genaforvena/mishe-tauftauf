@@ -293,6 +293,20 @@ class FeedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 feed.role_entries("health")
 
+    def test_full_read_verifies_a_record_cited_only_by_a_pruned_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            feed.append_record("sensor/unrelated", "Superseded snapshot", {"value": "old"})
+            # Enough later entries from the same source push the first one
+            # out of the role's recent window and out of the per-source latest.
+            for n in range(20):
+                feed.append_record("sensor/unrelated", "Snapshot", {"value": f"filler-{n}"})
+            for record in (Path(directory) / "records").glob("*.json"):
+                if '"old"' in record.read_text():
+                    record.unlink()
+            with self.assertRaises(ValueError):
+                feed.role_entries("health")
+
     @requires_tape_binary
     @requires_records_binary
     def test_role_view_rejects_a_bad_appended_unrelated_record(self):

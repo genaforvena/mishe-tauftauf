@@ -1440,23 +1440,14 @@ class Feed:
                         projection = _role_fold(cached["projection"],
                                                 _verified_stream(verified(), verification), role)
                     else:
-                        # A full read folds in `mishe-role-view` (Rust) over
-                        # the captured range and streams just the view
-                        # entries back (plan 10.117-10.119), so the peak is
-                        # one entry plus the binary's bounded projection.
-                        # The same verification pass still checks every
-                        # record reference the view entries carry.
-                        entries_stream = _role_view_stream(handle, role=role, start_sequence=start,
-                                                           offset=offset, size=size, home=self.home)
-                        fold_line, entry_count = next(entries_stream)
-                        tail = start + entry_count - 1
-                        view = tuple(_verified_stream(entries_stream, verification))
-                        # The binary streams the view, not its row; refolding
-                        # the view entries reconstructs the same row (the
-                        # deques, per-source map and yield keep exactly what
-                        # the view holds, in sequence order), so the persisted
-                        # projection and the extend path keep working.
-                        projection = _role_fold(None, view, role)
+                        # Every captured entry is verified before the fold
+                        # prunes it: a record cited only by a pruned entry
+                        # must still be checked. The Rust fold streamed back
+                        # only the view entries, so it verified too little on
+                        # the live read (review of 86bf6385f), and it is not
+                        # on this path. The Rust binary stays unwired until
+                        # its verification covers pruned entries.
+                        projection = _role_fold(None, _verified_stream(verified(), verification), role)
                 except FeedError:
                     if not extending:
                         raise
@@ -1480,8 +1471,7 @@ class Feed:
                 self._store_role_cache(role, metadata, tail, projection, _prefix_guard(handle, metadata[1]))
         finally:
             handle.close()
-        if extending:
-            view = tuple(_role_view(projection))
+        view = tuple(_role_view(projection))
         with _ENTRIES_CACHE_LOCK:
             current = _ROLE_ENTRIES_CACHE.get(key)
             if not (current and current["metadata"][0] == metadata[0] and current["metadata"][1] > metadata[1]):
