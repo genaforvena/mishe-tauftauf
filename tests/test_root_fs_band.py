@@ -169,6 +169,25 @@ def test_reclaim_counter_reset_is_unmeasured_not_negative():
     assert "slice memory.high events: unmeasured (counter reset)" in lines[0]
 
 
+def test_red_line_names_probe_pressure_medians():
+    # 2026-12-09: the band's cause was being read from the slice reclaim counter alone, but
+    # over 6 h the worst probe was io-dominated (mem 7.9, io 54.1) while the median was
+    # mem 21.6, io 18.5. The line must carry both medians so one cause is not assumed.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r, (m, io) in zip(recent, [(10, 50), (20, 20), (30, 10), (22, 18), (25, 19)]):
+        r["psi_mem"], r["psi_io"] = m, io
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "probe pressure median: memory 22.0, io 19.0" in lines[0]
+
+
+def test_probe_pressure_is_unmeasured_without_readings():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "probe pressure: unmeasured (no probe carried a reading)" in lines[0]
+
+
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
     assert mod.evaluate(records, NOW)[0] == 3

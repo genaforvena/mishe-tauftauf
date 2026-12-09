@@ -80,15 +80,42 @@ def swap_detail(records: list[dict], now: float) -> str:
         return "; swap across band: unmeasured (counter reset)"
     return f"; swap across band: {out} pages out, {inp} in over {b['at'] - a['at']:.0f}s"
 
+def pressure_detail(records: list[dict], now: float) -> str:
+    """Median memory and IO pressure the 1 s+ probes saw inside the rate window.
+
+    Each slow probe records the host's PSI averages at the moment it ran, so the medians
+    say which pressure the band rode: memory (reclaim) or IO (device latency). Over the
+    6 h to 2026-12-09 22:10Z, 71 probes >= 1 s had mem median 21.6 and io median 18.5,
+    and the worst (12.46 s) was io-dominated (mem 7.9, io 54.1): the band is not one cause,
+    so both are named rather than one being picked. Unmeasured when no probe in the window
+    carried the reading: a missing reading is not zero.
+    """
+    slow = [r for r in records if r.get("event") == "slow"
+            and r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))
+            and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
+            and now - r["at"] < stall.RATE_WINDOW_S]
+    parts = []
+    for key, label in (("psi_mem", "memory"), ("psi_io", "io")):
+        vals = sorted(r[key] for r in slow if isinstance(r.get(key), (int, float)))
+        if vals:
+            parts.append(f"{label} {vals[len(vals) // 2]:.1f}")
+    if not parts:
+        return "; probe pressure: unmeasured (no probe carried a reading)"
+    return "; probe pressure median: " + ", ".join(parts)
+
 def reclaim_detail(records: list[dict], now: float) -> str:
     """Plant-slice reclaim events (``memory.high``) the probes saw across the band window.
 
     The probes record the slice's cumulative ``memory.events`` high count every 10 s, so a
-    delta says whether the band rose while the plant slice was throttled at its memory.high
-    (our own cgroup reclaim) or not (host pressure or a device cliff). The row's untagged
-    ``mem_high`` is the dual-probe unit's leaf and is not used: ``slice_mem_high`` is the
-    plant slice's. Unmeasured when no sample brackets the window: a missing reading is not
-    zero. A counter reset is reported as unmeasured too.
+    delta says whether the plant slice was throttled at its memory.high across the window.
+    It is context, not a cause: over the 6 h to 2026-12-09 22:10Z the per-minute delta had
+    median ~1500 even in minutes with no slow probe, and slow-probe minutes were 36% of the
+    top reclaim quartile against 32.5% of the rest, so the counter alone does not separate
+    band minutes. Read it beside the probe pressure medians: a band whose pressure is io,
+    not memory, while this climbs is not our throttle. The row's untagged ``mem_high`` is
+    the dual-probe unit's leaf and is not used: ``slice_mem_high`` is the plant slice's.
+    Unmeasured when no sample brackets the window: a missing reading is not zero. A counter
+    reset is reported as unmeasured too.
     """
     highs = sorted((r for r in records if r.get("event") == "slow"
                     and isinstance(r.get("at"), (int, float))
@@ -117,7 +144,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
             f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now)
-            + reclaim_detail(records, now))
+            + reclaim_detail(records, now) + pressure_detail(records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]
