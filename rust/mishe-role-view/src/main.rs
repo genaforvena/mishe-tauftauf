@@ -6,9 +6,8 @@
 //! against Python's `2a884084be2b0aa5` on the frozen tape.
 //!
 //! Scope: `addressed` reproduces the canonical `[dm] to=ROLE` form and the
-//! `operator/permissions` form. The natural prose form ("health to genome: ...")
-//! is not reproduced; it needs the declared role set. The digest diff measures
-//! whether that matters on real data.
+//! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
+//! Case folding is ASCII only (see CONTRACT.md, Known limits).
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 
@@ -400,6 +399,9 @@ fn frame_tape(data: &[u8]) -> io::Result<Vec<Entry>> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "bad header magic"));
         }
         let rest = &header[3..];
+        if rest.len() < 20 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "truncated header"));
+        }
         let seq: u64 = std::str::from_utf8(&rest[..20])
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
             .parse()
@@ -518,6 +520,17 @@ mod tests {
         for (body, source, role, want) in rows {
             let got = addressed(&entry(source, body), role);
             assert_eq!(got, *want, "body={body:?} source={source:?} role={role:?}");
+        }
+    }
+
+    #[test]
+    fn truncated_header_is_invalid_data_not_panic() {
+        // A header shorter than "v1 " + 20-digit seq must return InvalidData.
+        for input in [&b"v1 12\n"[..], &b"v1 \n"[..], &b"v1 1234567890123456789\n"[..]] {
+            match frame_tape(input) {
+                Ok(_) => panic!("truncated header must be an error: {input:?}"),
+                Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidData),
+            }
         }
     }
 }
