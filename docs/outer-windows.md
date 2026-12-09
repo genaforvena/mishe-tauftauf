@@ -125,8 +125,11 @@ from 2100 to 4200 seconds. The hit names the stream's assistant turns, prose cha
 tool calls, because length alone does not separate a busy wake from a loop: over the 72 h of receipts
 to 2026-12-08 20:00Z, 97 wakes ran 25 min or more and 68 yielded (every scanned yielding stream had
 prose and none repeated calls), while 17 of the 28 cut ones wrote no prose. A RED alone does not mean
-the long investigation is wasted. A missing or invalid start time on such an active non-overflowing
-stream is UNKNOWN.
+the long investigation is wasted. What separates the classes is the repeat share and the duration:
+in the newest 72 h (to 2026-12-09 08:45Z) all 7 wakes cut at the 70-min route cap had no prose and
+no repeated calls, while the prose-free streams that did loop repeated a third or more of their
+turns; three prose-free wakes still yielded, so prose alone is never the verdict. A missing or
+invalid start time on such an active non-overflowing stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and
