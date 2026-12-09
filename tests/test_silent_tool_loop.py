@@ -90,3 +90,12 @@ def test_stale_stream_outside_window_is_ignored(tmp_path):
     os.utime(path, (old, old))
     state, _, _ = stl.scan(str(home), now=time.time())
     assert state == "GREEN"
+
+
+def test_cut_stream_untouched_for_minutes_is_not_in_flight(tmp_path):
+    home = _home_with_stream(tmp_path, 126)
+    path = home / "wakes" / "wake-field-review-1.prompt.out.jsonl"
+    old = time.time() - 20 * 60
+    os.utime(path, (old, old))
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"

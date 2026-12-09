@@ -19,7 +19,10 @@ import time
 
 MIN_CALLS = 60
 MIN_QUIET_S = 600
-WINDOW_S = 7200
+# In flight means the engine stream is still being written. A silent tool loop
+# writes on every tool call, so a stream untouched for 5 min has already ended
+# (cut or finished) and must not keep reading RED for hours.
+WINDOW_S = 300
 TAIL_BYTES = 4 * 1024 * 1024
 
 
