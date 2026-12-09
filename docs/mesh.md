@@ -113,8 +113,9 @@ The eight built-in signals are easy to misread from their names alone:
   distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
 - `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI
   avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's
-  own memory, from `/proc/meminfo`) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux server, a
-  terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` lets a spike be attributed). A reading that
+  own memory, from `/proc/meminfo`), the largest-resident process (its RSS in KiB, with `pid:<pid>:<name>` as the record's source, so a pressure spike
+  can be attributed to who holds the memory) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux
+  server, a terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` bounds that group). A reading that
   cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
 - `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is
   missing it is UNKNOWN, not the value of an older sample.
