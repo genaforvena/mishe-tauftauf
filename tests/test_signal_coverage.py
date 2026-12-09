@@ -302,6 +302,37 @@ def test_parked_role_before_current_red_turn_still_answers_it(tmp_path, monkeypa
     assert any("dispositioned parked by operator" in n for n in report["counts"]["notes"])
 
 
+def test_disposition_for_a_red_run_split_by_an_unknown_gap_still_answers_it(tmp_path, monkeypatch):
+    """2026-12-09 budget-codex: RED, then UNKNOWN while the provider windows expired, then
+    RED again for the same spent 7d window. UNKNOWN is not measured, not recovery: the
+    answer given during the run answers the later RED too, and the predates clause must
+    not read the UNKNOWN gap as a new incident."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"codex": {**register_entry(), "reoffer": 3600.0}})
+    red_turn = NOW - 9000
+    gap = red_turn + 300
+    answered = gap + 600      # the answer is renewed while the run is RED
+    later_red = NOW - 4000    # past the 2 * max_age bound
+    assert red_turn < gap < answered < later_red
+    # The steward's wake crosses the later RED edge: attendance is measured from the turn,
+    # and this test is about the disposition, not about who was awake.
+    wake_file(home, "steward", later_red + 60, yield_at=later_red + 120)
+    dispositions.set_disposition(home, "codex", "known", "steward", "spent 7d window",
+                                 ttl=4 * 3600, now=answered)
+    (sigdir / "codex.ran").touch()
+    observed(sigdir, "codex", "RED", at=later_red, seen=NOW - 60)
+    (sigdir / "edges.jsonl").write_text("".join(
+        json.dumps(row) + "\n" for row in (
+            {"name": "codex", "state": "OK", "value": "RED", "at": red_turn},
+            {"name": "codex", "state": "UNKNOWN", "value": None, "at": gap},
+            {"name": "codex", "state": "OK", "value": "RED", "at": later_red})))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert not any(c.startswith("ignored: codex") for c in report["causes"])
+    assert any("codex: RED dispositioned known by steward" in n
+               for n in report["counts"]["notes"])
+
+
 def test_non_parked_record_under_parked_key_cannot_answer_signal(tmp_path, monkeypatch):
     """A parked:mic record that is not parked must not answer mic on the reader's side.
 

@@ -243,7 +243,11 @@ def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
     edge of any state, not the turn of this one. household-phones (2026-12-09) read
     UNKNOWN since 12-03 but its file carried a later UNKNOWN at 23:14 on 12-08, so an
     answer renewed for that RED looked older than a reading nobody had renewed.
-    Unreadable history falls back to the reading itself: the stricter comparison.
+    UNKNOWN is "not measured", not recovery: budget-codex (2026-12-09) went RED, then
+    UNKNOWN while the provider windows expired, then RED with the same spent 7d window.
+    A run ending at UNKNOWN is the same incident (or an unknowable one); only a
+    healthy edge (any non-RED/UNKNOWN state) ends it. Unreadable history falls back
+    to the reading itself: the stricter comparison.
     """
     try:
         from mishe_tauftauf.state_files import read_json_lines
@@ -258,7 +262,10 @@ def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
         at = edge.get("at")
         if not isinstance(at, (int, float)) or at > observed_at:
             continue
-        if (edge.get("state"), edge.get("value")) != current:
+        seen = (edge.get("state"), edge.get("value"))
+        if seen != current and (seen[0] not in (None, "OK") or seen[1] in ("RED", "UNKNOWN")):
+            continue
+        if seen != current:
             break
         turn = at
     return observed_at if turn is None else turn
