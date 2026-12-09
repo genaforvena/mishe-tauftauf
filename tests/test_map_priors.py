@@ -64,6 +64,16 @@ def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     assert "camera-available" in out["room_hours"]["bedroom"]["note"]
     assert "bedroom" not in out["rooms"]
 
+def test_partly_available_hour_keeps_its_motion_reading(tmp_path):
+    # One unavailable frame in an hour does not erase the hour: its motion is the
+    # mean over the ok-frame pairs, so it is evidence. Only an hour with every
+    # frame unavailable is dropped (the previous test). Counting 13 of 14 frames
+    # as unusable here would discard the whole day.
+    rows = [_row(0, h, 0.9, unavailable=1) for h in range(24)]
+    rows += [_row(d, h, 0.001) for d in range(1, 5) for h in range(24)]
+    out = _build(tmp_path, rows)
+    assert out["room_hours"]["bedroom"]["camera_available"] == 120
+    assert out["rooms"]["bedroom"]["train_hours"] == 120
 
 def test_living_room_learned_from_its_own_camera_channel(tmp_path):
     rows = []

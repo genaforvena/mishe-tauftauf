@@ -8,9 +8,10 @@ room's camera motion is above the median of its training hours. It is a stand-in
 not occupancy; no labels and no people are involved.
 Training: the final per-hour prior uses all camera-available hours. Validation holds out
 one UTC date at a time and fits on every other date, so repeated hours from a few days
-cannot satisfy the independent-day gate. Only hours whose camera frames were
-available enter the series — an hour with every frame unavailable carries no motion
-reading even when the producer writes a number. A learned hour needs at least MIN_N
+cannot satisfy the independent-day gate. Only hours with at least one available frame
+enter the series: an hour with every frame unavailable carries no motion reading even
+when the producer writes a number, while a partly available hour's motion is the mean
+over its ok-frame pairs and is kept. A learned hour needs at least MIN_N
 training samples, otherwise it stays null and the renderer falls back.
 
 Scoring: each held-out day's labels use that fold's training-only median. Per-hour Brier
@@ -92,8 +93,12 @@ def _room_series(rows, camera_room):
             hours_total += 1
             # An hour whose frames were all unavailable carries no motion reading; the
             # producer still writes a number there, so availability — not the number's
-            # presence — decides whether the hour is usable evidence.
-            if cam.get("unavailable", 0) == 0:
+            # presence — decides whether the hour is usable evidence. A partly
+            # available hour is usable: its motion is the mean over its ok-frame pairs
+            # (tools/household_features.camera_features), and dropping it discarded 72
+            # of 446 bedroom and 21 of 780 living-room hours.
+            n_frames = cam.get("n") or 0
+            if cam.get("unavailable", 0) < n_frames or n_frames == 0:
                 hours_usable += 1
                 t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
                 series.append((t, float(cam["motion"])))
