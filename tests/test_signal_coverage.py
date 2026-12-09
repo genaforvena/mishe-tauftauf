@@ -260,6 +260,35 @@ def test_disposition_before_current_red_turn_does_not_answer_it(tmp_path, monkey
                for c in report["causes"])
 
 
+def test_known_disposition_for_an_older_red_still_answers_a_later_unknown(tmp_path, monkeypatch):
+    """2026-12-09 household-phones: the record was renewed while the signal read UNKNOWN,
+    after an older RED. The stored reading's observed_at is the newest UNKNOWN edge, but
+    the UNKNOWN run began before the answer: the answer answers the same incident, and the
+    predates clause must compare against the turn, not the newest edge of the run."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": {**register_entry(), "reoffer": 3600.0}})
+    red_turn = NOW - 6000
+    unknown_turn = red_turn + 300
+    answered = unknown_turn + 600
+    later_unknown = NOW - 4000  # past the 2 * max_age bound, after the answer
+    assert red_turn < unknown_turn < answered < later_unknown
+    wake_file(home, "steward", red_turn + 60, yield_at=red_turn + 120)
+    dispositions.set_disposition(home, "phones", "known", "steward", "resolver reading it",
+                                 ttl=7200, now=answered)
+    (sigdir / "phones.ran").touch()  # the producer is alive; the reading is old, not stale
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=later_unknown, seen=NOW - 60)
+    (sigdir / "edges.jsonl").write_text("".join(
+        json.dumps(row) + "\n" for row in (
+            {"name": "phones", "state": "OK", "value": "RED", "at": red_turn},
+            {"name": "phones", "state": "UNKNOWN", "value": None, "at": unknown_turn},
+            {"name": "phones", "state": "UNKNOWN", "value": None, "at": later_unknown})))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert not any(c.startswith("ignored: phones") for c in report["causes"])
+    assert any("phones: UNKNOWN dispositioned known by steward" in n
+               for n in report["counts"]["notes"])
+
+
 def test_parked_role_before_current_red_turn_still_answers_it(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     from mishe_tauftauf import dispositions
