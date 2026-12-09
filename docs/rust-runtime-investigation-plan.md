@@ -1408,3 +1408,11 @@ The warm live read is already 2.26 CPU-s, so a slice must beat the framing +
 entry construction + fold share (2.36 CPU-s measured here, on a loaded host)
 without owning verification. Next: role fold in the prototype, diff against
 `2a884084be2b0aa5`.
+
+Fold profile (cProfile, inflated totals, shares are what matter): of the
+0.65 CPU-s fold, `addressed` is the largest share (cum 0.808/1.641: first-line
+extraction 0.238, canonical `[dm]` fullmatch 0.175, `_dm_recipient_of` 0.384
+including the natural-prose path), then `_role_fold` itself 0.291,
+`chat_protocol._decode` 0.186, `receipt_line` 0.106 and `entry_timestamp` 0.098.
+A fold slice must reproduce these regex semantics byte-exactly or not move.
+
