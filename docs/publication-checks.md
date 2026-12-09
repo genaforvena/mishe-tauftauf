@@ -36,8 +36,12 @@ account, and each covers a gap the others cannot:
   check and the count-parity check both passed, because those two read the
   count pages' first correction sentence rather than the sentence in the body.
 - `SITE_HOME/pub/bin/devto-count-parity` reads the two count pages' first correction
-  sentence and the index's URL list. It is a public-API read with no
-  credentials.
+  sentence and the index's URL list. It compares them against the account's
+  authenticated live list, and accepts a public listing read only when it matches
+  that list exactly: the public listing is cached under several keys that lag
+  independently (a post can be missing from `page=1` while present unpaged, or
+  the reverse), so one short read is reported as lag and every read disagreeing
+  is UNKNOWN, never a pass.
 
 A correction notice's numbers are history, and a figure the line dates ("at the
 time this draft was written", "then held", "as of the last refresh") is a dated
