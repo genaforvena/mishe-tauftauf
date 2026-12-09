@@ -328,6 +328,17 @@ current ledger, measured with the full-ledger effect: `daylight_curve.py`,
 `inkling_proxy.py` and `code-health-baseline.json` are excluded by
 below-threshold proposal conflicts, and `commit_risk.py` by escape
 refusals.
+A following pass on 2026-12-08 (wake 23:56Z) checked that reasoning against the
+actual `ci.yml` diffs instead of leaving it as an expectation. Of the seven
+ledger rows touching the file, the three `routine` answers are all additions:
+`285de018` added one comment line (+3 −1), `73ad6666` a test-time report
+(+6 −2) and `df9afd43` a new check step with its check and test. The only
+single-file commit that *removed* 13 lines from `ci.yml` (`2e3e4483`, the
+jev_judge removal) was not answered `routine`; the model chose the escape
+option. So the `routine` votes agree on additive diffs only, and a path rule
+would settle a future step-removal commit as `routine` as well. Making this
+path decidable needs the added/removed line counts in System 0's input, which
+`system0` does not receive today; until then the rule stays absent.
 
 ## Retired System 1 entries
 
