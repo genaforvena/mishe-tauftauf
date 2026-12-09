@@ -128,8 +128,7 @@ These eight are *reading* signals: a check measures something and writes what it
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
 `OnFailure` report writes. A reading signal's value drifts with every sample, so its role is woken
 on an actionable reading rather than on every change; a state signal wakes on any change. The
-`wake_on` entry in the signal registry says which, and [How it works](how-it-works.md) defines the
-registry.
+`wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
