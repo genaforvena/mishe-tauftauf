@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 
-PROVIDERS = ('opencode-go', 'openai-codex', 'minimax-code')
+PROVIDERS = ('opencode-go', 'openai-codex', 'minimax-code', 'subq')
 REGISTRY_STATES = ('configured', 'validated_but_not_configured')
 ALIAS = re.compile(r'[a-z][a-z0-9-]{0,31}')
 USAGE_TIMEOUT = 60

@@ -425,7 +425,7 @@
       "replaces": [
         "budget-collector"
       ],
-      "covers": "token and quota windows; RED or UNKNOWN holds spontaneous wakes"
+      "covers": "token and quota windows; RED or UNKNOWN holds spontaneous wakes; subq-a (SubQ Savant) is registered but unmeasured: omp reports no usage windows and subq has no budget signal, so its route is admitted only when a fresh window exists"
     },
     {
       "name": "budget-consistency",

@@ -339,6 +339,14 @@ def test_registry_rejects_unknown_provider_and_escaping_store(tmp_path):
         boundary.load_registry(home)
 
 
+def test_registry_accepts_a_subq_account(tmp_path):
+    """subq joined the provider registry with the account; a key held only in omp's provider
+    config is not a store credential, so auth reads missing rather than guessing one."""
+    home = make_site(tmp_path, {'subq-a': {'provider': 'subq', 'state': 'configured'}})
+    _, registry = boundary.load_registry(home)
+    assert registry['subq-a']['provider'] == 'subq'
+
+
 def test_accounts_view_reads_no_provider_quota(tmp_path):
     home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
     view = usage.accounts(home, now_ms=NOW)
