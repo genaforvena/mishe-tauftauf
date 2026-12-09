@@ -209,6 +209,9 @@ def register(sub) -> None:
     hold.add_argument("--reason", default=None,
                       help="why autonomous work must stop; required for 'on' and must not be the old default 'held'")
     add("arm"); add("due"); add("migrate")
+    p = add("plants", help="list the plants bound to this host's unit directory and check their units")
+    p.add_argument("--unit-dir", type=Path, default=Path.home() / ".config" / "systemd" / "user")
+    p.add_argument("--adopt", action="store_true", help="bind unbound plants whose generated units name one site")
     p = add("wake-debounce"); p.add_argument("role"); p.add_argument("--window", type=float, required=True)
     p = add("failed"); p.add_argument("unit")
     for name in ("sync", "doctor"):
@@ -218,6 +221,10 @@ def register(sub) -> None:
             p.add_argument("--no-systemctl", action="store_true")
             p.add_argument("--no-enable", action="store_true", help="install the units but enable and start no trigger")
             p.add_argument("--uninstall", action="store_true", help="remove the generated units (and only those)")
+            p.add_argument("--claim-prefix", action="store_true",
+                           help="bind a prefix that has no units yet to this site (a new plant)")
+            p.add_argument("--rebind-prefix", action="store_true",
+                           help="move a prefix or a site to another binding on purpose; never needed in normal use")
         else:
             p.add_argument("--no-observe", action="store_true",
                            help="report to stdout only; do not publish the doctor meta-signal, so a "
@@ -452,6 +459,8 @@ def run(args) -> int:
         return 0
     if args.command in ("sync", "doctor"):
         return run_units(args, home, now)
+    if args.command == "plants":
+        return run_plants(args)
     role = args.role                                   # wake
     result = wake.run_wake(home, role, roles=declared_roles(home), engine=engines.for_role(home, role),
                            now=now, timeout=args.timeout, repo=args.repo, lock_wait=args.timeout)
@@ -462,6 +471,37 @@ def run(args) -> int:
 
 
 def run_units(args, home: Path, now: float) -> int:
+    """sync and doctor, under the plant lock: one prefix, one site (see plant_lock)."""
+    from . import plant_lock
+    live = Path(args.unit_dir).resolve() == (Path.home() / ".config" / "systemd" / "user").resolve()
+    binds = args.command == "sync" and not getattr(args, "uninstall", False)
+    try:
+        with plant_lock.guard(home, args.prefix, args.unit_dir, live=live, bind=binds,
+                              claim=getattr(args, "claim_prefix", False),
+                              rebind=getattr(args, "rebind_prefix", False)):
+            return _run_units(args, home, now)
+    except plant_lock.PlantLockError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+
+
+def run_plants(args) -> int:
+    """List the plants bound in the live unit directory, or adopt unbound ones from their units."""
+    from . import plant_lock
+    unit_dir = Path(args.unit_dir)
+    if getattr(args, "adopt", False):
+        for line in plant_lock.adopt(unit_dir) or ["nothing to adopt"]:
+            print(line)
+    plants = plant_lock.registry(unit_dir)
+    for prefix, entry in sorted(plants.items()):
+        print(f"{prefix}\t{entry.get('home')}")
+    problems = plant_lock.problems(unit_dir)
+    for problem in problems:
+        print(f"PROBLEM {problem}")
+    return 1 if problems else 0
+
+
+def _run_units(args, home: Path, now: float) -> int:
     import subprocess
     from . import signal_store, units
     if not home.is_dir():                   # before anything writes: a bogus home must stay uncreated
@@ -499,6 +539,11 @@ def run_units(args, home: Path, now: float) -> int:
             print("linked " + ", ".join(report.linked))
         return 0
     report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers)
+    from . import plant_lock as _plants
+    if Path(args.unit_dir).resolve() == live_units:
+        for problem in _plants.problems(Path(args.unit_dir)):
+            report.state = "RED"
+            report.problems.append(problem)
     from . import release_promotion
     for problem in release_promotion.probe_problems(home, cfg.unit_dir, now=now, prefix=cfg.prefix):
         report.state = "RED"
