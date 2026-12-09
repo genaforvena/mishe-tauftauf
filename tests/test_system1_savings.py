@@ -91,6 +91,29 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
     assert out["skip_forced"] == 0
     assert out["changed_rate_skip_eligible"] == 0.5
     assert out["changed_rate_projected_skip"] == 0.5
+    # "second" is the first repeat (run2); "third" follows a repeat with the same dossier (run3).
+    assert out["unchanged_runs"] == {
+        "run2": {"n": 1, "changed": 0, "changed_rate": 0.0},
+        "run3": {"n": 1, "changed": 1, "changed_rate": 1.0},
+    }
+
+
+def test_a_differing_dossier_restarts_the_run_band(tmp_path):
+    rows = _wake("z", NOW - 500, "intention:again", False, "verified")
+    rows += _wake("a", NOW - 400, "intention:again", False, "verified")
+    rows += _wake("b", NOW - 300, "intention:again", True, "verified")
+    rows += _wake("c", NOW - 200, "inbox", False, "changed")
+    rows += _wake("d", NOW - 100, "intention:again", True, "verified")
+    for row in rows:
+        row.setdefault("dossier_hash", "same")
+    rows[6]["dossier_hash"] = "after-inbox"  # c's start Row index 6: z,a,b,c -> c start
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # a repeats z's hash (run2, but a is not same-dossier so not counted); b repeats it again
+    # (run3). c has another dossier, so d restarts at run1 instead of continuing at run4.
+    assert set(out["unchanged_runs"]) == {"run1", "run3"}
+    assert out["unchanged_runs"]["run3"]["n"] == 1
 
 
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):

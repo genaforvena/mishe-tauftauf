@@ -124,6 +124,37 @@ def _projected_skip(history: list) -> tuple[list, int]:
     return eligible, forced
 
 
+RUN_MIN = 3
+
+
+def _unchanged_runs(history: list) -> dict:
+    """Skip-eligible same-dossier wakes grouped by how many consecutive wakes shared the dossier.
+
+    A run of length N means this wake and the N-1 before it of the same role had one dossier
+    hash; run 2 is the first repeat. ``changed`` counts wakes that yielded changed or blocked,
+    so the rate is what a skip at that run length would have lost. The measured baseline on the
+    ledger is ~0.44 changed for a wake whose dossier differs, so a run-length band is only
+    worth gating when its rate is near zero, not merely below the same-dossier average. This
+    is evidence for a gate rule, not a gate: nothing here skips a wake.
+    """
+    state = {}
+    bands = defaultdict(lambda: [0, 0])
+    for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
+        role = start.get("role")
+        previous = state.get(role)
+        run = 1
+        if previous is not None and start.get("dossier_hash") == previous["hash"]:
+            run = previous["run"] + 1
+        if (start.get("same_dossier_as_last") is True and end is not None
+                and previous is not None and start["ts"] - previous["ts"] <= ROLE_IDLE_S):
+            band = "run6+" if run >= 6 else f"run{run}"
+            bands[band][0] += 1
+            bands[band][1] += end.get("result") in ("changed", "blocked")
+        state[role] = {"ts": start["ts"], "hash": start.get("dossier_hash"), "run": run}
+    return {band: {"n": n, "changed": c, "changed_rate": _rate(c, n)}
+            for band, (n, c) in sorted(bands.items())}
+
+
 def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] | None:
     """Read factual output from the exact wake receipt. None means evidence is unknown."""
     key = start["key"]
@@ -313,6 +344,7 @@ def measure(home, *, now: float) -> dict:
         "skip_eligible": len(skip_eligible),
         "skip_forced": skip_forced,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
+        "unchanged_runs": _unchanged_runs(history),
         "rules": _rules(home, now),
         "decision": budget,
     }
