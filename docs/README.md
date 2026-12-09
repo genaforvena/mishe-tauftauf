@@ -26,6 +26,7 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Read the POSIX binary contract and ranking | [Mishe POSIX binaries](posix-binaries.md) |
 | See how stewardship concentration is measured | [Mesh measures](mesh-measures.md) |
 | Read the quota acquisition rules | [Quota acquisition](claude-quota.md) |
+| Choose engines and accounts per role | [Engine routing](engine-routing.md) |
 | Read the pin-delivery signal runbook | [Pin-delivery runbook](pin-delivery-runbook.md) |
 | Investigate a boot-admission alert | [Boot admission](boot-admission.md) |
 | Read where textual protocol interpretation belongs | [Protocol boundaries](protocol-boundaries.md) |
