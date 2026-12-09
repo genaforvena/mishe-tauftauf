@@ -427,12 +427,20 @@ not allowed to skip all of them: the escapes required above force a wake when a
 role has had none for three hours. `skip_eligible` and `skip_forced` apply that
 escape to the same wakes, using each role's previous start in the ledger (not only
 starts inside the window), and `changed_rate_skip_eligible` is the changed rate of
-the wakes a gate could actually skip. On 2026-12-08 (system1 wake 19:33Z) the
-2 810-row ledger read `skip_eligible` 437 against `skip_forced` 5, with a
-changed rate of 0.092 among the eligible ones against 0.387 for all ended wakes:
-the escape removes almost nothing, and the skip-eligible population changes on
-about one wake in eleven, not one in twenty-five as the raw projection suggested.
-`projected_skip` still counts every same-dossier wake, so read the two together.
+the wakes a gate could actually skip. The idle-escape projection needs the whole
+ledger to know a role's real previous wake, so its eligible list spans all of it,
+while the report is a trailing-24 h measurement: `skip_eligible_in_window` counts
+only those eligible starts inside the window, and that is the number to read
+against the window's other counts (`skip_eligible` is a lifetime figure and grows
+with the ledger). On 2026-12-09 (system1 wake 08:02Z) the report read
+`skip_eligible` 438 over the whole ledger but 10 in the window, `skip_forced` 5
+and `changed_rate_skip_eligible` 0.0936 against 0.5565 for all ended wakes; of the
+10 in-window eligible wakes, 2 changed, both from roles that had open work
+(rust-plan 5, operator 3, network 1, witness 1). The earlier 2026-12-08 reading
+(437 against 5, changed rate 0.092 against 0.387) quoted the lifetime figure
+against window counts; its conclusion is unchanged, since the in-window sample is
+also about one wake in ten changed and too small to gate on.
+`projected_skip` still counts every same-dossier wake, so read the numbers together.
 
 Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts and how many wakes had an attributed commit or a registered artifact. Missing, malformed or mismatched receipts count as unknown. Before retiring a trigger, read the evidence behind its receipts and check for findings recorded only in walls or local notes.
 

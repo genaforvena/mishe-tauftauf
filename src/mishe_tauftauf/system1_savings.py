@@ -108,8 +108,10 @@ def _projected_skip(history: list) -> tuple[list, int]:
     none for more than three hours, so a same-dossier wake of a role idle that long is not
     skip-eligible and is counted as forced. ``history`` is every readable start of the role in
     ledger order with its end, not only the ones in the window, so a role's idle time is
-    measured from its real previous wake. This is a projection over recorded starts, not a
-    gate: nothing here skips a wake.
+    measured from its real previous wake. The returned list is therefore over the whole
+    ledger, not the trailing window: a caller that reports a windowed saving filters it by
+    the start timestamp (``skip_eligible_in_window``). This is a projection over recorded
+    starts, not a gate: nothing here skips a wake.
     """
     last_by_role: dict[str, Any] = {}
     eligible, forced = [], 0
@@ -381,6 +383,7 @@ def measure(home, *, now: float) -> dict:
         "changed_rate_all": _rate(changed_all, len(ended)),
         "changed_rate_projected_skip": _rate(changed_same, len(same)),
         "skip_eligible": len(skip_eligible),
+        "skip_eligible_in_window": sum(1 for s, _ in skip_eligible if s.get("ts", 0) >= since),
         "skip_forced": skip_forced,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
         "unchanged_runs": _unchanged_runs(history),

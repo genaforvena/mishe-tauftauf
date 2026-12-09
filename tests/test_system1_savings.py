@@ -80,6 +80,20 @@ def test_three_hour_role_idle_escape_leaves_same_dossier_wake_out_of_projected_s
     assert out["skip_forced"] == 2
 
 
+
+def test_skip_eligible_in_window_excludes_same_dossier_wakes_before_the_window(tmp_path):
+    rows = _wake("old-first", NOW - 2 * 86400 - 100, "intention:again", False, "verified")
+    rows += _wake("old-repeat", NOW - 2 * 86400, "intention:again", True, "changed")
+    rows += _wake("first", NOW - 300, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 200, "intention:again", True, "verified")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # The idle-escape projection spans the whole ledger (the old repeat is eligible), but the
+    # report is a trailing-window measurement, so only the in-window repeat counts here.
+    assert out["skip_eligible"] == 2
+    assert out["skip_eligible_in_window"] == 1
+
 def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp_path):
     rows = _wake("first", NOW - 300, "intention:again", False, "verified")
     rows += _wake("second", NOW - 200, "intention:again", True, "verified")
