@@ -321,9 +321,14 @@ an unavailable tape cannot turn a named defect into silence.
 An already-delivered ordinary release is reviewed against its retained recovery
 evidence (the previous release, the observation argv and the explicit revert
 command), not the pre-activation delivery plan it does not carry. The request also
-carries the release window's own commit messages as the author's stated intent,
-with the attribution trailer block dropped (`git_base_text.commit_intent_text`),
-because the diff alone cannot always explain a design choice behind the change.
+carries the author's stated intent: the commit messages of the release window that
+touch the reviewed paths (`release_promotion._release_intent`), with the attribution
+trailer block dropped (`git_base_text.commit_intent_text`), because the diff alone
+cannot always explain a design choice behind the change. A commit in the window that
+touches none of those paths is left out, so the reviewer never reads a claim whose
+bytes it was not given (release 7fd9252b reviewed `docs/operating.md` alone yet its
+window held the silent-tool-loop source commits, and the reviewer answered
+`unknown`); an empty path list carries no intent at all.
 
 The plan names four commands: `activate` restarts the affected consumers,
 `observe` checks the live ones afterwards, `revert_observe` checks the restored
