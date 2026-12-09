@@ -13,8 +13,10 @@ Its line also names the worst 1 s+ fsync in the window with its age and the newe
 reader can tell whether the worst stall is old while the band still rises on later, smaller probes.
 The line also names swap-out and swap-in across the window from the probe's own swap
 samples, so a rising band during paging can be told from one on a dirty inode.
-The line also names the plant slice's memory.high reclaim events across the window, from the
-probes' own memory.events counter: a rise while that counter climbs is our own throttle.
+The line also names the plant slice subtree's memory.high reclaim across the window, from the
+probes' own memory.events counter, with its rate: the counter is hierarchical, so it names
+descendant throttle, not the slice reaching its cap, and it is context rather than a cause.
+The pressure medians are host-wide PSI, so a neighbour's reclaim appears in them too.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
 twice the 6 h median and at least 5. It is stateless: each run decides from the window.
@@ -83,12 +85,15 @@ def swap_detail(records: list[dict], now: float) -> str:
 def pressure_detail(records: list[dict], now: float) -> str:
     """Median memory and IO pressure the 1 s+ probes saw inside the rate window.
 
-    Each slow probe records the host's PSI averages at the moment it ran, so the medians
-    say which pressure the band rode: memory (reclaim) or IO (device latency). Over the
-    6 h to 2026-12-09 22:10Z, 71 probes >= 1 s had mem median 21.6 and io median 18.5,
-    and the worst (12.46 s) was io-dominated (mem 7.9, io 54.1): the band is not one cause,
-    so both are named rather than one being picked. Unmeasured when no probe in the window
-    carried the reading: a missing reading is not zero.
+    Each slow probe records ``/proc/pressure/{memory,io}`` ``some avg10`` at the moment it
+    ran, which is host-wide: a neighbour slice's reclaim appears in it even when Mishe is idle.
+    Evidence 2026-12-09 22:20Z: host memory some avg10 28.2 while ``mishe.slice`` read 0.00
+    and ``tgft.slice`` (another tenant under user@1000) read 32.75. So these medians say which
+    host pressure the band rode, not that the plant slice caused it. Over the 6 h to
+    2026-12-09 22:10Z, 71 probes >= 1 s had mem median 21.6 and io median 18.5, and the worst
+    (12.46 s) was io-dominated (mem 7.9, io 54.1): the band is not one cause, so both are
+    named rather than one being picked. Unmeasured when no probe in the window carried the
+    reading: a missing reading is not zero.
     """
     slow = [r for r in records if r.get("event") == "slow"
             and r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))
@@ -101,21 +106,24 @@ def pressure_detail(records: list[dict], now: float) -> str:
             parts.append(f"{label} {vals[len(vals) // 2]:.1f}")
     if not parts:
         return "; probe pressure: unmeasured (no probe carried a reading)"
-    return "; probe pressure median: " + ", ".join(parts)
+    return "; probe pressure median (host PSI avg10): " + ", ".join(parts)
 
 def reclaim_detail(records: list[dict], now: float) -> str:
-    """Plant-slice reclaim events (``memory.high``) the probes saw across the band window.
+    """Plant-slice subtree reclaim events (``memory.high``) the probes saw across the band window.
 
-    The probes record the slice's cumulative ``memory.events`` high count every 10 s, so a
-    delta says whether the plant slice was throttled at its memory.high across the window.
-    It is context, not a cause: over the 6 h to 2026-12-09 22:10Z the per-minute delta had
-    median ~1500 even in minutes with no slow probe, and slow-probe minutes were 36% of the
-    top reclaim quartile against 32.5% of the rest, so the counter alone does not separate
-    band minutes. Read it beside the probe pressure medians: a band whose pressure is io,
-    not memory, while this climbs is not our throttle. The row's untagged ``mem_high`` is
-    the dual-probe unit's leaf and is not used: ``slice_mem_high`` is the plant slice's.
-    Unmeasured when no sample brackets the window: a missing reading is not zero. A counter
-    reset is reported as unmeasured too.
+    The probes record the slice's cumulative ``memory.events`` high count, which is
+    hierarchical: a child unit's throttle counts here even when the slice itself sits below
+    its own 16 GiB high. Evidence 2026-12-09 22:2xZ: over 60 s it rose 9960 while the slice's
+    ``memory.events.local`` high rose 0. So a delta says some plant-slice descendant was
+    throttled, not that the slice hit its cap. It is context, not a cause: over the 6 h to
+    2026-12-09 22:10Z the per-minute delta had median ~1500 even in minutes with no slow
+    probe, and slow-probe minutes were 36% of the top reclaim quartile against 32.5% of the
+    rest, so the counter alone does not separate band minutes. Read it beside the probe
+    pressure medians: a band whose pressure is io, not memory, while this climbs is not our
+    throttle. The row's untagged ``mem_high`` is the dual-probe unit's leaf and is not used.
+    Unmeasured when no sample brackets the window: samples exist only on slow rows (median
+    gap 31 s, p90 615 s over the last 6 h), so most quiet minutes print unmeasured rather
+    than zero. A counter reset is reported as unmeasured too.
     """
     highs = sorted((r for r in records if r.get("event") == "slow"
                     and isinstance(r.get("at"), (int, float))
@@ -130,7 +138,8 @@ def reclaim_detail(records: list[dict], now: float) -> str:
     delta = newest["slice_mem_high"] - left[-1]["slice_mem_high"]
     if delta < 0:
         return "; slice memory.high events: unmeasured (counter reset)"
-    return f"; slice memory.high events: {delta} over {newest['at'] - left[-1]['at']:.0f}s"
+    return (f"; slice subtree memory.high events: {delta} over {newest['at'] - left[-1]['at']:.0f}s"
+            f" ({delta / max(newest['at'] - left[-1]['at'], 1):.0f}/s)")
 
 
 

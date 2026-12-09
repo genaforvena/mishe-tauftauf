@@ -148,7 +148,7 @@ def test_red_line_names_plant_slice_reclaim_across_the_band():
     recent[-1]["at"] = NOW - 5
     code, lines = mod.evaluate([minute()] + baseline_quiet() + bracketed + recent, NOW)
     assert code == 2
-    assert "slice memory.high events: 2 over" in lines[0]
+    assert "slice subtree memory.high events: 2 over" in lines[0]
 
 
 def test_reclaim_is_unmeasured_without_a_bracketing_sample():
@@ -178,7 +178,7 @@ def test_red_line_names_probe_pressure_medians():
         r["psi_mem"], r["psi_io"] = m, io
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
     assert code == 2
-    assert "probe pressure median: memory 22.0, io 19.0" in lines[0]
+    assert "probe pressure median (host PSI avg10): memory 22.0, io 19.0" in lines[0]
 
 
 def test_probe_pressure_is_unmeasured_without_readings():
