@@ -138,8 +138,7 @@ own units or probes (for example the `wrapper`, the launcher the `mishe` command
   site home records its prefix in `plant.json`; the live unit directory
   records which site owns each prefix in `mishe-plants.json`, under a lock
   that also serialises concurrent syncs. A sync that would cross them is
-  refused with exit 2 and writes nothing, which is what the two real
-  crossings (2026-11-20, 2026-12-09) needed after the fact.
+  refused with exit 2 and writes nothing.
 - A second plant on the same host therefore gets its own `--prefix` and
   `--unit-dir`. Its first sync must say `--claim-prefix`, because a new
   prefix has no units to infer from; `--rebind-prefix` is the explicit
