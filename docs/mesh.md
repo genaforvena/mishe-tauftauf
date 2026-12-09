@@ -70,7 +70,7 @@ signal that drifts on every sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one
 GREEN or RED reading over the units, the pin, the duties' resolvers and the
-tape's records, and is the first command to run when a signal is `UNKNOWN`
+chat tape's records (the append-only message log, see below), and is the first command to run when a signal is `UNKNOWN`
 (see [Operating](operating.md)).
 
 A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
@@ -81,7 +81,7 @@ unobserved, so the previous reading ages out instead of passing. A systemd unit
 (a service or timer that systemd, Linux's service manager, runs) already in its
 `failed` state is still RED immediately, even when its restart
 counter is frozen and there is no comparable sample. The check also samples the
-plant slice's `memory.events` `oom_kill` counter: a rise records OOM kills among
+plant slice's (`mishe-plants.slice`, the systemd group that holds the plant's processes) `memory.events` `oom_kill` counter: a rise records OOM kills among
 processes in the slice during the observation window. The hierarchical counter
 includes any kind of OOM killer; it does not identify a victim, prove a particular
 restart was caused by OOM, or say whether the OOM was memcg-local. If the counter
