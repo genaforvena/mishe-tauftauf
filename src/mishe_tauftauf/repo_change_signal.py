@@ -182,9 +182,7 @@ def write_cursors(home, cursors: dict) -> None:
 def build_report(commits: list[dict], cursors: dict, head: str, *, repo_root: Path) -> dict:
     """Per-subscriber deltas with the deterministic docs answer attached to each commit.
 
-    Pure except for reading the reader corpus through ``docs_naming``. A commit with no
-    naming doc and no behaviour area is marked 'no_doc_no_behaviour' for docs, which is
-    evidence for the residual decision, never an instruction to skip the wake.
+    Pure except for reading the reader corpus through ``docs_naming``.
     """
     enriched = []
     for commit in commits:
@@ -192,8 +190,6 @@ def build_report(commits: list[dict], cursors: dict, head: str, *, repo_root: Pa
         record["internal_only"] = is_noise(commit)
         named = [p for p in commit["paths"] if named_path(p)]
         record["docs"] = docs_naming(repo_root, named) if named else None
-        record["docs_relevant"] = bool(record["docs"] and record["docs"]["summary"]["named"]) or bool(
-            {"src", "tools", "duties"} & set(commit["areas"]))
         enriched.append(record)
     subscribers = {}
     shas = [record["sha"] for record in enriched]
