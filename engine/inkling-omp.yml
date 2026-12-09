@@ -1,5 +1,0 @@
-compaction:
-  thresholdTokens: 32768
-  keepRecentTokens: 8192
-  reserveTokens: 4096
-  v2RetainedMessageBudget: 16384
