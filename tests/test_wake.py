@@ -12,6 +12,7 @@ from mishe_tauftauf import arm, engine_router as router, engines, intentions, ow
 from mishe_tauftauf.core.state import DispatchStore
 from mishe_tauftauf.state_files import read_json_lines, write_json
 from tests.tape_binary import pin_tape_binary  # noqa: F401 - pytest fixture
+from tests.role_view_binary import ROLE_VIEW_BIN, ROLE_VIEW_SKIP_REASON
 
 
 @pytest.fixture(autouse=True)
@@ -303,6 +304,7 @@ def test_owed_wake_runs_engine_with_dossier_and_yield_completes(home):
     assert not (home / "decision-log" / "wake-mail.jsonl").exists()
 
 
+@pytest.mark.skipif(ROLE_VIEW_BIN is None, reason=ROLE_VIEW_SKIP_REASON)
 @pytest.mark.usefixtures("pin_tape_binary")
 @pytest.mark.parametrize("scenario", [
     "ordinary", "reconcile", "failed", "no-tape", "log-unavailable", "clocks-unavailable",

@@ -105,6 +105,14 @@ def private_tmux_server(tmp_path_factory):
     records_bin, _records_reason = resolve_records_binary()
     if records_bin and not os.environ.get("MISHE_RECORDS_BIN"):
         patch.setenv("MISHE_RECORDS_BIN", records_bin)
+    # And for the role fold: the full role read runs mishe-role-view and fails
+    # closed (RoleViewUnknown) without a binding, so pin the site install that
+    # passes its sha256. A checkout without the binary keeps the fail-closed
+    # behavior, and role-reading tests skip with the reason.
+    from tests.role_view_binary import resolve_role_view_binary
+    role_view_bin, _role_view_reason = resolve_role_view_binary()
+    if role_view_bin and not os.environ.get("MISHE_ROLE_VIEW_BIN"):
+        patch.setenv("MISHE_ROLE_VIEW_BIN", role_view_bin)
     patch.delenv("MISHE_SEED_HOME", raising=False)
     # A mind shell also exports MISHE_WAKE_KEY, and `mishe doctor` now publishes its meta-signal
     # only outside a wake (a wake's own doctor is a diagnostic, not the liveness probe). CI has no
