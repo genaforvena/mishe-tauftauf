@@ -303,6 +303,14 @@ like an ordinary hourly dip; the span is omitted when the 7d window has no usabl
 reads UNKNOWN, with the reason in
 parentheses, when the phone detail is missing, malformed or lacks a body entry, when there are no
 collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.
+
+The senses window's `redmi10 daily shape` rows draw the Redmi10 freshness rhythm by UTC hour
+over all retained rows: each hour is the share of its fresh rows, and the quietest and busiest
+hours are named beside it. An hour average spreads a day-long outage thinly, so a down evening
+would read as a shallow nightly dip. The shape therefore adds a `whole down days (no fresh row)`
+line when past UTC days (today so far is not counted) had rows and none was fresh, giving the
+count of such days out of the past days and the latest one as `MM-DD`. The line is absent when
+no past day is wholly down, and the shape reads `UNKNOWN (no collector rows)` with no rows.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
 
 The `senses` window's `DAYLIGHT` block can also carry a camera-freshness note beneath the
