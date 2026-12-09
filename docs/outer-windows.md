@@ -622,9 +622,12 @@ camera-activity buckets by UTC hour: it reports the lowest and highest per-hour
 median, total buckets and newest-bucket age. It also compares weekday and
 weekend busiest hours using dated buckets, considering only hours with at least
 two samples within that group; it names both peaks when they differ and stays
-silent when they agree or either series is too thin. A missing or
-older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or no
-dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket
+silent when they agree or either series is too thin. When the living room's
+quietest hour differs from the bedroom's, it appends `living room quietest at
+NNZ`, computed from that room's buckets under the same gates (a missing or
+stale curve, or fewer than 24 living-room buckets, draws no contrast). A missing
+or older-than-30-minute activity curve, fewer than 24 usable bedroom buckets, or
+no dated bucket in the past reads `UNKNOWN` rather than guessing. The newest-bucket
 age counts only buckets that carry a usable offset-aware `utc_iso` timestamp in
 the past, including a UTC `Z` suffix; a bucket with no valid date, or a
 future-dated one, is not aged. These are camera-activity rhythms, not claims
