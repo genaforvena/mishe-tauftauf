@@ -1,0 +1,102 @@
+"""Verdicts for checks/dispatch-wait.py: a promotion waiting on running wakes."""
+import fcntl
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+CHECK = Path(__file__).resolve().parent.parent / "checks" / "dispatch-wait.py"
+
+
+@pytest.fixture
+def dw():
+    spec = importlib.util.spec_from_file_location("dispatch_wait", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_home(tmp_path, *, promote=None, wake_pid=None):
+    home = tmp_path / ".mishe-tauftauf"
+    dispatch = home / "dispatch"
+    dispatch.mkdir(parents=True)
+    (dispatch / ".dispatch.lock").write_text("")
+    if wake_pid is not None:
+        (dispatch / "genome.json").write_text(json.dumps({
+            "role": "genome", "key": "wake-genome-1", "state": "started",
+            "pid": wake_pid, "attempt": 1, "detail": "", "used_keys": []}))
+    if promote is not None:
+        releases = home / "work" / "releases"
+        releases.mkdir(parents=True)
+        (releases / "abc-1.json").write_text(json.dumps(promote))
+    return home
+
+
+def test_no_promotion_and_free_lock_is_green(dw, tmp_path):
+    home = make_home(tmp_path)
+    code, lines = dw.evaluate(home, 1000.0)
+    assert code == 0
+    assert "promotion waiting on wakes: none" in lines
+
+
+def test_promotion_waiting_past_amber_is_amber(dw, tmp_path):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    code, lines = dw.evaluate(home, 1000.0 + dw.AMBER_WAIT_S + 5)
+    assert code == 1
+    assert any("waiting on wakes for" in ln for ln in lines)
+
+
+def test_promotion_waiting_past_red_is_red(dw, tmp_path):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    code, _ = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 1)
+    assert code == 2
+
+
+def test_promotion_waiting_briefly_is_green(dw, tmp_path):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    code, _ = dw.evaluate(home, 1060.0)
+    assert code == 0
+
+
+def test_running_wake_is_named_and_lock_is_held(dw, tmp_path):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote, wake_pid=os.getpid())
+    # A running wake holds the quiet lock SHARED; the exclusive probe then cannot succeed.
+    holder = (home / "dispatch" / ".dispatch.lock").open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_SH)
+    try:
+        code, lines = dw.evaluate(home, 1100.0)
+    finally:
+        holder.close()
+    assert code == 0
+    assert any("quiet lock: held" in ln for ln in lines)
+    assert any("holds: genome pid" in ln for ln in lines)
+
+
+def test_dead_wake_pid_is_not_named(dw, tmp_path):
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    home = make_home(tmp_path, wake_pid=child.pid)
+    code, lines = dw.evaluate(home, 1000.0)
+    assert code == 0
+    assert not any("holds:" in ln for ln in lines)
+
+
+def test_unreadable_lock_is_unknown(dw, tmp_path):
+    home = make_home(tmp_path)
+    (home / "dispatch" / ".dispatch.lock").unlink()
+    code, _ = dw.evaluate(home, 1000.0)
+    assert code == 3
+
+
+def test_missing_created_at_is_unknown(dw, tmp_path):
+    home = make_home(tmp_path, promote={"phase": "waiting-for-wakes", "sha": "ab"})
+    code, _ = dw.evaluate(home, 1000.0)
+    assert code == 3

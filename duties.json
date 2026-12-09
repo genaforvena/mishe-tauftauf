@@ -2257,6 +2257,27 @@
       "replaces": []
     },
     {
+      "name": "dispatch-wait",
+      "command": [
+        "{python}",
+        "{repo}/checks/dispatch-wait.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "genome",
+      "covers": "a live promotion waiting in waiting-for-wakes on the dispatch quiet lock: GREEN while it waits under 15 minutes or none waits, AMBER (exit 1) at 15 to 45 minutes, RED (exit 2) beyond 45 minutes; names the running wakes (role, key, pid, elapsed) that hold the lock; UNKNOWN when the dispatch store or lock cannot be read",
+      "replaces": []
+    },
+    {
       "name": "review-backlog",
       "command": [
         "{python}",
