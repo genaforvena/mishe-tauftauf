@@ -250,6 +250,65 @@ def test_an_invalid_record_reads_unknown(tmp_path: Path) -> None:
     assert not out.exists()
 
 
+def test_a_bare_top_with_no_disposition_is_reported_as_a_gap(
+        tmp_path: Path) -> None:
+    """A bare top is a leaf too: 'gamma' is never named and has no reason."""
+    release = tmp_path / "releases" / _SHA
+    src = release / "src" / "mishe_tauftauf"
+    src.mkdir(parents=True)
+    (src / "__init__.py").write_text("", encoding="utf-8")
+    (src / "cli.py").write_text('''\
+import argparse
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="mishe-tauftauf")
+    sub = p.add_subparsers()
+    sub.add_parser("gamma")
+    return p
+''', encoding="utf-8")
+    home = _home(tmp_path, release)
+    root = _corpus(tmp_path)
+    out = tmp_path / "coverage.json"
+
+    done = _run(home, root, out)
+
+    assert done.returncode == 0, done.stderr
+    assert "gamma (bare top)" in done.stdout
+    record = json.loads(out.read_text(encoding="utf-8"))
+    assert record["bare_tops_strict_zero"] == ["gamma"]
+    assert record["bare_tops_undispositioned"] == ["gamma"]
+
+
+def test_a_dispositioned_bare_top_is_not_a_gap(tmp_path: Path) -> None:
+    """`dispatch-receipt` is a bare top whose reason is recorded by name."""
+    release = tmp_path / "releases" / _SHA
+    src = release / "src" / "mishe_tauftauf"
+    src.mkdir(parents=True)
+    (src / "__init__.py").write_text("", encoding="utf-8")
+    (src / "cli.py").write_text('''\
+import argparse
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="mishe-tauftauf")
+    sub = p.add_subparsers()
+    sub.add_parser("dispatch-receipt")
+    return p
+''', encoding="utf-8")
+    home = _home(tmp_path, release)
+    root = _corpus(tmp_path)
+    out = tmp_path / "coverage.json"
+
+    done = _run(home, root, out)
+
+    assert done.returncode == 0, done.stderr
+    assert "dispatch-receipt (bare top)" not in done.stdout
+    record = json.loads(out.read_text(encoding="utf-8"))
+    assert record["bare_tops_strict_zero"] == ["dispatch-receipt"]
+    assert record["bare_tops_undispositioned"] == []
+
+
 def _repo_book(tmp: Path) -> Path:
     """A repository whose committed book names ``alpha one`` only."""
     repo = tmp / "repo"

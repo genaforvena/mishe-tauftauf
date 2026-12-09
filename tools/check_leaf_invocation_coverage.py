@@ -382,6 +382,10 @@ def audit(root: Path, src: Path, corpus: dict[str, str] | None = None) -> dict:
                           if inv in DISPOSITIONS},
         "undispositioned": [inv for inv in zero if inv not in DISPOSITIONS],
         "bare_tops_strict_zero": tops_zero,
+        # A bare top has no `top sub` row to carry a reason, so it is looked
+        # up by its own name: `dispatch-receipt` is the whole command.
+        "bare_tops_undispositioned": [t for t in tops_zero
+                                      if t not in DISPOSITIONS],
     }
 
 
@@ -493,6 +497,8 @@ def main(argv=None) -> int:
     print("uncovered leaf invocations with no disposition — a naming gap:")
     for inv in result["undispositioned"]:
         print(f"  {inv}")
+    for top in result["bare_tops_undispositioned"]:
+        print(f"  {top} (bare top)")
     print(f"bare tops never named in the corpus: "
           f"{' '.join(result['bare_tops_strict_zero']) or '(none)'}")
     if working is not None:
