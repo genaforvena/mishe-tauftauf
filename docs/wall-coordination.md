@@ -263,9 +263,9 @@ The two files contain nonempty JSON argument arrays for relevant checks and an
 actual-consumer probe. Every change uses the same committed promotion, automatic
 rollback on failed observation, and asynchronous review. A review outage remains
 pending evidence and does not block delivery; `review-backlog` publishes that
-backlog (RED once any delivered release owes a review — the detail carries the
-count, the next retry rung and the newest reviewer failure reason, and names the
-records that cannot recover on their own), because the ladder that keeps an
+count, the next retry rung and the newest reviewer failure reason, names the
+records that cannot recover on their own, and counts the inconclusive ones nothing
+re-runs), because the ladder that keeps an
 outage survivable otherwise hides it. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
 its producer unit, so an owed review is RED.
@@ -313,7 +313,9 @@ a scheduled follow-up owed to a role at a due time or on a signal condition — 
 the owner to decide a concrete fix or a revert within six hours) or
 `inconclusive` (the reviewer answered `unknown` because essential evidence was
 missing — that gap is recorded, and it asks nobody to repair what the reviewer
-never alleged). The review reads the scoped release diff for concrete
+never alleged; it stays owed: `release review` accepts an explicit re-run of the
+same request, but nothing schedules one, so `review-backlog` lists these records
+as re-runnable but unscheduled). The review reads the scoped release diff for concrete
 source defects; it is evidence after the pin has moved, never a gate that holds it.
 Telling the owner is a secondary effect: when the intention or the chat tape
 fails, the record still keeps the verdict and carries `review_notice_error`, so
