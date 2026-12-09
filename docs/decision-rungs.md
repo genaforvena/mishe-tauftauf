@@ -19,7 +19,9 @@ Terms used below:
 - **Proposed label**: the model's offered answer on an escalation row, kept as evidence but never used to decide the commit. **Final label**: the label a mind records on that same row once it settles the escalation; the pairing is what a later threshold calibration can use.
 - **Signal** and **duty**: a published reading, whose state is `OK` while fresh, and the periodic check that gives it a verdict, GREEN, RED or UNKNOWN. See [wall coordination](wall-coordination.md).
 - **Ack** and **cursor**: a subscriber's ack moves its cursor past a commit, so that commit is not delivered to it again.
-- **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`, `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`). When the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only commits are skipped (`pub_verdict`), so neither one owes pub a read. Docs-only means every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`); a commit that also touches `src`, `tools` or `duties` still counts.
+- **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`, `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`).
+- **Docs-only**: every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`). A commit that also touches `src`, `tools` or `duties` is not docs-only.
+- **Pub skip**: when the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only commits are skipped (`pub_verdict`), so neither one owes pub a read.
 
 Four more exact System 0 path rules, replayed from the 1811-row ledger on 2026-11-30,
 each with two unanimous model answers and no router, guard, pin or wake write:

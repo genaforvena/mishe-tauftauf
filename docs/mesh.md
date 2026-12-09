@@ -136,7 +136,9 @@ also requires the trip to be at least ten minutes old. Each restore for the same
 reason in the past three hours doubles that age, up to one hour, so a repeating
 fault slows revival without ending it. An emergency latch requires host-side
 action. After its own successful rearm, revive starts this plant's producers
-whose last condition evaluation failed on the trip file. When it cannot read
+whose last condition evaluation failed on the trip file, except those whose
+timer is still active: those run again within one period on their own, and an
+extra start would spend the host's start limit. When it cannot read
 that evidence, the producers wait for their timers and revive returns an
 undecidable result. `plant-mishe-revive.service` follows the moving pin,
 `runtime/current`. To tell which revive code can run, inspect its loaded
