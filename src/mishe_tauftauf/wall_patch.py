@@ -776,8 +776,11 @@ def symbol_context(home, record):
                     windows.append(f"{rel}:{line + 1}\n" + "\n".join(lines[low:high]))
         if windows:
             callers.append((f"callers:{symbol}", caller_source, "\n---\n".join(windows)))
-            if sites > len(windows):
-                truncated.append(f"callers:{symbol}")
+        if sites > len(windows):
+            # Also when the total cap left zero windows: `sites > 0` is the fact
+            # that matters, and a silent symbol would let context_complete read
+            # true with its caller evidence missing (review of cad4feedb).
+            truncated.append(f"callers:{symbol}")
         elif symbol in removed:
             # A removed name with no surviving reference is evidence, not silence:
             # say the search ran so the reviewer does not assume unseen callers.

@@ -1867,3 +1867,29 @@ def test_total_caller_cap_keeps_room_for_later_symbols(tmp_path, monkeypatch):
     context = wall_patch.symbol_context(home, record)
     assert context["modules"]["callers:WEDGE_LIMIT"]["text"].count("tests/test_many.py:") == 3
     assert "callers:WEDGE_LIMIT" in context["truncated"]
+
+
+def test_caller_cap_exhausted_names_a_symbol_with_no_windows(tmp_path, monkeypatch):
+    # A symbol reached after the total cap is spent keeps zero windows. It still
+    # has call sites, so it must be named truncated: dropping it silently made
+    # the evidence look complete (review of cad4feedb).
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_many.py").write_text(
+        "from mishe_tauftauf import example\n"
+        + "".join(f"print(example.WEDGE_LIMIT, {n})\n" for n in range(5))
+        + "print(example.FIRST)\n")
+    old = "WEDGE_LIMIT = 3\nFIRST = 1\n"
+    new = "WEDGE_LIMIT = 4\nFIRST = 2\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    monkeypatch.setattr(wall_patch, "CALLER_SITES", 5)
+    monkeypatch.setattr(wall_patch, "CALLER_TOTAL_SITES", 1, raising=False)
+    context = wall_patch.symbol_context(home, record)
+    labels = [label for label in context["modules"] if label.startswith("callers:")]
+    assert labels == ["callers:FIRST"], labels
+    assert "callers:WEDGE_LIMIT" in context["truncated"]
