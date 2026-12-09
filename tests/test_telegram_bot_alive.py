@@ -245,6 +245,29 @@ def test_retired_detection_needs_the_drop_in_file(tmp_path):
     assert REAL_RETIRED_DROPIN(config_dir=tmp_path) is True
 
 
+def test_retired_but_active_unit_is_red_and_never_restarted(monkeypatch, tmp_path):
+    """Review finding 2026-12-09 on 03480f2b: a retired unit that is active (for example
+    started by hand) shares the token with its replacement. It must read RED, not GREEN,
+    and the bounded restart must not run on a retired unit."""
+    restarts = []
+    running = {"ActiveState": "active", "MainPID": "5151", "Result": "success"}
+    monkeypatch.setattr(check, "unit_state", lambda unit=check.UNIT: running)
+    monkeypatch.setattr(check, "read_heartbeat", lambda path: FRESH)
+    monkeypatch.setattr(check, "subprocess", SimpleNamespace(
+        run=lambda *a, **kw: restarts.append(a[0]),
+        SubprocessError=subprocess.SubprocessError))
+    dropin_dir = tmp_path / "cfg" / "ilya-telegram-bot.service.d"
+    dropin_dir.mkdir(parents=True)
+    (dropin_dir / check.RETIRED_DROPIN).write_text("[Service]\nExecCondition=/bin/false\n")
+    monkeypatch.setattr(check, "retired_dropin",
+                        lambda unit=check.UNIT: REAL_RETIRED_DROPIN(unit, tmp_path / "cfg"))
+    monkeypatch.setattr(sys, "argv", ["telegram-bot-alive.py", "--home", str(tmp_path / "home")])
+
+    assert check.main() == 2
+    assert restarts == []
+    assert check.evaluate(running, FRESH, NOW, retired=True)[0] == 2
+
+
 def test_inactive_unit_without_retirement_is_still_red():
     dead = {"ActiveState": "inactive", "MainPID": "0", "Result": "exec-condition"}
     assert check.evaluate(dead, None, NOW, retired=False)[0] == 2

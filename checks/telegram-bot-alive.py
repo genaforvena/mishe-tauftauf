@@ -7,8 +7,10 @@ GREEN:  ilya-telegram-bot.service is active and the bot's heartbeat is fresh,
         or the unit is deliberately retired (its replacement drop-in exists:
         the tgft-train-clone-bot now owns the shared token and the old unit is
         held inactive by ExecCondition=/bin/false). A retired unit is never
-        restarted.
-RED:    the unit is not active, or the poll loop stopped writing a fresh heartbeat.
+        restarted, and it is GREEN only while held inactive: an active retired
+        unit may share the token with its replacement, so it reads RED.
+RED:    the unit is not active, or the poll loop stopped writing a fresh heartbeat,
+        or a retired unit is running.
 UNKNOWN: systemd or the heartbeat cannot be read at all.
 
 A RED gets at most RESTART_MAX restarts in RESTART_WINDOW, recorded in the heal
@@ -87,6 +89,11 @@ def evaluate(state: dict, heartbeat: dict | None, now: float,
     declared exit-code contract.
     """
     if retired:
+        # Held inactive on purpose. An active retired unit means a second
+        # poller may share the token: RED, but never restarted (see main()).
+        if state.get("ActiveState") == "active":
+            return 2, (f"unit {unit} is retired but active ({state.get('MainPID', '?')}); "
+                       "a held-inactive unit must not run beside its replacement")
         return 0, f"unit {unit} retired on purpose (replaced by tgft-train-clone-bot); not restarted"
     main_pid = str(state.get("MainPID", "0"))
     if state.get("ActiveState") != "active" or not main_pid.isdigit() or main_pid == "0":
@@ -141,6 +148,9 @@ def main() -> int:
     code, reason = evaluate(state, heartbeat, now, args.unit, retired)
     heal = read_heal(heal_path)
 
+    if code == 2 and retired:
+        print(f"VERDICT: RED {reason} (retired unit: no restart)")
+        return 2
     if code == 2 and restart_budget(heal, now) > 0:
         heal.setdefault("restarts", []).append(now)
         write_heal(heal_path, heal)
