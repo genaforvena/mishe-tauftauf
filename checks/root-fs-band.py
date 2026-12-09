@@ -15,7 +15,9 @@ The line also names swap-out and swap-in across the window from the probe's own 
 samples, so a rising band during paging can be told from one on a dirty inode.
 The line also names the plant slice subtree's memory.high reclaim across the window, from the
 probes' own memory.events counter, with its rate: the counter is hierarchical, so it names
-descendant throttle, not the slice reaching its cap, and it is context rather than a cause.
+descendant throttle, not the slice reaching its cap. It also names live units under the slice
+that sit near their own memory.high, with their local high count, because those are the
+reclaim's owner: 2026-12-09 a wake unit sat at its 1.5 GiB high while every other leaf read 0.
 The pressure medians are host-wide PSI, so a neighbour's reclaim appears in them too.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
@@ -118,9 +120,9 @@ def reclaim_detail(records: list[dict], now: float) -> str:
     throttled, not that the slice hit its cap. It is context, not a cause: over the 6 h to
     2026-12-09 22:10Z the per-minute delta had median ~1500 even in minutes with no slow
     probe, and slow-probe minutes were 36% of the top reclaim quartile against 32.5% of the
-    rest, so the counter alone does not separate band minutes. Read it beside the probe
-    pressure medians: a band whose pressure is io, not memory, while this climbs is not our
-    throttle. The row's untagged ``mem_high`` is the dual-probe unit's leaf and is not used.
+    rest, so the counter alone does not separate band minutes. ``throttled_units_detail``
+    names the owner separately: read it beside this delta, since a neighbour's pressure
+    appears in the medians while only a unit under our slice appears there.
     Unmeasured when no sample brackets the window: samples exist only on slow rows (median
     gap 31 s, p90 615 s over the last 6 h), so most quiet minutes print unmeasured rather
     than zero. A counter reset is reported as unmeasured too.
@@ -143,6 +145,65 @@ def reclaim_detail(records: list[dict], now: float) -> str:
 
 
 
+THROTTLE_WARN_SHARE = 0.5
+"""A live unit using more than this share of its own ``memory.high`` is named as the reclaim's owner."""
+
+
+def plant_slice() -> Path:
+    """The plant slice's cgroup directory, from this process's own cgroup path."""
+    for line in Path("/proc/self/cgroup").read_text().splitlines():
+        if line.startswith("0::"):
+            head, sep, _ = line.split("::", 1)[1].strip().partition("/mishe-plants.slice")
+            if sep:
+                return Path("/sys/fs/cgroup") / (head + "/mishe-plants.slice").lstrip("/")
+    raise OSError("this process is not under mishe-plants.slice")
+
+
+def throttled_units(slice_dir: Path, warn: float = THROTTLE_WARN_SHARE) -> list[dict]:
+    """Live units under the slice at or above ``warn`` of their own ``memory.high``.
+
+    A leaf counts only while it still has a process: systemd leaves a finished oneshot's
+    cgroup behind with whatever value it held at exit (2026-12-09 22:38Z: a dead
+    mishe-wake@system1.service leaf still read 1.61 GB until it was removed).
+    """
+    rows = []
+    for leaf in sorted(slice_dir.iterdir()):
+        try:
+            high = int((leaf / "memory.high").read_text().strip())
+            current = int((leaf / "memory.current").read_text().strip())
+            if not (leaf / "cgroup.procs").read_text().split():
+                continue
+            local = next(int(line.split()[1]) for line in
+                         (leaf / "memory.events.local").read_text().splitlines()
+                         if line.startswith("high "))
+        except (OSError, ValueError, StopIteration):
+            continue
+        if high > 0 and current >= warn * high:
+            rows.append({"unit": leaf.name, "share": current / high, "current": current,
+                         "high": high, "local": local})
+    return sorted(rows, key=lambda r: r["share"], reverse=True)
+
+
+def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE_WARN_SHARE) -> str:
+    """Name the live units that own the slice's reclaim, or say none is near its throttle.
+
+    The slice's ``memory.events`` high is hierarchical and names no owner; this reads each
+    leaf instead. Evidence 2026-12-09 22:36Z: mishe-wake@system1.service at 1.61 GB of
+    1610612736 with local high 5892 and climbing while every other leaf read 0. An
+    unreadable slice is unmeasured, never "no throttle".
+    """
+    try:
+        rows = throttled_units(slice_dir or plant_slice(), warn)
+    except OSError as exc:
+        return f"; throttled under slice: unmeasured ({exc})"
+    if not rows:
+        return f"; throttled under slice: none at {warn:.0%} of high"
+    named = ", ".join(f"{r['unit']} at {r['current'] / 2**20:.0f}MiB of {r['high'] / 2**20:.0f}MiB "
+                      f"high (local high {r['local']})" for r in rows[:3])
+    more = f" and {len(rows) - 3} more" if len(rows) > 3 else ""
+    return f"; throttled under slice: {named}{more}"
+
+
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))]
     if not seen:
@@ -153,7 +214,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
             f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now)
-            + reclaim_detail(records, now) + pressure_detail(records, now))
+            + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]

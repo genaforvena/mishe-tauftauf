@@ -195,3 +195,42 @@ def test_stale_log_is_undecidable_not_ok():
 
 def test_no_root_records_is_undecidable():
     assert mod.evaluate([{"dir": "var-tmp", "at": NOW - 1, "event": "minute"}], NOW)[0] == 3
+
+
+def slice_leaf(root, name, high, current, local, procs="1234\n"):
+    leaf = root / name
+    leaf.mkdir(parents=True)
+    (leaf / "memory.high").write_text(str(high), encoding="utf-8")
+    (leaf / "memory.current").write_text(str(current), encoding="utf-8")
+    (leaf / "memory.events.local").write_text(f"low 0\nhigh {local}\nmax 0\n", encoding="utf-8")
+    (leaf / "cgroup.procs").write_text(procs, encoding="utf-8")
+    return leaf
+
+
+def test_throttled_units_names_the_leaf_at_its_high_and_skips_idle_ones(tmp_path):
+    # 2026-12-09 22:36Z: mishe-wake@system1.service sat at 1.61 GB of its 1.5 GiB high with
+    # local high 5892 and climbing while every other leaf read 0. The slice's hierarchical
+    # counter names no owner, so the line must name the leaf itself.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@system1.service", 1610612736, 1610625024, 5892)
+    slice_leaf(slice_dir, "mishe-audio-listener.service", 1073741824, 98_000_000, 0)
+    detail = mod.throttled_units_detail(slice_dir)
+    assert "mishe-wake@system1.service at 1536MiB of 1536MiB high (local high 5892)" in detail
+    assert "audio-listener" not in detail
+
+
+def test_a_dead_oneshot_leaf_still_holding_memory_is_not_named(tmp_path):
+    # 22:38Z: a finished wake's cgroup stayed behind at 1.61 GB until systemd removed it.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@system1.service", 1610612736, 1610625024, 5892, procs="")
+    assert "none at 50% of high" in mod.throttled_units_detail(slice_dir)
+
+
+def test_a_leaf_under_half_its_high_is_not_named(tmp_path):
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@health.service", 1610612736, 700_000_000, 3)
+    assert "none at 50% of high" in mod.throttled_units_detail(slice_dir)
+
+
+def test_an_unreadable_slice_is_unmeasured_not_no_throttle(tmp_path):
+    assert "unmeasured" in mod.throttled_units_detail(tmp_path / "missing")
