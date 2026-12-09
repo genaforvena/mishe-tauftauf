@@ -1724,3 +1724,34 @@ passes, including the persistence, extend and discarded-record verification
 cases. Disposition: committed and pushed; delivery is the strong path (this
 changes the live read of a shipped consumer), so it goes through the release
 request with its activation, observation and revert plan.
+
+### 10.120 The Rust fold cannot be re-wired until verification moves with it: fold ~1.8, verify ~1.1 CPU-s (2026-12-09, pin 9b26508d4)
+
+Reconciled first: pin `9b26508d4` (last wake's fix) was already live at
+17:26Z, and its release bytes match the checkout (`feed.py` sha256 `5b7f8f5e…`).
+The review of `86bf6385f` was right: the Rust fold streamed back only view
+entries, so records cited only by pruned entries went unverified.
+
+A reviewer measured the refused path at about 53% less CPU (3.20 vs 6.49–6.97
+CPU-s), so the question this wake asked was whether that win can be kept with
+full verification. On a scratch copy of the live tape and a copied records
+store (`/tmp/rp-ab-3265644`, 310,978 entries):
+
+- `role_entries('genome', _force_full=True)`, the live pin: 4.38 / 4.07 / 3.53
+  CPU-s (process time), same view digest, 370,316 KB maxrss; `/usr/bin/time`
+  with children: 5.43 user + 1.83 sys, 91,632 KB.
+- Same read split by stage: framing 1.12, plus the verification pass 2.22,
+  plus the Python fold 4.02 CPU-s. The fold is ≈1.8 CPU-s.
+- `mishe-role-view` alone (fold, then a second tape pass for view bodies):
+  0.84 user + 2.06 sys = 2.90 CPU-s, 41,676 KB.
+- 198,167 of the 310,978 entries carry a `[record]` reference, so 64% of the
+  stream needs verification. The records child is the sys share.
+
+Decision: the fold is a large share but not the only cost, and streaming all
+entries from Rust back to Python would add IPC that the fold saves. The next
+useful shape is one Rust pass that frames, folds and verifies through the
+`mishe-records` crate (shared code, one rules implementation) and returns the
+view plus the verification result. That is a protocol change (strong path,
+fresh review, activation, revert, reapply). Until it exists, the Python fold
+stays and the measured cost is the price above, not an unmeasured regression.
+`mishe-role-view` stays unwired in history.
