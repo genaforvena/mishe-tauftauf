@@ -284,8 +284,9 @@ execution boundary and leave concrete continuation. Critical verification belong
 inside the initiative; use peer messages for action, transfer, material impact or
 unresolved disagreement. Every change takes one path: checks, a scoped commit, the pin (`runtime/current`) moves to that commit, and the move is observed with automatic rollback on a failed observation. The [getting-started page](getting-started.md#how-a-change-lands) states the same path in full; keep it there, not here. Review by a non-author is asynchronous for ordinary changes; high-impact changes keep deterministic activation, revert and reapply checks. See [Wall coordination](wall-coordination.md).
 
-The pane runtime was removed in `943276d9`: `mishe` exposes no `plant` or `view`
-command. The live tmux role windows are not part of the CLI. They are fed by the site-local
+The pane runtime was removed in `943276d9`: `mishe` has no `plant` command. The
+read-only `mishe view ROLE [--follow]` (added after that removal, in `89d59f023`)
+renders one role's plant view in a terminal. The live tmux role windows are not part of the CLI. They are fed by the site-local
 view-host (not part of the shipped tree), which runs
 `mishe_tauftauf.plant_view --output --log --follow` for each window. The same renderer
 backs the on-demand read below. Evidence is read on demand as well. `mishe pain read ROLE --launcher dashboard`
