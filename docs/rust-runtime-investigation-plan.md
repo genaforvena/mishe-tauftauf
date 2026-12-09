@@ -1355,8 +1355,7 @@ tape (274,166,838 bytes, `/tmp/snap-home/chat.log`) so both readers saw the
 same bytes.
 
 - Python, `feed.Feed(home).entries(verify_records=False)`: 310,777 entries,
-  1,453 CPU-s ... i.e. **1.453 CPU-s** (a repeat measured 1.31-1.62 across the
-  loaded host).
+  **1.453 CPU-s** (repeats measured 1.31-1.62 across the loaded host).
 - Rust prototype `direct` mode (read the tape, frame it, parse the header,
   build the entry structs, no `mishe-tape` child): 310,777 entries,
   body_bytes 242,940,377, **0.36-0.39 s parse** plus 0.19-0.29 s file read,
