@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "telegram_bot_alive", ROOT / "checks" / "telegram-bot-alive.py"
@@ -20,6 +22,13 @@ spec = importlib.util.spec_from_file_location(
 check = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = check
 spec.loader.exec_module(check)
+REAL_RETIRED_DROPIN = check.retired_dropin
+
+@pytest.fixture(autouse=True)
+def no_real_retirement_drop_in(monkeypatch):
+    # The live host carries the retirement drop-in; isolate every test from it.
+    monkeypatch.setattr(check, "retired_dropin", lambda unit=check.UNIT: False)
+
 
 NOW = 10_000.0
 ACTIVE = {"ActiveState": "active", "MainPID": "4242", "Result": "success"}
@@ -205,3 +214,37 @@ def test_malformed_heartbeat_file_is_unknown_and_never_restarts(monkeypatch, tmp
 
     assert check.main() == 3
     assert restarts == []
+
+
+def test_retired_unit_is_green_and_never_restarted(monkeypatch, tmp_path):
+    """Operator 2026-12-09: the clone bot holds the token; the old unit is held inactive
+    by a drop-in on purpose. A routine restart must not run and the duty must stay GREEN."""
+    dead = {"ActiveState": "inactive", "MainPID": "0", "Result": "exec-condition"}
+    restarts = []
+    monkeypatch.setattr(check, "unit_state", lambda unit=check.UNIT: dead)
+    monkeypatch.setattr(check, "read_heartbeat", lambda path: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(check, "subprocess", SimpleNamespace(
+        run=lambda *a, **kw: restarts.append(a[0]),
+        SubprocessError=subprocess.SubprocessError))
+    dropin_dir = tmp_path / "cfg" / "ilya-telegram-bot.service.d"
+    dropin_dir.mkdir(parents=True)
+    (dropin_dir / check.RETIRED_DROPIN).write_text("[Service]\nExecCondition=/bin/false\n")
+    monkeypatch.setattr(check, "retired_dropin",
+                        lambda unit=check.UNIT: REAL_RETIRED_DROPIN(unit, tmp_path / "cfg"))
+    monkeypatch.setattr(sys, "argv", ["telegram-bot-alive.py", "--home", str(tmp_path / "home")])
+
+    assert check.main() == 0
+    assert restarts == []
+
+
+def test_retired_detection_needs_the_drop_in_file(tmp_path):
+    assert REAL_RETIRED_DROPIN(config_dir=tmp_path) is False
+    (tmp_path / "ilya-telegram-bot.service.d").mkdir()
+    assert REAL_RETIRED_DROPIN(config_dir=tmp_path) is False
+    (tmp_path / "ilya-telegram-bot.service.d" / check.RETIRED_DROPIN).write_text("x")
+    assert REAL_RETIRED_DROPIN(config_dir=tmp_path) is True
+
+
+def test_inactive_unit_without_retirement_is_still_red():
+    dead = {"ActiveState": "inactive", "MainPID": "0", "Result": "exec-condition"}
+    assert check.evaluate(dead, None, NOW, retired=False)[0] == 2

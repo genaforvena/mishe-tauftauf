@@ -3,7 +3,11 @@
 
 Exit codes (duty contract): 0 GREEN, 2 RED, 3 cannot tell.
 
-GREEN:  ilya-telegram-bot.service is active and the bot's heartbeat is fresh.
+GREEN:  ilya-telegram-bot.service is active and the bot's heartbeat is fresh,
+        or the unit is deliberately retired (its replacement drop-in exists:
+        the tgft-train-clone-bot now owns the shared token and the old unit is
+        held inactive by ExecCondition=/bin/false). A retired unit is never
+        restarted.
 RED:    the unit is not active, or the poll loop stopped writing a fresh heartbeat.
 UNKNOWN: systemd or the heartbeat cannot be read at all.
 
@@ -27,6 +31,7 @@ MAX_HEARTBEAT_AGE = 180
 RESTART_WINDOW = 30 * 60
 RESTART_MAX = 2
 SHOW_PROPS = ("ActiveState", "MainPID", "Result", "ActiveEnterTimestamp")
+RETIRED_DROPIN = "zz-replaced-by-clone.conf"
 
 
 def unit_state(unit=UNIT, runner=subprocess.run):
@@ -41,6 +46,12 @@ def unit_state(unit=UNIT, runner=subprocess.run):
     return dict(
         line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
     )
+
+
+def retired_dropin(unit=UNIT, config_dir: Path | None = None) -> bool:
+    """True when the operator's replacement drop-in holds the unit inactive on purpose."""
+    base = config_dir or Path.home() / ".config" / "systemd" / "user"
+    return (base / f"{unit}.d" / RETIRED_DROPIN).is_file()
 
 
 def read_heartbeat(path: Path) -> dict:
@@ -68,13 +79,15 @@ def write_heal(path: Path, state: dict) -> None:
 
 
 def evaluate(state: dict, heartbeat: dict | None, now: float,
-             unit: str = UNIT) -> tuple[int, str]:
+             unit: str = UNIT, retired: bool = False) -> tuple[int, str]:
     """Pure verdict from a systemd snapshot and a heartbeat reading.
 
     Never raises on a malformed snapshot or heartbeat: an unreadable input is
     UNKNOWN (3) or not-active (2), never an uncaught traceback outside the
     declared exit-code contract.
     """
+    if retired:
+        return 0, f"unit {unit} retired on purpose (replaced by tgft-train-clone-bot); not restarted"
     main_pid = str(state.get("MainPID", "0"))
     if state.get("ActiveState") != "active" or not main_pid.isdigit() or main_pid == "0":
         return 2, f"unit {unit} is not active ({state.get('ActiveState', 'unknown')})"
@@ -113,6 +126,7 @@ def main() -> int:
     heal_path = args.state or args.home / "health" / "ilya-telegram-bot-heal.json"
     now = time.time()
 
+    retired = retired_dropin(args.unit)
     try:
         state = unit_state(args.unit)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -124,7 +138,7 @@ def main() -> int:
     except (OSError, ValueError, TypeError, KeyError):
         heartbeat = None
 
-    code, reason = evaluate(state, heartbeat, now, args.unit)
+    code, reason = evaluate(state, heartbeat, now, args.unit, retired)
     heal = read_heal(heal_path)
 
     if code == 2 and restart_budget(heal, now) > 0:
@@ -140,7 +154,7 @@ def main() -> int:
                 heartbeat = read_heartbeat(heartbeat_path)
             except (OSError, ValueError, TypeError, KeyError):
                 heartbeat = None
-            code, reason = evaluate(state, heartbeat, time.time(), args.unit)
+            code, reason = evaluate(state, heartbeat, time.time(), args.unit, retired)
             reason = "after bounded restart: " + reason
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"HEAL restart failed: {exc}")
