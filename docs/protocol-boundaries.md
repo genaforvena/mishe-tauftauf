@@ -164,6 +164,14 @@ it as an attribute of a package submodule (`early_floor._own_cgroup` after
 (`monkeypatch.setattr(mod, "name", ...)`). A file that uses the bare name without
 importing it does not count.
 
+Each changed name's call sites are sent as bounded windows (two lines either
+side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). A name with more
+sites keeps only the first ones and is named in `truncated`, which makes
+`context_complete` false; at 60 the changed `main` of 7fd9252b had 109 sites and
+its review came back `unknown`, while 200 sites fit the same request budget. The
+cap is a count of windows, not bytes, so the request-size pruning above still
+applies after it.
+
 Each changed entry also carries its full after-text beside the diff
 when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (131 072 bytes, raised from
 65 536 by cf61c3faf); a larger file keeps only the diff, because the diff already holds
