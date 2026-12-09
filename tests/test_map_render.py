@@ -447,6 +447,29 @@ def test_rssi_known_stale_vector_says_stale_not_missing(tmp_path):
     assert "no redmi10 rssi" not in text
 
 
+def test_rssi_unavailable_vector_names_the_phone_not_a_missing_row(tmp_path):
+    # rssi_table.py writes rssi "UNAVAILABLE" when the phone's newest row says it is
+    # disconnected. The vector was read; the line must not blame the table for a
+    # phone-side fact, and must keep the phone's own reason visible.
+    import json
+    site = _site(tmp_path, _activity({}))
+    mapdir = Path(site) / "senses" / "map"
+    mapdir.mkdir(parents=True, exist_ok=True)
+    stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    (mapdir / "rssi-table.json").write_text(json.dumps(
+        {"generated_at": stamp, "vantages": [
+            {"vantage": "redmi10", "rssi": "UNAVAILABLE", "rssi_age_s": 27.9,
+             "phone_stamp_lag_s": 24.5, "reason": "phone reports disconnected"}]}))
+    (mapdir / "label-rssi-vectors.json").write_text(json.dumps({"moments": []}))
+    state, _ = _render(site)
+    text = state["rssi"]["text"]
+    assert state["rssi"]["state"] == "UNKNOWN"
+    assert "unavailable" in text and "phone reports disconnected" in text
+    assert "no redmi10 rssi" not in text
+    twin = " ".join((Path(site) / "senses" / "map" / "apartment-map.txt").read_text().split())
+    assert "unavailable" in twin and "phone reports disconnected" in twin
+
+
 FLOORPLAN_FIXTURE = {
     "written_utc": "2026-11-12T19:50Z",
     "total_area_m2": {"value": 55, "provenance": "given"},

@@ -76,6 +76,12 @@ def live_vector(path, now):
     age_gen = (now - gen_t).total_seconds()
     phone = next((v for v in doc.get("vantages", []) if v.get("vantage") == "redmi10"), None)
     rssi = phone.get("rssi") if phone is not None else None
+    if phone is not None and rssi == "UNAVAILABLE":
+        # rssi_table.py writes this when the phone's own newest row reports it
+        # disconnected: the vector exists and was read, but there is no dBm value.
+        # Calling it "no redmi10 rssi" would blame the table for a phone-side fact.
+        return dict(unknown, reason="redmi10 rssi unavailable: %s"
+                    % (phone.get("reason") or "no reason given"), rssi_age_s=phone.get("rssi_age_s"))
     if phone is not None and rssi == "UNKNOWN":
         # rssi_table.py writes a known-stale vector as rssi "UNKNOWN" with its reason;
         # that is not the same as having no redmi10 vantage at all.
