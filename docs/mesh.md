@@ -81,7 +81,8 @@ unobserved, so the previous reading ages out instead of passing. A systemd unit
 (a service or timer that systemd, Linux's service manager, runs) already in its
 `failed` state is still RED immediately, even when its restart
 counter is frozen and there is no comparable sample. The check also samples the
-plant slice's (`mishe-plants.slice`, the systemd group that holds the plant's processes) `memory.events` `oom_kill` counter: a rise records OOM kills among
+plant slice's (`mishe-plants.slice`, the systemd group that holds the plant's processes)
+`memory.events` `oom_kill` counter: a rise records OOM kills among
 processes in the slice during the observation window. The hierarchical counter
 includes any kind of OOM killer; it does not identify a victim, prove a particular
 restart was caused by OOM, or say whether the OOM was memcg-local. If the counter
@@ -446,7 +447,8 @@ Output receipts distinguish actual Git commits and file artifacts from a wall
 rewrite or a claimed “changed” result. Shared author identity does not establish
 which mind made a commit. The bounded useful-work experiment (a fixed 24-hour
 trial window, run by `work_trial.py`, whose deterministic producer writes a checkpoint at six hours and
-another at 24 hours and tells the steward each time) reports these facts at those two checkpoints; missing usage and unbound check timings stay UNKNOWN,
+another at 24 hours and tells the steward each time) reports these facts at those two checkpoints;
+missing usage and unbound check timings stay UNKNOWN,
 and a future report is not a result already achieved.
 
 See the [README](../README.md) for an introduction and setup, and
