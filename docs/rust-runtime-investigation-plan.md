@@ -1416,3 +1416,38 @@ including the natural-prose path), then `_role_fold` itself 0.291,
 `chat_protocol._decode` 0.186, `receipt_line` 0.106 and `entry_timestamp` 0.098.
 A fold slice must reproduce these regex semantics byte-exactly or not move.
 
+
+### 10.111 The framed-stream glue is 0.67 CPU-s of a 2.31 CPU-s warm read; a framing crate would not pay (2026-12-09)
+
+Reconciled first: the wake before this one (attempt 835) ended with no yield
+and only read-only commands (`sed`, `grep`, `cat` on `feed.py`). The checkout
+was clean apart from the peer's untracked `uv.lock`, and no pin or wall
+changed, so nothing there needs undoing.
+
+The framing itself is already Rust: `mishe-tape frames` writes the `E`/`F`
+records and the child's CPU is not in the Python figure. The Python-side glue
+is `_iter_streamed_feed` (header split, body read, UTF-8 decode, fact parse
+and `FeedEntry` construction).
+
+- Unprofiled warm read, two runs on the live tape, same process:
+  2.346 and 2.305 CPU-s, 66-71 MB peak RSS (`warm_read_unprofiled_20261209.py`).
+  cProfile inflated the same read to 6.06 s, about 2.6x.
+- Bare framed pass with no verification, five runs over 310,820 entries
+  (`stream_only_20261209.py`, load 2.3): 0.685, 0.738, 0.661, 0.668 and
+  0.643 CPU-s. The median is 0.67 CPU-s, about 29% of the warm read.
+
+Disposition: no crate for framing. A Rust framer that hands Python typed
+entries still pays `FeedEntry` construction in Python. The header parse and
+UTF-8 check are only part of the 0.67 CPU-s, so a faster reader would save a
+fraction of it. The 0.8 CPU-s stop line in the wall was defined for the
+combined glue (`_iter_streamed_feed` + `_verified_stream` + `write`). Only the
+first term is measured here. `_verified_stream` is generator overhead around
+`verify`, which is already Rust-backed. `write` (records-child dispatch) was
+not isolated, and it is the one open candidate: its profiled share was 0.54
+of 6.06 s (`feed.py:671`, `_child_for` at `feed.py:761`).
+
+Next measurement: isolate `write` plus `_child_for` on a forced fold, unprofiled,
+against the 0.67 CPU-s stream baseline above. If their combined cost is under
+0.8 CPU-s, stop the framing line. Otherwise rank `write` as the next seam and
+use the same differential digests (entries `3970f07d597418bb`, view
+`16e6b219a23518e1` live).
