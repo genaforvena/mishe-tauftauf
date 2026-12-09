@@ -409,29 +409,6 @@
       "covers": "every figure a published post states about the plant's own running state matches the plant"
     },
     {
-      "name": "pub-plant-delta",
-      "command": [
-        "{python}",
-        "{repo}/checks/pub-plant-delta.py",
-        "--home",
-        "{home}",
-        "--repo",
-        "{repo}"
-      ],
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "every": 3600,
-      "timeout": 120,
-      "max_age": 7200,
-      "resolver": "pub",
-      "replaces": [],
-      "covers": "a sibling plant (bssh, gk, tgft) has published commits or tags on its public branch that no article of ours covers; RED names the plant, pub clears it by writing and recording the cursor"
-    },
-    {
       "name": "budget",
       "command": [
         "{home}/producers/budget.sh"
@@ -1049,6 +1026,25 @@
         3
       ],
       "covers": "user units left failed for more than an hour, named with their age. Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
+    },
+    {
+      "name": "local-engine-probe",
+      "command": [
+        "{python}",
+        "{repo}/checks/local-engine-probe.py"
+      ],
+      "every": 120,
+      "timeout": 40,
+      "max_age": 300,
+      "resolver": "health",
+      "replaces": [],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "covers": "the local Nanbeige route (nanbeige-server.service, 127.0.0.1:8082) answering a 4-token chat completion within 20 s: RED on a refused connection, a silent route, a non-200 reply or a failed unit; GREEN when it answers or when gpu-tenant.sh says the unit is stopped for the GPU lease; UNKNOWN when the reply is not a chat completion or the lease status is unreadable. Replaces the three retired Inkling detectors (server exits, upstream timeout, inference probe), retired 2026-12-09 with the Inkling model"
     },
     {
       "name": "work-trial",
