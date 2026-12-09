@@ -9,7 +9,7 @@
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
 use std::collections::{BTreeMap, HashMap};
-use std::io;
+use std::io::{self, BufRead, BufReader};
 
 struct Entry {
     sequence: u64,
@@ -543,65 +543,63 @@ fn newer(cand: &(Stamp, String, usize), prev: &(Stamp, String, usize)) -> bool {
     (&cand.0, &cand.1) > (&prev.0, &prev.1)
 }
 
-fn fold(entries: &[Entry], role: &str) -> Row {
-    let mut row = Row::default();
-    for (i, e) in entries.iter().enumerate() {
-        if e.source == "seed" {
-            let receipt = first_line(&e.body);
-            match obs_match(receipt) {
-                Some(r) => {
-                    if r == role {
-                        row.control.push(i);
-                    }
+// Fold one entry into the row. `i` is the entry's index in the tape, which is
+// what the view selects; the entry is dropped after this call.
+fn fold_entry(row: &mut Row, e: &Entry, i: usize, role: &str) {
+    if e.source == "seed" {
+        let receipt = first_line(&e.body);
+        match obs_match(receipt) {
+            Some(r) => {
+                if r == role {
+                    row.control.push(i);
                 }
-                None => {
-                    // Python: a malformed control (ValueError/IndexError) is
-                    // keep=True, control=None, and the addressed check still
-                    // runs afterwards. So no `continue` here.
-                    let control = match decode_lifecycle(&e.body) {
-                        Err(()) => None,
-                        Ok(c) => c,
-                    };
-                    let keep = match &control {
-                        Some((_, r)) => r == role,
-                        None => true,
-                    };
-                    if keep {
-                        row.control.push(i);
-                    }
-                    if let Some((kind, _)) = control {
-                        if kind == "yield" {
-                            match parse_stamp(&e.timestamp) {
-                                None => row.control.push(i),
-                                Some(stamp) => {
-                                    let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
-                                    if row.yield_.as_ref().map_or(true, |p| newer(&cand, p)) {
-                                        row.yield_ = Some(cand);
-                                    }
+            }
+            None => {
+                // Python: a malformed control (ValueError/IndexError) is
+                // keep=True, control=None, and the addressed check still
+                // runs afterwards. So no `continue` here.
+                let control = match decode_lifecycle(&e.body) {
+                    Err(()) => None,
+                    Ok(c) => c,
+                };
+                let keep = match &control {
+                    Some((_, r)) => r == role,
+                    None => true,
+                };
+                if keep {
+                    row.control.push(i);
+                }
+                if let Some((kind, _)) = control {
+                    if kind == "yield" {
+                        match parse_stamp(&e.timestamp) {
+                            None => row.control.push(i),
+                            Some(stamp) => {
+                                let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
+                                if row.yield_.as_ref().map_or(true, |p| newer(&cand, p)) {
+                                    row.yield_ = Some(cand);
                                 }
                             }
                         }
                     }
                 }
             }
-        } else {
-            push_bounded(&mut row.recent, i, 12);
-            match parse_stamp(&e.timestamp) {
-                None => row.control.push(i),
-                Some(stamp) => {
-                    let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
-                    let better = row.sources.get(&e.source).map_or(true, |p| newer(&cand, p));
-                    if better {
-                        row.sources.insert(e.source.clone(), cand);
-                    }
+        }
+    } else {
+        push_bounded(&mut row.recent, i, 12);
+        match parse_stamp(&e.timestamp) {
+            None => row.control.push(i),
+            Some(stamp) => {
+                let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
+                let better = row.sources.get(&e.source).map_or(true, |p| newer(&cand, p));
+                if better {
+                    row.sources.insert(e.source.clone(), cand);
                 }
             }
         }
-        if addressed(e, role) {
-            push_bounded(&mut row.inbox, i, 12);
-        }
     }
-    row
+    if addressed(e, role) {
+        push_bounded(&mut row.inbox, i, 12);
+    }
 }
 
 fn role_view(row: &Row) -> Vec<usize> {
@@ -618,97 +616,122 @@ fn role_view(row: &Row) -> Vec<usize> {
     selected.into_keys().collect()
 }
 
-fn frame_tape(data: &[u8]) -> io::Result<Vec<Entry>> {
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < data.len() {
-        let h_end = data[i..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map(|p| i + p)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unterminated header"))?;
-        let header = &data[i..h_end];
-        if !header.starts_with(b"v1 ") {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "bad header magic"));
-        }
-        let rest = &header[3..];
-        if rest.len() < 20 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "truncated header"));
-        }
-        let seq: u64 = std::str::from_utf8(&rest[..20])
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
-            .parse()
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        let rest = &rest[20..];
-        let rest = rest.strip_prefix(b" ").ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing seq space"))?;
-        let mark = rest
-            .windows(b" ::".len())
-            .position(|w| w == b" ::")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing source terminator"))?;
-        let stamp_and_source = &rest[..mark];
-        let sp = stamp_and_source
-            .iter()
-            .position(|&b| b == b' ')
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing source space"))?;
-        let ts = String::from_utf8(stamp_and_source[..sp].to_vec())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        let src = String::from_utf8(stamp_and_source[sp + 1..].to_vec())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        if !timestamp_shape(&ts) {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "malformed header"));
-        }
-        if !timestamp_in_range(&ts) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("invalid timestamp at sequence {seq}"),
-            ));
-        }
-        let mut pos = h_end + 1;
-        let mut body = String::with_capacity(1024);
-        loop {
-            if data[pos..].starts_with(b"    .\n") {
-                pos += 6;
-                break;
-            }
-            if data[pos..].starts_with(b"    .-\n") {
-                body.pop();
-                pos += 7;
-                break;
-            }
-            if !data[pos..].starts_with(b"    | ") {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "bad body line prefix"));
-            }
-            let line_start = pos + 6;
-            let line_end = data[line_start..]
-                .iter()
-                .position(|&b| b == b'\n')
-                .map(|p| line_start + p)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unterminated body line"))?;
-            let line = &data[line_start..=line_end];
-            body.push_str(std::str::from_utf8(line).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
-            pos = line_end + 1;
-        }
-        out.push(Entry { sequence: seq, timestamp: ts, source: src, body });
-        i = pos;
+fn bad(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
+}
+
+fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> io::Result<bool> {
+    buf.clear();
+    let n = r.read_until(b'\n', buf)?;
+    if n > 0 && buf.last() != Some(&b'\n') {
+        return Err(bad("unterminated line"));
     }
-    Ok(out)
+    Ok(n > 0)
+}
+
+fn utf8(bytes: &[u8]) -> io::Result<String> {
+    std::str::from_utf8(bytes)
+        .map(str::to_owned)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+// Frame one entry from `r`: the header line plus the body lines up to the
+// `.`/`.-` terminator. Returns None at end of input. One entry is held at a
+// time, so peak memory is one entry plus the fold's projection, not the tape.
+fn frame_one(r: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
+    if !read_line(r, line)? {
+        return Ok(None);
+    }
+    let header = line.strip_suffix(b"\n").ok_or_else(|| bad("unterminated header"))?;
+    if !header.starts_with(b"v1 ") {
+        return Err(bad("bad header magic"));
+    }
+    let rest = &header[3..];
+    if rest.len() < 20 {
+        return Err(bad("truncated header"));
+    }
+    let seq: u64 = std::str::from_utf8(&rest[..20])
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let rest = &rest[20..];
+    let rest = rest.strip_prefix(b" ").ok_or_else(|| bad("missing seq space"))?;
+    let mark = rest
+        .windows(b" ::".len())
+        .position(|w| w == b" ::")
+        .ok_or_else(|| bad("missing source terminator"))?;
+    let stamp_and_source = &rest[..mark];
+    let sp = stamp_and_source
+        .iter()
+        .position(|&b| b == b' ')
+        .ok_or_else(|| bad("missing source space"))?;
+    let ts = utf8(&stamp_and_source[..sp])?;
+    let src = utf8(&stamp_and_source[sp + 1..])?;
+    if !timestamp_shape(&ts) {
+        return Err(bad("malformed header"));
+    }
+    if !timestamp_in_range(&ts) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid timestamp at sequence {seq}"),
+        ));
+    }
+    let mut body = String::with_capacity(1024);
+    loop {
+        if !read_line(r, line)? {
+            return Err(bad("bad body line prefix"));
+        }
+        if line == b"    .\n" {
+            break;
+        }
+        if line == b"    .-\n" {
+            body.pop();
+            break;
+        }
+        let text = line.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
+        body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
+    }
+    Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
+}
+
+fn open(tape: &str) -> io::Result<BufReader<std::fs::File>> {
+    Ok(BufReader::with_capacity(1 << 16, std::fs::File::open(tape)?))
 }
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let tape = args.get(1).expect("tape path");
     let role = args.get(2).cloned().unwrap_or_else(|| "rust-plan".to_string());
-    let data = std::fs::read(tape)?;
-    let entries = frame_tape(&data)?;
-    let row = fold(&entries, &role);
+    let mut reader = open(tape)?;
+    let mut line = Vec::with_capacity(1024);
+    let mut row = Row::default();
+    let mut count = 0usize;
+    while let Some(e) = frame_one(&mut reader, &mut line)? {
+        fold_entry(&mut row, &e, count, &role);
+        count += 1;
+    }
+    drop(reader);
     let view = role_view(&row);
+    // The digest covers only the view entries, in view order. Re-read the tape
+    // and keep just those entries (a few thousand), then chain one running
+    // hash exactly as the retained-entries version did.
+    let wanted: std::collections::HashSet<usize> = view.iter().copied().collect();
+    let mut by_index: HashMap<usize, Entry> = HashMap::with_capacity(view.len());
+    let mut reader = open(tape)?;
+    let mut i = 0usize;
+    while let Some(e) = frame_one(&mut reader, &mut line)? {
+        if wanted.contains(&i) {
+            by_index.insert(i, e);
+        }
+        i += 1;
+    }
     let mut h = 0xcbf29ce484222325u64;
     for i in &view {
-        h = entry_digest(h, &entries[*i]);
+        h = entry_digest(h, by_index.get(i).expect("view index was read in the second pass"));
     }
     println!(
         "fold entries={} view={} control={} inbox={} recent={} sources={} yield={} view_digest={:016x}",
-        entries.len(),
+        count,
         view.len(),
         row.control.len(),
         row.inbox.len(),
@@ -719,6 +742,8 @@ fn main() -> io::Result<()> {
     );
     Ok(())
 }
+
+
 
 // Golden cases for `addressed`, each row computed by the Python reference
 // (`wall_text.dm_recipient` with roles = (ROLE,)), not written by hand.
@@ -794,11 +819,15 @@ mod tests {
         }
     }
 
+    fn frame(bytes: &[u8]) -> io::Result<Option<Entry>> {
+        frame_one(&mut std::io::Cursor::new(bytes), &mut Vec::new())
+    }
+
     #[test]
     fn truncated_header_is_invalid_data_not_panic() {
         // A header shorter than "v1 " + 20-digit seq must return InvalidData.
         for input in [&b"v1 12\n"[..], &b"v1 \n"[..], &b"v1 1234567890123456789\n"[..]] {
-            match frame_tape(input) {
+            match frame(input) {
                 Ok(_) => panic!("truncated header must be an error: {input:?}"),
                 Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidData),
             }
@@ -818,14 +847,14 @@ mod tests {
             "2026-01-01T00:00:60Z", // invalid timestamp
             "2026-01-01T00:00:00.1234567Z", // malformed header (7-digit fraction)
         ] {
-            match frame_tape(entry(ts).as_bytes()) {
+            match frame(entry(ts).as_bytes()) {
                 Ok(_) => panic!("timestamp must be rejected: {ts}"),
                 Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{ts}"),
             }
         }
         for ts in ["2026-01-01T00:00:00Z", "2028-02-29T00:00:00Z", "2026-01-01T00:00:00.123456Z"] {
             assert!(
-                frame_tape(entry(ts).as_bytes()).is_ok(),
+                frame(entry(ts).as_bytes()).is_ok(),
                 "timestamp must be accepted: {ts}"
             );
         }
