@@ -761,7 +761,12 @@ which room may be asked at all. Only an answer that names a person (`ilya`,
 was seen and empty, and cannot settle who is in the room, so a room whose answers
 are all `nobody` stays unlabelled and a noticeable camera change there still
 asks the question. The cap of three photos per eight hours and the 45-minute
-spacing bound how often a room may be asked.
+spacing bound how often a room may be asked. The bedroom camera's Mac target is
+house data, not a constant in the tool: `frame_label_tick.py` reads it from
+`SITE/spatial/work/household/rooms.json`, the same file the household collector
+reads, so an address change is made in one place. When that file is missing,
+malformed or names no target for the room, the capture fails closed and is
+recorded as failed; it never falls back to a remembered address.
 
 The floor plan (`SITE/senses/map/floorplan.json`, in the ignored site home, not in git) labels every value with where it
 came from. The file's own `provenance_kinds` key defines the five words:
