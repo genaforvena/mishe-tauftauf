@@ -242,11 +242,17 @@ class FeedTests(unittest.TestCase):
                 feed_module._ENTRIES_CACHE.clear()
                 read = []
                 original = feed_module._iter_streamed_feed
+                original_view = feed_module._role_view_stream
 
                 def measured(handle, **kwargs):
                     read.append(kwargs.get("size") - kwargs.get("offset", 0))
                     return original(handle, **kwargs)
-                with patch.object(feed_module, "_iter_streamed_feed", measured):
+
+                def measured_view(handle, **kwargs):
+                    read.append(kwargs.get("size") - kwargs.get("offset", 0))
+                    return original_view(handle, **kwargs)
+                with patch.object(feed_module, "_iter_streamed_feed", measured), \
+                        patch.object(feed_module, "_role_view_stream", measured_view):
                     return Feed(directory).role_entries("health"), read
 
             same, read = fresh_read()

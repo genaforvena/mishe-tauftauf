@@ -707,13 +707,57 @@ fn main() -> io::Result<()> {
     // the body bytes and a newline. The caller rebuilds the same FeedEntry
     // objects `_role_view` returns, in the same order.
     let view_output = args.iter().any(|a| a == "--view");
+    // `--offset N --size M` bounds the fold to the byte range the caller
+    // captured under the tape's shared lock, exactly as the framer's
+    // `--offset/--size` bound the streamed read. `--start S` names the
+    // sequence of the first entry in that range; without it the fold starts
+    // from sequence 1 over the whole file.
+    let mut offset: u64 = 0;
+    let mut size: Option<u64> = None;
+    let mut start: u64 = 1;
+    let mut i = 3;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--offset" => {
+                i += 1;
+                offset = args.get(i).expect("--offset value").parse().expect("--offset integer");
+            }
+            "--size" => {
+                i += 1;
+                size = Some(args.get(i).expect("--size value").parse().expect("--size integer"));
+            }
+            "--start" => {
+                i += 1;
+                start = args.get(i).expect("--start value").parse().expect("--start integer");
+            }
+            _ => {}
+        }
+        i += 1;
+    }
     let mut reader = open(tape)?;
+    if offset > 0 {
+        use std::io::Seek;
+        reader.seek(std::io::SeekFrom::Start(offset))?;
+    }
+    let end = size.map(|s| offset + s);
     let mut line = Vec::with_capacity(1024);
     let mut row = Row::default();
     let mut count = 0usize;
-    while let Some(e) = frame_one(&mut reader, &mut line)? {
-        fold_entry(&mut row, &e, count, &role);
-        count += 1;
+    while {
+        if let Some(end) = end {
+            use std::io::Seek;
+            reader.seek(std::io::SeekFrom::Current(0))? < end
+        } else {
+            true
+        }
+    } {
+        match frame_one(&mut reader, &mut line)? {
+            Some(e) => {
+                fold_entry(&mut row, &e, (start - 1) as usize + count, &role);
+                count += 1;
+            }
+            None => break,
+        }
     }
     drop(reader);
     let view = role_view(&row);
@@ -723,12 +767,28 @@ fn main() -> io::Result<()> {
     let wanted: std::collections::HashSet<usize> = view.iter().copied().collect();
     let mut by_index: HashMap<usize, Entry> = HashMap::with_capacity(view.len());
     let mut reader = open(tape)?;
-    let mut i = 0usize;
-    while let Some(e) = frame_one(&mut reader, &mut line)? {
-        if wanted.contains(&i) {
-            by_index.insert(i, e);
+    if offset > 0 {
+        use std::io::Seek;
+        reader.seek(std::io::SeekFrom::Start(offset))?;
+    }
+    let mut i = (start - 1) as usize;
+    while {
+        if let Some(end) = end {
+            use std::io::Seek;
+            reader.seek(std::io::SeekFrom::Current(0))? < end
+        } else {
+            true
         }
-        i += 1;
+    } {
+        match frame_one(&mut reader, &mut line)? {
+            Some(e) => {
+                if wanted.contains(&i) {
+                    by_index.insert(i, e);
+                }
+                i += 1;
+            }
+            None => break,
+        }
     }
     let mut h = 0xcbf29ce484222325u64;
     for i in &view {

@@ -300,6 +300,42 @@ def _records_binary() -> str:
     return str(binary)
 
 
+class RoleViewUnknown(RuntimeError):
+    """mishe-role-view gave a result outside its contract, or no verified binary exists.
+
+    UNKNOWN, never GREEN: a reader that sees this must not use any view from
+    the read that raised it.
+    """
+
+
+def _role_view_binary() -> str:
+    """Resolve the mishe-role-view fold. Fails closed; never falls back to Python.
+
+    ``MISHE_ROLE_VIEW_BIN`` is an explicit override (tests, scratch builds). Otherwise
+    the site-local install ``$SITE/bin/mishe-role-view`` is used, and it must match the
+    sha256 recorded beside it in ``mishe-role-view.install.json``.
+    """
+    override = os.environ.get("MISHE_ROLE_VIEW_BIN")
+    if override:
+        if not os.path.isfile(override) or not os.access(override, os.X_OK):
+            raise RoleViewUnknown("MISHE_ROLE_VIEW_BIN names no executable file")
+        return override
+    home = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    if not home:
+        raise RoleViewUnknown("mishe-role-view unavailable: no site home and no MISHE_ROLE_VIEW_BIN")
+    binary = Path(home) / "bin" / "mishe-role-view"
+    try:
+        record = json.loads((binary.parent / "mishe-role-view.install.json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    except (OSError, ValueError) as exc:
+        raise RoleViewUnknown(f"mishe-role-view install missing or unreadable: {exc}") from exc
+    if not isinstance(record, dict):
+        raise RoleViewUnknown("mishe-role-view install record is not a JSON object")
+    if not os.access(binary, os.X_OK) or record.get("sha256") != digest:
+        raise RoleViewUnknown("mishe-role-view install is not executable or does not match its recorded sha256")
+    return str(binary)
+
+
 def _spawn_frames(handle, *, start_sequence: int, offset: int, size: int, extra=()):
     fd = handle.fileno()
     argv = [_tape_binary(), "frames", f"/proc/self/fd/{fd}",
@@ -308,6 +344,86 @@ def _spawn_frames(handle, *, start_sequence: int, offset: int, size: int, extra=
     # inode the caller captured under the lock, not whatever the path now points to.
     return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
+
+
+def _spawn_role_view(handle, *, role: str, start_sequence: int, offset: int, size: int):
+    """Run the role-view fold over the captured range of the caller's handle.
+
+    Like :func:`_spawn_frames`, the child reads ``/proc/self/fd/N`` so it folds
+    the inode the caller locked, not whatever the path names now.
+    """
+    fd = handle.fileno()
+    argv = [_role_view_binary(), f"/proc/self/fd/{fd}", role, "--view",
+            "--start", str(start_sequence), "--offset", str(offset), "--size", str(size)]
+    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
+
+
+def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, size: int, home):
+    """The fold line and the view entries, folded by ``mishe-role-view``.
+
+    The child prints ``fold entries=N view=...``, then ``V <sequence>
+    <timestamp> <source> <body-bytes>``, the body and a newline for each view
+    entry in view order. The first item yielded is the fold line as text, so
+    the caller learns the range's entry count (the canonical tail) even though
+    only view entries are streamed. The rest are the same ``FeedEntry``
+    objects ``_role_view`` returns; a line outside that shape is UNKNOWN, never
+    a partial view.
+    """
+    entry_home = Path(home) if home is not None else None
+    proc = _spawn_role_view(handle, role=role, start_sequence=start_sequence, offset=offset, size=size)
+    complete = False
+    try:
+        stdout = proc.stdout
+        line = stdout.readline()
+        if not line.endswith(b"\n") or not line.startswith(b"fold "):
+            raise RoleViewUnknown("mishe-role-view emitted no fold line")
+        try:
+            fold_line = line[:-1].decode("ascii")
+        except UnicodeDecodeError as exc:
+            raise RoleViewUnknown(f"mishe-role-view fold line is not ASCII: {exc}") from exc
+        fields = dict(part.split("=", 1) for part in fold_line.split(" ")[1:] if "=" in part)
+        try:
+            entries = int(fields["entries"])
+        except (KeyError, ValueError) as exc:
+            raise RoleViewUnknown(f"mishe-role-view fold line lacks a valid entries count: {exc}") from exc
+        yield fold_line, entries
+        while True:
+            line = stdout.readline()
+            if not line:
+                break
+            if not line.endswith(b"\n"):
+                raise RoleViewUnknown("mishe-role-view output truncated mid-header")
+            parts = line[:-1].split(b" ", 4)
+            if len(parts) != 5 or parts[0] != b"V":
+                raise RoleViewUnknown("mishe-role-view emitted a non-contract header")
+            try:
+                sequence, nbytes = int(parts[1]), int(parts[4])
+                timestamp, source = parts[2].decode("ascii"), parts[3].decode("ascii")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise RoleViewUnknown(f"mishe-role-view header field invalid: {exc}") from exc
+            body = stdout.read(nbytes)
+            if len(body) != nbytes or stdout.read(1) != b"\n":
+                raise RoleViewUnknown("mishe-role-view body length disagrees with header")
+            try:
+                text = body.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise RoleViewUnknown(f"mishe-role-view body is not UTF-8: {exc}") from exc
+            yield FeedEntry(sequence, timestamp, source, text, entry_home)
+        complete = True
+    finally:
+        if not complete:
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+        else:
+            proc.stdout.close()
+            rc = proc.wait()
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            proc.stderr.close()
+            if rc != 0:
+                raise RoleViewUnknown(f"mishe-role-view exit {rc}: {err}")
 
 
 def _close_tape(proc, *, complete: bool) -> None:
@@ -1301,8 +1417,6 @@ class Feed:
             # 184 MB tape cost 21 s and 466 MB of peak RSS on this plant, and
             # two such supervisors sharing the 3 GiB lifeline slice were
             # killed by the cgroup OOM (2026-11-03 13:53Z, oom_kill 47->48).
-            # The stream keeps one chunk and one entry at a time, so the peak
-            # depends on the chunk size rather than the tape length.
             def verified():
                 nonlocal tail
                 for entry in _iter_streamed_feed(handle, start_sequence=start, home=self.home,
@@ -1320,8 +1434,29 @@ class Feed:
             retry = False
             try:
                 try:
-                    projection = _role_fold(cached["projection"] if extending else None,
-                                            _verified_stream(verified(), verification), role)
+                    if extending:
+                        # Resuming a persisted projection needs the fold's
+                        # previous row, which only the Python fold takes.
+                        projection = _role_fold(cached["projection"],
+                                                _verified_stream(verified(), verification), role)
+                    else:
+                        # A full read folds in `mishe-role-view` (Rust) over
+                        # the captured range and streams just the view
+                        # entries back (plan 10.117-10.119), so the peak is
+                        # one entry plus the binary's bounded projection.
+                        # The same verification pass still checks every
+                        # record reference the view entries carry.
+                        entries_stream = _role_view_stream(handle, role=role, start_sequence=start,
+                                                           offset=offset, size=size, home=self.home)
+                        fold_line, entry_count = next(entries_stream)
+                        tail = start + entry_count - 1
+                        view = tuple(_verified_stream(entries_stream, verification))
+                        # The binary streams the view, not its row; refolding
+                        # the view entries reconstructs the same row (the
+                        # deques, per-source map and yield keep exactly what
+                        # the view holds, in sequence order), so the persisted
+                        # projection and the extend path keep working.
+                        projection = _role_fold(None, view, role)
                 except FeedError:
                     if not extending:
                         raise
@@ -1345,7 +1480,8 @@ class Feed:
                 self._store_role_cache(role, metadata, tail, projection, _prefix_guard(handle, metadata[1]))
         finally:
             handle.close()
-        view = tuple(_role_view(projection))
+        if extending:
+            view = tuple(_role_view(projection))
         with _ENTRIES_CACHE_LOCK:
             current = _ROLE_ENTRIES_CACHE.get(key)
             if not (current and current["metadata"][0] == metadata[0] and current["metadata"][1] > metadata[1]):
