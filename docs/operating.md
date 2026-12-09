@@ -186,12 +186,16 @@ boot-guard hold survive both and resume only through `hold off`.
   the probe interval is 1 s (so distinct probe-seconds sit about 1 s apart and
   must not merge) while a cliff seen twice (two probe processes, a restart
   overlap, a legacy untagged row beside a tagged one) lands within milliseconds.
-  Its detail line names the worst 1 s+ fsync in the window with its age and the
-  newest one's age, and, when the 2 s episode grouping (the same one
-  `root-fs-stall` uses) differs from one episode per record, appends
-  `N episode(s), longest M probe-second(s)`: a broad rise of separate bursts
-  reads many short episodes, one sustained cliff on a dirty inode reads few long
-  ones. It is stateless — each run decides from the window. Exit 0 is not
+  Among other context, its detail line names the worst 1 s+ fsync in the
+  window with its age and the newest one's age, and, when the 2 s episode
+  grouping (the same one `root-fs-stall` uses) differs from one episode per
+  record, appends `N episode(s), longest M probe-second(s)`: a broad rise of
+  separate bursts reads many short episodes, one sustained cliff on a dirty
+  inode reads few long ones. It also names the live units that hold the
+  slice's reclaim, and a leaf at 80% of its high whose reclaim has fired, with
+  its share and remaining headroom, so a unit pinned at its cap is told apart
+  from one merely large. It is stateless — each run decides from the window.
+  Exit 0 is not
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
