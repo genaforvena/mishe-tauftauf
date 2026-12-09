@@ -165,3 +165,18 @@ def test_entries_sink_stays_empty_on_a_cache_hit(tmp_path):
     second = feed.entries(payloads=second_sink)
     assert second == first
     assert second_sink == {}, "a read served from the entries cache verifies nothing"
+
+def test_record_verifier_writes_every_marker_layout(tmp_path):
+    # The fast path skips splitlines only for a marker at column 0; an
+    # indented or mid-line marker must still be recognized, and a body that
+    # only mentions the marker mid-line must still be rejected by the line test.
+    from mishe_tauftauf.records import reference
+    from mishe_tauftauf.feed import _VerificationPass
+    ref = reference('a' * 64)
+    bodies = [ref, 'Prose.\n' + ref, 'Prose.\n  ' + ref, 'Prose mentioning [record] mid-line.']
+    written = []
+    verifier = _VerificationPass()
+    verifier._child_for = lambda entry: type('C', (), {'write': staticmethod(written.append)})
+    entries = [FeedEntry(n, 'time', 'seed', body, tmp_path) for n, body in enumerate(bodies, 1)]
+    verifier.verify(entries)
+    assert [entry.sequence for entry in written] == [1, 2, 3]

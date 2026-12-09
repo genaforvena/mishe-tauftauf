@@ -910,9 +910,15 @@ class _VerificationPass:
             # starts with "[record]" after lstrip, and it skips splitting
             # 112,443 marker-free bodies: 0.34 -> 0.18 CPU-s over the live
             # tape (2026-12-08). A body that only mentions the marker
-            # mid-line still goes through the line test.
-            if "[record]" in entry.body and any(
-                    line.lstrip().startswith("[record]") for line in entry.body.splitlines()):
+            # mid-line still goes through the line test. A marker line at
+            # column 0 (start of body or right after a newline) needs no
+            # split: 198,167 of 198,199 marker bodies on the live tape,
+            # 0.14 -> 0.03 s for the scan; every other layout, including
+            # indented markers, still takes the line test.
+            if "[record]" in entry.body and (
+                    entry.body.startswith("[record]") or "\n[record]" in entry.body
+                    or any(line.lstrip().startswith("[record]")
+                           for line in entry.body.splitlines())):
                 self._child_for(entry).write(entry)
 
     def commit(self) -> None:
