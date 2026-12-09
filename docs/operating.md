@@ -8,6 +8,8 @@ one is exported.
 
 ## Is it healthy?
 
+Start with `mishe doctor`; the rest of the list drills into what it reports.
+
 ```sh
 mishe doctor                                  # installed units vs generated, tape, git hygiene
 systemctl --user list-units 'mishe*'          # wake paths, producer timers, failures
