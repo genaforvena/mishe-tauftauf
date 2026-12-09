@@ -28,7 +28,7 @@ Terms used below (wake, dossier and yield are defined in [How a mind chooses](ho
 - **Revert**: moving the pin back to the previous committed release (`mishe release revert`). Re-pinning the new release does not count as a revert.
 
 Use one shared checkout and `main`. Authors check and commit their own scoped
-changes. The checkout's post-commit hook publishes to `origin/main` (the `main-publication` duty is the fallback); Genome checks CI and live consumers and does not grant permission to commit.
+changes. The checkout's post-commit hook (a git script that runs after each commit) pushes it to `origin/main`; the `main-publication` duty is the fallback for a commit that skipped the hook. Genome checks CI and live consumers and does not grant permission to commit.
 An area is stewardship, not exclusive repair authority. Coordinate actual
 concurrent edits, rather than waiting on an ownership label.
 
