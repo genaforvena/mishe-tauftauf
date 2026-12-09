@@ -597,6 +597,14 @@ def test_release_intent_is_empty_when_the_worktree_is_gone(tmp_path):
     assert p._release_intent(tmp_path/"missing","a","b")==""
 
 
+def test_release_intent_reads_the_shared_checkout_when_the_release_tree_is_pruned(tree):
+    # 88 of 91 inconclusive review records had a pruned release worktree, so the
+    # intent silently became "". The shared checkout still holds the commits.
+    repo,home,old,sha=tree
+    assert "new" in p._release_intent(home/"releases"/sha,old,sha,repo)
+    assert p._release_intent(home/"releases"/sha,old,sha)==""
+
+
 def test_commit_intent_text_drops_attribution_trailers():
     from mishe_tauftauf.git_base_text import commit_intent_text
     raw=("abc123 push hook: name the wake-end check\n\nThe unit is the mechanism.\n\n"
