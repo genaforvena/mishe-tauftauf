@@ -248,7 +248,11 @@ def test_original_renderer_is_bounded_when_its_wrapper_is_killed(tmp_path):
     wrapper = "from mishe_tauftauf.recovery_io import run_probe; import sys; run_probe([sys.executable,'-c',sys.argv[1]],timeout=.5)"
     parent = subprocess.Popen([sys.executable, "-c", wrapper, code], start_new_session=True)
     try:
-        cutoff = time.monotonic() + 3
+        # The marker is the renderer, which starts only after the wrapper imports
+        # and the supervisor (a second Python) starts. Measured 2026-12-09 under
+        # 32 busy loops: 0.7 to 17 s, while a bare python control was 0.1 to 1.1 s.
+        # A 3 s bound failed on a loaded suite. The wait is a bound, not a delay.
+        cutoff = time.monotonic() + 30
         while not pid_path.exists() and time.monotonic() < cutoff:
             time.sleep(.01)
         assert pid_path.exists()
@@ -264,6 +268,8 @@ def test_original_renderer_is_bounded_when_its_wrapper_is_killed(tmp_path):
                 return None
             return fields[2] if len(fields) > 2 else None
 
+        # Bounded poll, not a sleep: measured death 0.00 to 0.05 s under load on
+        # 2026-12-09; the bound only covers a lagging supervisor.
         cutoff = time.monotonic() + 3
         state = child_state()
         while state not in (None, "Z") and time.monotonic() < cutoff:
