@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Lead-time detector for silent tool loops in in-flight wakes.
+
+A wake that keeps calling tools without writing any assistant prose and without
+a yield burns its engine slot until the hard cap (wake-waste and route-burn only
+see that after the cut). This check reads the tail of each wake's engine stream
+(``wakes/<wake>.prompt.out.jsonl``) and reports a wake whose trailing run of
+tool calls has no prose and no yield receipt.
+
+Usage: silent-tool-loop.py HOME [--min-calls N] [--min-quiet-s S] [--window-s W]
+Exit 0 GREEN (no loop), 1 RED (loop found), 2 UNKNOWN (cannot read).
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+MIN_CALLS = 60
+MIN_QUIET_S = 600
+WINDOW_S = 7200
+TAIL_BYTES = 4 * 1024 * 1024
+
+
+def _tail_lines(path, limit=TAIL_BYTES):
+    """Return complete JSON lines from the last ``limit`` bytes of ``path``."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        if size > limit:
+            fh.seek(size - limit)
+            fh.readline()  # drop the partial first line
+        data = fh.read()
+    for raw in data.splitlines():
+        try:
+            yield json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            continue
+
+
+def _ts(value):
+    """Epoch seconds from a stream timestamp (ms or ISO) or None."""
+    if isinstance(value, (int, float)):
+        return value / 1000.0 if value > 1e11 else float(value)
+    if isinstance(value, str) and value:
+        try:
+            from datetime import datetime
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def trailing_loop(path):
+    """Return (calls, quiet_s, last_ts) for the run of tool calls since the last prose.
+
+    ``calls`` counts assistant tool calls after the last assistant text block;
+    ``quiet_s`` is the age of the oldest of them when a timestamp is present.
+    """
+    calls = 0
+    first_call_ts = None
+    last_ts = None
+    for rec in _tail_lines(path):
+        msg = rec.get("message") if isinstance(rec, dict) else None
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        ts = _ts(msg.get("timestamp")) or _ts(rec.get("timestamp"))
+        if ts is not None:
+            last_ts = ts
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            if kind == "text" and str(block.get("text", "")).strip():
+                calls = 0
+                first_call_ts = None
+            elif kind in ("toolCall", "tool_use"):
+                calls += 1
+                if first_call_ts is None:
+                    first_call_ts = ts
+    quiet_s = None
+    if first_call_ts is not None and last_ts is not None:
+        quiet_s = max(0.0, last_ts - first_call_ts)
+    return calls, quiet_s, last_ts
+
+
+def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S, window_s=WINDOW_S):
+    """Return (state, findings, unreadable). Findings are dicts per in-flight wake."""
+    now = time.time() if now is None else now
+    wakes_dir = os.path.join(home, "wakes")
+    findings, unreadable = [], []
+    for path in glob.glob(os.path.join(wakes_dir, "wake-*.prompt.out.jsonl")):
+        base = os.path.basename(path)[: -len(".prompt.out.jsonl")]
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        if now - mtime > window_s:
+            continue
+        if os.path.exists(os.path.join(wakes_dir, base + ".yield.json")):
+            continue
+        try:
+            calls, quiet_s, _ = trailing_loop(path)
+        except OSError as exc:
+            unreadable.append(f"{base}: {exc}")
+            continue
+        if calls >= min_calls and (quiet_s is None or quiet_s >= min_quiet_s):
+            findings.append({"wake": base, "calls": calls, "quiet_s": quiet_s})
+    if unreadable and not findings:
+        return "UNKNOWN", findings, unreadable
+    return ("RED" if findings else "GREEN"), findings, unreadable
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("home")
+    ap.add_argument("--min-calls", type=int, default=MIN_CALLS)
+    ap.add_argument("--min-quiet-s", type=float, default=MIN_QUIET_S)
+    ap.add_argument("--window-s", type=float, default=WINDOW_S)
+    ap.add_argument("--file", help="scan one stream file instead of the home's wakes")
+    a = ap.parse_args(argv)
+    if a.file:
+        calls, quiet_s, _ = trailing_loop(a.file)
+        bad = calls >= a.min_calls and (quiet_s is None or quiet_s >= a.min_quiet_s)
+        print(f"silent-tool-loop: {'RED' if bad else 'GREEN'} calls={calls} quiet_s={quiet_s}")
+        return 1 if bad else 0
+    state, findings, unreadable = scan(a.home, min_calls=a.min_calls,
+                                       min_quiet_s=a.min_quiet_s, window_s=a.window_s)
+    if state == "RED":
+        parts = [f"{f['wake']} {f['calls']} tool calls, no prose for {f['quiet_s'] or 'unknown'}s"
+                 for f in findings]
+        print("silent-tool-loop: RED " + "; ".join(parts))
+        return 1
+    if state == "UNKNOWN":
+        print("silent-tool-loop: UNKNOWN " + "; ".join(unreadable))
+        return 2
+    print("silent-tool-loop: GREEN no in-flight silent tool loop")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

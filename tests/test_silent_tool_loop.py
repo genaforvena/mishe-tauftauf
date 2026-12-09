@@ -1,0 +1,92 @@
+import importlib.util
+import json
+import os
+import pathlib
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("silent_tool_loop", ROOT / "checks" / "silent-tool-loop.py")
+stl = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(stl)
+
+
+def _assistant(blocks):
+    return {"type": "message_end", "message": {"role": "assistant", "content": blocks}}
+
+
+def _call():
+    return {"type": "toolCall", "name": "bash", "arguments": {"command": "true"}}
+
+
+def _text(text="working"):
+    return {"type": "text", "text": text}
+
+
+def _write(path, records):
+    path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+
+def test_trailing_loop_counts_calls_since_last_prose(tmp_path):
+    p = tmp_path / "s.jsonl"
+    records = [_assistant([_call()]) for _ in range(3)]
+    records.append(_assistant([_text("conclusion")]))
+    records += [_assistant([_call()]) for _ in range(5)]
+    _write(p, records)
+    calls, quiet_s, _ = stl.trailing_loop(str(p))
+    assert calls == 5
+    assert quiet_s is None  # no timestamps in this fixture
+
+
+def test_prose_resets_the_loop(tmp_path):
+    p = tmp_path / "s.jsonl"
+    _write(p, [_assistant([_call()]) for _ in range(70)] + [_assistant([_text()])])
+    calls, _, _ = stl.trailing_loop(str(p))
+    assert calls == 0
+
+
+def _home_with_stream(tmp_path, n_calls, *, yielded=False, prose=False):
+    home = tmp_path / "home"
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    records = [_assistant([_call()]) for _ in range(n_calls)]
+    if prose:
+        records.append(_assistant([_text()]))
+    name = "wake-field-review-1"
+    _write(wakes / f"{name}.prompt.out.jsonl", records)
+    if yielded:
+        (wakes / f"{name}.yield.json").write_text("{}")
+    return home
+
+
+def test_red_for_long_silent_loop_without_yield(tmp_path):
+    home = _home_with_stream(tmp_path, 126)
+    state, findings, _ = stl.scan(str(home), now=time.time())
+    assert state == "RED"
+    assert findings[0]["calls"] == 126
+
+
+def test_green_when_wake_wrote_prose(tmp_path):
+    home = _home_with_stream(tmp_path, 126, prose=True)
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
+
+
+def test_green_when_wake_yielded(tmp_path):
+    home = _home_with_stream(tmp_path, 126, yielded=True)
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
+
+
+def test_short_loop_stays_green(tmp_path):
+    home = _home_with_stream(tmp_path, 10)
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
+
+
+def test_stale_stream_outside_window_is_ignored(tmp_path):
+    home = _home_with_stream(tmp_path, 126)
+    path = home / "wakes" / "wake-field-review-1.prompt.out.jsonl"
+    old = time.time() - 10 * 3600
+    os.utime(path, (old, old))
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
