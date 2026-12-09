@@ -136,6 +136,39 @@ def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
     assert "swap across band: 1484 pages out, 384 in over 1805s" in lines[0]
 
 
+def test_red_line_names_plant_slice_reclaim_across_the_band():
+    # 2026-12-09 21:52Z: the band rose with mem_psi ~26-33 on every slow probe while the plant
+    # slice's memory.high counter did not move (memory.current 11.5 of 16 GiB). The line must
+    # carry that delta so a reader can tell our own throttle from host pressure; the probe's
+    # leaf counter (mem_high) is a different cgroup and must not be used.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    recent[-1]["slice_mem_high"] = 6934228
+    recent[-1]["mem_high"] = 900
+    bracketed = [{"event": "slow", "at": NOW - W - 10, "slice_mem_high": 6934226}]
+    recent[-1]["at"] = NOW - 5
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + bracketed + recent, NOW)
+    assert code == 2
+    assert "slice memory.high events: 2 over" in lines[0]
+
+
+def test_reclaim_is_unmeasured_without_a_bracketing_sample():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r in recent:
+        r["slice_mem_high"] = 10
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "slice memory.high events: unmeasured (no bracketing samples)" in lines[0]
+
+
+def test_reclaim_counter_reset_is_unmeasured_not_negative():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    recent[-1]["slice_mem_high"] = 5
+    bracketed = [{"event": "slow", "at": NOW - W - 10, "slice_mem_high": 40}]
+    recent[-1]["at"] = NOW - 5
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + bracketed + recent, NOW)
+    assert "slice memory.high events: unmeasured (counter reset)" in lines[0]
+
+
 def test_stale_log_is_undecidable_not_ok():
     records = [{"dir": "root", "at": NOW - 3600, "event": "minute", "total": 0.0}]
     assert mod.evaluate(records, NOW)[0] == 3

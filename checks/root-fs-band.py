@@ -13,6 +13,8 @@ Its line also names the worst 1 s+ fsync in the window with its age and the newe
 reader can tell whether the worst stall is old while the band still rises on later, smaller probes.
 The line also names swap-out and swap-in across the window from the probe's own swap
 samples, so a rising band during paging can be told from one on a dirty inode.
+The line also names the plant slice's memory.high reclaim events across the window, from the
+probes' own memory.events counter: a rise while that counter climbs is our own throttle.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
 twice the 6 h median and at least 5. It is stateless: each run decides from the window.
@@ -78,6 +80,32 @@ def swap_detail(records: list[dict], now: float) -> str:
         return "; swap across band: unmeasured (counter reset)"
     return f"; swap across band: {out} pages out, {inp} in over {b['at'] - a['at']:.0f}s"
 
+def reclaim_detail(records: list[dict], now: float) -> str:
+    """Plant-slice reclaim events (``memory.high``) the probes saw across the band window.
+
+    The probes record the slice's cumulative ``memory.events`` high count every 10 s, so a
+    delta says whether the band rose while the plant slice was throttled at its memory.high
+    (our own cgroup reclaim) or not (host pressure or a device cliff). The row's untagged
+    ``mem_high`` is the dual-probe unit's leaf and is not used: ``slice_mem_high`` is the
+    plant slice's. Unmeasured when no sample brackets the window: a missing reading is not
+    zero. A counter reset is reported as unmeasured too.
+    """
+    highs = sorted((r for r in records if r.get("event") == "slow"
+                    and isinstance(r.get("at"), (int, float))
+                    and isinstance(r.get("slice_mem_high"), int)), key=lambda r: r["at"])
+    lo, hi = now - stall.RATE_WINDOW_S, now
+    left = [r for r in highs if r["at"] <= lo]
+    right = [r for r in highs if r["at"] <= hi]
+    newest = right[-1] if right else None
+    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+            or now - newest["at"] > stall.SWAP_BRACKET_S:
+        return "; slice memory.high events: unmeasured (no bracketing samples)"
+    delta = newest["slice_mem_high"] - left[-1]["slice_mem_high"]
+    if delta < 0:
+        return "; slice memory.high events: unmeasured (counter reset)"
+    return f"; slice memory.high events: {delta} over {newest['at'] - left[-1]['at']:.0f}s"
+
+
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))]
@@ -88,7 +116,8 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {stall.STALE_S:.0f}s)"]
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
-            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now))
+            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now)
+            + reclaim_detail(records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]
