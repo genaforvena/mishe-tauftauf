@@ -1636,3 +1636,30 @@ which is exactly the failure 10.115 measured. Acceptance stays: same digest
 `2a884084be2b0aa5`, maxrss under 204,800 KB, CPU under the Python fold-only
 2.02 CPU-s, re-measured on the frozen tape. Safe trigger for the build and
 measurement: memory pressure avg10 under 10.
+
+### 10.117 The streaming fold meets the bound: 4.9 MB RSS, exact digest, 0.43 CPU-s (2026-12-09, commit 819998fe0)
+
+The trigger in 10.116 fired (memory pressure fell from avg10 25 to under 5),
+so the rewrite was built capped (1G cgroup, one job, nice 19) outside the
+checkout and measured on the same frozen tape (`/tmp/snap-home/chat.log`,
+310,777 entries, role `rust-plan`):
+
+- Streaming (`819998fe0`): digest `2a884084be2b0aa5` (exact), 0.40 user +
+  0.06 sys = 0.43 CPU-s, **maxrss 4,948 KB**, 0.46 s wall (a repeat run:
+  0.46 CPU-s, 4,948 KB).
+- Whole-tape version (10.115): 0.95 CPU-s, 833,408 KB, 4.83 s wall.
+
+That is 168x less peak RSS, 2.2x less CPU and 10x less wall time at the same
+digest. The bound in this plan is 204,800 KB; 4,948 KB is 2% of it. Against
+the Python fold-only reference (2.02 CPU-s, 743,792 KB) the Rust fold is now
+4.7x cheaper in CPU and 150x smaller in memory.
+
+A first attempt chained each view entry's FNV from the offset basis and
+printed `bfbdbdd9de870e89`: the contract chains one running hash across the
+view entries, so that digest was wrong even though the fold counts matched.
+The committed version keeps the running chain by re-reading the tape and
+retaining only the 2,166 view entries.
+
+Disposition: the RSS objection is gone. Next is wiring the Rust fold into the
+live role read behind the moving pin (a fresh review of the live path and the
+activation, revert and reapply checks), not more prototype work.
