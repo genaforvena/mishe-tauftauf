@@ -162,6 +162,12 @@ def parse_iso(s):
     return t.astimezone(datetime.timezone.utc)
 
 
+def _room_frame_age(stamp):
+    """Age now of a room's newest camera frame stamp, or None (UNKNOWN) when missing or undated."""
+    when = parse_iso(stamp)
+    return None if when is None else max(0.0, (NOW - when).total_seconds())
+
+
 def room_activity():
     """Newest usable activity per room, with freshness (derived numbers only).
 
@@ -175,6 +181,7 @@ def room_activity():
         return {"_error": "activity.json missing or unreadable"}
     summary = data.get("summary") or {}
     unknown = summary.get("unknown_intervals") or {}
+    by_room_frame = data.get("newest_frame_by_room") if isinstance(data.get("newest_frame_by_room"), dict) else {}
     for room, v in data.get("rooms", {}).items():
         # activity.json says "living room"; ROOMS and the SVG use "living_room"
         original_room = room
@@ -207,9 +214,18 @@ def room_activity():
             state = "UNKNOWN"
             reasons.append("no dated usable bucket")
             entry = {"last_usable_utc": None, "activity": None, "mean_luma": None, "age_s": None}
-        if state in ("historical", "UNKNOWN") and unknown.get(original_room):
-            reasons.append("camera unreachable or blind")
-        entry.update(state=state, reason="; ".join(reasons), usable_buckets=v.get("usable_buckets"))
+        cause = ""
+        if state in ("historical", "UNKNOWN"):
+            # A retained unknown interval is history; it explains this staleness only when the
+            # room's newest frame is not recent. A camera still delivering frames is named as such.
+            frame_age = _room_frame_age(by_room_frame.get(original_room))
+            if frame_age is not None and frame_age <= ACTIVITY_FRESH_S:
+                cause = "camera frame recent, newest %d min old, but no usable activity bucket" % round(frame_age / 60)
+            elif unknown.get(original_room):
+                cause = "camera unreachable or blind"
+            if cause:
+                reasons.append(cause)
+        entry.update(state=state, reason="; ".join(reasons), cause=cause, usable_buckets=v.get("usable_buckets"))
         out[room] = entry
     out["_generated_utc"] = data.get("generated_utc")
     out["_newest_frame_utc"] = data.get("newest_frame_utc")
@@ -706,8 +722,8 @@ def activity_footer(activity):
         if state == "current":
             parts.append("%s activity %.3f (%s)" % (name, act["activity"], act["last_usable_utc"]))
         elif state == "historical":
-            reason = act.get("reason") or ""
-            gap = " (camera unreachable or blind)" if "camera unreachable or blind" in reason else ""
+            cause = act.get("cause") or ""
+            gap = " (%s)" % cause if cause else ""
             parts.append("%s historical %.3f (%s), not current%s" % (name, act["activity"], act["last_usable_utc"], gap))
         else:
             parts.append("%s activity UNKNOWN" % name)

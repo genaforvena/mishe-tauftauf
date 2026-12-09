@@ -124,6 +124,38 @@ def test_historical_room_without_unknown_intervals_keeps_age_reason(tmp_path):
     assert "camera unreachable or blind" not in svg
 
 
+def test_historical_room_with_recent_camera_frame_does_not_claim_unreachable(tmp_path):
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(minutes=4))}
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:26Z", "minutes": 578,
+         "reason": "no usable frame for over 300 s: camera unreachable or blind, not dark",
+         "to_utc": "07:04Z"}]}}
+    site = _site(tmp_path, activity)
+    state, svg = _render(site)
+    act = state["room_activity"]["bedroom"]
+    assert "camera unreachable or blind" not in act["reason"]
+    assert "newest usable bucket" in act["reason"]
+    assert "camera frame recent, newest 4 min old, but no usable activity bucket" in act["reason"]
+    assert "camera unreachable or blind" not in svg
+
+
+def test_historical_room_without_frame_stamp_keeps_retained_unknown_reason(tmp_path):
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["newest_frame_by_room"] = {"bedroom": "not a date"}
+    activity["summary"] = {"unknown_intervals": {"bedroom": [
+        {"from_utc": "21:26Z", "minutes": 578,
+         "reason": "no usable frame for over 300 s: camera unreachable or blind, not dark",
+         "to_utc": "07:04Z"}]}}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert "camera unreachable or blind" in state["room_activity"]["bedroom"]["reason"]
+
+
 def test_bare_hhmm_label_has_no_date_and_is_unknown(tmp_path):
     now = _now()
     site = _site(tmp_path, _activity({"living_room": [_bucket(now - datetime.timedelta(minutes=5), 0.3, with_iso=False)]}))
