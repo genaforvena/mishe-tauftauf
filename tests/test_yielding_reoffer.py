@@ -85,6 +85,24 @@ def test_expired_disposition_brings_the_reoffer_back(tmp_path):
 
 
 
+def test_unknown_edge_after_the_answer_still_arms_its_recheck(tmp_path):
+    # 2026-12-09: budget-opencode-go and household-phones were answered during a RED, then
+    # the signal kept reading UNKNOWN and wrote newer UNKNOWN edges. Settlement compared
+    # the answer with the raw newest edge, dropped the recheck and re-offered hourly; the
+    # UNKNOWN run began before the answer, so it is the same incident and the answer must
+    # hold with its recheck armed.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "standing-fault", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "standing-fault", "RED", now=10, source="test")
+    signal_store.observe_unknown(home, "standing-fault", now=20, reason="input unreadable", source="test")
+    dispositions.set_disposition(home, "standing-fault", "known", "resolver", "evidence", ttl=3600, now=30)
+    signal_store.observe_unknown(home, "standing-fault", now=40, reason="input still unreadable", source="test")
+    _open(home, "genome", "wake-g-3"); _settle(home, "genome", "wake-g-3", 50)
+    ids = _ids(home, "genome")
+    assert "disposition-standing-fault" in ids
+    assert "reoffer-standing-fault" not in ids
+
+
 def test_new_red_event_does_not_inherit_old_known_disposition(tmp_path):
     home = tmp_path / "site"; home.mkdir()
     signal_store.register(home, "wake-waste", max_age=900, subscribers=["genome"], reoffer=3600, now=10)

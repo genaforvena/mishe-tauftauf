@@ -239,36 +239,20 @@ def _attended(intervals: dict[str, list[tuple[float, float]]] | None,
 def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
     """When the current reading turned: the newest edge of ``name`` at or before it.
 
-    The stored reading keeps only the last state, so its ``observed_at`` is the newest
-    edge of any state, not the turn of this one. household-phones (2026-12-09) read
-    UNKNOWN since 12-03 but its file carried a later UNKNOWN at 23:14 on 12-08, so an
-    answer renewed for that RED looked older than a reading nobody had renewed.
-    UNKNOWN is "not measured", not recovery: budget-codex (2026-12-09) went RED, then
-    UNKNOWN while the provider windows expired, then RED with the same spent 7d window.
-    A run ending at UNKNOWN is the same incident (or an unknowable one); only a
-    healthy edge (any non-RED/UNKNOWN state) ends it. Unreadable history falls back
-    to the reading itself: the stricter comparison.
+    The comparison lives in ``signal_store.turn_at`` so coverage and yield settlement
+    cannot drift: an UNKNOWN edge does not end the incident it followed (household-phones
+    and budget-codex, 2026-12-09), and settlement once compared against the raw edge and
+    so missed a valid answer's recheck. Unreadable history falls back to the reading
+    itself: the stricter comparison.
     """
     try:
-        from mishe_tauftauf.state_files import read_json_lines
-        rows = [e for e in read_json_lines(sigdir / "edges.jsonl")
-                if isinstance(e, dict) and e.get("name") == name]
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from mishe_tauftauf import signal_store
+        return signal_store.turn_at(Path(sigdir).parent, name, observed_at, sigdir=Path(sigdir))
     except Exception:  # noqa: BLE001 - no history is the stricter answer, never a mute
         return observed_at
-    reading = _read_json(sigdir / f"{name}.json") or {}
-    current = (reading.get("state"), reading.get("value"))
-    turn = None
-    for edge in reversed(rows):
-        at = edge.get("at")
-        if not isinstance(at, (int, float)) or at > observed_at:
-            continue
-        seen = (edge.get("state"), edge.get("value"))
-        if seen != current and (seen[0] not in (None, "OK") or seen[1] in ("RED", "UNKNOWN")):
-            continue
-        if seen != current:
-            break
-        turn = at
-    return observed_at if turn is None else turn
 
 
 def _dispositioned(home: Path, repo: Path, name: str, now: float, observed_at=None,

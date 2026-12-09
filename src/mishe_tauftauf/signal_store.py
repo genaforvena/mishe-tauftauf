@@ -157,6 +157,48 @@ def history(home, names) -> dict:
     return found
 
 
+def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float | None:
+    """When the current reading turned: the newest edge of ``name`` at or before ``observed_at``.
+
+    The stored reading keeps only the last state, so its ``observed_at`` is the newest edge
+    of any state, not the turn of this one. An UNKNOWN edge does not end the incident it
+    followed: UNKNOWN is "not measured", not recovery (a run that could not read its input
+    is the same incident, or an unknowable one), so only a healthy edge ends it. Both the
+    coverage check and yield settlement compare a disposition against this turn; comparing
+    against the raw edge instead made a valid answer look older than the reading it answers
+    (budget-opencode-go and household-phones, 2026-12-09), so settlement re-offered hourly
+    and never armed the recheck. No history falls back to ``observed_at``: the stricter
+    comparison.
+    """
+    if not isinstance(observed_at, (int, float)):
+        return None
+    store = sigdir if sigdir is not None else _dir(home)
+    from .state_files import read_json_lines
+    rows = [row for row in read_json_lines(store / "edges.jsonl")
+            if isinstance(row, dict) and row.get("name") == name]
+    try:
+        reading = read_json(store / f"{name}.json")
+    except ValueError:
+        reading = None
+    reading = reading if isinstance(reading, dict) else {}
+    current = (reading.get("state"), reading.get("value"))
+    current_event = reading.get("event")
+    turn = None
+    for edge in reversed(rows):
+        at = edge.get("at")
+        if not isinstance(at, (int, float)) or at > observed_at:
+            continue
+        if current_event is not None and edge.get("event") not in (None, current_event):
+            break  # a newer event under the same RED is a new incident
+        seen = (edge.get("state"), edge.get("value"))
+        if seen != current and (seen[0] not in (None, "OK") or seen[1] in ("RED", "UNKNOWN")):
+            continue
+        if seen != current:
+            break
+        turn = at
+    return observed_at if turn is None else turn
+
+
 def _seen(home, name: str) -> float | None:
     try:
         return (_dir(home) / f"{name}.seen").stat().st_mtime_ns / 1e9

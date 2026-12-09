@@ -249,9 +249,11 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
             known = dispositions.active(home, name, now=now)
             reading = signal_store.recorded(home, name) or {}
             observed_at = reading.get("observed_at")
+            # The turn, not the newest edge: an UNKNOWN after a RED is the same incident,
+            # so an answer for that incident must still arm its recheck (signal_store.turn_at).
+            turn_at = signal_store.turn_at(home, name, observed_at)
             current_answer = (known and known["kind"] == "known"
-                              and (not isinstance(observed_at, (int, float))
-                                   or known["created"] >= observed_at))
+                              and (turn_at is None or known["created"] >= turn_at))
             if current_answer:
                 intentions.add(home, role, f"disposition-{name}", due=known["recheck_at"],
                                note=f"Known disposition for {name} expires; in the wake that carries this "
