@@ -17,6 +17,62 @@ struct Entry {
     source: String,
     body: String,
 }
+// The tape header grammar mishe-tape's framer enforces: the timestamp shape
+// `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z` and the calendar/clock
+// ranges `datetime.fromisoformat` rejects (Feb 30, hour 24, leap second).
+fn timestamp_shape(ts: &str) -> bool {
+    let core = match ts.strip_suffix('Z') {
+        Some(core) => core,
+        None => return false,
+    };
+    let main = match core.split_once('.') {
+        Some((main, fraction)) => {
+            if fraction.is_empty()
+                || fraction.len() > 6
+                || !fraction.bytes().all(|b| b.is_ascii_digit())
+            {
+                return false;
+            }
+            main
+        }
+        None => core,
+    };
+    let b = main.as_bytes();
+    b.len() == 19
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && b[13] == b':'
+        && b[16] == b':'
+        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit())
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            if leap { 29 } else { 28 }
+        }
+    }
+}
+
+fn timestamp_in_range(ts: &str) -> bool {
+    let core = ts.strip_suffix('Z').unwrap_or(ts);
+    let main = core.split('.').next().unwrap_or(core);
+    let field = |range: std::ops::Range<usize>| -> u32 { main[range].parse().unwrap_or(0) };
+    let (year, month, day) = (field(0..4), field(5..7), field(8..10));
+    let (hour, minute, second) = (field(11..13), field(14..16), field(17..19));
+    (1..=12).contains(&month)
+        && day >= 1
+        && day <= days_in_month(year, month)
+        && hour <= 23
+        && minute <= 59
+        && second <= 59
+}
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
     for &b in bytes {
@@ -421,6 +477,15 @@ fn frame_tape(data: &[u8]) -> io::Result<Vec<Entry>> {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         let src = String::from_utf8(stamp_and_source[sp + 1..].to_vec())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if !timestamp_shape(&ts) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "malformed header"));
+        }
+        if !timestamp_in_range(&ts) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid timestamp at sequence {seq}"),
+            ));
+        }
         let mut pos = h_end + 1;
         let mut body = String::with_capacity(1024);
         loop {
@@ -531,6 +596,32 @@ mod tests {
                 Ok(_) => panic!("truncated header must be an error: {input:?}"),
                 Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidData),
             }
+        }
+    }
+    // Each case's verdict was observed from the Python reader on the same
+    // bytes: `feed.parse_feed` raises for the reject list and parses the accept
+    // list. A tape carrying a malformed stamp must fail closed, as it does there.
+    #[test]
+    fn timestamp_grammar_matches_python() {
+        let entry = |ts: &str| format!("v1 {:020} {ts} genome ::\n    | hello\n    .\n", 1);
+        for ts in [
+            "2026-02-30T00:00:00Z", // FeedError: invalid timestamp at sequence 1
+            "2026-04-31T00:00:00Z", // invalid timestamp
+            "2027-02-29T00:00:00Z", // invalid timestamp (non-leap)
+            "2026-01-01T24:00:00Z", // invalid timestamp
+            "2026-01-01T00:00:60Z", // invalid timestamp
+            "2026-01-01T00:00:00.1234567Z", // malformed header (7-digit fraction)
+        ] {
+            match frame_tape(entry(ts).as_bytes()) {
+                Ok(_) => panic!("timestamp must be rejected: {ts}"),
+                Err(err) => assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{ts}"),
+            }
+        }
+        for ts in ["2026-01-01T00:00:00Z", "2028-02-29T00:00:00Z", "2026-01-01T00:00:00.123456Z"] {
+            assert!(
+                frame_tape(entry(ts).as_bytes()).is_ok(),
+                "timestamp must be accepted: {ts}"
+            );
         }
     }
 }
