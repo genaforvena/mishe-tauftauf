@@ -513,6 +513,7 @@ mod tests {
             ("to\u{a0}rust-plan: go", "steward", "rust-plan", true),
             ("to rust-plan\u{e9}: go", "steward", "rust-plan", false),
             ("to  rust-plan: go", "steward", "genome", false),
+            ("to rust-plan \u{2014} heads-up on one commit", "steward", "rust-plan", true),
         ];
         for (body, source, role, want) in rows {
             let got = addressed(&entry(source, body), role);
