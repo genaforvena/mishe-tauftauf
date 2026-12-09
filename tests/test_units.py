@@ -111,6 +111,8 @@ def test_typed_relay_units_run_the_pinned_check(cfg):
     # fresh plant. The generated form must name the release's copy for execution
     # and the shared checkout only as the --repo argument the check observes.
     (Path(cfg.pythonpath).resolve().parent / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    (cfg.home / "human-typed").mkdir(parents=True)   # sessions ran here; the cursor is the durable evidence
+    (cfg.home / "human-typed" / "cursor.json").write_text('{"abc.jsonl": 10}\n', encoding="utf-8")
     files = units.render(cfg, ROLES)
     svc = files["mishe-human-typed-relay.service"]
     timer = files["mishe-human-typed-relay.timer"]
@@ -136,6 +138,29 @@ def test_typed_relay_unit_is_not_emitted_when_the_pinned_release_lacks_the_check
     assert problems and "typed relay not emitted" in problems[0]
     (source / "checks").mkdir(exist_ok=True)
     (source / "checks" / "human-typed-relayed.py").write_text("", encoding="utf-8")
+    (cfg.home / "human-typed").mkdir(parents=True)
+    (cfg.home / "human-typed" / "cursor.json").write_text('{"abc.jsonl": 10}\n', encoding="utf-8")
+    assert f"{cfg.prefix}-human-typed-relay.service" in units.render(cfg, ROLES)
+    assert units.relay_script_problems(cfg) == []
+
+
+def test_typed_relay_unit_is_not_emitted_where_claude_code_never_ran(cfg):
+    # 2026-12-09: bssh-human-typed-relay failed UNKNOWN every 5 minutes (x3 in 10 min) because
+    # ~/.claude/projects/-home-mesh-home-bssh never existed: a builder-only host has no
+    # interactive Claude sessions to relay. No sessions dir and no cursor -> omit the pair.
+    (Path(cfg.pythonpath).resolve().parent / "duties.json").write_text('{"duties": []}', encoding="utf-8")
+    assert not units.claude_sessions_dir(cfg.repo).is_dir()
+    files = units.render(cfg, ROLES)
+    assert f"{cfg.prefix}-human-typed-relay.service" not in files
+    assert f"{cfg.prefix}-human-typed-relay.timer" not in files
+    assert units.relay_script_problems(cfg) == []      # the check exists; only this host has nothing to relay
+    # The check creates cursor.json holding {} on its first run even with no transcript (bssh), so an
+    # empty cursor is not evidence and the pair stays omitted.
+    (cfg.home / "human-typed").mkdir(parents=True)
+    (cfg.home / "human-typed" / "cursor.json").write_text("{}\n", encoding="utf-8")
+    assert f"{cfg.prefix}-human-typed-relay.service" not in units.render(cfg, ROLES)
+    # A cursor that already relayed a session keeps the relay after the sessions dir moves away.
+    (cfg.home / "human-typed" / "cursor.json").write_text('{"abc.jsonl": 120}\n', encoding="utf-8")
     assert f"{cfg.prefix}-human-typed-relay.service" in units.render(cfg, ROLES)
     assert units.relay_script_problems(cfg) == []
 

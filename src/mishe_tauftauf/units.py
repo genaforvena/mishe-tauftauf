@@ -12,6 +12,7 @@ and never reports GREEN on missing or unreadable evidence.
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -183,6 +184,42 @@ def failure_watch(cfg: Config, roles, producers, resolvers=None) -> dict:
     return watched
 
 
+def claude_sessions_dir(repo: Path) -> Path:
+    """Where Claude Code keeps this repo's interactive-session transcripts.
+
+    The same default ``checks/human-typed-relayed.py`` reads (``~/.claude/projects/<repo-slug>``).
+    """
+    rel = str(Path(repo).resolve()).lstrip("/")
+    return Path.home() / ".claude" / "projects" / ("-" + rel.replace("/", "-"))
+
+
+def _relayed_something(cfg: Config) -> bool:
+    """Whether the cursor records a relayed transcript: it maps file name to a byte offset.
+
+    The check creates ``cursor.json`` holding ``{}`` on its first run, even where no transcript
+    exists, so mere presence proves nothing (bssh, 2026-12-09). A non-empty map is a session
+    that ran here; it keeps the relay after that sessions directory moves away.
+    """
+    path = cfg.home / "human-typed" / "cursor.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and bool(data)
+
+
+def typed_relay_expected(cfg: Config) -> bool:
+    """Whether this plant can ever have human-typed lines to relay.
+
+    The relay reads Claude Code transcripts, so a plant where Claude Code never ran (a
+    builder-only host such as bssh) has nothing to relay and the unit fails every tick with
+    UNKNOWN (2026-12-09: bssh-human-typed-relay x3 in 10 min). The sessions directory, or a
+    cursor that already relayed a session, is the evidence one has run here. A fresh plant
+    gets the pair on the first sync after a session directory appears.
+    """
+    return claude_sessions_dir(cfg.repo).is_dir() or _relayed_something(cfg)
+
+
 def relay_script_problems(cfg: Config) -> list:
     """Doctor line when the pinned release lacks the typed-relay check its unit would run."""
     from .work_boundary import runtime_source
@@ -287,7 +324,9 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
     # A pin that predates the check would emit a unit that fails on every tick (2026-12-08:
     # bssh pin b5b75a3e lacked it). Omit the pair so sync retires the stale generated files;
     # doctor names the gap through relay_script_problems instead of leaving it silent.
-    if relay.is_file():
+    # A plant where Claude Code never ran has no transcripts to relay, so the unit would fail
+    # UNKNOWN on every tick (2026-12-09: bssh x3 in 10 min); omit the pair there too.
+    if relay.is_file() and typed_relay_expected(cfg):
         files[f"{p}-human-typed-relay.service"] = _file(
             "[Unit]\nDescription=Relay the human's typed lines into the operator chat",
             "[Service]\nType=oneshot\nUMask=0077\n" + _env(cfg)
