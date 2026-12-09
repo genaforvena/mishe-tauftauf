@@ -106,5 +106,24 @@ class HumanInboundRelayedTests(unittest.TestCase):
                                   now=self.now, voice=lambda: True, mishe_bin="x"), 3)
 
 
+
+class HumanInboundSplitAndWithholdTests(unittest.TestCase):
+    def test_dm_parts_stay_under_argv_cap_and_rejoin(self):
+        text = "é" * 70000  # 140000 bytes, over the 128 KiB per-argument limit
+        parts = hir.dm_parts(text)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(p.encode("utf-8")) <= hir.MAX_DM_ARG_BYTES for p in parts))
+        self.assertEqual("".join(parts), text)
+
+    def test_short_text_is_one_part(self):
+        self.assertEqual(hir.dm_parts("hello"), ["hello"])
+
+    def test_withheld_text_is_kept_in_site(self):
+        tmp = Path(tempfile.mkdtemp())
+        rel = hir.withhold(tmp / "site", '{"imports": {}}', "2026-12-09T21:00:00Z")
+        self.assertEqual((tmp / "site" / rel).read_text(encoding="utf-8"), '{"imports": {}}')
+        self.assertEqual(oct((tmp / "site" / rel).stat().st_mode & 0o777), "0o600")
+
+
 if __name__ == "__main__":
     unittest.main()

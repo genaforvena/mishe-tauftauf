@@ -19,6 +19,7 @@ Exit: 0 GREEN (no unrelayed human line older than the limit),
 """
 import argparse
 import calendar
+import hashlib
 import json
 import os
 import re
@@ -106,16 +107,67 @@ DM_TIMEOUT_S = 60
 RELAY_TO = "steward"
 
 
+# Linux caps one argv element at 128 KiB (MAX_ARG_STRLEN). A long message passed whole to
+# `--text` fails with E2BIG on every run and the cursor never advances, so the relay stays
+# RED forever. Each DM part stays well under the cap.
+MAX_DM_ARG_BYTES = 60000
+
+
+def dm_parts(text, limit=MAX_DM_ARG_BYTES):
+    """Split text into pieces of at most ``limit`` UTF-8 bytes, never splitting a character."""
+    parts, cur, size = [], [], 0
+    for ch in text:
+        n = len(ch.encode("utf-8"))
+        if cur and size + n > limit:
+            parts.append("".join(cur))
+            cur, size = [], 0
+        cur.append(ch)
+        size += n
+    parts.append("".join(cur))
+    return parts
+
+
+class DMWithheld(RuntimeError):
+    """The publication gate refused the DM text; retrying the same text cannot succeed."""
+
+
 def append_dm(text, mishe_bin):
-    cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", RELAY_TO, "--text", text]
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=DM_TIMEOUT_S)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"mishe wall dm timed out after {DM_TIMEOUT_S} s") from exc
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"mishe wall dm could not run: {exc}") from exc
-    if res.returncode != 0:
-        raise RuntimeError(f"mishe wall dm failed: {res.stderr.strip() or res.stdout.strip()}")
+    """Send text as one DM, or as numbered parts when it exceeds the argv limit.
+
+    A failure part-way leaves the cursor at the last fully relayed line, so the parts
+    already sent are re-sent on the next run (duplicates, never loss).
+    """
+    parts = dm_parts(text)
+    for i, part in enumerate(parts, 1):
+        if len(parts) > 1:
+            part = f"[part {i}/{len(parts)}] {part}"
+        cmd = [mishe_bin, "wall", "dm", "--source", "operator", "--to", RELAY_TO, "--text", part]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=DM_TIMEOUT_S)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"mishe wall dm timed out after {DM_TIMEOUT_S} s") from exc
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(f"mishe wall dm could not run: {exc}") from exc
+        if res.returncode != 0:
+            detail = res.stderr.strip() or res.stdout.strip()
+            if "publication correction required" in detail:
+                raise DMWithheld(detail)
+            raise RuntimeError(f"mishe wall dm failed: {detail}")
+
+
+def withhold(home, text, stamp):
+    """Keep a line the publication gate refuses in private evidence; return its site-relative path.
+
+    Retrying the same structured text can never pass the gate, so the full text stays in the
+    gitignored site and the DM carries a prose pointer instead. Nothing is dropped.
+    """
+    digest = hashlib.sha256(f"{stamp}\n{text}".encode("utf-8")).hexdigest()[:16]
+    rel = Path("human-inbound") / "withheld" / f"{digest}.txt"
+    path = home / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    os.chmod(path, 0o600)
+    return rel
 
 
 def main(argv=None, now=None, voice=voice_active, mishe_bin=None):
@@ -161,7 +213,14 @@ def main(argv=None, now=None, voice=voice_active, mishe_bin=None):
         try:
             for end, at, kind, text in new:
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
-                append_dm(f"[human {kind} {stamp}] {text}", mishe_bin)
+                try:
+                    append_dm(f"[human {kind} {stamp}] {text}", mishe_bin)
+                except DMWithheld:
+                    rel = withhold(a.home, text, stamp)
+                    append_dm(f"[human {kind} {stamp}] A pasted block was withheld from this message "
+                              f"because the publication gate refuses structured data "
+                              f"({len(text.encode('utf-8'))} bytes). Full text: {rel} under the site home.",
+                              mishe_bin)
                 write_cursor(cursor, end)
                 relayed += 1
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
