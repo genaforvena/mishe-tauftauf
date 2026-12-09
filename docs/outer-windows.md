@@ -565,6 +565,12 @@ it. The first run (2026-11-25, 881 buckets) read `NO_SIGNAL`: variance scored
 map footer now reports the fresh router-station house result, its pooled and
 hour-stratified p values, and the number of buckets with phone motion UNKNOWN;
 it labels this as a house-wide correlation only, not room presence or occupancy.
+The null uses 24 whole-day shifts, so the smallest p it can report is 0.04: a
+`p=0.04` means the observed score beat every shift, not that it was 24 times
+stronger, and one lucky shift would move it to 0.08. Read it beside the AUC,
+which has no such floor. The hour-stratified p compares a mean over hour
+strata, and each shift can keep a different set of hours usable
+(`hours_used`), so it is a coarser screen than the pooled p.
 Missing, stale, malformed or incomplete reports stay UNKNOWN. AUC and p values
 outside 0–1, non-integer counts, or an active count greater than the joined
 count make the summary malformed and keep it UNKNOWN. The adopted router-station
