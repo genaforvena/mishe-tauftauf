@@ -82,9 +82,9 @@ boot-guard hold survive both and resume only through `hold off`.
   `{"engine": "claude", "model": "claude-haiku-5-5", "tools": ["Bash", "Read"]}` or
   `{"engine": "omp", "model": "...", "env": {"PI_CODING_AGENT_DIR": "..."}}`. It
   applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
-  runs the `codex` CLI with the login it already holds; the routes file is site-local,
-  so a plant uses it only where that file names it, and that choice also settles its
-  sandbox mode, which is still the owner's decision. A claude role defaults to
+  runs the `codex` CLI with the login it already holds, and only where the site-local
+  routes file names it; codex minds run with `-s danger-full-access` (no codex sandbox,
+  like claude and omp minds), and the host guard is the boundary. A claude role defaults to
   `claude-haiku-5-5` with the tools Bash, Read, Edit, Write, NotebookEdit, Glob,
   Grep, WebFetch, WebSearch and Agent.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
