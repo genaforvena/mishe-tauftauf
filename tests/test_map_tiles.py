@@ -706,7 +706,7 @@ def test_model_from_site_phone_history_unknown_when_missing(tmp_path):
                                phone_path=str(tmp_path / "absent.jsonl"))
     assert any(s.startswith("phone history UNKNOWN") for s in model["status"])
 
-def _night_curves():
+def _night_curves(bedroom_buckets=()):
     daylight = {"rooms": {"living room": {"hours": {
         "21": {"median_luma": 114.0, "samples": 477},
         "03": {"median_luma": 16.0, "samples": 523},
@@ -717,6 +717,8 @@ def _night_curves():
         {"utc": "03:00Z", "activity": 0.002},
         {"utc": "11:00Z", "activity": 0.010},
     ]}}}
+    if bedroom_buckets:
+        activity["rooms"]["bedroom"] = {"buckets": list(bedroom_buckets)}
     return daylight, activity
 
 
@@ -738,6 +740,17 @@ def test_night_prior_line_counts_a_dark_hour_inside_the_window():
     # Luma is the living-room camera's alone; the line must not read as the whole house.
     assert "(luma from the living room camera only)" in line
 
+
+
+def test_night_prior_line_names_an_hour_fed_by_one_room():
+    # The quietest hour's buckets came from the living room alone: the depth may be that
+    # room's quiet, not the apartment's, so the line must say which room it rests on.
+    daylight, activity = _night_curves()
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z activity from living room only" in line
+    # A bedroom bucket at the same hour makes it pooled, and the note goes away.
+    daylight, activity = _night_curves(bedroom_buckets=[{"utc": "03:15Z", "activity": 0.004}])
+    assert "activity from" not in mt._night_prior_text(daylight, 60, activity, 60, _night_state())
 
 def test_night_prior_line_reports_dark_hour_outside_the_window():
     daylight, activity = _night_curves()

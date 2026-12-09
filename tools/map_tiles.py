@@ -1047,25 +1047,35 @@ def _luma_by_hour(daylight):
 
 
 def _activity_by_hour(activity):
+    """Median activity per UTC hour, pooled over every room the curve reports.
+
+    Returns (hours, sources): sources[hour] is the set of rooms that contributed a bucket.
+    A single-room hour is named at the call site, because a quiet hour can then rest on the
+    one room whose camera happens to be reachable rather than on the whole apartment.
+    """
     rooms = activity.get("rooms") if isinstance(activity, dict) else None
-    info = rooms.get("living room") if isinstance(rooms, dict) else None
-    buckets = info.get("buckets") if isinstance(info, dict) else None
-    if not isinstance(buckets, list):
-        return {}
-    by_hour = {}
-    for b in buckets:
-        if not isinstance(b, dict):
+    if not isinstance(rooms, dict):
+        return {}, {}
+    by_hour, sources = {}, {}
+    for room, info in rooms.items():
+        buckets = info.get("buckets") if isinstance(info, dict) else None
+        if not isinstance(buckets, list):
             continue
-        utc, value = b.get("utc"), b.get("activity")
-        if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
-            continue
-        try:
-            hour = int(utc[:2])
-        except ValueError:
-            continue
-        if 0 <= hour <= 23:
-            by_hour.setdefault(hour, []).append(value)
-    return {h: statistics.median(vals) for h, vals in by_hour.items()}
+        for b in buckets:
+            if not isinstance(b, dict):
+                continue
+            utc, value = b.get("utc"), b.get("activity")
+            if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
+                continue
+            try:
+                hour = int(utc[:2])
+            except ValueError:
+                continue
+            if 0 <= hour <= 23:
+                by_hour.setdefault(hour, []).append(value)
+                sources.setdefault(hour, set()).add(room)
+    return ({h: statistics.median(vals) for h, vals in by_hour.items()},
+            {h: frozenset(rooms) for h, rooms in sources.items()})
 
 
 def _night_window_published(state):
@@ -1093,7 +1103,7 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
             or daylight_age > NIGHT_CURVE_MAX_AGE_S or activity_age > NIGHT_CURVE_MAX_AGE_S):
         return prefix + ": timing UNKNOWN (no fresh daylight and activity curve)"
     lumas = _luma_by_hour(daylight)
-    acts = _activity_by_hour(activity)
+    acts, act_rooms = _activity_by_hour(activity)
     window = [h for h in range(24) if (h >= start or h < end) and h in lumas and h in acts]
     if not window:
         return prefix + ": timing UNKNOWN (no window hour in both curves)"
@@ -1109,9 +1119,12 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # Luma is read from the living room camera only; say so, or a reader takes "the
         # house is darkest at 03Z" from one camera. The bedroom camera is unreachable most
         # nights, so only the living room's luma curve is a night-long series.
-        # Luma is the living room camera's; activity is pooled over both rooms' buckets, and
-        # an hour with no bucket in one room rests on the other, so the depth is named too.
+        # Activity is pooled over every room the curve reports, so an hour fed by one room
+        # alone is named: its depth may be that room's quiet, not the apartment's.
         scope = " (luma from the living room camera only)"
+        rooms_at_quiet = act_rooms.get(quiet_h, frozenset())
+        if len(rooms_at_quiet) == 1:
+            scope += "; %02dZ activity from %s only" % (quiet_h, next(iter(rooms_at_quiet)))
         return (prefix + " contains the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f; "
                 "window mean luma %.0f, activity %.3f)%s%s"
                 % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial, scope))
