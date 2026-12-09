@@ -142,10 +142,15 @@ flat and inverted at the top: 0.118 at 0.70-0.80 (76 rows), 0.173 at 0.80-0.90
 (104), 0.209 at 0.90-0.95 (67) and 0.145 at 0.95-1.00 (145), against 0.101 (33 of
 327) for escalations a mind read. The label again separates where the confidence
 does not: `dispatch-path` 0.307 (23 of 75), `delivery-path` 0.200 (16 of 80),
-`ordinary` 0.099 (22 of 223) and `routine` 0.071 (1 of 14). Seven escalation rows
-now carry a mind's `final_label`; the two added since 2026-11-30 (0.16 proposed
+`ordinary` 0.099 (22 of 223) and `routine` 0.071 (1 of 14). Escalation rows now
+carry a mind's `final_label` on nine of them; the two added since 2026-11-30 (0.16 proposed
 `routine` settled `dispatch-path`, 0.20 proposed `ordinary` settled `ordinary`)
-still point both ways, so the threshold stays 0.7.
+still point both ways. A fourth pairing on 2026-12-09 (system1 wake 21:59Z) added the
+two highest unpaired offers, 0.69 on `6695463c` (`wall_patch.py`, a one-line alias
+membership fix) and 0.66 on `819998fe` (the role-view Rust fold), both settled
+`ordinary` as proposed. Seven of the nine offers now agree with the mind; the two
+disagreements sit at 0.27 and 0.16, so they do not show a high-confidence offer is
+safe, only that the low end is where the model errs, and the threshold stays 0.7.
 
 The fix/revert proxy needs a control before a label can be called risky: how often
 does *any* later commit touch the same paths in the same 72 h window? On
