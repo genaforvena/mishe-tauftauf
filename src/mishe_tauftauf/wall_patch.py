@@ -439,13 +439,36 @@ def _changed_names(record):
     return _definition_diff(record)[0]
 
 
+def _context_module_file(root, src, dotted):
+    """The file for an in-package `dotted` name, under src/ or the repo root.
+
+    ``patch_text.module_file`` looks only under ``src/mishe_tauftauf``. A module the
+    caller corpus reads from ``root/tools``, ``root/checks`` or ``root/tests``
+    (imported by dotted name, or ``from mishe_tauftauf import <tool>``) resolved to
+    nothing there and was dropped from the review silently. The fallback keeps the
+    same dotted tail under each corpus root, so it names a file only where the
+    corpus already searches.
+    """
+    path = module_file(src, dotted)
+    if path is not None:
+        return path
+    if not dotted.startswith("mishe_tauftauf."):
+        return None
+    tail = dotted.split(".")[1:]
+    for base in (root / "tools", root / "checks", root / "tests", root):
+        candidate = base.joinpath(*tail).with_suffix(".py")
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _resolve_export(root, src, module, alias, patched, depth=0):
     """(repo path, definition text) for `alias` as seen through `module`.
 
     A name the module only re-exports (`from .impl import alias`) is followed one
     import hop at a time, up to a small depth, so the reviewer gets the definition.
     """
-    path = module_file(src, module)
+    path = _context_module_file(root, src, module)
     if path is None or path.relative_to(root).as_posix() in patched:
         return None
     rel = path.relative_to(root).as_posix()
@@ -689,7 +712,12 @@ def symbol_context(home, record):
             continue
         wanted.update(alias for _, alias in pairs)
         for module, alias in pairs:
-            path = module_file(src, module)
+            # A package name resolves under src/ and, for a module that lives outside it
+            # (a tools/ or checks/ script imported by dotted name), against the repo root,
+            # the same roots the caller corpus below reads. Before this, such an import
+            # resolved to nothing and was dropped silently: 76 of the 347 stored unknown
+            # reviews (SITE_HOME/work/reviews) cite a tools module the reviewer never saw.
+            path = _context_module_file(root, src, module)
             if path is not None and path.relative_to(root).as_posix() in patched:
                 continue  # the reviewer already has this module's after bytes
             if path is None and "." not in module:
@@ -700,7 +728,7 @@ def symbol_context(home, record):
                 continue
             # `from . import sub` names a submodule, not an export: include its
             # bytes instead of dropping it silently (the reviewer then lacks evidence).
-            sub = module_file(src, f"{module}.{alias}")
+            sub = _context_module_file(root, src, f"{module}.{alias}")
             if sub is None:
                 unresolved.append(f"{module}:{alias}")
             elif sub.relative_to(root).as_posix() not in patched:

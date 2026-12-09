@@ -1775,3 +1775,34 @@ def test_bare_package_import_does_not_abort_the_reference_index():
             "from mishe_tauftauf.example import nonblank\n")
     index = wall_patch._reference_index(text, {"nonblank"})
     assert index["nonblank"] == [2, 3]
+
+
+def test_tools_module_named_by_the_patch_reaches_the_reviewer(tmp_path):
+    # A tools/ script imported by dotted name lives outside src/mishe_tauftauf, so
+    # patch_text.module_file found nothing and the import was dropped silently.
+    # 76 of the 347 stored unknown reviews (SITE_HOME/work/reviews) cite a tools
+    # module the reviewer never saw. The caller corpus already reads root/tools.
+    import base64
+    from mishe_tauftauf import wall_patch
+
+    root = tmp_path
+    pkg = root / "src" / "mishe_tauftauf"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    tools = root / "tools"
+    tools.mkdir()
+    (tools / "map_tiles.py").write_text("def status_of(m):\n    return m\n")
+    old = "x = 1\n"
+    new = "from mishe_tauftauf.map_tiles import status_of\nx = status_of(1)\n"
+    (pkg / "example.py").write_text(old)
+    home = root / ".site"
+    home.mkdir()
+    record = {"runtime": str(root / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+
+    context = wall_patch.symbol_context(home, record)
+
+    assert "mishe_tauftauf.map_tiles:status_of" in context["modules"]
+    assert context["modules"]["mishe_tauftauf.map_tiles:status_of"]["path"] == "tools/map_tiles.py"
