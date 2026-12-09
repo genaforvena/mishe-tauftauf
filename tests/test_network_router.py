@@ -200,3 +200,13 @@ def test_skipped_row_carries_last_real_load_and_its_age(tmp_path, monkeypatch):
     assert last["ok"] is False and "self-limit" in last["error"]
     assert last["last_load"]["mem_available_mb"] == 200.0
     assert 115 <= last["last_load_age_s"] <= 130
+
+
+def test_router_top_process_is_the_busiest_row_of_top():
+    text = SAMPLE.replace("LINKS\n", "TOP\n  707 1 root S 2300m 0% 72% /usr/bin/sing-box run -c /etc/sing-box/config.json\nLINKS\n")
+    assert nr.parse(text)["router_top"] == {"command": "sing-box", "cpu_pct": 72.0}
+
+
+def test_router_top_absent_or_unparsable_is_none_not_a_guess():
+    assert nr.parse(SAMPLE)["router_top"] is None
+    assert nr.parse(SAMPLE.replace("LINKS\n", "TOP\nnot a top row\nLINKS\n"))["router_top"] is None

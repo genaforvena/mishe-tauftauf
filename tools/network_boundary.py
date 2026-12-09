@@ -296,7 +296,7 @@ def decode_router_output(stdout, bands, client_id):
         if line.startswith("UPTIME "):
             uptime_line = line.split(None, 1)[1]
             current = None
-        elif line in ("LEASES", "WAN", "LOAD", "LINKS", "VPN", "PHY") or line.startswith("RADIO "):
+        elif line in ("LEASES", "WAN", "LOAD", "TOP", "LINKS", "VPN", "PHY") or line.startswith("RADIO "):
             current = line
             sections.setdefault(current, [])
         elif current is not None:
@@ -353,6 +353,7 @@ def decode_router_output(stdout, bands, client_id):
     return {"uptime_s": round(uptime_s), "wan": wan, "uplink": uplink, "clients": clients,
             "radios": radios,
             "router_load": decode_router_load(sections.get("LOAD", [])),
+            "router_top": decode_router_top(sections.get("TOP", [])),
             "vpn": decode_router_vpn(sections.get("VPN", [])),
             "wan_link": decode_wan_link(sections.get("PHY", []))}
 
@@ -409,6 +410,25 @@ def decode_router_vpn(lines):
             counters[parts[1]] = int(parts[2])
     return {"ps_ok": ps_ok, "sing_box": sing_box, "tun0": tun0,
             "tun0_rx_bytes": counters.get("rx_bytes"), "tun0_tx_bytes": counters.get("tx_bytes")}
+
+
+def decode_router_top(lines):
+    """The router's busiest process from one ``top -b -n1`` row: {"command", "cpu_pct"}, or None when absent.
+
+    The top row reads ``PID PPID USER STAT VSZ %VSZ %CPU COMMAND``; a row that does not parse is None, never a
+    guessed process name.
+    """
+    for line in lines:
+        parts = line.split(None, 7)
+        if len(parts) < 8:
+            continue
+        try:
+            cpu = float(parts[6].rstrip("%"))
+        except ValueError:
+            return None
+        command = parts[7].split()[0].rsplit("/", 1)[-1] if parts[7].split() else None
+        return {"command": command, "cpu_pct": cpu} if command else None
+    return None
 
 
 def decode_router_load(lines):
