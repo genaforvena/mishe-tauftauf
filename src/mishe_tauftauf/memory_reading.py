@@ -81,3 +81,41 @@ def read_memory(proc: Path = Path("/proc")) -> tuple[float | None, int | None]:
     except OSError:
         anon = None
     return psi, anon
+
+
+def _source_token(text: str) -> str:
+    """A process name reduced to the sample store's source alphabet, never empty."""
+    kept = "".join(c if (c.isascii() and (c.isalnum() or c in "._-")) else "_" for c in text)
+    return kept or "unknown"
+
+
+def top_process_rss(proc: Path = Path("/proc")) -> tuple[int, str] | None:
+    """(RSS KiB, ``pid:<pid>:<name>``) of the largest-resident process; None when none could be read.
+
+    This is how a memory pressure spike gets attributed: the samples store the host's PSI
+    beside the one process holding the most memory, with the pid and name as the record's
+    source. Kernel threads have no VmRSS and are skipped; an unreadable entry is a gap.
+    """
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return None
+    best: tuple[int, str] | None = None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            status = (entry / "status").read_text(encoding="utf-8")
+        except OSError:
+            continue
+        rss = meminfo_kib(status, "VmRSS")
+        if rss is None:
+            continue
+        if best is None or rss > best[0]:
+            name = None
+            for line in status.splitlines():
+                if line.startswith("Name:"):
+                    name = line.split(":", 1)[1].strip()
+                    break
+            best = (rss, f"pid:{entry.name}:{_source_token(name or 'unknown')}")
+    return best

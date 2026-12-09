@@ -361,6 +361,10 @@ def memory_samples(home, *, now: float, **_) -> str:
         rows.append(signal_samples.format_record(ts_ms, "memory.anon.kib", "ok", str(anon), "memory-samples"))
     if charged is not None:
         rows.append(signal_samples.format_record(ts_ms, "memory.charged.kib", "ok", str(charged), "memory-samples"))
+    # PSI says the host is stalling; the largest RSS process says who holds the memory, so a spike is attributable.
+    top = memory_reading.top_process_rss()
+    if top is not None:
+        rows.append(signal_samples.format_record(ts_ms, "memory.rss.top.kib", "ok", str(top[0]), top[1]))
     # The inner plants tmux scope has a hard MemoryMax; sampling its current and peak over time is how a spike gets attributed.
     cur, peak = memory_reading.read_scope_memory(PLANTS_TMUX_SCOPE)
     if cur is not None:

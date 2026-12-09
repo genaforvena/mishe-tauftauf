@@ -29,6 +29,7 @@ def test_gap_writes_no_row_for_an_unreadable_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, 2398200))
     monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
     monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
+    monkeypatch.setattr(memory_reading, "top_process_rss", lambda proc=None: None)
     out = producers.memory_samples(tmp_path, now=time.time())
     assert out == "samples=1"
     assert len(seen[0]) == 1 and "memory.anon.kib" in seen[0][0]
@@ -49,6 +50,7 @@ def test_scope_rows_are_written_in_kib_and_a_failed_read_is_a_gap(tmp_path, monk
     monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, 2398200))
     monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
     monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (30011392, None))
+    monkeypatch.setattr(memory_reading, "top_process_rss", lambda proc=None: None)
     assert producers.memory_samples(tmp_path, now=time.time()) == "samples=2"
     names = [line for line in seen[0]]
     assert any(line.split("\t")[1:4] == ["memory.scope.plants.current.kib", "ok", "29308"] for line in names)
@@ -70,6 +72,44 @@ def test_no_reading_at_all_is_unknown_not_a_green_zero(tmp_path, monkeypatch):
     monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (None, None))
     monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
     monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
+    monkeypatch.setattr(memory_reading, "top_process_rss", lambda proc=None: None)
     with pytest.raises(signal_samples.SignalSampleUnknown):
         producers.memory_samples(tmp_path, now=time.time())
     assert seen == []
+
+
+def test_top_rss_row_names_the_process_as_its_source(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(signal_samples, "append_samples", lambda d, lines, **kw: seen.append(lines) or len(lines))
+    monkeypatch.setattr(memory_reading, "read_memory", lambda proc=None: (32.4, None))
+    monkeypatch.setattr(memory_reading, "read_charged", lambda proc=None: None)
+    monkeypatch.setattr(memory_reading, "read_scope_memory", lambda unit: (None, None))
+    monkeypatch.setattr(memory_reading, "top_process_rss", lambda proc=None: (1990312, "pid:2542093:python"))
+    assert producers.memory_samples(tmp_path, now=time.time()) == "samples=2"
+    fields = [line.rstrip("\n").split("\t")[1:] for line in seen[0]]
+    assert ["memory.rss.top.kib", "ok", "1990312", "pid:2542093:python"] in fields
+    assert ["memory.psi.avg10", "ok", "32.40", "memory-samples"] in fields
+
+
+def _fake_proc(root, entries):
+    for pid, (name, rss) in entries.items():
+        d = root / str(pid)
+        d.mkdir()
+        (d / "status").write_text(f"Name:\t{name}\nVmRSS:\t{rss} kB\n", encoding="utf-8")
+
+
+def test_top_process_rss_picks_the_largest_and_skips_unreadable(tmp_path):
+    _fake_proc(tmp_path, {11: ("kthreadd", 0), 22: ("magnitude-infer", 919970), 33: ("omp", 443840)})
+    (tmp_path / "22" / "status").unlink()
+    assert memory_reading.top_process_rss(proc=tmp_path) == (443840, "pid:33:omp")
+    (tmp_path / "33" / "status").unlink()
+    assert memory_reading.top_process_rss(proc=tmp_path) == (0, "pid:11:kthreadd")
+    (tmp_path / "11" / "status").unlink()
+    assert memory_reading.top_process_rss(proc=tmp_path) is None
+    assert memory_reading.top_process_rss(proc=tmp_path / "missing") is None
+
+
+def test_source_token_stays_inside_the_store_alphabet():
+    assert memory_reading._source_token("magnitude-infer") == "magnitude-infer"
+    assert memory_reading._source_token("my proc/v2") == "my_proc_v2"
+    assert memory_reading._source_token("\u00e9t\u00e9") == "_t_"
