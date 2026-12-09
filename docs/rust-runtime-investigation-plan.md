@@ -1451,3 +1451,22 @@ against the 0.67 CPU-s stream baseline above. If their combined cost is under
 0.8 CPU-s, stop the framing line. Otherwise rank `write` as the next seam and
 use the same differential digests (entries `3970f07d597418bb`, view
 `16e6b219a23518e1` live).
+
+Follow-up, same wake: `write` was measured unprofiled on the live tape
+(`write_only_20261209.py`, 198,190 record-carrying entries, encode + `E`
+header + three writes to `/dev/null`): 0.162, 0.147 and 0.152 CPU-s, median
+about 0.15. This is a floor, since a real pipe costs more. `_child_for` and
+`_same_home` add a further share that was not isolated. Its profiled cost,
+0.28 and 0.22 of 6.06 s, suggests roughly 0.1 CPU-s unprofiled. That puts the
+combined glue (stream 0.67 + write ~0.15 + `_child_for` ~0.1 + the unmeasured
+`_verified_stream` wrapper) near 1.0 CPU-s, above the wall's 0.8 line. The
+wall's line was the decision rule, so the framing line is not closed by
+the figures alone. The largest share, 0.67 CPU-s, is `FeedEntry` construction
+and UTF-8 decode, which the fold needs in Python, so a framing crate would not
+remove it. The write-side re-encode is the only pure framing duplicate. A
+frames-to-records tee would remove at most about 0.15 CPU-s (~6% of the
+2.31 CPU-s read), which is not enough to justify a crate.
+
+Disposition: no framing crate. Next measurement, if the lane is kept open:
+`_child_for` unprofiled, and the verification pipe cost with the real child
+attached, so the 0.15 CPU-s floor becomes an observed number.
