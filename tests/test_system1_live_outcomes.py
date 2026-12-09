@@ -56,13 +56,32 @@ def test_corrupt_ledger_is_unknown_not_green(tmp_path):
 
 
 def test_wake_gate_shadow_rows_never_count(tmp_path):
+    # A present live log with no live action stays OPEN; the shadow log's rows never count.
     _write(tmp_path / "decision-log" / "wake-gate.jsonl", [{"state": "yielded", "decision": None, "at": NOW}])
+    _write(tmp_path / mod.WAKE_GATE_LIVE_LOG, [{"gate": "shadow", "action": None, "at": NOW}])
     assert mod.wake_gate_check(tmp_path, NOW)[0] == mod.OPEN
 
 
 def test_wake_gate_live_action_counts(tmp_path):
     _write(tmp_path / mod.WAKE_GATE_LIVE_LOG, [{"gate": "live", "action": "skip", "at": NOW - 60}])
     assert mod.wake_gate_check(tmp_path, NOW)[0] == mod.DONE
+
+
+def test_wake_gate_absent_log_is_retired_not_open(tmp_path):
+    # The gate was declined and nothing writes its live log; a permanent OPEN would read as open work.
+    assert not (tmp_path / mod.WAKE_GATE_LIVE_LOG).exists()
+    code, detail = mod.wake_gate_check(tmp_path, NOW)
+    assert code == mod.RETIRED
+    assert "no producer" in detail
+    assert _main(tmp_path, "wake-gate", NOW) == 0
+
+
+def test_wake_gate_present_but_idle_log_is_still_open(tmp_path):
+    # Once a file exists, absence is no longer the reason: an idle or corrupt one keeps its old verdict.
+    _write(tmp_path / mod.WAKE_GATE_LIVE_LOG, [{"gate": "live", "action": "skip", "at": NOW - 2 * 86400}])
+    assert mod.wake_gate_check(tmp_path, NOW)[0] == mod.OPEN
+    (tmp_path / mod.WAKE_GATE_LIVE_LOG).write_text("{bad\n")
+    assert _main(tmp_path, "wake-gate", NOW) == mod.UNKNOWN
 
 
 def _start(decision=None):

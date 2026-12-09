@@ -11,10 +11,13 @@ A caller in the source tree proves wiring, not use. These checks read the ledger
                a row count alone never passes, because starts written with ``decision: null`` are not answers.
 ``wake-gate``  a wake gate that acts is live: SITE/decision-log/wake-gate-live.jsonl has a row with
                ``gate == "live"`` and ``action`` in {"skip", "wake"} within 24 h. The shadow log
-               (wake-gate.jsonl, ``decision`` null, no action) never counts.
+               (wake-gate.jsonl, ``decision`` null, no action) never counts. The gate was declined
+               and nothing writes its live log, so an absent file is RETIRED (exit 0): not a result,
+               but not open work either. A present file is still judged OPEN, DONE or UNKNOWN.
 
-Exit 0 DONE, 1 OPEN (no live outcome yet), 3 UNKNOWN (a ledger is unreadable or invalid). A missing
-ledger is OPEN, not UNKNOWN, because nothing has run yet; a corrupt one is UNKNOWN, never GREEN.
+Exit 0 DONE or RETIRED, 1 OPEN (no live outcome yet), 3 UNKNOWN (a ledger is unreadable or
+invalid). A missing wake-gate live log is RETIRED because the gate it tests was declined; a
+missing commit-risk ledger is OPEN, because that duty runs; a corrupt ledger is UNKNOWN, never GREEN.
 """
 import argparse
 import json
@@ -24,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-DONE, OPEN, UNKNOWN = 0, 1, 3
+DONE, OPEN, UNKNOWN, RETIRED = 0, 1, 3, 4  # RETIRED is reported by name and exits 0
 WINDOW_S = 24 * 3600
 DECISION_LOG = "decision-log/commit-risk.jsonl"
 WAKE_GATE_LIVE_LOG = "decision-log/wake-gate-live.jsonl"
@@ -105,8 +108,12 @@ def decision_check(home, now, budget_path):
 
 
 def wake_gate_check(home, now):
-    """(code, detail) for a wake gate that has acted live."""
-    rows = _rows(home / WAKE_GATE_LIVE_LOG)
+    """(code, detail) for a wake gate that has acted live, or RETIRED when nothing ever wrote its log."""
+    path = home / WAKE_GATE_LIVE_LOG
+    if not path.exists():
+        return RETIRED, ("no wake-gate live log: the gate was declined and has no producer "
+                         "(docs/decision-rungs.md, Retired System 1 entries)")
+    rows = _rows(path)
     candidates = [r for r in rows if r.get("gate") == "live" and r.get("action") in ("skip", "wake")]
     live = [r for r in candidates if _age(_stamp(r, "live wake-gate"), now) <= WINDOW_S]
     if not live:
@@ -158,9 +165,10 @@ def main(argv=None):
     except (OSError, ValueError) as exc:
         print(f"system1-live[{a.check}]: UNKNOWN {exc}", file=sys.stderr)
         return UNKNOWN
-    print(f"system1-live[{a.check}]: {'DONE' if code == DONE else 'OPEN'} {detail}",
-          file=sys.stderr if code != DONE else sys.stdout)
-    return code
+    label = "RETIRED" if code == RETIRED else "DONE" if code == DONE else "OPEN"
+    print(f"system1-live[{a.check}]: {label} {detail}",
+          file=sys.stderr if code not in (DONE, RETIRED) else sys.stdout)
+    return 0 if code == RETIRED else code
 
 
 if __name__ == "__main__":
