@@ -1612,3 +1612,27 @@ drop it; keep only the bounded projection and the view's entry indices for the
 digest), re-measured on the same tape against both the digest and the RSS
 bound. Host memory pressure was avg10 26-28 this wake (above the 10 bar), so
 no build ran and the rewrite is deferred to a quiet-host wake.
+
+### 10.116 The streaming rewrite must also drop each entry, not just frame it (2026-12-09)
+
+An unbuilt draft of the streaming main was written this wake and checked by
+reading it (host pressure avg10 25, above the 10 bar, so no build ran; the
+draft is `SITE_HOME/artifacts/rust-plan-20261107/role-view-streaming-draft-unbuilt-20261209.rs`).
+Two findings from that reading:
+
+- Framing one entry at a time is not enough: a draft that folds each entry and
+  then `entries.push(e)` still holds every entry, so its RSS is unchanged.
+  The bounded shape is to push each entry, fold it, and drop it immediately,
+  keeping only the `Row`'s bounded lists and maps; then a second pass over the
+  tape re-reads just the view's indices (2166 of 310,777 on the frozen tape)
+  for the digest. Peak is one entry plus the projection, not the tape.
+- The digest needs no retained entries: it is FNV over the view entries only,
+  so re-reading those entries by index in a second pass is exact and cheap
+  (the tape is already in page cache).
+
+The eight-digit distinction matters for the acceptance test: the draft that
+still collects entries would pass the digest check and fail the RSS check,
+which is exactly the failure 10.115 measured. Acceptance stays: same digest
+`2a884084be2b0aa5`, maxrss under 204,800 KB, CPU under the Python fold-only
+2.02 CPU-s, re-measured on the frozen tape. Safe trigger for the build and
+measurement: memory pressure avg10 under 10.
