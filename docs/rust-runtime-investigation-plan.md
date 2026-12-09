@@ -1307,3 +1307,38 @@ promoted components GREEN. If the site copy is removed, the detector's
 install-digest comparison simply has nothing to compare, and the component
 ledger keeps the promotion history. Rebuilding the crate from history is the
 route back if a consumer ever wants the one-pass facts.
+
+### 10.108 The live role read splits 0.74 / 1.9 / 1.1 CPU-s; both Python micro-cuts measured flat (2026-12-09)
+
+Same-wheel split of one genome role read on the live pin (310,760 framed
+entries, script `reader-split-20261209.py` in the site artifacts): framing
+parse 0.742 CPU-s, parse plus verification 2.730 CPU-s, `_role_fold` 1.101
+CPU-s. So the verification glue around the `mishe-records` child is ~2.0
+CPU-s and the fold ~1.1 CPU-s; the child itself is measured in the
+`rust-measurement` detail (mishe-records 2.423 + mishe-tape 1.282 CPU-s for
+genome there, the remainder being the child processes).
+
+Two candidates were A/B'd on the same stream and both measured flat, no code
+changed:
+
+- `_dm_recipient_of` (`dm-recipient-ab-20261209.py`): building the role set
+  once and lowering the first line once, digest-identical, 0.659-0.726
+  CPU-s shipped against 0.707-0.809 variant over three trials. Refuted.
+- Batched `verify` (`verify-batched-20261209.py`): one call per 64 entries
+  instead of per entry, same 310,760 verified sequences, 1.860 / 1.586 /
+  1.753 CPU-s for batch 1 / 64 / 512. The batch-64 lead is inside the run
+  spread; not a commit.
+- The routing-ledger decode (`ledger-decode-20261209.py`) now measures
+  0.097-0.121 CPU-s for the whole 8.5 MB ledger, not the ~1.4 s that
+  5c8db109f's message quotes: that figure was measured under the loaded
+  host, so a Rust line filter would save at most ~0.1 CPU-s per change.
+  Not a seam.
+
+The remaining parse loop is per-entry `readline`/`read`/`decode`/`FeedEntry`
+construction (profile tottime: `_iter_streamed_feed` self 1.036 s, bytes
+decode 0.348, FeedEntry init 0.293). That is the shape a single-pass Rust
+reader would remove, and it needs a build: still gated by host load. Next:
+compare a Rust one-pass reader design (frame parse + verify dispatch +
+projection) against this 2.73 CPU-s baseline when the guard allows a
+cgroup-capped build outside the checkout.
+
