@@ -1,0 +1,73 @@
+# Engine routing
+
+[Getting started](getting-started.md) · [README](../README.md)
+
+This page is the reference for `SITE_HOME/engine/routes.json`, the ordered-candidate table that
+[getting started](getting-started.md#3-choose-engines) mentions. Read it only when a site needs
+more than one engine or account per role.
+
+A site can instead list ordered *candidates* (one engine and account pair each) per role in
+`SITE_HOME/engine/routes.json`; each wake then picks the first eligible
+candidate and cools off one that times out before yielding, stalls silently, or ends without a
+yield (the wake's recorded hand-back, written by `mishe yield`). If the engine times out after the
+wake has written its yield receipt, the wake still settles as yielded and the candidate is not
+cooled. The first timeout without a yield cools the candidate for that role only. An exit without a
+yield cools it for every role from the first occurrence. A repeat of either failure doubles
+the wait and cools the candidate for every role, up to four base windows. A
+silent stall (a childless engine silent for 600 seconds before its soft deadline)
+cools the candidate for every role on the first occurrence. *Local Inkling*
+(the local `tools/inkling_proxy.py` endpoint serving the Inkling 2-Mini model
+through llama.cpp) is the exception: its OMP runner allows 300 seconds for the
+first provider event and 900 seconds of silence,
+because measured cold prefills took 136 seconds for 21k tokens and 760 seconds for a 75k handoff.
+It also compacts at 32k tokens to keep handoff prompts smaller. The hard cap still applies. A
+yield resets the repeat count. It also clears the candidate's cool-off, but only one written
+before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
+failure wrote, so a silently failing candidate stays out of rotation for its window even if an
+older wake on it yields afterwards. Roles absent from that file keep using
+`engines/ROLE.json`.
+Within a tier, the router uses the previous seven days of outcomes to rank
+candidates: it favors candidates that yield, and hard-cap cuts without a yield
+lower a candidate's score further. A new candidate starts neutral; roster order
+breaks ties. This history only reorders candidates within a tier, so a lower
+tier never outranks a higher one because of its record.
+`mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
+ledger` shows the most recent routing events (selections, fallbacks and outcomes).
+
+Every edit of `SITE_HOME/engine/routes.json` MUST be atomic: write the new table to
+a sibling temporary file and `os.replace` it over the target, never rewrite the
+target in place. A wake reads the table at every start, and the reader retries a
+malformed table for up to 30 seconds. That retry is recovery for a short torn
+window, not a substitute for atomic replacement. Keep a timestamped backup beside
+the file (`routes.json.pre-*.json`) before an edit.
+
+A candidate may carry `max_parallel`: the number of wakes that may use it at
+once. When the candidate is already at its cap the router skips it and the wake
+takes the next candidate, instead of sending another request to a provider that
+is rate-limiting. A provider that answers "429 rate limit" before any tool call
+is a refusal, not a quota exhaustion: the wake falls through at once. When the
+refusal carries a provider `retry-after-ms`, the candidate is cooled for every
+role sharing its key, because a stated delay refuses the key, not one role.
+When no interval is stated, the short doubling backoff applies and stays
+role-scoped (`rate_limit_cool_off_s`, doubling on repeats, ceiling
+`max_rate_limit_cool_off_s`), so a peer role may still select the route. A
+provider `retry-after-ms` waits that interval instead, capped at 8 h.
+`mishe engine router running` shows the candidates with a wake still running, against their cap.
+A candidate named in the `retired` list of `engine/routes.json` is always skipped:
+no role may select it, whatever its capacity, budget or credentials.
+Before opening a dispatch, Mishe checks the same route admission rules the engine
+will use. If no candidate is available — all are cooling, at capacity, lack
+fresh account evidence or a provider credential — no model is called and no
+wake dispatch is created.
+
+The wake-start record is written only after that selection, so the wakes window never announces
+a started wake with an unknown model.
+
+An `omp` candidate's credential is one the local `omp` client already holds: a mapped
+provider API-key environment variable — read from the environment the engine is launched with,
+the wake process environment overridden by the route table's `env` — or an active entry in that client's agent store
+(`PI_CODING_AGENT_DIR`, or `~/.omp/agent` by default). Local providers need no login.
+Mishe checks only metadata — that a credential exists; it never reads, refreshes or
+records the credential value.
+The owed work stays open, and a durable retry waits for any candidate to become
+available; a new trigger can recheck sooner.
