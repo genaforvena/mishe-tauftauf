@@ -76,6 +76,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -782,18 +783,31 @@ def read_account(base: str, key: str) -> list[dict]:
     # A failed read still raises, which the caller reports as UNKNOWN.
     if missing:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            bodies = list(pool.map(lambda a: read_article(base, key, a["id"]), missing))
+            bodies = list(pool.map(lambda a: read_article(base, key, a["id"], a), missing))
         for article, full in zip(missing, bodies):
             article["body_markdown"] = full.get("body_markdown") or ""
     return published
 
 
-def read_article(base: str, key: str, article_id: int) -> dict:
-    """One article with its full body."""
-    request = urllib.request.Request(
-        base + "/api/articles/%d" % article_id,
-        headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
-    payload = json.load(urllib.request.urlopen(request, timeout=30))
+def read_article(base: str, key: str, article_id: int,
+                 listing_row: dict | None = None) -> dict:
+    """One article with its full body.
+
+    The numeric by-id route 404s for some live posts (measured 2026-12-09: 11 of
+    the newest 30, with the account's own key, while every canonical page and
+    the slug route answered 200).  The account's listing row carries the same
+    body, so on a 404 with a row the article is read from it instead of being
+    reported UNKNOWN.  A 404 without a row, or any other error, still raises.
+    """
+    try:
+        request = urllib.request.Request(
+            base + "/api/articles/%d" % article_id,
+            headers={"api-key": key, "User-Agent": "mesh-pub/1.0"})
+        payload = json.load(urllib.request.urlopen(request, timeout=30))
+    except urllib.error.HTTPError as err:
+        if err.code != 404 or listing_row is None:
+            raise
+        payload = listing_row
     if not isinstance(payload, dict):
         raise ValueError("the API did not answer with an article")
     return payload

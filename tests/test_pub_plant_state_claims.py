@@ -18,6 +18,9 @@ import importlib.util
 from datetime import date, datetime
 import subprocess
 import sys
+import urllib.error
+
+import pytest
 
 from pathlib import Path
 
@@ -494,3 +497,52 @@ def test_reachability_probe_answers_false_for_a_commit_the_remote_lacks(tmp_path
     _git(shared, "remote", "set-url", "origin", "file://%s" % other)
 
     assert check.reaches(shared, first) is False
+
+
+def _urlopen_404(request, timeout=30):
+    """Every by-id read 404s, as DEV did for 11 of the newest 30 posts on 2026-12-09."""
+    raise urllib.error.HTTPError(request.full_url, 404, "Not Found", None, None)
+
+
+def test_by_id_404_uses_the_listing_row(monkeypatch):
+    """A live post that 404s by id is read from the listing, not reported UNKNOWN.
+
+    Mutation caught: dropping the listing_row fallback (or not passing the row
+    from read_account), which turns the whole detector UNKNOWN on those posts
+    even though the account's own listing carries their bodies.
+    """
+    monkeypatch.setattr(check.urllib.request, "urlopen", _urlopen_404)
+    row = {"id": 5221483, "title": "A live post", "body_markdown": "A clean body."}
+
+    article = check.read_article("https://dev.to", "key", 5221483, listing_row=row)
+
+    assert article is row
+    assert article["body_markdown"] == "A clean body."
+
+
+def test_by_id_404_without_a_listing_row_stays_unknown(monkeypatch):
+    """A 404 with no row is still unreadable, never a pass.
+
+    Mutation caught: inventing an empty article on any 404, which would turn an
+    unreadable body into a silently skipped claim.
+    """
+    monkeypatch.setattr(check.urllib.request, "urlopen", _urlopen_404)
+
+    with pytest.raises(urllib.error.HTTPError):
+        check.read_article("https://dev.to", "key", 5221483)
+
+
+def test_other_http_error_does_not_use_the_listing_row(monkeypatch):
+    """Only a 404 falls back; a 401 or 500 is a real failure.
+
+    Mutation caught: catching every HTTPError and answering from the listing,
+    which would hide an expired key or a provider outage behind old bytes.
+    """
+    def _urlopen_401(request, timeout=30):
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", None, None)
+
+    monkeypatch.setattr(check.urllib.request, "urlopen", _urlopen_401)
+    row = {"id": 5221483, "body_markdown": "A clean body."}
+
+    with pytest.raises(urllib.error.HTTPError):
+        check.read_article("https://dev.to", "key", 5221483, listing_row=row)
