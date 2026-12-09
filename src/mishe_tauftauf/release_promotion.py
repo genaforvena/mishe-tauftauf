@@ -340,7 +340,7 @@ def clear_stale_hold(home, *, pid_alive=_pid_alive, now=time.time, legacy_max_ag
 
 
 @contextmanager
-def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None):
+def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None):
     """The dispatch lock: first a quiet gap without holding anything, then (``wait_s`` > 0) under a short hold of new wakes.
 
     Wakes are short but a gap found after ``patience_s`` is not free: a wake that starts inside the
@@ -352,9 +352,20 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
     manual ``mishe hold on``, plant_boot's boot-guard hold, or one rewritten while the delivery
     held, stays with its owner and fires no resume. ``wait_s`` 0 takes the lock at once or raises
     DeliveryBusy.
+
+    ``timings`` (optional dict) is filled with the wait's shape so a slow promotion can be split
+    into "a wake held the lock" versus "the poll interval": ``first_busy_at`` and ``first_holders``
+    (who held the lock at the first refusal, sampled once), ``hold_started_at`` (when new wakes
+    were fenced, None when a gap appeared inside the patience), ``acquired_at`` and ``waited_s``.
     """
+    if timings is None:
+        timings = {}
+    timings.update(hold_started_at=None, first_busy_at=None, first_holders=None)
+    wait_started = time.time()
     if not wait_s:
         with delivery_lock(home):
+            timings["acquired_at"] = time.time()
+            timings["waited_s"] = 0.0
             yield
         return
     stack = ExitStack()
@@ -373,6 +384,12 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                 stack.enter_context(delivery_lock(home))
                 break
             except DeliveryBusy:
+                if timings["first_busy_at"] is None:
+                    timings["first_busy_at"] = time.time()
+                    try:
+                        timings["first_holders"] = (holder_probe or _lock_holder_info)(home)
+                    except Exception as exc:  # diagnostic only: never break the wait
+                        timings["first_holders"] = {"unavailable": type(exc).__name__}
                 if not held and clock() >= patience_until:
                     # An existing hold already stops wake starts. Overwriting it would destroy
                     # a hold its owner still wants (a manual `mishe hold on`, or plant_boot's
@@ -392,12 +409,15 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                                 fh.write(candidate)
                             held_text = candidate
                     held = True
+                    timings["hold_started_at"] = time.time()
                     deadline = clock() + wait_s
                 if held and clock() >= deadline:
                     exc = DeliveryBusy("running wake or promotion held the dispatch lock through the activation hold")
                     exc.holders = (holder_probe or _lock_holder_info)(home)
                     raise exc
                 sleep(1 if not held else 5)
+        timings["acquired_at"] = time.time()
+        timings["waited_s"] = round(timings["acquired_at"] - wait_started, 3)
         yield
     finally:
         stack.close()
@@ -1229,8 +1249,9 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         record["activation_hold_s"] = wait_s
         save()
         from .delivery_requests import DeliveryOwned
+        lock_timings = record["lock_wait"] = {}
         try:
-            stack.enter_context(held_delivery_lock(home, wait_s))
+            stack.enter_context(held_delivery_lock(home, wait_s, timings=lock_timings))
         except (DeliveryBusy, DeliveryOwned) as exc:
             # delivery-busy is a DEAD run for checks/pin-delivery.py. An admission refusal
             # raised here used to escape (it is a ValueError, not DeliveryBusy), leaving the
