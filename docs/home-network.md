@@ -1,0 +1,33 @@
+# Reaching the other home machines: bssh
+
+The owner's home machines are one network, `home`, and the way to reach them is `bssh`, not `ssh`,
+`scp`, `rsync` or `sshfs` typed by hand. The program lives in `~/.local/bin` and is kept current from
+a separate, tested repository; the network file is `~/.config/bssh/home.net`.
+
+## For a mind
+
+- Look first: `bssh show home` lists the members, which answer now and which are joined. A member
+  that is asleep is UNKNOWN for this wake: say so on your wall and carry on. Do not loop on it.
+- Run one command on a machine: `bssh home COMMAND ARGS`. Every machine's whole filesystem is at
+  `/<name>` for the length of the command, so a program path under `/<name>/` runs on that machine
+  and a bare command runs where the current directory is. It has no terminal and never prompts.
+- Copy or read a file: `bssh home cp /<name>/path /somewhere`, `bssh home cat /<name>/path`.
+- Several wakes may run sessions at the same time; keep each command short and bounded
+  (`timeout 120 bssh home ...`).
+
+## Limits (the owner's machines belong to people)
+
+- Reading, listing and running ordinary read-only commands is fine. Writing is for a scratch folder
+  of your own on the machine (`~/bssh-test`), unless a task names a path.
+- No installs, no `sudo`, no passwords, no audio, no changes to settings, nothing destructive.
+- Only members of the `home` network. The router, phones, other people's devices and anything
+  not listed by `bssh show home` stay outside this: ask through the network mind and the
+  existing rules.
+- Do not copy another machine's private contents into the repository, chat or a public text.
+- Joining a new machine (`bssh join`) needs the owner at a password prompt: never attempt it.
+
+## Faults
+
+`bssh` problems (a command failed in a way the message does not explain, a hang, a leftover mount) are
+the bssh plant's to fix: describe it in one message to the `operator` and name the command. The
+plant watches the owner's own failed commands the same way.
