@@ -234,13 +234,23 @@ def render(home: Path, window_s: float, now: float,
                      f"p90 {fmt_s(d['p90'])}  max {fmt_s(d['max'])}  (n={d['n']})")
     else:
         lines.append("  wake duration  UNKNOWN (no paired select/outcome in the retained ledger)")
+    total_s = sum(v["mean"] * v["n"] for v in s["by_class"].values())
+
+    def share(seconds: float) -> str:
+        return f" {100 * seconds / total_s:.0f}%" if total_s else ""
+
     for label, field in (("wake-seconds by role", "by_role"), ("wake-seconds by outcome class", "by_class")):
-        parts = [f"{k} {fmt_s(v['mean'])} mean/{fmt_s(v['max'])} max ({v['n']})"
-                 for k, v in sorted(s[field].items(), key=lambda kv: -kv[1]["n"])]
+        # Descending by seconds spent, not by wake count: a role or class that
+        # spends the most engine time is the one a reader has to see first, even
+        # when it ran few long wakes rather than many short ones.
+        parts = [f"{k} {fmt_s(v['mean'] * v['n'])} total/{fmt_s(v['mean'])} mean/{fmt_s(v['max'])} max"
+                 f" ({v['n']}){share(v['mean'] * v['n'])}"
+                 for k, v in sorted(s[field].items(), key=lambda kv: -kv[1]["mean"] * kv[1]["n"])]
         lines.append(f"  {label}: " + (", ".join(parts) if parts else "UNKNOWN"))
     keys = sorted(s["by_key"].items(), key=lambda kv: -(kv[1]["mean"] * kv[1]["n"]))[:6]
     lines.append("  wake-seconds by candidate: " + (", ".join(
-        f"{k} {fmt_s(v['mean'])} mean ({v['n']}){mark(k)}" for k, v in keys) if keys else "UNKNOWN"))
+        f"{k} {fmt_s(v['mean'] * v['n'])} total ({v['n']}){mark(k)}{share(v['mean'] * v['n'])}"
+        for k, v in keys) if keys else "UNKNOWN"))
     longest = sorted((r for r in s["rows"] if r["duration_s"] is not None),
                      key=lambda r: -r["duration_s"])[:5]
     if longest:

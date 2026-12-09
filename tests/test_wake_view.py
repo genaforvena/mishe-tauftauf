@@ -182,7 +182,7 @@ def test_retired_candidate_is_marked_not_routed(tmp_path):
     events = [ev("select", NOW - 600, "retired", key=key),
               ev("outcome", NOW, "retired", outcome="yielded", key=key)]
     text = view.render(tmp_path, 86400, NOW, events, view.evaluate(events, NOW, 86400))
-    assert f"{key} 10m00s mean (1) [not routed]" in text
+    assert f"{key} 10m00s total (1) [not routed]" in text
 
 
 def test_unreadable_routes_leave_live_status_unknown(tmp_path):
@@ -190,8 +190,25 @@ def test_unreadable_routes_leave_live_status_unknown(tmp_path):
     events = [ev("select", NOW - 600, "old", key=key),
               ev("outcome", NOW, "old", outcome="yielded", key=key)]
     text = view.render(tmp_path, 86400, NOW, events, view.evaluate(events, NOW, 86400))
-    assert f"{key} 10m00s mean (1)" in text
+    assert f"{key} 10m00s total (1)" in text
     assert "[not routed]" not in text
+
+
+def test_candidates_rank_by_seconds_spent_not_wake_count():
+    # A slow candidate with two wakes outspends a fast one with ten; the line
+    # must name the slow one first, since that is where the engine time went.
+    slow, fast = "omp:slow:-", "omp:fast:-"
+    events = []
+    for i in range(2):
+        events += [ev("select", NOW - 1800, f"s{i}", key=slow),
+                   ev("outcome", NOW, f"s{i}", outcome="yielded", key=slow)]
+    for i in range(10):
+        events += [ev("select", NOW - 60, f"f{i}", key=fast),
+                   ev("outcome", NOW, f"f{i}", outcome="yielded", key=fast)]
+    text = view.render(Path("/nope"), 86400, NOW, events, view.evaluate(events, NOW, 86400))
+    line = next(ln for ln in text.splitlines() if "wake-seconds by candidate" in ln)
+    assert line.index(slow) < line.index(fast)
+    assert "60m00s total (2)" in line and "10m00s total (10)" in line
 
 
 def test_wake_intervals_pair_both_ends_and_drop_a_torn_wake():

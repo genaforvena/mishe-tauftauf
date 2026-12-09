@@ -82,7 +82,11 @@ An outcome with no retained select has an UNKNOWN duration. A candidate key suff
 its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
 `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
 
-The `wake-seconds by outcome class` line uses the same classes as `wake-waste`: `hard cap`,
+The `wake-seconds by role`, `by outcome class` and `by candidate` lines each show a group's
+total seconds as `total/mean/max` with its share of all measured wake time, sorted by total
+seconds rather than by wake count: a slow candidate with few wakes outranks a fast one with
+many, because that is where the engine time went. The `wake-seconds by outcome class` line uses
+the same classes as `wake-waste`: `hard cap`,
 `tool wait past grace` (a live tool wait cut after its grace), `no output`, `silent stall` (a
 childless engine quiet before its soft deadline), `context overflow` (the prompt exceeded the
 available context), `timeout` for the rest, and `no yield`. The seven-day `hard cap` class pools
