@@ -260,6 +260,16 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   leg). Rarely it is the TCP path itself: about 70 connects in 3.6 days over 300 ms with no lookup
   to explain them (up to 7.3 s on 11-26). With a cached name the connect is 1-2 ms whether or not
   the handshake that follows is slow.
+  Where the handshake's extra time sits (measured 2026-12-09 with source-bound
+  curl on the router, so "direct" means eth0 and needs no routing-rule change):
+  the handshake to 1.1.1.1 has a ~0.12 s median direct and a ~0.92 s median
+  through the tunnel. The proxy endpoint 144.225.67.36 answers a direct TLS
+  handshake in ~0.83 s itself, so the tunnel figure is about that plus the
+  direct one; the TCP connect to it is a single 27 ms round trip and ping to it
+  loses nothing, while the endpoint path retransmits many segments. That points
+  at the endpoint's TLS answer, paid once per new connection (the router config
+  sets no multiplexing), rather than at a per-packet tunnel penalty. Small
+  samples; the endpoint figure may follow REALITY's decoy fallback.
   It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
   weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
   cannot set its own reference. The displayed span names the baseline rows actually used; the other
