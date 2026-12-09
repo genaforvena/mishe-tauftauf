@@ -19,8 +19,10 @@ UNITS = ('mishe-wake-health.path loaded inactive dead Mishe wake triggers\n'
 class Fake(revive.Host):
     def __init__(self, tmp_path, *, latch=LATCH, emergency=False, ready=READY, inside=False, restores=(),
                  units=UNITS, views=False, io=0, restore_works=True, hold=False, life=None,
-                 inventory=(), archives=(), start_fails=(), enabled=True, windows=None, shown=None, conditions=None):
+                 inventory=(), archives=(), start_fails=(), enabled=True, windows=None, shown=None, conditions=None,
+                 active_timers=()):
         super().__init__(tmp_path / 'site', tmp_path / 'repo')
+        self.active_timers = set(active_timers)
         self.shown = shown
         self.conditions = conditions or {}
         self.t = NOW
@@ -79,6 +81,8 @@ class Fake(revive.Host):
                 return 1, '', 'Failed to start'
             self.started.add(argv[3])
             return 0, '', ''
+        if argv[:3] == ['systemctl', '--user', 'is-active']:
+            return 0, ('active' if argv[3] in self.active_timers else 'inactive'), ''
         if argv[:3] == ['systemctl', '--user', 'is-enabled']:
             return 0, ('enabled' if self.enabled else 'disabled'), ''
         if argv[:3] == ['systemctl', '--user', 'show']:
@@ -386,6 +390,17 @@ def test_a_rearm_starts_the_producers_the_trip_skipped_and_not_the_others(tmp_pa
     assert [action for action in r.actions if action.startswith('start ') and '-producer-' in action] == [
         'start mishe-producer-footprint.service',
     ]
+
+
+def test_a_trip_skipped_producer_with_an_active_timer_is_left_to_its_timer(tmp_path):
+    # 2026-12-09: a rearm start on top of a live timer used the 4th start in the 5-min budget and was refused.
+    h = Fake(tmp_path, units=UNITS + PRODUCER_DOWN, shown=PRODUCER_SKIPPED, views=True, windows=FULL,
+             conditions={'/units/mishe-producer-footprint.service': condition_result(GUARD_SKIP)},
+             active_timers=('mishe-producer-footprint.timer',))
+    r = revive.run(h, auto=True)
+    assert r.code == 0
+    assert 'start mishe-producer-footprint.service' not in r.actions
+    assert any('left to its timer' in line and 'mishe-producer-footprint.service' in line for line in r.lines)
 
 
 def test_unreadable_skip_evidence_is_unknown_and_starts_nothing(tmp_path):

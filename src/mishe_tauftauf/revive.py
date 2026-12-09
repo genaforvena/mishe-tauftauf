@@ -462,6 +462,13 @@ def skipped_by_latch(h: Host, name: str) -> bool | None:
     return b.failed_latch_condition(out, STATE / 'tripped') if rc == 0 else None
 
 
+def timer_active(h: Host, service: str) -> bool:
+    """True when the producer's own timer is active (``mishe-producer-x.service`` -> ``.timer``)."""
+    timer = service[:-len('.service')] + '.timer' if service.endswith('.service') else service
+    rc, out, _ = h.run(['systemctl', '--user', 'is-active', timer], timeout=10)
+    return rc == 0 and out.strip() == 'active'
+
+
 def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
     """After a rearm, start this plant's producer oneshots that failed the latch condition."""
     if not r.rearmed:
@@ -492,6 +499,15 @@ def kick_skipped(h: Host, r: Result, *, dry_run: bool) -> None:
             r.say(f'UNDECIDABLE: cannot read the failed condition for {name}; left to its timer')
         elif guard_failed:
             skipped.append(name)
+    if not skipped:
+        return
+    # A producer whose timer is still active runs again within one period (<= 120 s + jitter) with
+    # no help, and every extra start spends the host StartLimitBurst (3 per 5 min). 2026-12-09: this
+    # burst started root-migration-bulk for the 4th time inside the window and it was refused.
+    covered = [name for name in skipped if timer_active(h, name)]
+    if covered:
+        r.say(f'left to its timer (active, runs again within one period): {", ".join(sorted(covered))}')
+    skipped = [name for name in skipped if name not in covered]
     if not skipped:
         return
     if dry_run:
