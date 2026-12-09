@@ -2338,6 +2338,87 @@ def speed_up_line(up_rows, now=None):
     usual = night_comparison(night_values(up_rows, "up_mbps"))
     return f"UP {best['up_mbps']:g} Mbps, measured {hours:.1f} h ago (2 MB upload, night only){usual}"
 
+SINGBOX_LOG = SITE / "analysis" / "router-singbox-stream.log"
+SINGBOX_STATUS = SITE / "analysis" / "router-singbox-stream.status.json"
+SINGBOX_STALE_S = 15 * 60  # the collector runs every 2 min; fifteen minutes without a success is stale
+SINGBOX_SPARK_MIN = 40     # minutes of history a per-minute count needs before it is drawn
+
+
+def _singbox_counts(now, path=None, minutes=60):
+    """Per-minute counts of sing-box log lines for the last `minutes`, oldest first, and the lines read.
+
+    Every line the collector stored already starts with its UTC stamp, so the minutes come from the
+    lines themselves; a minute with no line is a zero only when the log covers it, which the caller
+    decides from the newest stamp. Unstamped or unparseable lines are skipped, never counted as calm.
+    """
+    path = path or SINGBOX_LOG
+    counts = [0] * minutes
+    total = 0
+    newest = None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                stamp = line[:20]
+                try:
+                    t = nb.utc_epoch(stamp) if stamp.endswith("Z") else None
+                except (ValueError, TypeError):
+                    t = None
+                if t is None:
+                    continue
+                total += 1
+                newest = t if newest is None else max(newest, t)
+                idx = int((t - (now - minutes * 60)) // 60)
+                if 0 <= idx < minutes:
+                    counts[idx] += 1
+    except FileNotFoundError:
+        return None, 0, None
+    except OSError:
+        return None, 0, None
+    return counts, total, newest
+
+
+def singbox_line(now=None, path=None, status_path=None):
+    """ERROR lines the router's sing-box logged in the last hour, in plain words, with a per-minute spark.
+
+    The tunnel's state (up, carrying bytes) can look healthy while its own dials hang for seconds, so
+    the router's own error log is counted. Only lines the collector actually stored are counted, and
+    the status file's last success says whether the collector is alive: a dead collector is UNKNOWN,
+    never a quiet router. The log keeps everything since it started, so the total is named as
+    "stored". The hour's count covers only the time the newest stored line actually reaches: a
+    log whose newest line is an hour old says "over the last 0 s", not a calm hour.
+    """
+    now = time.time() if now is None else now
+    status_path = status_path or SINGBOX_STATUS
+    counts, total, newest = _singbox_counts(now, path, minutes=60)
+    if counts is None:
+        return "UNKNOWN (no sing-box log collected yet)"
+    last_ok = None
+    try:
+        with open(status_path, encoding="utf-8") as fh:
+            status = json.load(fh)
+        if status.get("last_success"):  # the last success is named even when the newest try failed
+            last_ok = nb.utc_epoch(status["last_success"])
+    except (OSError, ValueError, TypeError):
+        last_ok = None
+    age_txt = "collector never succeeded" if last_ok is None else f"collector last read {(now - last_ok) / 60:.0f} min ago"
+    stale = "" if last_ok is not None and now - last_ok <= SINGBOX_STALE_S else "  STALE"
+    hour = sum(counts)
+    span_txt = ""
+    if newest is not None:
+        covered_s = max(0, min(3600, newest - (now - 3600)))
+        span_txt = f" over the last {covered_s / 60:.0f} min" if covered_s >= 60 else f" over the last {covered_s:.0f} s"
+    if hour == 0:
+        kind = "no error lines"
+    elif hour == 1:
+        kind = "1 error line"
+    else:
+        kind = f"{hour} error lines"
+    line = f"{kind}{span_txt}, {total} stored since the log began; {age_txt}{stale}"
+    peak = max(counts)
+    if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
+        line += f"; per minute {spark(counts, 40)}"
+    return line
+
 
 def probe_cadence_phrase(data):
     """How far apart the recent probes are, measured from their own timestamps.
@@ -2431,6 +2512,7 @@ def draw():
     out.append("  VPN           " + vpn_line() + "   (read-only, router process list and tun0)")
     out.append("  HOST GUARD    " + guard_line(router_read_at=router_read_at_s()) +
                "   (read-only, trip marker and trip records)")
+    out.append("  sing-box LOG  " + singbox_line() + "   (read-only, the router's own error lines)")
     exit_lines = exit_line().split("\n")
     out.append("  EXIT NODE     " + exit_lines[0] + "   (read-only, the egress duties' files)")
     out.extend(exit_lines[1:])

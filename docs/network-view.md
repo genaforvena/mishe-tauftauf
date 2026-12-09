@@ -418,6 +418,14 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   containment trip, not a dead network. The reading stays UNKNOWN, never calm. With no skip in the gap it
   says `no producer was skipped by a condition in that gap, so check the producer itself`.
 - Trends and weekday baselines are UNKNOWN until two days of comparable rows exist.
+- sing-box LOG: the error lines the router's sing-box logged in the last hour, counted from the
+  collector's stored lines (`analysis/router-singbox-stream.log`, duty `network-singbox-stream`),
+  with the total stored since the log began, the collector's last successful read and a
+  per-minute spark once 40 minutes of the hour carry lines. The span named is only the time the
+  newest stored line reaches, so an hour with no stored line says `over the last 0 s`, not a calm
+  hour. `STALE` when the collector has not succeeded for 15 minutes, `UNKNOWN` when no log exists
+  yet. The VPN line says the tunnel process and link are up and whether they carried bytes; this
+  line says whether the tunnel's own dials are failing, which those counters cannot show.
 
 ## Limits
 

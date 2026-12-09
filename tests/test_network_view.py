@@ -1499,3 +1499,36 @@ def test_a_failed_journal_read_is_no_pause_so_the_gap_stays_unknown(monkeypatch)
     view._pause_cache.clear()
     monkeypatch.setattr(view.subprocess, "run", boom)
     assert view.containment_pause(1795536000, 1795540000) is None
+
+
+def test_singbox_line_counts_only_stored_lines_in_the_last_hour(tmp_path):
+    now = 1796814000  # 2026-12-09 11:00Z
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    log.write_text(
+        f"{stamp(now - 30 * 60)} Fri Dec  9 13:30:00 2026 daemon.err sing-box[1]: ERROR[1] a\n"
+        f"{stamp(now - 30 * 60)} Fri Dec  9 13:30:00 2026 daemon.err sing-box[1]: ERROR[2] b\n"
+        f"{stamp(now - 3 * 3600)} Fri Dec  9 11:00:00 2026 daemon.err sing-box[1]: ERROR[3] c\n"
+        "no stamp here\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert text.startswith("2 error lines over the last 30 min, 3 stored since the log began")
+    assert "collector last read 1 min ago" in text
+    assert "STALE" not in text
+
+
+def test_singbox_line_is_unknown_without_a_log_and_stale_with_a_dead_collector(tmp_path):
+    now = 1796814000
+    assert view.singbox_line(now=now, path=tmp_path / "missing.log",
+                             status_path=tmp_path / "missing.json").startswith("UNKNOWN")
+    log = tmp_path / "stream.log"
+    log.write_text("2026-12-09T10:00:00Z x sing-box[1]: ERROR[1] a\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": False, "last_success": "2026-12-09T09:00:00Z"}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "collector last read 120 min ago" in text and "STALE" in text
+    # a fresh collector with a log that has no line in the hour says so, not by drawing a flat spark
+    status.write_text(json.dumps({"ok": True, "last_success": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))}))
+    empty = view.singbox_line(now=now, path=tmp_path / "empty.log", status_path=status)
+    assert empty.startswith("UNKNOWN (no sing-box log collected yet)") or "no error lines" in empty
