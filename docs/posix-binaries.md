@@ -141,9 +141,14 @@ them. Updated 2026-11-15 after the operator DM 301336.
    `framer-share-probe.py` (site-local).
 
 5. **Role fold and record verification** (`src/mishe_tauftauf/feed.py` fold;
-   verification in Python). Ordinary candidate under the whole-system target. Cut
-   its byte part first (framing, UTF-8, hashing into `mishe-records`); keep the
-   policy call in Python until a contract exists.
+   verification in Python). The fold's byte part is cut: the full verified role
+   read in `feed.role_entries` runs `mishe-role-view` over the captured byte range
+   (commit `741fca53c`, 2026-12-09; measured 2.65 vs 5.50 CPU-s cold, plan 10.119).
+   Every streamed entry still passes the Python verification pass, and the extend
+   path keeps the Python fold. This is committed, not yet live: the pinned release
+   `1cd0cdc11` still runs the Python fold, and only the strong delivery path
+   (activation, observation, revert plan) makes it live. Record verification and
+   the policy call stay in Python until a contract exists.
 
 6. **Dossier cut** (`src/mishe_tauftauf/dossier.py`). Input: the
    readings a wake needs. Output: the dossier sections. Least stable: it composes
