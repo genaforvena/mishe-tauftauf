@@ -770,6 +770,39 @@ def redmi10_hour_profile(rows=None, now=None):
     return [(c[0] / c[1], len(c[2]), c[1]) if c[1] else None for c in counts]
 
 
+def _down_days(rows, now):
+    """Whole past UTC days (none was fresh) and all past days with rows.
+
+    A day counts only when it ended before `now`: today so far is not a day.
+    The daily shape averages across days, so one dead day only dims its hours
+    a little; naming whole down days keeps an outage from reading as a gentle
+    nightly dip in the spark.
+    """
+    days = {}
+    for r in rows or []:
+        t = r.get("t")
+        if not isinstance(t, (int, float)) or t > now:
+            continue
+        try:
+            tm = time.gmtime(t)
+        except (ValueError, OverflowError, OSError):
+            continue
+        key = (tm.tm_year, tm.tm_yday)
+        fresh, total = days.get(key, (0, 0))
+        ok = (r.get("redmi10") or {}).get("status") == "ok"
+        days[key] = (fresh + (1 if ok else 0), total + 1)
+    today = time.gmtime(now)[:3]
+    past = {k: v for k, v in days.items() if k != (today[0], time.gmtime(now).tm_yday)}
+    down = sorted(k for k, (fresh, total) in past.items() if total and fresh == 0)
+    return down, len(past)
+
+
+def _day_label(key):
+    """UTC day (year, yday) as MM-DD."""
+    y, d = key
+    return datetime.strptime("%d %d" % (y, d), "%Y %j").strftime("%m-%d")
+
+
 def redmi10_daily_lines(now, rows=None):
     """The redmi10 daily freshness rhythm, as drawn in the senses window.
 
@@ -777,6 +810,9 @@ def redmi10_daily_lines(now, rows=None):
     the retained history every hour rests on weeks of rows, but a short history
     could crown an hour from one night. An hour with fewer than two distinct
     days is not evidence of a rhythm and does not set the extremes.
+
+    Whole down days are named after the shape, because the hour average spreads
+    a day-long outage thinly: a down evening becomes a shallow "night dip".
     """
     profile = redmi10_hour_profile(rows=rows, now=now)
     if profile is None:
@@ -789,13 +825,19 @@ def redmi10_daily_lines(now, rows=None):
     busy = max(valid, key=valid.get)
     days = [v[1] for v in profile if v is not None]
     day_text = "days per hour %d-%d" % (min(days), max(days)) if days else "days UNKNOWN"
-    return [
+    lines = [
         "  redmi10  daily shape by UTC hour (all retained rows): " + hour_spark(hourly, 1.0),
         "           quietest %02dZ (%.0f%% fresh), busiest %02dZ (%.0f%%); now %02dZ; %s" % (
             quiet, 100 * valid[quiet], busy, 100 * valid[busy],
             time.gmtime(now).tm_hour, day_text),
     ]
-
+    if rows is None:
+        rows = _read_phone_rows()
+    down, past = _down_days(rows, now)
+    if down:
+        lines.append("           whole down days (no fresh row): %d of %d past days, latest %s" % (
+            len(down), past, _day_label(down[-1])))
+    return lines
 
 def redmi10_silence_line(now, rows=None):
     """Current redmi10 silence against completed gaps, from collector rows.

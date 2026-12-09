@@ -544,6 +544,38 @@ def test_redmi10_daily_shape_names_days_and_ignores_thin_hours(tmp_path, monkeyp
     assert "quietest 09Z (50% fresh)" in lines[1]
     assert "busiest 20Z (100%)" in lines[1]
     assert "days per hour 1-2" in lines[1]
+def test_redmi10_daily_shape_names_whole_down_days(tmp_path, monkeypatch):
+    import calendar, json
+    base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))  # 00Z
+    rows = []
+    # day 0 (11-19): one ok row in hour 9, rest of the day unrecorded but fresh elsewhere
+    rows.append({"t": base + 9 * 3600, "redmi10": {"status": "ok"}})
+    # day 1 (11-20): a whole day of stale rows -> a down day, must be named
+    for h in range(24):
+        rows.append({"t": base + 86400 + h * 3600, "redmi10": {"status": "stale"}})
+    # day 2 (11-21): ok rows, and today (day 3) is in progress and excluded
+    for h in (9, 20):
+        rows.append({"t": base + 2 * 86400 + h * 3600, "redmi10": {"status": "ok"}})
+    path = tmp_path / "phones.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", path)
+
+    now = base + 3 * 86400 + 12 * 3600  # noon on day 3; today not yet a past day
+    lines = hv.redmi10_daily_lines(now)
+    assert any("whole down days (no fresh row): 1 of 3 past days, latest 11-20" in l
+               for l in lines), lines
+
+
+def test_redmi10_daily_shape_omits_down_day_line_when_all_days_fresh(tmp_path, monkeypatch):
+    import calendar, json
+    base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))
+    rows = [{"t": base + d * 86400 + 9 * 3600, "redmi10": {"status": "ok"}} for d in range(2)]
+    path = tmp_path / "phones.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", path)
+
+    lines = hv.redmi10_daily_lines(base + 2 * 86400 + 3600)
+    assert not any("whole down days" in l for l in lines), lines
 
 
 def test_redmi10_daily_shape_fails_closed(tmp_path, monkeypatch):
