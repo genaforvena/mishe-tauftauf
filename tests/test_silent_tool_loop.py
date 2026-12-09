@@ -99,3 +99,16 @@ def test_cut_stream_untouched_for_minutes_is_not_in_flight(tmp_path):
     os.utime(path, (old, old))
     state, _, _ = stl.scan(str(home), now=time.time())
     assert state == "GREEN"
+
+
+def test_file_mode_missing_stream_is_unknown_not_red(tmp_path):
+    """The --file contract: 2 is UNKNOWN (cannot read), 1 is RED (loop found)."""
+    assert stl.main(["home", "--file", str(tmp_path / "absent.jsonl")]) == 2
+
+
+def test_file_mode_reads_a_stream(tmp_path):
+    p = tmp_path / "s.jsonl"
+    _write(p, [_assistant([_call()]) for _ in range(70)])
+    assert stl.main(["home", "--file", str(p)]) == 1
+    _write(p, [_assistant([_text()])])
+    assert stl.main(["home", "--file", str(p)]) == 0

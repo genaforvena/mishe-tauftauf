@@ -126,7 +126,14 @@ def main(argv=None):
     ap.add_argument("--file", help="scan one stream file instead of the home's wakes")
     a = ap.parse_args(argv)
     if a.file:
-        calls, quiet_s, _ = trailing_loop(a.file)
+        try:
+            calls, quiet_s, _ = trailing_loop(a.file)
+        except OSError as exc:
+            # A missing or unreadable stream is UNKNOWN (exit 2), never RED: exit 1
+            # is the producer contract's "loop found" code, and an uncaught
+            # FileNotFoundError exited 1 for a path that was simply wrong.
+            print(f"silent-tool-loop: UNKNOWN cannot read {a.file}: {exc}")
+            return 2
         bad = calls >= a.min_calls and (quiet_s is None or quiet_s >= a.min_quiet_s)
         print(f"silent-tool-loop: {'RED' if bad else 'GREEN'} calls={calls} quiet_s={quiet_s}")
         return 1 if bad else 0
