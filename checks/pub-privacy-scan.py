@@ -608,10 +608,17 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             # An unpublished draft has no public thread at all, so DEV's 404 on
             # its comments is the answer "none", not an unreadable thread
             # (measured 2026-12-09: draft 4615648 answered 404 here and read
-            # UNKNOWN on every scan, with its own text clean).
+            # UNKNOWN on every scan, with its own text clean).  The same draft's
+            # listing row still carries the comment count it had while it was
+            # published (4615648: 2, its live twin 4633089 has 3 in the thread
+            # API), and the alternate comment paths 404 too, so that shortfall is
+            # recorded with its cause: an unreadable thread on a draft, never a
+            # pass.
             if err.code != 404 or (expected != 0 and item.get("state") != "draft"):
                 raise
             tree = []
+            if expected:
+                fields["_reply_unreadable_draft"] = expected
         if not isinstance(tree, list):
             raise ValueError("the comments of article %r are not a list" % item["id"])
         every = flatten_comments(tree)

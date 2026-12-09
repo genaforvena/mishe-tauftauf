@@ -642,6 +642,33 @@ def test_a_404_on_an_article_that_claims_comments_stays_unknown(monkeypatch):
     assert verdict == "UNKNOWN" and not violations
 
 
+def test_a_draft_whose_thread_cannot_be_read_names_the_cause(monkeypatch):
+    """Measured 2026-12-09: draft 4615648's listing row claims 2 comments.
+
+    The draft's article GET 404s and its comments 404 too, so the two comments
+    (ours and a reader's, seen on the live twin 4633089) cannot be read at all.
+    The item stays UNKNOWN, and the report names the unreadable thread rather
+    than only the shortfall, so the signal's edge state has a diagnosable cause.
+    """
+    scan = load_scan()
+
+    def get(path, key=None):
+        raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+
+    scan.get = get
+    monkeypatch.setattr(scan.time, "sleep", lambda seconds: None)  # scan.time is the global time module
+    row = {"id": 4615648, "title": "A post", "body_markdown": "A clean body.",
+           "tag_list": ["one"], "description": None, "canonical_url": None,
+           "cover_image": None, "comments_count": 2}
+    fields = scan.read_item({"id": 4615648, "state": "draft", "row": row}, "key", "owner")
+    assert fields.get("_reply_error") is None
+    assert fields.get("_reply_shortfall") == 2
+    assert fields.get("_reply_unreadable_draft") == 2
+    verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "UNKNOWN" and not violations
+
+
+
 # ---- the owner-name rule, contradicted by the grant, fixed 2026-11-14 ------------
 #
 # Ilya's voice answer of 2026-11-12 14:45Z says naming him is fine: "it is
