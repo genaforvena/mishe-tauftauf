@@ -1806,3 +1806,40 @@ def test_tools_module_named_by_the_patch_reaches_the_reviewer(tmp_path):
 
     assert "mishe_tauftauf.map_tiles:status_of" in context["modules"]
     assert context["modules"]["mishe_tauftauf.map_tiles:status_of"]["path"] == "tools/map_tiles.py"
+
+
+def test_bare_corpus_import_counts_as_a_module_alias(tmp_path):
+    # tools/frame_label_tick.py does `import frame_label as fl` after a sys.path
+    # insert and calls `fl.decide(...)`. The import carries no package name, so
+    # the attribute walk saw no caller and the reviewer lost the call sites of a
+    # changed frame_label function.
+    import base64
+    from mishe_tauftauf import wall_patch
+
+    root = tmp_path
+    pkg = root / "src" / "mishe_tauftauf"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    tools = root / "tools"
+    tools.mkdir()
+    (tools / "frame_label.py").write_text("def decide(a, b):\n    return a\n")
+    (tools / "frame_label_tick.py").write_text(
+        "import frame_label as fl\n"
+        "def run():\n"
+        "    return fl.decide([], {})\n")
+    old = "def decide(a, b):\n    return a\n"
+    new = "def decide(a, b):\n    return b\n"
+    (pkg / "example.py").write_text(old)
+    home = root / ".site"
+    home.mkdir()
+    record = {"runtime": str(root / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+
+    context = wall_patch.symbol_context(home, record)
+
+    callers = [label for label in context["modules"] if label.startswith("callers:decide")]
+    assert callers, context["modules"]
+    assert "tools/frame_label_tick.py:3" in "\n".join(
+        context["modules"][label]["text"] for label in callers)

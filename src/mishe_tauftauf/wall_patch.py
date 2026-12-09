@@ -440,22 +440,21 @@ def _changed_names(record):
 
 
 def _context_module_file(root, src, dotted):
-    """The file for an in-package `dotted` name, under src/ or the repo root.
+    """The file for a `dotted` module name, under src/ or a repo-root corpus.
 
     ``patch_text.module_file`` looks only under ``src/mishe_tauftauf``. A module the
     caller corpus reads from ``root/tools``, ``root/checks`` or ``root/tests``
-    (imported by dotted name, or ``from mishe_tauftauf import <tool>``) resolved to
-    nothing there and was dropped from the review silently. The fallback keeps the
-    same dotted tail under each corpus root, so it names a file only where the
-    corpus already searches.
+    (imported by dotted name, ``from mishe_tauftauf import <tool>``, or a bare
+    ``import <tool>`` after a ``sys.path`` insert) resolved to nothing there and
+    was dropped from the review silently. The fallback keeps the same dotted tail
+    under each corpus root, so it names a file only where the corpus already
+    searches.
     """
     path = module_file(src, dotted)
     if path is not None:
         return path
     prefix = "mishe_tauftauf."
-    if dotted[: len(prefix)] != prefix:
-        return None
-    relative = dotted[len(prefix):].replace(".", "/") + ".py"
+    relative = (dotted[len(prefix):] if dotted[: len(prefix)] == prefix else dotted).replace(".", "/") + ".py"
     for base in (root / "tools", root / "checks", root / "tests", root):
         candidate = base / relative
         if candidate.is_file():
@@ -506,7 +505,7 @@ def _alias_root(node):
     return node.id if isinstance(node, ast.Name) else None
 
 
-def _reference_index(text, wanted):
+def _reference_index(text, wanted, corpus_modules=()):
     """Per-file map of the `wanted` names a file references, with use lines.
 
     One parse and one walk answer every changed symbol at once. Asking
@@ -518,6 +517,8 @@ def _reference_index(text, wanted):
     an attribute use `module.name` where `module` is bound to a package submodule
     (``from mishe_tauftauf import early_floor`` then ``early_floor._own_cgroup``);
     or a string constant exactly naming it (``monkeypatch.setattr(mod, "name", ...)``).
+    ``corpus_modules`` names repo-root modules (``import map_tiles`` in tools/),
+    whose bare imports bind the same kind of alias.
     A file that merely uses the bare name without importing it does not count.
     """
     tree = _parsed(text)
@@ -537,9 +538,11 @@ def _reference_index(text, wanted):
                         aliases.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if in_package(alias.name):
+                if in_package(alias.name) or alias.name.split(".")[0] in corpus_modules:
                     # A bare `import pkg.sub` binds the root `pkg`; source_parts
                     # is for patched src/ paths and returns [] for dotted names.
+                    # A tools/ script's `import map_tiles` binds that module the
+                    # same way after its sys.path insert.
                     dot = alias.name.find(".")
                     aliases.add(alias.asname or (alias.name[:dot] if dot >= 0 else alias.name))
         elif isinstance(node, ast.Attribute):
@@ -744,9 +747,13 @@ def symbol_context(home, record):
                 rel = path.relative_to(root).as_posix()
                 if rel not in patched:
                     corpus[rel] = path.read_text(errors="replace")
+    # A tools/ script imports its sibling modules by a bare `import map_tiles`
+    # after a sys.path insert, so the module name carries no package prefix and
+    # the attribute walk saw no caller. Name those modules from the corpus itself.
+    corpus_modules = {Path(rel).stem for rel in corpus if "/" in rel}
     index = {}
     for rel, text in corpus.items():
-        refs = _reference_index(text, changed)
+        refs = _reference_index(text, changed, corpus_modules)
         if refs:
             index[rel] = refs
     split = {}
