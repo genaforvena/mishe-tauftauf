@@ -13,6 +13,11 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
   sources=N yield=BOOL view_digest=HEX16`. `view_digest` is FNV-1a 64 over the
   view entries (sequence, timestamp, source, body; each field followed by NUL).
 
+Memory: the reader streams the tape one entry at a time and folds it, keeping
+only the bounded projection. The digest is a second pass that re-reads the tape
+and retains only the view entries. On the frozen tape: maxrss 4,948 KB, 0.43
+CPU-s (the plan bound is 204,800 KB).
+
 ## Golden contract
 
 On the frozen tape of 2026-12-09 (`/tmp/snap-home/chat.log`, 310,777 entries,
