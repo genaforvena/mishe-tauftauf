@@ -452,11 +452,12 @@ def _context_module_file(root, src, dotted):
     path = module_file(src, dotted)
     if path is not None:
         return path
-    if not dotted.startswith("mishe_tauftauf."):
+    prefix = "mishe_tauftauf."
+    if dotted[: len(prefix)] != prefix:
         return None
-    tail = dotted.split(".")[1:]
+    relative = dotted[len(prefix):].replace(".", "/") + ".py"
     for base in (root / "tools", root / "checks", root / "tests", root):
-        candidate = base.joinpath(*tail).with_suffix(".py")
+        candidate = base / relative
         if candidate.is_file():
             return candidate
     return None
