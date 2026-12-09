@@ -1585,3 +1585,30 @@ non-ASCII case folding is an open limit (CONTRACT.md).
 
 Still not a live caller: the next requirement is a committed snapshot and the
 moving-pin path for the fold in `role_entries`, with a fresh review.
+
+### 10.115 The Rust fold's peak RSS is 833 MB, 12x the live read's 66 MB (2026-12-09)
+
+Measured this wake on the frozen tape (`/tmp/snap-home/chat.log`, 310,777
+entries, role `rust-plan`) with `/usr/bin/time -f 'cpu=%U+%S rss=%MKB wall=%e'`:
+
+- `rust/mishe-role-view/target/release/mishe-role-view` (built 09:32Z, sha256
+  `01cc848acbdef66bf5d3e9a80552f5d8ee190ee289f25398110dfcefd743584f`): view
+  digest `2a884084be2b0aa5` (exact), 0.33 user + 0.62 sys = 0.95 CPU-s,
+  **maxrss 833,408 KB**, 4.83 s wall.
+- Python fold-only reference (`py_fold_view.py`): same digest, parse 1.348 +
+  fold 0.674 CPU-s, maxrss 743,792 KB.
+
+The live full verified role read is 66 MB peak RSS (10.110) because
+`_iter_streamed_feed` keeps one entry at a time. The prototype's `main` reads
+the whole tape (`std::fs::read`, 274 MB) and `frame_tape` materialises every
+entry's timestamp, source and body `String`, so its 833 MB is 12x the live
+read's and well over this plan's 204,800 KB bound. The digest proves
+equivalence; it does not prove the slice is deliverable. A port that keeps
+the same RSS would be a regression on the memory contract even where it
+saves CPU.
+
+Disposition: the next step is a streaming reader (frame one entry, fold it,
+drop it; keep only the bounded projection and the view's entry indices for the
+digest), re-measured on the same tape against both the digest and the RSS
+bound. Host memory pressure was avg10 26-28 this wake (above the 10 bar), so
+no build ran and the rewrite is deferred to a quiet-host wake.
