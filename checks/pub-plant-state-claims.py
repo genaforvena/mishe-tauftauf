@@ -793,11 +793,13 @@ def read_article(base: str, key: str, article_id: int,
                  listing_row: dict | None = None) -> dict:
     """One article with its full body.
 
-    The numeric by-id route 404s for some live posts (measured 2026-12-09: 11 of
-    the newest 30, with the account's own key, while every canonical page and
-    the slug route answered 200).  The account's listing row carries the same
-    body, so on a 404 with a row the article is read from it instead of being
-    reported UNKNOWN.  A 404 without a row, or any other error, still raises.
+    The numeric by-id route 404s for some live posts (re-measured 2026-12-09: 11
+    of the newest 30, with the account's own key, while the canonical page
+    answered 200; the by-slug route also answered 404 for those 11 on that day,
+    where an earlier probe had seen it answer 200).  The account's listing row
+    carries the same body, so on a 404 with a row the article is read from it
+    instead of being reported UNKNOWN.  A 404 without a row, or any other
+    error, still raises.
     """
     try:
         request = urllib.request.Request(
