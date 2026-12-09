@@ -29,6 +29,8 @@ DEFAULT_URL = "http://127.0.0.1:8082/v1/chat/completions"
 DEFAULT_MODEL = "nanbeige-4.3-3b"
 DEFAULT_DEADLINE = 20.0
 UNIT = "nanbeige-server.service"
+MAGNITUDE_UNIT = "magnitude-server.service"
+MAGNITUDE_HEALTH_URL = "http://127.0.0.1:10100/health"
 GPU_TENANT = os.environ.get(
     "LOCAL_ENGINE_GPU_TENANT",
     os.path.expanduser("~/finest-tunes/.mishe-tauftauf/operator/gpu-tenant.sh"),
@@ -94,35 +96,76 @@ def probe(url: str, model: str, deadline: float) -> tuple[int, str]:
     return 0, f"completion in {elapsed:.1f}s"
 
 
+def nanbeige_verdict(args) -> tuple[int, str]:
+    active, result = unit_state(UNIT)
+    if active == "unknown":
+        return 3, "UNKNOWN systemctl cannot read the unit"
+    if active == "failed" or result not in ("", "success"):
+        return 2, f"RED {UNIT} failed (Result={result or '?'})"
+    if active != "active":
+        leased, detail = leased_away()
+        if leased:
+            return 0, f"GREEN {UNIT} {active}; GPU leased away ({detail})"
+        if leased is None:
+            return 3, f"UNKNOWN {UNIT} {active}; {detail}"
+        return 2, f"RED {UNIT} {active} but the GPU is not leased away"
+    code, detail = probe(args.url, args.model, args.deadline)
+    return code, f"{ {0: 'GREEN', 2: 'RED', 3: 'UNKNOWN'}[code] } {detail}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--deadline", type=float, default=DEFAULT_DEADLINE)
+    parser.add_argument("--no-magnitude", action="store_true", help="skip the Magnitude server check")
+    parser.add_argument("--magnitude-url", default=MAGNITUDE_HEALTH_URL)
     args = parser.parse_args(argv)
 
-    active, result = unit_state(UNIT)
-    if active == "unknown":
-        print("local-engine-probe: UNKNOWN systemctl cannot read the unit")
-        return 3
-    if active == "failed" or result not in ("", "success"):
-        print(f"local-engine-probe: RED {UNIT} failed (Result={result or '?'})")
-        return 2
-    if active != "active":
-        leased, detail = leased_away()
-        if leased:
-            print(f"local-engine-probe: GREEN {UNIT} {active}; GPU leased away ({detail})")
-            return 0
-        if leased is None:
-            print(f"local-engine-probe: UNKNOWN {UNIT} {active}; {detail}")
-            return 3
-        print(f"local-engine-probe: RED {UNIT} {active} but the GPU is not leased away")
-        return 2
-
-    code, detail = probe(args.url, args.model, args.deadline)
-    verdict = {0: "GREEN", 2: "RED", 3: "UNKNOWN"}[code]
-    print(f"local-engine-probe: {verdict} {detail}")
+    code, line = nanbeige_verdict(args)
+    print(f"local-engine-probe: {line}")
+    if not args.no_magnitude:
+        mcode, mline = magnitude_verdict(args.magnitude_url, args.deadline)
+        print(f"local-engine-probe: {mline}")
+        code = max(code, mcode, key=_SEVERITY.__getitem__)
     return code
+
+
+_SEVERITY = {0: 0, 3: 1, 2: 2}
+"""GREEN < UNKNOWN < RED: the worst verdict of the local engines decides the duty."""
+
+
+def magnitude_verdict(url: str, deadline: float) -> tuple[int, str]:
+    """The Magnitude server on the same host (magnitude-server.service, OpenAI-compatible, loopback).
+
+    Magnitude loads a model only when the GPU has room, so an inactive unit or an idle server with no
+    model is GREEN (leased), like the Nanbeige route. An active unit must answer its /health endpoint with
+    HTTP 200 and a JSON body inside the deadline; anything else while active is RED.
+    """
+    active, result = unit_state(MAGNITUDE_UNIT)
+    if active == "unknown":
+        return 3, f"UNKNOWN {MAGNITUDE_UNIT} systemctl cannot read the unit"
+    if active == "failed" or result not in ("", "success"):
+        return 2, f"RED {MAGNITUDE_UNIT} failed (Result={result or '?'})"
+    if active != "active":
+        return 0, f"GREEN {MAGNITUDE_UNIT} {active}; leased or not started"
+    try:
+        with urllib.request.urlopen(url, timeout=deadline) as response:
+            status = response.status
+            raw = response.read()
+    except socket.timeout:
+        return 2, f"RED {MAGNITUDE_UNIT} active, /health no answer in {deadline:.0f}s"
+    except urllib.error.HTTPError as exc:
+        return 2, f"RED {MAGNITUDE_UNIT} active, /health HTTP {exc.code}"
+    except urllib.error.URLError as exc:
+        return 2, f"RED {MAGNITUDE_UNIT} active, /health unreachable: {exc.reason}"
+    if status != 200:
+        return 2, f"RED {MAGNITUDE_UNIT} active, /health non-200: {status}"
+    try:
+        tag = json.loads(raw).get("state", {}).get("_tag", "?")
+    except (ValueError, AttributeError):
+        return 3, f"UNKNOWN {MAGNITUDE_UNIT} /health body is not JSON"
+    return 0, f"GREEN {MAGNITUDE_UNIT} active, /health 200 state={tag}"
 
 
 if __name__ == "__main__":
