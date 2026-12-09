@@ -258,10 +258,18 @@ def test_assess_green_without_account_status_when_no_candidate_reads_a_window():
     assert result["state"] == "GREEN" and result["roles"]["genome"]["decision"] == "select"
 
 
-def test_assess_unknown_when_a_windowed_candidates_account_is_unreadable():
+def test_assess_unreadable_account_is_unmeasured_not_unknown():
+    """A registered account with no published window (subq-a) holds its route; it must not make the whole
+    aggregate UNKNOWN forever. Missing rows and STALE readings still do."""
     routes = {"roles": {"health": [GO, HAIKU]}, "cool_off_s": 1800}
     result = router.assess(routes, status(**{"go-a": account(state="UNREADABLE")}), {}, NOW_MS)
-    assert result["state"] == "UNKNOWN" and "UNREADABLE" in result["reason"]
+    assert result["state"] == "GREEN" and result["unmeasured"] == ["go-a"]
+    assert result["roles"]["health"]["selected"] == router.candidate_key(HAIKU)
+    assert "UNREADABLE" in result["roles"]["health"]["trail"][0]["reason"]
+    missing = router.assess(routes, status(), {}, NOW_MS)
+    assert missing["state"] == "UNKNOWN" and "go-a missing" in missing["reason"]
+    stale = router.assess(routes, status(**{"go-a": account(state="STALE")}), {}, NOW_MS)
+    assert stale["state"] == "UNKNOWN" and "go-a STALE" in stale["reason"]
 
 
 def test_load_routes_rejects_bad_engine_and_missing_file(tmp_path):

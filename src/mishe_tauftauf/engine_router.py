@@ -35,7 +35,11 @@ a rate limit is a transient provider condition and not a quota window. Every
 selection, fallback and outcome is appended to ``engine/routing-ledger.jsonl``.
 The ``engine-routing`` signal is GREEN when every role has a working candidate
 and all account evidence is FRESH, UNKNOWN when evidence is stale or missing, and
-RED when some role has no working candidate.
+RED when some role has no working candidate. An account that is UNREADABLE
+(registered, but its provider publishes no usage window, e.g. subq-a) is not
+missing evidence: it is a known, permanently windowless account whose route
+simply holds, so it is named in ``unmeasured`` and never turns the aggregate
+UNKNOWN. A STALE or absent reading still does.
 """
 
 import fcntl
@@ -73,6 +77,7 @@ MAX_RETRY_AFTER_COOL_OFF_S = 28800   # cap for a provider-stated retry-after, 8 
 MAX_RATE_LIMIT_COOL_OFF_S = 1800    # ceiling of the self-computed doubling backoff, the site-wide window
 ENGINES = ("claude", "omp", "codex", "qwen")
 STALE_STATES = ("STALE", "UNKNOWN", "UNATTRIBUTED", "UNREADABLE")
+UNREADABLE_STATE = "UNREADABLE"  # registered, but the provider publishes no usage window: known, not missing
 
 
 def _dir(home) -> Path:
@@ -644,7 +649,7 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
     if status is None and _windowed(routes):
         return {"state": "UNKNOWN", "reason": "live account status unavailable", "roles": {}}
     accounts = (status or {}).get("accounts") or {}
-    roles, stale, dead = {}, [], []
+    roles, stale, dead, unmeasured = {}, [], [], []
     cooled = cooling_table(cooling, now_ms, routes.get("cool_off_s", DEFAULT_COOL_OFF_S))
     for role, cands in routes["roles"].items():
         cands = rank_candidates(cands, tally or {})
@@ -659,15 +664,27 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
             row = accounts.get(c["account"])
             if not isinstance(row, dict):
                 stale.append(f"{role}:{c['account']} missing")
+            elif row.get("state") == UNREADABLE_STATE:
+                # Registered but windowless (no collector can read it): the route holds, which
+                # _eligible already enforces. Repeating it as stale evidence turned the whole
+                # aggregate UNKNOWN forever and flapped signal-coverage (subq-a, since 2026-12-07).
+                if c["account"] not in unmeasured:
+                    unmeasured.append(c["account"])
             elif row.get("state") in STALE_STATES:
                 stale.append(f"{role}:{c['account']} {row.get('state')}")
     if dead:
-        return {"state": "RED", "reason": "no working candidate for " + ", ".join(sorted(dead)), "roles": roles, "cooled": cooled}
+        return {"state": "RED", "reason": "no working candidate for " + ", ".join(sorted(dead)), "roles": roles, "cooled": cooled,
+                "unmeasured": sorted(unmeasured)}
     if stale:
-        return {"state": "UNKNOWN", "reason": "stale or missing windows: " + "; ".join(stale), "roles": roles, "cooled": cooled}
+        return {"state": "UNKNOWN", "reason": "stale or missing windows: " + "; ".join(stale), "roles": roles, "cooled": cooled,
+                "unmeasured": sorted(unmeasured)}
     if status is None:
-        return {"state": "GREEN", "reason": "no candidate reads an account window", "roles": roles, "cooled": cooled}
-    return {"state": "GREEN", "reason": "every role has an admitted candidate on fresh windows", "roles": roles, "cooled": cooled}
+        return {"state": "GREEN", "reason": "no candidate reads an account window", "roles": roles, "cooled": cooled,
+                "unmeasured": sorted(unmeasured)}
+    reason = "every role has an admitted candidate on fresh windows"
+    if unmeasured:
+        reason += "; unmeasured accounts (route holds): " + ", ".join(sorted(unmeasured))
+    return {"state": "GREEN", "reason": reason, "roles": roles, "cooled": cooled, "unmeasured": sorted(unmeasured)}
 
 
 def observe(home, result: dict, *, now: float) -> dict:
