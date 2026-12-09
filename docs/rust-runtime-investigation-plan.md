@@ -1755,3 +1755,28 @@ view plus the verification result. That is a protocol change (strong path,
 fresh review, activation, revert, reapply). Until it exists, the Python fold
 stays and the measured cost is the price above, not an unmeasured regression.
 `mishe-role-view` stays unwired in history.
+
+### 10.121 The single-pass fold+verify exists and is 65% cheaper: 3.50 vs 9.99 CPU-s, exact view (2026-12-09)
+
+Reconciled the timed-out wake first: it left uncommitted work in the checkout
+(a `lib.rs` split of `mishe-records`) that did not build a passing contract.
+Six of the 17 records contract tests failed against it: the split advanced the
+pass before the caller wrote the decision line (a flush fault appeared before
+the last `S` line), the warm-store `V` path dropped the stored payload, and
+`under_home` lost pathlib normalization. Fixed, and the split is committed as
+`abd048a7c` with all 17 tests passing.
+
+Then `mishe-role-view` gained `--home SITE`: the same single pass frames each
+entry, verifies it through the `mishe-records` library (in-process, no child),
+and folds it, so an entry the fold prunes is still verified. Measured on
+`/tmp/rp-ab-3265644/chat.log` (310,978 entries, role `genome`, store beside it):
+
+- `mishe-role-view ... --home`: 2.17 user + 1.33 sys = 3.50 CPU-s, maxrss
+  46,504 KB, 3.96 s wall, 198,167 entries verified.
+- Python `role_entries(genome, _force_full=True)`: 7.76 user + 2.23 sys =
+  9.99 CPU-s, maxrss 90,884 KB, 14.56 s wall.
+- Identical view: 30,352 entries, digest `d375cacba6f5fe48`, every field equal.
+
+`tests/test_feed.py` (54) and `tests/test_wake.py` (57) pass with the binary
+installed. Committed as `a9add472f`. Not yet wired into `feed.role_entries`:
+that cutover is the strong path (protocol change) and is next.
