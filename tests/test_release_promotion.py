@@ -570,6 +570,24 @@ def test_described_paths_read_a_non_page_file_that_names_code(tmp_path):
     assert p._described_paths(source, ["tools/view.py"], []) == ["checks/waste.py"]
 
 
+def test_described_paths_keep_code_ahead_of_a_long_run_of_prose(tmp_path):
+    # 16 of the 21 live release trees reached the old hard cap of 12 in
+    # first-appearance order (2026-12-09), so a page's prose references could
+    # spend the whole allowance before the module a reviewer needs. Code ranks
+    # first and the byte budget, not a count, bounds the addition.
+    source = tmp_path / "release"
+    (source / "docs").mkdir(parents=True)
+    (source / "checks").mkdir()
+    (source / "checks" / "care.py").write_text("KEEP = 1\n")
+    for n in range(15):
+        (source / "docs" / f"page{n}.md").write_text(f"# page {n}\n")
+    names = " ".join(f"`page{n}.md`" for n in range(15))
+    (source / "docs" / "index.md").write_text(f"{names} then `checks/care.py`\n")
+    got = p._described_paths(source, ["docs/index.md"], [])
+    assert got[0] == "checks/care.py"
+    assert len(got) == 16
+
+
 def test_ordinary_review_drops_a_described_file_that_is_not_utf8(tree,monkeypatch):
     # wall_patch.review reads every entry as UTF-8, so a described file with
     # non-UTF-8 bytes would raise UnicodeDecodeError there and lose the whole

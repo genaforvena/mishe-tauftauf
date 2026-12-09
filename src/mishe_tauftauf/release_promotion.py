@@ -1402,12 +1402,31 @@ def _release_intent(source, previous, sha, paths, repo=None):
             return text
     return ""
 
-DESCRIBED_PATH_MAX = 12
-"""How many repo files one release may add to a review context this way."""
-
 _DESCRIBED_MAX_BYTES = 256_000
 _DESCRIBED_TOTAL_BYTES = 320_000
-"""Total bounded addition: half ``wall_patch``'s own ``CONTEXT_TOTAL_BYTES``."""
+"""Total bounded addition: half ``wall_patch``'s own ``CONTEXT_TOTAL_BYTES``.
+
+The byte budgets are the only bound on described files; there is no count cap.
+"""
+
+
+def _described_rank(token):
+    """Order for a described token: code before prose, a module file before a package.
+
+    Measured 2026-12-09 on the 21 live release trees: 16 hit the old hard cap of
+    12, while a tree names ~74 tokens on average (1253 py, 225 md, 78 other), so
+    the cap kept whatever a page spelled first. A reviewer's own complaints
+    (unknown verdicts citing a missing module: 31 bare module names, 24 py
+    paths, 10 json, 6 docs) are dominated by code, and a full run costs
+    0.02-0.05 s, so order by what a reviewer traces rules to, and let the byte
+    budgets stop the addition instead of an arbitrary count.
+    """
+    suffix = token.rsplit(".", 1)[-1] if "." in token.rsplit("/", 1)[-1] else ""
+    if suffix == "py":
+        return 0
+    if suffix in ("md", "txt"):
+        return 2
+    return 1
 
 
 def _described_paths(source, paths, included):
@@ -1431,14 +1450,18 @@ def _described_paths(source, paths, included):
     ``checks/wake-waste.py``, which the reviewer could not see and reported as
     insufficient context. A non-page source must itself be UTF-8 text, because
     code and data files carry no page suffix to mark them readable.
-    Deterministic: first-appearance order, capped at ``DESCRIBED_PATH_MAX``;
-    an over-size file is skipped, never truncated, and a file whose bytes are
+    Deterministic: code first, then other data, then prose (``_described_rank``),
+    first-appearance order within a rank; bounded by the byte budgets only.
+    An over-size file is skipped, never truncated, and a file whose bytes are
     not UTF-8 is skipped too, because ``wall_patch.review`` decodes every entry
     as UTF-8 and one undecodable described file would otherwise lose the whole
     review as a ``review_error``.
+    Tokens are collected first, then ranked (``_described_rank``) and added
+    until the byte budgets stop them.
     """
     found, seen, total = [], set(included), 0
     source_root = source.resolve()
+    tokens = []
     for name in paths:
         file = source / name
         if not file.is_file() or file.is_symlink() or file.stat().st_size > _DESCRIBED_MAX_BYTES:
@@ -1452,33 +1475,31 @@ def _described_paths(source, paths, included):
         # 2026-12-08 on the owed reviews: 1848 bare page names and 50 resolvable
         # dotted modules. A bare name joins only when exactly one file in the tree
         # carries it, so an ambiguous name is dropped rather than guessed.
-        tokens = page_paths_text.referenced_paths(text)
+        tokens += page_paths_text.referenced_paths(text)
         for group in page_paths_text.referenced_modules(text):
             tokens.append(next((c for c in group if (source / c).is_file()), ""))
-        for token in tokens:
-            if not token or token in seen or token in paths:
+    for token in sorted(dict.fromkeys(t for t in tokens if t), key=_described_rank):
+        if token in seen or token in paths:
+            continue
+        candidate = source / token
+        if not candidate.is_file() and "/" not in token:
+            matches = [_ for _ in source_root.rglob(token) if _.is_file()]
+            if len(matches) != 1:
                 continue
-            candidate = source / token
-            if not candidate.is_file() and "/" not in token:
-                matches = [_ for _ in source_root.rglob(token) if _.is_file()]
-                if len(matches) != 1:
-                    continue
-                candidate = matches[0]
-                token = candidate.relative_to(source_root).as_posix()
-                if token in seen or token in paths:
-                    continue
-            if not candidate.resolve().is_relative_to(source_root):
+            candidate = matches[0]
+            token = candidate.relative_to(source_root).as_posix()
+            if token in seen or token in paths:
                 continue
-            if not candidate.is_file() or candidate.is_symlink():
-                continue
-            size = candidate.stat().st_size
-            if size > _DESCRIBED_MAX_BYTES or total + size > _DESCRIBED_TOTAL_BYTES:
-                continue
-            if not patch_text.is_utf8(candidate.read_bytes()):
-                continue
-            seen.add(token); found.append(token); total += size
-            if len(found) >= DESCRIBED_PATH_MAX:
-                return found
+        if not candidate.resolve().is_relative_to(source_root):
+            continue
+        if not candidate.is_file() or candidate.is_symlink():
+            continue
+        size = candidate.stat().st_size
+        if size > _DESCRIBED_MAX_BYTES or total + size > _DESCRIBED_TOTAL_BYTES:
+            continue
+        if not patch_text.is_utf8(candidate.read_bytes()):
+            continue
+        seen.add(token); found.append(token); total += size
     return found
 
 

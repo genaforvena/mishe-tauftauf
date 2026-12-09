@@ -139,8 +139,9 @@ own a changed file describing a rule implemented elsewhere lacks that
 implementation, leaving the reviewer unable to trace it. Every changed file is a
 source, not only a Markdown page (release a5504a5f: `tools/wake_view.py` names
 `checks/wake-waste.py`); a non-page source must itself be UTF-8 text. The
-composer adds at most `DESCRIBED_PATH_MAX` (12) described files, each at most
-256 000 bytes and 320 000 bytes in total, as unchanged review entries. Under
+composer adds described files as unchanged review entries, module code first
+(`.py`), then other code and data, then prose (`.md`, `.txt`), each at most
+256 000 bytes, with no count cap and 320 000 bytes in total. Under
 byte pressure those added entries are pruned first, in reverse order, before
 symbol excerpts; each omission is named in `omitted_over_limit` and makes
 `context_complete` false, so the review stays inconclusive rather than claiming
