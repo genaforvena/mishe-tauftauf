@@ -5,8 +5,8 @@ The reader's pane shows each line up to 150 characters and drops the tail
 on disk and still be partly invisible to the reader, and every other shipped-book
 gate passes it: the link resolves, the path exists, the command is named.
 
-Measured on this plant (Docs wake 2026-12-08): 24 prose paragraphs across five
-tracked docs pages were longer than 768 bytes.
+Measured on this plant (Docs wake 2026-12-09): 257 prose lines across 16
+tracked pages exceeded the reader's 150 characters.
 
 These tests exercise the detector against synthetic trees, so a regression is
 caught without depending on the plant's own history, and they assert the CI
@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[1]
 CHECK = REPO / "checks" / "shipped-book-line-cap.py"
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 
-LONG = "word " * 200  # 1000 characters, well over the 768-byte cap
+LONG = "word " * 200  # 1000 characters, well over the 150-character cap
 
 
 def make_tree(tmp: Path, pages: dict[str, str]) -> Path:
@@ -67,6 +67,14 @@ def test_the_gate_exempts_fenced_code_and_table_rows(tmp_path):
 
 def test_the_gate_leaves_a_wrapped_page_alone(tmp_path):
     tree = git_init(make_tree(tmp_path, {"README.md": "short line\n" * 5}))
+    result = run_check(tree)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_gate_exempts_a_link_target_beyond_the_cap(tmp_path):
+    """A badge or long URL is a target the reader never reads as prose."""
+    target = "https://example.invalid/" + "x" * 300
+    tree = git_init(make_tree(tmp_path, {"README.md": f"[label]({target}) and short prose\n"}))
     result = run_check(tree)
     assert result.returncode == 0, result.stdout + result.stderr
 

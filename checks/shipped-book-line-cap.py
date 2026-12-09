@@ -10,13 +10,13 @@ nothing in CI notices: the link resolves, the path exists, the command is
 named, and the page's claims are true of the bytes -- just not of the bytes the
 reader sees.
 
-Measured on this plant (Docs wakes 2026-12-08): 24 prose paragraphs across five
-tracked docs pages were longer than 768 bytes, the width at which the reader
-drops the rest of a line.
+Measured on this plant (Docs wake 2026-12-09): 257 prose lines across 16
+tracked pages exceeded the reader's 150 characters, so a reader lost their
+tails while this check -- then measuring 768 UTF-8 bytes -- said OK.
 
 What counts as a finding:
 
-* a line over the cap (``CAP_BYTES``) in a tracked Markdown file of the
+* a line over the cap (``CAP_CHARS``) in a tracked Markdown file of the
   reader corpus (``README.md`` and ``docs/**/*.md``), outside fenced code and
   not a table row.
 
@@ -31,8 +31,8 @@ Scope and limits:
 
 * The corpus is the **committed** tree (``git ls-files``), so an untracked
   local page is not a reader's problem here.
-* A line is measured in UTF-8 bytes, the unit the reader cap counts in; a CJK
-  paragraph is therefore flagged sooner than its character count suggests.
+* A line is measured in characters, the unit ``plant_view.cut`` counts; the
+  pane is about 170 columns wide, so 150 leaves room for a prefix.
 * The check does not judge prose quality or sentence length; a long line that
   the reader view happens to fit (a wider pane) is still a finding, because the
   cap is the reader's documented default, not the widest terminal.
@@ -45,12 +45,18 @@ Exit status:
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 GIT = "/usr/bin/git"
-CAP_BYTES = 768  # the reader drops a line's tail beyond this width
+CAP_CHARS = 150  # plant_view.LINE: the reader drops a line's tail beyond this
+
+# A link's target is not prose the reader reads: the rendered text is the label,
+# and a badge or a long URL cannot be wrapped without breaking the link.  The
+# width is therefore measured on the line with each target replaced by "".
+LINK_TARGET = re.compile(r"\]\([^)]*\)")
 
 CORPUS = ("README.md", "docs")
 
@@ -83,10 +89,10 @@ def audit(repo: Path) -> dict:
                 continue
             if in_fence or stripped.startswith("|"):
                 continue
-            width = len(line.encode("utf-8"))
-            if width > CAP_BYTES:
-                findings.append({"file": name, "line": number, "bytes": width})
-    return {"markdown_files": len(files), "cap": CAP_BYTES, "findings": findings}
+            width = len(LINK_TARGET.sub("]()", line))
+            if width > CAP_CHARS:
+                findings.append({"file": name, "line": number, "chars": width})
+    return {"markdown_files": len(files), "cap": CAP_CHARS, "findings": findings}
 
 
 def main(argv: list[str]) -> int:
@@ -104,14 +110,14 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"UNKNOWN -- shipped-book line cap unavailable: {exc}")
         return 3
-    print(f"repo={repo} markdown files={result['markdown_files']} cap={result['cap']} bytes")
+    print(f"repo={repo} markdown files={result['markdown_files']} cap={result['cap']} characters")
     for item in result["findings"]:
-        print(f"  CUT LINE  {item['file']}:{item['line']} ({item['bytes']} bytes)")
+        print(f"  CUT LINE  {item['file']}:{item['line']} ({item['chars']} characters)")
     if not result["findings"]:
         print("OK every shipped prose line fits the reader view")
         return 0
     print("FAIL the reader view drops the tail of these prose lines; "
-          "wrap them at about 80 columns (fenced code and table rows are exempt)")
+          "wrap them at about 100 columns (fenced code and table rows are exempt)")
     return 2
 
 
