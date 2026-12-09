@@ -2,6 +2,10 @@
 
 Every recurring decision a mind makes goes on the lowest rung that can carry it.
 
+> Note (2026-12-09): `tools/inkling_proxy.py` was retired with the Inkling model. Readings below that name it
+> are dated replays of the ledger at the time, not current candidates or current engine routes. The local route
+> is now covered by `checks/local-engine-probe.py`.
+
 - **System 0** is deterministic code: a check, a threshold, a lookup or a path rule. If a rule decides it, write the check and delete the mind work.
 - **System 1** is a typed decision model. It picks one label from a list we supply and returns per-option probabilities and a confidence. It is used
   only for a residual that System 0 cannot settle. Every choice offers an escape option (unclear / none). Code, not the model, acts on the answer. A
@@ -289,8 +293,8 @@ At `--min-rows 2`, six candidates remain: `commit_risk.py`,
 `tools/code_map_args.py` and `tools/inkling_proxy.py`. All have zero full-ledger
 flips, stale rows and missing commits. The replay now finds no escape-choice
 settlements for the CI workflow; it can still gate delivery (`delivery.py` names
-`required_workflows=("CI",)`). The Inkling proxy remains an engine inference
-shim: an escalation on that path carries the model's `dispatch-path` proposal at
+`required_workflows=("CI",)`). The Inkling proxy (retired 2026-12-09) was an engine
+inference shim: an escalation on that path carries the model's `dispatch-path` proposal at
 0.66, so an `ordinary` rule would hide a demonstrated disagreement. The other
 candidates have only two decided votes each; several are producers or
 mixed-purpose paths, and some would settle no additional rows. They remain with
