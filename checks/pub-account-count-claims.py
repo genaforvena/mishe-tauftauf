@@ -68,6 +68,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 GREEN = "GREEN"
@@ -465,8 +466,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("the account reports no published articles")
             bodies = {}
             descriptions = {}
-            for article in published:
-                one = read_article(base, key, article["id"], article)
+            # The bodies are one request each and the account grows every week;
+            # read them concurrently (bounded) so the run stays inside the
+            # unit's 300 s timeout.  A failed read still raises, which is
+            # reported as UNKNOWN.  The same shape as pub-plant-state-claims.
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                full = list(pool.map(
+                    lambda article: read_article(base, key, article["id"], article),
+                    published))
+            for article, one in zip(published, full):
                 bodies[str(article["id"])] = one.get("body_markdown") or ""
                 description = one.get("description")
                 if isinstance(description, str) and description.strip():
