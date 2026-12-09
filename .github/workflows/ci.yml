@@ -51,6 +51,13 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/mishe-records/Cargo.toml
           echo "MISHE_RECORDS_BIN=$GITHUB_WORKSPACE/rust/mishe-records/target/release/mishe-records" >> "$GITHUB_ENV"
+      # The live role read folds through mishe-role-view (feed._role_view_binary fails
+      # closed to RoleViewUnknown without an override).  Commit 741fca53c wired that read
+      # without a CI build, so tests/test_feed.py failed on core (3.10) at 5f7b652a3.
+      - name: Build mishe-role-view fold
+        run: |
+          cargo build --release --locked --manifest-path rust/mishe-role-view/Cargo.toml
+          echo "MISHE_ROLE_VIEW_BIN=$GITHUB_WORKSPACE/rust/mishe-role-view/target/release/mishe-role-view" >> "$GITHUB_ENV"
       - run: python tools/check_parsing.py
       - run: python tools/check_dangling.py
       - run: python checks/parsing-legacy-freeze.py
