@@ -259,7 +259,7 @@ router consumes:
   (`engine_codex.py`'s `spent_quota_after_effect`) and names it `codex quota spent`;
   when the quota detail cannot be read, the wake still counts as a yield-less wake and
   the message names the missing detail as unclassified.
-  For an Inkling wake that exceeds the local context window, `wake-waste` names the
+  For a wake on a local engine that exceeds the context window, `wake-waste` names the
   cause `context overflow` from the upstream `exceeds the available context size` error.
   `load_json` decodes the route table at every wake start. It retries a torn in-place edit for up
   to 30 seconds (`ROUTE_TORN_READ_RETRY_S`, 250 ms poll), then fails with a `ValueError` naming
@@ -297,22 +297,6 @@ router consumes:
 Of those five adapters, `claude_quota_text.py` is the only one currently named
 in a shipped reader page (`docs/claude-quota.md`). The other four are not yet
 named in any shipped page.
-
-## Local Inkling proxy
-
-`tools/inkling_proxy.py` is the local Inkling OpenAI-compatible boundary: it
-gives callers that speak OpenAI's API a local endpoint for the Inkling 2-Mini
-model served by llama.cpp. It decodes request JSON, declared tool names,
-server-sent event JSON, native and textual tool calls, and the two bounded
-harness markers used to stop repeated tool loops. Malformed request JSON
-returns HTTP 400 without contacting the upstream; malformed upstream events
-end the stream rather than inventing a call. Every upstream request uses
-`reasoning_effort=xhigh`, including OMP handoff/compaction requests. A caller's
-`tool_choice` is preserved so OMP's text-only handoff (`none`) is not overwritten
-as a tool turn. For that handoff, the proxy keeps the live tools and context,
-then appends a bounded harness instruction to write the document without calling
-them; `auto` is only the default when tools are declared.
-A declared tool without a name is ignored: it cannot be called, and it does not break the decoding of other tool calls.
 
 ## Checking parse sites
 

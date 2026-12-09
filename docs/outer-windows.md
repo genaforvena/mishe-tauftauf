@@ -199,8 +199,8 @@ The RED message names a cause for each timeout or discard: `timeout after yield 
 an older router timeout row whose retained yield receipt proves the hand-back settled; `hard cap`
 (the recorded cap), `silent stall` (a
 childless engine silent for 600 seconds before its soft deadline), `no output` (the idle-gap
-watchdog past the deadline), `context overflow` (an Inkling wake whose estimated prompt exceeds
-the local context window, named from the upstream `exceeds the available context size` error),
+watchdog past the deadline), `context overflow` (a wake on a local engine whose estimated prompt
+exceeds the context window, named from the upstream `exceeds the available context size` error),
 `timeout` (another timeout) or `no yield` (work evidence but no yield). A timeout with a yield
 receipt remains a separate retained incident class so its recurrence can be counted; it does not
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read

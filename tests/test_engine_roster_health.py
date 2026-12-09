@@ -59,8 +59,11 @@ def test_a_provider_qualified_id_resolves_against_its_provider_block(tmp_path):
     assert code == 0
 
 
-def test_a_local_engine_is_out_of_catalogue_scope(tmp_path):
-    path = _routes(tmp_path, live=["inkling-local/inkling-2-mini"])
+@pytest.mark.parametrize("model", ["inkling-local/inkling-2-mini", "nanbeige-local/nanbeige-4.3-3b", "ollama/local"])
+def test_a_local_engine_is_out_of_catalogue_scope(tmp_path, model):
+    # the local-provider list is engine_omp's: every provider that needs no credential there
+    # is out of catalogue scope here, including the live Nanbeige route
+    path = _routes(tmp_path, live=[model])
     code, lines = erh.evaluate(json.loads(path.read_text()), CATALOGUE)
     assert code == 0 and "local engine" in lines[0]
 

@@ -35,15 +35,20 @@ import sys
 import time
 from pathlib import Path
 
+from mishe_tauftauf.engine_omp import LOCAL_PROVIDERS
+
 GREEN, RED, UNKNOWN = 0, 2, 3
 SCOPE_ENGINE = "omp"
-LOCAL_PREFIXES = ("inkling-local/", "ollama/", "sensenova-local/")
 CATALOGUE_TIMEOUT_S = 60.0
 
 
 def _is_local(model: str) -> bool:
-    """Local models have no provider catalogue to live in."""
-    return model.startswith(LOCAL_PREFIXES)
+    """Local models have no provider catalogue to live in.
+
+    The list is ``engine_omp``'s own: that module decides when a provider needs no
+    credential, so the roster's notion of "local" cannot drift from the engine's.
+    """
+    return model.partition("/")[0] in LOCAL_PROVIDERS
 
 
 def candidates(routes: dict) -> tuple[list[dict], set[str]]:
