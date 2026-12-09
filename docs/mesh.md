@@ -124,6 +124,13 @@ The eight built-in signals are easy to misread from their names alone:
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
 
+These eight are *reading* signals: a check measures something and writes what it found. A signal can
+also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
+`OnFailure` report writes. A reading signal's value drifts with every sample, so its role is woken
+on an actionable reading rather than on every change; a state signal wakes on any change. The
+`wake_on` entry in the signal registry says which, and [How it works](how-it-works.md) defines the
+registry.
+
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
 its check cannot decide: when `next-due.lock` is still held after a 20-second
