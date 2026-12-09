@@ -329,7 +329,11 @@ def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario):
         def fail_stream(*args, **kwargs):
             raise wake.feed.FeedError("controlled stream failure")
 
+        # Both read paths: the extend path streams through _iter_streamed_feed and
+        # the forced full read that an extend failure retries through
+        # _role_view_stream (the Rust fold). Patching one let the retry succeed.
         monkeypatch.setattr(wake.feed, "_iter_streamed_feed", fail_stream)
+        monkeypatch.setattr(wake.feed, "_role_view_stream", fail_stream)
 
     if scenario == "log-unavailable":
         append = wake.wake_gate_log._append
