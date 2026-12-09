@@ -735,6 +735,8 @@ def test_night_prior_line_counts_a_dark_hour_inside_the_window():
     assert "window mean luma" in line
     # Only 21Z and 03Z are in both curves here; the line must say so rather than imply all 8.
     assert "(scored 2 of 8 window hours)" in line
+    # Luma is the living-room camera's alone; the line must not read as the whole house.
+    assert "(luma from the living room camera only)" in line
 
 
 def test_night_prior_line_reports_dark_hour_outside_the_window():

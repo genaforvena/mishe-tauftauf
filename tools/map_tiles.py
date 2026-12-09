@@ -1106,9 +1106,15 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
     expected = end - start if end > start else 24 - start + end
     partial = "" if len(window) == expected else " (scored %d of %d window hours)" % (len(window), expected)
     if dark_h in window and quiet_h in window:
+        # Luma is read from the living room camera only; say so, or a reader takes "the
+        # house is darkest at 03Z" from one camera. The bedroom camera is unreachable most
+        # nights, so only the living room's luma curve is a night-long series.
+        # Luma is the living room camera's; activity is pooled over both rooms' buckets, and
+        # an hour with no bucket in one room rests on the other, so the depth is named too.
+        scope = " (luma from the living room camera only)"
         return (prefix + " contains the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f; "
-                "window mean luma %.0f, activity %.3f)%s"
-                % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial))
+                "window mean luma %.0f, activity %.3f)%s%s"
+                % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial, scope))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))
