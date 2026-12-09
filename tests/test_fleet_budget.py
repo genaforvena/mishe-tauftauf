@@ -73,3 +73,17 @@ def test_verdict_codes():
     assert fleet_budget.verdict({"a": "ok"})[0] == 0
     assert fleet_budget.verdict({"a": "OSError: x"})[0] == 2
     assert fleet_budget.verdict({})[0] == 3
+
+
+def test_mirror_names_the_plant_that_burns_the_window(tmp_path, monkeypatch):
+    repo, main, units, sib, other = _world(tmp_path)
+    usage = {"window": "24h", "observed_at": NOW, "by_folder": {"-sib": {"tokens": 5, "requests": 2}}}
+    monkeypatch.setattr(fleet_budget, "plant_usage", lambda now, db_path=None: usage)
+    fleet_budget.publish(repo, main, units, now=NOW)
+    copy = json.loads((sib / "engine" / "budget.json").read_text())
+    assert copy["plant_usage"] == usage
+
+
+def test_unreadable_usage_is_a_reason_not_an_idle_plant(tmp_path):
+    usage = fleet_budget.plant_usage(NOW, db_path=tmp_path / "missing" / "stats.db")
+    assert "by_folder" not in usage and usage.get("error")

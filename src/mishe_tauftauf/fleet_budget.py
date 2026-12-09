@@ -24,7 +24,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import budget_producer, engine_router, plant_lock, signal_store
+from . import budget_producer, engine_router, plant_lock, signal_store, token_usage
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -65,6 +65,27 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     return "GREEN", f"{len(free) - len(cooled)} of {len(free)} free routes admit work"
 
 
+USAGE_WINDOW = "24h"
+
+
+def plant_usage(now: float, db_path=None) -> dict:
+    """Token use per plant folder over USAGE_WINDOW, so a plant that burns a shared window is named.
+
+    Read from OMP's stats database by folder (a plant's folder ends in its site name). A read
+    failure is recorded as the reason instead of a zero, so an unreadable total is never
+    shown as an idle plant.
+    """
+    try:
+        report = token_usage.report(None, window=USAGE_WINDOW, now_ms=int(now * 1000), db_path=db_path)
+    except Exception as exc:  # the stats database is an external file; any failure is a reason, not a crash
+        return {"window": USAGE_WINDOW, "error": f"{type(exc).__name__}: {exc}"[:200]}
+    if report.get("error"):
+        return {"window": USAGE_WINDOW, "error": str(report["error"])[:200]}
+    rows = {row["folder"]: {"tokens": row["tokens"], "requests": row["requests"]}
+            for row in report.get("by_folder", [])}
+    return {"window": USAGE_WINDOW, "observed_at": now, "by_folder": rows}
+
+
 def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str, max_age: float) -> None:
     known = signal_store.registry(dst_home).get(name, {})
     if not known:
@@ -94,11 +115,13 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     if "budget-free" in config.get("derived", []):
         value, reason = derive_free(budget, now)
         signals["budget-free"] = (value, reason, 900.0)
+    usage = plant_usage(now)
     out = {}
     for plant, dst in sibling_homes(config, unit_dir, home).items():
         try:
             copy = dict(budget)
             copy["fleet"] = {"from": plant_lock.site_prefix(home) or home.parent.name, "copied_at": now}
+            copy["plant_usage"] = usage
             write_json(dst / "engine" / "budget.json", copy)
             for name, (value, reason, max_age) in signals.items():
                 _mirror_signal(home, dst, name, now, value, reason, max_age)
