@@ -184,24 +184,68 @@ def throttled_units(slice_dir: Path, warn: float = THROTTLE_WARN_SHARE) -> list[
     return sorted(rows, key=lambda r: r["share"], reverse=True)
 
 
+HEADROOM_WARN_SHARE = 0.8
+"""A live leaf this close to its ``memory.high`` with reclaim already firing is about to be throttled."""
+
+
+def leaves_near_high(slice_dir: Path, warn: float = HEADROOM_WARN_SHARE) -> list[dict]:
+    """Live leaves at or above ``warn`` of their own high whose local high count has moved.
+
+    ``throttled_units`` at 50% answers "who owns reclaim now"; this answers "who is about
+    to". Evidence 2026-12-09 23:26Z: mishe-wake@health.service read 1524MiB of 1536MiB
+    (99%) with local high 15194, so it was being throttled continuously, and the 50% line
+    named it without saying how close to the cap it was. A leaf at 80% of high with
+    ``high`` 0 is merely large, so it is not listed: only reclaim that has fired counts.
+    """
+    rows = []
+    for leaf in sorted(slice_dir.iterdir()):
+        try:
+            high = int((leaf / "memory.high").read_text().strip())
+            current = int((leaf / "memory.current").read_text().strip())
+            if not (leaf / "cgroup.procs").read_text().split():
+                continue
+            local = next(int(line.split()[1]) for line in
+                         (leaf / "memory.events.local").read_text().splitlines()
+                         if line.startswith("high "))
+        except (OSError, ValueError, StopIteration):
+            continue
+        if high > 0 and local > 0 and current >= warn * high:
+            rows.append({"unit": leaf.name, "share": current / high, "current": current,
+                         "high": high, "local": local})
+    return sorted(rows, key=lambda r: r["share"], reverse=True)
+
+
 def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE_WARN_SHARE) -> str:
     """Name the live units that own the slice's reclaim, or say none is near its throttle.
 
     The slice's ``memory.events`` high is hierarchical and names no owner; this reads each
     leaf instead. Evidence 2026-12-09 22:36Z: mishe-wake@system1.service at 1.61 GB of
     1610612736 with local high 5892 and climbing while every other leaf read 0. An
-    unreadable slice is unmeasured, never "no throttle".
+    unreadable slice is unmeasured, never "no throttle". A leaf within
+    ``HEADROOM_WARN_SHARE`` of its high joins the same clause with its remaining headroom,
+    because "at 50% of high" cannot say whether a unit is throttled or comfortable.
     """
     try:
         rows = throttled_units(slice_dir or plant_slice(), warn)
     except OSError as exc:
         return f"; throttled under slice: unmeasured ({exc})"
+    near = []
+    try:
+        near = leaves_near_high(slice_dir or plant_slice())
+    except OSError:
+        pass
+    headroom = ""
+    if near:
+        headroom = "; near high: " + ", ".join(
+            f"{r['unit']} {r['current'] / 2**20:.0f}MiB of {r['high'] / 2**20:.0f}MiB "
+            f"({r['share']:.0%}, local high {r['local']}, headroom {(r['high'] - r['current']) / 2**20:.0f}MiB)"
+            for r in near[:3])
     if not rows:
-        return f"; throttled under slice: none at {warn:.0%} of high"
+        return f"; throttled under slice: none at {warn:.0%} of high{headroom}"
     named = ", ".join(f"{r['unit']} at {r['current'] / 2**20:.0f}MiB of {r['high'] / 2**20:.0f}MiB "
                       f"high (local high {r['local']})" for r in rows[:3])
     more = f" and {len(rows) - 3} more" if len(rows) > 3 else ""
-    return f"; throttled under slice: {named}{more}"
+    return f"; throttled under slice: {named}{more}{headroom}"
 
 SIBLING_TOP_N = 3
 """How many sibling slices the pressure line names: one line, so only the leaders are useful."""

@@ -232,6 +232,23 @@ def test_a_leaf_under_half_its_high_is_not_named(tmp_path):
     assert "none at 50% of high" in mod.throttled_units_detail(slice_dir)
 
 
+def test_a_leaf_near_its_high_names_its_headroom(tmp_path):
+    # 2026-12-09 23:26Z: mishe-wake@health.service read 1524MiB of 1536MiB (99%) with local
+    # high 15194 -- throttled continuously -- while the 50% clause only said it was "at 1524
+    # of 1536". The remaining headroom is what a reader needs to judge the risk.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@health.service", 1610612736, 1598029824, 15194)
+    detail = mod.throttled_units_detail(slice_dir)
+    assert "near high: mishe-wake@health.service 1524MiB of 1536MiB (99%, local high 15194, headroom 12MiB)" in detail
+
+
+def test_a_leaf_near_but_unthrottled_is_not_named_as_near(tmp_path):
+    # At 80% of high with local high 0 nothing was reclaimed: large is not about to be throttled.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@pub.service", 1610612736, 1300000000, 0)
+    assert "near high" not in mod.throttled_units_detail(slice_dir)
+
+
 def test_an_unreadable_slice_is_unmeasured_not_no_throttle(tmp_path):
     assert "unmeasured" in mod.throttled_units_detail(tmp_path / "missing")
 
