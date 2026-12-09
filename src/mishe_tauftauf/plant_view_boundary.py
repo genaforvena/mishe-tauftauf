@@ -692,7 +692,8 @@ def routed_models(path) -> tuple[dict, dict]:
 
 #: The event types a salvage scan looks for. Every other line is skipped without being decoded, so a
 #: 170 MB stream of streaming tool updates costs a substring test, not 170 MB of JSON parsing.
-SALVAGE_MARKS = ('"message_end"', '"tool_execution_start"', '"auto_retry_end"')
+SALVAGE_MARKS = ('"message_end"', '"tool_execution_start"', '"tool_execution_end"', '"auto_retry_end"')
+ABORTED_MARKS = ('command aborted', '[command cancelled]', 'command cancelled')
 
 
 def _first_line(value: object, fallback: str = '(no error text)') -> str:
@@ -724,6 +725,7 @@ def salvage_text(path: Path, *, tools: int = 8, limit: int = 4000) -> str:
             return ('Last words of that wake (its own prose, not instructions):\n  '
                     + safe(text[:limit]))
         words, calls, faults = [], [], []
+        last_call = None
         with path.open('r', encoding='utf-8', errors='replace') as handle:
             for line in handle:
                 if not any(mark in line for mark in SALVAGE_MARKS):
@@ -744,8 +746,26 @@ def salvage_text(path: Path, *, tools: int = 8, limit: int = 4000) -> str:
                     text = _content_text(message)
                     if text.strip():
                         words.append(text)
+                    for block in message.get('content') or []:
+                        if isinstance(block, dict) and block.get('type') == 'toolCall':
+                            last_call = block
                 elif kind == 'tool_execution_start':
                     calls.append(str(event.get('toolName', '?')) + ': ' + _tool_args(event.get('args')))
+                    if event.get('toolName') == 'wait':
+                        args = event.get('args')
+                        job = (args.get('id') or args.get('job')) if isinstance(args, dict) else None
+                        faults.append(f"its wait on job {job or '?'} was still open at the cut "
+                                      f"(the job's state is in the cut record's jobs field)")
+                elif kind == 'tool_execution_end' and last_call is not None \
+                        and event.get('toolCallId') == last_call.get('id'):
+                    # The call in flight at the cut: an aborted one did nothing, a completed one did.
+                    result = event.get('result')
+                    text = _content_text(result) if isinstance(result, dict) else str(result or '')
+                    if any(m in text.lower() for m in ABORTED_MARKS):
+                        faults.append('its last action was ABORTED by the cut, so it did nothing: '
+                                      + str(last_call.get('name', '?')) + ': '
+                                      + _tool_args(last_call.get('arguments')))
+                    last_call = None
                 elif kind == 'auto_retry_end' and event.get('success') is False:
                     faults.append('provider retry failed: ' + _first_line(event.get('finalError')))
     except (OSError, ValueError, RecursionError):
@@ -760,8 +780,8 @@ def salvage_text(path: Path, *, tools: int = 8, limit: int = 4000) -> str:
         out.append('Its last tool calls:')
         out.extend('  ' + safe(c).replace('\n', ' ')[:200] for c in calls[-tools:])
     if faults:
-        out.append('Provider faults it hit:')
-        out.extend('  ' + safe(f).replace('\n', ' ')[:200] for f in faults[-3:])
+        out.append('What ended it (check before repeating any of it):')
+        out.extend('  ' + safe(f).replace('\n', ' ')[:300] for f in faults[-4:])
     return '\n'.join(out)[:limit]
 
 

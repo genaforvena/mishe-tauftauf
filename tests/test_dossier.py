@@ -142,7 +142,7 @@ def test_salvage_reads_the_provider_fault_that_ended_the_wake(tmp_path):
     ]) + "\n")
     text = salvage_text(stream)
     assert "402 The Token Plan usage limit has been reached" in text
-    assert "Provider faults it hit" in text
+    assert "What ended it" in text
 
 
 def test_salvage_of_an_absent_stream_is_empty(tmp_path):
@@ -171,8 +171,47 @@ def test_salvage_of_a_fault_without_error_text_still_reads(tmp_path):
     stream = tmp_path / "wake.out.jsonl"
     stream.write_text(json.dumps({"type": "auto_retry_end", "success": False}) + "\n")
     text = salvage_text(stream)
-    assert "Provider faults it hit" in text
+    assert "What ended it" in text
     assert "provider retry failed" in text
+
+
+
+def test_salvage_names_an_aborted_last_action_and_an_open_job_wait(tmp_path):
+    """What a hard-capped wake needs: the call the cut aborted did nothing, and its job wait was still open.
+
+    The rust-plan wake of 2026-12-09 spent its cap inside `mishe yield`; without this the next wake
+    re-derives whether the wall was settled from the repository alone.
+    """
+    from mishe_tauftauf.plant_view_boundary import salvage_text
+    stream = tmp_path / "wake.out.jsonl"
+    yield_call = {"type": "toolCall", "id": "c1", "name": "bash",
+                  "arguments": {"command": "mishe yield --result changed <<'EOF'\nwall\nEOF"}}
+    stream.write_text("\n".join(json.dumps(event) for event in [
+        {"type": "message_end", "message": {"role": "assistant", "stopReason": "tool_use",
+                                            "content": [yield_call]}},
+        {"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash",
+         "args": yield_call["arguments"]},
+        {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash",
+         "result": {"content": [{"type": "text", "text": "Command aborted"}]}},
+        {"type": "tool_execution_start", "toolCallId": "c2", "toolName": "wait", "args": {"id": "job-7"}},
+    ]) + "\n")
+    text = salvage_text(stream)
+    assert "ABORTED" in text and "mishe yield" in text
+    assert "wait on job job-7" in text
+
+
+def test_salvage_does_not_call_a_completed_action_aborted(tmp_path):
+    from mishe_tauftauf.plant_view_boundary import salvage_text
+    stream = tmp_path / "wake.out.jsonl"
+    call = {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "git status"}}
+    stream.write_text("\n".join(json.dumps(event) for event in [
+        {"type": "message_end", "message": {"role": "assistant", "stopReason": "tool_use",
+                                            "content": [call]}},
+        {"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash", "args": call["arguments"]},
+        {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash",
+         "result": {"content": [{"type": "text", "text": "clean"}]}},
+    ]) + "\n")
+    assert "ABORTED" not in salvage_text(stream)
 
 
 def test_reconcile_dossier_survives_a_fault_without_error_text(tmp_path):
