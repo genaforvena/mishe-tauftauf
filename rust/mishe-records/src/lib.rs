@@ -1,0 +1,300 @@
+//! Library surface of `mishe-records` so other crates (mishe-role-view) can run
+//! the verification pass in-process. The binary in `main.rs` is a thin CLI over
+//! these types; the contract remains `CONTRACT.md` next to this file.
+
+pub mod envelope;
+pub mod fdops;
+pub mod pytxt;
+pub mod sha256;
+pub mod store;
+
+use std::collections::HashMap;
+use std::os::unix::io::RawFd;
+
+/// `records.VERIFIED_MAX_AGE`.
+pub const VERIFIED_MAX_AGE: f64 = 6.0 * 3600.0;
+/// `records.VERIFIED_FLUSH_ROWS`.
+pub const VERIFIED_FLUSH_ROWS: usize = 500;
+/// `feed.VERIFIED_BATCH_ENTRIES`.
+pub const VERIFIED_BATCH_ENTRIES: usize = 500;
+
+/// A fault the caller must see. `Verify` is a verification result (the Python
+/// `ValueError` text); `Unknown` is not a result.
+#[derive(Debug)]
+pub enum Fault {
+    Verify(String),
+    Unknown(String),
+}
+
+impl Fault {
+    pub fn io(message: &str, error: std::io::Error) -> Fault {
+        Fault::Unknown(format!("{message}: {error}"))
+    }
+}
+
+/// A framed entry as the pass consumes it: sequence and body. The verification
+/// rules key on these two fields exactly as the binary's stdin form does.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub sequence: u64,
+    pub body: String,
+}
+
+/// A payload verified in this pass, waiting to be stored and served to a repeat
+/// reference: `records.cached_payload`'s `pending[digest]`.
+pub struct Held {
+    pub identity: (i64, i64, i64, i64),
+    pub verified_at: f64,
+    pub payload: Vec<u8>,
+    pub kind: String,
+}
+
+/// One verification pass: the same state the binary's `Pass` holds. `entry`
+/// classifies one entry and returns its decision; `flush` stores what was
+/// verified after re-checking the live records path.
+pub struct Pass {
+    records_path: String,
+    store_path: String,
+    payloads: bool,
+    dirfd: Option<RawFd>,
+    dir_error: Option<String>,
+    store: Option<store::Store>,
+    pending: HashMap<String, Held>,
+    since_flush: usize,
+    last_payload: Vec<u8>,
+}
+
+/// The decision for one entry: `S` (skipped, no reference), `V` (verified from
+/// cache/pending), `N` (verified by a full read), carrying the cited kind for
+/// `V`/`N`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Skip,
+    Verified,
+    New,
+}
+
+impl Pass {
+    /// Open a pass over `home`'s records. `payloads` mirrors the binary's
+    /// `--payloads`: whether verified payloads are retained for serving.
+    pub fn open(home: &str, payloads: bool) -> Pass {
+        Pass {
+            records_path: under_home(home, "records"),
+            store_path: under_home(home, "records.verified.sqlite3"),
+            payloads,
+            dirfd: None,
+            dir_error: None,
+            store: None,
+            pending: HashMap::new(),
+            since_flush: 0,
+            last_payload: Vec::new(),
+        }
+    }
+
+    /// Classify one entry: verify its record reference and return the decision
+    /// plus the cited kind. This is the binary's `Pass::entry` without the
+    /// stdout writes and without the bookkeeping: the caller writes the
+    /// decision line first and then calls [`Pass::advance`], exactly as the
+    /// binary does, so a flush fault surfaces after the last decision.
+    pub fn entry(&mut self, entry: &Entry) -> Result<(Decision, Option<String>), Fault> {
+        let lines = pytxt::splitlines(&entry.body);
+        let refs: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|line| pytxt::lstrip(line).starts_with("[record]"))
+            .collect();
+        if refs.is_empty() {
+            return Ok((Decision::Skip, None));
+        }
+        self.context()?;
+        if lines.len() > 1 && pytxt::lstrip(lines[1]).starts_with('{') {
+            return Err(Fault::Verify("mixed legacy JSON and immutable record reference".to_string()));
+        }
+        if refs.len() != 1 {
+            return Err(Fault::Verify("missing or invalid immutable record reference".to_string()));
+        }
+        let Some((digest, expected)) = pytxt::parse_reference(refs[0]) else {
+            return Err(Fault::Verify("missing or invalid immutable record reference".to_string()));
+        };
+        if digest != expected {
+            return Err(Fault::Verify("record digest mismatch or missing site context".to_string()));
+        }
+
+        let now = now_secs();
+        let name = format!("{digest}.json");
+        let dirfd = self.dirfd.expect("context() proved a descriptor is held");
+        let identity = match fdops::fstatat_nofollow(dirfd, &name) {
+            Ok(stat) if stat.is_reg() => Some(stat.identity()),
+            _ => None,
+        };
+        if let Some(held) = self.pending.get(digest) {
+            if identity == Some(held.identity) {
+                self.last_payload = held.payload.clone();
+                return Ok((Decision::Verified, Some(held.kind.clone())));
+            }
+        }
+        let hit = self.store.as_mut().and_then(|store| store.lookup(digest, self.payloads));
+        if let Some(hit) = hit {
+            let age = now - hit.verified_at;
+            if age >= 0.0 && age < VERIFIED_MAX_AGE && identity == Some(hit.identity) {
+                if !self.payloads {
+                    self.last_payload.clear();
+                    return Ok((Decision::Verified, Some(hit.kind.clone())));
+                }
+                // A payload reader decodes the blob and reverifies on damage; a blob
+                // that is not an object is a miss, exactly as `lookup` returns None.
+                if let Some(blob) = &hit.payload {
+                    if let Some(payload) = decode_payload(blob) {
+                        self.last_payload = payload;
+                        return Ok((Decision::Verified, Some(hit.kind.clone())));
+                    }
+                }
+            }
+        }
+
+        // The miss path: capture the identity before the read, so a record rewritten
+        // mid-read is never recorded with a newer identity.
+        let (kind, payload) = envelope::verify(dirfd, digest, expected)?;
+        let payload = serde_json::to_vec(&payload)
+            .map_err(|error| Fault::Unknown(format!("mishe-records payload serialisation failed: {error}")))?;
+        self.last_payload = payload.clone();
+        if let Some(before) = identity {
+            self.pending.insert(
+                digest.to_string(),
+                Held { identity: before, verified_at: now, payload, kind: kind.clone() },
+            );
+        }
+        Ok((Decision::New, Some(kind)))
+    }
+
+    fn context(&mut self) -> Result<(), Fault> {
+        if self.store.is_none() {
+            self.store = Some(store::Store::open(&self.store_path));
+            if self.dirfd.is_none() && self.dir_error.is_none() {
+                match fdops::open_dir(&self.records_path) {
+                    Ok(fd) => self.dirfd = Some(fd),
+                    Err(error) => self.dir_error = Some(error.to_string()),
+                }
+            }
+        }
+        match &self.dir_error {
+            Some(text) => Err(Fault::Verify(format!("record unavailable: {text}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// The pass's own bookkeeping: flush every `VERIFIED_FLUSH_ROWS` rows, and
+    /// check the directory every `VERIFIED_BATCH_ENTRIES` entries. Called by
+    /// the caller after it wrote one decision.
+    pub fn advance(&mut self) -> Result<(), Fault> {
+        if self.pending.len() >= VERIFIED_FLUSH_ROWS {
+            self.flush()?;
+        }
+        self.since_flush += 1;
+        if self.since_flush >= VERIFIED_BATCH_ENTRIES {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    /// Store what the pass verified, after the live records path still names the
+    /// directory the pass read. `records.check_pass_directory`.
+    pub fn flush(&mut self) -> Result<(), Fault> {
+        self.since_flush = 0;
+        if self.store.is_none() {
+            return Ok(());
+        }
+        if let Some(dirfd) = self.dirfd {
+            check_pass_directory(dirfd, &self.records_path)?;
+        }
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let rows: Vec<store::InsertRow> = self
+            .pending
+            .drain()
+            .map(|(digest, held)| store::InsertRow {
+                digest,
+                identity: held.identity,
+                verified_at: held.verified_at,
+                payload: zlib_compress(&held.payload),
+                kind: held.kind,
+            })
+            .collect();
+        if let Some(store) = self.store.as_mut() {
+            store.insert(&rows);
+        }
+        Ok(())
+    }
+
+    /// Install a pre-opened records directory descriptor (the binary's
+    /// `--records-fd`): the pass then verifies against that directory without
+    /// re-opening the path.
+    pub fn set_records_fd(&mut self, fd: RawFd) {
+        self.dirfd = Some(fd);
+    }
+
+    /// The canonical payload bytes of the most recent `New` decision, when
+    /// `payloads` is set: the bytes the binary would write as the `P` body after
+    /// the `N` line. Empty when the caller did not ask for payloads or the last
+    /// decision was served from cache.
+    pub fn last_payload(&self) -> &[u8] {
+        &self.last_payload
+    }
+}
+
+
+/// `records.check_pass_directory`: fail closed when the live path no longer names
+/// the directory the pass read.
+pub fn check_pass_directory(dirfd: RawFd, records_path: &str) -> Result<(), Fault> {
+    let live = fdops::lstat_path(records_path)
+        .map_err(|_| Fault::Verify("records directory unavailable during verification pass".to_string()))?;
+    let held = fdops::fstat(dirfd)
+        .map_err(|_| Fault::Verify("records directory replaced during verification pass".to_string()))?;
+    if !live.is_dir() || (live.dev, live.ino) != (held.dev, held.ino) {
+        return Err(Fault::Verify("records directory replaced during verification pass".to_string()));
+    }
+    Ok(())
+}
+
+/// `Path(home) / name`, with the trailing-slash normalization `pathlib` applies.
+pub fn under_home(home: &str, name: &str) -> String {
+    let base = home.trim_end_matches('/');
+    match base {
+        "" => format!("/{name}"),
+        "." => name.to_string(),
+        base => format!("{base}/{name}"),
+    }
+}
+
+/// `time.time()`.
+pub fn now_secs() -> f64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_secs_f64(),
+        Err(error) => -error.duration().as_secs_f64(),
+    }
+}
+
+/// `zlib.compress(data, 6)`.
+pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    if encoder.write_all(data).is_err() {
+        return Vec::new();
+    }
+    encoder.finish().unwrap_or_default()
+}
+
+/// Decode a stored blob into the canonical payload bytes, or `None` when the row is
+/// unusable: the caller then runs the full verification, as Python does.
+pub fn decode_payload(blob: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut decoder = flate2::read::ZlibDecoder::new(blob);
+    let mut raw = Vec::new();
+    decoder.read_to_end(&mut raw).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    serde_json::to_vec(&value).ok()
+}
