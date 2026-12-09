@@ -121,6 +121,19 @@ def parse_when(text: str) -> dict:
         return {"signal": name, "state": state}
     raise argparse.ArgumentTypeError("--when needs =VALUE or @STATE")
 
+def signal_text(name: str, sig, now: float) -> str:
+    """One signal as words: value or state, the observation's age, source and present reason.
+
+    ``Signal`` is a dataclass, so printing it shows an epoch and quoted fields. A person reading
+    ``mishe signal show`` needs the merged cause and the freshness the docs promise instead.
+    """
+    from .plant_view import _stamp
+    from .plant_view_boundary import safe
+    head = f"{name}: {sig.value} (OK)" if sig.state == "OK" else f"{name}: {sig.state}"
+    when = _stamp(sig.observed_at, now) if sig.observed_at is not None else "never observed"
+    line = f"{head}, observed {when}, from {safe(sig.source)}"
+    return line + (f" - {safe(sig.reason)}" if sig.reason else "")
+
 
 WAKE_TIMEOUT = 1800.0                      # equals wake.DEFAULT_TIMEOUT (pinned by a test)
 YIELD_RESULTS = ("changed", "verified", "blocked")   # equals yielding.RESULTS (pinned by a test)
@@ -386,7 +399,7 @@ def run(args) -> int:
                     raise ValueError(f"{args.name} was re-registered by the regeneration: a duty or "
                                      "builtin still declares it — retire the duty first, then the signal")
         else:
-            print(signal_store.read(home, args.name, now=now))
+            print(signal_text(args.name, signal_store.read(home, args.name, now=now), now))
         return 0
     if args.command == "produce":
         from . import producers

@@ -62,6 +62,20 @@ def test_signal_register_observe_and_inbox(site, capsys):
     assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["signal:ci"]
 
 
+def test_signal_show_prints_words_not_the_dataclass(site, capsys):
+    """A person reads this: value, age, source and the merged cause, never an epoch or `Signal(...)`."""
+    cli("signal", "register", "ci", "--max-age", "900")
+    cli("signal", "observe", "ci", "GREEN", "--source", "probe")
+    cli("signal", "observe", "ci", "GREEN", "--source", "probe", "--event", "next")
+    (site / "signals" / "ci.cause").write_text(json.dumps({"reason": "3 open PRs"}))
+    capsys.readouterr()
+    assert cli("signal", "show", "ci") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("ci: GREEN (OK), observed ")
+    assert "ago), from probe - 3 open PRs" in out
+    assert "Signal(" not in out and "observed_at" not in out
+
+
 def test_wake_with_nothing_owed_does_not_start_the_engine(site):
     assert cli("wake", "genome") == 0
     assert not (site / "engine-saw-prompt.txt").exists()
