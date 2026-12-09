@@ -1,6 +1,5 @@
 """The shared budget view reaches listed siblings, fails closed, and writes nothing else."""
 import json
-import time
 
 import pytest
 

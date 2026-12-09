@@ -21,7 +21,6 @@ registry; nothing else in a sibling is touched.
 """
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
