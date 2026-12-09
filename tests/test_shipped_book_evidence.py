@@ -21,6 +21,7 @@ What these tests pin:
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -127,11 +128,18 @@ def test_a_page_that_states_nothing_is_not_a_finding(tmp_path):
 
 def test_a_tree_that_cannot_be_exercised_reads_unknown(tmp_path):
     """A tree the command cannot run in reads UNKNOWN, never a pass."""
-    tree = tmp_path / "empty"
-    tree.mkdir()
-    result = run_check(tree)
+    tree = make_tree(tmp_path, {"docs/getting-started.md": CURRENT_PAGE})
+    # The tree has a statement to judge, but the wall command cannot publish
+    # there: the records writer it needs is not in the planted site, so the
+    # tree's outcome is never observed.
+    blocked = subprocess.run([sys.executable, str(CHECK), "--home", str(REPO / ".mishe-tauftauf"),
+                              "--tree", str(tree)], capture_output=True, text=True,
+                             env={**os.environ, "PATH": str(tmp_path / "no-bin")})
+    result = blocked
     assert result.returncode == 3, result.stdout + result.stderr
     assert "UNKNOWN" in result.stdout
+    assert "STALE EVIDENCE RULE" not in result.stdout, (
+        "an unexercised tree must not manufacture a stale-rule finding", result.stdout)
 
 
 def test_the_single_use_refusal_is_not_the_rules_outcome(tmp_path):

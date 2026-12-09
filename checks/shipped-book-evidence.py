@@ -432,7 +432,12 @@ def main(argv: list[str]) -> int:
               f"statements={result['statements']} "
               f"observed outside={result['readings']['outside']} "
               f"inside={result['readings']['inside']}")
-        for item in result["findings"]:
+        # A page's stale rule is a finding only when the tree's own outcome was
+        # read.  With an unexercised tree the stated outcome is compared with
+        # "unknown", which no page ever states, so every statement would print
+        # as a stale rule -- a finding manufactured by a missing reading.
+        observed_known = "unknown" not in result["readings"].values()
+        for item in result["findings"] if observed_known else ():
             print(f"  STALE EVIDENCE RULE  {item['file']} states the relative "
                   f"form is {item['stated']}, but the committed tree {item['observed']} it")
             print(f"    {item['claim']}")
