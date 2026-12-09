@@ -112,7 +112,8 @@ It checks the `Next:` paragraph or a Markdown `Next step` section against canoni
 chat text. Case, punctuation and whitespace are normalized; matches require at
 least eight words. Exit 2 reports a repeat or missing next step, with matching
 source sequences and hashes. This is exact text matching, not semantic duplicate
-detection or proof that the work is done. Reconcile earlier effects and the blocker disposition, then write a changed next step or a concrete waiting/retry condition.
+detection or proof that the work is done. Reconcile earlier effects and the blocker disposition, then write a changed next step or a concrete
+waiting/retry condition.
 A repeat can be legitimate; do not rephrase unchanged work merely to pass.
 The command stores its last result in `SITE/handoff-check.json`; `--status`
 shows it in the view and returns UNKNOWN when the handoff bytes change.

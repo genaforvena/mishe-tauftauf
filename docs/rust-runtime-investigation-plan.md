@@ -913,34 +913,67 @@ three lines and `rust-measurement-latest.json` (03:10:20Z).
 
 ### 10.90 The 04:11Z profile remains an ordinary cache-hit result (2026-12-04)
 
-At 04:11:02Z, the pinned sample on release `1940a8ab806f9a280211d11051b5f7a488c0b615` again recorded ordinary cache hits for senses and genome, at 0.237 and 0.172 CPU-s. Live CPU PSI was 2.75 and 4.88, respectively; the guard began at 2.75 with 15,191 MB available. Both forced and live view digests matched. Forced reader CPU was 3.798/3.521 seconds, below the 5-second reader trigger; folds including child CPU cost 8.389/7.204 seconds. `over` and binary drift were empty.
+At 04:11:02Z, the pinned sample on release `1940a8ab806f9a280211d11051b5f7a488c0b615` again recorded ordinary cache hits for senses and genome, at
+0.237 and 0.172 CPU-s. Live CPU PSI was 2.75 and 4.88, respectively; the guard began at 2.75 with 15,191 MB available. Both forced and live view
+digests matched. Forced reader CPU was 3.798/3.521 seconds, below the 5-second reader trigger; folds including child CPU cost 8.389/7.204 seconds.
+`over` and binary drift were empty.
 
-This is another calm ordinary hit, not a miss. Miss frequency and cost remain UNKNOWN, so no Rust seam is ranked. The open digest pair reflects a 23.0% records user-time gap under churn; matching live/forced view digests show no semantic output mismatch. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` and the final rows of `rust-measurement-history.jsonl`.
+This is another calm ordinary hit, not a miss. Miss frequency and cost remain UNKNOWN, so no Rust seam is ranked. The open digest pair reflects a
+23.0% records user-time gap under churn; matching live/forced view digests show no semantic output mismatch. Keep the candidate unranked unless an
+ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` and the final rows of `rust-measurement-history.jsonl`.
 
 ### 10.91 The 05:11Z profile remains an ordinary cache-hit result (2026-12-04)
 
-At 05:11:54Z, the pinned sample on release `0de8074059830766d123bb4a55eb91950e2f346f` again recorded ordinary cache hits for senses and genome, at 0.340 and 0.180 CPU-s. Live CPU PSI was 5.94 and 9.26, respectively; the guard began at 2.61 with 15,172 MB available. Both forced and live view digests matched, no cache rebuild occurred, and `over`, `disagree`, provenance errors and binary drift were empty. Forced folds including child CPU cost 6.930/6.479 seconds, which does not establish recurring ordinary cost.
+At 05:11:54Z, the pinned sample on release `0de8074059830766d123bb4a55eb91950e2f346f` again recorded ordinary cache hits for senses and genome, at
+0.340 and 0.180 CPU-s. Live CPU PSI was 5.94 and 9.26, respectively; the guard began at 2.61 with 15,172 MB available. Both forced and live view
+digests matched, no cache rebuild occurred, and `over`, `disagree`, provenance errors and binary drift were empty. Forced folds including child CPU
+cost 6.930/6.479 seconds, which does not establish recurring ordinary cost.
 
-This remains a calm ordinary hit, not a miss. Miss frequency and cost remain UNKNOWN, so no new Rust seam is ranked. The open records digest pair has a 23.0% user-time gap under churn at pair PSI no higher than 5.03/3.65; matching live/forced view digests show no semantic output mismatch. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 05:11:54Z and its corresponding row in `rust-measurement-history.jsonl`.
+This remains a calm ordinary hit, not a miss. Miss frequency and cost remain UNKNOWN, so no new Rust seam is ranked. The open records digest pair has
+a 23.0% user-time gap under churn at pair PSI no higher than 5.03/3.65; matching live/forced view digests show no semantic output mismatch. Keep the
+candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range.
+Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 05:11:54Z and its corresponding row in
+`rust-measurement-history.jsonl`.
 
 ### 10.92 The 06:13Z profile is another cache-hit result under pressure (2026-12-04)
 
-At 06:13:46Z, the pinned sample on release `50aa9495278a6412a67cd6ea2beb314a3e84040c` recorded ordinary cache hits for senses and genome, at 0.213 and 0.174 CPU-s. Their live view digests matched the forced reads. Live CPU PSI was 4.71 for senses and 20.06 for genome; the guard began with 12,938 MB available and zero memory pressure. The forced reads used 3.735/3.819 reader CPU-s and folds including children cost 7.723/7.710 CPU-s, while pressure rose to 20.06/26.43. `over`, `disagree`, provenance errors and binary drift were empty.
+At 06:13:46Z, the pinned sample on release `50aa9495278a6412a67cd6ea2beb314a3e84040c` recorded ordinary cache hits for senses and genome, at 0.213 and
+0.174 CPU-s. Their live view digests matched the forced reads. Live CPU PSI was 4.71 for senses and 20.06 for genome; the guard began with 12,938 MB
+available and zero memory pressure. The forced reads used 3.735/3.819 reader CPU-s and folds including children cost 7.723/7.710 CPU-s, while pressure
+rose to 20.06/26.43. `over`, `disagree`, provenance errors and binary drift were empty.
 
-No ordinary miss repeated under low CPU pressure, and forced-fold cost is not recurring caller cost. Miss frequency and cost remain UNKNOWN, so no new Rust seam is ranked. The records digest pair remains open at a 23.0% user-time gap under churn; matching digests show no semantic output mismatch. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range, or separately measured recurring caller cost exceeds it. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 06:13:46Z and its corresponding row in `rust-measurement-history.jsonl`.
+No ordinary miss repeated under low CPU pressure, and forced-fold cost is not recurring caller cost. Miss frequency and cost remain UNKNOWN, so no new
+Rust seam is ranked. The records digest pair remains open at a 23.0% user-time gap under churn; matching digests show no semantic output mismatch.
+Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit
+range, or separately measured recurring caller cost exceeds it. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json`
+measured 06:13:46Z and its corresponding row in `rust-measurement-history.jsonl`.
 
 ### 10.93 The 07:14Z profile remains an ordinary cache-hit result (2026-12-04)
 
-At 07:14:14Z, the pinned sample on release `ddd861f26b4ac06876be79843fd4438ba83d67f4` recorded ordinary cache hits for senses and genome, at 0.207 and 0.156 CPU-s. Their live view digests matched the forced reads. Live CPU PSI was 2.23 for senses and 2.49 for genome; the guard began with 16,335 MB available and zero memory pressure. The forced reads used 3.468/3.114 reader CPU-s and folds including children cost 7.296/6.501 CPU-s, while pressure stayed low at 2.23/2.49. `over`, `disagree`, provenance errors and binary drift were empty.
+At 07:14:14Z, the pinned sample on release `ddd861f26b4ac06876be79843fd4438ba83d67f4` recorded ordinary cache hits for senses and genome, at 0.207 and
+0.156 CPU-s. Their live view digests matched the forced reads. Live CPU PSI was 2.23 for senses and 2.49 for genome; the guard began with 16,335 MB
+available and zero memory pressure. The forced reads used 3.468/3.114 reader CPU-s and folds including children cost 7.296/6.501 CPU-s, while pressure
+stayed low at 2.23/2.49. `over`, `disagree`, provenance errors and binary drift were empty.
 
-No ordinary miss repeated under low CPU pressure, and forced-fold cost is not recurring caller cost. Miss frequency and cost remain UNKNOWN, so no new Rust seam is ranked. The records digest pair remains open at a 23.0% user-time gap under churn; matching digests show no semantic output mismatch. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range, or separately measured recurring caller cost exceeds it. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 07:14:14Z and its corresponding row in `rust-measurement-history.jsonl`.
+No ordinary miss repeated under low CPU pressure, and forced-fold cost is not recurring caller cost. Miss frequency and cost remain UNKNOWN, so no new
+Rust seam is ranked. The records digest pair remains open at a 23.0% user-time gap under churn; matching digests show no semantic output mismatch.
+Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit
+range, or separately measured recurring caller cost exceeds it. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json`
+measured 07:14:14Z and its corresponding row in `rust-measurement-history.jsonl`.
 
 ### 10.94 The 08:15Z profile is a cache-hit result with pressured forced folds (2026-12-04)
 
-At 08:15:31Z, the pinned sample on release `ed5991ad4e815d5b4a3cceacfbe8e6a3caf49fc4` recorded ordinary cache hits for senses and genome, at 0.240 and 0.211 CPU-s. Their live view digests matched the forced reads. The guard began with 14,858 MB available and zero memory pressure. Forced folds including child CPU cost 8.695/8.246 CPU-s; CPU PSI rose to 31.49 for senses and was already 36.75 before genome. `over`, `disagree`, provenance errors and binary drift were empty. The records digest pair remains open at a 23.0% user-time gap under churn.
+At 08:15:31Z, the pinned sample on release `ed5991ad4e815d5b4a3cceacfbe8e6a3caf49fc4` recorded ordinary cache hits for senses and genome, at 0.240 and
+0.211 CPU-s. Their live view digests matched the forced reads. The guard began with 14,858 MB available and zero memory pressure. Forced folds
+including child CPU cost 8.695/8.246 CPU-s; CPU PSI rose to 31.49 for senses and was already 36.75 before genome. `over`, `disagree`, provenance
+errors and binary drift were empty. The records digest pair remains open at a 23.0% user-time gap under churn.
 
 
-The pressured forced-fold cost does not establish recurring ordinary caller cost. Miss frequency and cost remain UNKNOWN, so no Rust seam is ranked. Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit range, or separately measured recurring caller cost exceeds it. Matching live/forced digests show no semantic output mismatch. Source: site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 08:15:31Z and its corresponding row in `rust-measurement-history.jsonl`.
+The pressured forced-fold cost does not establish recurring ordinary caller cost. Miss frequency and cost remain UNKNOWN, so no Rust seam is ranked.
+Keep the candidate unranked unless an ordinary miss repeats below 10 CPU PSI with caller cost materially above the observed 0.134–0.321 CPU-s hit
+range, or separately measured recurring caller cost exceeds it. Matching live/forced digests show no semantic output mismatch. Source: site-local
+`artifacts/rust-plan-20261107/rust-measurement-latest.json` measured 08:15:31Z and its corresponding row in `rust-measurement-history.jsonl`.
 
 ### 10.95 The 09:16Z profile keeps the ordinary cache path unranked (2026-12-04)
 

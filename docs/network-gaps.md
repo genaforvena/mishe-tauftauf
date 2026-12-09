@@ -15,15 +15,22 @@ shown), **MISSING** (not measured or not shown).
 Terms used below:
 
 - **window**: the network pane that the household reads (`tools/network_view.py`, described in [network view](network-view.md)).
-- **producer**: the job that measures one reading and reports it as a signal. Its age is the time of the last observation, and a silent or missing reading is UNKNOWN, not GREEN. An unchanged value is not a stopped producer; see [budget-json-contract](budget-json-contract.md) (signals and their freshness).
-- **GREEN / RED / UNKNOWN**: a duty's verdict. GREEN is OK, RED is a failure that wakes its resolver, UNKNOWN means no fresh evidence. See [how a mind chooses](how-a-mind-chooses.md).
-- **duty** and **detector**: a duty is one entry in `duties.json` that checks a producer's reading against a maximum age and names a resolver; its detector is the check that turns the reading into GREEN, RED or UNKNOWN.
-- **STALE**: the window's word for a reading older than its limit: 15 minutes for router and egress readings, 5 minutes for the HOME INTERNET verdict (`STALE_S` and `STALE_ROUTER_S` in `tools/network_view.py`); the value is still shown, marked with its age.
+- **producer**: the job that measures one reading and reports it as a signal. Its age is the time of the last observation, and a silent or missing
+  reading is UNKNOWN, not GREEN. An unchanged value is not a stopped producer; see [budget-json-contract](budget-json-contract.md) (signals and their
+  freshness).
+- **GREEN / RED / UNKNOWN**: a duty's verdict. GREEN is OK, RED is a failure that wakes its resolver, UNKNOWN means no fresh evidence. See [how a mind
+  chooses](how-a-mind-chooses.md).
+- **duty** and **detector**: a duty is one entry in `duties.json` that checks a producer's reading against a maximum age and names a resolver; its
+  detector is the check that turns the reading into GREEN, RED or UNKNOWN.
+- **STALE**: the window's word for a reading older than its limit: 15 minutes for router and egress readings, 5 minutes for the HOME INTERNET verdict
+  (`STALE_S` and `STALE_ROUTER_S` in `tools/network_view.py`); the value is still shown, marked with its age.
 - **sparkline**: a row of block characters, one per probe or time bucket, showing the shape of recent values.
-- **iwinfo / iwpriv**: the router's read-only Wi-Fi tools. `iwinfo` reports a radio's channel and noise; `iwpriv ... stat` prints the driver's own counters.
+- **iwinfo / iwpriv**: the router's read-only Wi-Fi tools. `iwinfo` reports a radio's channel and noise; `iwpriv ... stat` prints the driver's own
+  counters.
 - **PER**: packet error rate, the share of frames the driver counts as lost. **tx_per** is that figure as stored in the router read.
 - **self-limit**: the load and free-RAM level above which the measuring job backs off on the router.
-- **sing-box / tun0**: sing-box is the VPN program on the router; tun0 is the virtual network interface it creates for the tunnel. The VPN row reads whether both exist and whether bytes move through tun0.
+- **sing-box / tun0**: sing-box is the VPN program on the router; tun0 is the virtual network interface it creates for the tunnel. The VPN row reads
+  whether both exist and whether bytes move through tun0.
 
 ## Reachability and quality
 

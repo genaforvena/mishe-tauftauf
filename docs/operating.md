@@ -113,19 +113,29 @@ boot-guard hold survive both and resume only through `hold off`.
   per-chat `BOT_AMBIENT_COOLDOWN` of 600 s). The heartbeat records ambient replies.
   `@lzhedarinci_bot` is the third of the same shape in `~/darinci` (Daria's export,
   `darinci-bot` duty).
-- **A delivery:** `mishe-deliver` (or `mishe-deliver status`) starts one promotion of HEAD as a detached transient user unit and returns at once. `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
+- **A delivery:** `mishe-deliver` (or `mishe-deliver status`) starts one promotion of HEAD as a detached transient user unit and returns at once.
+  `status` prints the running unit, the newest log tail and pin vs HEAD. The path is single:
   - the byte source is a fresh detached worktree of HEAD under `SITE_HOME/releases/<SHA>`;
   - the whole suite runs on it without holding wakes back;
-  - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll (4320 s here), so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
+  - activation then holds new wakes while it waits for the dispatch lock: up to the site route table's `hard_timeout_s` plus the 120 s quiet poll
+    (4320 s here), so a wake running to its legal hard cap is waited out; 2400 s only when that table is unreadable;
   - the live consumers are observed; a failed observation rolls the pin back automatically.
-  - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.
+  - Read the record `SITE_HOME/work/releases/<sha>-<ns>.json`. The delivery is done when `phase` is `delivered`. The failure phases are
+    `check-failed`, `check-mutated-source`, `check-mutated-command`, `rolled-back` and `UNKNOWN`; `reverted` follows a `release revert`.
   - The promotion path mints no `delivery_verified` flag; the legacy wall-patch `verify` still writes one ([Wall coordination](wall-coordination.md)).
 - **Pin-delivery check:** `checks/pin-delivery.py` (duty `pin-delivery`) reads the newest record and the live pointer.
-  - GREEN when `runtime/current` has its runtime package and either names the delivered release, or a promotion is still running and younger than `--stuck-min`. While a promotion runs, the previous release or the candidate may be the live one, so a mismatch is not a fault.
-  - RED when the current release has no runtime package, or no `__main__.py` entry point that calls something under the `__main__` guard. A bare import, comment, docstring, builtin call such as `print("hi")` or `len([])`, or a call under an inverted guard dispatches nothing. That is package or entry-point loss, during any promotion phase. RED also when the newest promotion failed or rolled back.
-  - UNKNOWN when there is no record, or when the pointer is unusable (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
+  - GREEN when `runtime/current` has its runtime package and either names the delivered release, or a promotion is still running and younger than
+    `--stuck-min`. While a promotion runs, the previous release or the candidate may be the live one, so a mismatch is not a fault.
+  - RED when the current release has no runtime package, or no `__main__.py` entry point that calls something under the `__main__` guard. A bare
+    import, comment, docstring, builtin call such as `print("hi")` or `len([])`, or a call under an inverted guard dispatches nothing. That is package
+    or entry-point loss, during any promotion phase. RED also when the newest promotion failed or rolled back.
+  - UNKNOWN when there is no record, or when the pointer is unusable (missing, not a directory, or a loop) in any phase, or names a release other than
+    the delivered one once delivered.
   - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
-- **Pin lag:** `checks/pin-lag.py` reads the pin and local `main`. The oldest commit not yet in the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h, RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of HEAD. While a promotion is still running for this HEAD (a `work/releases` record in a non-terminal phase, no older than `--red-age`), a lag is progress and reads GREEN with the run's stage named; a promotion that outlives `--red-age` still reads RED. It also prints the last delivery stage and failure from the newest run log.
+- **Pin lag:** `checks/pin-lag.py` reads the pin and local `main`. The oldest commit not yet in the pinned release sets the colour: GREEN under 60
+  min, AMBER up to 3 h, RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of HEAD. While a promotion is still running for this
+  HEAD (a `work/releases` record in a non-terminal phase, no older than `--red-age`), a lag is progress and reads GREEN with the run's stage named; a
+  promotion that outlives `--red-age` still reads RED. It also prints the last delivery stage and failure from the newest run log.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any
@@ -284,7 +294,10 @@ A mind owns a durable area and carries useful initiatives through investigation,
 implementation, checks, delivery and observation. Stop at a meaningful work or
 execution boundary and leave concrete continuation. Critical verification belongs
 inside the initiative; use peer messages for action, transfer, material impact or
-unresolved disagreement. Every change takes one path: checks, a scoped commit, the pin (`runtime/current`) moves to that commit, and the move is observed with automatic rollback on a failed observation. The [getting-started page](getting-started.md#how-a-change-lands) states the same path in full; keep it there, not here. Review by a non-author is asynchronous for ordinary changes; high-impact changes keep deterministic activation, revert and reapply checks. See [Wall coordination](wall-coordination.md).
+unresolved disagreement. Every change takes one path: checks, a scoped commit, the pin (`runtime/current`) moves to that commit, and the move is
+observed with automatic rollback on a failed observation. The [getting-started page](getting-started.md#how-a-change-lands) states the same path in
+full; keep it there, not here. Review by a non-author is asynchronous for ordinary changes; high-impact changes keep deterministic activation, revert
+and reapply checks. See [Wall coordination](wall-coordination.md).
 
 The pane runtime was removed in `943276d9`: `mishe` has no `plant` command. The
 read-only `mishe view ROLE [--follow]` (added after that removal, in `89d59f023`)

@@ -1,14 +1,24 @@
 # Rust runtime migration plan
 
-Status: an executed plan, not a proposal. Written from `docs/rust-runtime-investigation-plan.md` (949feffe, with the owner clarification at 3555dec8) and now carrying the executed slices in sections 9 and 10. Slice A (Rust tape framing) and the S2.1/S2.2 Python slices are delivered and observed on the live plant; each cutover's evidence, rollback and reapply checks are in its own section. Raw samples live under `.mishe-tauftauf/artifacts/rust-plan-20261107/` (gitignored).
+Status: an executed plan, not a proposal. Written from `docs/rust-runtime-investigation-plan.md` (949feffe, with the owner clarification at 3555dec8)
+and now carrying the executed slices in sections 9 and 10. Slice A (Rust tape framing) and the S2.1/S2.2 Python slices are delivered and observed on
+the live plant; each cutover's evidence, rollback and reapply checks are in its own section. Raw samples live under
+`.mishe-tauftauf/artifacts/rust-plan-20261107/` (gitignored).
 
 ## Summary
 
-- The owner's direction is a small POSIX-style Mishe with worthwhile responsibilities really migrated to Rust, each cutover naming its authoritative consumer and the predecessor it retires. This plan takes that direction seriously and tests it against the measurements.
-- The measured cost is the tape read/verify path, and about two thirds of it is per-record Python overhead inside verification, not the fold (section 2.3). That makes the tape read/verify path the right first responsibility for a Rust core slice. Rust is justified there because the overhead is interpreter cost per record.
-- Single-authority rule: the verifier is shared by `Feed.entries()` (44 call sites) and `Feed.role_entries()` (4 call sites). A slice that moves only the role path would leave two verifiers live, which the brief forbids. So the first slice must own tape verification for every reader, and that is larger than a 24-hour task.
-- **Go/no-go: NO-GO for delivering the Rust slice in 24 hours.** Section 6 gives the flip conditions and the measurements that would change this. The 24-hour path is still written out, so it can be run as soon as those conditions hold.
-- Python-only fixes remain worth doing first on their own. They are language-independent, cheap, and reduce the baseline the Rust slice must beat (section 3.4).
+- The owner's direction is a small POSIX-style Mishe with worthwhile responsibilities really migrated to Rust, each cutover naming its authoritative
+  consumer and the predecessor it retires. This plan takes that direction seriously and tests it against the measurements.
+- The measured cost is the tape read/verify path, and about two thirds of it is per-record Python overhead inside verification, not the fold (section
+  2.3). That makes the tape read/verify path the right first responsibility for a Rust core slice. Rust is justified there because the overhead is
+  interpreter cost per record.
+- Single-authority rule: the verifier is shared by `Feed.entries()` (44 call sites) and `Feed.role_entries()` (4 call sites). A slice that moves only
+  the role path would leave two verifiers live, which the brief forbids. So the first slice must own tape verification for every reader, and that is
+  larger than a 24-hour task.
+- **Go/no-go: NO-GO for delivering the Rust slice in 24 hours.** Section 6 gives the flip conditions and the measurements that would change this. The
+  24-hour path is still written out, so it can be run as soon as those conditions hold.
+- Python-only fixes remain worth doing first on their own. They are language-independent, cheap, and reduce the baseline the Rust slice must beat
+  (section 3.4).
 
 ## 0. Provenance of this snapshot
 
@@ -21,13 +31,15 @@ Status: an executed plan, not a proposal. Written from `docs/rust-runtime-invest
 | Rust toolchain | cargo 1.97.0, rustc 1.97.0 under `/home/mesh-home/.cargo/bin`. Not pinned: no `rust-toolchain.toml` or `.rust-toolchain` in the repo. rustup 1.29.0 also present. | `cargo --version`, `rustc --version`, `ls rust-toolchain*` |
 | Crate cache | `~/.cargo/registry` (2.2 GB) holds cached tarballs including `sha2-0.10.9`, `sha2-0.11.0`, `rusqlite-0.31.0`, `libsqlite3-sys-0.28.0`, `serde_json-1.0.150/151`, `hex-0.4.3`. Cache presence is not proof of a complete offline graph; no `Cargo.lock` exists. | `ls ~/.cargo/registry/cache/*/` |
 
-Coordination note: `bin/mishe wall write --owner rust-plan` refuses the role because no charter declares it. The wall is written directly to `.mishe-tauftauf/walls/rust-plan.md`, as the supervising session directed. No charter was created.
+Coordination note: `bin/mishe wall write --owner rust-plan` refuses the role because no charter declares it. The wall is written directly to
+`.mishe-tauftauf/walls/rust-plan.md`, as the supervising session directed. No charter was created.
 
 ## 1. Source-and-consumer map
 
 ### 1.1 Consumers and deployment (pinned snapshot)
 
-Common to all producer units: `Type=oneshot`, `KillMode=control-group`, `MemoryHigh=1 GiB`, `MemoryMax=2 GiB`, `TasksMax=256`, `CPUQuota=infinity`, `MISHE_WORKLOAD_SLICE=mishe-plants.slice`, `PYTHONPATH=…/runtime/current/src`. Source: `systemctl --user show <unit>`.
+Common to all producer units: `Type=oneshot`, `KillMode=control-group`, `MemoryHigh=1 GiB`, `MemoryMax=2 GiB`, `TasksMax=256`, `CPUQuota=infinity`,
+`MISHE_WORKLOAD_SLICE=mishe-plants.slice`, `PYTHONPATH=…/runtime/current/src`. Source: `systemctl --user show <unit>`.
 
 | Unit | ExecStart (abridged) | Timer | TimeoutStart / Stop | Duty (`duties.json`) |
 |---|---|---|---|---|
@@ -65,27 +77,41 @@ Exit codes for producers: 0 GREEN, 2 RED, anything else an unobserved run that a
 
 ### 1.3 Tape scale and fan-out
 
-- Tape: `chat.log`, 209,420,968 bytes at 23:34Z (`Feed.__init__` at `feed.py:905-906` selects it). 298,161 entries (profile count of `_verify_records` calls).
+- Tape: `chat.log`, 209,420,968 bytes at 23:34Z (`Feed.__init__` at `feed.py:905-906` selects it). 298,161 entries (profile count of `_verify_records`
+  calls).
 - `Feed.entries()` callers: 44 across 13 modules. `role_entries()` callers: 4 (`wall.py:927`, `:1012`, `wake.py:136`, `migrate.py:29`).
-- `observer-checks` does not read the tape directly (no `chat`, `Feed`, `entries` reference in its site-local program, which the public tree excludes). It does run `cli append` (line 314), which writes to the tape, and runs configured check programs (line 256). Whether those child programs read the tape is UNKNOWN; the list of them was not traced.
+- `observer-checks` does not read the tape directly (no `chat`, `Feed`, `entries` reference in its site-local program, which the public tree
+  excludes). It does run `cli append` (line 314), which writes to the tape, and runs configured check programs (line 256). Whether those child
+  programs read the tape is UNKNOWN; the list of them was not traced.
 
 ### 1.4 Constraints, history and incidents
 
-- Containment: producer units carry `ConditionPathExists=!/var/lib/mishe-containment/tripped`. In 24 h, `readings` was skipped 2×, `observer-checks` 2×, `doctor` 5×, `household-activity` 3×, `host-capacity` 12×, `dispatch` 24×. At 23:46Z the tripped file is absent.
-- 22:48Z: `mishe-producer-readings.service` was SIGKILLed (`code=killed, status=9/KILL`), 150.3 MiB peak, 28.8 s CPU (`journalctl --user -u mishe-producer-readings.service`).
-- **OOM 2026-11-03, verified in the journal (user journal, `journalctl --user --since "2026-11-03 13:00" --until "2026-11-03 15:00"`):** `tmux-spawn-…` scopes were OOM-killed at 13:09:53Z, 13:53:03Z and 14:08:01Z; `mishe-host-guard.service` was stopped at 13:09:54Z and 13:53:05Z; then `-.slice`, `mishe.slice` and `mishe-lifeline.slice` each report "killed by the OOM killer" at 13:57:02Z.
-- The comment at `feed.py:1330` says "2026-11-03 13:53Z" and cites "oom_kill 47->48" for supervisors on the 3 GiB lifeline slice. The journal's lifeline kill is at 13:57:02Z, and the 13:53:03Z kill is a tmux scope. The comment's time is approximately right and does not match the lifeline kill exactly.
-- Causal link from the tape read path to that OOM: UNKNOWN. The journal does not name the killed process, and no kernel log for that window survives (`journalctl -k` shows nothing for 11-03; boot history starts 11-05).
+- Containment: producer units carry `ConditionPathExists=!/var/lib/mishe-containment/tripped`. In 24 h, `readings` was skipped 2×, `observer-checks`
+  2×, `doctor` 5×, `household-activity` 3×, `host-capacity` 12×, `dispatch` 24×. At 23:46Z the tripped file is absent.
+- 22:48Z: `mishe-producer-readings.service` was SIGKILLed (`code=killed, status=9/KILL`), 150.3 MiB peak, 28.8 s CPU (`journalctl --user -u
+  mishe-producer-readings.service`).
+- **OOM 2026-11-03, verified in the journal (user journal, `journalctl --user --since "2026-11-03 13:00" --until "2026-11-03 15:00"`):**
+  `tmux-spawn-…` scopes were OOM-killed at 13:09:53Z, 13:53:03Z and 14:08:01Z; `mishe-host-guard.service` was stopped at 13:09:54Z and 13:53:05Z; then
+  `-.slice`, `mishe.slice` and `mishe-lifeline.slice` each report "killed by the OOM killer" at 13:57:02Z.
+- The comment at `feed.py:1330` says "2026-11-03 13:53Z" and cites "oom_kill 47->48" for supervisors on the 3 GiB lifeline slice. The journal's
+  lifeline kill is at 13:57:02Z, and the 13:53:03Z kill is a tmux scope. The comment's time is approximately right and does not match the lifeline
+  kill exactly.
+- Causal link from the tape read path to that OOM: UNKNOWN. The journal does not name the killed process, and no kernel log for that window survives
+  (`journalctl -k` shows nothing for 11-03; boot history starts 11-05).
 
 ## 2. Baseline
 
 ### 2.1 Method and guard
 
 - Snapshot: `runtime/current/src` (4a4b94ce), interpreter `.venv/bin/python` (Python 3.12.3), environment as the units set it.
-- Guard for every measurement: skip and log if 1-min loadavg ≥ 4 or MemAvailable < 4 GiB. Nothing was skipped. Load was 0.78–1.0 and MemAvailable about 28 GB throughout.
+- Guard for every measurement: skip and log if 1-min loadavg ≥ 4 or MemAvailable < 4 GiB. Nothing was skipped. Load was 0.78–1.0 and MemAvailable
+  about 28 GB throughout.
 - Timing: `/usr/bin/time`, three repetitions per command; samples kept in `artifacts/rust-plan-20261107/baseline/`.
-- Side effects checked: `--help`, `pain list` (reads `top-pains/`), `delivery show` (reads `deliveries/*.json`, `delivery.py:603`), `publication status` (reads), `wall show` (reads). Excluded: `discover scan` (writes), `doctor` (writes), `feed` (whole-tape parse, see 2.4), `task coordination-report` (whole-tape parse), `wall write` (writes).
-- Warm vs first run: the tape and modules are in page cache (buff/cache ≈ 28 GB). Every repetition is effectively warm. There is no cold-cache sample, and cache dropping is forbidden.
+- Side effects checked: `--help`, `pain list` (reads `top-pains/`), `delivery show` (reads `deliveries/*.json`, `delivery.py:603`), `publication
+  status` (reads), `wall show` (reads). Excluded: `discover scan` (writes), `doctor` (writes), `feed` (whole-tape parse, see 2.4), `task
+  coordination-report` (whole-tape parse), `wall write` (writes).
+- Warm vs first run: the tape and modules are in page cache (buff/cache ≈ 28 GB). Every repetition is effectively warm. There is no cold-cache sample,
+  and cache dropping is forbidden.
 
 ### 2.2 Numbers
 
@@ -102,7 +128,10 @@ Import: `python -X importtime -c "import mishe_tauftauf.cli"` gives 53.9 ms cumu
 
 ### 2.3 Where the 18 s goes (one cProfile run of `wall show --owner genome`)
 
-One run, same guard, pinned snapshot, no writes (`baseline/profile_wall_show.prof`, `profile_wall_show.top.txt`). The `feed.py` and `records.py` line numbers below are from the profiled snapshot, not from release deac4dd1 (see 1.2 for current lines); the function names are kept as the evidence record. Under cProfile the run took 35.3 s wall and 32.6 s user, so per-function times are inflated (about 2×). Use the proportions, not the absolute seconds, and do not add the fractions below; they overlap.
+One run, same guard, pinned snapshot, no writes (`baseline/profile_wall_show.prof`, `profile_wall_show.top.txt`). The `feed.py` and `records.py` line
+numbers below are from the profiled snapshot, not from release deac4dd1 (see 1.2 for current lines); the function names are kept as the evidence
+record. Under cProfile the run took 35.3 s wall and 32.6 s user, so per-function times are inflated (about 2×). Use the proportions, not the absolute
+seconds, and do not add the fractions below; they overlap.
 
 | Component (cumulative in profile) | Share of profiled 35.1 s | Frames |
 |---|---|---|
@@ -115,9 +144,11 @@ One run, same guard, pinned snapshot, no writes (`baseline/profile_wall_show.pro
 | `verified_store` per record | ~7% (2.3 s) | `records.py:314` |
 
 Interpretation:
-- Most of the cost is per-record Python work in verification: directory and path bookkeeping (about 13% + 9%, with some overlap), sqlite lookups (about 13–17%), and the per-record loop. The fold is negligible.
+- Most of the cost is per-record Python work in verification: directory and path bookkeeping (about 13% + 9%, with some overlap), sqlite lookups
+  (about 13–17%), and the per-record loop. The fold is negligible.
 - Parse is about a fifth. A verifier that is faster but still does per-record path and sqlite work would recover only part of the 66%.
-- Measured floor: parse + fold + verification at per-record cost. Only the verification share is a candidate for a Rust boundary. Parse is also a candidate, but it is the subject of the 24-hour go/no-go, not of a separate claim.
+- Measured floor: parse + fold + verification at per-record cost. Only the verification share is a candidate for a Rust boundary. Parse is also a
+  candidate, but it is the subject of the 24-hour go/no-go, not of a separate claim.
 - This is a demonstrated attribution from one profile run. It is not a speedup claim for any Rust code.
 
 ### 2.4 Service journals (24 h, read before any measurement)
@@ -134,12 +165,15 @@ Source: `journalctl --user -u <unit> --since "-24h" -o cat`. "Consumed" lines ar
 | `mishe-producer-dispatch` | 1,390 | not logged | — | 0; 24 skips |
 | `mishe-producer-household-activity` | 87 | not logged | — | 4 failed; 3 skips |
 
-Wake units (finished in 24 h; CPU sums from Consumed lines, including model-driver CLI work): genome 76 (1,202 s), senses 125 (2,342 s), steward 43 (1,155 s), operator 26 (551 s), health 61 (1,139 s), docs 5 (104 s), field-review 2 (60 s), pub 1 (0 s).
+Wake units (finished in 24 h; CPU sums from Consumed lines, including model-driver CLI work): genome 76 (1,202 s), senses 125 (2,342 s), steward 43
+(1,155 s), operator 26 (551 s), health 61 (1,139 s), docs 5 (104 s), field-review 2 (60 s), pub 1 (0 s).
 
 Reading:
-- Largest producer aggregate is `readings` (about 5.9k CPU-s/day), then `doctor` (about 2.9k, including failures), then `observer-checks` (about 2.5k).
+- Largest producer aggregate is `readings` (about 5.9k CPU-s/day), then `doctor` (about 2.9k, including failures), then `observer-checks` (about
+  2.5k).
 - `readings` peaks at up to 770 MiB against a 1 GiB `MemoryHigh`, so it is the producer closest to containment.
-- Doctor's 25 exit-1 runs are a current failure. The journal shows 25 RED lines alongside 281 "PASS local plant out of Git" lines. The cause of the RED lines is UNKNOWN.
+- Doctor's 25 exit-1 runs are a current failure. The journal shows 25 RED lines alongside 281 "PASS local plant out of Git" lines. The cause of the
+  RED lines is UNKNOWN.
 - Per-run CPU for dispatch and host-capacity is not logged (systemd logs only above its floor).
 
 ### 2.5 Existing tests for the read path
@@ -158,20 +192,27 @@ cold process reusing state, because the cache is process-local.
 
 ### 2.6 Not measured (UNKNOWN, with safe trigger)
 
-- `mishe feed` (`cli.py:276-280`, whole-tape parse and print): not run. Trigger: loadavg < 2, MemAvailable > 8 GB, no containment trip for 24 h, and a preserved tape copy rather than live `chat.log`.
-- Scaling of parse and verify against tape size: UNKNOWN. Needs a preserved-copy series (25/50/100/200 MB prefixes, one repetition each) under the same trigger.
+- `mishe feed` (`cli.py:276-280`, whole-tape parse and print): not run. Trigger: loadavg < 2, MemAvailable > 8 GB, no containment trip for 24 h, and a
+  preserved tape copy rather than live `chat.log`.
+- Scaling of parse and verify against tape size: UNKNOWN. Needs a preserved-copy series (25/50/100/200 MB prefixes, one repetition each) under the
+  same trigger.
 - Cold-page-cache `wall show`: UNKNOWN. Cache dropping is forbidden.
-- Number of cold tape scans per wake: UNKNOWN. Hypothesis: each wake process pays one cold scan through `wake.py:136`. Settle it by reading one wake's journal or tracing `openat` on a copy.
+- Number of cold tape scans per wake: UNKNOWN. Hypothesis: each wake process pays one cold scan through `wake.py:136`. Settle it by reading one wake's
+  journal or tracing `openat` on a copy.
 - `discover scan` profile (tape iteration at `discovery.py:4858` versus scanner logic): UNKNOWN. Writes a snapshot, so it is not a read-only baseline.
-- Serialization cost of handing ~300k parsed entries from a Rust process to Python (for `entries()` callers): UNKNOWN. This decides whether the single-authority slice is viable (section 6).
+- Serialization cost of handing ~300k parsed entries from a Rust process to Python (for `entries()` callers): UNKNOWN. This decides whether the
+  single-authority slice is viable (section 6).
 
 ## 3. Candidates, ranking and the first Rust core slice
 
 ### 3.1 What the measurements say
 
-- The cost is in verification (66% of profiled time), mostly per-record Python overhead. A Rust implementation of the same per-record logic removes interpreter cost. It does not, by itself, remove sqlite access costs unless the verified store is also owned by Rust.
-- Verification is shared by 44 `entries()` callers and 4 `role_entries()` callers. Moving only the role path would duplicate the verifier, which the single-authority rule forbids.
-- The verified store (`records.verified.sqlite3`, 544 MB) is already a durable derived cache of verified payloads. A new derived cache (S1) therefore overlaps it. S1 can still remove the whole cost for cold readers, but only the role readers.
+- The cost is in verification (66% of profiled time), mostly per-record Python overhead. A Rust implementation of the same per-record logic removes
+  interpreter cost. It does not, by itself, remove sqlite access costs unless the verified store is also owned by Rust.
+- Verification is shared by 44 `entries()` callers and 4 `role_entries()` callers. Moving only the role path would duplicate the verifier, which the
+  single-authority rule forbids.
+- The verified store (`records.verified.sqlite3`, 544 MB) is already a durable derived cache of verified payloads. A new derived cache (S1) therefore
+  overlaps it. S1 can still remove the whole cost for cold readers, but only the role readers.
 
 ### 3.2 Ranking (measured aggregate cost first; then reliability, boundary clarity, migration risk, build cost)
 
@@ -190,49 +231,79 @@ cold process reusing state, because the cache is process-local.
 
 ### 3.3 The first Rust core slice (T1), precisely
 
-**What it owns.** One responsibility: turning the chat tape into verified entries and role projections. It owns framing, header and body validation, record envelope verification (sha256 check against `records.py:180`), the verified-payload lookup and store (names moved at deac4dd1; see 1.2), and the role fold (`feed.py:508`). It does not own locking or writes to the tape, and it does not own sending or appending. It is a core slice, not a runtime rewrite.
+**What it owns.** One responsibility: turning the chat tape into verified entries and role projections. It owns framing, header and body validation,
+record envelope verification (sha256 check against `records.py:180`), the verified-payload lookup and store (names moved at deac4dd1; see 1.2), and
+the role fold (`feed.py:508`). It does not own locking or writes to the tape, and it does not own sending or appending. It is a core slice, not a
+runtime rewrite.
 
 **Bounded program contract** (a new program, e.g. `mishe-tape`; name is a proposal):
 
-- `mishe-tape entries --tape PATH --home SITE [--start N] [--limit N]`: writes entries as length-prefixed records to stdout (binary, fixed header with sequence, timestamp, source, body length, body bytes, plus home reference); diagnostics on stderr.
+- `mishe-tape entries --tape PATH --home SITE [--start N] [--limit N]`: writes entries as length-prefixed records to stdout (binary, fixed header with
+  sequence, timestamp, source, body length, body bytes, plus home reference); diagnostics on stderr.
 - `mishe-tape role --tape PATH --home SITE --role ROLE`: writes the role projection as one JSON object to stdout.
-- `mishe-tape verify --tape PATH --home SITE`: exit 0 when the whole tape verifies; exit 2 when a fault is found and writes the first fault as a single line on stderr, preserving the original text; any other exit code (crash, spawn failure) is unobserved.
-- Reads a preserved shared lock: the caller (Python) holds the shared lock during the capture (`feed.py:1273`, `:1388`, `:1484` at deac4dd1), passes the captured size with `--size N`, and the program reads only that prefix.
-- Writes: none to the tape. The verified-store updates are the only writes, performed with the same batching semantics and directory-identity check as the store they replace (the old `records.py:299` and `:96` references moved; see 1.2).
+- `mishe-tape verify --tape PATH --home SITE`: exit 0 when the whole tape verifies; exit 2 when a fault is found and writes the first fault as a
+  single line on stderr, preserving the original text; any other exit code (crash, spawn failure) is unobserved.
+- Reads a preserved shared lock: the caller (Python) holds the shared lock during the capture (`feed.py:1273`, `:1388`, `:1484` at deac4dd1), passes
+  the captured size with `--size N`, and the program reads only that prefix.
+- Writes: none to the tape. The verified-store updates are the only writes, performed with the same batching semantics and directory-identity check as
+  the store they replace (the old `records.py:299` and `:96` references moved; see 1.2).
 
 **Authoritative consumers that call it:**
 - `Feed.entries()` (`feed.py:1428`), via `entries` subcommand, for all 44 callers (count not re-checked).
-- `Feed.role_entries()` (`feed.py:1266`), via `role` subcommand, for `wall.py:927`, `wall.py:1012`, `wake.py:136`, `migrate.py:29` (re-checked at deac4dd1).
+- `Feed.role_entries()` (`feed.py:1266`), via `role` subcommand, for `wall.py:927`, `wall.py:1012`, `wake.py:136`, `migrate.py:29` (re-checked at
+  deac4dd1).
 
 **Predecessor retired in the same release:**
-- In `feed.py`: `_iter_streamed_feed`, `iter_feed_entries`, `_iter_text_lines`, `_verify_records`, `_role_fold`, `_ROLE_ENTRIES_CACHE`, and the `role_entries` body (replaced by a subprocess wrapper). In `records.py`: the verified-store logic (`VerifiedStore` and its `lookup`/`store`/`cached_payload` methods; `VerifiedStore` no longer exists at HEAD). Also the whole-tape `read_bytes` path used by `entries()`. Names are cited instead of line numbers because these are retired and the line numbers rot.
-- Kept (not part of the slice): the Python `Feed` class's locking, checkpoint index, identity index, and writers (`Feed.append*`). Retiring any of these needs a later slice.
+- In `feed.py`: `_iter_streamed_feed`, `iter_feed_entries`, `_iter_text_lines`, `_verify_records`, `_role_fold`, `_ROLE_ENTRIES_CACHE`, and the
+  `role_entries` body (replaced by a subprocess wrapper). In `records.py`: the verified-store logic (`VerifiedStore` and its
+  `lookup`/`store`/`cached_payload` methods; `VerifiedStore` no longer exists at HEAD). Also the whole-tape `read_bytes` path used by `entries()`.
+  Names are cited instead of line numbers because these are retired and the line numbers rot.
+- Kept (not part of the slice): the Python `Feed` class's locking, checkpoint index, identity index, and writers (`Feed.append*`). Retiring any of
+  these needs a later slice.
 
-**Obsolete paths that must be deleted, so one authoritative implementation survives:** the Python framing and verification functions above, and the tests that exercise them only through the deleted functions (rewritten against the Rust contract). No Python verifier may remain callable from production code after the cutover. Temporary isolated validation (a fixture harness calling both implementations) is allowed under the brief, but not in the live path.
+**Obsolete paths that must be deleted, so one authoritative implementation survives:** the Python framing and verification functions above, and the
+tests that exercise them only through the deleted functions (rewritten against the Rust contract). No Python verifier may remain callable from
+production code after the cutover. Temporary isolated validation (a fixture harness calling both implementations) is allowed under the brief, but not
+in the live path.
 
-**Build provenance (prerequisites, section 6):** Rust toolchain pinned by a committed `rust-toolchain.toml` (currently absent); `Cargo.lock` committed and the dependency graph vendored or verified offline from `~/.cargo/registry` (`sha2`, `rusqlite` with bundled `libsqlite3-sys`, `hex`, plus one JSON crate only if needed); target triple and glibc assumptions recorded; release binary stored in `releases/<sha>/bin/mishe-tape` with a sha256 manifest; the previous release directory retained for rollback.
+**Build provenance (prerequisites, section 6):** Rust toolchain pinned by a committed `rust-toolchain.toml` (currently absent); `Cargo.lock` committed
+and the dependency graph vendored or verified offline from `~/.cargo/registry` (`sha2`, `rusqlite` with bundled `libsqlite3-sys`, `hex`, plus one JSON
+crate only if needed); target triple and glibc assumptions recorded; release binary stored in `releases/<sha>/bin/mishe-tape` with a sha256 manifest;
+the previous release directory retained for rollback.
 
 **Interface tests (must exist before cutover):**
-- Byte-identical outputs: `entries` and `role` against the Python implementation on the full 209 MB tape copy, all 298,161 entries, plus the existing fixture suite.
-- Malformed evidence: each malformed case in the framing error path (`_spawn_frames` and its `FeedError(err)` raise, `feed.py:303`, `:329`) produces the same `FeedError` text on stderr and exit 2; the `meta.malformed` count written to the identity index (`feed.py:548`) is unchanged.
-- Partial and truncated input: a tape cut inside an entry, a missing trailing newline, a bad envelope digest, an unknown verified-store row, a directory swap during the pass (`records.py:96` check).
+- Byte-identical outputs: `entries` and `role` against the Python implementation on the full 209 MB tape copy, all 298,161 entries, plus the existing
+  fixture suite.
+- Malformed evidence: each malformed case in the framing error path (`_spawn_frames` and its `FeedError(err)` raise, `feed.py:303`, `:329`) produces
+  the same `FeedError` text on stderr and exit 2; the `meta.malformed` count written to the identity index (`feed.py:548`) is unchanged.
+- Partial and truncated input: a tape cut inside an entry, a missing trailing newline, a bad envelope digest, an unknown verified-store row, a
+  directory swap during the pass (`records.py:96` check).
 - Concurrency: a writer appending while the reader holds the captured size.
-- Exit-code and stream contract: stdout is only the payload; diagnostics only on stderr; killing the process mid-write leaves the verified store consistent (sqlite transactions).
+- Exit-code and stream contract: stdout is only the payload; diagnostics only on stderr; killing the process mid-write leaves the verified store
+  consistent (sqlite transactions).
 
 **Numerical benefit threshold (derived from 2.2 and 2.3):**
 - Cold `wall show --owner genome`: user time ≤ 1.5 s (≥10× below 15.2–15.5 s), elapsed ≤ 2 s, peak RSS ≤ 70 MB, output byte-identical.
-- `entries` full tape: user time at least 5× below the Python parse plus verify on the same tape. This number is a target. The measured Python baseline for the full `entries` path is not yet taken (2.6).
+- `entries` full tape: user time at least 5× below the Python parse plus verify on the same tape. This number is a target. The measured Python
+  baseline for the full `entries` path is not yet taken (2.6).
 - No claim of speedup is made here. These are thresholds the first prototype must meet, measured on a preserved copy.
 
-**Invariants:** the tape is never modified by the slice; every record is verified before it is trusted; malformed and unknown input evidence is preserved (`parsing-policy.json`; `docs/protocol-boundaries.md`); a missing or unknown result stays UNKNOWN; unknown exit codes are unobserved, never GREEN.
+**Invariants:** the tape is never modified by the slice; every record is verified before it is trusted; malformed and unknown input evidence is
+preserved (`parsing-policy.json`; `docs/protocol-boundaries.md`); a missing or unknown result stays UNKNOWN; unknown exit codes are unobserved, never
+GREEN.
 
-**Actual-running-consumer observation:** after promotion, journal `Consumed` lines for `mishe-wake@genome` and `mishe-wake@senses` and for `mishe-producer-readings`, compared with the pre-cutover window of equal length, plus one timed cold `wall show` on the live tape, plus a counter of `mishe-tape` exits by code (from the caller's log line).
+**Actual-running-consumer observation:** after promotion, journal `Consumed` lines for `mishe-wake@genome` and `mishe-wake@senses` and for
+`mishe-producer-readings`, compared with the pre-cutover window of equal length, plus one timed cold `wall show` on the live tape, plus a counter of
+`mishe-tape` exits by code (from the caller's log line).
 
 ### 3.4 Python-first steps (language-independent, do before or instead of T1)
 
-- S0: hoist per-record work out of `_verify_records` (one directory fd per pass; compare home paths once; batch verified-store lookups). Benefit threshold: wall show user time ≤ 10 s (≥ 35% below 15.2 s), verified before any Rust decision. This is a hypothesis from 2.3, not a measured result.
-- S1: derived role projection for cold readers. Benefit threshold: ≥10× as in T1, output byte-identical to `_force_full`. Its rollback is deleting the derived file. Overlaps the verified store, so the measured benefit of S0 comes first.
-- The two can be combined. If S0 and S1 meet their thresholds, T1 must beat the combined baseline by the threshold in 3.3 or be abandoned (section 5.2).
+- S0: hoist per-record work out of `_verify_records` (one directory fd per pass; compare home paths once; batch verified-store lookups). Benefit
+  threshold: wall show user time ≤ 10 s (≥ 35% below 15.2 s), verified before any Rust decision. This is a hypothesis from 2.3, not a measured result.
+- S1: derived role projection for cold readers. Benefit threshold: ≥10× as in T1, output byte-identical to `_force_full`. Its rollback is deleting the
+  derived file. Overlaps the verified store, so the measured benefit of S0 comes first.
+- The two can be combined. If S0 and S1 meet their thresholds, T1 must beat the combined baseline by the threshold in 3.3 or be abandoned (section
+  5.2).
 
 ## 4. Failure, release and recovery acceptance
 
@@ -263,7 +334,8 @@ cold process reusing state, because the cache is process-local.
 ### 4.3 Release and recovery (any boundary)
 
 - Release: committed-snapshot pin only; no build on the live host; artifact integrity by sha256 manifest.
-- Rollback: a single pin revert to the retained prior release (e.g. `releases/4a4b94ce…`). The derived file (S1) is deleted, not migrated. T1's rollback is the pin revert, because the Python predecessor lives in the prior release directory. Nothing else changes.
+- Rollback: a single pin revert to the retained prior release (e.g. `releases/4a4b94ce…`). The derived file (S1) is deleted, not migrated. T1's
+  rollback is the pin revert, because the Python predecessor lives in the prior release directory. Nothing else changes.
 - Acceptance: observation of the real consumers (section 3.3) after promotion, automatic rollback on failed observation (`AGENTS.md`).
 
 ## 5. Policy, abandonment and review
@@ -288,13 +360,15 @@ For any strong change, the required checks cannot be compressed or skipped:
 2. Deterministic revert check: the pin revert returns the consumer to the predecessor, and the consumer's output is unchanged.
 3. Deterministic reapply check: reapplying the same pin reproduces the same observed behaviour.
 4. Promotion follows those checks, with automatic rollback on failed observation.
-5. A fresh reviewer who did not author the change examines it after delivery. The author cannot review it, and a defect it finds is a new commit and another pin move.
+5. A fresh reviewer who did not author the change examines it after delivery. The author cannot review it, and a defect it finds is a new commit and
+   another pin move.
 
 These checks are defined here, not executed. The owner's one-day target does not waive them.
 
 ### 5.2 Abandonment conditions
 
-- T1 is abandoned if the byte-identical acceptance test cannot pass on the full tape, if the serialization cost in section 6 exceeds the Python parse cost, or if S0 plus S1 meet their thresholds and T1 cannot beat the combined baseline by the threshold in 3.3.
+- T1 is abandoned if the byte-identical acceptance test cannot pass on the full tape, if the serialization cost in section 6 exceeds the Python parse
+  cost, or if S0 plus S1 meet their thresholds and T1 cannot beat the combined baseline by the threshold in 3.3.
 - S1 is abandoned if output differs from `_force_full` or if the derived file can be trusted only by bypassing verification.
 - Any Rust step is abandoned if it needs a resident process or IPC to be useful.
 
@@ -312,25 +386,34 @@ These checks are defined here, not executed. The owner's one-day target does not
 
 **Decision: NO-GO for delivering T1 as a running Rust core slice in 24 hours.** The reasons are measured or verified, not estimated:
 
-1. Single-authority: T1 must own verification for both `entries()` (44 callers) and `role_entries()` (4 callers). Moving only one path leaves two live verifiers. Owning both means a whole-tape handoff from Rust to Python for `entries()`, and the serialization cost of that is UNKNOWN (2.6).
-2. Verified-store coupling: verification uses `records.py` sqlite (`records.py:229-323`) and sha256 envelopes (`records.py:208`). T1 must own that store or leave Python doing per-record sqlite calls, which the profile identifies as a large share.
-3. Strong change: T1 is a protocol and verification boundary. The required activation, revert and reapply checks and the post-delivery fresh review (5.1) cannot be compressed.
-4. Toolchain not pinned: no `rust-toolchain.toml`, no `Cargo.lock`. Pinning them and resolving the offline graph is a build step, which is not authorized now.
+1. Single-authority: T1 must own verification for both `entries()` (44 callers) and `role_entries()` (4 callers). Moving only one path leaves two live
+   verifiers. Owning both means a whole-tape handoff from Rust to Python for `entries()`, and the serialization cost of that is UNKNOWN (2.6).
+2. Verified-store coupling: verification uses `records.py` sqlite (`records.py:229-323`) and sha256 envelopes (`records.py:208`). T1 must own that
+   store or leave Python doing per-record sqlite calls, which the profile identifies as a large share.
+3. Strong change: T1 is a protocol and verification boundary. The required activation, revert and reapply checks and the post-delivery fresh review
+   (5.1) cannot be compressed.
+4. Toolchain not pinned: no `rust-toolchain.toml`, no `Cargo.lock`. Pinning them and resolving the offline graph is a build step, which is not
+   authorized now.
 5. Byte-identical acceptance on 298,161 entries has not been exercised by anything.
 
 **The go condition for a later assignment (all must hold):**
-- G1 — Serialization: a measured prototype handoff (not authorized now) shows the Rust→Python `entries` handoff costs no more than the Python parse it replaces, on a preserved copy.
-- G2 — Speed: a measured prototype shows user time ≤ 1/5 of the Python parse plus verify path on the same tape, with byte-identical output (3.3 thresholds).
+- G1 — Serialization: a measured prototype handoff (not authorized now) shows the Rust→Python `entries` handoff costs no more than the Python parse it
+  replaces, on a preserved copy.
+- G2 — Speed: a measured prototype shows user time ≤ 1/5 of the Python parse plus verify path on the same tape, with byte-identical output (3.3
+  thresholds).
 - G3 — Headroom: all build triggers in 6.2 pass at build time.
 - G4 — Pin: a `rust-toolchain.toml` and `Cargo.lock` committed, with the dependency graph verified offline against `~/.cargo/registry`.
 - G5 — Review: a fresh reviewer assigned, and the strong-change checks in 5.1 scheduled.
 - G6 — Rollback: the prior release retained and the pin revert rehearsed on a copy.
 
-**What would say no (any one):** G1 or G2 failing on the preserved copy; the byte-identical test failing on the full tape; the malformed-evidence test changing any `FeedError` text or `meta.malformed` count; a reviewer rejecting the single-authority plan.
+**What would say no (any one):** G1 or G2 failing on the preserved copy; the byte-identical test failing on the full tape; the malformed-evidence test
+changing any `FeedError` text or `meta.malformed` count; a reviewer rejecting the single-authority plan.
 
-**Safe trigger for collecting G1 and G2:** these need a prototype, which is an implementation assignment. Investigation can collect the cheap parts now: the full-tape `entries` Python baseline (the same guard as 2.1, one repetition, on a preserved copy when the trigger in 2.6 passes).
+**Safe trigger for collecting G1 and G2:** these need a prototype, which is an implementation assignment. Investigation can collect the cheap parts
+now: the full-tape `entries` Python baseline (the same guard as 2.1, one repetition, on a preserved copy when the trigger in 2.6 passes).
 
-**What still slips if no-go:** the Python-first steps S0 and S1 are not blocked by T1. They can proceed on their own assignments, and their results decide whether T1 is still needed.
+**What still slips if no-go:** the Python-first steps S0 and S1 are not blocked by T1. They can proceed on their own assignments, and their results
+decide whether T1 is still needed.
 
 ### 6.2 Build headroom prerequisites (from 0:op, applied to any build)
 
@@ -357,7 +440,8 @@ If any trigger fails: no build. The slice slips. The Python path stays authorita
 
 ### 6.3 Critical path (24 h planning target, conditional on the go conditions)
 
-Effort estimates are rough planning figures for a skilled author, not guaranteed. They are shown so the owner can see where the 24 hours goes. Items marked **blocked** cannot run inside this investigation.
+Effort estimates are rough planning figures for a skilled author, not guaranteed. They are shown so the owner can see where the 24 hours goes. Items
+marked **blocked** cannot run inside this investigation.
 
 | # | Step | Effort | Status |
 |---|---|---|---|
@@ -371,7 +455,8 @@ Effort estimates are rough planning figures for a skilled author, not guaranteed
 | 7 | Activation, revert and reapply checks, then promotion, then observation of real consumers | 2 h plus observation window | **blocked** |
 | — | Total planning estimate | ≈ 21.5 h of work (steps 0–7), plus review and observation waits | exceeds 24 h once review and observation are counted |
 
-Even if steps 1–7 went smoothly, the observation window and review waits take the path past 24 hours. The owner's one-day target therefore slips. Nothing in this path can be compressed without skipping a required check (5.1).
+Even if steps 1–7 went smoothly, the observation window and review waits take the path past 24 hours. The owner's one-day target therefore slips.
+Nothing in this path can be compressed without skipping a required check (5.1).
 
 ## 7. Remaining UNKNOWNs
 
@@ -384,27 +469,38 @@ Even if steps 1–7 went smoothly, the observation window and review waits take 
 7. Cause of `doctor`'s 25 exit-1 runs and 25 RED lines (2.4).
 8. Whether `observer-checks`' child check programs (`checks-runner`, line 256) read the tape. Its own runner does not (1.3).
 9. Live behaviour of the 5 commits between the pin and HEAD (0).
-10. The OOM: the killed process and whether `role_entries` or the tape path was involved. The journal confirms the events at 13:09:53Z, 13:53:03Z and 13:57:02Z but not the cause (1.4).
+10. The OOM: the killed process and whether `role_entries` or the tape path was involved. The journal confirms the events at 13:09:53Z, 13:53:03Z and
+    13:57:02Z but not the cause (1.4).
 11. Whether the Rust crate graph resolves fully offline from `~/.cargo/registry`; no `Cargo.lock` exists (0).
 12. Serialization cost of the Rust→Python handoff for `entries()` (6.1 G1).
 13. Full-tape `entries` Python baseline (not yet measured, 6.1).
 14. Whether the `mishe-wake` processes are in a mind window during any build (6.2).
-15. Malformed-evidence form: `FeedError` text and the `meta.malformed` count are identified (`feed.py:283-310`, `:527-576`), but the full list of malformed-evidence artifacts the repo keeps is not inventoried.
+15. Malformed-evidence form: `FeedError` text and the `meta.malformed` count are identified (`feed.py:283-310`, `:527-576`), but the full list of
+    malformed-evidence artifacts the repo keeps is not inventoried.
 16. The 2026-11-03 OOM time mismatch with the `feed.py:1330` comment (1.4).
 17. Test coverage of the verified store under concurrency (2.5 covers role views, not `records.py` concurrency).
 
 ## 8. Implementation status (owner update: the inner rust-plan mind owns delivery)
 
-This section records what is implemented and what each state means. Terms follow the owner's ladder: **committed**, **reviewed**, **activated**, **observed**, **recovered**. Each is a separate fact; none implies the next.
+This section records what is implemented and what each state means. Terms follow the owner's ladder: **committed**, **reviewed**, **activated**,
+**observed**, **recovered**. Each is a separate fact; none implies the next.
 
 ### 8.1 First Rust core slice: narrowed to framing
 
-The verifier cannot be the first slice alone. `Feed.entries()` (44 callers) and `Feed.role_entries()` (4 callers) share record verification and the verified store, so a verification-only slice would either duplicate it or pull in the whole protocol boundary. Framing is a separate responsibility with one authority. `iter_feed_entries` is the only framing function: both `_iter_streamed_feed` (`feed.py:149`) and `_iter_parsed_feed` (`feed.py:231`) pass through it (`feed.py:259`). The first slice is therefore framing only: header, body and terminator rules, line splitting, and sequence/timestamp checks. Verification, the verified store and the role fold stay in Python.
+The verifier cannot be the first slice alone. `Feed.entries()` (44 callers) and `Feed.role_entries()` (4 callers) share record verification and the
+verified store, so a verification-only slice would either duplicate it or pull in the whole protocol boundary. Framing is a separate responsibility
+with one authority. `iter_feed_entries` is the only framing function: both `_iter_streamed_feed` (`feed.py:149`) and `_iter_parsed_feed`
+(`feed.py:231`) pass through it (`feed.py:259`). The first slice is therefore framing only: header, body and terminator rules, line splitting, and
+sequence/timestamp checks. Verification, the verified store and the role fold stay in Python.
 
 Implemented in `rust/mishe-tape/`, a dependency-free crate pinned to Rust 1.97.0 (`rust-toolchain.toml`, `Cargo.lock` committed):
-- `rust/mishe-tape/src/frames.rs`: `split_lines` (the `str.splitlines` break set, CRLF as one terminator), `Framer` (state machine with the same line indexes and error texts as `iter_feed_entries`), and `read` (streaming, one segment and one entry in memory at a time).
-- `rust/mishe-tape/src/main.rs`: `mishe-tape frames PATH [--size N] [--start N]`. Output per entry: `E <seq> <timestamp> <source> <body-bytes>\n` followed by the body bytes and `\n`. Exit 0 when the range frames, 2 on a framing fault (the Python `FeedError` text on stderr, after every entry before it), 1 on usage or I/O.
-- 8 Rust unit tests (`cargo test --offline`), and `tests/test_mishe_tape_frames.py`, a differential test against the checkout's Python reader. It runs when `MISHE_TAPE_BIN` names a built binary and skips otherwise. With the binary it passes 4 tests and 18 subtests.
+- `rust/mishe-tape/src/frames.rs`: `split_lines` (the `str.splitlines` break set, CRLF as one terminator), `Framer` (state machine with the same line
+  indexes and error texts as `iter_feed_entries`), and `read` (streaming, one segment and one entry in memory at a time).
+- `rust/mishe-tape/src/main.rs`: `mishe-tape frames PATH [--size N] [--start N]`. Output per entry: `E <seq> <timestamp> <source> <body-bytes>\n`
+  followed by the body bytes and `\n`. Exit 0 when the range frames, 2 on a framing fault (the Python `FeedError` text on stderr, after every entry
+  before it), 1 on usage or I/O.
+- 8 Rust unit tests (`cargo test --offline`), and `tests/test_mishe_tape_frames.py`, a differential test against the checkout's Python reader. It runs
+  when `MISHE_TAPE_BIN` names a built binary and skips otherwise. With the binary it passes 4 tests and 18 subtests.
 
 ### 8.2 Verified results
 
@@ -416,7 +512,9 @@ Differential against the pinned Python `_iter_streamed_feed` (site-local harness
 | 22 malformed or edge fixtures (bad dates, leap years, bad hour and second, 7-digit fraction, sequence gap, unterminated, empty body, bad body prefix, no trailing newline, `v1 ` prefix, bad source, CR/VT/NEL/LS inside bodies, CRLF, header without newline) | 21 identical, including every `FeedError` text |
 | Invalid UTF-8 byte in a body | Both stop with a fault and no entries before it; **only the decoder's own text differs** (documented exception) |
 
-Before the streaming fix the Rust side was correct but held the whole range in memory (485 MB peak). The fix is measured below. The comparison caught two real divergences during development, both fixed: the timestamp range check ran before the sequence check, and the first UTF-8 fixture was not really invalid.
+Before the streaming fix the Rust side was correct but held the whole range in memory (485 MB peak). The fix is measured below. The comparison caught
+two real divergences during development, both fixed: the timestamp range check ran before the sequence check, and the first UTF-8 fixture was not
+really invalid.
 
 Measurements (live tape prefix, same guard as 2.1, three repetitions each; samples under `artifacts/rust-plan-20261107/timing/`):
 
@@ -427,7 +525,10 @@ Measurements (live tape prefix, same guard as 2.1, three repetitions each; sampl
 | Python consuming the Rust stream into `FeedEntry` objects (handoff) | 0.47–0.51 | 0.06–0.08 | 21 MB |
 | Rust child during that handoff | 0.48 | 0.08–0.09 | — |
 
-So a framing pass costs about 1.8 s of Python CPU today and about 0.95 s with the Rust framer plus the Python handoff, with less memory. That is about 0.85 s saved per full-tape framing pass. Against the cold `wall show` baseline of 15.2–15.5 s user, the framing slice alone saves about 5%. **The large cost is verification (about 66% of profiled `wall show`, section 2.3), and this slice does not remove it.** No claim of a larger speedup is made.
+So a framing pass costs about 1.8 s of Python CPU today and about 0.95 s with the Rust framer plus the Python handoff, with less memory. That is about
+0.85 s saved per full-tape framing pass. Against the cold `wall show` baseline of 15.2–15.5 s user, the framing slice alone saves about 5%. **The
+large cost is verification (about 66% of profiled `wall show`, section 2.3), and this slice does not remove it.** No claim of a larger speedup is
+made.
 
 ### 8.3 States
 
@@ -440,36 +541,52 @@ So a framing pass costs about 1.8 s of Python CPU today and about 0.95 s with th
 | Observed | **Yes.** Live consumers after the pin move wrote fresh role projections through `feed.role_entries` -> `_iter_streamed_feed` -> `mishe-tape` (`$SITE/feed.role-cache/{genome,rust-plan,health}.json`, 18:29-18:32Z), and `mishe-producer-readings` completed under the pin at 18:07/18:17/18:27Z. A controlled `parse_feed` under the pin's source framed a fixture through the installed binary. |
 | Recovered | Not applicable: no failure of this slice required recovery. The `a995031a` moving-pin was reverted once at 2026-11-08 11:07Z because a consumer fence saw a live `mishe-producer-devto.service`; the same bytes were re-delivered by `e90292ba` at 11:14Z. |
 
-Trailers: the crate commits were authored outside a wake and carry only the Claude coauthor line. The cutover and later slices were delivered through the plant's `deliver.sh` gate, not by a wake release request.
+Trailers: the crate commits were authored outside a wake and carry only the Claude coauthor line. The cutover and later slices were delivered through
+the plant's `deliver.sh` gate, not by a wake release request.
 
 ### 8.4 Cutover steps (done)
 
-1. `feed.py` cutover: `_iter_text_lines` and `iter_feed_entries` are replaced by a subprocess reader of `mishe-tape frames`. Done in `a995031a`; no Python fallback remains.
-2. Retire the second framing implementation: `_frame_offsets` is replaced by `mishe-tape frames --offset N --offsets`. Done in `a8590afb`; `feed.py` passes the captured handle's inode via `/proc/self/fd/N` (`feed.py:200-208`), so the bytes come from the inode the caller locked.
+1. `feed.py` cutover: `_iter_text_lines` and `iter_feed_entries` are replaced by a subprocess reader of `mishe-tape frames`. Done in `a995031a`; no
+   Python fallback remains.
+2. Retire the second framing implementation: `_frame_offsets` is replaced by `mishe-tape frames --offset N --offsets`. Done in `a8590afb`; `feed.py`
+   passes the captured handle's inode via `/proc/self/fd/N` (`feed.py:200-208`), so the bytes come from the inode the caller locked.
 3. Unicode-digit divergence closed: the Rust header parser accepts ASCII digits only, and `feed.py`'s `HEADER_RE` was changed to match (`270fec06`).
-4. Build provenance: the binary is built from `rust/mishe-tape` with the pinned toolchain and installed site-locally at `$SITE/bin/mishe-tape`, hash-pinned by `$SITE/bin/mishe-tape.install.json` (`12dde4d2…ba710`, source `a8590afb`). It is not inside the release tree; the release carries only `bin/mishe`. The site-local install is a deviation from the original release-layout proposal, and it is what the live consumers resolve.
-5. Strong-change review and delivery: the moving-pin gate reviewed the cutover clear (`e90292ba`, 2026-11-08 11:14Z) and delivered it again with the current pin (`7ce12523`, 2026-11-09 18:01:38Z, `delivery_verified` true), with the activation/revert/reapply verify exercised.
-6. Rollback: a pin revert to a pre-cutover release restores the Python framer, which is retained (`releases/e5a3f4e4…`, `releases/4a4b94ce…`). The revert was exercised by the delivery's `revert`/`revert-observe` steps.
+4. Build provenance: the binary is built from `rust/mishe-tape` with the pinned toolchain and installed site-locally at `$SITE/bin/mishe-tape`,
+   hash-pinned by `$SITE/bin/mishe-tape.install.json` (`12dde4d2…ba710`, source `a8590afb`). It is not inside the release tree; the release carries
+   only `bin/mishe`. The site-local install is a deviation from the original release-layout proposal, and it is what the live consumers resolve.
+5. Strong-change review and delivery: the moving-pin gate reviewed the cutover clear (`e90292ba`, 2026-11-08 11:14Z) and delivered it again with the
+   current pin (`7ce12523`, 2026-11-09 18:01:38Z, `delivery_verified` true), with the activation/revert/reapply verify exercised.
+6. Rollback: a pin revert to a pre-cutover release restores the Python framer, which is retained (`releases/e5a3f4e4…`, `releases/4a4b94ce…`). The
+   revert was exercised by the delivery's `revert`/`revert-observe` steps.
 
 ### 8.5 Go/no-go, updated
 
-- **GO, done:** the framing core was built, tested in a throwaway directory, proved byte-equal on the live tape, committed, reviewed and delivered. The cutover is live and observed (8.3).
-- **24-hour target:** met for the framing slice. The crate was committed 2026-11-07/08 and the cutover has been live since 2026-11-08 11:14Z. The whole core was not migrated in that time, and no claim is made that it was.
+- **GO, done:** the framing core was built, tested in a throwaway directory, proved byte-equal on the live tape, committed, reviewed and delivered.
+  The cutover is live and observed (8.3).
+- **24-hour target:** met for the framing slice. The crate was committed 2026-11-07/08 and the cutover has been live since 2026-11-08 11:14Z. The
+  whole core was not migrated in that time, and no claim is made that it was.
 - **Next slice (verification, B):** needs the verified-path benchmark (8.6 item 2) and the offline `rusqlite` build cost under the headroom rule.
 
 ### 8.6 Remaining UNKNOWNs (updated)
 
-1. Verification's cost split after framing: the per-record share (sqlite lookups, path bookkeeping) is still measured only by the single profile (section 2.3), not by a benchmark.
+1. Verification's cost split after framing: the per-record share (sqlite lookups, path bookkeeping) is still measured only by the single profile
+   (section 2.3), not by a benchmark.
 2. Serialization cost on the **verified** path: framing handoff is measured (0.5 s); the verified-entry path is not.
 3. Cold-cache timing (not measured; cache dropping is forbidden).
-4. The acceptance comparison named in 9.3 A — journal `Consumed` lines for `mishe-wake@genome`/`mishe-wake@senses` against a pre-cutover window, and a cold `wall show --owner genome` — has not been taken; the live observation is the role-cache and producer evidence in 8.3.
+4. The acceptance comparison named in 9.3 A — journal `Consumed` lines for `mishe-wake@genome`/`mishe-wake@senses` against a pre-cutover window, and a
+   cold `wall show --owner genome` — has not been taken; the live observation is the role-cache and producer evidence in 8.3.
 5. The 2026-11-03 OOM cause (1.4).
-6. Whether the site-local `mishe-tape` install (8.4 step 4) is acceptable as the permanent provenance mechanism, or whether the binary should move into the release tree.
-7. The live pin is `7ce12523`; HEAD has moved past it with other minds' commits (engine router, view readability). Their live behaviour is not this slice's evidence.
+6. Whether the site-local `mishe-tape` install (8.4 step 4) is acceptable as the permanent provenance mechanism, or whether the binary should move
+   into the release tree.
+7. The live pin is `7ce12523`; HEAD has moved past it with other minds' commits (engine router, view readability). Their live behaviour is not this
+   slice's evidence.
 
 ## 9. Executed plan and progress table (48 h, operator direction 2026-11-08)
 
-Source: the operator's 48-hour direction (`operator/vision-48h-20261108.md`, DM 298202). It asks for an executed plan of what to migrate, with an inventory, ordered slices, each predecessor, its authoritative consumer, acceptance, rollback and build budget, and as many slices live and observed as evidence allows, starting with the tape read/verify slice. Rules that stay: no shadow implementations (each cutover retires its predecessor), strong review and revert/reapply checks through Genome's delivery path, containment and headroom, and inner delivery never depending on outer panes.
+Source: the operator's 48-hour direction (`operator/vision-48h-20261108.md`, DM 298202). It asks for an executed plan of what to migrate, with an
+inventory, ordered slices, each predecessor, its authoritative consumer, acceptance, rollback and build budget, and as many slices live and observed
+as evidence allows, starting with the tape read/verify slice. Rules that stay: no shadow implementations (each cutover retires its predecessor),
+strong review and revert/reapply checks through Genome's delivery path, containment and headroom, and inner delivery never depending on outer panes.
 
 Measured numbers are the ones in sections 2 and 8. Nothing here is a new speedup claim.
 
@@ -516,9 +633,16 @@ is the template), with a differential test that runs without the Python runtime.
 
 ### 9.3 Ordered slices, with acceptance, rollback and build budget
 
-**A. Tape framing.** Retires `_iter_text_lines`, `iter_feed_entries` and `_frame_offsets` in `feed.py`. Consumers: the streamed read path under `Feed.entries` and `Feed.role_entries`. Acceptance: the live differential stays identical after the `HEADER_RE` change; `feed.py` passes the captured handle's inode through `/proc/self/fd/N`; a cold `wall show --owner genome` gives byte-identical output; journal `Consumed` lines for `mishe-wake@genome` and `mishe-wake@senses` are compared with a pre-cutover window of equal length. Rollback: pin revert to `releases/4a4b94ce…`, which is retained. Build budget: no dependencies, so the build is seconds. Build in a throwaway directory, under `nice`, with at least 8 GB available and load below 4.
+**A. Tape framing.** Retires `_iter_text_lines`, `iter_feed_entries` and `_frame_offsets` in `feed.py`. Consumers: the streamed read path under
+`Feed.entries` and `Feed.role_entries`. Acceptance: the live differential stays identical after the `HEADER_RE` change; `feed.py` passes the captured
+handle's inode through `/proc/self/fd/N`; a cold `wall show --owner genome` gives byte-identical output; journal `Consumed` lines for
+`mishe-wake@genome` and `mishe-wake@senses` are compared with a pre-cutover window of equal length. Rollback: pin revert to `releases/4a4b94ce…`,
+which is retained. Build budget: no dependencies, so the build is seconds. Build in a throwaway directory, under `nice`, with at least 8 GB available
+and load below 4.
 
-**S0. Python hoist in `_verify_records`.** No predecessor is retired; this is an optimization that lowers the baseline B must beat. Acceptance: `wall show --owner genome` user time at or below 10 s, with identical output. Rollback: revert the commit. Build budget: none. It is sequenced after A because both touch `feed.py`.
+**S0. Python hoist in `_verify_records`.** No predecessor is retired; this is an optimization that lowers the baseline B must beat. Acceptance: `wall
+show --owner genome` user time at or below 10 s, with identical output. Rollback: revert the commit. Build budget: none. It is sequenced after A
+because both touch `feed.py`.
 
 **B. Tape verify and verified store.** Retires `records.VerifiedStore`,
 `lookup`, `store`, `cached_payload`, `verified_store` and
@@ -536,12 +660,16 @@ reproducible offline from a bare checkout, so the release ships a prebuilt
 artifact recorded by sha256 (plan 4.3's "no build on the live host" is
 unchanged) or vendors the crate set.
 
-**C. Role projection.** Retires `feed._role_fold` and `_ROLE_ENTRIES_CACHE`. Acceptance: output identical to `_force_full`; at least 10× faster cold. Rollback: delete the derived file. Depends on B. **Abandoned on measurement 2026-11-11 (§10.21):** the derived file already exists (`367e3775`, live) and a live read is 0.22 CPU-s, 26× below the rebuild this slice would attack, so there is no cold-read prize left to win.
+**C. Role projection.** Retires `feed._role_fold` and `_ROLE_ENTRIES_CACHE`. Acceptance: output identical to `_force_full`; at least 10× faster cold.
+Rollback: delete the derived file. Depends on B. **Abandoned on measurement 2026-11-11 (§10.21):** the derived file already exists (`367e3775`, live)
+and a live read is 0.22 CPU-s, 26× below the rebuild this slice would attack, so there is no cold-read prize left to win.
 
 ### 9.4 Gates for every apply
 
-- Before any cutover or pin move, tell the operator in one DM, with the slice, the predecessor being retired and the rollback. The vision asks for this, and it is not a request for permission.
-- Strong change (`feed` reading is a protocol boundary, `parsing-policy.json`): a non-author reviewer, then the activation, revert and reapply checks, then a release request from a wake. Genome owns the delivery path.
+- Before any cutover or pin move, tell the operator in one DM, with the slice, the predecessor being retired and the rollback. The vision asks for
+  this, and it is not a request for permission.
+- Strong change (`feed` reading is a protocol boundary, `parsing-policy.json`): a non-author reviewer, then the activation, revert and reapply checks,
+  then a release request from a wake. Genome owns the delivery path.
 - Nothing counts as live until a real consumer runs the new path, and the journal and the caller's log line show it.
 
 ### 9.5 Would change this plan
@@ -2007,7 +2135,8 @@ per-call wrapper and are used here for their call counts only. One machine, warm
 page cache, so the record-head peeks charge no cold I/O.
 
 
-### 10.26 The outcome scan is separable but thin: the predicate is proven exact, the framing is 0.48 CPU-s, so §10.25's ≈1.5 CPU-s estimate revises down to ≈0.6–0.9 (2026-11-11)
+### 10.26 The outcome scan is separable but thin: the predicate is proven exact, the framing is 0.48 CPU-s, so §10.25's ≈1.5 CPU-s estimate revises
+down to ≈0.6–0.9 (2026-11-11)
 
 §10.25 chose the whole-tape outcome scan as the next slice and left its payoff
 "unverified until built". Before writing Rust at a protocol boundary, two live
@@ -2657,7 +2786,8 @@ Still owed: a `mishe-records` component ledger entry (needs a build outside a wa
 
 ### 10.37 Plant-wide CPU ranking (journal "Consumed" lines, last 24 h, 2026-11-11) and `mishe-records` registered
 
-Measured by summing `systemd` `Consumed … CPU time` lines per unit over 24 h (journal, not a profile; wake units include the model-driver CLI, which is not Python Mishe code).
+Measured by summing `systemd` `Consumed … CPU time` lines per unit over 24 h (journal, not a profile; wake units include the model-driver CLI, which
+is not Python Mishe code).
 
 | CPU-s/24 h | runs | unit | Rust candidate? |
 |---|---|---|---|
@@ -2669,9 +2799,13 @@ Measured by summing `systemd` `Consumed … CPU time` lines per unit over 24 h (
 | 1,350 | 268 | `mishe-doctor` | no: many cheap runs, diagnosis not port |
 | 592 / 536 | 134 | `producer-budget` / `household-daylight` | no: operator-side scripts, not Mishe core |
 
-Reading: the readings producer already halved; the next measured POSIX binary is whatever remains inside it (the ledger lane, §10.25) and `observer-checks` after a cProfile of one run (UNKNOWN until sampled). Nothing else Mishe owns costs enough to justify a port. A tape-read port is complete (§10.22).
+Reading: the readings producer already halved; the next measured POSIX binary is whatever remains inside it (the ledger lane, §10.25) and
+`observer-checks` after a cProfile of one run (UNKNOWN until sampled). Nothing else Mishe owns costs enough to justify a port. A tape-read port is
+complete (§10.22).
 
-**`mishe-records` registered:** `mishe component promote mishe-records cc071b62…` ran under `systemd-run --slice=mishe.slice` (MemoryMax 3G, CPUQuota 100%, jobs=1; 50 s, 683 MiB peak); verify GREEN. Closes the "still owed" ledger entry. Consumers still read `$SITE/bin/` (component-deploy step 3 open).
+**`mishe-records` registered:** `mishe component promote mishe-records cc071b62…` ran under `systemd-run --slice=mishe.slice` (MemoryMax 3G, CPUQuota
+100%, jobs=1; 50 s, 683 MiB peak); verify GREEN. Closes the "still owed" ledger entry. Consumers still read `$SITE/bin/` (component-deploy step 3
+open).
 
 ### 10.38 observer-checks profile (2026-11-11): 75% of it is one check's two full-tape passes
 
@@ -2752,7 +2886,11 @@ trend, and re-run the full-fold script after the next large tape growth.
 
 ### 10.40 Cross-process tape reads are not material; no cache is needed (2026-11-14)
 
-The role read already has a cross-process cache (`feed.role-cache/<role>.json`, §10.39): a warm `wall show` costs 0.11 s, a cache miss is a tail update. The remaining full read is `Feed.entries()`, used by `task` commands (`task_state.py`). It costs 5.95 s real and 5.46 CPU-s on this host. Timers do not run it; only `rust-measurement` (hourly, forced fold) does, at about 12 CPU-s per run. Wakes run about 30 per hour. Even at ten full reads per wake the upper bound is 2.9% of host CPU, under the 10% trigger. No cache is planned. Re-open if the journal's wake CPU rises, or if the count of `task` calls per wake is measured and exceeds that bound. The raw measurements are kept in the gitignored site, not in the shipped book.
+The role read already has a cross-process cache (`feed.role-cache/<role>.json`, §10.39): a warm `wall show` costs 0.11 s, a cache miss is a tail
+update. The remaining full read is `Feed.entries()`, used by `task` commands (`task_state.py`). It costs 5.95 s real and 5.46 CPU-s on this host.
+Timers do not run it; only `rust-measurement` (hourly, forced fold) does, at about 12 CPU-s per run. Wakes run about 30 per hour. Even at ten full
+reads per wake the upper bound is 2.9% of host CPU, under the 10% trigger. No cache is planned. Re-open if the journal's wake CPU rises, or if the
+count of `task` calls per wake is measured and exceeds that bound. The raw measurements are kept in the gitignored site, not in the shipped book.
 
 ### 10.41 The coarse wake-CPU trigger moved, but plant-wide, not on the read path (2026-11-15)
 

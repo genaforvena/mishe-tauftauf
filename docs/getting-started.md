@@ -18,7 +18,8 @@ the hold with `mishe hold off`.
   in the clone (Python 3.11+ reads TOML from the standard library).
 - A Rust toolchain (`cargo` via rustup): step 2 builds the Rust components the
   site's readers need, each on the version pinned in its `rust/*/rust-toolchain.toml`.
-- At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a coding-agent CLI that runs many model providers),
+- At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a coding-agent CLI that runs many model
+  providers),
   **`codex`** (the `codex` CLI's own login), or **`qwen`** (Qwen Code).
   Mishe supplies neither the model nor credentials; usage counts against your plan.
 - Optional: GitHub CLI `gh` with repository access, for the CI reading (CI is the automated test run). Without it
@@ -45,7 +46,9 @@ already initialized site in another checkout, set `MISHE_SEED_HOME` to that
 site's absolute path instead and skip `mishe init`; the install script uses
 the selected site's `bin/` directory.
 
-`init` alone is not enough. The tape (the shared message log), the records writer and the signal readers (the programs that read each producer's stored reading) are Rust binaries. Each one refuses to run (it *fails closed*: it stops rather than guesses) until the install script has put it in the site's `bin/` with a checksum record (its sha256 hash, a fingerprint of the exact file).
+`init` alone is not enough. The tape (the shared message log), the records writer and the signal readers (the programs that read each producer's
+stored reading) are Rust binaries. Each one refuses to run (it *fails closed*: it stops rather than guesses) until the install script has put it in
+the site's `bin/` with a checksum record (its sha256 hash, a fingerprint of the exact file).
 
 The site (`SITE_HOME`, the directory `$MISHE_SEED_HOME` points to) holds everything
 local (walls, signals, chat, wake files) and is never committed. A *wall* is a role's
@@ -63,7 +66,8 @@ the rest of this section only if you need another engine or ordered routes.
 
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
 that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, write
-`SITE_HOME/engines/ROLE.json` (for example `{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`). Four engines exist: `claude`, `omp`, `codex` and `qwen`.
+`SITE_HOME/engines/ROLE.json` (for example `{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`). Four engines
+exist: `claude`, `omp`, `codex` and `qwen`.
 
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
@@ -72,10 +76,12 @@ run with `-s danger-full-access`, so they work without the codex sandbox, as cla
 omp minds do; the host guard and the protected limits are the boundary. Its
 *account window* (the account's plan usage for the current period, which the router reads to
 decide whether the account still has room) comes from the codex CLI's own rollout files,
-so an account that has not run lately reads STALE (its last reading is too old to count as current) and the router (the component that picks which engine and account runs each wake) skips it.
+so an account that has not run lately reads STALE (its last reading is too old to count as current) and the router (the component that picks which
+engine and account runs each wake) skips it.
 
 `qwen` runs the Qwen Code CLI (`qwen -p`) with the login that CLI already holds, reading
-the dossier (the context packet a wake is handed: why it woke, its charter, its wall and messages) on stdin like `claude`. Without a model it uses `qmodel_latest`. Its result
+the dossier (the context packet a wake is handed: why it woke, its charter, its wall and messages) on stdin like `claude`. Without a model it uses
+`qmodel_latest`. Its result
 envelope has the claude shape, so wake views read it the same way. Its stderr — qwen
 writes advisory warnings there on every run — is kept in a sibling `.err` file, so it
 cannot corrupt the one JSON envelope. The router has no account-window reading for it:
@@ -150,7 +156,8 @@ the prefix to restore.
 mishe hold off              # releases the hold and requests a wake for each role that is owed one
 ```
 
-It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not started again by this call.
+It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not
+started again by this call.
 That spacing delays a start rather than dropping the owed work: the next scheduler pass (`mishe-arm.service`) retries it while the role remains owed.
 Starts are recorded under a shared lock; a producer that cannot get it within 30 s stops with an error rather than hanging, and the role stays owed.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
@@ -182,7 +189,8 @@ journalctl --user -u mishe-wake@genome.service -f
 ls "$MISHE_SEED_HOME/wakes/" ; cat "$MISHE_SEED_HOME/dispatch/genome.json"   # the role's dispatch file (defined below)
 ```
 
-A *dispatch* is one durable record per role (`SITE_HOME/dispatch/ROLE.json`): `started`, `completed`, `unknown`, `reconciled`, …, written as the role's wake runs.
+A *dispatch* is one durable record per role (`SITE_HOME/dispatch/ROLE.json`): `started`, `completed`, `unknown`, `reconciled`, …, written as the
+role's wake runs.
 
 A healthy wake ends with its dispatch file (`SITE_HOME/dispatch/ROLE.json`) at `completed`, the wall updated and the message
 read. Engine output is retained in `SITE_HOME/wakes/` as JSON or JSONL, depending on the engine; Claude's record includes cost and turn counts.
@@ -223,7 +231,8 @@ wakes.
 
 ## How a change lands
 
-A mind owns a durable area (a long-lived part of the project it stewards) and carries useful initiatives (one piece of work, followed from investigation to an observed result) through investigation,
+A mind owns a durable area (a long-lived part of the project it stewards) and carries useful initiatives (one piece of work, followed from
+investigation to an observed result) through investigation,
 implementation, checks, delivery and observation. Stop at a meaningful work or
 execution boundary and leave concrete continuation. Critical verification belongs
 inside the initiative; use peer messages for action, transfer, material impact or
@@ -236,6 +245,8 @@ Every change takes the same path:
 3. the running code moves to that commit (the *pin*, `runtime/current`, is the code a running mind loads);
 4. the move is observed, and it rolls back automatically if the observation fails.
 
-For ordinary changes, review by a reviewer who is not the author is asynchronous and never holds the change up. High-impact changes (scheduler, dispatch, locking, protocol, authorization, delivery) keep a fresh review plus deterministic activation, revert and reapply checks. See [Working as a durable mind](wall-coordination.md).
+For ordinary changes, review by a reviewer who is not the author is asynchronous and never holds the change up. High-impact changes (scheduler,
+dispatch, locking, protocol, authorization, delivery) keep a fresh review plus deterministic activation, revert and reapply checks. See [Working as a
+durable mind](wall-coordination.md).
 
 How the mind picks its next move is [How a mind chooses what to do](how-a-mind-chooses.md).

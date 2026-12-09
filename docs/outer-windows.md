@@ -8,10 +8,14 @@ pane it draws in: 41 rows, and 170 columns for the health view, which is the wid
 
 Terms used below:
 
-- **plants session**: the tmux session named `plants` that holds the outer windows. A **window** is one tab in it; a window can hold several **panes** (side-by-side or stacked terminal areas), and each pane runs one command.
-- **pin**: the `runtime/current` link naming the release that is running. Only the delivery path moves it; a pane keeps the pin it loaded until restarted, as [the mesh overview](mesh.md) explains.
-- **registry**: the file operator/window-registry.json in the site home, the list of windows and the `restore` flag the restorer reads (see "Restoring missing windows" below).
-- **duty**: a scheduled check listed in `duties.json`, run on its own interval. A duty wakes nobody by itself; [How a mind chooses](how-a-mind-chooses.md) explains the difference from a mind.
+- **plants session**: the tmux session named `plants` that holds the outer windows. A **window** is one tab in it; a window can hold several **panes**
+  (side-by-side or stacked terminal areas), and each pane runs one command.
+- **pin**: the `runtime/current` link naming the release that is running. Only the delivery path moves it; a pane keeps the pin it loaded until
+  restarted, as [the mesh overview](mesh.md) explains.
+- **registry**: the file operator/window-registry.json in the site home, the list of windows and the `restore` flag the restorer reads (see "Restoring
+  missing windows" below).
+- **duty**: a scheduled check listed in `duties.json`, run on its own interval. A duty wakes nobody by itself; [How a mind
+  chooses](how-a-mind-chooses.md) explains the difference from a mind.
 - **UNKNOWN**: the reading when a check could not look. It is never shown as a pass.
 
 | window | tool | owner | purpose |
@@ -74,7 +78,9 @@ distinct wakes whose first `select` is inside the seven-day outcome window and w
 until its select ages out, even if the wake wrote a yield receipt. Finished wakes enter the
 window by outcome time and missing finishes by select time. A duration pairs the first select
 with the outcome. This starts after dispatch admission and can include routing fallbacks.
-An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`; its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads `wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
+An outcome with no retained select has an UNKNOWN duration. A candidate key suffixed `[not routed]` is no longer selectable by `engine/routes.json`;
+its retained wakes still count in the report. When the ledger itself is missing or unreadable, or the window holds no outcomes, the whole window reads
+`wake-view: UNKNOWN` with that reason; an empty result set is never shown as a clean zero.
 
 The `wake-seconds by outcome class` line uses the same classes as `wake-waste`: `hard cap`,
 `tool wait past grace` (a live tool wait cut after its grace), `no output`, `silent stall` (a
@@ -171,7 +177,9 @@ validation: a claim is counted when `claimed_result` is non-null, and a commit-o
 outside the readable count; zero recorded outputs does not establish that the wake made no progress
 between checkpoints. `commits_observed` are not counted as attributed work.
 
-`wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands, stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
+`wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that
+was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands,
+stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
 unless there is a confirmed discard. A confirmed discard stays RED and the output
@@ -288,7 +296,8 @@ so it counts only when the detail says its body app is live; Redmi10 counts when
 same population as the seven-day stability line. When Redmi10 has a non-ok run inside the
 last seven days, the line also names the longest such span (`longest non-ok span … h in 7d`),
 so a multi-day phone-vantage outage is visible beside the 24 h base rate instead of looking
-like an ordinary hourly dip; the span is omitted when the 7d window has no usable rows. It is a base rate, not a claim about who is home. The line reads UNKNOWN, with the reason in
+like an ordinary hourly dip; the span is omitted when the 7d window has no usable rows. It is a base rate, not a claim about who is home. The line
+reads UNKNOWN, with the reason in
 parentheses, when the phone detail is missing, malformed or lacks a body entry, when there are no
 collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.
 Unreadable detail or no rows in the window reads `UNKNOWN`, never zero.
@@ -301,7 +310,8 @@ not the room`, where N is the age of the stalest room. With no `ok` frame on rec
 appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. When some room has a fresh
 frame but another room has no `ok` frame at all, it appends `camera: no ok frame on record in at
 least one room (that curve is UNKNOWN, not dark)`. The note is omitted only when every room saw a
-frame within two hours, so a curve backed by fresh frames in all rooms never carries the warning. The `--once` draw refreshes each camera before it draws, so the
+frame within two hours, so a curve backed by fresh frames in all rooms never carries the warning. The `--once` draw refreshes each camera before it
+draws, so the
 note reflects the frames on disk at that moment.
 
 Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour N-M`
@@ -327,9 +337,17 @@ ages to UNKNOWN instead of masking the silence (the case that went unnoticed for
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
 
-When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also gives the age of the current outage streak and the latest raw reason. The compact line keeps the duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer keeps the newest 600 duty rows, then selects the bedroom rows; if the log is longer and the oldest retained bedroom row is still `mac_unreachable`, earlier adjacent failures may have fallen out, so the age is a lower bound, not a measured outage start. Otherwise the age runs from the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable row ends the streak, so a fresh camera or another failure reason does not inherit the age.
+When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also gives the age of the current outage streak and the
+latest raw reason. The compact line keeps the duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer keeps the newest
+600 duty rows, then selects the bedroom rows; if the log is longer and the oldest retained bedroom row is still `mac_unreachable`, earlier adjacent
+failures may have fallen out, so the age is a lower bound, not a measured outage start. Otherwise the age runs from the earliest adjacent
+`mac_unreachable` row still retained for the room. A newer non-unreachable row ends the streak, so a fresh camera or another failure reason does not
+inherit the age.
 
-Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. A sleeping Mac stays associated with the router while it stops answering ssh, so an overnight `UNKNOWN` is the Mac's sleep, not necessarily a fault; the hint appears only from a fresh, successful router read (the same staleness rule as the network view), and its absence means the router did not see the Mac or has no fresh listing, not that the Mac is off.
+Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. A sleeping Mac stays
+associated with the router while it stops answering ssh, so an overnight `UNKNOWN` is the Mac's sleep, not necessarily a fault; the hint appears only
+from a fresh, successful router read (the same staleness rule as the network view), and its absence means the router did not see the Mac or has no
+fresh listing, not that the Mac is off.
 
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
@@ -406,7 +424,8 @@ before. The `phone history` line counts each transition from a `current` row to
 an `unavailable` row between consecutive collector samples in the trailing seven
 days, then gives the current share of those samples, not elapsed time. For
 example,
-`phone history: Redmi10 went from current to unavailable 6 times in 7d; current in 18% of 4506 collector samples (sample share, not elapsed time; bar = newest-row age only)`.
+`phone history: Redmi10 went from current to unavailable 6 times in 7d; current in 18% of 4506 collector samples (sample share, not elapsed time; bar
+= newest-row age only)`.
 Collector rows are samples, not continuous phone uptime; with no usable history
 the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under
 the `PHONES` heading, a `signal` line per phone that is not current gives the
@@ -472,7 +491,8 @@ with every drawn room measured it says so. There is no HIGH verdict.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
-names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts), and gives the first and last row time
+names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts),
+and gives the first and last row time
 of the longest observed span. The line labels that longest span `at least` because the gap
 between collector rows is not measured. A run still open at the draw is named as
 `current silence at least` when an earlier `ok` row supplies its onset — the same onset the
@@ -548,7 +568,10 @@ count make the summary malformed and keep it UNKNOWN. The adopted router-station
 result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
 
-The `measured N s ago` part of that line is the vector's real age. The Redmi10 stamps rows with a clock that runs about 150 s behind the host, so the map subtracts the lag measured by `rssi-table.json` and prints the phone-stamp offset and raw stamp age beside the corrected age. The SVG footer prints the same numbers. Without a usable lag, or when the corrected age passes the 180 s limit, the vector reads `UNKNOWN` with the reason; a raw stamp age above the limit alone is not a stale sample.
+The `measured N s ago` part of that line is the vector's real age. The Redmi10 stamps rows with a clock that runs about 150 s behind the host, so the
+map subtracts the lag measured by `rssi-table.json` and prints the phone-stamp offset and raw stamp age beside the corrected age. The SVG footer
+prints the same numbers. Without a usable lag, or when the corrected age passes the 180 s limit, the vector reads `UNKNOWN` with the reason; a raw
+stamp age above the limit alone is not a stale sample.
 
 The SVG footer summarizes the router-station Redmi-10 archive: the median on
 its first and last observed dates, the least-squares drift in dBm per calendar
@@ -633,7 +656,11 @@ the past, including a UTC `Z` suffix; a bucket with no valid date, or a
 future-dated one, is not aged. These are camera-activity rhythms, not claims
 about a person's sleep or presence.
 
-The line also states how many days each hour's median rests on (`days per hour N-M`, naming the thinnest hour when hours differ). A median over many days barely moves for one odd night, and the bedroom camera is unreachable most nights while the Mac sleeps, so night hours rest on a handful of days while daytime hours rest on dozens; a peak taken from a one-day hour reads as thin. The count is distinct UTC dates of dated usable buckets, and an hour with no recorded count is not assumed deep: an hour that produced buckets but no usable date rests on no recorded day, so it is left out of the range and the line says `(N hour(s) uncounted)` instead of naming a thinnest hour that would then be false.
+The line also states how many days each hour's median rests on (`days per hour N-M`, naming the thinnest hour when hours differ). A median over many
+days barely moves for one odd night, and the bedroom camera is unreachable most nights while the Mac sleeps, so night hours rest on a handful of days
+while daytime hours rest on dozens; a peak taken from a one-day hour reads as thin. The count is distinct UTC dates of dated usable buckets, and an
+hour with no recorded count is not assumed deep: an hour that produced buckets but no usable date rests on no recorded day, so it is left out of the
+range and the line says `(N hour(s) uncounted)` instead of naming a thinnest hour that would then be false.
 
 That prior uses a crude activity proxy, not an occupancy claim: an hour is active when its
 camera-motion reading is above the median of its training hours. Validation holds out one
@@ -648,7 +675,8 @@ so a blocked camera in one room cannot make another room's gate look thin.
 The `learned night prior (bedroom)` line reads the bedroom gate — the room whose night prior the
 renderer scores — and separates the best per-hour cell from that room's night aggregate:
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
-counts the aggregate across the assumed night. Once the day count is met but the aggregate is not adopted on held-out Brier score, the parenthesis reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed. Both the renderer's 20-hour/20-day gates and
+counts the aggregate across the assumed night. Once the day count is met but the aggregate is not adopted on held-out Brier score, the parenthesis
+reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed. Both the renderer's 20-hour/20-day gates and
 the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
 aggregate look adopted. Only an adopted aggregate and a night hour with at least 20 held-out
 hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set
@@ -743,7 +771,8 @@ without a window is unfinished: the author adds the window and the row in the sa
 `view-window-coverage` duty (`checks/view-window-coverage.py`, every 300 s, resolver steward) is RED for a view
 with no registry entry, no live window, or a live window none of whose panes runs the view (a stale shell left
 in the window). A pane counts as running the view when its own process or a direct child's command line names
-`tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`), read from /proc. It is UNKNOWN when tmux or the registry cannot be read, or when a live pane's
+`tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`), read from /proc. It is UNKNOWN when tmux or
+the registry cannot be read, or when a live pane's
 process identity cannot be read. A report tool that only
 prints once (such as `delivery_view.py`) runs in a looped window command, as `budget` does.
 

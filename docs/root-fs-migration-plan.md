@@ -274,7 +274,9 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
 ## Steps
 
 1. Pre-check: ensure no active process using targets beyond shell; record `lsof`/`fuser` for each.
-2. Quiesce writers before any copy: stop minds/wakes/observer and any process writing to `.omp`, `.codex`, `mishe-tauftauf`. Named units: mishe wake units, observer-checks, work-watch — **and the ~40 `mishe-producer-*.timer` units, `mishe-next-due-*.timer`, dispatch and the bots** (measured 08:29Z: the site home gained 1,785 files in ten minutes with no mind running). Confirm via `lsof`/`fuser` that targets are idle.
+2. Quiesce writers before any copy: stop minds/wakes/observer and any process writing to `.omp`, `.codex`, `mishe-tauftauf`. Named units: mishe wake
+   units, observer-checks, work-watch — **and the ~40 `mishe-producer-*.timer` units, `mishe-next-due-*.timer`, dispatch and the bots** (measured
+   08:29Z: the site home gained 1,785 files in ten minutes with no mind running). Confirm via `lsof`/`fuser` that targets are idle.
 3. Path users of `mishe-tauftauf` (inventoried 2026-11-16): because the cutover renames the source and
    leaves a **symlink at the original path** (steps 8-9), no path reference needs editing. Verified:
    - `~/.config/systemd/user`: 116 unit files name the checkout in `WorkingDirectory`, `ExecStart`
@@ -375,7 +377,8 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
     otherwise. The watchdog covers only a hard kill (SIGKILL, host reset); it never
     restarts units under a live flip and never deletes a `*.pre-migration` tree. The stop
     list is recorded in `flip.units` and restarted from that same file.
-11. After 24h stable: removal of `*.pre-migration` is deletion of data. Requires explicit human approval; not run by default. Until approved, keep pre-migration dirs.
+11. After 24h stable: removal of `*.pre-migration` is deletion of data. Requires explicit human approval; not run by default. Until approved, keep
+    pre-migration dirs.
 
 ## Rollback
 

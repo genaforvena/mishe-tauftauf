@@ -51,7 +51,8 @@ stayed GREEN. An account that cannot be read is UNKNOWN, never a
 pass. Both Python checks take `--env` with the credentials file as an absolute
 path and `--self-test` for their own controlled failure.
 
-Without configuration, substantial JSON objects or arrays in new text (by breadth, depth or nesting; trivial literals pass as prose) and text with no readable words are rejected, but
+Without configuration, substantial JSON objects or arrays in new text (by breadth, depth or nesting; trivial literals pass as prose) and text with no
+readable words are rejected, but
 semantic questions remain explicitly **untested**. This bootstrap mode establishes
 no semantic clearance. A configured checker has no fail-open override: suspicious,
 unknown, unavailable, skipped questions, malformed output and timeouts refuse.
@@ -260,7 +261,9 @@ same hash and one `results` row per requested ID: `id`, `verdict` (clear/suspici
 unknown), `reason` and `evidence` references. Duplicate/skipped IDs are invalid.
 Requests and responses have a 2MB byte budget. Subprocess execution uses no shell,
 a finite timeout and streamed capped output; reports use atomic replacement and fsync.
-Cache keys include exact body, complete context, config bytes, gate/bank content, and worker/executable/checkpoint identities. Large checkpoint files use inode/size/mtime/ctime metadata; a worker invocation verifies pinned weight hashes. Unknown results are retried. A changed draft never reuses clearance.
+Cache keys include exact body, complete context, config bytes, gate/bank content, and worker/executable/checkpoint identities. Large checkpoint files
+use inode/size/mtime/ctime metadata; a worker invocation verifies pinned weight hashes. Unknown results are retried. A changed draft never reuses
+clearance.
 
 Stages select the R01–R08 publication bank or the applicable P01–P28 selection/
 handoff bank. Deterministic ownership/dependency facts still belong to canonical
@@ -296,7 +299,9 @@ semantic checker, and a private durable effect journal prevents a completed
 rotation from repeating after a failed receipt commit. An uncertain journal
 requires reconciliation.
 
-The pinned Laya adapter is an optional experimental checker. A real contrast replay found false clears for task drift and premature completion, and false refusals for valid handoffs. No reliability claim follows from its protocol tests. Choose a validated stronger worker for semantic enforcement; keep every configured non-clear result fail closed.
+The pinned Laya adapter is an optional experimental checker. A real contrast replay found false clears for task drift and premature completion, and
+false refusals for valid handoffs. No reliability claim follows from its protocol tests. Choose a validated stronger worker for semantic enforcement;
+keep every configured non-clear result fail closed.
 
 
 ## Optional installed Codex reviewer

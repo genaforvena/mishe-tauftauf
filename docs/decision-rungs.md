@@ -3,25 +3,34 @@
 Every recurring decision a mind makes goes on the lowest rung that can carry it.
 
 - **System 0** is deterministic code: a check, a threshold, a lookup or a path rule. If a rule decides it, write the check and delete the mind work.
-- **System 1** is a typed decision model. It picks one label from a list we supply and returns per-option probabilities and a confidence. It is used only for a residual that System 0 cannot settle. Every choice offers an escape option (unclear / none). Code, not the model, acts on the answer. A confidence below the threshold, or the model choosing the escape option, escalates to a mind.
+- **System 1** is a typed decision model. It picks one label from a list we supply and returns per-option probabilities and a confidence. It is used
+  only for a residual that System 0 cannot settle. Every choice offers an escape option (unclear / none). Code, not the model, acts on the answer. A
+  confidence below the threshold, or the model choosing the escape option, escalates to a mind.
 - **System 2** is a mind: a model-backed agent on one of the installed engines (the model runtime a wake runs on). It takes what neither rung settles.
 
 Terms used below:
 
 - **Residual**: a case that no System 0 rule settles.
 - **Escalate**: hand a case to a mind (System 2) instead of answering it with a model.
-- **Ledger**: a JSON-lines log, one row per answer, in `.mishe-tauftauf/decision-log/`. Decision services append rows; commit-risk pairs outcomes in the same hourly duty pass, rewriting the file atomically without changing row order (see below).
-- **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
+- **Ledger**: a JSON-lines log, one row per answer, in `.mishe-tauftauf/decision-log/`. Decision services append rows; commit-risk pairs outcomes in
+  the same hourly duty pass, rewriting the file atomically without changing row order (see below).
+- **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert
+  proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).
 - **Yield**: the last step of a wake, which records its result (`changed`, `verified` or `blocked`).
 - **Changed rate**: the share of yielded wakes whose result is `changed`.
 - **Receipt**: what a wake left behind, an attributed commit or a registered artifact.
-- **Proposed label**: the model's offered answer on an escalation row, kept as evidence but never used to decide the commit. **Final label**: the label a mind records on that same row once it settles the escalation; the pairing is what a later threshold calibration can use.
-- **Signal** and **duty**: a published reading, whose state is `OK` while fresh, and the periodic check that gives it a verdict, GREEN, RED or UNKNOWN. See [wall coordination](wall-coordination.md).
+- **Proposed label**: the model's offered answer on an escalation row, kept as evidence but never used to decide the commit. **Final label**: the
+  label a mind records on that same row once it settles the escalation; the pairing is what a later threshold calibration can use.
+- **Signal** and **duty**: a published reading, whose state is `OK` while fresh, and the periodic check that gives it a verdict, GREEN, RED or
+  UNKNOWN. See [wall coordination](wall-coordination.md).
 - **Ack** and **cursor**: a subscriber's ack moves its cursor past a commit, so that commit is not delivered to it again.
-- **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`, `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`).
-- **Docs-only**: every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`). A commit that also touches `src`, `tools` or `duties` is not docs-only.
-- **Pub skip**: when the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only commits are skipped (`pub_verdict`), so neither one owes pub a read.
+- **Internal-only**: a commit whose subject starts with `chore`, `style`, `typo`, `whitespace`, `pin` or `pinbump`, or that touches none of `src`,
+  `tools`, `duties`, `docs` or `tests` (`is_noise` in `repo_change_signal.py`).
+- **Docs-only**: every touched path is under `docs/`, `tests/` or `checks/` (`docs_only`). A commit that also touches `src`, `tools` or `duties` is
+  not docs-only.
+- **Pub skip**: when the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only
+  commits are skipped (`pub_verdict`), so neither one owes pub a read.
 
 Four more exact System 0 path rules, replayed from the 1811-row ledger on 2026-11-30,
 each with two unanimous model answers and no router, guard, pin or wake write:
@@ -42,16 +51,23 @@ when it names one commit.
 
 ## Registry
 
-Each System 1 decision has a registry entry: its question, its criteria text, the model, a confidence threshold, and a log of every answer. The log keeps `outcome` null until a later real outcome is joined, so the threshold is calibrated from evidence, not assumed.
+Each System 1 decision has a registry entry: its question, its criteria text, the model, a confidence threshold, and a log of every answer. The log
+keeps `outcome` null until a later real outcome is joined, so the threshold is calibrated from evidence, not assumed.
 
-Commit-risk is the only live System 1 entry. It is advisory: it never gates delivery. A missing or failing decision service degrades to the mind path and leaves the signal UNKNOWN, but no `escalate` row is written for a commit it did not answer: `record_new` leaves that commit out of the ledger so a later pass asks again. Work does not stop. When the service answers but stays below the threshold, or picks the escape option, the row keeps `label: null` and records the offered answer as `proposed_label` with its `probabilities`; a mind still reads the commit. Escalation rows written before 2026-11-30 lack those fields.
+Commit-risk is the only live System 1 entry. It is advisory: it never gates delivery. A missing or failing decision service degrades to the mind path
+and leaves the signal UNKNOWN, but no `escalate` row is written for a commit it did not answer: `record_new` leaves that commit out of the ledger so a
+later pass asks again. Work does not stop. When the service answers but stays below the threshold, or picks the escape option, the row keeps `label:
+null` and records the offered answer as `proposed_label` with its `probabilities`; a mind still reads the commit. Escalation rows written before
+2026-11-30 lack those fields.
 
 ## Commit-risk: question, criteria and threshold
 
-Code: `src/mishe_tauftauf/commit_risk.py` (decision), with path rules in `src/mishe_tauftauf/commit_risk_text.py`. Question `commit-risk-class`. Criteria: `routine`, `delivery-path`, `dispatch-path`, `ordinary`, plus the escape option.
+Code: `src/mishe_tauftauf/commit_risk.py` (decision), with path rules in `src/mishe_tauftauf/commit_risk_text.py`. Question `commit-risk-class`.
+Criteria: `routine`, `delivery-path`, `dispatch-path`, `ordinary`, plus the escape option.
 
 - `routine`, `delivery-path` and `dispatch-path` come from System 0 path rules.
-- `ordinary` (product code with no dispatch, delivery or locking effect) is mostly a model label: a path rule cannot tell ordinary product code from the rest, so the model picks it for the residual.
+- `ordinary` (product code with no dispatch, delivery or locking effect) is mostly a model label: a path rule cannot tell ordinary product code from
+  the rest, so the model picks it for the residual.
 - Mixed path sets with two different non-routine rules, or any unmatched path, stay residual.
 
 Adding a path rule is a replay decision, not a reflex. A path becomes a rule
@@ -62,13 +78,20 @@ already answered with confidence. Point-in-time counts of which paths are
 unmatched go stale as the ledger grows; they live in the git history of the
 commit that recorded them, not on this page.
 
-The System 0 path rules are the `RULES` table in `src/mishe_tauftauf/commit_risk_text.py`. That table is the authority; this page does not copy it. A change to any rule is a rule change and needs a replay against the ledger. Broadly, wake, engine-runner and scheduling modules are `dispatch-path`, and release, promotion, pin, heal and delivery modules are `delivery-path`. The rules a reader is most likely to get wrong:
+The System 0 path rules are the `RULES` table in `src/mishe_tauftauf/commit_risk_text.py`. That table is the authority; this page does not copy it. A
+change to any rule is a rule change and needs a replay against the ledger. Broadly, wake, engine-runner and scheduling modules are `dispatch-path`,
+and release, promotion, pin, heal and delivery modules are `delivery-path`. The rules a reader is most likely to get wrong:
 
 - Supporting paths (docs, tests, checks) do not dilute a non-routine rule.
-- `ordinary` lookups name exact files, not families. A view or reporting file changed alongside dispatch code still stays with the model. A router or host-guard tool never goes in an `ordinary` lookup, because it can change guard state.
+- `ordinary` lookups name exact files, not families. A view or reporting file changed alongside dispatch code still stays with the model. A router or
+  host-guard tool never goes in an `ordinary` lookup, because it can change guard state.
 - `delivery_requests.py` is `delivery-path`, not `dispatch-path`: its "dispatch lock" wording names the mechanism, not the class.
-- Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release` (`delivery-cadence:` and `release review:` both match) is `delivery-path`. It requires the colon, so free prose stays with the model. There is no `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a `dispatch-path` commit must never be hidden behind a prefix shortcut.
-- Residual that stays with the model: `tools/root-migration-flip.sh`. `duties.json` gained an exact `routine` rule in the 1,878-row replay (eight unanimous model rows at 0.71–0.99); a duties change that touches dispatch or delivery code still escalates.
+- Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release`
+  (`delivery-cadence:` and `release review:` both match) is `delivery-path`. It requires the colon, so free prose stays with the model. There is no
+  `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a `dispatch-path` commit must never be hidden behind a prefix
+  shortcut.
+- Residual that stays with the model: `tools/root-migration-flip.sh`. `duties.json` gained an exact `routine` rule in the 1,878-row replay (eight
+  unanimous model rows at 0.71–0.99); a duties change that touches dispatch or delivery code still escalates.
 
 Threshold: 0.7, not calibrated. Below it a commit escalates to a mind.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
@@ -83,9 +106,14 @@ proxy measures fix-ups, not classification correctness: follow-up tracks the
 commit's label, not the model's confidence, and no aged model-labelled row fell
 below 0.7. The threshold stays 0.7 until an outcome that measures a wrong
 decision exists.
-From 2026-11-30 onward, escalated rows also keep the model's offered answer as `proposed_label` and its `probabilities`. No code decides from that offer; the row is eligible for calibration only when a mind pairs it with the final label below.
+From 2026-11-30 onward, escalated rows also keep the model's offered answer as `proposed_label` and its `probabilities`. No code decides from that
+offer; the row is eligible for calibration only when a mind pairs it with the final label below.
 
-`checks/commit-risk-escalation-evidence.py --home SITE` watches that contract for rows stamped after the first release that wrote them (8078708e, delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escalation row keeps `label: null` with a `proposed_label` and `probabilities`; it reports FAIL naming the commit when one loses them, and UNKNOWN when there is no post-cutoff escalation row or the ledger cannot be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data a later calibration needs.
+`checks/commit-risk-escalation-evidence.py --home SITE` watches that contract for rows stamped after the first release that wrote them (8078708e,
+delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escalation row keeps `label: null` with a `proposed_label` and
+`probabilities`; it reports FAIL naming the commit when one loses them, and UNKNOWN when there is no post-cutoff escalation row or the ledger cannot
+be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
+a later calibration needs.
 
 On 2026-12-08 the paired rows were checked twice for a threshold that could be
 justified by them, and none can. The later pass (system1 wake 23:18Z, ledger at
@@ -156,9 +184,15 @@ five pairings from one mind. The direction still favours caution: two of the fiv
 threshold lowered to about 0.5 would have kept them with the model at no measured loss —
 which is exactly why five rows from one mind do not move 0.7.
 
-Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not current rules.
+Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
+pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
+current rules.
 
-`checks/system1-rung-candidates.py --repo . --home SITE` reads the decided model rows and their changed paths from Git. It proposes an exact-path rule when an uncovered path occurs in at least three rows and every model answer chose the same label. For each proposal, it applies the production path decision to the full changed path set in those commits. “Newly settled” counts decisions that match the historical model label, and “disagreements” counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all votes unresolved if another file still lacks a rule or has a conflicting label.
+`checks/system1-rung-candidates.py --repo . --home SITE` reads the decided model rows and their changed paths from Git. It proposes an exact-path rule
+when an uncovered path occurs in at least three rows and every model answer chose the same label. For each proposal, it applies the production path
+decision to the full changed path set in those commits. “Newly settled” counts decisions that match the historical model label, and “disagreements”
+counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all
+votes unresolved if another file still lacks a rule or has a conflicting label.
 
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
@@ -209,13 +243,28 @@ prospective: 6 model calls over the 14.5 days those rows span, about 0.4
 calls/day, now decided without a provider. The replay at the default three-row
 bar stays at 0 candidates; at two rows it drops from 20 to 17.
 
-A later pass the same day added four read-only observation paths, each with two unanimous `ordinary` answers: `src/mishe_tauftauf/body_perception.py` (0.94/0.85), `redmi10_stream.py` (0.92/0.76), `tools/wake_view.py` (0.76/0.92) and `tools/household_features.py` (0.98/1.0). A full-ledger replay with all four rules together newly settles 6 model rows and 4 below-threshold escalations, with 0 disagreements, 0 System 0 flips, 0 stale rows and 0 missing commits. These are exact files, not families: none writes a router, guard, pin or wake state. That left 13 of the 17 two-vote paths with the model — two votes alone do not make a rule safe when the file's role can change.
+A later pass the same day added four read-only observation paths, each with two unanimous `ordinary` answers: `src/mishe_tauftauf/body_perception.py`
+(0.94/0.85), `redmi10_stream.py` (0.92/0.76), `tools/wake_view.py` (0.76/0.92) and `tools/household_features.py` (0.98/1.0). A full-ledger replay with
+all four rules together newly settles 6 model rows and 4 below-threshold escalations, with 0 disagreements, 0 System 0 flips, 0 stale rows and 0
+missing commits. These are exact files, not families: none writes a router, guard, pin or wake state. That left 13 of the 17 two-vote paths with the
+model — two votes alone do not make a rule safe when the file's role can change.
 
-A further pass the same day added four stable helper paths, each with two unanimous `ordinary` answers in the 1771-row ledger: `src/mishe_tauftauf/claude_quota_text.py` (0.92/1.0), `disk_budget.py` (0.99/1.0), `tools/network_speed.py` (0.95/0.94) and `rssi_fingerprint.py` (0.90/0.91). The full-ledger replay with all four together newly settles 5 model rows and 1 below-threshold escalation, with 0 new disagreements, 0 System 0 flips, 0 stale rows and 0 missing commits. Each is an exact file computing text, budget or sensing values; none writes a router, guard, pin or wake state. Nine of the original 17 two-vote paths remain with the model. At the default three-row bar the replay still finds 0 candidates; at two rows it drops from 13 to 9.
+A further pass the same day added four stable helper paths, each with two unanimous `ordinary` answers in the 1771-row ledger:
+`src/mishe_tauftauf/claude_quota_text.py` (0.92/1.0), `disk_budget.py` (0.99/1.0), `tools/network_speed.py` (0.95/0.94) and `rssi_fingerprint.py`
+(0.90/0.91). The full-ledger replay with all four together newly settles 5 model rows and 1 below-threshold escalation, with 0 new disagreements, 0
+System 0 flips, 0 stale rows and 0 missing commits. Each is an exact file computing text, budget or sensing values; none writes a router, guard, pin
+or wake state. Nine of the original 17 two-vote paths remain with the model. At the default three-row bar the replay still finds 0 candidates; at two
+rows it drops from 13 to 9.
 
-On 2026-12-04, `src/mishe_tauftauf/redmi10_accel.py` reached two unanimous `ordinary` answers (0.86/0.76). It is a read-only coverage reader for the Redmi10 acceleration stream, like the already-ruled `redmi10_stream.py`. An exact-path System 0 rule settles both rows, including one below-threshold escalation, with no disagreement, flip, stale row or missing commit. It writes no router, guard, pin or wake state.
+On 2026-12-04, `src/mishe_tauftauf/redmi10_accel.py` reached two unanimous `ordinary` answers (0.86/0.76). It is a read-only coverage reader for the
+Redmi10 acceleration stream, like the already-ruled `redmi10_stream.py`. An exact-path System 0 rule settles both rows, including one below-threshold
+escalation, with no disagreement, flip, stale row or missing commit. It writes no router, guard, pin or wake state.
 
-A further pass the same day settled `src/mishe_tauftauf/early_floor.py` as `dispatch-path` after Health's fresh commit `0942b570` gave it a second unanimous vote (0.99 on `9d07bf0c`, 0.91 on `0942b570`). The full-ledger replay newly settles 2 model rows and 0 escalations, with 0 System 0 flips, 0 stale rows and 0 new disagreements. That file bounds wake and dispatch memory, so the cautious dispatch label applies; the rule is exact, not a family. The fresh vote raised the uncovered two-vote count from nine to ten, and settling this file returns it to nine. At the default three-row bar the replay still finds 0 candidates; at two rows it drops from 10 to 9.
+A further pass the same day settled `src/mishe_tauftauf/early_floor.py` as `dispatch-path` after Health's fresh commit `0942b570` gave it a second
+unanimous vote (0.99 on `9d07bf0c`, 0.91 on `0942b570`). The full-ledger replay newly settles 2 model rows and 0 escalations, with 0 System 0 flips, 0
+stale rows and 0 new disagreements. That file bounds wake and dispatch memory, so the cautious dispatch label applies; the rule is exact, not a
+family. The fresh vote raised the uncovered two-vote count from nine to ten, and settling this file returns it to nine. At the default three-row bar
+the replay still finds 0 candidates; at two rows it drops from 10 to 9.
 
 The full-ledger effect now prints `model escape choices` after
 `escalations settled`: an escalation the model refused to classify can be
@@ -267,9 +316,16 @@ read-only sibling of the already-ruled `household_features.py`). `duties.json`
 is the duty schedule itself, so it is not product code, but the rule is the
 file…
 
-A pass on 2026-12-01 (wake 21:3xZ) replayed the same 383 decided rows over 362 paths and found the same six two-vote candidates, but one of them — `tools/code_map_args.py` — had been deleted from the checkout when the code-map pilot was retired on 2026-11-21 (`1ed430c07`). A path that is no longer in the HEAD tree cannot receive future commits, so an exact-path rule for it settles nothing; the check now skips such candidates and names them in the report. The two-vote reading is therefore five live candidates, and the three-vote reading is still `commit_risk.py` alone, excluded by its two model escape choices.
+A pass on 2026-12-01 (wake 21:3xZ) replayed the same 383 decided rows over 362 paths and found the same six two-vote candidates, but one of them —
+`tools/code_map_args.py` — had been deleted from the checkout when the code-map pilot was retired on 2026-11-21 (`1ed430c07`). A path that is no
+longer in the HEAD tree cannot receive future commits, so an exact-path rule for it settles nothing; the check now skips such candidates and names
+them in the report. The two-vote reading is therefore five live candidates, and the three-vote reading is still `commit_risk.py` alone, excluded by
+its two model escape choices.
 
-A pass on 2026-12-02 (wake 01:3xZ) closed one open delivery observation and narrowed one observation gap in the replay. Delivery first: `3e820650f` (the retired-path skip) had been published but the live pin still named the older release, so the pinned release reported six candidates including the retired path while the checkout reported five and skipped it. The pin moved to release `7292fe63a385`, and the pinned and checkout reports became byte-identical, both skipping `tools/code_map_args.py`. Source is no longer ahead of the live consumer; the finding is resolved.
+A pass on 2026-12-02 (wake 01:3xZ) closed one open delivery observation and narrowed one observation gap in the replay. Delivery first: `3e820650f`
+(the retired-path skip) had been published but the live pin still named the older release, so the pinned release reported six candidates including the
+retired path while the checkout reported five and skipped it. The pin moved to release `7292fe63a385`, and the pinned and checkout reports became
+byte-identical, both skipping `tools/code_map_args.py`. Source is no longer ahead of the live consumer; the finding is resolved.
 
 Second, the replay only surfaced *escape* refusals. A below-threshold answer
 keeps the label the model did offer, and that label can contradict the rule
@@ -362,53 +418,93 @@ stays absent until System 0's input carries line counts.
 
 ### DM triage
 
-`src/mishe_tauftauf/dm_triage.py` keeps a System 0 pass over machine-addressed mail: a bracketed record tag and the fixed OnFailure sentence `failure.report` writes decide `fyi` and `action`; prose is left to the mind. The two templates live in `wall_text`, shared by reporter and matcher. The log is `.mishe-tauftauf/decision-log/dm-triage.jsonl`, written at the wake mail seam (`wake.py` `_execute`), never raising, with no consumer in dispatch.
+`src/mishe_tauftauf/dm_triage.py` keeps a System 0 pass over machine-addressed mail: a bracketed record tag and the fixed OnFailure sentence
+`failure.report` writes decide `fyi` and `action`; prose is left to the mind. The two templates live in `wall_text`, shared by reporter and matcher.
+The log is `.mishe-tauftauf/decision-log/dm-triage.jsonl`, written at the wake mail seam (`wake.py` `_execute`), never raising, with no consumer in
+dispatch.
 
 The System 1 question `dm-triage-class` was removed on 2026-11-18 for three measured reasons:
 
 - No consumer. Nothing in `src/`, `tests/`, `tools/`, `checks/` or `docs/` read its answer.
-- No outcome. Two attribution proxies failed (the containing wake's result; a message-level join over 301 rows). The message-level join inverted the classes, because naming a path reports on it as often as it requests work. `outcome` stayed null, so 0.70 was never calibrated.
+- No outcome. Two attribution proxies failed (the containing wake's result; a message-level join over 301 rows). The message-level join inverted the
+  classes, because naming a path reports on it as often as it requests work. `outcome` stayed null, so 0.70 was never calibrated.
 - Cost without benefit: 80 provider calls in 24 h, one per residual DM, on the critical path before the wake engine started.
 
-Do not re-add the model without an outcome that separates "the recipient had to act" from "the recipient knew something", and a consumer of the answer.
+Do not re-add the model without an outcome that separates "the recipient had to act" from "the recipient knew something", and a consumer of the
+answer.
 
 ### Per-start wake-needed gate
 
-The wake gate once asked a System 1 model on every wake start whether the wake had owed work. Measured 2026-11-16: `owed-work` precision was 43% against an always-wake base rate of 41%. The per-start call was removed. New rows in `decision-log/wake-gate.jsonl` keep `decision: null`. The System 0 `same_dossier_as_last` verdict (the dossier is the context packet a wake is handed, see [How a mind chooses](how-a-mind-chooses.md)) is the only gate signal. `wake-gate-live.jsonl` has no producer.
+The wake gate once asked a System 1 model on every wake start whether the wake had owed work. Measured 2026-11-16: `owed-work` precision was 43%
+against an always-wake base rate of 41%. The per-start call was removed. New rows in `decision-log/wake-gate.jsonl` keep `decision: null`. The System
+0 `same_dossier_as_last` verdict (the dossier is the context packet a wake is handed, see [How a mind chooses](how-a-mind-chooses.md)) is the only
+gate signal. `wake-gate-live.jsonl` has no producer.
 
-Gating signal and inbox wakes was measured and closed on 2026-11-19. Over 1,611 clean yielded starts, 170 of 562 signal wakes changed (30.2%), and no subgroup had both a near-zero changed rate and useful volume. `same_dossier_as_last` is true on 0 signal wakes. Intention wakes are the only class where a repeated dossier discriminates (3/50 changed), but a blanket skip loses productive rechecks, so they stay ungated too. Reopen only with a pre-wake field that leaves a skip-eligible subgroup with a near-zero changed rate and non-trivial volume, or a corrected rule that neither relies on same-dossier for signal wakes nor loses productive changed wakes.
+Gating signal and inbox wakes was measured and closed on 2026-11-19. Over 1,611 clean yielded starts, 170 of 562 signal wakes changed (30.2%), and no
+subgroup had both a near-zero changed rate and useful volume. `same_dossier_as_last` is true on 0 signal wakes. Intention wakes are the only class
+where a repeated dossier discriminates (3/50 changed), but a blanket skip loses productive rechecks, so they stay ungated too. Reopen only with a
+pre-wake field that leaves a skip-eligible subgroup with a near-zero changed rate and non-trivial volume, or a corrected rule that neither relies on
+same-dossier for signal wakes nor loses productive changed wakes.
 
-A run-length replay on 2026-12-09 tested the narrowest version of that corrected rule over the whole shadow ledger: a wake whose dossier is unchanged for the second, third or later consecutive time still changed or blocked in 9-11% of cases, and the rate does not fall as the run grows (`decision-log/wake-gate.jsonl`, `unchanged_runs` in `system1-savings`). For comparison, a wake whose dossier differs changed 44% of the time. A 10% loss rate is not a near-zero one, so no run-length threshold is gated either; the measurement stays in the savings report so a future rule can be judged against it.
+A run-length replay on 2026-12-09 tested the narrowest version of that corrected rule over the whole shadow ledger: a wake whose dossier is unchanged
+for the second, third or later consecutive time still changed or blocked in 9-11% of cases, and the rate does not fall as the run grows
+(`decision-log/wake-gate.jsonl`, `unchanged_runs` in `system1-savings`). For comparison, a wake whose dossier differs changed 44% of the time. A 10%
+loss rate is not a near-zero one, so no run-length threshold is gated either; the measurement stays in the savings report so a future rule can be
+judged against it.
 
-That 9-11% was read over every deep repeat, including wakes whose end row is missing or whose engine never settled, and those count as a loss although no settled wake could have done work. Read again on 2026-12-09 over settled wakes only, the deep band changed at about 0.26, not 0.09, and most of those settled repeats were `again` timer wakes, not signal or inbox wakes. So a deep run is not the near-zero-loss population the earlier reading suggested; the repeats are mostly a timer that keeps firing on a role whose work is not done. The report now keeps `bands` and a `settled_runs` split by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
+That 9-11% was read over every deep repeat, including wakes whose end row is missing or whose engine never settled, and those count as a loss although
+no settled wake could have done work. Read again on 2026-12-09 over settled wakes only, the deep band changed at about 0.26, not 0.09, and most of
+those settled repeats were `again` timer wakes, not signal or inbox wakes. So a deep run is not the near-zero-loss population the earlier reading
+suggested; the repeats are mostly a timer that keeps firing on a role whose work is not done. The report now keeps `bands` and a `settled_runs` split
+by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
 
-The same split by role shows why the pool is misleading. Of the settled deep repeats, `operator` settled 28 with 0 changed and `steward` 4 with 0, while `rust-plan` changed 6 of 8, `witness` 4 of 4 and `network` 4 of 8. A role whose plate is empty keeps re-waking on an unchanged dossier and yields `verified`; a role with open work changes or blocks. `settled_runs.by_role` records that per-role split, so any future rule is judged per role, never on the pooled 0.26.
+The same split by role shows why the pool is misleading. Of the settled deep repeats, `operator` settled 28 with 0 changed and `steward` 4 with 0,
+while `rust-plan` changed 6 of 8, `witness` 4 of 4 and `network` 4 of 8. A role whose plate is empty keeps re-waking on an unchanged dossier and
+yields `verified`; a role with open work changes or blocks. `settled_runs.by_role` records that per-role split, so any future rule is judged per role,
+never on the pooled 0.26.
 
-Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a deterministic activation, revert and reapply drill and a fresh review by a mind that did not author it.
+Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
+disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
+deterministic activation, revert and reapply drill and a fresh review by a mind that did not author it.
 
 ## The duty
 
 The `commit-risk` duty (hourly, `duties.json`) runs the advisory pass over recent commits:
 
 - GREEN: the pass ran. With the daily cap spent, residual commits are held and reported, which is not a fault.
-- UNKNOWN: the decision provider is not configured or unreadable, or residual commits stay unanswered while the daily cap has room (the service is failing).
+- UNKNOWN: the decision provider is not configured or unreadable, or residual commits stay unanswered while the daily cap has room (the service is
+  failing).
 
 The signal is advisory. A missing or failing decision service never stops work: the commit is read by a mind instead.
 
-The hourly duty pairs aged answers with outcomes in the same pass that records new ones, so the log does not decay as new rows arrive. A failed ledger write is reported in the signal detail (`outcome pairing unavailable`) and does not change the verdict: the advisory signal still stays GREEN. The standalone `--write` measurement stays opt-in for backfill and replay.
+The hourly duty pairs aged answers with outcomes in the same pass that records new ones, so the log does not decay as new rows arrive. A failed ledger
+write is reported in the signal detail (`outcome pairing unavailable`) and does not change the verdict: the advisory signal still stays GREEN. The
+standalone `--write` measurement stays opt-in for backfill and replay.
 
 ## Budget view
 
-The live budget pane (`SITE_HOME/operator/budget/budget_view.py`, looped by `budget_pane.sh`) shows the one live System 1 entry's daily call cap and spend under `SYSTEM ONE DECISION BUDGET`. It reads only `engine/budget.json` -> `routerai.decision`, which the budget producer writes from the decision provider's config and ledger. The view computes no budget: a missing, stale or malformed row reads UNKNOWN, STALE or MALFORMED and shows no live numbers, and it never reads or prints the provider key. `spend` is reserved decision cost from the ledger, not the shared RouterAI key balance; no rubles conversion is claimed.
+The live budget pane (`SITE_HOME/operator/budget/budget_view.py`, looped by `budget_pane.sh`) shows the one live System 1 entry's daily call cap and
+spend under `SYSTEM ONE DECISION BUDGET`. It reads only `engine/budget.json` -> `routerai.decision`, which the budget producer writes from the
+decision provider's config and ledger. The view computes no budget: a missing, stale or malformed row reads UNKNOWN, STALE or MALFORMED and shows no
+live numbers, and it never reads or prints the provider key. `spend` is reserved decision cost from the ledger, not the shared RouterAI key balance;
+no rubles conversion is claimed.
 
 
 ## Measured saving
 
-In plain words: a commit can be settled three ways. A rule settles it (System 0, no model call), a model answers it (System 1), or it goes to a mind to read. This section counts how often each happens over the last 24 hours, so a rule that takes work off the minds can be seen. The one number to read first is `rule_share`, the fraction settled with no model and no mind.
+In plain words: a commit can be settled three ways. A rule settles it (System 0, no model call), a model answers it (System 1), or it goes to a mind
+to read. This section counts how often each happens over the last 24 hours, so a rule that takes work off the minds can be seen. The one number to
+read first is `rule_share`, the fraction settled with no model and no mind.
 
-Moves down a rung are only useful if the load they removed is visible. The `system1-savings` signal reports a `rules` block from `decision-log/commit-risk.jsonl` for the trailing 24 hours: `system0` (commits a path or subject rule settled, split into `path_rule` and `subject_rule`), against `system1` (model answers) and `escalate` (a mind read the commit). `rule_share` is the fraction settled without a model or a mind. A row with `source: system0` is one the model and the mind did not take.
+Moves down a rung are only useful if the load they removed is visible. The `system1-savings` signal reports a `rules` block from
+`decision-log/commit-risk.jsonl` for the trailing 24 hours: `system0` (commits a path or subject rule settled, split into `path_rule` and
+`subject_rule`), against `system1` (model answers) and `escalate` (a mind read the commit). `rule_share` is the fraction settled without a model or a
+mind. A row with `source: system0` is one the model and the mind did not take.
 
-Rows outside the window and rows stamped more than 5 seconds in the future are skipped, not counted. Rows with a torn or non-numeric timestamp, a non-object row, or a `source` other than `system0`, `system1` or `escalate` are counted as `malformed`. A missing ledger reports null counts (`ledger: missing`), never a zero saving. An empty ledger reports zero counts and no share. A missing commit-risk ledger does not turn the duty UNKNOWN, because the wake numbers remain measured.
+Rows outside the window and rows stamped more than 5 seconds in the future are skipped, not counted. Rows with a torn or non-numeric timestamp, a
+non-object row, or a `source` other than `system0`, `system1` or `escalate` are counted as `malformed`. A missing ledger reports null counts (`ledger:
+missing`), never a zero saving. An empty ledger reports zero counts and no share. A missing commit-risk ledger does not turn the duty UNKNOWN, because
+the wake numbers remain measured.
 
 The signal also reports, per trigger class over the trailing 24 hours,
 `changed_by_trigger` and `changed_by_signal` (a wake co-firing on several
@@ -442,13 +538,20 @@ against window counts; its conclusion is unchanged, since the in-window sample i
 also about one wake in ten changed and too small to gate on.
 `projected_skip` still counts every same-dossier wake, so read the numbers together.
 
-Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts and how many wakes had an attributed commit or a registered artifact. Missing, malformed or mismatched receipts count as unknown. Before retiring a trigger, read the evidence behind its receipts and check for findings recorded only in walls or local notes.
+Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts
+and how many wakes had an attributed commit or a registered artifact. Missing, malformed or mismatched receipts count as unknown. Before retiring a
+trigger, read the evidence behind its receipts and check for findings recorded only in walls or local notes.
 
 ## Docs-naming seam (repo-change, System 0)
 
-`mishe_tauftauf.repo_change_docs.docs_naming()` answers which reader docs name a changed source path, from the changed paths alone. For each path it searches the reader corpus defined by `docs_tools.search_docs` (README.md and immediate `docs/*.md`, symlinks excluded) for three identifiers: the full relative path, the dotted module name for `src/` Python files, and the file stem. The stem is dropped when it is shorter than three characters or is a generic name (`__init__`, `readme`, `conftest`, `test`, `tests`, `docs`), because it would match nearly every doc. A hit must match the whole identifier, not a substring. A path with no hit is a complete negative, and an unreadable corpus raises rather than reporting a false no-hit.
+`mishe_tauftauf.repo_change_docs.docs_naming()` answers which reader docs name a changed source path, from the changed paths alone. For each path it
+searches the reader corpus defined by `docs_tools.search_docs` (README.md and immediate `docs/*.md`, symlinks excluded) for three identifiers: the
+full relative path, the dotted module name for `src/` Python files, and the file stem. The stem is dropped when it is shorter than three characters or
+is a generic name (`__init__`, `readme`, `conftest`, `test`, `tests`, `docs`), because it would match nearly every doc. A hit must match the whole
+identifier, not a substring. A path with no hit is a complete negative, and an unreadable corpus raises rather than reporting a false no-hit.
 
-This is evidence for a later rung, not a decision. The builtin `repo-change` duty (`duties.json`, every 900 s, `max_age` 2700 s) runs that seam for each changed path. It publishes the newest commit with per-subscriber deltas for `pub` and `docs`, calls no model and wakes no one itself.
+This is evidence for a later rung, not a decision. The builtin `repo-change` duty (`duties.json`, every 900 s, `max_age` 2700 s) runs that seam for
+each changed path. It publishes the newest commit with per-subscriber deltas for `pub` and `docs`, calls no model and wakes no one itself.
 
 `docs` is the one reader of the raw `repo-change` signal, so it wakes on every
 commit. `pub` listens on `repo-change-pub`, whose value is the newest commit in
@@ -463,4 +566,6 @@ checks/tests-only, and `checks/` counts as the `tools` area, so area alone woke
 system1 for every detector edit). A commit without a path list is judged by area
 alone.
 
-The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader (`system1` on `repo-change-system1`) gets the same command as a read-only refresh that moves no cursor.
+The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the
+current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader
+(`system1` on `repo-change-system1`) gets the same command as a read-only refresh that moves no cursor.

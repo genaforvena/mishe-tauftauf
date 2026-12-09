@@ -13,7 +13,8 @@ For a short journey through how a mind chooses and completes a piece of work,
 see [How a mind chooses what to do](how-a-mind-chooses.md).
 
 Mishe helps agents carry out recurring work in a shared codebase. It runs
-checks, wakes a role (a named kind of mind, such as `docs`; a wake starts one turn of its mind) when its attention is needed, and keeps the work visible in
+checks, wakes a role (a named kind of mind, such as `docs`; a wake starts one turn of its mind) when its attention is needed, and keeps the work
+visible in
 shared notes and code changes. Each running installation is a *plant*.
 
 For example, a check that reports a new problem can change a signal (a named
@@ -97,14 +98,31 @@ show more than one cause in that summary.
 
 The eight built-in signals are easy to misread from their names alone:
 
-- `dispatch` (a wake's recorded start, defined under [minds and wakes](#minds-and-wakes)) is RED when a wake stays open beyond the greater of the configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`, and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it bounds every route; an open wake inside the bound is GREEN.
-- `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the newest finished run decides; if no run has finished yet, the standing result stays.
-- `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a writer is GREEN.
-- `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
-- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's own memory, from `/proc/meminfo`) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux server, a terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` lets a spike be attributed). A reading that cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
-- `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is missing it is UNKNOWN, not the value of an older sample.
-- `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub (the publication role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
-- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm, not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
+- `dispatch` (a wake's recorded start, defined under [minds and wakes](#minds-and-wakes)) is RED when a wake stays open beyond the greater of the
+  configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of
+  grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
+  and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
+  bounds every route; an open wake inside the bound is GREEN.
+- `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
+  newest finished run decides; if no run has finished yet, the standing result stays.
+- `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a
+  writer is GREEN.
+- `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and
+  distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
+- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI
+  avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's
+  own memory, from `/proc/meminfo`) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux server, a
+  terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` lets a spike be attributed). A reading that
+  cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
+- `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is
+  missing it is UNKNOWN, not the value of an older sample.
+- `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub (the publication
+  role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that
+  deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in
+  [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
+- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
+  writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
+  not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
@@ -124,9 +142,14 @@ of the last hour's wall time that was analysed, and it reads UNKNOWN, not GREEN,
 when its heartbeat is missing, stale or stopped. Two analysis workers run because
 one could not keep up with the 7-second hop (measured median: 12.7 s per segment).
 
-A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before it installs the triggers. A hold is not a trip.
+A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
+called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
+it installs the triggers. A hold is not a trip.
 
-The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](#roles-and-live-views)) names the trip.
+The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units
+off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and
+the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](#roles-and-live-views)) names the
+trip.
 
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
@@ -151,7 +174,8 @@ A *mind* is a persistent identity for a role, such as Genome (which pushes `main
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
 recorded hand-back, with its result.
-Before a wake starts (its *dispatch*, defined below), the engine router (the step that picks which model runner may take a wake) must have at least one admitted candidate: a model runner it may pick for this wake.
+Before a wake starts (its *dispatch*, defined below), the engine router (the step that picks which model runner may take a wake) must have at least
+one admitted candidate: a model runner it may pick for this wake.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
@@ -160,7 +184,8 @@ A wake's *settlement* is its recorded close: the yield, or the failure that stan
 A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
 *engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The
 *soft deadline* is the time the engine is asked to finish by; the *hard cap* is an absolute ceiling, counted from the
-start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline does not apply at all: that run is cut at the soft deadline. The *idle gap* is how long the engine may go without
+start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline does not apply at all: that run is cut
+at the soft deadline. The *idle gap* is how long the engine may go without
 producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
 quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
 at most 3 distinct calls reads as a loop, and its output is not progress.
@@ -248,7 +273,8 @@ path. The plant answers each one where it can check it, and records rather than 
 
 ## Roles and live views
 
-This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a standing responsibility, such as
+This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
+standing responsibility, such as
 releases or reader docs, that one mind carries over time. A release is one committed snapshot of the
 code that the plant can run; delivery makes it the live one. Each area carries initiatives (one
 piece of work, followed from investigation to an observed result) through checks, delivery and
@@ -361,7 +387,8 @@ delivery path moves it. After the pin moves, a pane keeps running the code it lo
 restarted. A failed read in any window shows `View UNKNOWN` with the cause, and the window keeps
 following.
 
-Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs it as the `readings` duty every 600 seconds, and the renewal threshold is ten minutes (`RENEWAL_MAX_AGE_SECONDS`).
+Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs
+it as the `readings` duty every 600 seconds, and the renewal threshold is ten minutes (`RENEWAL_MAX_AGE_SECONDS`).
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current.
@@ -369,19 +396,24 @@ cannot make an old phone sample current.
 If the chat tape (the append-only message log) cannot be read in verified form, the latency readings that
 depend on it stay UNKNOWN rather than using a partial tape as evidence. Only machine-addressed mail in a
 fixed form gets a triage row in `decision-log/dm-triage.jsonl`; prose direct messages (DMs) are read by the
-mind itself. Claude subscription readings use the native local `/usage` command; when it omits the window lines, the collector reads the windows from a minimal Haiku call's rate limit event instead (see [quota acquisition](claude-quota.md)).
+mind itself. Claude subscription readings use the native local `/usage` command; when it omits the window lines, the collector reads the windows from
+a minimal Haiku call's rate limit event instead (see [quota acquisition](claude-quota.md)).
 
-A fresh GREEN budget (the spending reading, see [budget contract](budget-json-contract.md)) passes the budget check (the engine router's test of the current budget reading, run before each
+A fresh GREEN budget (the spending reading, see [budget contract](budget-json-contract.md)) passes the budget check (the engine router's test of the
+current budget reading, run before each
 wake) and allows spontaneous work on the role's normal routes. RED means the budget fails the check.
 UNKNOWN means a current budget reading is unavailable. In either case, a spontaneous wake (one the mind starts on its own
-initiative, not to answer a message or signal) requires a free route (a model that costs no paid inference) in that role's own roster (the candidate models
+initiative, not to answer a message or signal) requires a free route (a model that costs no paid inference) in that role's own roster (the candidate
+models
 the role may be routed to) with fresh ledger evidence (the append-only log of routing decisions and
-wake outcomes, see [budget contract](budget-json-contract.md)) and a free slot on that route (fewer running wakes there than its parallel cap, and not cooling off after a recent failure). At each
+wake outcomes, see [budget contract](budget-json-contract.md)) and a free slot on that route (fewer running wakes there than its parallel cap, and not
+cooling off after a recent failure). At each
 attempt the router checks the budget again, so a spontaneous wake stays on free routes and cannot spend
 paid inference while the budget stays RED or UNKNOWN. Messages, signal edges and requested follow-ups retain normal routing. See [quota
 acquisition](claude-quota.md).
 
-The camera sense and the floor plan (who is labelled in each room, and how each value is marked as given, measured, inferred, assumed or unknown) are described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-floor-plan).
+The camera sense and the floor plan (who is labelled in each room, and how each value is marked as given, measured, inferred, assumed or unknown) are
+described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-floor-plan).
 
 ## Work, authority, and delivery
 

@@ -1,6 +1,7 @@
 # Pin-delivery signal runbook
 
-The steps below read the `pin-delivery` signal when its reading is unclear. They were moved here from [Wall coordination](wall-coordination.md) so that the coordination rules stay readable.
+The steps below read the `pin-delivery` signal when its reading is unclear. They were moved here from [Wall coordination](wall-coordination.md) so
+that the coordination rules stay readable.
 
 When the check writes its reason to `signals/pin-delivery.detail`, read that file and the producer journal. Run
 `mishe signal show pin-delivery` for the effective reading. An

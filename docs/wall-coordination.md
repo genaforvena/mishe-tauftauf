@@ -11,24 +11,31 @@ Terms used below (wake, dossier and yield are defined in [How a mind chooses](ho
 - **Consumer**: a running unit or process that loads code through the pin.
 - **Dispatch lock**: the shared lock every running wake holds; delivery takes it exclusively.
 - **Fence**: the delivery's wait for running wakes to release the dispatch lock. The delivery view reports it as a stage.
-- **Delivery admission record**: the marker a delivery consumer writes under the dispatch lock while it activates or recovers a release. It keeps new engines from starting until the delivery finishes; an interrupted delivery keeps its record until someone reconciles it.
-- **Signal**: a declared reading that a check or producer publishes. Its state is `OK` while the reading is fresh and not `OK` otherwise. A verdict (GREEN, RED or UNKNOWN) is what a duty or view reports on it, and a fresh signal can still carry a RED verdict.
+- **Delivery admission record**: the marker a delivery consumer writes under the dispatch lock while it activates or recovers a release. It keeps new
+  engines from starting until the delivery finishes; an interrupted delivery keeps its record until someone reconciles it.
+- **Signal**: a declared reading that a check or producer publishes. Its state is `OK` while the reading is fresh and not `OK` otherwise. A verdict
+  (GREEN, RED or UNKNOWN) is what a duty or view reports on it, and a fresh signal can still carry a RED verdict.
 - **Duty**: a periodic check with a named resolver, such as `main-publication`.
 - **UNKNOWN**: a reading with no trustworthy evidence behind it, because the evidence is missing, stale or failed. It is never treated as green.
 - **Steward**: the role that keeps an area's work moving. Stewardship does not give exclusive permission to repair the area.
 - **Sweep**: the periodic pass that checks every waiting task and raises escalations.
 - **Escalation**: a one-time message sent when a waiting task is still open more than five minutes past its deadline.
 - **Wall**: the status page a role keeps for people, `SITE_HOME/walls/ROLE.md`; the section on walls below says what it holds.
-- **Mind and role**: a mind is one agent that holds a role (such as `genome` or `docs`); the role names its wall, charter and inbox. See [mesh.md](mesh.md).
-- **Genome**: the role that owns publication of `main` and the running release. It checks CI and live consumers; it does not grant permission to commit.
-- **Push lag**: how long the oldest commit on local `main` has waited to reach `origin/main`. The `push-lag` detector (`checks/push-lag.py`) goes RED past a quarter hour.
-- **Patch gate**: the checked path that applies a reviewed patch to the running release. Its module is `wall_patch` (`src/mishe_tauftauf/wall_patch.py`).
+- **Mind and role**: a mind is one agent that holds a role (such as `genome` or `docs`); the role names its wall, charter and inbox. See
+  [mesh.md](mesh.md).
+- **Genome**: the role that owns publication of `main` and the running release. It checks CI and live consumers; it does not grant permission to
+  commit.
+- **Push lag**: how long the oldest commit on local `main` has waited to reach `origin/main`. The `push-lag` detector (`checks/push-lag.py`) goes RED
+  past a quarter hour.
+- **Patch gate**: the checked path that applies a reviewed patch to the running release. Its module is `wall_patch`
+  (`src/mishe_tauftauf/wall_patch.py`).
 - **Intention**: a follow-up a mind scheduled for itself, with a due time or a signal condition (see [How a mind chooses](how-a-mind-chooses.md)).
 - **Activation**: restarting the consumers that load code through the pin, so they run a newly moved release.
 - **Revert**: moving the pin back to the previous committed release (`mishe release revert`). Re-pinning the new release does not count as a revert.
 
 Use one shared checkout and `main`. Authors check and commit their own scoped
-changes. The checkout's post-commit hook (a git script that runs after each commit) pushes it to `origin/main`; the `main-publication` duty is the fallback for a commit that skipped the hook. Genome checks CI and live consumers and does not grant permission to commit.
+changes. The checkout's post-commit hook (a git script that runs after each commit) pushes it to `origin/main`; the `main-publication` duty is the
+fallback for a commit that skipped the hook. Genome checks CI and live consumers and does not grant permission to commit.
 An area is stewardship, not exclusive repair authority. Coordinate actual
 concurrent edits, rather than waiting on an ownership label.
 
@@ -93,8 +100,10 @@ caused a unit restart or say whether the OOM was memcg-local. An unreadable coun
 leaves the source unknown. Each
 `initiatives-ROLE` duty evaluates one owner's checks. Those duties
 are listed by hand in `duties.json`;
-the register does not create them, so an owner with initiatives but no listed duty is not watched. The duty is RED while one is past due and not done, UNKNOWN when the
-register is missing or a check cannot be evaluated, and either state wakes the owner and is offered again until it clears. An initiative whose owner has no charter is skipped by that owner's duty and reported UNKNOWN only by the steward's duty. The
+the register does not create them, so an owner with initiatives but no listed duty is not watched. The duty is RED while one is past due and not done,
+UNKNOWN when the
+register is missing or a check cannot be evaluated, and either state wakes the owner and is offered again until it clears. An initiative whose owner
+has no charter is skipped by that owner's duty and reported UNKNOWN only by the steward's duty. The
 owner must be a real role, so a task never waits on someone who does not exist.
 
 For a point-in-time view of registered work, run
@@ -277,7 +286,8 @@ phase in the `event` field of `signals/moving-pin-delivery.json` to the complete
 release record. For a delivered commit, also confirm `runtime/current` points to
 that release. When the check cannot read or order the records or resolve
 `runtime/current` to the expected release directory, it writes the reason to
-`signals/pin-delivery.detail` and the producer journal. The step-by-step reading of the pin-delivery signal (`mishe signal show`, journal recipes, unit invocation IDs, freshness stamps) is in [the pin-delivery runbook](pin-delivery-runbook.md).
+`signals/pin-delivery.detail` and the producer journal. The step-by-step reading of the pin-delivery signal (`mishe signal show`, journal recipes,
+unit invocation IDs, freshness stamps) is in [the pin-delivery runbook](pin-delivery-runbook.md).
 
 Scheduler, dispatch, settlement, locking, protocol, authorization and delivery changes keep their
 deterministic activation, revert and reapply observations;
@@ -437,7 +447,9 @@ An old transient timer may also launch its service during the pin move. The
 final observation waits a bounded time for an active wrong-pin service to exit,
 then checks the inventory again; a wrong-pin queued timer or a failed inventory
 still fails the observation, and a service that stays wrong fails at the deadline.
-A module consumer (`-m mishe_tauftauf`) resolves its code through `PYTHONPATH` and must carry its pin there: blank `Environment` evidence stays in the inventory and fails the future-pin check whether the unit is queued or active. Direct-script units (`python3 -I <script>`) are legitimately unpinned and stay out of that gate; so are release-scoped review runs.
+A module consumer (`-m mishe_tauftauf`) resolves its code through `PYTHONPATH` and must carry its pin there: blank `Environment` evidence stays in the
+inventory and fails the future-pin check whether the unit is queued or active. Direct-script units (`python3 -I <script>`) are legitimately unpinned
+and stay out of that gate; so are release-scoped review runs.
 
 After every delivery, compare the units' `PYTHONPATH` with `runtime/current`: it
 should resolve to the release just delivered. A GREEN test or doctor does not prove
@@ -470,7 +482,9 @@ pipe `yield` into `tail`/`head` or put the heredoc after a pipe: the heredoc the
 last command of the pipe, `yield` reads empty stdin, and the wake ends with no receipt
 (health wake 21:06Z). Check the receipt afterwards instead of watching the pipe.
 Use `--continue` for concrete follow-through, `--again 2h` for a bounded return,
-or `--when signal:NAME=VALUE` for a real prerequisite. When waiting for a result, be event-first: add a probe signal with the change, yield `--when signal:NAME=VALUE`, and add `--again` only as the fallback; the pair is retired together when either fires. Name the signal and the fallback in the wall. `--artifact FILE` registers
+or `--when signal:NAME=VALUE` for a real prerequisite. When waiting for a result, be event-first: add a probe signal with the change, yield `--when
+signal:NAME=VALUE`, and add `--again` only as the fallback; the pair is retired together when either fires. Name the signal and the fallback in the
+wall. `--artifact FILE` registers
 a nonempty site-local evidence file. `--work-file FILE` records current structured
 readiness. A missing yield leaves an unknown effect to reconcile before replay.
 
@@ -493,7 +507,8 @@ unread inbox mail or a `ready` task in its work record. The yield says it clampe
 wait, and a clamped `--again` keeps its requested deadline as a separate recheck
 intention, so waking at the clamp does not retire the return the mind asked for.
 
-At yield the settle step also walks the signals you subscribe to that declare a `reoffer` (the repeat wake a signal asks for while its problem remains; see [Mesh](mesh.md#signals-and-recovery)).
+At yield the settle step also walks the signals you subscribe to that declare a `reoffer` (the repeat wake a signal asks for while its problem
+remains; see [Mesh](mesh.md#signals-and-recovery)).
 If one still reads RED or otherwise not-OK and you have not acknowledged its incident wait,
 it arms a `reoffer-NAME` intention for that signal's own reoffer interval: the wake returns
 because the signal is still not clear, not because a timer you set is stuck. A known
@@ -533,7 +548,8 @@ A yield also sets the idle pace. The default idle initiative returns in two hour
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready
 lane. With no ready lane it returns in thirty minutes only when the yield settled with
 `--result changed`; after `verified` or `blocked` it goes back to the two-hour pace, so a
-role whose wakes only confirm a flat dossier does not keep waking at the short pace. Spare capacity is fresh evidence: either a paid account whose 5h and 7d
+role whose wakes only confirm a flat dossier does not keep waking at the short pace. Spare capacity is fresh evidence: either a paid account whose 5h
+and 7d
 windows are FRESH, unexpired and at or above the spare floors (at least 10% of the 5h window
 and 5% of the 7d window remaining), or a free route still admitted in `routes.json` with a
 recent FREE reading in `engine/budget.json`. A free model has no account window, so an
