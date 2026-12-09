@@ -124,6 +124,12 @@ of every live and draft article, the account's own **published profile**, and
 the **canonical URL** and **cover image** of every article. The draft pre-flight
 reads the title and the tags as the fields they are, not as part of one body.
 
+A thread that cannot be read is UNKNOWN, never a pass, and the row says why. A
+draft whose article and comment paths all answer 404 while the listing still
+counts comments leaves `_reply_unreadable_draft=N` in its `unknown_reasons`
+(N is the listed count), and any comments that were read short of the count
+add `_reply_shortfall=N`.
+
 DEV shows the description on every card and in
 every link preview, and DEV freezes it at creation, so a corrected body keeps
 showing the sentence the description was written with; the publisher sends it
