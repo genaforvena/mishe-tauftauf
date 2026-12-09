@@ -1450,6 +1450,33 @@ def test_audio_line_stale_row_without_fresh_listener_stays_plain(tmp_path):
         assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
 
 
+def test_audio_line_names_measured_row_spacing_for_a_slow_cycle(tmp_path):
+    # Row t is the segment start and rows appear only when a cycle ends, so a 100 s age
+    # with rows 90 s apart is one slow cycle; without the spacing a reader cannot tell
+    # that from a listener that stopped.
+    t = NOW.timestamp()
+    rows = [{"t": t - 100 - 90 * i, "room": "livingroom", "status": "NO_HINT"} for i in range(5)]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "listener row 100 s old" in line and "rows 90 s apart here" in line
+
+
+def test_audio_line_omits_spacing_when_rows_are_fast_or_too_few(tmp_path):
+    t = NOW.timestamp()
+    fast = [{"t": t - 20 - 7 * i, "room": "livingroom", "status": "NO_HINT"} for i in range(5)]
+    assert "apart here" not in mt.audio_room_line(_audio_site(tmp_path / "fast", fast), NOW)
+    # Two rows have one gap, not a middle gap: cadence stays UNKNOWN, not assumed.
+    thin = [{"t": t - 100, "room": "livingroom", "status": "NO_HINT"},
+            {"t": t - 190, "room": "livingroom", "status": "NO_HINT"}]
+    line = mt.audio_room_line(_audio_site(tmp_path / "thin", thin), NOW)
+    assert "listener row 100 s old" in line and "apart here" not in line
+
+
+def test_row_cadence_is_the_median_gap_and_ignores_a_long_pause():
+    assert mt.row_cadence([0, 7, 14, 400, 407]) == 7
+    assert mt.row_cadence([0, 10, 30]) == 15  # even count: mean of the two middle gaps (10, 20)
+    assert mt.row_cadence([5, 5]) is None
+
+
 def test_model_from_site_adds_audio_line(tmp_path):
     t = NOW.timestamp()
     site = _audio_site(tmp_path, [{"t": t - 5, "room": "livingroom", "status": "NO_HINT"}])

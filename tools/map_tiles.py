@@ -48,6 +48,7 @@ CAMERA_ATTEMPT_FRESH_S = 900  # the bedroom capture duty's max_age
 CAMERA_ATTEMPT_TAIL_BYTES = 65536  # enough for recent derived status rows, never frames
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
+AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, name the measured row spacing
 AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
 AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hint count
 AUDIO_HINT_SCAN_BYTES = 24_000_000  # backward scan cap for the 7d hint count; the log grows ~2.2 MB/day
@@ -1536,6 +1537,8 @@ def audio_room_line(site, now):
     if start and not raw.startswith("\n"):
         lines = lines[1:]       # a partial first row is never a reading
     newest = oldest = speech = None
+    stamps = []
+
     hints = 0
     cutoff = now.timestamp() - AUDIO_HINT_WINDOW_S
     for line in lines:
@@ -1552,6 +1555,7 @@ def audio_room_line(site, now):
             newest = t
         if oldest is None or t < oldest:
             oldest = t
+        stamps.append(t)
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
         if row.get("status") == "HINT" and t >= cutoff:
@@ -1562,11 +1566,34 @@ def audio_room_line(site, now):
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
     rhythm = "; " + hint_count_clause(path, now)
+    # A row's t is its segment start and rows appear only when a cycle finishes, so a
+    # large age can be one slow cycle rather than a stalling listener. Give the measured
+    # spacing beside the age so a reader can tell the two apart instead of guessing.
+    cadence = row_cadence(stamps)
+    slow = ""
+    if cadence is not None and age > AUDIO_CADENCE_MIN_AGE_S:
+        slow = "; rows %.0f s apart here" % cadence
     if speech is None:
-        return "audio livingroom: no speech in last %s; listener row %s old%s" % (
-            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), rhythm)
-    return "audio livingroom: speech %s ago; listener row %s old%s (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(age), rhythm)
+        return "audio livingroom: no speech in last %s; listener row %s old%s%s" % (
+            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), slow, rhythm)
+    return "audio livingroom: speech %s ago; listener row %s old%s%s (not a person claim)" % (
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(age), slow, rhythm)
+
+
+def row_cadence(stamps):
+    """Median gap between consecutive listener rows, or None with fewer than three rows.
+
+    The tail is a few rows of an append-only log; a median ignores the one long pause the
+    listener takes while a slow cycle runs. Too few rows to have a middle gap is UNKNOWN,
+    never an assumed cadence.
+    """
+    ordered = sorted(stamps)
+    gaps = [b - a for a, b in zip(ordered, ordered[1:]) if b >= a]
+    if len(gaps) < 2:
+        return None
+    gaps.sort()
+    mid = len(gaps) // 2
+    return gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2
 
 
 def hint_count_clause(path, now):
