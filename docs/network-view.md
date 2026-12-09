@@ -254,6 +254,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   that moves from one host to the other between probes is therefore variance on that one proxy
   leg, not a routing split between hosts. Both hosts slow in one row means the shared leg was slow
   right then; one host slow alone means that single request was slow.
+  Where a big reconnect really goes (measured 2026-12-09 on the retained rows and live repeats): a
+  connect over 300 ms usually IS the first name lookup, which curl counts inside the connect
+  (lookup 290-370 ms of a 370 ms connect in the 12-09 rows; the lookup is the tunneled resolver's
+  leg). Rarely it is the TCP path itself: about 70 connects in 3.6 days over 300 ms with no lookup
+  to explain them (up to 7.3 s on 11-26). With a cached name the connect is 1-2 ms whether or not
+  the handshake that follows is slow.
   It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
   weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
   cannot set its own reference. The displayed span names the baseline rows actually used; the other
