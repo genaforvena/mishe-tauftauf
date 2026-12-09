@@ -20,6 +20,8 @@ a separate, tested repository; the network file is `~/.config/bssh/home.net`.
 - Reading, listing and running ordinary read-only commands is fine. Writing is for a scratch folder
   of your own on the machine (`~/bssh-test`), unless a task names a path.
 - No installs, no `sudo`, no passwords, no audio, no changes to settings, nothing destructive.
+- The router and the phones are outside this on purpose: wake units set `BSSH_SKIP=router,note3,redmi10`, so
+  a session never mounts them even if they are listed in the network file. Do not unset it.
 - Only members of the `home` network. The router, phones, other people's devices and anything
   not listed by `bssh show home` stay outside this: ask through the network mind and the
   existing rules.
