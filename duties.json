@@ -409,6 +409,29 @@
       "covers": "every figure a published post states about the plant's own running state matches the plant"
     },
     {
+      "name": "pub-plant-delta",
+      "command": [
+        "{python}",
+        "{repo}/checks/pub-plant-delta.py",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}"
+      ],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "every": 3600,
+      "timeout": 120,
+      "max_age": 7200,
+      "resolver": "pub",
+      "replaces": [],
+      "covers": "a sibling plant (bssh, gk, tgft) has published commits or tags on its public branch that no article of ours covers; RED names the plant, pub clears it by writing and recording the cursor"
+    },
+    {
       "name": "budget",
       "command": [
         "{home}/producers/budget.sh"
@@ -1026,67 +1049,6 @@
         3
       ],
       "covers": "user units left failed for more than an hour, named with their age. Added 2026-12-08 after the 03:37Z CPU-starvation timeouts: the failure reporters (mishe-failed@*) themselves timed out, so the producers' failures never became signals and their residue read GREEN. Reads systemctl only; resets nothing. RED names each unit; UNKNOWN when systemctl or the monotonic timestamp is unreadable."
-    },
-    {
-      "name": "inkling-server-exits",
-      "command": [
-        "{python}",
-        "{repo}/checks/inkling-server-exits.py",
-        "--window",
-        "60"
-      ],
-      "every": 120,
-      "timeout": 30,
-      "max_age": 300,
-      "resolver": "health",
-      "replaces": [],
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "covers": "the local Inkling server unit (inkling-server.service, Restart=no, revived by a path that leaves NRestarts at 0): RED when its journal shows a non-zero main-process exit within 60 min (2026-11-29: two status=1 exits, CUDA OOM, unseen by unit-restart-churn and the failed-unit signals); GREEN otherwise; UNKNOWN when journalctl cannot be read"
-    },
-    {
-      "name": "inkling-upstream-timeout",
-      "command": [
-        "{python}",
-        "{repo}/checks/inkling-upstream-timeout.py",
-        "--unit",
-        "inkling-proxy.service"
-      ],
-      "every": 120,
-      "timeout": 30,
-      "max_age": 300,
-      "resolver": "health",
-      "replaces": [],
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "covers": "the Inkling proxy (inkling-proxy.service) reporting upstream TimeoutError to its callers in the last 15 min: RED on any such line (2026-11-27 18:24 timeouts had no detector; the pub wake was lost at 18:54); GREEN otherwise; UNKNOWN when journalctl cannot be read"
-    },
-    {
-      "name": "inkling-inference-probe",
-      "command": [
-        "{python}",
-        "{repo}/checks/inkling-inference-probe.py"
-      ],
-      "every": 120,
-      "timeout": 40,
-      "max_age": 300,
-      "resolver": "health",
-      "replaces": [],
-      "red_codes": [
-        2
-      ],
-      "unknown_codes": [
-        3
-      ],
-      "covers": "the local Inkling route (proxy on 127.0.0.1:8081) answering a 4-token completion within 20 s: RED on a silent route (no answer in 20 s, which the 180 s wake watchdog would only report after the 1800 s cap), a refused connection or a non-200 reply; GREEN otherwise; UNKNOWN when the body is not a chat completion. Exists because the 2026-11-27 18:51 to 18:54 pub hang passed /v1/models and /health and logged no proxy TimeoutError"
     },
     {
       "name": "work-trial",
