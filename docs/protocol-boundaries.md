@@ -161,8 +161,12 @@ Which files count as callers of a changed name is decided by
 `wall_patch._reference_index`. A file counts when it `from`-imports the name, reaches
 it as an attribute of a package submodule (`early_floor._own_cgroup` after
 `from mishe_tauftauf import early_floor`), or names it in an exact string constant
-(`monkeypatch.setattr(mod, "name", ...)`). A file that uses the bare name without
-importing it does not count.
+(`monkeypatch.setattr(mod, "name", ...)`). A bare `import <module>` of a repo-root
+corpus module counts the same way: a `tools/` script's `import frame_label as fl`
+(after its `sys.path` insert) binds `fl` to that module, so `fl.decide(...)` is a
+caller (added in 5ae9f12bf; 6695463cc keeps the full-name comparison). A dotted `import <module>.sub` of a repo-root
+module does not bind an alias. A file that uses the bare name without importing it
+does not count.
 
 Each changed name's call sites are sent as bounded windows (two lines either
 side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). A name with more
