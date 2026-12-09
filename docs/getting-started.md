@@ -134,8 +134,21 @@ own units or probes (for example the `wrapper`, the launcher the `mishe` command
 `systemctl --user list-units 'mishe*'` shows them. Units are named under `--prefix`
 (default `mishe`) and written to `--unit-dir` (default `~/.config/systemd/user`).
 
-- A host that already runs a plant must give a second plant its own `--prefix` and
-  `--unit-dir`. Otherwise its `sync` rewrites the first plant's units.
+- One prefix belongs to one site, and `sync` enforces it before writing. The
+  site home records its prefix in `plant.json`; the live unit directory
+  records which site owns each prefix in `mishe-plants.json`, under a lock
+  that also serialises concurrent syncs. A sync that would cross them is
+  refused with exit 2 and writes nothing, which is what the two real
+  crossings (2026-11-20, 2026-12-09) needed after the fact.
+- A second plant on the same host therefore gets its own `--prefix` and
+  `--unit-dir`. Its first sync must say `--claim-prefix`, because a new
+  prefix has no units to infer from; `--rebind-prefix` is the explicit
+  override for a prefix or site that really moved, and normal use never
+  needs it.
+- `mishe plants` lists the bindings in the unit directory and reports a
+  bound plant whose units name another site; `mishe plants --adopt` binds
+  unbound prefixes whose units agree on one site. `doctor` also goes RED on
+  such a mismatch.
 - `--no-slices` skips the systemd resource groups the units are otherwise placed in. Use it
   for scratch namespaces only.
 
