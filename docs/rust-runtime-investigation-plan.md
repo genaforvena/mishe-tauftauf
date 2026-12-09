@@ -1380,3 +1380,31 @@ dispatch (`mishe-records`) and `_role_fold` are still Python and are the
 larger part of the 2.73 CPU-s role read. Next: add the verify dispatch and the
 role projection to the prototype and diff the full role view digest against
 Python before proposing any tracked crate.
+
+### 10.110 The full role-view baseline: 2.26 CPU-s warm, and verification is store-bound not dispatch-bound (2026-12-09)
+
+Continuing 10.109 toward the full-view contract. The frozen tape copy
+(274,166,838 bytes) was paired with a snapshot home whose `records/` is a
+hardlink farm of the live store, so the `mishe-records` child resolves.
+
+- Python fold-only on the frozen tape (`entries(verify_records=False)` ->
+  `_role_fold` -> `_role_view`): 310,777 entries, view 2,166 entries
+  (control 2,081, inbox 12, recent 12, sources 65, yield yes), entries digest
+  `3970f07d597418bb`, **view digest `2a884084be2b0aa5`**, parse 1.707 +
+  fold 0.656 = **2.363 CPU-s**, 756 MB peak RSS.
+- Python full verified role read on the live tape with the warm verified
+  store (`role_entries('rust-plan', _force_full=True)`): view 2,166,
+  view digest `16e6b219a23518e1` (the tape grew past the 04:17Z frozen copy),
+  **2.256 CPU-s**, 66 MB peak RSS.
+- A cold verification pass over the frozen tape with an empty verified store
+  did not finish in 900 s and was killed (`(no output)`, load ~8). Record
+  verification reads whole record files; its cost is dominated by the
+  verified-store state, not by per-entry dispatch.
+
+Conclusion: the differential contract for a Rust slice is the fold-only view
+digest on a frozen tape plus the live verified view digest as the consumer
+observation; verification stays in `mishe-records` and is not a Rust target.
+The warm live read is already 2.26 CPU-s, so a slice must beat the framing +
+entry construction + fold share (2.36 CPU-s measured here, on a loaded host)
+without owning verification. Next: role fold in the prototype, diff against
+`2a884084be2b0aa5`.
