@@ -1559,3 +1559,29 @@ Two results from one live-tape run (`chat.log`, 310,854 entries).
 
 Still not a tracked live crate: no caller, and the natural-prose regex's
 non-ASCII case folding is an open limit (CONTRACT.md).
+
+### 10.114 Role-cache hits still fold the whole appended tail, and the Rust fold now matches Python's Unicode address edges (2026-12-09)
+
+- **Cost premise corrected.** `_load_role_cache` only hashes the 4 KiB prefix
+  guard and then folds `cached["tail"] + 1 .. size` (`feed.py:1287-1294`), so
+  a cache HIT still pays for every entry appended since the cache was written.
+  `chat.log` is 274,604,041 bytes and 310,859 entries; the newest role cache
+  was at 09:16:43Z at tail 310,859, and the last 82 entries alone are
+  2,137,995 bytes (mean entry 883 B). The 08:39Z measurement showed 52 caches,
+  all HITs, and the live reading is 0.11-0.17 CPU-s only when nothing was
+  appended; the per-entry fold of the tail is the cost a Rust fold removes,
+  with no cache MISS needed.
+- **Addressing edges closed.** The prototype's `first_line` cut only at
+  `\n`, while `wall_text.first_line` is `splitlines()[0]`; it compared case
+  ASCII-only, while `re.IGNORECASE` also folds `\u017f`/`\u212a` (and `\u131`/
+  `\u130` for `i`); and its `\w` lookahead used Rust's `is_alphanumeric`,
+  which differs from Python's `\w` on 11,171 code points (mostly combining
+  marks Rust counts as alphabetic). Fixed: a generated 744-range table of
+  Python's own `\w` above ASCII, the splitlines break set, and the `re`
+  case-fold extras. New test `unicode_addressing_matches_python` holds rows
+  computed by `wall_text.addressed`.
+- **Corpus rerun.** The 52 cached roles on the live tape: view size and
+  `view_digest` identical to Python for every role after the fixes.
+
+Still not a live caller: the next requirement is a committed snapshot and the
+moving-pin path for the fold in `role_entries`, with a fresh review.

@@ -32,8 +32,13 @@ be explained by a Python change or fixed here.
 
 ## Known limits
 
-- Case-insensitive matching is ASCII. Python's IGNORECASE also folds a few
-  non-ASCII letters (for example the Kelvin sign and long s); no tape row
-  exercises them, and a row that does will be a golden failure.
+- The address forms reproduce Python's semantics for the edges that were
+  observed: `first_line` cuts at every `str.splitlines` break, case folding adds
+  the four code points `re` folds beyond ASCII (`\u017f`, `\u212a`, `\u131`,
+  `\u130`), and the `\w` lookahead uses a generated table of Python's own `\w`
+  ranges (744 ranges above ASCII; Rust's `is_alphanumeric` differs on 11,171
+  code points, mostly combining marks). The golden test
+  `unicode_addressing_matches_python` holds rows computed by
+  `wall_text.addressed`.
 - Not wired to any live caller. Running the Rust fold in the live read needs a
   committed snapshot, the moving-pin path and a fresh review of the live path.
