@@ -538,28 +538,28 @@ def _run_units(args, home: Path, now: float) -> int:
         if report.linked:
             print("linked " + ", ".join(report.linked))
         return 0
-    report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers)
+    doctor_report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers)
     from . import plant_lock as _plants
     if Path(args.unit_dir).resolve() == live_units:
         for problem in _plants.problems(Path(args.unit_dir)):
-            report.state = "RED"
-            report.problems.append(problem)
+            doctor_report.state = "RED"
+            doctor_report.problems.append(problem)
     from . import release_promotion
     for problem in release_promotion.probe_problems(home, cfg.unit_dir, now=now, prefix=cfg.prefix):
-        report.state = "RED"
-        report.problems.append(problem)
+        doctor_report.state = "RED"
+        doctor_report.problems.append(problem)
     for duty in duties.load(source_repo):
         if duty["resolver"] not in roles:
-            report.state = "RED"
-            report.problems.append(f"duty {duty['name']}: resolver role {duty['resolver']!r} has no charter")
+            doctor_report.state = "RED"
+            doctor_report.problems.append(f"duty {duty['name']}: resolver role {duty['resolver']!r} has no charter")
     top = subprocess.run(["git", "-C", str(home.parent), "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True)
     if top.returncode == 0 and Path(top.stdout.strip()).resolve() == home.parent:
         tracked = subprocess.run(["git", "-C", str(home.parent), "ls-files", "--", home.name],
                                  capture_output=True, text=True)
         if tracked.returncode or tracked.stdout.strip():
-            report.state = "RED"
-            report.problems.append("HOLD local-plant-in-git: remove staged or tracked site files from the index")
+            doctor_report.state = "RED"
+            doctor_report.problems.append("HOLD local-plant-in-git: remove staged or tracked site files from the index")
         else:
             print("PASS local plant out of Git")
     if (home / "chat.log").exists():                   # the tape is the record; unreadable means not GREEN
@@ -599,16 +599,16 @@ def _run_units(args, home: Path, now: float) -> int:
             if cycle_runs > expected_runs * FEED_VERIFY_STALL_FACTOR:
                 when = (f"last completed cycle {now - cycle_done:.0f}s ago" if cycle_done
                         else "no cycle has completed yet")
-                report.state = "RED"
-                report.problems.append(
+                doctor_report.state = "RED"
+                doctor_report.problems.append(
                     f"chat.log: feed-verify-stalled: {cycle_runs} runs without covering the "
                     f"{cycle_entries}-entry tape this cycle began with (expected <={expected_runs}); "
                     f"{when}; the tape is outgrowing verification")
             write_json(stamp_path, {"cursor": cursor, "verified_at": cycle_done,
                                     "cycle_runs": cycle_runs, "cycle_entries": cycle_entries})
         except FeedError as exc:
-            report.state = "RED"
-            report.problems.append(f"chat.log: feed-corrupt: {exc}")
+            doctor_report.state = "RED"
+            doctor_report.problems.append(f"chat.log: feed-corrupt: {exc}")
     if ("doctor" in signal_store.registry(home) and not getattr(args, "no_observe", False)
             and not os.environ.get("MISHE_WAKE_KEY")):
         # The meta-signal: a doctor that stops running ages out to UNKNOWN on schedule.
@@ -620,13 +620,13 @@ def _run_units(args, home: Path, now: float) -> int:
         # inside one: a wake's own `doctor` (a reproduction, a post-cleanup recheck) is never
         # liveness, and publishing from it is what flapped the signal and woke health a second time
         # (2026-11-15 22:06Z RED -> 22:08Z GREEN, both published by the health wake's own probes).
-        signal_store.observe(home, "doctor", "GREEN" if report.state == "GREEN" else "RED",
-                             now=now, source="doctor", reason=doctor_reason(report))
+        signal_store.observe(home, "doctor", "GREEN" if doctor_report.state == "GREEN" else "RED",
+                             now=now, source="doctor", reason=doctor_reason(doctor_report))
         armmod_arm(home)
-    print(report.state)
-    for problem in report.problems:
+    print(doctor_report.state)
+    for problem in doctor_report.problems:
         print(f"  {problem}")
-    return {"GREEN": 0, "RED": 1}.get(report.state, 3)
+    return {"GREEN": 0, "RED": 1}.get(doctor_report.state, 3)
 
 
 DOCTOR_REASON_LIMIT = 400
