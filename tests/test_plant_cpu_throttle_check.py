@@ -109,11 +109,20 @@ def _sample(periods, throttled, usage):
 
 
 def test_cpu_count_adds_headroom_to_the_line():
-    # 100 s of CPU over 60 s on a 16-CPU machine: the quota binds while the plant is idle-ish.
+    # 100 s of CPU over 60 s on a 16-CPU machine with no quota: the machine count is the budget.
     code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000),
                                  160.0, cpus=16)
     assert code == 2
-    assert "used 1.7 of 16 cpus (10%)" in line
+    assert "used 1.7 of 16.0 cpus (10%)" in line
+
+
+def test_headroom_uses_the_slice_quota_when_it_is_below_the_machine():
+    # The 2026-12-09 live shape: 3.3 cpus used on 16 host cpus under a 4.5-cpu slice quota.
+    # The share against the real budget is 73%, not the 20% the host count printed.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 198_000_000), 160.0,
+                                 cpus=16, quota="450000 100000", pressure={"some": 20.0, "full": 12.0})
+    assert code == 2
+    assert "used 3.3 of 4.5 cpus (73%)" in line
 
 
 def test_no_cpu_count_keeps_the_line_unchanged():
@@ -193,7 +202,7 @@ def test_binding_quota_with_saturated_slice_is_fail_without_pressure_stall():
     code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 270_000_000), 160.0,
                                  cpus=16, quota="450000 100000", pressure={"some": 6.0, "full": 5.0})
     assert code == 2
-    assert "used 4.5 of 16 cpus" in line
+    assert "used 4.5 of 4.5 cpus" in line
     assert "100% of its 4.5-cpu quota" in line
     assert "mis-sized ceiling" not in line
 

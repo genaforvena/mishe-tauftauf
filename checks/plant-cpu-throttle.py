@@ -8,8 +8,9 @@ fact. This check reads the cumulative cpu.stat counters of the plant slice and r
 the share of enforcement periods in which the quota bound, measured between this run
 and the previous one. It reports cpu.max from the same sample because the configured
 quota can change independently of the stored sample history, and, when it is told the
-machine's CPU count, the slice's average CPU use next to that count: a quota that binds
-while the slice uses far less than the machine has is mis-sized, not overloaded.
+machine's CPU count, the slice's average CPU use next to its real budget (the smaller of
+that count and the quota): a quota that binds while the slice uses far less than its
+budget is mis-sized, not overloaded.
 
 State: one JSON file (--state) holding the previous sample. The first run, a stale
 previous sample, or counters that went backwards are UNKNOWN, never GREEN.
@@ -300,7 +301,12 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     if isinstance(used, int) and isinstance(before, int) and used >= before:
         avg = (used - before) / 1e6 / gap
     if cpus and avg is not None:
-        line += f"; used {avg:.1f} of {cpus} cpus ({avg / cpus:.0%})"
+        # The slice's real budget is its quota when that is below the machine's count: the
+        # 2026-12-09 reading said "3.3 of 16 cpus (20%)" while mishe.slice's CPUQuota=450%
+        # (4.5 cpus) was bound 39% of periods -- 73% of the budget, not 20%.
+        limit = quota_cpus(quota)
+        budget = min(cpus, limit) if limit is not None else cpus
+        line += f"; used {avg:.1f} of {budget:.1f} cpus ({avg / budget:.0%})"
     if pressure:
         line += (f"; cpu.pressure full avg10 {pressure.get('full', 0.0):.1f}% "
                  f"some avg10 {pressure.get('some', 0.0):.1f}%")
