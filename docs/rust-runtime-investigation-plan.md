@@ -1342,3 +1342,42 @@ compare a Rust one-pass reader design (frame parse + verify dispatch +
 projection) against this 2.73 CPU-s baseline when the guard allows a
 cgroup-capped build outside the checkout.
 
+
+### 10.109 The Rust one-pass reader prototype matches Python's view digest at ~2.3x less CPU (2026-12-09)
+
+The previous wake was cut at the hard cap after writing
+`artifacts/rust-plan-20261107/reader-scratch/` (186-line `main.rs`, built
+binary) but before recording any number. Reconcile first: no commit was made
+(HEAD carried only peers' commits), the checkout was clean apart from the
+pre-existing untracked `uv.lock`, and its `sed -i ... /dev/null` calls edited
+nothing. The prototype was re-run from scratch on a frozen copy of the live
+tape (274,166,838 bytes, `/tmp/snap-home/chat.log`) so both readers saw the
+same bytes.
+
+- Python, `feed.Feed(home).entries(verify_records=False)`: 310,777 entries,
+  1,453 CPU-s ... i.e. **1.453 CPU-s** (a repeat measured 1.31-1.62 across the
+  loaded host).
+- Rust prototype `direct` mode (read the tape, frame it, parse the header,
+  build the entry structs, no `mishe-tape` child): 310,777 entries,
+  body_bytes 242,940,377, **0.36-0.39 s parse** plus 0.19-0.29 s file read,
+  0.59-0.65 s total, on three repeats.
+
+The digest is the contract: an FNV-1a 64 fold of `sequence` (LE u64) and
+then `timestamp`, `source`, `body` each UTF-8 bytes plus a NUL separator is
+`3970f07d597418bb` from both readers over all 310,777 entries. Independent
+byte check: `mishe-tape frames` reports total body bytes 242,940,377, equal
+to the Rust prototype's count and to Python's UTF-8 byte sum (the Python
+body *character* sum is 242,633,949; 18,996 entries carry non-ASCII).
+
+Two prototype defects were found and fixed only in the scratch crate, which
+is evidence, not committed code: it counted the frame newline as body on
+`.-`-terminated entries (299,799 of 310,777 bodies do not end in LF), giving
+243,240,176 instead of 242,940,377; and it had no digest at all. Both were
+caught by the cross-reader comparison, which is why the digest, not the entry
+count, is the acceptance criterion.
+
+Scope: this measures framing plus entry construction only. Verification
+dispatch (`mishe-records`) and `_role_fold` are still Python and are the
+larger part of the 2.73 CPU-s role read. Next: add the verify dispatch and the
+role projection to the prototype and diff the full role view digest against
+Python before proposing any tracked crate.
