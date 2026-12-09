@@ -168,6 +168,22 @@ def test_red_codes_are_declared_per_producer(home):
     assert store.read(home, "devto", now=NOW).value == "RED"
 
 
+def test_declared_green_code_observes_green_and_the_unit_succeeds(home):
+    # dispatch-wait AMBER (exit 1): a live state, not a fault. Before green_codes it failed the unit (exit 2),
+    # and OnFailure raised the failed-service signal RED.
+    script = "print('dispatch-wait AMBER'); import sys; sys.exit(1)"
+    assert producers.run(home, "devto", [PY, "-c", script], now=NOW, timeout=10, green_codes=(1,)) == 0
+    assert store.read(home, "devto", now=NOW).value == "GREEN"
+    assert (home / "signals" / "devto.detail").read_text().startswith("dispatch-wait AMBER")
+
+
+def test_an_undeclared_exit_one_is_still_a_crash(home):
+    producers.run(home, "devto", [PY, "-c", "pass"], now=NOW, timeout=10)
+    assert producers.run(home, "devto", [PY, "-c", "import sys; sys.exit(1)"], now=NOW + 5, timeout=10,
+                         green_codes=(3,)) == 2
+    assert store.read(home, "devto", now=NOW + 5).state == "UNKNOWN"
+
+
 def test_declared_unknown_code_succeeds_and_leaves_signal_to_age(home):
     producers.run(home, "devto", [PY, "-c", "pass"], now=NOW, timeout=10)
     before = (home / "signals" / "devto.json").read_bytes()

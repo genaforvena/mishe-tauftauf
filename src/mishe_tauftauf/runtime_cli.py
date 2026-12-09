@@ -214,6 +214,7 @@ def register(sub) -> None:
     p.add_argument("name"); p.add_argument("--timeout", type=float, default=120)
     p.add_argument("--red-codes", default="2", help="exit codes that mean RED (default 2)")
     p.add_argument("--unknown-codes", default="none", help="exit codes that mean stale or missing input: UNKNOWN, unit succeeds")
+    p.add_argument("--green-codes", default="none", help="exit codes that mean a live non-fault state: GREEN, unit succeeds")
     p.set_defaults(cmd=[])
     p = add("produce"); p.add_argument("name")
     inbox = add("inbox").add_subparsers(dest="inbox_command", required=True)
@@ -374,7 +375,8 @@ def run(args) -> int:
             faulthandler.register(_signal.SIGTERM, file=sys.stderr, all_threads=True, chain=True)
             code = producers.run(home, args.name, command, now=now, timeout=args.timeout,
                                 red_codes=tuple(int(c) for c in args.red_codes.split(",") if c != "none"),
-                                unknown_codes=tuple(int(c) for c in args.unknown_codes.split(",") if c != "none"))
+                                unknown_codes=tuple(int(c) for c in args.unknown_codes.split(",") if c != "none"),
+                                green_codes=tuple(int(c) for c in args.green_codes.split(",") if c != "none"))
             armmod.arm(home, scheduler=scheduler(home))
             return code
         elif args.signal_command == "retire":

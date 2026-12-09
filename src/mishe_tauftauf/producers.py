@@ -119,7 +119,8 @@ def _floor_held(home, name: str):
             wake_memory.record_guard(Path(home) / "signals" / f"{name}.memory.json", guard)
 
 
-def run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=()) -> int:
+def run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=(),
+        green_codes=()) -> int:
     # The "ran" line is printed before the tail (heartbeat, detail write, observation, guard stop, exit).
     # Under load that tail took 12-43 s on producers whose check took 3-43 s, and systemd's start timeout
     # then killed a run that had already reported exit=0. This line times the whole call so the tail is measured.
@@ -127,12 +128,13 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
     try:
         with _floor_held(home, name):
             return _run(home, name, command, now=now, timeout=timeout,
-                        red_codes=red_codes, unknown_codes=unknown_codes)
+                        red_codes=red_codes, unknown_codes=unknown_codes, green_codes=green_codes)
     finally:
         print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
 
-def _run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=()) -> int:
+def _run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=(),
+         green_codes=()) -> int:
     detail = Path(home) / "signals" / f"{name}.detail"
     detail.parent.mkdir(parents=True, exist_ok=True)
     # A timer run and an explicit/manual run can overlap. A shared scratch path lets either
@@ -161,6 +163,11 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
         scratch.unlink(missing_ok=True)
         raise
     ran(f"exit={code}")
+    if code in green_codes:
+        # A declared live state that is not a fault (dispatch-wait AMBER: a promotion waiting 15-45 min). The check
+        # ran and said so: observe GREEN and let the unit succeed. The detail keeps the state for a reader.
+        # Without this an AMBER exit was treated as a crash, the unit failed and OnFailure raised a RED signal.
+        code = 0
     # Cadence heartbeat: the producer completed a run. A declared unknown exit leaves the
     # reading untouched, so without this the freshness stamp ages and coverage reports a missed cadence
     # for a producer that ran on time and said its input is stale.
@@ -465,10 +472,11 @@ def load(home, *, python: str, declared=None, register: bool = True) -> list:
         timeout = item.get("timeout", 120)
         red = ",".join(str(c) for c in item.get("red_codes", [2])) or "none"
         unknown = ",".join(str(c) for c in item.get("unknown_codes", [])) or "none"
+        green = ",".join(str(c) for c in item.get("green_codes", [])) or "none"
         if item.get("builtin"):
             command = base + ["produce", name]
         else:
             command = base + ["signal", "run", name, "--timeout", str(timeout), "--red-codes", red,
-                              "--unknown-codes", unknown, "--"] + list(item["command"])
+                              "--unknown-codes", unknown, "--green-codes", green, "--"] + list(item["command"])
         found.append(units.Producer(name=name, command=command, every_seconds=item["every"], timeout=timeout + 30))
     return found
