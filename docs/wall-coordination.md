@@ -152,7 +152,7 @@ dumps. Update it while you work, not only at yield.
 `mishe wall outcome --owner ROLE --kind accepted --file NOTES --evidence PATH`
 records an evidenced contribution. Other kinds include `blocker-resolved`,
 `blocker-retired` and `hypothesis-changed`. Unchanged reconciliation is not an
-outcome. Local evidence belongs under the resolved site home; reusable code and
+outcome. Local evidence belongs under `SITE_HOME` (the ignored site directory, see [the mesh overview](mesh.md)); reusable code and
 book explanations belong in tracked files.
 
 ## Committing and requesting delivery
