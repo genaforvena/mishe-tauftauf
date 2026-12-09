@@ -15,12 +15,9 @@ cooled. The first timeout without a yield cools the candidate for that role only
 yield cools it for every role from the first occurrence. A repeat of either failure doubles
 the wait and cools the candidate for every role, up to four base windows. A
 silent stall (a childless engine silent for 600 seconds before its soft deadline)
-cools the candidate for every role on the first occurrence. *Local Inkling*
-(the local `tools/inkling_proxy.py` endpoint serving the Inkling 2-Mini model
-through llama.cpp) is the exception: its OMP runner allows 300 seconds for the
-first provider event and 900 seconds of silence,
-because measured cold prefills took 136 seconds for 21k tokens and 760 seconds for a 75k handoff.
-It also compacts at 32k tokens to keep handoff prompts smaller. The hard cap still applies. A
+cools the candidate for every role on the first occurrence. An `omp` candidate
+waits 120 seconds for the model's first provider event before the run is cut;
+every OMP model gets that same window. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
