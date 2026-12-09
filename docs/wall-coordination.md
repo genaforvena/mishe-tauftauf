@@ -533,10 +533,14 @@ carries it. Renew with a fresh observation and a new TTL; clear the disposition 
 answer no longer holds.
 
 `signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
-the current reading's turn. A newer event under the same RED therefore needs a new answer;
-an older disposition cannot inherit the new incident. Operator-parked role records remain
-valid across turns because they describe continuing absence, not a one-incident answer. Yield
-settlement applies the same rule before replacing a fresh reoffer with a disposition recheck.
+the current reading's *turn*: the newest edge of the incident still standing, not the
+newest edge of any state. An UNKNOWN edge after a RED does not end that incident (UNKNOWN
+means "not measured", not recovery), so a disposition answers the turn it was written for
+even when an UNKNOWN edge is newer. A newer event under the same RED is a new incident and
+needs a new answer; an older disposition cannot inherit it. Operator-parked role records
+remain valid across incidents because they describe continuing absence, not a
+one-incident answer. Yield settlement applies the same rule (`signal_store.turn_at`)
+before replacing a fresh reoffer with a disposition recheck.
 The `signal-coverage` report also counts expired known dispositions sitting on
 currently healthy registered signals, printed as `expired-known-on-healthy-signal`
 (the count `expired_healthy_dispositions`, up to eight names). It is a hygiene
