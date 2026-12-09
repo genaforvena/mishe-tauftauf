@@ -11,7 +11,8 @@ it, check whether their changes did anything, and say plainly when they do not k
 them keep going, a few minutes at a time, for days.
 
 It is a way of working you plant in a repository and watch grow, and the repository it was written
-in is the first thing it looks after. **Jump to:** [Quick start](#quick-start) ·
+in is the first thing it looks after. One running installation is a **plant**.
+**Jump to:** [Quick start](#quick-start) ·
 [Documentation](docs/README.md) · [Limits](#limits)
 
 ## How it works
