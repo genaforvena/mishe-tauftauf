@@ -409,6 +409,29 @@
       "covers": "every figure a published post states about the plant's own running state matches the plant"
     },
     {
+      "name": "pub-plant-delta",
+      "command": [
+        "{python}",
+        "{repo}/checks/pub-plant-delta.py",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}"
+      ],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "every": 3600,
+      "timeout": 120,
+      "max_age": 7200,
+      "resolver": "pub",
+      "replaces": [],
+      "covers": "a sibling plant (bssh, gk, tgft) has published commits or tags on its public branch that no article of ours covers; RED names the plant, pub clears it by writing and recording the cursor"
+    },
+    {
       "name": "budget",
       "command": [
         "{home}/producers/budget.sh"
