@@ -234,3 +234,75 @@ def test_a_leaf_under_half_its_high_is_not_named(tmp_path):
 
 def test_an_unreadable_slice_is_unmeasured_not_no_throttle(tmp_path):
     assert "unmeasured" in mod.throttled_units_detail(tmp_path / "missing")
+
+
+def sibling(root, name, anon, file=0, swap=0, high=0, current=None, leaf=None, leaf_anon=0):
+    """A slice cgroup directory with the files ``sibling_pressure`` reads."""
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "memory.stat").write_text(f"anon {anon}\nfile {file}\n", encoding="utf-8")
+    (d / "memory.swap.current").write_text(f"{swap}\n", encoding="utf-8")
+    (d / "memory.events").write_text(f"low 0\nhigh {high}\nmax 0\n", encoding="utf-8")
+    (d / "memory.current").write_text(f"{current if current is not None else anon + file}\n", encoding="utf-8")
+    if leaf:
+        l = d / leaf
+        l.mkdir()
+        (l / "memory.stat").write_text(f"anon {leaf_anon}\nfile 0\n", encoding="utf-8")
+        (l / "cgroup.procs").write_text("1234\n", encoding="utf-8")
+    return d
+
+
+def test_sibling_pressure_ranks_by_anon_plus_swap_not_current(tmp_path):
+    # 2026-12-09 23:16Z: mishe.slice held 14.06 GiB current but 9.67 of it was clean file cache,
+    # while tgft.slice held 2.76 GiB anon. Ranking by current would blame ours for pressure it
+    # does not cause; anon plus swap is the bytes that force reclaim.
+    slice_ = sibling(tmp_path, "mishe.slice", anon=2_680_000_000, file=9_400_000_000)
+    sibling(tmp_path, "tgft.slice", anon=2_960_000_000, file=2_400_000_000, swap=200_000_000)
+    rows = mod.sibling_pressure(tmp_path)
+    assert [r["slice"] for r in rows] == ["tgft.slice", "mishe.slice"]
+    assert rows[1]["current"] > rows[0]["current"]
+    assert slice_.name == "mishe.slice"
+
+
+def test_top_sibling_pressure_names_the_leader_with_its_biggest_unit(tmp_path):
+    root = tmp_path / "user@1000.service"
+    sibling(root, "mishe.slice", anon=1, leaf="mishe-plants.slice", leaf_anon=10)
+    sibling(root, "tgft.slice", anon=5_000_000_000, leaf="tgft-train.slice", leaf_anon=4_000_000_000)
+    sibling(root, "app.slice", anon=100, leaf="magnitude-server.service", leaf_anon=50)
+    detail = mod.top_sibling_pressure_detail(root, [], NOW)
+    assert "tgft.slice 4.7GiB anon" in detail
+    assert "top tgft-train.slice 3.7GiB anon" in detail
+    assert "top magnitude-server.service 0.0GiB anon" in detail
+    assert "mishe.slice" in detail  # ours is named too, not only the neighbours
+
+
+def test_sibling_pressure_skips_an_unreadable_slice_rather_than_counting_zero(tmp_path):
+    root = tmp_path / "user@1000.service"
+    sibling(root, "mishe.slice", anon=1)
+    (root / "broken.slice").mkdir()
+    (root / "broken.slice" / "memory.current").write_text("123\n", encoding="utf-8")
+    rows = mod.sibling_pressure(root)
+    assert [r["slice"] for r in rows] == ["mishe.slice"]
+
+
+def test_top_sibling_pressure_is_unmeasured_without_a_readable_tree(tmp_path):
+    assert "unmeasured" in mod.top_sibling_pressure_detail(tmp_path / "missing", [], NOW)
+
+
+def test_reclaim_rate_is_median_and_peak_of_consecutive_samples():
+    recent = [{"event": "slow", "at": NOW - 100, "slice_mem_high": 1000},
+              {"event": "slow", "at": NOW - 90, "slice_mem_high": 1500},
+              {"event": "slow", "at": NOW - 80, "slice_mem_high": 2500}]
+    # (50 + 100) / 2 = 75: the median of the two pair rates, not the second pair.
+    assert mod.reclaim_rates(recent, NOW) == {"median": 75.0, "max": 100.0}
+
+
+def test_reclaim_rate_skips_a_pair_too_far_apart_or_reset():
+    # A 20 min gap and a counter reset must not become a rate: the first averages a burst
+    # to nothing, the second is negative.
+    far = [{"event": "slow", "at": NOW - 1200, "slice_mem_high": 0},
+           {"event": "slow", "at": NOW - 10, "slice_mem_high": 9000}]
+    reset = [{"event": "slow", "at": NOW - 100, "slice_mem_high": 5000},
+             {"event": "slow", "at": NOW - 90, "slice_mem_high": 10}]
+    assert mod.reclaim_rates(far, NOW) == {}
+    assert mod.reclaim_rates(reset, NOW) == {}

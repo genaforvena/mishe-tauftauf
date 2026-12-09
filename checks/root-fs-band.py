@@ -203,8 +203,145 @@ def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE
     more = f" and {len(rows) - 3} more" if len(rows) > 3 else ""
     return f"; throttled under slice: {named}{more}"
 
+SIBLING_TOP_N = 3
+"""How many sibling slices the pressure line names: one line, so only the leaders are useful."""
 
-def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
+RELAIM_RATE_PAIR_MAX_S = 600
+"""Longest gap between two probe samples still used for a reclaim rate (median gap 31 s, p90 615 s)."""
+
+
+def user_service_slice() -> Path:
+    """The user service cgroup that holds every sibling slice, found above our own slice."""
+    here = plant_slice()
+    for parent in here.parents:
+        if parent.name.startswith("user@") and parent.name.endswith(".service"):
+            return parent
+    raise OSError(f"no user@*.service ancestor above {here}")
+
+
+def _cgroup_kib(path: Path, keys: tuple[str, ...]) -> dict[str, int]:
+    """Flat-key counters from a cgroup file, e.g. ``anon`` from memory.stat; missing keys are absent."""
+    out: dict[str, int] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 2 and parts[0] in keys:
+            try:
+                out[parts[0]] = int(parts[1])
+            except ValueError:
+                continue
+    return out
+
+
+def _largest_leaf(slice_dir: Path, depth: int = 3) -> tuple[str, int] | None:
+    """(name, anon bytes) of the deepest live cgroup under ``slice_dir`` with the most anonymous memory."""
+    best: tuple[str, int] | None = None
+    frontier = [(slice_dir, 0)]
+    while frontier:
+        cur, level = frontier.pop()
+        if level:
+            try:
+                live = bool((cur / "cgroup.procs").read_text().split())
+            except OSError:
+                live = False
+            anon = _cgroup_kib(cur / "memory.stat", ("anon",)).get("anon", 0)
+            if live and (best is None or anon > best[1]):
+                best = (cur.name, anon)
+        if level >= depth:
+            continue
+        try:
+            frontier.extend((child, level + 1) for child in cur.iterdir()
+                            if child.is_dir() and (child / "memory.stat").exists())
+        except OSError:
+            continue
+    return best
+
+
+def sibling_pressure(base: Path) -> list[dict]:
+    """Each slice under ``base`` ranked by resident plus swapped bytes, with its reclaim and biggest unit.
+
+    ``memory.current`` alone names the wrong slice: careful reclaim leaves mostly clean page cache,
+    which costs no pressure (2026-12-09 23:16Z: mishe.slice 14.06 GiB current, 9.67 of it file while
+    anon was 2.68). Anonymous memory and swap are the bytes that force reclaim, so they rank, and
+    ``memory.events`` high beside them says how hard the slice was throttled. Unreadable slices are
+    skipped, never counted as zero.
+    """
+    rows = []
+    for entry in sorted(base.iterdir()):
+        if not entry.is_dir() or not (entry / "memory.current").exists():
+            continue
+        stats = _cgroup_kib(entry / "memory.stat", ("anon", "file"))
+        if "anon" not in stats:
+            continue
+        try:
+            swap_now = int((entry / "memory.swap.current").read_text().strip())
+        except (OSError, ValueError):
+            swap_now = 0
+        high = _cgroup_kib(entry / "memory.events", ("high",)).get("high", 0)
+        try:
+            current = int((entry / "memory.current").read_text().strip())
+        except (OSError, ValueError):
+            continue
+        rows.append({"slice": entry.name, "anon": stats["anon"], "file": stats.get("file", 0),
+                     "swap": swap_now, "high": high, "current": current,
+                     "leaf": _largest_leaf(entry)})
+    return sorted(rows, key=lambda r: r["anon"] + r["swap"], reverse=True)
+
+
+def reclaim_rates(records: list[dict], now: float) -> dict[str, float]:
+    """Plant-slice memory.high event rate per second from consecutive slow-probe samples in the window.
+
+    The counter is hierarchical and cumulative, so a rate is a delta between two samples, not a
+    level. Pairs further apart than ``RELAIM_RATE_PAIR_MAX_S`` are skipped: the median gap is 31 s
+    but the p90 is 615 s, and a rate over a quiet hour would average a burst to nothing.
+    """
+    samples = sorted((r for r in records if r.get("event") == "slow"
+                      and isinstance(r.get("at"), (int, float))
+                      and isinstance(r.get("slice_mem_high"), int)
+                      and now - r["at"] < stall.RATE_WINDOW_S), key=lambda r: r["at"])
+    rates = []
+    for left, right in zip(samples, samples[1:]):
+        gap = right["at"] - left["at"]
+        delta = right["slice_mem_high"] - left["slice_mem_high"]
+        if 0 < gap <= RELAIM_RATE_PAIR_MAX_S and delta >= 0:
+            rates.append(delta / gap)
+    if not rates:
+        return {}
+    rates.sort()
+    mid = len(rates) // 2
+    median = rates[mid] if len(rates) % 2 else (rates[mid - 1] + rates[mid]) / 2
+    return {"median": median, "max": rates[-1]}
+
+
+def top_sibling_pressure_detail(base: Path | None = None, records: list[dict] | None = None,
+                                now: float | None = None) -> str:
+    """Name the slices that hold the host's pressure, ours included, or say it is unmeasured.
+
+    A neighbour slice's reclaim appears in the host PSI medians without any owner, so this line
+    reads the sibling slices directly. It is context, not proof: the band is a probe count, so the
+    line says which slices hold the memory, and a given slow probe still needs its own attribution.
+    """
+    try:
+        rows = sibling_pressure(base or user_service_slice())
+    except OSError as exc:
+        return f"; top pressure under user service: unmeasured ({exc})"
+    if not rows:
+        return "; top pressure under user service: unmeasured (no readable sibling slice)"
+    rates = reclaim_rates(records or [], now if now is not None else time.time())
+    rate = (f"; plant-slice memory.high rate {rates['median']:.0f}/s median {rates['max']:.0f}/s peak"
+            if rates else "; plant-slice memory.high rate unmeasured")
+    named = []
+    for r in rows[:SIBLING_TOP_N]:
+        leaf = f", top {r['leaf'][0]} {r['leaf'][1] / 2**30:.1f}GiB anon" if r["leaf"] else ""
+        named.append(f"{r['slice']} {r['anon'] / 2**30:.1f}GiB anon + {r['swap'] / 2**30:.1f}GiB swap "
+                     f"(high {r['high']}, {r['current'] / 2**30:.1f}GiB current{leaf})")
+    return "; top pressure under user service by anon+swap: " + "; ".join(named) + rate
+
+
+def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == stall.TARGET and isinstance(r.get("at"), (int, float))]
     if not seen:
         return 3, ["no root-filesystem probe records"]
@@ -214,7 +351,8 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
             f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now)
-            + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now))
+            + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
+            + top_sibling_pressure_detail(base, records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]
