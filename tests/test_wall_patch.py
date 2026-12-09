@@ -1843,3 +1843,27 @@ def test_bare_corpus_import_counts_as_a_module_alias(tmp_path):
     assert callers, context["modules"]
     assert "tools/frame_label_tick.py:3" in "\n".join(
         context["modules"][label]["text"] for label in callers)
+
+
+def test_total_caller_cap_keeps_room_for_later_symbols(tmp_path, monkeypatch):
+    # CALLER_SITES is per symbol. Three broad changed names at 200 windows each
+    # fill CONTEXT_TOTAL_BYTES and every later imported definition is omitted
+    # (measured: 5130e26a omitted 17 modules, 6 callers truncated). The total cap
+    # keeps the request under the real byte ceiling and names each shortened symbol.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_many.py").write_text(
+        "from mishe_tauftauf import example\n" + "".join(f"print(example.WEDGE_LIMIT, {n})\n" for n in range(5)))
+    old = "WEDGE_LIMIT = 3\n"
+    new = "WEDGE_LIMIT = 4\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    monkeypatch.setattr(wall_patch, "CALLER_SITES", 5)
+    monkeypatch.setattr(wall_patch, "CALLER_TOTAL_SITES", 3, raising=False)
+    context = wall_patch.symbol_context(home, record)
+    assert context["modules"]["callers:WEDGE_LIMIT"]["text"].count("tests/test_many.py:") == 3
+    assert "callers:WEDGE_LIMIT" in context["truncated"]

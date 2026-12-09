@@ -368,6 +368,7 @@ each omission named. The gate refuses mandatory evidence above the ceiling
 before the model call.
 """
 CALLER_SITES = 200  # 7fd9252b's changed `main` has 109 sites: truncated at 60 (context_complete false, review unknown), complete at 200 for 15 KB more of a 1.75 MB request
+CALLER_TOTAL_SITES = 600  # windows summed across all changed names: CONTEXT_TOTAL_BYTES (640_000) is the real ceiling, so a per-symbol cap of 200 let three broad names alone fill it and omit imported definitions
 CALLER_RADIUS = 2
 RESOLVE_HOPS = 2
 
@@ -757,6 +758,7 @@ def symbol_context(home, record):
         if refs:
             index[rel] = refs
     split = {}
+    windowed = 0  # windows across every symbol: a per-symbol cap alone let a broad changed name spend the whole budget
     for symbol in sorted(changed):
         windows, sites = [], 0
         for rel, refs in index.items():
@@ -768,12 +770,13 @@ def symbol_context(home, record):
                 lines = split[rel] = split_lines(corpus[rel])
             sites += len(hits)
             for line in hits:
-                if len(windows) < CALLER_SITES:
+                if len(windows) < CALLER_SITES and windowed < CALLER_TOTAL_SITES:
+                    windowed += 1
                     low, high = max(0, line - CALLER_RADIUS), line + CALLER_RADIUS + 1
                     windows.append(f"{rel}:{line + 1}\n" + "\n".join(lines[low:high]))
         if windows:
             callers.append((f"callers:{symbol}", caller_source, "\n---\n".join(windows)))
-            if sites > CALLER_SITES:
+            if sites > len(windows):
                 truncated.append(f"callers:{symbol}")
         elif symbol in removed:
             # A removed name with no surviving reference is evidence, not silence:

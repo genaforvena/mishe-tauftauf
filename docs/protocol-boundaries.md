@@ -169,12 +169,16 @@ module does not bind an alias. A file that uses the bare name without importing 
 does not count.
 
 Each changed name's call sites are sent as bounded windows (two lines either
-side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). A name with more
-sites keeps only the first ones and is named in `truncated`, which makes
-`context_complete` false; at 60 the changed `main` of 7fd9252b had 109 sites and
-its review came back `unknown`, while 200 sites fit the same request budget. The
-cap is a count of windows, not bytes, so the request-size pruning above still
-applies after it.
+side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). Across all
+changed names at most `CALLER_TOTAL_SITES` (600) windows are kept: the total is
+what `CONTEXT_TOTAL_BYTES` actually pays for, and with only the per-symbol cap
+three broad names filled it while every later imported definition was omitted
+(measured on the 5130e26a review: 17 modules omitted, 6 caller labels
+truncated). A name that keeps fewer windows than its sites is named in
+`truncated`, which makes `context_complete` false; at 60 the changed `main` of
+7fd9252b had 109 sites and its review came back `unknown`, while 200 sites fit
+the same request budget. The caps count windows, not bytes, so the request-size
+pruning above still applies after them.
 
 Each changed entry also carries its full after-text beside the diff
 when the file is at most `MAX_CHANGED_AFTER_TEXT_BYTES` (131 072 bytes, raised from
