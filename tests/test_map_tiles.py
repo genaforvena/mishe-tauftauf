@@ -1398,6 +1398,21 @@ def test_bedroom_quiet_line_omits_contrast_when_living_room_unknown(tmp_path):
     assert "living room quietest" not in line
     assert "bedroom quietest at 03Z" in line
 
+def test_bedroom_quiet_line_contrast_tail_is_age_then_living_hour(tmp_path):
+    # Guards the argument order: once the living-room hour (02Z) filled the
+    # "%.1f h old" slot and the sub-hour age filled "%02dZ", so the line read
+    # "living room quietest at 00Z ... newest 2.0 h old" from a helper that
+    # returned 02Z. A sub-hour age makes the two values distinguishable.
+    bedroom = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                 "activity": 0.001 if h == 3 else (0.05 if h == 6 else 0.01)}
+                for h in range(24)] * 2)
+    living = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                "activity": 0.001 if h == 2 else 0.02}
+               for h in range(24)] * 2)
+    line = mt.bedroom_quiet_line(_quiet_site_two_rooms(tmp_path, bedroom, living), NOW)
+    assert "newest 0.8 h old" in line
+    assert "living room quietest at 02Z" in line
+
 
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"

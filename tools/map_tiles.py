@@ -1250,15 +1250,18 @@ def bedroom_quiet_line(site, now):
                                                   min(map(len, by_hour_days.values())),
                                                   "" if min(map(len, by_hour_days.values())) == 1 else "s")
     living = _living_room_quietest_hour(site, now)
+    # The tail order must match the format: newest age, then the living-room hour.
+    # Swapping them once printed "living room quietest at 00Z ... newest 2.0 h old"
+    # from a helper that returned 02Z, because ".1f" consumed the hour (2) and
+    # "%02dZ" consumed the age. A test with a sub-hour age catches the swap.
+    newest_h = (now - max(dated_usable)).total_seconds() / 3600.0
     if living is not None and living != quiet_h:
         return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old; living room quietest at %02dZ) — rhythm, not a person claim"
                 % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-                   sum(len(v) for v in by_hour.values()), rhythm, depth, living,
-                   (now - max(dated_usable)).total_seconds() / 3600.0))
+                   sum(len(v) for v in by_hour.values()), rhythm, depth, newest_h, living))
     return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
-               sum(len(v) for v in by_hour.values()), rhythm, depth,
-               (now - max(dated_usable)).total_seconds() / 3600.0))
+               sum(len(v) for v in by_hour.values()), rhythm, depth, newest_h))
 
 
 def _priors_artifact(site, now):
