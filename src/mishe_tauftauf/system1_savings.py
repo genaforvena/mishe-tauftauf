@@ -39,6 +39,7 @@ import math
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 from . import state_files, yielding
 
@@ -110,7 +111,7 @@ def _projected_skip(history: list) -> tuple[list, int]:
     measured from its real previous wake. This is a projection over recorded starts, not a
     gate: nothing here skips a wake.
     """
-    last_by_role = {}
+    last_by_role: dict[str, Any] = {}
     eligible, forced = [], 0
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
@@ -145,9 +146,9 @@ def _unchanged_runs(history: list) -> dict:
     where deep repeats come from; a signal-triggered deep run is a different question from an
     ``again`` timer run and must not be pooled into one decision.
     """
-    state = {}
-    bands = defaultdict(lambda: [0, 0])
-    settled = [0, 0, Counter()]
+    state: dict[str, dict[str, Any]] = {}
+    bands: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
+    settled: list[Any] = [0, 0, Counter()]
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = state.get(role)
