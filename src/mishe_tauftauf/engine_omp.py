@@ -48,6 +48,9 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     return cmd + [f"@{prompt_file}"]
 
 
+LOCAL_PROVIDERS = frozenset({"inkling-local", "nanbeige-local", "ollama"})
+"""OMP providers served on this machine: they need no login and no API key."""
+
 _API_KEY_ENV = {
     "openrouter": "OPENROUTER_API_KEY",
     "opencode-go": "OPENCODE_API_KEY",
@@ -66,7 +69,7 @@ def credential_available(model: str, env: dict | None = None) -> bool:
     never read, returned, refreshed or placed in evidence.
     """
     provider = model_provider(model)
-    if provider in {"inkling-local", "ollama"}:
+    if provider in LOCAL_PROVIDERS:
         return True
     key_env = _API_KEY_ENV.get(provider)
     source = os.environ if env is None else env

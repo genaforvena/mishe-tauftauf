@@ -48,7 +48,7 @@ def test_omp_command_is_print_no_session(tmp_path):
     assert cmd[-1] == f"@{tmp_path / 'p.md'}"
 
 
-@pytest.mark.parametrize("model", ["inkling-local/inkling-2-mini", "ollama/local"])
+@pytest.mark.parametrize("model", ["inkling-local/inkling-2-mini", "nanbeige-local/nanbeige4.3-3b", "ollama/local"])
 def test_local_omp_provider_needs_no_credential(monkeypatch, model):
     monkeypatch.setattr(engine_omp.engine_boundary, "credential_store",
                         lambda _directory: pytest.fail("local provider read credential store"))
