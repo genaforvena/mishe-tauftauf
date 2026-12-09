@@ -69,8 +69,9 @@ periodic check that writes a signal is a *duty*, declared in `duties.json`. A
 signal that drifts on every sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one
-GREEN or RED reading over the units, the pin, the duties and the tape, and is the
-first command to run when a signal is `UNKNOWN` (see [Operating](operating.md)).
+GREEN or RED reading over the units, the pin, the duties' resolvers and the
+tape's records, and is the first command to run when a signal is `UNKNOWN`
+(see [Operating](operating.md)).
 
 A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
 `UNKNOWN` when there is no current reading, its source cannot be read, or a
