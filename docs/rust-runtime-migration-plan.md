@@ -2289,7 +2289,7 @@ A/B on the live tape before the port so the port's target is the *remaining*
 cost, not the pre-filter's cost.
 
 Limits: the composition claims are read from the pinned source
-(`src/mishe_tauftauf/feed.py:674`, `rust/mishe-records/src/envelope.rs:40`) and
+(`src/mishe_tauftauf/feed.py:918`, `rust/mishe-records/src/envelope.rs:40`) and
 the costs are §10.24–§10.26's, one tape, warm page cache. The framer's fact cost
 and the 1.4–1.9 payoff are predictions, not measurements; they are measured only
 after the port is built. Exactness of the framer's facts is acceptance-gated by
@@ -2339,7 +2339,7 @@ and reapply the strong gate requires.
 
 **The port's target shrinks by this much and no more.** The pre-filter removes
 only the *classifier's* copy of the body scan. The duplicate scan inside
-`_scan_snapshot`'s child filter (`feed.py:674`) is untouched, and on the snapshot
+`_scan_snapshot`'s child filter (`feed.py:918`) is untouched, and on the snapshot
 path the framer's facts would zero the classifier scan outright, so this
 ~0.1–0.18 CPU-s is an interim win the port partly subsumes. It stays live on the
 unverified fallback path — the writer's own `classify_outcomes` from
@@ -2388,7 +2388,7 @@ materialised snapshot of 299,621 entries, interleaved arms in one process under
 
 | deleted by Shape B | where it runs now | CPU-s (best of 2) |
 |---|---|---|
-| child-filter body scan over every entry | `feed.py:674` inside the paid `Feed.entries()` verification pass | 0.283 (196,348 hits) |
+| child-filter body scan over every entry | `feed.py:918` (then `feed.py:674`) inside the paid `Feed.entries()` verification pass | 0.283 (196,348 hits) |
 | classify scan + 191,578 record-head kind peeks | `classify_outcomes`, `entries` = all 299,621 | 1.158 |
 | — of which the peek alone | `records.KindIndex.kind` | ≈0.74 (peek 1.20–1.38 vs no-peek 0.63) |
 | stays: decode+load of the retained candidates | `classify_outcomes`, 4,771 survivors | 0.521 |
@@ -2441,7 +2441,7 @@ F <sequence> <reserved> <reference-lines> <sole-final> <single-line> <digest>
 It carries exactly the predicates the classifier and the child filter use to
 discard an entry without decoding it — `has_outcome_prefix(first_significant_line)`,
 `len(reference_lines)`, `sole_final_reference`, `len(lines) == 1` and
-`reference_digest(refs[0])` (`outcome_events.py:130-170`, `feed.py:674`) — so the
+`reference_digest(refs[0])` (`outcome_events.py:130-170`, `feed.py:918`) — so the
 consumer never computes them twice. The predicates are CPython `str` rules
 (`splitlines`, `lstrip` including the `\x1c`-`\x1f` extension, `REFERENCE_RE`
 fullmatch); `rust/mishe-tape/src/facts.rs` mirrors
