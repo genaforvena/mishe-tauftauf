@@ -538,7 +538,7 @@ def _reference_index(text, wanted, corpus_modules=()):
                         aliases.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if in_package(alias.name) or alias.name.split(".")[0] in corpus_modules:
+                if in_package(alias.name) or alias.name in corpus_modules:
                     # A bare `import pkg.sub` binds the root `pkg`; source_parts
                     # is for patched src/ paths and returns [] for dotted names.
                     # A tools/ script's `import map_tiles` binds that module the
