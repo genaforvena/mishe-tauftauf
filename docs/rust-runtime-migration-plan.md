@@ -2230,11 +2230,15 @@ through the `mishe-records` child and *verifies every referenced record*:
   record is in hand, so `classify_outcomes`' 196,341 `KindIndex.kind` peeks
   (0.70 CPU-s, §10.26) plus the whole-table `KindIndex` load duplicate a fact
   the paid read already had.
-- The child is fed only entries whose body Python pre-filters with
+- The child is fed only entries whose body Python pre-filters for a
+  `[record]` line: a body with no `"[record]"` substring is skipped, a marker
+  at column 0 (body start or right after a newline) needs no split, and every
+  other body takes
   `any(line.lstrip().startswith("[record]") for line in entry.body.splitlines())`
-  (`src/mishe_tauftauf/feed.py:674`) — a `splitlines()` of the body of all
-  299,586 entries, charged to `_scan_snapshot`'s 1.66 CPU-s Python glue, and
-  the same body scan `classify_outcomes` then repeats.
+  (`src/mishe_tauftauf/feed.py:918`, `_VerificationPass.verify`) — the
+  `splitlines()` of the body over the rest of the tape, charged to
+  `_scan_snapshot`'s 1.66 CPU-s Python glue, and the same body scan
+  `classify_outcomes` then repeats.
 - The snapshot path can only *succeed* when every `[record]`-bearing entry has
   exactly one valid, verifiable reference: the child returns `Fault::Verify`
   otherwise and `entries()` raises, so `_scan_snapshot` returns `None` and
