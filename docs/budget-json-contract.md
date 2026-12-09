@@ -299,7 +299,8 @@ only that file and computes nothing itself.
   candidate key is `pending` (UNKNOWN, never 0). A wake that times out or dies is counted, because that is where burn is
   highest.
 - **`per_mind`** is actual spend per role per model from the ledger, not a historic share
-  estimate. It replaces `budget_view.window_models`' "historic 6h share" column.
+  estimate. It replaces the "historic 6h share" column of the pre-cutover `budget_view.window_models`,
+  deleted with the 2026-11-12 render-only switch (step 3 below).
 - **`routing`** is `engine_router.assess(routes, live_status, cooling, now)` computed by
   the producer at write time, so the view and the router cannot disagree about the next
   selection.
