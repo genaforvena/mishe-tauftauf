@@ -337,20 +337,20 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
         # The helper holds the inherited slot until the supervisor ends it on
         # wrapper death. Under a loaded suite that kill can already have
         # happened, so a free slot is only acceptable when the helper is gone;
-        # a slot admitted while it lives would be the overlap bug.
+        # a slot admitted while it lives would be the overlap bug. A refusal
+        # must be slot occupancy, not a cooldown or policy deferral.
         if row["code"] == 0:
             assert not helper_alive()
         else:
-            assert "overlap" not in row["stdout"]
+            assert "all render slots occupied" in row["stdout"], row
         # The slot frees once the helper exits; under a loaded suite that can
         # take longer than a fixed sleep, so retry within a bounded deadline.
         cutoff = time.monotonic() + 10
         while True:
-            # The admitted attempt above ran at now=100 and starts a 30 s
-            # cooldown. The retry must start past that cooldown (131 > 100 + 30),
-            # then move with elapsed time. Starting at 100 let a quick marker
-            # leave the retry window (marker + 10 s) inside the cooldown; the
-            # loaded run then deferred with "pressure cooldown" at age 28 s.
+            # The retry must start past the 30 s cooldown that an admitted
+            # genome probe starts (cooldowns are per role). Starting at 100 let a
+            # quick marker leave the retry window (marker + 10 s) inside the
+            # cooldown; the loaded run then deferred with "pressure cooldown".
             row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=131 + time.monotonic() - started)
             if row["code"] == 0 or time.monotonic() > cutoff:
                 break
