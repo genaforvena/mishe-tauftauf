@@ -98,7 +98,8 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
         "run3": {"n": 1, "changed": 1, "changed_rate": 1.0},
     }
     assert out["unchanged_runs"]["settled_runs"]["run6+"] == {
-        "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {}}
+        "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {},
+        "by_role": {}}
 
 
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
@@ -138,6 +139,28 @@ def test_deep_run_settled_rate_excludes_unsettled_and_splits_by_trigger(tmp_path
     assert deep["settled"] == 1 and deep["changed"] == 0
     assert deep["unsettled"] == 1
     assert deep["by_trigger"] == {"intention": 1}
+    assert deep["by_role"] == {"x": {"settled": 1, "changed": 0, "changed_rate": 0.0}}
+
+
+def test_deep_run_role_split_separates_a_plate_empty_role_from_one_with_work(tmp_path):
+    # Two roles each run seven identical-dossier wakes: runs 6 and 7 are deep.
+    # "idle" settles verified both times; "busy" settles changed once and blocked once.
+    rows = []
+    for role, results in (("idle", ("verified", "verified")), ("busy", ("changed", "blocked"))):
+        for i in range(5):
+            rows += _wake(f"{role}-{i}", NOW - 900 + 10 * i, "intention:again", True, "verified")
+        for i, result in enumerate(results, start=5):
+            rows += _wake(f"{role}-{i}", NOW - 900 + 10 * i, "intention:again", True, result)
+    for row in rows:
+        row.setdefault("dossier_hash", "same")
+        row["role"] = row["key"].split("-")[0]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    by_role = out["unchanged_runs"]["settled_runs"]["run6+"]["by_role"]
+    # The pooled rate is 0.5, which alone would hide that one role never changed
+    assert by_role["idle"] == {"settled": 2, "changed": 0, "changed_rate": 0.0}
+    assert by_role["busy"] == {"settled": 2, "changed": 2, "changed_rate": 1.0}
 
 
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):

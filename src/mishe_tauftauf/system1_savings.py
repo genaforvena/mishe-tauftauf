@@ -144,11 +144,15 @@ def _unchanged_runs(history: list) -> dict:
     never settled: only a settled wake could have done work, so the rate is changed over
     settled, and the unsettled count stays visible as ``unsettled``. The trigger split shows
     where deep repeats come from; a signal-triggered deep run is a different question from an
-    ``again`` timer run and must not be pooled into one decision.
+    ``again`` timer run and must not be pooled into one decision. ``by_role`` splits the same
+    settled deep wakes by role: the pooled rate hides a bimodal population, where a role whose
+    plate is empty keeps re-waking verified while a role with open work changes or blocks, so a
+    rule is judged per role, never on the pool.
     """
     state: dict[str, dict[str, Any]] = {}
     bands: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     settled: list[Any] = [0, 0, Counter()]
+    by_role: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = state.get(role)
@@ -167,6 +171,8 @@ def _unchanged_runs(history: list) -> dict:
                 settled[1] += end.get("result") in ("changed", "blocked")
                 trigger = start.get("trigger")
                 settled[2][_trigger_class(trigger)] += 1
+                by_role[str(role)][0] += 1
+                by_role[str(role)][1] += end.get("result") in ("changed", "blocked")
             else:
                 settled[2]["unsettled"] += 1
         state[role] = {"ts": start["ts"], "hash": start.get("dossier_hash"), "run": run}
@@ -180,7 +186,10 @@ def _unchanged_runs(history: list) -> dict:
                 "changed_rate": _rate(settled[1], settled[0]),
                 "unsettled": settled[2]["unsettled"],
                 "by_trigger": dict(sorted((k, v) for k, v in settled[2].items() if k != "unsettled")),
-            }
+                "by_role": {role: {"settled": counts[0], "changed": counts[1],
+                                   "changed_rate": _rate(counts[1], counts[0])}
+                            for role, counts in sorted(by_role.items())},
+            },
         },
     }
 
