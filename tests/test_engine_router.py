@@ -16,7 +16,7 @@ from mishe_tauftauf.wake import (EngineExhausted, EngineNotStarted, EngineRateLi
 
 @pytest.fixture(autouse=True)
 def _available_omp_credentials(monkeypatch):
-    monkeypatch.setattr(router, "credential_available", lambda _model: True)
+    monkeypatch.setattr(router, "credential_available", lambda _model, _env=None: True)
 
 
 NOW_MS = 1_792_712_432_000
@@ -181,7 +181,7 @@ def test_admission_none_is_read_only(tmp_path, monkeypatch):
 
 def test_admission_skips_omp_provider_without_credential(tmp_path, monkeypatch):
     remote = {"engine": "omp", "model": "openrouter/fixture-free", "account": None, "free": True}
-    monkeypatch.setattr(router, "credential_available", lambda model: not model.startswith("openrouter/"))
+    monkeypatch.setattr(router, "credential_available", lambda model, env=None: not model.startswith("openrouter/"))
     monkeypatch.setattr(router, "live_status", lambda home: status(**{"go-a": account()}))
     monkeypatch.setattr(router.time, "time", lambda: NOW_MS / 1000)
     routes_file(tmp_path, {"health": [remote, GO]})
@@ -191,6 +191,31 @@ def test_admission_skips_omp_provider_without_credential(tmp_path, monkeypatch):
     assert choice["key"] == router.candidate_key(GO)
     assert choice["trail"][0]["verdict"] == "skipped"
     assert choice["trail"][0]["reason"] == "provider credential unavailable"
+
+
+def test_admission_reads_the_credential_from_the_route_env(tmp_path, monkeypatch):
+    # The wake unit's environment has no provider keys; routes.json env is what the engine is
+    # launched with. A route whose key lives only there must be admitted, not skipped.
+    remote = {"engine": "omp", "model": "openrouter/fixture-free", "account": None, "free": True}
+    seen = []
+
+    def credential(model, env=None):
+        seen.append(env)
+        return bool((env or {}).get("OPENROUTER_API_KEY"))
+
+    monkeypatch.setattr(router, "credential_available", credential)
+    monkeypatch.setattr(router, "live_status", lambda home: status(**{"go-a": account()}))
+    monkeypatch.setattr(router.time, "time", lambda: NOW_MS / 1000)
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "routes.json").write_text(json.dumps({"version": 1, "cool_off_s": 1800,
+                                              "env": {"OPENROUTER_API_KEY": "fixture"},
+                                              "roles": {"health": [remote, GO]}}))
+
+    choice = router.for_role(tmp_path, "health").admission(now=NOW_MS / 1000)
+
+    assert choice["key"] == router.candidate_key(remote)
+    assert seen == [{"OPENROUTER_API_KEY": "fixture"}]
 
 
 def test_assess_green_when_every_role_has_admitted_candidate():

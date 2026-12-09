@@ -723,7 +723,10 @@ class RoutedEngine:
             return True
         provider = model_provider(cand["model"])
         if provider not in self._credentials:
-            self._credentials[provider] = credential_available(cand["model"])
+            # The route table's env is what the engine is launched with (run merges it into the
+            # wake env), so a key held there counts: the wake unit's own environment does not
+            # carry provider keys.
+            self._credentials[provider] = credential_available(cand["model"], self.extra_env)
         return self._credentials[provider]
 
 

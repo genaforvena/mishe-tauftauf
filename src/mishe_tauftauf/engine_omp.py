@@ -52,21 +52,25 @@ _API_KEY_ENV = {
     "openrouter": "OPENROUTER_API_KEY",
     "opencode-go": "OPENCODE_API_KEY",
     "nvidia": "NVIDIA_API_KEY",
+    "subq": "SUBQ_API_KEY",
 }
 
 
-def credential_available(model: str) -> bool:
+def credential_available(model: str, env: dict | None = None) -> bool:
     """Whether OMP has a local credential for this model's provider.
 
     Local providers need no login. Remote providers use an active credential
-    metadata row or the provider's API-key environment variable. Credential
-    values are never read, returned, refreshed or placed in evidence.
+    metadata row or the provider's API-key environment variable, read from
+    ``env`` when given (the environment the engine will actually run with)
+    and from this process's environment otherwise. Credential values are
+    never read, returned, refreshed or placed in evidence.
     """
     provider = model_provider(model)
     if provider in {"inkling-local", "ollama"}:
         return True
     key_env = _API_KEY_ENV.get(provider)
-    if key_env and os.environ.get(key_env):
+    source = os.environ if env is None else env
+    if key_env and source.get(key_env):
         return True
     directory = Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".omp" / "agent")
     try:
