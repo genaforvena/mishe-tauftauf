@@ -1698,3 +1698,29 @@ the wiring in `role_entries` (one path: the binary replaces the in-process
 until a separate measurement shows the tail fold matters) plus the strong gate
 for a live-path change: fresh review, deterministic activation, revert and
 reapply.
+
+### 10.119 The Rust fold is wired into the live role read: 2.65 vs 5.50 CPU-s cold (2026-12-09, commit 741fca53c)
+
+Continuing 10.118. `role_entries`' full-verified path now spawns
+`mishe-role-view` over the byte range captured under the tape's shared lock
+(`/proc/self/fd/N --offset --size --start --view`) and streams only the view
+entries back; each still passes the same `_VerificationPass`, so record
+references are verified exactly as before. The extend path keeps the Python
+fold because it resumes a persisted projection; it refolds the streamed view
+to keep persisting one. The binary's `--offset/--size/--start` bound the fold
+and the digest re-read to the caller's range.
+
+Measured on the frozen tape (`/tmp/snap-home/chat.log`, 310,777 entries, role
+`rust-plan`, cold role cache, the real records home because the snapshot's
+`records` symlink is refused by mishe-records as "Not a directory" on both
+releases), `/usr/bin/time`:
+
+- pinned release `1a49ac5b6`: 4.10 user + 1.40 sys = 5.50 CPU-s, 60,668 KB maxrss
+- wired path: 0.85 user + 1.80 sys = 2.65 CPU-s, 24,652 KB maxrss
+- both: 2,166 view entries.
+
+The sys share is the records child, unchanged. `tests/test_feed.py` (53 tests)
+passes, including the persistence, extend and discarded-record verification
+cases. Disposition: committed and pushed; delivery is the strong path (this
+changes the live read of a shipped consumer), so it goes through the release
+request with its activation, observation and revert plan.
