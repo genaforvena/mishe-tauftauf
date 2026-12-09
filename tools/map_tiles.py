@@ -1146,6 +1146,39 @@ def night_prior_line(site, state, now):
     return _night_prior_text(daylight, daylight_age, activity, activity_age, state)
 
 
+def _living_room_quietest_hour(site, now):
+    """The living room's quietest hour from its retained buckets, or None when UNKNOWN.
+
+    Shares the fail-closed gates with bedroom_quiet_line: missing, stale or thin
+    activity data stays UNKNOWN, so the contrast is never drawn from a guess.
+    """
+    activity, age = _curve_at(site, "activity.json", now)
+    if activity is None or not isinstance(age, (int, float)) or age > NIGHT_CURVE_MAX_AGE_S:
+        return None
+    rooms = activity.get("rooms") if isinstance(activity, dict) else None
+    info = rooms.get("living room") if isinstance(rooms, dict) else None
+    buckets = info.get("buckets") if isinstance(info, dict) else None
+    if not isinstance(buckets, list):
+        return None
+    by_hour = {}
+    for b in buckets:
+        if not isinstance(b, dict):
+            continue
+        utc, value = b.get("utc"), b.get("activity")
+        if not isinstance(utc, str) or len(utc) < 2 or not isinstance(value, (int, float)):
+            continue
+        try:
+            hour = int(utc[:2])
+        except ValueError:
+            continue
+        if 0 <= hour <= 23:
+            by_hour.setdefault(hour, []).append(value)
+    if not by_hour or sum(len(v) for v in by_hour.values()) < CAMERA_BIAS_MIN_BUCKETS:
+        return None
+    med = {h: statistics.median(vals) for h, vals in by_hour.items()}
+    return min(med, key=med.get)
+
+
 def bedroom_quiet_line(site, now):
     """One derived status line: when the bedroom camera is quietest, from retained buckets.
 
@@ -1216,6 +1249,12 @@ def bedroom_quiet_line(site, now):
         depth += " (%02dZ thinnest: %d day%s)" % (min(by_hour_days, key=lambda h: len(by_hour_days[h])),
                                                   min(map(len, by_hour_days.values())),
                                                   "" if min(map(len, by_hour_days.values())) == 1 else "s")
+    living = _living_room_quietest_hour(site, now)
+    if living is not None and living != quiet_h:
+        return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old; living room quietest at %02dZ) — rhythm, not a person claim"
+                % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
+                   sum(len(v) for v in by_hour.values()), rhythm, depth, living,
+                   (now - max(dated_usable)).total_seconds() / 3600.0))
     return (prefix + " at %02dZ (median activity %.3f; busiest %02dZ %.3f over %d buckets%s%s, newest %.1f h old) — rhythm, not a person claim"
             % (quiet_h, med[quiet_h], busiest_h, med[busiest_h],
                sum(len(v) for v in by_hour.values()), rhythm, depth,

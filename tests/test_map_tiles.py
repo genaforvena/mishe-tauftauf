@@ -1356,6 +1356,49 @@ def test_bedroom_quiet_line_omits_rhythm_when_peaks_agree(tmp_path):
     assert "weekday peak" not in line
 
 
+def _quiet_site_two_rooms(tmp_path, bedroom_buckets, living_buckets):
+    hh = tmp_path / "site" / "spatial" / "work" / "household"
+    hh.mkdir(parents=True, exist_ok=True)
+    (hh / "activity.json").write_text(json.dumps(
+        {"generated_utc": "2026-11-13T23:49:00Z",
+         "rooms": {"bedroom": {"buckets": bedroom_buckets},
+                   "living room": {"buckets": living_buckets}}}))
+    return str(tmp_path / "site")
+
+
+def test_bedroom_quiet_line_names_living_room_contrast(tmp_path):
+    # Bedroom quietest at 03Z; the living room's lowest median is at 00Z (min()
+    # picks the first hour at the minimum when all hours share one day).
+    bedroom = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                 "activity": 0.001 if h == 3 else (0.05 if h == 6 else 0.01)}
+                for h in range(24)] * 2)
+    living = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                "activity": 0.001 if h == 0 else 0.02}
+               for h in range(24)] * 2)
+    line = mt.bedroom_quiet_line(_quiet_site_two_rooms(tmp_path, bedroom, living), NOW)
+    assert "bedroom quietest at 03Z" in line
+    assert "living room quietest at 00Z" in line
+
+
+def test_bedroom_quiet_line_omits_contrast_when_hours_agree(tmp_path):
+    # Both rooms quietest at 03Z: no contrast clause, the line stays as before.
+    buckets = lambda quiet: ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                               "activity": 0.001 if h == quiet else (0.05 if h == 6 else 0.01)}
+                              for h in range(24)] * 2)
+    line = mt.bedroom_quiet_line(_quiet_site_two_rooms(tmp_path, buckets(3), buckets(3)), NOW)
+    assert "living room quietest" not in line
+
+
+def test_bedroom_quiet_line_omits_contrast_when_living_room_unknown(tmp_path):
+    # Living room has too few buckets: the contrast stays UNKNOWN, not guessed.
+    bedroom = ([{"utc": "%02d:00Z" % h, "utc_iso": "2026-11-13T%02d:00:00+00:00" % h,
+                 "activity": 0.001 if h == 3 else (0.05 if h == 6 else 0.01)}
+                for h in range(24)] * 2)
+    line = mt.bedroom_quiet_line(_quiet_site_two_rooms(tmp_path, bedroom, []), NOW)
+    assert "living room quietest" not in line
+    assert "bedroom quietest at 03Z" in line
+
+
 def _audio_site(tmp_path, rows):
     hh = tmp_path / "site" / "spatial" / "work" / "household"
     hh.mkdir(parents=True, exist_ok=True)
