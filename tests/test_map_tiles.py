@@ -757,11 +757,11 @@ def test_night_prior_line_counts_window_hours_fed_by_one_room():
     # Both scored hours (21Z, 03Z) are living-room only: the line says so for the window.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "; 2 of 2 scored window hours fed by one room" in line
+    assert "; 2 of 2 scored window hours rest on one room only" in line
     # A bedroom bucket at 03Z pools that hour; only 21Z still rests on one room.
     daylight, activity = _night_curves(bedroom_buckets=[{"utc": "03:15Z", "activity": 0.004}])
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "; 1 of 2 scored window hours fed by one room" in line
+    assert "; 1 of 2 scored window hours rest on one room only" in line
     assert "03Z activity from" not in line
 
 

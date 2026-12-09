@@ -1129,7 +1129,8 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # the window's activity is one room's rather than the whole apartment's.
         one_room = [h for h in window if len(act_rooms.get(h, ())) == 1]
         if one_room:
-            scope += "; %d of %d scored window hours fed by one room" % (len(one_room), len(window))
+            scope += ("; %d of %d scored window hours rest on one room only "
+                      "(their quiet may be that room's)" % (len(one_room), len(window)))
         return (prefix + " contains the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f; "
                 "window mean luma %.0f, activity %.3f)%s%s"
                 % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial, scope))
