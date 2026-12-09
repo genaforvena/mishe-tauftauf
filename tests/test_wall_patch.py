@@ -1289,6 +1289,33 @@ def test_bare_name_without_import_is_still_not_a_caller(tmp_path):
     assert context["omitted_over_limit"] == [] and context["unresolved"] == []
 
 
+def test_caller_cap_names_a_symbol_only_above_it(tmp_path, monkeypatch):
+    # A symbol with more call sites than the cap keeps only capped windows and is
+    # named truncated, so the request is incomplete rather than silently partial.
+    # 7fd9252b's changed `main` had 109 sites against a cap of 60 and its review
+    # came back unknown; the cap must sit above the real count.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_many.py").write_text(
+        "from mishe_tauftauf import example\n" + "".join(f"print(example.WEDGE_LIMIT, {n})\n" for n in range(5)))
+    old = "WEDGE_LIMIT = 3\n"
+    new = "WEDGE_LIMIT = 4\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    monkeypatch.setattr(wall_patch, "CALLER_SITES", 3)
+    context = wall_patch.symbol_context(home, record)
+    assert "callers:WEDGE_LIMIT" in context["truncated"]
+    assert context["modules"]["callers:WEDGE_LIMIT"]["text"].count("tests/test_many.py:") == 3
+    monkeypatch.setattr(wall_patch, "CALLER_SITES", 5)
+    context = wall_patch.symbol_context(home, record)
+    assert "callers:WEDGE_LIMIT" not in context["truncated"]
+    assert context["modules"]["callers:WEDGE_LIMIT"]["text"].count("tests/test_many.py:") == 5
+
+
 def test_omitted_context_marks_the_request_incomplete(tmp_path, monkeypatch):
     # An excerpt dropped over the total cap must reach the reviewer as missing
     # evidence (context_complete False), never as a complete context.

@@ -367,7 +367,7 @@ were in the manifest. Those references and symbol excerpts are optional, with
 each omission named. The gate refuses mandatory evidence above the ceiling
 before the model call.
 """
-CALLER_SITES = 60  # `check` has 18 sites and `main` 23; callers:UNKNOWN stayed truncated at 40
+CALLER_SITES = 200  # 7fd9252b's changed `main` has 109 sites: truncated at 60 (context_complete false, review unknown), complete at 200 for 15 KB more of a 1.75 MB request
 CALLER_RADIUS = 2
 RESOLVE_HOPS = 2
 
