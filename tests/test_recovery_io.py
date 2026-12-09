@@ -346,9 +346,12 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
         # take longer than a fixed sleep, so retry within a bounded deadline.
         cutoff = time.monotonic() + 10
         while True:
-            # An admitted attempt starts the cooldown, so the retry must move the
-            # clock forward; a frozen now=100 would stay deferred forever.
-            row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=100 + time.monotonic() - started)
+            # The admitted attempt above ran at now=100 and starts a 30 s
+            # cooldown. The retry must start past that cooldown (131 > 100 + 30),
+            # then move with elapsed time. Starting at 100 let a quick marker
+            # leave the retry window (marker + 10 s) inside the cooldown; the
+            # loaded run then deferred with "pressure cooldown" at age 28 s.
+            row = admission.render(tmp_path, "genome", [sys.executable, "-c", "print('recovered')"], now=131 + time.monotonic() - started)
             if row["code"] == 0 or time.monotonic() > cutoff:
                 break
             time.sleep(.2)
