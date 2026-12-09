@@ -1,0 +1,11 @@
+[package]
+name = "mishe-role-view"
+version = "0.1.0"
+edition = "2021"
+description = "Single-pass tape reader and role fold for the live role view: byte-exact Rust port of feed.py _role_fold/_role_view (scratch digest 2a884084be2b0aa5)"
+license = "CC0-1.0"
+
+[dependencies]
+
+[profile.release]
+debug = false
