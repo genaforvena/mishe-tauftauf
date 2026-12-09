@@ -219,7 +219,7 @@
       "red_codes": [2],
       "unknown_codes": [3],
       "every": 300,
-      "timeout": 300,
+      "timeout": 480,
       "max_age": 900,
       "resolver": "pub",
       "replaces": [
