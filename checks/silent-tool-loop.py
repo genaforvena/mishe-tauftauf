@@ -59,10 +59,18 @@ def trailing_loop(path):
 
     ``calls`` counts assistant tool calls after the last assistant text block;
     ``quiet_s`` is the age of the oldest of them when a timestamp is present.
+
+    One tool call appears in several stream records: OMP repeats the same block
+    (same ``id``) in ``message_start``, ``message_end`` and ``turn_end``. Counting
+    records inflated a real 42-call wake to 126 (measured 2026-12-09 on
+    wake-field-review-1796793420245825637, which the 7fd9252b review examined),
+    turning the 60-call threshold into a 20-call one. Each block ``id`` counts
+    once; a block without an id still counts, since only a repeat is dropped.
     """
     calls = 0
     first_call_ts = None
     last_ts = None
+    seen = set()
     for rec in _tail_lines(path):
         msg = rec.get("message") if isinstance(rec, dict) else None
         if not isinstance(msg, dict) or msg.get("role") != "assistant":
@@ -80,7 +88,13 @@ def trailing_loop(path):
             if kind == "text" and str(block.get("text", "")).strip():
                 calls = 0
                 first_call_ts = None
+                seen.clear()
             elif kind in ("toolCall", "tool_use"):
+                call_id = block.get("id")
+                if call_id is not None:
+                    if call_id in seen:
+                        continue
+                    seen.add(call_id)
                 calls += 1
                 if first_call_ts is None:
                     first_call_ts = ts

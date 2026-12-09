@@ -22,6 +22,31 @@ def _text(text="working"):
     return {"type": "text", "text": text}
 
 
+def _identified(call_id):
+    return {"type": "toolCall", "id": call_id, "name": "bash", "arguments": {"command": "true"}}
+
+
+def test_one_tool_call_repeated_across_records_counts_once(tmp_path):
+    # OMP writes the same block (same id) in message_start, message_end and
+    # turn_end. A real 42-call wake read 126 before this; the threshold must see 42.
+    p = tmp_path / "s.jsonl"
+    records = []
+    for n in range(42):
+        block = _identified(f"call_{n}")
+        for kind in ("message_start", "message_end", "turn_end"):
+            records.append({"type": kind, "message": {"role": "assistant", "content": [block]}})
+    _write(p, records)
+    calls, _, _ = stl.trailing_loop(str(p))
+    assert calls == 42
+
+
+def test_a_call_without_an_id_still_counts(tmp_path):
+    p = tmp_path / "s.jsonl"
+    _write(p, [_assistant([_call()]) for _ in range(3)])
+    calls, _, _ = stl.trailing_loop(str(p))
+    assert calls == 3
+
+
 def _write(path, records):
     path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
 
