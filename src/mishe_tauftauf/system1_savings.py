@@ -124,7 +124,7 @@ def _projected_skip(history: list) -> tuple[list, int]:
     return eligible, forced
 
 
-RUN_MIN = 3
+DEEP_RUN = 6   # repeat band where a wake's dossier has been identical for the 6th+ time
 
 
 def _unchanged_runs(history: list) -> dict:
@@ -136,9 +136,18 @@ def _unchanged_runs(history: list) -> dict:
     ledger is ~0.44 changed for a wake whose dossier differs, so a run-length band is only
     worth gating when its rate is near zero, not merely below the same-dossier average. This
     is evidence for a gate rule, not a gate: nothing here skips a wake.
+
+    ``settled_runs`` pools every run at or past ``DEEP_RUN`` that its role actually settled
+    (``yielded`` with a recorded result), and ``settled`` counts the changed or blocked ones.
+    A deep run is not evidence of a wasted wake when its end row is missing or the engine
+    never settled: only a settled wake could have done work, so the rate is changed over
+    settled, and the unsettled count stays visible as ``unsettled``. The trigger split shows
+    where deep repeats come from; a signal-triggered deep run is a different question from an
+    ``again`` timer run and must not be pooled into one decision.
     """
     state = {}
     bands = defaultdict(lambda: [0, 0])
+    settled = [0, 0, Counter()]
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = state.get(role)
@@ -147,12 +156,32 @@ def _unchanged_runs(history: list) -> dict:
             run = previous["run"] + 1
         if (start.get("same_dossier_as_last") is True and end is not None
                 and previous is not None and start["ts"] - previous["ts"] <= ROLE_IDLE_S):
-            band = "run6+" if run >= 6 else f"run{run}"
+            band = f"run{DEEP_RUN}+" if run >= DEEP_RUN else f"run{run}"
             bands[band][0] += 1
             bands[band][1] += end.get("result") in ("changed", "blocked")
+        if (previous is not None and run >= DEEP_RUN
+                and start["ts"] - previous["ts"] <= ROLE_IDLE_S):
+            if end is not None and end.get("state") == "yielded" and end.get("result") in yielding.RESULTS:
+                settled[0] += 1
+                settled[1] += end.get("result") in ("changed", "blocked")
+                trigger = start.get("trigger")
+                settled[2][_trigger_class(trigger)] += 1
+            else:
+                settled[2]["unsettled"] += 1
         state[role] = {"ts": start["ts"], "hash": start.get("dossier_hash"), "run": run}
-    return {band: {"n": n, "changed": c, "changed_rate": _rate(c, n)}
-            for band, (n, c) in sorted(bands.items())}
+    return {
+        "bands": {band: {"n": n, "changed": c, "changed_rate": _rate(c, n)}
+                  for band, (n, c) in sorted(bands.items())},
+        "settled_runs": {
+            f"run{DEEP_RUN}+": {
+                "settled": settled[0],
+                "changed": settled[1],
+                "changed_rate": _rate(settled[1], settled[0]),
+                "unsettled": settled[2]["unsettled"],
+                "by_trigger": dict(sorted((k, v) for k, v in settled[2].items() if k != "unsettled")),
+            }
+        },
+    }
 
 
 def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] | None:

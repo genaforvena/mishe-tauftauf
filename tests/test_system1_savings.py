@@ -92,10 +92,13 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
     assert out["changed_rate_skip_eligible"] == 0.5
     assert out["changed_rate_projected_skip"] == 0.5
     # "second" is the first repeat (run2); "third" follows a repeat with the same dossier (run3).
-    assert out["unchanged_runs"] == {
+    # Neither reaches the deep-run band, so there is no settled deep-run evidence yet.
+    assert out["unchanged_runs"]["bands"] == {
         "run2": {"n": 1, "changed": 0, "changed_rate": 0.0},
         "run3": {"n": 1, "changed": 1, "changed_rate": 1.0},
     }
+    assert out["unchanged_runs"]["settled_runs"]["run6+"] == {
+        "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {}}
 
 
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
@@ -112,8 +115,29 @@ def test_a_differing_dossier_restarts_the_run_band(tmp_path):
     out = s.measure(tmp_path, now=NOW)
     # a repeats z's hash (run2, but a is not same-dossier so not counted); b repeats it again
     # (run3). c has another dossier, so d restarts at run1 instead of continuing at run4.
-    assert set(out["unchanged_runs"]) == {"run1", "run3"}
-    assert out["unchanged_runs"]["run3"]["n"] == 1
+    assert set(out["unchanged_runs"]["bands"]) == {"run1", "run3"}
+    assert out["unchanged_runs"]["bands"]["run3"]["n"] == 1
+
+
+def test_deep_run_settled_rate_excludes_unsettled_and_splits_by_trigger(tmp_path):
+    # Seven identical-dossier wakes of one role: runs 2..7. Only runs 6 and 7 are deep.
+    # Run 6 settled verified, run 7 has a failed engine (state unknown, no result).
+    rows = _wake("r1", NOW - 700, "intention:again", False, "verified")
+    for i, trigger in enumerate(("intention:again", "intention:again",
+                                 "intention:again", "intention:again", "inbox"), start=2):
+        rows += _wake(f"r{i}", NOW - 800 + 10 * i, trigger, True, "verified")
+    rows += _wake("r7", NOW - 100, "intention:again", True, "changed")
+    rows[-1]["state"] = "unknown"  # the engine failed after writing a changed receipt
+    for row in rows:
+        row.setdefault("dossier_hash", "same")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    deep = out["unchanged_runs"]["settled_runs"]["run6+"]
+    # run6 settled verified; run7 did not settle, so its changed receipt is not counted
+    assert deep["settled"] == 1 and deep["changed"] == 0
+    assert deep["unsettled"] == 1
+    assert deep["by_trigger"] == {"intention": 1}
 
 
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):
