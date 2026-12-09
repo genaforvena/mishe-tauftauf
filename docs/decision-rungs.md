@@ -194,6 +194,10 @@ decision to the full changed path set in those commits. “Newly settled” coun
 counts decisions that choose a different label. Commits covered by a current subject rule are excluded from both counts. Co-changes can leave all
 votes unresolved if another file still lacks a rule or has a conflicting label.
 
+The check reads one more input that a path rule itself cannot see: the diff shape. For each candidate it counts the votes touching that path whose
+commit removed lines (or whose diff cannot be read), and excludes the candidate when any exist, because the same rule would also label a future
+removal. This is the line-count reason below, decided by code instead of re-judged each wake.
+
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
 truncated tail that would push the choice back to a mind. Its System 0 decision
@@ -407,12 +411,18 @@ current ledger, measured with the full-ledger effect: `daylight_curve.py`,
 below-threshold proposal conflicts, and `commit_risk.py` by escape
 refusals.
 
-`.github/workflows/ci.yml` has no path rule. Its three `routine` votes
-(`285de018`, `73ad6666`, `df9afd43`) are all additive diffs, while the one
-single-file commit that removed lines from it (`2e3e4483`, 13 deletions) was
-answered with the escape option. A path rule cannot see whether a diff adds or
-removes lines, so it would also call a future step removal `routine`. The rule
-stays absent until System 0's input carries line counts.
+`.github/workflows/ci.yml` has no path rule. Its three `routine` votes were
+each decided on a diff that is not purely additive, measured with `git show --numstat`:
+`285de018` (3 added, 1 deleted), `73ad6666` (6 added, 2 deleted) and `df9afd43`
+(8 added, 0 deleted) - an earlier passage here said all three were additive, and
+the numstat bytes say two of them removed lines. The one larger removal
+(`2e3e4483`, 13 deleted) was answered with the escape option. A path rule
+cannot see whether a diff adds or removes lines, so it would also call a future
+step removal `routine`, and `delivery.py` waits on the `CI` workflow.
+`checks/system1-rung-candidates.py` now reads that shape itself: it counts the
+votes touching a candidate path whose commit removed lines, or whose diff it
+cannot read, and excludes the candidate while naming those SHAs. On the
+2026-12-09 13:52Z replay it excluded `ci.yml` with `285de0185, 73ad66664`.
 A pass on 2026-12-09 (system1 wake 11:46Z, 2 604-row ledger) replayed the same
 proposal and still adds no rule. The exact-path rule would settle 3 model rows
 with 0 System 0 flips, 0 stale rows and 0 below-threshold proposal conflicts

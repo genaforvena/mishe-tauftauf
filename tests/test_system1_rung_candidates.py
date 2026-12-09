@@ -17,7 +17,7 @@ def _rows(*triples):
     return [{"sha": sha, "source": "system1", "label": label} for sha, label, _ in triples]
 
 
-def _paths(monkeypatch, triples, *, subject=""):
+def _paths(monkeypatch, triples, *, subject="", shape=(1, 0)):
     table = {sha: paths for sha, _, paths in triples}
 
     def changed_paths(repo, sha):
@@ -29,6 +29,8 @@ def _paths(monkeypatch, triples, *, subject=""):
 
     monkeypatch.setattr(check.text, "changed_paths", changed_paths)
     monkeypatch.setattr(check.text, "git_commits", git_commits)
+    monkeypatch.setattr(check, "diff_shapes",
+                        lambda repo, shas: {sha: {path: shape for path in table[sha]} for sha in shas})
 
 
 def test_three_consistent_uncovered_rows_are_a_candidate(monkeypatch):
@@ -258,6 +260,38 @@ def test_evaluate_marks_a_clean_candidate_without_exclusion(monkeypatch, tmp_pat
     assert status == 0
     assert "no escape refusals" in reason
     assert "1 without refusals or conflicts, 0 excluded" in reason
+
+
+def test_evaluate_excludes_candidate_when_a_vote_diff_is_not_additive(monkeypatch, tmp_path):
+    """A removal on the path is not agreement for a rule that would label it routine."""
+    triples = [(f"s{i}", "ordinary", ["tools/new_tool.py"]) for i in range(3)]
+    _paths(monkeypatch, triples, shape=(1, 1))
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(map(json.dumps, _rows(*triples))), encoding="utf-8")
+    status, reason = check.evaluate(tmp_path, ledger)
+    assert status == 0
+    assert "3 non-additive diff votes" in reason
+    assert "EXCLUDED: non-additive diffs are not agreement (s0, s1, s2)" in reason
+    assert "0 without refusals or conflicts, 1 excluded" in reason
+
+
+def test_diff_shapes_reads_numstat_per_sha_and_marks_a_missing_path_absent(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git_repo(repo)
+    (repo / "ci.yml").write_text("a\nb\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "add"], check=True)
+    (repo / "ci.yml").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "narrow"], check=True)
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    shapes = check.diff_shapes(repo, [sha])
+    assert shapes[sha]["ci.yml"] == (0, 1)
+    assert "other.yml" not in shapes[sha]
+    assert check.diff_shapes(repo, ["0" * 40]) == {}
+    assert check.diff_shapes(repo, []) == {}
 
 
 def test_full_ledger_audit_separates_stale_labels_from_flips():

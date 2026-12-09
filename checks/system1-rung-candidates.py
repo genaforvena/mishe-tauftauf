@@ -20,15 +20,20 @@ would settle, and System 0 rows whose recorded label differs from today's
 rules. An escalation the model *refused* is counted apart, because a rule
 cannot claim agreement from a refusal; so is an escalation the model answered
 below threshold whose kept proposal contradicts the rule, which is a second,
-differently-shaped way of disagreeing. A candidate carrying either is
-excluded, not adopted. A missing commit in that pass also leaves the replay
-UNKNOWN.
+differently-shaped way of disagreeing. A third shape is the diff itself: a
+path rule sees which files changed, never how, so a candidate whose votes are
+all additive diffs is excluded too, because the same rule would also label a
+future removal routine (the model has answered a removal on ``ci.yml`` with the
+escape option, and delivery waits on that workflow). An unreadable diff counts
+as non-additive. A candidate carrying any of the three is excluded, not
+adopted. A missing commit in that pass also leaves the replay UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
 Exit 2: the ledger, the rules or git history cannot be read; stay UNKNOWN.
 """
 import argparse
 import collections
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +44,7 @@ from mishe_tauftauf import commit_risk_text as text  # noqa: E402
 from mishe_tauftauf.commit_risk import system0  # noqa: E402
 
 MIN_ROWS = 3
+_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def estimate_settlement(samples, path, label):
@@ -104,6 +110,77 @@ def full_ledger_effect(rows, commits, path, label):
             if isinstance(proposed, str) and proposed != after:
                 counts["proposal_conflicts"] += 1
     return counts
+
+
+def diff_shapes(repo: Path, shas) -> dict[str, dict[str, tuple[int, int] | None]]:
+    """Per SHA, per changed path, ``(added, deleted)``; None when the count is not numeric.
+
+    One ``git log --numstat`` reads every vote's diff, not one process per
+    commit. A path rule sees which files changed, never how: a workflow or config
+    file that only gains lines is not the same decision as one that loses them,
+    and the model has answered a removal on ``ci.yml`` with the escape option, so
+    a candidate whose votes include a removal is not agreement for a rule that
+    would also label a future removal. A rename (``-z`` numstat spells it as an
+    empty path field, then the old and new path) is recorded as None: it is not
+    a shape a path rule can judge. An unreadable log is an empty mapping, and
+    every vote then counts as unmeasured.
+    """
+    shas = sorted(set(shas))
+    if not shas:
+        return {}
+    proc = subprocess.run(["git", "-C", str(repo), "log", "--no-walk", "--numstat", "--format=%H", "-z", *shas],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return {}
+    shapes: dict[str, dict[str, tuple[int, int] | None]] = {}
+    current = None
+    index = 0
+    fields = proc.stdout.split("\0")
+    while index < len(fields):
+        field = fields[index].lstrip("\n")
+        index += 1
+        if not field:
+            continue
+        if _SHA.match(field):
+            current = field
+            shapes[current] = {}
+            continue
+        parts = field.split("\t")
+        if len(parts) != 3 or current is None:
+            continue
+        added, deleted, changed = parts
+        if changed == "":
+            index += 2  # a rename: old and new path follow as separate fields
+            continue
+        shapes[current][changed] = ((int(added), int(deleted))
+                                    if added.isdigit() and deleted.isdigit() else None)
+    return shapes
+
+
+def non_additive_votes(repo: Path, rows, path: str, commits) -> list[str]:
+    """SHAs of decisions touching ``path`` whose diff is not purely additive.
+
+    ``commits`` maps a SHA to ``(subject, changed paths)`` from one git log, as
+    in ``full_ledger_effect``, so this pass starts no git process per row. A
+    missing or unreadable diff counts as non-additive: an unmeasured diff must
+    not certify a rule as safe.
+    """
+    touching = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("source") != "system1" or not row.get("label"):
+            continue
+        sha = row.get("sha")
+        if not isinstance(sha, str) or not sha or sha not in commits:
+            continue
+        if path in commits[sha][1]:
+            touching.append(sha)
+    shapes = diff_shapes(repo, touching)
+    found = []
+    for sha in touching:
+        shape = shapes.get(sha, {}).get(path)
+        if shape is None or shape[1] > 0:
+            found.append(sha)
+    return found
 
 
 def head_paths(repo: Path) -> set[str] | None:
@@ -218,6 +295,7 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
             commits = _audit_index(repo, rows, {c["sha"]: (c["subject"], sorted(c["paths"]))
                                                 for c in text.git_commits(repo)})
             effects = [full_ledger_effect(rows, commits, c["path"], c["label"]) for c in found]
+            shapes = [non_additive_votes(repo, rows, c["path"], commits) for c in found]
             missing_full = sum(effect["missing"] for effect in effects)
             detail += ": " + ", ".join(
                 f"{c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
@@ -225,14 +303,18 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
                 f"{e['stale_system0']} stale, {e['missing']} missing, "
                 f"{e['escape_settled']} model escape choices, "
-                f"{e['proposal_conflicts']} below-threshold proposal conflicts] "
+                f"{e['proposal_conflicts']} below-threshold proposal conflicts, "
+                f"{len(shape)} non-additive diff votes] "
                 + ("EXCLUDED: " + ", ".join(
-                    reason for reason, count in (("escape refusals are not agreement", e["escape_settled"]),
-                                                 ("below-threshold proposals conflict", e["proposal_conflicts"]))
-                    if count) if e["escape_settled"] or e["proposal_conflicts"] else "no escape refusals")
-                for c, e in zip(found, effects)
+                    reason + (f" ({', '.join(sha[:9] for sha in shape)})" if reason.startswith("non-additive") else "")
+                    for reason, count in (("escape refusals are not agreement", e["escape_settled"]),
+                                          ("below-threshold proposals conflict", e["proposal_conflicts"]),
+                                          ("non-additive diffs are not agreement", len(shape)))
+                    if count) if e["escape_settled"] or e["proposal_conflicts"] or shape else "no escape refusals")
+                for c, e, shape in zip(found, effects, shapes)
             )
-            excluded = sum(1 for e in effects if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0)
+            excluded = sum(1 for e, shape in zip(effects, shapes)
+                           if e["escape_settled"] > 0 or e["proposal_conflicts"] > 0 or shape)
             detail += f"; {len(found) - excluded} without refusals or conflicts, {excluded} excluded"
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
