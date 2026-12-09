@@ -570,7 +570,8 @@ The null uses 24 whole-day shifts, so the smallest p it can report is 0.04: a
 stronger, and one lucky shift would move it to 0.08. Read it beside the AUC,
 which has no such floor. The hour-stratified p compares a mean over hour
 strata, and each shift can keep a different set of hours usable
-(`hours_used`), so it is a coarser screen than the pooled p.
+(`hours_used`; on the 2026-12-09 router-station report the observed set had 18
+hours and the shifts kept 0 to 21), so it is a coarser screen than the pooled p.
 Missing, stale, malformed or incomplete reports stay UNKNOWN. AUC and p values
 outside 0–1, non-integer counts, or an active count greater than the joined
 count make the summary malformed and keep it UNKNOWN. The adopted router-station
