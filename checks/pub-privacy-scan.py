@@ -605,7 +605,11 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             # thread is empty; a 404 on an article that claims comments is a
             # thread nobody could read and stays UNKNOWN, as does any other
             # status.
-            if err.code != 404 or expected != 0:
+            # An unpublished draft has no public thread at all, so DEV's 404 on
+            # its comments is the answer "none", not an unreadable thread
+            # (measured 2026-12-09: draft 4615648 answered 404 here and read
+            # UNKNOWN on every scan, with its own text clean).
+            if err.code != 404 or (expected != 0 and item.get("state") != "draft"):
                 raise
             tree = []
         if not isinstance(tree, list):
