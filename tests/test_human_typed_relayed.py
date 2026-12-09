@@ -106,6 +106,22 @@ class HumanTypedRelayedTests(unittest.TestCase):
         self.assertEqual(self.run_main(), 2)
         self.assertEqual(self.recorded_calls(), [])
 
+    def test_oversized_dm_is_split_under_argv_limit_without_loss(self):
+        text = ("é" * 40000) + " tail"  # 2 bytes per char: about 80 KB, over one argv element's worth
+        htr.append_dm(text, str(self.recorder))
+        calls = self.recorded_calls()
+        self.assertGreater(len(calls), 1)
+        for c in calls:
+            self.assertLess(len(c[-1].encode("utf-8")), 128 * 1024)
+        rejoined = "".join(c[-1].split("] ", 1)[1] if c[-1].startswith("[part ") else c[-1]
+                           for c in calls)
+        self.assertEqual(rejoined, text)
+
+    def test_short_dm_is_sent_unchanged(self):
+        htr.append_dm("short", str(self.recorder))
+        self.assertEqual(self.recorded_calls(), [["wall", "dm", "--source", "operator",
+                                                  "--to", htr.RELAY_TO, "--text", "short"]])
+
     def test_relay_appends_once_and_advances_cursor(self):
         f = self.sessions / "a.jsonl"
         base = entry("old").encode()
@@ -226,6 +242,35 @@ class HumanTypedRelayedTests(unittest.TestCase):
         self.run_main()
         (self.home / "human-typed" / "cursor.json").write_text("{nope")
         self.assertEqual(self.run_main(), 3)
+
+    def test_publication_refusal_withholds_text_to_evidence_and_advances(self):
+        # Gate refuses any DM containing JSON; the line must not block the relay forever.
+        gate = self.tmp / "gated-mishe"
+        gate.write_text(
+            f"#!{os.sys.executable}\n"
+            "import json, sys\n"
+            "text = sys.argv[-1]\n"
+            "if '{' in text:\n"
+            "    sys.stderr.write('mishe-tauftauf: publication correction required; private report: x'); sys.exit(1)\n"
+            f"open({str(self.recorded)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        )
+        gate.chmod(0o755)
+        f = self.sessions / "a.jsonl"
+        f.write_text(entry("old"))
+        self.run_main()
+        with f.open("ab") as fh:
+            fh.write(entry('paste {"imports": {"react": "x"}}').encode())
+        argv = ["--home", str(self.home), "--repo", str(self.repo),
+                "--sessions", str(self.sessions), "--relay"]
+        self.assertEqual(htr.main(argv, now=self.now, mishe_bin=str(gate)), 0)
+        self.assertEqual(self.cursor()["a.jsonl"], f.stat().st_size)
+        withheld = list((self.home / "human-typed" / "withheld").glob("*.txt"))
+        self.assertEqual(len(withheld), 1)
+        self.assertIn('"imports"', withheld[0].read_text())
+        calls = self.recorded_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("withheld", calls[0][-1])
+        self.assertIn("human-typed/withheld/", calls[0][-1])
 
     def test_relay_failure_keeps_cursor_at_last_relayed_line(self):
         fails = self.tmp / "failing-mishe"
