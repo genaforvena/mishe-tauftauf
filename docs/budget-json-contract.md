@@ -221,8 +221,11 @@ only that file and computes nothing itself.
   `five_hour reset not yet reported; sample not trusted`), so a consumer names the cause
   instead of repeating `UNREADABLE`; it is evidence about a failed read, never a window and
   never a headroom claim. `routing.state` is `UNKNOWN` when a windowed candidate's
-  account row is missing or non-`FRESH` (the Claude safety net reads no window and is not
-  counted), so missing collector output cannot read as GREEN.
+  account row is missing or its window is `STALE`, `UNKNOWN` or `UNATTRIBUTED` (the Claude
+  safety net reads no window and is not counted), so missing collector output cannot read as
+  GREEN. An account that is `UNREADABLE` because its provider publishes no usage window
+  (windowless, e.g. `subq-a`) is not missing evidence: its route holds and it is named in
+  `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`).
   Two native-tap `UNKNOWN` shapes are single-tick blips, not accounting failures:
   (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
   `0% used` with no reset just after a reset), and (2) `quota reset is expired or outside its window`
