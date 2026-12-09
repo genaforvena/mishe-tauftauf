@@ -75,8 +75,15 @@ def live_vector(path, now):
         return dict(unknown, reason="rssi-table.json has no usable generated_at")
     age_gen = (now - gen_t).total_seconds()
     phone = next((v for v in doc.get("vantages", []) if v.get("vantage") == "redmi10"), None)
-    if phone is None or not isinstance(phone.get("rssi"), (int, float)):
+    rssi = phone.get("rssi") if phone is not None else None
+    if phone is not None and rssi == "UNKNOWN":
+        # rssi_table.py writes a known-stale vector as rssi "UNKNOWN" with its reason;
+        # that is not the same as having no redmi10 vantage at all.
+        return dict(unknown, reason="redmi10 rssi stale: %s"
+                    % (phone.get("reason") or "no reason given"), rssi_age_s=phone.get("rssi_age_s"))
+    if phone is None or not isinstance(rssi, (int, float)) or isinstance(rssi, bool):
         return dict(unknown, reason="no redmi10 rssi in rssi-table.json")
+
     age_rssi = phone.get("rssi_age_s")
     lag = phone.get("phone_stamp_lag_s")
     if (not isinstance(age_rssi, (int, float)) or isinstance(age_rssi, bool)

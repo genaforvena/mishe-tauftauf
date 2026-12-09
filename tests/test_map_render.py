@@ -395,6 +395,26 @@ def test_rssi_line_without_vectors_is_unknown_not_a_room(tmp_path):
     assert state["markers"]["ilya"]["room"] is None or state["markers"]["ilya"]["confidence"] == "UNKNOWN"
 
 
+def test_rssi_known_stale_vector_says_stale_not_missing(tmp_path):
+    # rssi_table.py writes a stale redmi10 vector as rssi UNKNOWN with a reason;
+    # the line must not claim there is no redmi10 vector at all.
+    import json
+    site = _site(tmp_path, _activity({}))
+    mapdir = Path(site) / "senses" / "map"
+    mapdir.mkdir(parents=True, exist_ok=True)
+    stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    (mapdir / "rssi-table.json").write_text(json.dumps(
+        {"generated_at": stamp, "vantages": [
+            {"vantage": "redmi10", "rssi": "UNKNOWN", "rssi_age_s": 2300.0,
+             "reason": "newest RSSI row is 2300 s old (stale > 60 s)"}]}))
+    (mapdir / "label-rssi-vectors.json").write_text(json.dumps({"moments": []}))
+    state, _ = _render(site)
+    text = state["rssi"]["text"]
+    assert state["rssi"]["state"] == "UNKNOWN"
+    assert "stale" in text and "2300 s old" in text
+    assert "no redmi10 rssi" not in text
+
+
 FLOORPLAN_FIXTURE = {
     "written_utc": "2026-11-12T19:50Z",
     "total_area_m2": {"value": 55, "provenance": "given"},
