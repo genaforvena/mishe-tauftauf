@@ -52,26 +52,13 @@ Code: `src/mishe_tauftauf/commit_risk.py` (decision), with path rules in `src/mi
 - `ordinary` (product code with no dispatch, delivery or locking effect) is mostly a model label: a path rule cannot tell ordinary product code from the rest, so the model picks it for the residual.
 - Mixed path sets with two different non-routine rules, or any unmatched path, stay residual.
 
-Residual inventory, 2026-12-09 (system1 wake 03:10Z, 2 501-row ledger: 1 734
-system0, 427 model answers, 358 escalations). Recomputing today's rules over
-each escalated commit's paths: 148 are fully covered now (recorded before those
-rules existed), 7 would settle by the subject rule, 2 are a genuine conflict of
-two non-routine rules, and 204 contain an unmatched path, 155 of them exactly
-one. In those 155 rows the model's own answer was below the threshold 113 times,
-`ordinary` 22, the escape option 10, `dispatch-path` 4, `routine` 3 and
-`delivery-path` 3, so a new path rule would mostly not recover a label the
-model was confident about. The single unmatched paths concentrate on
-`discovery.py` (22 rows), `producers.py` (14), `tools/root-migration-flip.sh`
-(12), `runtime_cli.py` (9), `wall_patch.py` (8), `commit_risk.py` (8),
-`parsing-policy.json` (8), `units.py` (6) and `budget_producer.py` (5). Where
-decided votes exist they split: `producers.py` 7 `ordinary` vs 6 `dispatch-path`,
-`wall_patch.py` 8 vs 7 `delivery-path`, `parsing-policy.json` 11 vs 4
-`delivery-path` (all 1.0) and 2 `dispatch-path`. No rule was added: each exact
-path rule settles 4-22 escalations with 0 System 0 flips, but `discovery.py`,
-`producers.py` and `units.py` also carry a below-threshold proposal that
-contradicts the rule, which excludes a candidate. A path becomes a rule when its
-decided votes are unanimous and its replay shows no proposal conflict; the
-inventory is repeated only when the ledger has grown materially.
+Adding a path rule is a replay decision, not a reflex. A path becomes a rule
+only when its decided votes are unanimous and its replay against the ledger
+shows no conflicting below-threshold proposal. Many escalated paths have no such
+evidence yet, and a rule added without it would mostly re-label what the model
+already answered with confidence. Point-in-time counts of which paths are
+unmatched go stale as the ledger grows; they live in the git history of the
+commit that recorded them, not on this page.
 
 The System 0 path rules are the `RULES` table in `src/mishe_tauftauf/commit_risk_text.py`. That table is the authority; this page does not copy it. A change to any rule is a rule change and needs a replay against the ledger. Broadly, wake, engine-runner and scheduling modules are `dispatch-path`, and release, promotion, pin, heal and delivery modules are `delivery-path`. The rules a reader is most likely to get wrong:
 
