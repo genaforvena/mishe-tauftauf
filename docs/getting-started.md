@@ -151,15 +151,15 @@ mishe hold off              # releases the hold and requests a wake for each rol
 ```
 
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not started again by this call.
-That spacing delays a start rather than dropping the owed work: the next scheduler arm retries it while the role remains owed.
-The spacing ledger is a lock shared by every producer that may start a wake, and its wait is bounded: a caller that cannot take the lock within 30 s raises instead of hanging until its unit is killed, and the `systemctl start` request runs outside the lock, so a burst of producers does not queue behind one start (2026-12-08 03:36Z: roughly 20 producer units were terminated inside the unbounded wait). The role stays owed either way.
+That spacing delays a start rather than dropping the owed work: the next scheduler pass (`mishe-arm.service`) retries it while the role remains owed.
+Starts are recorded under a shared lock; a producer that cannot get it within 30 s stops with an error rather than hanging, and the role stays owed.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
 `WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in
 `WAKE_DEBOUNCE_SECONDS`), then the shared 150 s start spacing, and starts one wake for
 everything that arrived in that window. A failed debounce starts nothing; the role
-stays owed and the next arm retries it.
+stays owed and the next scheduler pass retries it.
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a
