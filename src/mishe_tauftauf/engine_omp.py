@@ -30,7 +30,7 @@ def command(model: str | None, cwd: Path, prompt_file: Path, thinking: str | Non
     return cmd + [f"@{prompt_file}"]
 
 
-LOCAL_PROVIDERS = frozenset({"nanbeige-local", "ollama"})
+LOCAL_PROVIDERS = frozenset({"nanbeige-local", "ollama", "magnitude-local"})
 """OMP providers served on this machine: they need no login and no API key."""
 
 _API_KEY_ENV = {
