@@ -1,0 +1,76 @@
+"""The shared budget view reaches listed siblings, fails closed, and writes nothing else."""
+import json
+import time
+
+import pytest
+
+from mishe_tauftauf import fleet_budget, signal_store
+
+NOW = 1_800_000_000.0
+
+
+def _site(tmp_path, name):
+    home = tmp_path / name / ".mishe-tauftauf"
+    (home / "signals").mkdir(parents=True)
+    return home
+
+
+def _world(tmp_path, claude="RED", cooling_active=False):
+    units, repo = tmp_path / "units", tmp_path / "repo"
+    units.mkdir(); repo.mkdir()
+    main, sib, other = _site(tmp_path, "main"), _site(tmp_path, "sib"), _site(tmp_path, "other")
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "mishe": {"home": str(main)}, "sib": {"home": str(sib)}, "other": {"home": str(other)}}}))
+    (repo / "fleet.json").write_text(json.dumps({
+        "plants": ["sib", "ghost"], "mirror_signals": ["budget-claude"], "derived": ["budget-free"]}))
+    (main / "engine").mkdir()
+    (main / "engine" / "budget.json").write_text(json.dumps({
+        "schema": 1, "produced_at": NOW - 10, "accounts": {},
+        "free_models": {"omp:x:-": {"free": True, "in_routes": True}},
+        "cooling": {"role|omp:x:-": {"active": cooling_active}}}))
+    signal_store.register(main, "budget-claude", max_age=900, subscribers=("steward",))
+    signal_store.observe(main, "budget-claude", claude, now=NOW - 5, source="t", reason="why")
+    return repo, main, units, sib, other
+
+
+def test_mirror_reaches_only_listed_registered_siblings(tmp_path):
+    repo, main, units, sib, other = _world(tmp_path)
+    result = fleet_budget.publish(repo, main, units, now=NOW)
+    assert result == {"sib": "ok"}
+    assert signal_store.read(sib, "budget-claude", now=NOW).value == "RED"
+    assert signal_store.read(sib, "budget-free", now=NOW).value == "GREEN"
+    assert json.loads((sib / "engine" / "budget.json").read_text())["fleet"]["from"] == "main"
+    assert not (other / "engine").exists() and list((other / "signals").iterdir()) == []
+    assert signal_store.registry(sib)["budget-claude"]["subscribers"] == []   # mirrors never wake anyone
+
+
+def test_dead_producer_expires_the_mirror(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path, claude="GREEN")
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(sib, "budget-claude", now=NOW + 10).value == "GREEN"
+    late = signal_store.read(sib, "budget-claude", now=NOW + 901)
+    assert late.value is None and late.state != signal_store.OK
+
+
+def test_all_free_routes_cooling_is_red_and_stale_budget_is_unknown(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path, cooling_active=True)
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(sib, "budget-free", now=NOW).value == "RED"
+    with pytest.raises(ValueError):
+        (main / "engine" / "budget.json").write_text("{}")
+        fleet_budget.publish(repo, main, units, now=NOW)
+    assert fleet_budget.derive_free({"produced_at": NOW - 5000}, NOW)[0] is None
+
+
+def test_unknown_source_signal_mirrors_as_unknown_not_green(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path)
+    signal_store.observe_unknown(main, "budget-claude", now=NOW - 1, source="t", reason="no collector")
+    fleet_budget.publish(repo, main, units, now=NOW)
+    sig = signal_store.read(sib, "budget-claude", now=NOW)
+    assert sig.value is None and sig.state != signal_store.OK
+
+
+def test_verdict_codes():
+    assert fleet_budget.verdict({"a": "ok"})[0] == 0
+    assert fleet_budget.verdict({"a": "OSError: x"})[0] == 2
+    assert fleet_budget.verdict({})[0] == 3

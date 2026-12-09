@@ -1,0 +1,118 @@
+"""Shared budget view for the sibling plants on one host.
+
+One host runs several plants that spend the same subscriptions.  Only the plant that owns
+the budget producer sees the windows; a sibling's roles name a ``budget_signal`` that did
+not exist in its site, so its spontaneous wakes were held for lack of evidence, not for a
+reason.  This module is the single writer of the shared view:
+
+* ``engine/budget.json`` of each listed sibling is a copy of this plant's file (schema 1,
+  ``produced_at`` kept, so the sibling's router ages it out exactly as here), plus a
+  ``fleet`` block saying where it came from;
+* each name in ``fleet.json`` ``mirror_signals`` is mirrored as a signal of the same name,
+  value and cause, with the same ``max_age``;
+* ``budget-free`` is derived here: GREEN while some free route is not cooling, RED when
+  every free route is cooling, UNKNOWN when the file is stale.
+
+Fail closed: a sibling's copy of a signal expires by its own ``max_age`` if this producer
+stops, and an expired or unreadable signal is not GREEN, so a dead producer holds the
+siblings' spontaneous wakes instead of freeing them.  Writes are limited to those two
+paths in sites named in ``fleet.json`` and registered in the unit directory's plant
+registry; nothing else in a sibling is touched.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from . import budget_producer, engine_router, plant_lock, signal_store
+from .state_files import read_json, write_json
+
+SOURCE = "fleet-budget"
+
+
+def load_config(repo) -> dict:
+    data = read_json(Path(repo) / "fleet.json")
+    if not isinstance(data, dict) or not isinstance(data.get("plants"), list):
+        raise ValueError("fleet.json missing or has no plants list")
+    return data
+
+
+def sibling_homes(config: dict, unit_dir, own_home) -> dict:
+    """{plant: home} for listed plants that the plant registry binds to an existing site."""
+    bound = plant_lock.registry(Path(unit_dir))
+    out = {}
+    for name in config["plants"]:
+        home = (bound.get(name) or {}).get("home")
+        if home and Path(home) != Path(own_home) and (Path(home) / "signals").is_dir():
+            out[name] = Path(home)
+    return out
+
+
+def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
+    """(value, reason) of ``budget-free``; value None means UNKNOWN."""
+    produced = budget.get("produced_at")
+    if not isinstance(produced, (int, float)) or now - produced > budget_producer.MAX_AGE_S:
+        return None, "budget.json is older than its freshness bound"
+    free = [k for k, v in (budget.get("free_models") or {}).items()
+            if isinstance(v, dict) and v.get("free") and v.get("in_routes")]
+    if not free:
+        return None, "no free route is registered"
+    cooling = budget.get("cooling") or {}
+    cooled = {engine_router.split_cooling_key(key)[1] for key, row in cooling.items()
+              if isinstance(row, dict) and row.get("active")} & set(free)
+    if len(cooled) == len(free):
+        return "RED", f"all {len(free)} free routes are cooling"
+    return "GREEN", f"{len(free) - len(cooled)} of {len(free)} free routes admit work"
+
+
+def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str, max_age: float) -> None:
+    known = signal_store.registry(dst_home).get(name, {})
+    if not known:
+        signal_store.register(dst_home, name, max_age=max_age, subscribers=(), wake_on="state", now=now)
+    if value is None:
+        signal_store.observe_unknown(dst_home, name, now=now, source=SOURCE, reason=reason or "unknown at source")
+    else:
+        signal_store.observe(dst_home, name, value, now=now, source=SOURCE, reason=reason)
+
+
+def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
+    """Mirror the budget view into every listed sibling.  Returns {plant: "ok" | error text}."""
+    now = time.time() if now is None else now
+    home = Path(home)
+    config = load_config(repo)
+    budget = read_json(home / "engine" / "budget.json")
+    if not isinstance(budget, dict) or budget.get("schema") != budget_producer.SCHEMA:
+        raise ValueError("engine/budget.json missing or wrong schema")
+    signals = {}
+    for name in config.get("mirror_signals", []):
+        try:
+            sig = signal_store.read(home, name, now=now)
+            entry = signal_store.registry(home)[name]
+            signals[name] = (sig.value if sig.state == signal_store.OK else None, sig.reason or "", entry["max_age"])
+        except (ValueError, KeyError):
+            signals[name] = (None, "no such signal at source", 900.0)
+    if "budget-free" in config.get("derived", []):
+        value, reason = derive_free(budget, now)
+        signals["budget-free"] = (value, reason, 900.0)
+    out = {}
+    for plant, dst in sibling_homes(config, unit_dir, home).items():
+        try:
+            copy = dict(budget)
+            copy["fleet"] = {"from": plant_lock.site_prefix(home) or home.parent.name, "copied_at": now}
+            write_json(dst / "engine" / "budget.json", copy)
+            for name, (value, reason, max_age) in signals.items():
+                _mirror_signal(home, dst, name, now, value, reason, max_age)
+            out[plant] = "ok"
+        except (OSError, ValueError) as exc:
+            out[plant] = f"{type(exc).__name__}: {exc}"[:200]
+    return out
+
+
+def verdict(result: dict) -> tuple[int, str]:
+    bad = {p: r for p, r in result.items() if r != "ok"}
+    if not result:
+        return 3, "no sibling plant is bound to a site named in fleet.json"
+    if bad:
+        return 2, "; ".join(f"{p}: {r}" for p, r in sorted(bad.items()))
+    return 0, "mirrored to " + ", ".join(sorted(result))

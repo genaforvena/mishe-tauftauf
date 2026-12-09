@@ -409,6 +409,29 @@
       "covers": "every figure a published post states about the plant's own running state matches the plant"
     },
     {
+      "name": "fleet-budget",
+      "command": [
+        "{python}",
+        "{repo}/checks/fleet-budget.py",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}"
+      ],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 900,
+      "resolver": "steward",
+      "replaces": [],
+      "covers": "the budget view of the sibling plants (fleet.json): engine/budget.json and the budget-claude/-codex/-opencode-go/budget signals plus a derived budget-free are mirrored into each listed sibling every 5 min, so their spontaneous wakes are held on a RED account instead of running blind; RED names a sibling that could not be written, UNKNOWN means the source budget file or plant registry is unreadable; mirrored signals expire by their own max_age, so a dead producer holds the siblings"
+    },
+    {
       "name": "pub-plant-delta",
       "command": [
         "{python}",
