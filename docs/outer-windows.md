@@ -575,7 +575,12 @@ so a capped count is never read as a full seven days; an unreadable log reads
 `wake-word hints UNKNOWN`. Undated rows are skipped because they cannot locate
 the window edge. A listener row older than 150 seconds, a missing log, a
 malformed or partial row, or a log with no dated living-room row reads
-`audio livingroom UNKNOWN` with the reason. When the listener's own status file
+`audio livingroom UNKNOWN` with the reason. When that age is over 60 seconds, the
+line also names the median gap between the recent listener rows, as
+`rows N s apart here`: a listener row's time is its segment start and rows appear
+only when a cycle finishes, so a slow cycle (rows 40–90 s apart) can be told apart
+from a stopped listener. The clause is omitted when the tail holds fewer than three
+rows, and it never assumes a cadence. When the listener's own status file
 is fresh, says `LISTENING`, and shows capture coverage of at least 90% with
 analysis coverage at least 10 points lower, the stale line adds
 `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave
