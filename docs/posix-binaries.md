@@ -41,9 +41,11 @@ A Mishe binary owns exactly one responsibility and meets all of these:
    parallelism (see the host-health rule in the rust-plan charter).
 
 Not every responsibility should become a binary. Keep Python where it is
-simpler. The role fold's full-read path now runs in Rust (`mishe-role-view`),
-while its extend path and record verification stay in Python (see the ranking
-below).
+simpler. The role fold's full read was cut to Rust (`mishe-role-view`) and then
+pulled back in `9b26508d4`: the binary streams only the view entries, so a record
+cited only by a pruned entry was never verified. Source runs the fold in Python on
+every path again, and the binary is wired on none until its verification covers
+pruned entries (see the ranking below).
 
 ## Exit statuses (the house convention)
 
@@ -73,7 +75,7 @@ UNKNOWN for the faulted segments.
 | `mishe-signal-sample` | The append-only signal sample store | Live on both sides: the `memory-samples` duty appends one row per reading it can take (memory PSI avg10, anonymous memory, charged memory, and the plants tmux scope's current and peak memory) every three minutes into `SITE/samples/memory/`, and the `footprint` duty reads the last 15 minutes of that store back |
 | `mishe-unit-paths` | Absolute unit paths declared by `systemctl show` text | Live: `unit_paths.py` composes it and fails closed with `UnitPathsUnknown` when the binary is missing, mismatched or failing; the binary handles ASCII input and emits `DEFER` for non-ASCII text, which the Python decoder handles. Its recorded answers are GOLDEN in `tests/test_rust_unit_paths.py` |
 | `mishe-cgroup-counters` | cgroup v2 (the kernel's per-group CPU and memory accounting) `cpu.stat` / `cpu.max` counter decoding | Live: `cpu_stat_text` delegates to it through `cgroup_counters.py` (env override / sha256-pinned site install); the live `slice_throttle` and `unit_cpu` senses use those answers. A configured but broken binary maps to UNKNOWN. The retained Python decoder answers only when no binary is configured (isolated tests); its recorded answers are GOLDEN in `tests/test_rust_cgroup_counters.py` |
-| `mishe-role-view` | The role fold over a captured tape byte range: the fold line and the view entries | Live in release `86bf6385f` (2026-12-09) for the full verified role read in `feed._role_view_stream`; `feed._role_view_binary` fails closed with `RoleViewUnknown` without a sha256-pinned site install. The extend path keeps the Python fold, and every streamed entry still passes the Python verification pass |
+| `mishe-role-view` | The role fold over a captured tape byte range: the fold line and the view entries | Not wired in source since `9b26508d4` (2026-12-09): the full verified role read folds in Python again. The pinned release `86bf6385f` still runs it through `feed._role_view_stream` until the next delivery; `feed._role_view_binary` fails closed with `RoleViewUnknown` without a sha256-pinned site install |
 
 ## Whole-system target
 
@@ -143,13 +145,13 @@ them. Updated 2026-11-15 after the operator DM 301336.
    `framer-share-probe.py` (site-local).
 
 5. **Role fold and record verification** (`src/mishe_tauftauf/feed.py` fold;
-   verification in Python). The fold's byte part is cut and live: the full verified
-   role read in `feed.role_entries` runs `mishe-role-view` over the captured byte
-   range (commit `741fca53c`, 2026-12-09; measured 2.65 vs 5.50 CPU-s cold, plan
-   10.119). It is live in the pinned release `86bf6385f` (delivered 2026-12-09;
-   `bin/mishe-role-view` matches its recorded sha256). Every streamed entry still
-   passes the Python verification pass, and the extend path keeps the Python fold.
-   Record verification and the policy call stay in Python until a contract exists.
+   verification in Python). The fold's byte part was cut in `741fca53c` (measured
+   2.65 vs 5.50 CPU-s cold, plan 10.119) and pinned in release `86bf6385f`, but
+   `9b26508d4` removed it from the full role read: the binary streams only the view
+   entries, so pruned entries were never verified. Source is Python-only again. It
+   returns as a candidate only when the binary's verification covers the whole
+   captured stream, pruned entries included. Record verification and the policy
+   call stay in Python until a contract exists.
 
 6. **Dossier cut** (`src/mishe_tauftauf/dossier.py`). Input: the
    readings a wake needs. Output: the dossier sections. Least stable: it composes
