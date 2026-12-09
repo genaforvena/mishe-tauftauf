@@ -340,7 +340,7 @@ def clear_stale_hold(home, *, pid_alive=_pid_alive, now=time.time, legacy_max_ag
 
 
 @contextmanager
-def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None):
+def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None, sample_every_s=300, max_samples=12):
     """The dispatch lock: first a quiet gap without holding anything, then (``wait_s`` > 0) under a short hold of new wakes.
 
     Wakes are short but a gap found after ``patience_s`` is not free: a wake that starts inside the
@@ -356,11 +356,18 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
     ``timings`` (optional dict) is filled with the wait's shape so a slow promotion can be split
     into "a wake held the lock" versus "the poll interval": ``first_busy_at`` and ``first_holders``
     (who held the lock at the first refusal, sampled once), ``hold_started_at`` (when new wakes
-    were fenced, None when a gap appeared inside the patience), ``acquired_at`` and ``waited_s``.
+    were fenced, None when a gap appeared inside the patience), ``holder_samples`` (at most
+    ``max_samples`` holder probes, one every ``sample_every_s`` while the hold waits, each
+    ``{"at", "holders"}``, so a long wait names who held it late and not only at first refusal),
+    ``acquired_at`` and ``waited_s``.
+
+    Holder probes cost an ``lsof`` plus ``ps`` (bounded 15 s each), so they are sampled sparsely,
+    never on every 5 s poll.
     """
     if timings is None:
         timings = {}
     timings.update(hold_started_at=None, first_busy_at=None, first_holders=None)
+    timings.update(holder_samples=[])
     wait_started = time.time()
     if not wait_s:
         with delivery_lock(home):
@@ -415,6 +422,15 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                     exc = DeliveryBusy("running wake or promotion held the dispatch lock through the activation hold")
                     exc.holders = (holder_probe or _lock_holder_info)(home)
                     raise exc
+                if held and (timings["hold_started_at"] is not None
+                             and (not timings["holder_samples"]
+                                  or clock() - timings["holder_samples"][-1]["clock"] >= sample_every_s)
+                             and len(timings["holder_samples"]) < max_samples):
+                    try:
+                        holders = (holder_probe or _lock_holder_info)(home)
+                    except Exception as exc:  # diagnostic only: never break the wait
+                        holders = {"unavailable": type(exc).__name__}
+                    timings["holder_samples"].append({"at": time.time(), "clock": clock(), "holders": holders})
                 sleep(1 if not held else 5)
         timings["acquired_at"] = time.time()
         timings["waited_s"] = round(timings["acquired_at"] - wait_started, 3)
