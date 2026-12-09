@@ -37,6 +37,12 @@ exceeded 120 s (and even 600 s) under heavy load. A timeout is therefore an
 honest UNKNOWN, not a reason to raise the cap: the mind falls back to the
 charter and the full log.
 
+The worker hashes its checkpoint by streaming 1 MiB chunks, never by reading a
+file whole: the 842 MB weights read whole cost about 840 MB RSS and 14 s on this
+host, and that spike plus the model load is what pushed the 120 s timeout under
+load. A timeout is still reported as-is; the hash change only removes avoidable
+cost before the model runs.
+
 Use `env PYTHONPATH=src python3 -m mishe_tauftauf.witness_analysis --home SITE --wake NUMBER` on an
 actual canonical witness wake. Repeated calls return that wake's original advice;
 configuration changes take effect on the next wake. This deliberately keeps

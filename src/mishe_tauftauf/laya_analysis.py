@@ -12,6 +12,16 @@ REVISION = '55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851'
 WEIGHTS_SHA256 = '4fa56de72383a9d3efa9cfa78955733c81b9fc8067a587ca4beb82c78107a24e'
 
 
+def file_sha256(path):
+    # Streamed: reading an 842 MB checkpoint whole costs ~840 MB RSS and a long
+    # stall, which pushed the 120 s advisor timeout under host load.
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def model_state(state):
     previous = state.get('previous_context')
     return {'meaning': 'Suggest focus only. Prior context is an author report, not independent acceptance. Read full evidence.',
@@ -58,10 +68,10 @@ def main():
     os.environ['MKL_NUM_THREADS'] = '2'
     checkpoint = args.model_path.resolve()
     weights = checkpoint / 'model.safetensors'
-    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    digest = file_sha256(weights)
     if digest != WEIGHTS_SHA256 or checkpoint.name != 'typed-decisions':
         raise ValueError('local checkpoint differs from pinned Laya weights/layout')
-    hashes = {str(p.relative_to(checkpoint)): hashlib.sha256(p.read_bytes()).hexdigest()
+    hashes = {str(p.relative_to(checkpoint)): file_sha256(p)
               for p in checkpoint.rglob('*') if p.is_file()}
     import torch
     import laya

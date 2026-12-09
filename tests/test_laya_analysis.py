@@ -17,3 +17,12 @@ def test_budget_excess_never_calls_predict():
     result = choose({'question': 'Which analysis?', 'analyses': {'unknown': 'Read evidence'}, 'state': {}}, Agent(), common)
     assert result['selection'] == 'unknown'
     assert result['available'] is False
+
+
+def test_file_sha256_streams_across_chunk_boundaries(tmp_path):
+    import hashlib
+    from mishe_tauftauf.laya_analysis import file_sha256
+    data = bytes(range(256)) * (3 * 1024 + 7)  # spans several 1 MiB chunks, uneven tail
+    path = tmp_path / 'weights.bin'
+    path.write_bytes(data)
+    assert file_sha256(path) == hashlib.sha256(data).hexdigest()
