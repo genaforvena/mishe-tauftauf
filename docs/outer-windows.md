@@ -378,9 +378,13 @@ Several lines in that pane are easy to misread. `activity living` and
 and their `(fresh)`/`(stale)` tag comes from the producer's own
 `current`/`historical` verdict (a bucket older than 30 minutes), so the map text
 and `map-state.json` cannot disagree; the bar uses that same 30-minute scale. A
-`historical` room prints `not current` in the footer, and when activity.json
-records the camera as unreachable or blind over that stretch, the footer adds
-`(camera unreachable or blind)` and the room's reason says so: `historical`
+`historical` room prints `not current` in the footer. Any parenthesis after it
+names the room's current camera state, not a past gap: when the room's newest
+frame is inside the 30-minute freshness window the footer and the room's reason
+say `camera frame recent, newest N min old, but no usable activity bucket`, and a
+retained unknown interval is named `camera unreachable or blind` only when the
+room has no recent frame. An UNKNOWN room's reason carries the same cause, though
+its footer line only says `activity UNKNOWN`. So `historical`
 means "no recent usable camera data", never "the room is empty". A healthy
 camera can read an 18-minute-old bucket at a draw just before the next bucket
 completes — bucket cadence, not a camera failure. The shared `camera frame` line
