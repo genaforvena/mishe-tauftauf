@@ -1598,6 +1598,36 @@ def test_oversized_submodule_is_reduced_at_module_level_not_hard_cut(tmp_path):
     assert len(text) <= wall_patch.CONTEXT_EXCERPT_BYTES
 
 
+
+def test_oversized_submodule_keeps_a_definition_read_through_a_nested_attribute(tmp_path):
+    # The root of an attribute chain is what the import binds: `from . import
+    # discovery` then `discovery.CONFIG.MAX_PAD`. Matching only a one-level
+    # `alias.name` missed MAX_PAD, and the reduced module lost the definition
+    # the reviewer needed (7e65bf0e was judged unknown for partial after-text).
+    import base64
+    from mishe_tauftauf import wall_patch
+
+    root = tmp_path
+    pkg = root / "src" / "mishe_tauftauf"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    big = ('import os\nPAD = "' + "a" * (wall_patch.CONTEXT_EXCERPT_BYTES + 10)
+           + '"\n\nCONFIG = object()\nMAX_PAD = 400\n\n\ndef scan(home):\n    return os.path.join(home, "x")\n')
+    (pkg / "discovery.py").write_text(big)
+    patched = "from . import discovery\nX = discovery.CONFIG.MAX_PAD\n"
+    (pkg / "patched.py").write_text(patched)
+    home = root / ".site"
+    home.mkdir()
+    after = {"bytes": base64.b64encode(patched.encode()).decode(), "mode": 0o644}
+    record = {"files": {"src/mishe_tauftauf/patched.py": {"before": None, "after": after}}}
+
+    context = wall_patch.symbol_context(home, record)
+
+    text = context["modules"]["mishe_tauftauf.discovery"]["text"]
+    assert "MAX_PAD = 400" in text
+    assert "omitted lines" in text
+
+
 def test_oversized_module_docstring_is_named_not_filling_the_excerpt(tmp_path):
     # A long module docstring is header, not a definition: it keeps its first lines and
     # names the rest with a byte count, so the statements the patch uses still fit.

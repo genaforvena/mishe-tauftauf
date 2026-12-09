@@ -658,7 +658,13 @@ def _reduce_definition(text, wanted):
 
 
 def _attribute_uses(sources, alias):
-    """Attribute names the patch reads through `alias` (`alias.name`), across its sources."""
+    """Attribute names the patch reads through `alias` (`alias.name`, `alias.sub.name`).
+
+    The root of the chain is what an import binds: `import map_tiles` binds
+    `map_tiles`, so `map_tiles.prior.night` reads `night` through it just as
+    `map_tiles.night` does. Matching only a one-level `alias.name` missed the
+    deeper reads and reduced an imported module to its imports and docstring.
+    """
     names = set()
     for _, encoded in sources:
         try:
@@ -666,7 +672,7 @@ def _attribute_uses(sources, alias):
         except SyntaxError:
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == alias:
+            if isinstance(node, ast.Attribute) and _alias_root(node.value) == alias:
                 names.add(node.attr)
     return names
 
