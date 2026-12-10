@@ -1938,3 +1938,34 @@ are correct. The release tree was restored afterwards.
 Disposition: no repository change. The promotion should be re-run on HEAD with
 the fixed binary installed; the strong gate (review of `7a2fc60fc` +
 `d4dd7466e`, activation, revert, reapply) remains open.
+
+### 10.127 The cutover read is observed at the live pin: ~25% less CPU, and the detector is RED on `mishe-records` provenance (2026-12-10)
+
+The host was quiet enough for a bounded sample for the first time since the
+cutover (memory PSI 0-0.5, IO PSI 1.5-7, 22 GB available, load1 ~3-5 on 16
+CPUs), so `checks/rust-measurement.py --roles genome` ran twice against the
+live pin `2a85a8d1`, with `mishe-role-view` installed at `91f41c7c`
+(`2b767ca4a`).
+
+- The full read now folds in `mishe-role-view`: reader 0.199 / 0.217 CPU-s,
+  fold 5.586 / 5.238 CPU-s, maxrss 87 MB, decisions `198177/0/113112`, and the
+  live cached view equals the rebuilt one (no disagreement).
+- The last 40 green samples before the cutover: genome fold 7.06 CPU-s median,
+  maxrss 104 MB. So the cutover read is ~25% cheaper in CPU and ~16% smaller in
+  RSS on the same role. n=2 and load-dependent: evidence, not a promotion A/B.
+- Verdict RED, on provenance not cost: `mishe-records: rust/mishe-records
+  differs between install dd8b62db and release 2a85a8d1`. The installed
+  standalone binary is from 2026-12-01; `abd048a7c` (the verification-pass
+  library split, 2026-12-09) changed the crate after that install, and the
+  component `current` still points at `dd8b62db`. The other 6 checked binaries
+  have no drift, broken or unknown bytes.
+
+Evidence: the two history rows at 05:45:00Z and 05:47Z in
+`SITE_HOME/artifacts/rust-plan-20261107/rust-measurement-history.jsonl`;
+`SITE_HOME/bin/mishe-records.install.json` (source `dd8b62db`);
+`SITE_HOME/components/mishe-records/promotions.jsonl`.
+
+Disposition: next is a rebuild and reinstall of `mishe-records` from HEAD
+source with its sha256 record, then a detector re-run to clear the provenance
+RED. If the build gate is not met, the state stays RED with an UNKNOWN reason
+rather than a GREEN.
