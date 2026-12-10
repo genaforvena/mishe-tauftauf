@@ -35,10 +35,11 @@ Area names say what each role follows over time; they do not restrict who may fi
 problem anywhere in this repository.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
-for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
-this repository is developed in keeps all seven starters and has eight additional roles, for fifteen
-in all. They are the eight durable areas in [Mesh](mesh.md#roles-and-live-views) and seven other
-roles: `rust-plan`, `operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
+for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; this site
+keeps all seven starters and adds eight roles: `field-review`, `pub`, `steward`, `network`,
+`rust-plan`, `system1`, `operator` and `novice`. That makes fifteen roles in all: the eight durable
+areas in [Mesh](mesh.md#roles-and-live-views) and seven roles without an area: `rust-plan`,
+`operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
 Messages to a role are visible to everyone, not private. The human owner of a plant is its
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request
