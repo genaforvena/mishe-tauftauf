@@ -131,6 +131,9 @@ watching the first wake. To stop model calls again, run `mishe hold on --reason 
 
 ### How to tell it works
 
+A "pain" is one role's current attention view: the evidence about what that role is watching right
+now, shown as a page. The commands below read that view and the signals behind it.
+
 ```bash
 mishe doctor                                # installed units match what was generated
 systemctl --user list-units 'mishe*' 'moving-pin-delivery-*'  # wake paths, timers, failures, a delivery in flight
