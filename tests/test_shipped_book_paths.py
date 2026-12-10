@@ -46,13 +46,18 @@ def make_tree(tmp: Path, pages: dict[str, str]) -> Path:
 
 
 def test_the_gate_rejects_a_procedure_that_names_a_file_the_clone_lacks(tmp_path):
-    """A directive naming an excluded file must fail, not warn."""
+    """A directive naming an excluded file must fail, not warn.
+
+    ``docs/recovery.md`` is still excluded by ``.gitignore``; ``docs/operating.md``
+    was un-ignored on 2026-12-10 (d5d351c0e) now that it ships, so it is no
+    longer a file a clone lacks.
+    """
     make_tree(tmp_path, {
-        "README.md": "Read `docs/operating.md` before you change anything.\n",
+        "README.md": "Read `docs/recovery.md` before you change anything.\n",
     })
     result = run_check(tmp_path, repo=REPO)
     assert result.returncode == 2, result.stdout + result.stderr
-    assert "docs/operating.md" in result.stdout
+    assert "docs/recovery.md" in result.stdout
     assert "FAIL" in result.stdout
 
 
@@ -124,13 +129,13 @@ def test_the_gate_ignores_a_path_explicitly_relative_to_the_site_home(tmp_path):
 
 def test_the_gate_still_reports_other_paths_in_the_same_sentence(tmp_path):
     make_tree(tmp_path, {
-        "README.md": "Read `docs/operating.md` alongside "
+        "README.md": "Read `docs/how-it-works.md` alongside "
                      "`operator/window-registry.json` in the site home, "
                      "then consult `docs/recovery.md` in the checkout.\n",
     })
     result = run_check(tmp_path, repo=REPO)
     assert result.returncode == 2, result.stdout + result.stderr
-    assert "MISSING FILE  README.md -> docs/operating.md" in result.stdout
+    assert "MISSING FILE  README.md -> docs/how-it-works.md" in result.stdout
     assert "MISSING FILE  README.md -> docs/recovery.md" in result.stdout
     assert "MISSING FILE  README.md -> operator/window-registry.json" not in result.stdout
 
