@@ -103,7 +103,15 @@ def publication_lock(home, *, wait: float | None = None, on_wait=None):
         fd = None
         if depth == 0:
             fd = os.open(Path(home) / '.publication.lock', os.O_RDWR | os.O_CREAT, 0o600)
-            _lock_exclusive(fd, wait=wait, on_wait=on_wait)
+            try:
+                _lock_exclusive(fd, wait=wait, on_wait=on_wait)
+            except BaseException:
+                # A timed-out wait raises before the finally below exists, so the
+                # fd would leak on every refused report (2026-12-10, found by a
+                # doubled-budget review re-run). The lock was never taken, so
+                # closing is all the cleanup there is.
+                os.close(fd)
+                raise
         depths[key] = depth + 1
         try:
             yield

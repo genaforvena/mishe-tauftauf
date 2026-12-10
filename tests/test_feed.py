@@ -630,6 +630,21 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(waited), 1)          # announced once, not once per poll
             self.assertGreaterEqual(waited[0], 0)
 
+    def test_publication_lock_wait_timeout_closes_its_fd(self):
+        # The bounded wait raises from _lock_exclusive before the context's
+        # finally exists, so a refused report leaked one fd per timeout. Count
+        # /proc/self/fd rather than trusting the code path: the leak is exactly
+        # one extra open descriptor.
+        with tempfile.TemporaryDirectory() as directory:
+            holder = (Path(directory) / ".publication.lock").open("a+")
+            self.addCleanup(holder.close)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            before = len(os.listdir("/proc/self/fd"))
+            with self.assertRaises(TimeoutError):
+                with feed_module.publication_lock(directory, wait=0.1):
+                    self.fail("a held publication lock must not be entered")
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
 
     def test_reader_does_not_hold_the_shared_lock_while_it_parses(self):
         # The writer's exclusive lock must not wait for a reader's parse. A
