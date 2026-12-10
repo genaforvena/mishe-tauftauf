@@ -12,17 +12,39 @@ ambiguous corpus keeps a file rather than deleting it.
 """
 from __future__ import annotations
 
-import re
-
 PROTECTED_SUFFIXES = (".sh", ".py")
 """Scripts are live code: never retention candidates, whatever their age."""
 
-_BASENAME_RE = re.compile(r"[a-zA-Z0-9_.-]+\.(?:json|detail|out|log|sh|py|txt|superseded|jsonl)")
+_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+_OUTPUT_SUFFIXES = (".json", ".detail", ".out", ".log", ".sh", ".py", ".txt", ".superseded", ".jsonl")
 
 
 def basenames(text: str) -> list[str]:
-    """Return the basename-like tokens in one corpus text."""
-    return _BASENAME_RE.findall(text)
+    """Return the basename-like tokens in one corpus text.
+
+    A linear scan over maximal runs of name characters: each run is tried against
+    the output suffixes.  A regex ``[name chars]+\\.(suffix)`` backtracks over every
+    split of a long run and is quadratic (32k chars took 1.6 s), which never
+    finishes on a real corpus.
+    """
+    found: list[str] = []
+    start = 0
+    n = len(text)
+    while start < n:
+        if text[start] not in _NAME_CHARS:
+            start += 1
+            continue
+        end = start + 1
+        while end < n and text[end] in _NAME_CHARS:
+            end += 1
+        run = text[start:end]
+        for suffix in _OUTPUT_SUFFIXES:
+            cut = len(run) - len(suffix)
+            if cut > 0 and run.endswith(suffix):
+                found.append(run[:cut] + suffix)
+                break
+        start = end
+    return found
 
 
 def is_protected_name(name: str) -> bool:
