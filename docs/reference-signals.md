@@ -49,11 +49,13 @@ passed, until the re-arm becomes visible.
 `host-load-headroom` answers whether the host has room for one more large load
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
 `/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
-MemAvailable is below 6 GB or IO PSI `some avg10` is above 15, with memory PSI
+`MemAvailable` (the kernel's estimate of memory available to new work without
+swapping) is below 6 GB or IO PSI `some avg10` is above 15, with memory PSI
 reported beside them but not tripping on its own. A reading it cannot take is
-UNKNOWN, never GREEN. The duty declaration in `duties.json` holds its two-minute
-period and five-minute `max_age`, so a stopped producer reads UNKNOWN rather
-than passing, and names Health as its resolver.
+UNKNOWN, never GREEN. Its duty declaration in `duties.json` sets a two-minute
+period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
+explains those fields. A stopped producer therefore reads UNKNOWN rather than
+passing, and Health is its resolver.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the

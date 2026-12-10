@@ -191,7 +191,10 @@ boot-guard hold survive both and resume only through `hold off`.
   grouping (the same one `root-fs-stall` uses) differs from one episode per
   record, appends `N episode(s), longest M probe-second(s)`: a broad rise of
   separate bursts reads many short episodes, one sustained cliff on a dirty
-  inode reads few long ones. It also names the live units that hold the
+  inode reads few long ones. The detail also names per-unit root-device write
+  deltas since the prior probe and host Dirty/Writeback memory; these identify
+  candidate writers, because page-cache writeback may happen after the process
+  that dirtied it has moved on. It also names the live units that hold the
   slice's reclaim, and a leaf at 80% of its high whose reclaim has fired, with
   its share and remaining headroom, so a unit pinned at its cap is told apart
   from one merely large. It is stateless — each run decides from the window.

@@ -31,7 +31,8 @@ Which role to ask, for the common problems:
 - A confusing sentence or missing step in these docs: `docs`.
 - Which work gets done first, or how the model budget is split: `steward`.
 
-They divide attention, not file ownership, and any of them may fix a bounded problem it finds.
+Area names say what each role follows over time; they do not restrict who may fix a bounded
+problem anywhere in this repository.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
