@@ -60,6 +60,14 @@ def test_missing_meminfo_line_is_unknown(tmp_path):
     assert code == tw.UNKNOWN
 
 
+def test_missing_memory_pressure_is_unknown_not_green(tmp_path):
+    # Memory PSI is reported, but an unreadable reading is missing evidence, never GREEN.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)
+    (Path(proc) / "pressure" / "memory").unlink()
+    code, line = tw.verdict(proc)
+    assert code == tw.UNKNOWN
+    assert "memory pressure" in line
+
 def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
     assert tw.main(["--proc", proc]) == tw.RED

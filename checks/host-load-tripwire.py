@@ -7,7 +7,7 @@ This check reads the three numbers that would have caught it:
 
   MemAvailable   from /proc/meminfo          RED below 6 GB (6 * 1024 * 1024 kB)
   IO PSI avg10   from /proc/pressure/io      RED above 15 (`some avg10`)
-  memory PSI     from /proc/pressure/memory  reported, not a trip on its own
+  memory PSI     from /proc/pressure/memory  reported, not a trip on its own; unreadable is UNKNOWN
 
 Exit status:
   0  every reading inside its limit (GREEN)
@@ -57,16 +57,23 @@ def verdict(proc: str) -> tuple[int, str]:
     available = read_available_kb(proc)
     io_avg10 = read_some_avg10(proc, "io")
     mem_avg10 = read_some_avg10(proc, "memory")
-    if available is None or io_avg10 is None:
-        missing = [name for name, value in (("MemAvailable", available), ("io pressure", io_avg10)) if value is None]
+    if available is None or io_avg10 is None or mem_avg10 is None:
+        missing = [
+            name
+            for name, value in (
+                ("MemAvailable", available),
+                ("io pressure", io_avg10),
+                ("memory pressure", mem_avg10),
+            )
+            if value is None
+        ]
         return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)}"
     reasons = []
     if available < MIN_AVAILABLE_KB:
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
     if io_avg10 > MAX_IO_AVG10:
         reasons.append(f"IO PSI some avg10 {io_avg10:g} above {MAX_IO_AVG10:g}")
-    mem_text = "memory PSI some avg10 unknown" if mem_avg10 is None else f"memory PSI some avg10 {mem_avg10:g}"
-    summary = f"MemAvailable {available / 1048576:.1f} GB; IO PSI some avg10 {io_avg10:g}; {mem_text}"
+    summary = f"MemAvailable {available / 1048576:.1f} GB; IO PSI some avg10 {io_avg10:g}; memory PSI some avg10 {mem_avg10:g}"
     if reasons:
         return RED, f"RED {'; '.join(reasons)} ({summary})"
     return GREEN, f"GREEN {summary}"
