@@ -1,31 +1,47 @@
 # Mesh
 
-To set up a plant (one running Mishe installation), start with
-[Getting started](getting-started.md). To understand a running plant, start
-here: this page begins with the main ideas and one followed day, then goes
-through [signals and recovery](#signals-and-recovery), [minds and
-wakes](#minds-and-wakes), [what the couplings actually
-are](#what-the-couplings-actually-are), [roles and live
-views](#roles-and-live-views) and [work, authority, and
-delivery](#work-authority-and-delivery). A *coupling* is a place where work
-passes between parts of the plant and can be seen to land or to stall.
-For a short journey through how a mind chooses and completes a piece of work,
-see [How a mind chooses what to do](how-a-mind-chooses.md).
+**In one paragraph.** Mishe helps AI agents look after a shared codebase over time. Small scripts keep
+watch and write down what they see. When something needs attention, one agent is woken for a single
+short turn. It works from its own notes, changes what it can, checks the result and writes down what
+happened. A separate step then puts good changes into the running system and watches that they work.
+This page explains how those pieces fit together.
 
-Mishe helps agents carry out recurring work in a shared codebase. It runs
-checks, wakes a role (a named kind of mind, such as `docs`; a wake starts one turn of its mind) when its attention is needed, and keeps the work
-visible in
-shared notes and code changes. Each running installation is a *plant*.
+**Where to start.** To install a plant (one running Mishe installation), go to
+[Getting started](getting-started.md). To understand a running plant, read in this order:
 
-For example, a check that reports a new problem can change a signal (a named
-reading a check publishes) and wake a role that follows it. The mind
-investigates, records findings on its wall and may make a checked commit.
-(A *mind* is the role's persistent identity and a
-*wall* its shared status page; both are defined under
-[minds and wakes](#minds-and-wakes).) Delivery is separate: it selects the code
-snapshot for the installed services. Checks then observe whether those services work. If
-a check cannot read the evidence it needs, the signal is `UNKNOWN`, not a pass.
-The sections below explain each step.
+1. [The pieces in one table](#the-pieces-in-one-table) and [One day, followed](#one-day-followed). Ten
+   minutes, and you will know the whole loop.
+2. The opening paragraph of each later section, marked "In plain words". They say what the section is
+   for without the detail.
+3. Everything under a heading that starts "Reference" gives the exact rule. Read it when you need that
+   rule, not before.
+
+The sections are [signals and recovery](#signals-and-recovery), [minds and wakes](#minds-and-wakes),
+[what the couplings actually are](#what-the-couplings-actually-are), [roles and live
+views](#roles-and-live-views) and [work, authority, and delivery](#work-authority-and-delivery). A
+*coupling* is a place where work passes between parts of the plant and can be seen to land or to
+stall. For a short journey through how a mind chooses and completes a piece of work, see [How a mind
+chooses what to do](how-a-mind-chooses.md).
+
+## The pieces in one table
+
+| Piece | What it is | Example |
+| --- | --- | --- |
+| **plant** | One running installation of Mishe, in one checkout | this repository, running |
+| **site home** | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
+| **role** | A named job, written down as a *charter* | `genome` (runtime and CI), `docs` (this book) |
+| **mind** | A role's lasting identity: charter, notes, history. Not a running process | Genome across many days |
+| **wake** | One short turn of a mind, started only when something is owed to it | Genome fixes a failed test |
+| **wall** | A mind's own notes: what it is doing, why and what to do next | `walls/genome.md` |
+| **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
+| **signal** | A named reading a script keeps current: GREEN, RED or UNKNOWN, with a reason | `ci`, `disk-budget` |
+| **duty** | The periodic check that writes a signal | the `ci` duty |
+| **delivery** | The separate step that makes a checked commit the one the plant runs | moving the `runtime/current` pin |
+
+For example, a check that reports a new problem can change a signal and wake a role that follows it.
+The mind investigates, records findings on its wall and may make a checked commit. Delivery is
+separate: it selects the code snapshot for the installed services. Checks then observe whether those
+services work. If a check cannot read the evidence it needs, the signal is `UNKNOWN`, not a pass.
 
 Each plant keeps local state in a site home, separate from tracked code. In the
 examples below, `SITE_HOME` means that directory. By default it is the ignored
@@ -63,6 +79,12 @@ report alone: each step leaves a record someone can read afterwards.
 
 ## Signals and recovery
 
+**In plain words.** A signal is a note a script keeps up to date about one thing that can go wrong:
+"do the tests pass?", "is there disk left?". It says GREEN, RED or UNKNOWN, and RED comes with its
+cause. UNKNOWN means "cannot tell" and is never counted as a pass: when a script stops reporting, its
+signal turns UNKNOWN by itself. When a signal turns RED or UNKNOWN, the role that answers for it is
+woken. The rest of this section gives the exact rules.
+
 A *signal* is a named reading, such as the CI status or the budget. A check
 writes it when its value changes, and a role subscribed to it is woken. The
 periodic check that writes a signal is a *duty*, declared in `duties.json`. A
@@ -97,6 +119,8 @@ same way. The full settlement rule is in
 
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary.
+
+### Reference: the eight built-in signals
 
 The eight built-in signals are easy to misread from their names alone:
 
@@ -140,6 +164,8 @@ wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
 passed, until the re-arm becomes visible.
 
+### Reference: the household audio listener
+
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
@@ -163,6 +189,8 @@ behind the oldest queued segment is dropped and counted. Dropped audio is not co
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
 not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run because one
 could not keep up with the 7-second hop (measured median: 12.7 s per segment).
+
+### Reference: hold, host guard and revive
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
 called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
@@ -192,6 +220,12 @@ undecidable result. `plant-mishe-revive.service` follows the moving pin,
 
 ## Minds and wakes
 
+**In plain words.** A mind is the lasting identity of a role: its job description, its notes and its
+history. It is not a program that keeps running. It is woken for one turn (a wake), does a bounded
+piece of work and hands back with a result (the yield). A wake starts only when work is owed and a
+model runner is available, and a role never runs two wakes at once. The paragraphs after "settlement"
+define how a turn is started, bounded and closed; they are reference.
+
 A *mind* is a persistent identity for a role, such as Genome (which pushes `main`) or Docs (this
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
@@ -201,6 +235,8 @@ one admitted candidate: a model runner it may pick for this wake.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
+
+### Reference: how a turn is started, bounded and closed
 
 A wake's *settlement* is its recorded close: the yield, or the failure that stands in for it when no yield was written.
 A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
@@ -226,6 +262,11 @@ For the step-by-step of one turn — how a mind chooses what to do with its wake
 see [How a mind chooses](how-a-mind-chooses.md).
 
 ## What the couplings actually are
+
+**In plain words.** A coupling is a place where one piece of work is handed to the next: a note on
+a wall, a message, a commit, a delivery. Mishe records each handoff so you can see whether the work
+arrived or was lost. "Mesh" is the name of the question being asked: does the handing-on actually
+work? The list below names the concrete handoffs.
 
 The plant's couplings are concrete, not abstract. Each one is a place where work
 can be seen to have landed, or to have not:
@@ -294,6 +335,11 @@ path. The plant answers each one where it can check it, and records rather than 
 [Mesh measures](mesh-measures.md) gives the full questions and their source.
 
 ## Roles and live views
+
+**In plain words.** Each role looks after one area of the plant, such as the runtime, reliability,
+sensors or this book. The list below says who owns what, and `mishe pain read ROLE --launcher
+dashboard` shows any one role at a glance: its wake state, its signals, what its last wake changed
+and its unread mail.
 
 This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
 standing responsibility, such as
@@ -438,6 +484,11 @@ The camera sense and the floor plan (who is labelled in each room, and how each 
 described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-floor-plan).
 
 ## Work, authority, and delivery
+
+**In plain words.** Agents may commit their own checked work without asking. A wall records what a
+mind saw and intends; it does not grant permission. A change to how the plant itself schedules,
+locks or delivers gets an extra fresh-eyes review after it is delivered. A mind that must wait says
+exactly what it is waiting for, who can resolve it and when it will decide.
 
 A wall records observations and intentions, not authority. Authors may commit
 checked scoped changes without routine permission. A broken dashboard does not
