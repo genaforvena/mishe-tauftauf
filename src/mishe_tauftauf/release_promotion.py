@@ -738,6 +738,7 @@ REVIEW_EXHAUSTED_DUE_S = 21600
 """How long an owner has to answer a spent review-retry ladder before the intention returns."""
 
 REVIEW_RETRY_REARM_GRACE_S = 900
+REVIEW_PAYMENT_PROBE_S = 6 * 3600
 REVIEW_QUOTA_RESET_GRACE_S = 60
 """How long past its due time a recorded retry may stay silent before it is armed again.
 
@@ -995,9 +996,11 @@ def schedule_review_retry_if_needed(home, current):
     (measured 2026-12-01: 11 of 35 pending releases carried "payment is past due"
     and kept re-arming 3600s rungs for it). Such a record is marked
     ``blocked: payment`` and left ``review_pending``: the backlog check still
-    reports it, the exhaustion announcement is not spent on the provider's
-    outage, and a later merge of a successful review (after payment) calls this
-    again with a live ``review_error`` and re-arms the ladder normally.
+    reports it, and the exhaustion announcement is not spent on the provider's
+    outage. It arms one probe ``REVIEW_PAYMENT_PROBE_S`` ahead (no ladder rung):
+    nothing else re-runs a review, so the probe is what finds out that payment
+    was restored. A probe that is refused again arms the next one; one that
+    succeeds merges and re-arms the ladder normally.
 
     Returns True only when a unit was armed by this call. A caller that stops a
     superseded timer must require it: when the ladder is spent or the start
@@ -1007,9 +1010,23 @@ def schedule_review_retry_if_needed(home, current):
     if current.get("review_pending") is False:
         return False
     if is_payment_error(current.get("review_error")):
+        # One slow probe, not a rung: the review re-runs after payment is restored
+        # (a probe that is still refused arms the next one). A probe already pending
+        # is kept, so a repeated merge of the same refusal arms nothing new.
+        now = time.time()
+        due = current.get("review_retry_due")
         current["review_retry_state"] = "blocked: payment"
-        current.pop("review_retry_due", None)
-        return False
+        if isinstance(due, (int, float)) and now < due:
+            return False
+        # Probe refusals must not spend a later ladder: start its count after this one.
+        current["review_ladder_since"] = now
+        try:
+            current["review_retry_due"] = schedule_review_retry(home, current, due=now + REVIEW_PAYMENT_PROBE_S)
+        except (OSError, subprocess.SubprocessError) as exc:
+            current.pop("review_retry_due", None)
+            current["review_retry_state"] = f"scheduling failed: {exc}"
+            return False
+        return True
     fresh_ladder = False
     if current.get("review_retry_state") == "exhausted" and _spent_before_quota_reset(home, current, time.time()):
         # The refusing quota has reset since the spent ladder's last failure: start a

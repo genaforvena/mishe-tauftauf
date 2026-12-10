@@ -749,8 +749,40 @@ def test_payment_refusal_does_not_arm_another_review_rung(tree,monkeypatch):
     record=read_json(p.record_path(home,identity))
     assert record["review_pending"] is True
     assert record["review_retry_state"]=="blocked: payment"
-    assert "review_retry_due" not in record
-    assert not [argv for argv in launched if any("release" in str(a) for a in argv)]
+    # Exactly one slow probe, not a 1800s rung; nothing else would re-run the review
+    # once payment is restored, so the probe is the only way back.
+    assert record["review_retry_due"]>=time.time()+p.REVIEW_PAYMENT_PROBE_S-60
+    probes=[argv for argv in launched if any("review-retry" in str(a) for a in argv)]
+    assert len(probes)==1
+    assert probes[0][-4:]==["release","review","--id",identity]
+    assert f"--on-calendar={p._calendar_time(record['review_retry_due'])}" in probes[0]
+    # A repeated merge of the same refusal while the probe is pending arms nothing new.
+    write_json(home/"work/reviews"/f"{identity}.result.json",dict(id=identity,result=dict(review_error="payment is past due"),merged=False))
+    p.merge_reviews(home)
+    assert len([argv for argv in launched if any("review-retry" in str(a) for a in argv)])==1
+
+
+def test_payment_probe_refused_again_arms_the_next_probe(tree,monkeypatch):
+    # The probe fires, payment is still past due, and the review merges the refusal
+    # again: the record must get a new probe once the old one's deadline has passed,
+    # and the refusal must not count as a ladder rung.
+    repo,home,old,sha=tree
+    source=p.materialize(home,repo,sha);p.materialize(home,repo,old)
+    identity="payment-probe-again"
+    old_due=time.time()-10
+    write_json(p.record_path(home,identity),dict(id=identity,sha=sha,previous=old,phase="delivered",source=str(source),paths=["docs/page.md"],check=dict(output="pass"),review_pending=True,
+        review_error="payment is past due",review_retry_state="blocked: payment",review_retry_due=old_due))
+    write_json(home/"work/reviews"/f"{identity}.result.json",dict(id=identity,result=dict(review_error="payment is past due"),merged=False))
+    launched=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:launched.append(argv))
+    p.merge_reviews(home)
+    record=read_json(p.record_path(home,identity))
+    assert record["review_retry_state"]=="blocked: payment"
+    assert record["review_retry_due"]>time.time()+p.REVIEW_PAYMENT_PROBE_S-60
+    assert record["review_ladder_since"]>=old_due
+    probes=[argv for argv in launched if any("review-retry" in str(a) for a in argv)]
+    assert len(probes)==1
+    assert p.review_retry_delay(home,identity,since=p._ladder_since(record))==p.REVIEW_RETRY_BASE_S
 
 
 def test_payment_refusal_recovery_rearms_the_ladder(tree,monkeypatch):
