@@ -297,9 +297,16 @@ def parse_git_log(text: str) -> list[dict]:
 
 
 def git_commits(repo: pathlib.Path) -> list[dict]:
-    """Every commit in the checkout with its changed paths, parsed from git log."""
+    """Every commit in the checkout with its changed paths, parsed from git log.
+
+    ``--all`` walks refs only, so a ledger row can name a commit whose object is
+    still in the repository but which no ref reaches any more (2026-12-10: 290
+    rows, after rollbacks and grafts rewound history). ``--reflog`` adds those
+    entries where the reflog keeps them; a row still missing stays ``missing``
+    in the outcome summary, never ``clean``.
+    """
     out = subprocess.run(
-        ["git", "log", "--all", "--name-only",
+        ["git", "log", "--all", "--reflog", "--name-only",
          "--format=COMMIT%x00%H%x00%ct%x00%s"],
         cwd=repo, capture_output=True, text=True, check=True,
     ).stdout

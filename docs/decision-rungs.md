@@ -117,6 +117,16 @@ proxy measures fix-ups, not classification correctness: follow-up tracks the
 commit's label, not the model's confidence, and no aged model-labelled row fell
 below 0.7. The threshold stays 0.7 until an outcome that measures a wrong
 decision exists.
+
+On 2026-12-10 (system1 wake 03:0xZ) the read-only pass reported UNKNOWN:
+290 of 2 742 rows named a commit missing from git. They were not deleted
+objects: `git log --all` walks refs only, and after the history graft and the
+rollbacks some commits are reachable from no ref while their objects stay in
+the repository (one sample, `d577d4b99`, was missing from `--all` but in the
+reflog). `git_commits` now reads `--all --reflog`, so the same pass reads
+MEASURED: 296 of 2 203 aged rows followed (6 merge rows unscored). A row still
+unreachable stays `missing` and the summary UNKNOWN, never `clean`.
+
 From 2026-11-30 onward, escalated rows also keep the model's offered answer as `proposed_label` and its `probabilities`. No code decides from that
 offer; the row is eligible for calibration only when a mind pairs it with the final label below.
 
