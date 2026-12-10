@@ -108,14 +108,9 @@ commit's label, not the model's confidence, and no aged model-labelled row fell
 below 0.7. The threshold stays 0.7 until an outcome that measures a wrong
 decision exists.
 
-On 2026-12-10 (system1 wake 03:0xZ) the read-only pass reported UNKNOWN:
-290 of 2 742 rows named a commit missing from git. They were not deleted
-objects: `git log --all` walks refs only, and after the history graft and the
-rollbacks some commits are reachable from no ref while their objects stay in
-the repository (one sample, `d577d4b99`, was missing from `--all` but in the
-reflog). `git_commits` now reads `--all --reflog`, so the same pass reads
-MEASURED: 296 of 2 203 aged rows followed (6 merge rows unscored). A row still
-unreachable stays `missing` and the summary UNKNOWN, never `clean`.
+A ledger row that names a commit missing from git is not necessarily a deleted object. `git log --all` walks refs only, so a commit
+reachable from no ref but still stored (found in the reflog) looks missing to it. `git_commits` therefore reads `--all --reflog`. A row still
+unreachable stays `missing` and the summary reads UNKNOWN, never `clean`. Earlier readings are in `git log -- docs/decision-rungs.md`.
 
 From 2026-11-30 onward, escalated rows also keep the model's offered answer as `proposed_label` and its `probabilities`. No code decides from that
 offer; the row is eligible for calibration only when a mind pairs it with the final label below.
@@ -180,18 +175,10 @@ rows. Other reasons to leave a file with the model (an engine shim holding a
 different proposal, or decided rows with no recorded confidence) still need a
 mind's judgment.
 
-Escalations contribute no votes. A merge used to contribute none either: `git show --name-only` prints nothing
-for a merge, so `changed_paths` saw an empty path set and the merge went to
-the model with no evidence (three ledger rows, `5901e2cc5`, `91599159e`,
-`905972e59`). It now reads `-m`, the diff against each parent, and keeps the
-union: each parent's diff is what that side of the merge introduced, and on
-`5901e2cc5` the first-parent diff alone is empty. A missing commit from a
-decided model row makes the replay UNKNOWN. Earlier on 2026-11-30 the replay
-read 359 decided rows over 343 paths and found zero candidates; a later pass
-that day read 361 decided rows and found `tools/delivery_view.py` (3 votes, all
-`delivery-path`), whose full-ledger replay showed 0 flips, 3 escalations
-settled, 0 stale and 0 missing. An exact-path rule now settles that file, so the
-replay is back to zero candidates. Candidate votes alone are not proof that a
+Escalations contribute no votes. A merge is read with `-m`, the diff against each parent, and its path set is the union: each
+parent's diff is what that side of the merge introduced. The first-parent diff alone can be empty, so reading only it would leave
+a merge with no evidence. A missing commit from a decided model row makes the replay UNKNOWN. Replay counts from each pass are in
+`git log -- docs/decision-rungs.md`, not here. Candidate votes alone are not proof that a
 rule is safe: they read only decided model rows. When a candidate exists, the
 check also replays every ledger row with that proposed rule, using one git log
 for all changed paths. It reports System 0 labels the rule would flip (including
@@ -242,16 +229,14 @@ where a repeated dossier discriminates (3/50 changed), but a blanket skip loses 
 pre-wake field that leaves a skip-eligible subgroup with a near-zero changed rate and non-trivial volume, or a corrected rule that neither relies on
 same-dossier for signal wakes nor loses productive changed wakes.
 
-A run-length replay on 2026-12-09 tested the narrowest version of that corrected rule over the whole shadow ledger: a wake whose dossier is unchanged
-for the second, third or later consecutive time still changed or blocked in 9-11% of cases, and the rate does not fall as the run grows
-(`decision-log/wake-gate.jsonl`, `unchanged_runs` in `system1-savings`). For comparison, a wake whose dossier differs changed 44% of the time. A 10%
-loss rate is not a near-zero one, so no run-length threshold is gated either; the measurement stays in the savings report so a future rule can be
+A run-length rule is not gated. A wake whose dossier is unchanged for a second, third or later consecutive time still changes or blocks at a
+rate that does not fall as the run grows, and that rate is far from near-zero, while a wake whose dossier differs changes much more often
+(`decision-log/wake-gate.jsonl`, `unchanged_runs` in `system1-savings`). The measurement stays in the savings report so a future rule can be
 judged against it.
 
-That 9-11% was read over every deep repeat, including wakes whose end row is missing or whose engine never settled, and those count as a loss although
-no settled wake could have done work. Read again on 2026-12-09 over settled wakes only, the deep band changed at about 0.26, not 0.09, and most of
-those settled repeats were `again` timer wakes, not signal or inbox wakes. So a deep run is not the near-zero-loss population the earlier reading
-suggested; the repeats are mostly a timer that keeps firing on a role whose work is not done. The report now keeps `bands` and a `settled_runs` split
+The rate must be read over settled wakes only. Unsettled deep repeats (end row missing, or engine never settled) count as losses although no
+settled wake could have done work. Over settled wakes the deep band is much higher than the pooled figure, and most settled repeats are `again`
+timer wakes, not signal or inbox wakes: a deep run is not a near-zero-loss population. The report keeps `bands` and a `settled_runs` split
 by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
 
 The same split by role shows why the pool is misleading. Of the settled deep repeats, `operator` settled 28 with 0 changed and `steward` 4 with 0,
