@@ -757,14 +757,20 @@ by day, and in 21-05Z it reads the living-room prior too and keeps the higher of
 it and the bedroom prior (`map_render.add_guesses`), so the pane can truthfully
 print `hand-set only` for the bedroom while a guess is driven by an adopted
 living-room value. The `learned day prior (living room)` line closes that gap: it
-names the consumed room, its adoption verdict (`adopted; 8 hours usable`) and the
-held-out counts behind that verdict, or `not adopted — guesses use hand-set 0.4`
-when the gate is not adopted and no guess uses a learned value. The hour count
-follows the renderer exactly: only a cell whose hour clears the same
-20-hour/20-day and accuracy gates and has a numeric `p_active` counts, because
-those are the only cells `room_prior` consumes: a cell that clears the gates with
-no `p_active` keeps the hand-set 0.4 in the renderer, so the line does not count
-it.
+names the consumed room, its adoption verdict (`adopted; 8 hours usable, 5 drive
+a guess`) and the held-out counts behind that verdict, or `not adopted — guesses
+use hand-set 0.4` when the gate is not adopted and no guess uses a learned value.
+The usable count follows the renderer exactly: only a cell whose hour clears the
+same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
+because those are the only cells `room_prior` consumes: a cell that clears the
+gates with no `p_active` keeps the hand-set 0.4 in the renderer, so the line does
+not count it. The second count is narrower: by day the living room is the only
+candidate, but in the night window the renderer keeps the higher of the two
+rooms' priors against the bedroom's hand-set 0.4, so a learned living-room hour
+at or below 0.4 never drives a guess and is counted as usable only. A night hour
+that does not beat 0.4 can still be usable, so read the two numbers separately:
+`usable` is what the gates admit, `drive` is what a person's guess can actually
+consume.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`
