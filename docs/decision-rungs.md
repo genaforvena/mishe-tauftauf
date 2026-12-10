@@ -120,8 +120,9 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 404 decided model rows with aged outcomes: the follow-up rate does not rise with
-confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 106 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 99 rows, 0.13; exactly 1.0: 47 rows,
+The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 404 decided model rows with aged outcomes: the follow-up rate does not
+rise with confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 106 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 99 rows,
+0.13; exactly 1.0: 47 rows,
 0.17. A five-band chi-square is 2.5 on four degrees of freedom, and the low half (below 0.9) does not differ from the high half (0.15 against 0.16).
 The label separates better than the confidence does: `dispatch-path` rows are followed 0.31 of the time (127 rows) against 0.12–0.22 for every
 other label, a difference of about 5.7 standard errors, and the rate is the same whether a path rule or the model chose the label. The fix/revert
