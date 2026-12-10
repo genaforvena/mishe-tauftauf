@@ -384,6 +384,7 @@ def test_red_distinguishes_stall_span_swap_out_from_earlier_swap_out():
     code, lines = mod.evaluate([rec(), *swaps, *stalls], NOW)
     assert code == 2
     assert "swap across stalls: swap-out 0 pages, swap-in 0 pages over 20s" in lines[0]
+    assert "swap-out 9054 pages" in lines[0]
 
 
 def test_missing_pswpout_in_newest_lead_up_sample_is_unmeasured_not_a_crash():
