@@ -38,37 +38,12 @@ Terms used below:
 - **Pub skip**: when the `pub` role (the publication mind; its job is listed in [mesh](mesh.md)) reads the delta, internal-only commits and docs-only
   commits are skipped (`pub_verdict`), so neither one owes pub a read.
 
-Four more exact System 0 path rules, replayed from the 1811-row ledger on 2026-11-30,
-each with two unanimous model answers and no router, guard (the host check that enforces
-protected limits), pin (the `runtime/current` link naming the running release) or wake write:
-`tools/health_view.py` and `research/field-review/field_review.py` and
-`src/mishe_tauftauf/signal_samples.py` as `ordinary` (0.82/0.96, 0.94/0.89, 0.80/0.87),
-and `tools/root-migration-verify-copy.sh` as `delivery-path` (0.84/0.76) — step 7 of
-the root-drive cutover, whose verdict the flip driver waits on. Replaying all four
-together settles 5 historical model rows with 0 System 0 flips, 0 stale rows, 0 missing
-commits and 0 disagreements, and drops the uncovered two-row candidate count from 11 to
-5. They are exact files, not families: `src/mishe_tauftauf/unit_paths.py` stayed with the
-model on purpose, because it verifies the `mishe-unit-paths` binary against a recorded
-sha256 and so touches guard state.
-
-Two more exact `ordinary` rules, replayed 2026-12-10 from the 2727-row ledger:
-`src/mishe_tauftauf/text_around_us.py` (3 unanimous model votes, 0.98/0.98/0.79) and
-`tools/text_around_us_digest.py`. The first settles 2 historical model rows with 0 System 0
-flips and 0 disagreements; the second has no decided row yet and is ruled because it is the
-CLI wrapper that only prints or sends that digest. The module writes its private transcript
-directory and the household suspend file, never a router, guard, pin or wake state.
-
-Two exact files from the two-row replay of 2026-12-10 (455 decided rows over 408
-paths, `--min-rows 2`): `src/mishe_tauftauf/memory_reading.py` as `ordinary` (2
-unanimous model votes, 0.74/0.89) and `src/mishe_tauftauf/page_paths_text.py` as
-`delivery-path` (2 votes, 1.0/0.96, 1 historical model row newly settled). Both
-replays showed 0 System 0 flips, 0 stale rows, 0 missing commits, 0 escape
-choices, 0 below-threshold conflicts and 0 non-additive diffs. `memory_reading`
-only reads `/proc` and a `systemctl show` scope; `page_paths_text` decodes the path
-tokens a promoted release file spells and is called only by
-`release_promotion.py`. The other 11 two-row candidates are excluded for the
-reasons the check prints, so the two-row list still does not propose a rule on
-votes alone.
+Rules are added by replay, not by reflex. `checks/system1-rung-candidates.py --repo . --home SITE` proposes an exact-path rule only when an uncovered
+path has decided model rows that all chose one label (three rows by default; `--min-rows 2` shows the two-vote candidates). A candidate is kept only
+when a full-ledger replay with it shows zero System 0 flips, zero stale rows, zero missing commits, no model escape choice counted as agreement, and
+no below-threshold proposal that contradicts the label. A rule names one exact file, never a directory family. The rules in force are the `RULES`
+table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
+(`git log -- docs/decision-rungs.md`), not here.
 
 The final-label recorder takes the full SHA, not an abbreviation:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha FULL-SHA --label LABEL`
@@ -151,62 +126,13 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-On 2026-12-08 the paired rows were checked twice for a threshold that could be
-justified by them, and none can. The later pass (system1 wake 23:18Z, ledger at
-2 491 rows) read 1 791 paired model rows: followed 0.143 overall, and flat across
-the confidence bands, 0.118 at 0.70-0.80 (76 rows), 0.173 at 0.80-0.90 (104),
-0.209 at 0.90-0.95 (67) and 0.139 at 0.95-1.00 (1 544), against 0.101 (33 of 327)
-for escalations a mind read. The earlier pass (wake 13:07Z, 2 082 paired rows)
-read the same shape, 0.14 overall and 0.12/0.17/0.21/0.15 per band, against 0.10
-for read escalations. A higher threshold would move confident answers to a mind
-without any measured gain. The label carries the signal the confidence does not:
-`dispatch-path` commits are followed 0.314 of the time (38 of 121) against the
-0.143 base, while `routine` is 0.121 (142 of 1 171); the rate is the same whether
-a path rule or the model chose the label, so it is a property of the path class.
-The threshold therefore stays 0.7 until outcomes separate the bands; the duty
-pairs new rows each hour, and a later pass should repeat this comparison before
-any change.
-
-A third pass on 2026-12-09 (system1 wake 00:46Z, ledger at 2 501 rows) recomputed
-the same comparison from the live ledger and reaches the same verdict. The 392
-aged rows the model decided are followed 0.158 of the time, and the bands stay
-flat and inverted at the top: 0.118 at 0.70-0.80 (76 rows), 0.173 at 0.80-0.90
-(104), 0.209 at 0.90-0.95 (67) and 0.145 at 0.95-1.00 (145), against 0.101 (33 of
-327) for escalations a mind read. The label again separates where the confidence
-does not: `dispatch-path` 0.307 (23 of 75), `delivery-path` 0.200 (16 of 80),
-`ordinary` 0.099 (22 of 223) and `routine` 0.071 (1 of 14). Eleven escalation rows
-now carry a mind's `final_label`; the two added since 2026-11-30 (0.16 proposed
-`routine` settled `dispatch-path`, 0.20 proposed `ordinary` settled `ordinary`)
-still point both ways. A fourth pairing on 2026-12-09 (system1 wake 21:59Z) added the
-two highest unpaired offers, 0.69 on `6695463c` (`wall_patch.py`, a one-line alias
-membership fix) and 0.66 on `819998fe` (the role-view Rust fold), both settled
-`ordinary` as proposed. A fifth pass (system1 wake 22:32Z) paired the two
-highest-confidence unpaired offers that had none: 0.65 on `1ff62884a` (a dotted
-import root in `wall_patch.py`) and 0.60 on `bcf6a4a3c` (deduplicating the review
-request in `wall_patch.py` and its tests), both settled `ordinary` as proposed.
-Eleven of the thirteen offers agree with the mind; the two disagreements sit at
-0.27 and 0.16, so they do not show a high-confidence offer is safe, only that
-the low end is where the model errs, and the threshold stays 0.7.
-A sixth pairing on 2026-12-10 (system1 wake 05:35Z) added the two highest
-unpaired offers: 0.68 on `1d52afc04` (`tools/network_boundary.py` and
-`network_router.py` decode the router's busiest `top` row for the probe, with
-two tests) and 0.65 on `fed256d75` (the network-probe Rust binary records the
-HTTPS socket peer `remote_ip` and `checks/network-care.py` validates it), both
-settled `ordinary` as proposed. Neither writes a router setting, guard, pin or
-wake state: the first parses a reading and the second records one.
-
-The fix/revert proxy needs a control before a label can be called risky: how often
-does *any* later commit touch the same paths in the same 72 h window? On
-2026-12-08 (system1 wake 23:31Z) the ledger was replayed against full history
-both ways: the fix rate is 0.19 for `routine` (241 aged rows) and `ordinary` (78),
-0.43 for `delivery-path` (7) and `dispatch-path` (14); the any-touch rate is 0.87,
-0.94, 0.71 and 0.71. Almost every aged commit has *some* follow-up on its paths,
-so the absolute fix rate is a small slice of a near-universal event. Only the
-path classes that gate delivery stand out, and on 7 and 14 rows their intervals
-(roughly 0.1-0.8) still contain the `routine` rate. `same_commit_measure` in
-`commit_risk_outcomes.py` computes the control; treat a label difference as
-evidence only when the fix rate separates from both the base rate and this
-control on many more rows.
+The threshold stays at 0.7 and is not calibrated. The follow-up rate for model-labelled commits does not rise with confidence: it is flat across the
+bands from 0.70 to 1.00, and the label separates better than the confidence does (`dispatch-path` commits are followed more often than `routine` ones,
+and the rate is the same whether a path rule or the model chose the label). The fix/revert proxy counts a later fix or revert on the same paths within
+72 hours, so it needs a control: `same_commit_measure` in `src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the
+same paths, and almost every aged commit has one. A label difference counts as evidence only when the fix rate separates from both the base rate and
+that control on many more rows. The threshold moves only after outcomes separate the bands and mind-settled escalations exist in a non-trivial count;
+repeat the band comparison before any change.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
@@ -218,23 +144,9 @@ later outcome. `checks/commit-risk-escalation-evidence.py` reports how many esca
 are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
 uncalibrated, and a row without the proposal cannot be paired.
 
-First pairing, 2026-11-30 (system1, wake 17:53Z): the four post-cutoff escalations
-(`2840ac6b7`, `f55b95f2d`, `2a5bd2358`, `22cc607d9`) were settled by one mind and their final
-labels recorded. Three of four final labels equal the model's offered answer at confidences
-0.66, 0.51 and 0.50; the fourth (`22cc607d9`, proposed `routine` at 0.27) was recorded as
-`ordinary`, because the commit's own product paths (`tools/wake_view.py`, `tools/wake_cost_rows.py`)
-define it while its 1198-path remainder is bootstrap history rather than a rule area. The pairings
-are four rows chosen by one mind, so the 0.7 threshold stays uncalibrated; the first data point
-concurs with the current caution: the one wrong offer was also the lowest-confidence one.
-
-Second pairing, same day (system1, wake 18:2xZ): the hourly duty's fresh escalation on
-`05c52a4a1fc2` (proposed `ordinary` at 0.62) was read and settled `ordinary`: it changes
-`src/mishe_tauftauf/discovery.py` and `host_stage_text.py`, both read-only observation
-(the stage-trace suffix and the `/proc` text it decodes), plus docs and tests. That makes
-five pairings from one mind. The direction still favours caution: two of the five offers
-(0.27 and 0.62) were below the threshold, and both were right or right enough, so a
-threshold lowered to about 0.5 would have kept them with the model at no measured loss —
-which is exactly why five rows from one mind do not move 0.7.
+Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). In the paired rows so far most final labels
+matched the offered answer, and the disagreements sat at the lowest offered confidences (0.16 and 0.27). A handful of pairings by one mind is a small
+sample to keep growing, not calibration.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
@@ -290,206 +202,13 @@ its Git object exists; a malformed row, an unreadable object or a missing commit
 makes the result UNKNOWN. Do not add a rule while the flip or missing count is
 nonzero.
 
-On 2026-11-30 the same replay at `--min-rows 2` showed 20 uncovered paths with
-two unanimous votes. Three of them are engine and router dispatch modules whose
-votes are high-confidence and whose nature is stable:
-`src/mishe_tauftauf/engines.py` (0.96/0.94), `model_policy.py` (0.91/0.86) and
-`router_text.py` (0.95/0.99), all `dispatch-path`. Following the existing
-precedent of two-vote exact rules (`retirement.py`, `delivery_requests.py`),
-those three files now have exact System 0 rules. All six historical model
-answers agree with them; a full-ledger replay with each rule shows 0 System 0
-flips, 0 stale rows and 0 missing commits, and settles no older escalation
-because those commits also touch paths without a rule. The measured saving is
-prospective: 6 model calls over the 14.5 days those rows span, about 0.4
-calls/day, now decided without a provider. The replay at the default three-row
-bar stays at 0 candidates; at two rows it drops from 20 to 17.
-
-A later pass the same day added four read-only observation paths, each with two unanimous `ordinary` answers: `src/mishe_tauftauf/body_perception.py`
-(0.94/0.85), `redmi10_stream.py` (0.92/0.76), `tools/wake_view.py` (0.76/0.92) and `tools/household_features.py` (0.98/1.0). A full-ledger replay with
-all four rules together newly settles 6 model rows and 4 below-threshold escalations, with 0 disagreements, 0 System 0 flips, 0 stale rows and 0
-missing commits. These are exact files, not families: none writes a router, guard, pin or wake state. That left 13 of the 17 two-vote paths with the
-model — two votes alone do not make a rule safe when the file's role can change.
-
-A further pass the same day added four stable helper paths, each with two unanimous `ordinary` answers in the 1771-row ledger:
-`src/mishe_tauftauf/claude_quota_text.py` (0.92/1.0), `disk_budget.py` (0.99/1.0), `tools/network_speed.py` (0.95/0.94) and `rssi_fingerprint.py`
-(0.90/0.91). The full-ledger replay with all four together newly settles 5 model rows and 1 below-threshold escalation, with 0 new disagreements, 0
-System 0 flips, 0 stale rows and 0 missing commits. Each is an exact file computing text, budget or sensing values; none writes a router, guard, pin
-or wake state. Nine of the original 17 two-vote paths remain with the model. At the default three-row bar the replay still finds 0 candidates; at two
-rows it drops from 13 to 9.
-
-On 2026-12-04, `src/mishe_tauftauf/redmi10_accel.py` reached two unanimous `ordinary` answers (0.86/0.76). It is a read-only coverage reader for the
-Redmi10 acceleration stream, like the already-ruled `redmi10_stream.py`. An exact-path System 0 rule settles both rows, including one below-threshold
-escalation, with no disagreement, flip, stale row or missing commit. It writes no router, guard, pin or wake state.
-
-A further pass the same day settled `src/mishe_tauftauf/early_floor.py` as `dispatch-path` after Health's fresh commit `0942b570` gave it a second
-unanimous vote (0.99 on `9d07bf0c`, 0.91 on `0942b570`). The full-ledger replay newly settles 2 model rows and 0 escalations, with 0 System 0 flips, 0
-stale rows and 0 new disagreements. That file bounds wake and dispatch memory, so the cautious dispatch label applies; the rule is exact, not a
-family. The fresh vote raised the uncovered two-vote count from nine to ten, and settling this file returns it to nine. At the default three-row bar
-the replay still finds 0 candidates; at two rows it drops from 10 to 9.
-
-The full-ledger effect now prints `model escape choices` after
-`escalations settled`: an escalation the model refused to classify can be
-counted as settled by a rule, but that is not agreement. On 2026-12-01 (wake
-11:39Z), the replay read 1,867 ledger rows (382 decided). At the default
-three-vote threshold, `src/mishe_tauftauf/commit_risk.py` remains the only
-candidate: three `ordinary` answers, no disagreements, and a full-ledger effect
-with zero System 0 flips, seven escalations settled, zero stale or missing rows,
-and two model escape choices. Those refusals are not agreement, and the file
-changes the classifier itself, so no rule was added.
-`src/mishe_tauftauf/feed.py` (three `ordinary` votes at 0.92/0.75/0.80, no
-escape) gained an exact `ordinary` rule, so it is no longer a candidate.
-`src/mishe_tauftauf/early_floor.py` (two `dispatch-path` votes at 0.99/0.91)
-also gained an exact `dispatch-path` rule.
-
-At `--min-rows 2`, six candidates remain: `commit_risk.py`,
-`.github/workflows/ci.yml`, `memory_reading.py`, `unit_paths.py`,
-`tools/code_map_args.py` and `tools/inkling_proxy.py`. All have zero full-ledger
-flips, stale rows and missing commits. The replay now finds no escape-choice
-settlements for the CI workflow; it can still gate delivery (`delivery.py` names
-`required_workflows=("CI",)`). The Inkling proxy (retired 2026-12-09) was an engine
-inference shim: an escalation on that path carries the model's `dispatch-path` proposal at
-0.66, so an `ordinary` rule would hide a demonstrated disagreement. The other
-candidates have only two decided votes each; several are producers or
-mixed-purpose paths, and some would settle no additional rows. They remain with
-the model pending stronger evidence …
-
-A later pass the same day (field-review, wake 13:57Z) re-ran both thresholds
-against the 1,871-row ledger: 382 decided rows over 362 paths, so the four rows
-added since the 11:39Z pass were all settled by the new `feed.py` rule and no
-new decided vote appeared. The three-vote reading is unchanged —
-`commit_risk.py` alone, excluded by escape refusals. The two-vote reading is
-still the same six candidates with the same effect counts, so the earlier "five
-candidates" sentence counted its own six-item list wrongly and is corrected to
-six. The measured settling each candidate would add is small: `ci.yml` and
-`inkling_proxy.py` settle 2 decisions each, `unit_paths.py` 1, and
-`memory_reading.py` and `code_map_args.py` 0, so no candidate carries enough
-prospective saving to justify a rule on two votes alone.
-
-A pass on 2026-12-01 (wake 17:1xZ) replayed the 1,878-row ledger (383 decided
-rows, 362 paths) and added two exact paths, each unanimous in the decided rows
-and replayed over the full ledger: `tools/household_activity.py` (ordinary,
-0.66/0.66) and `duties.json` (routine, eight unanimous rows at 0.71–0.99).
-`duties.json` carries the whole measured saving: replaying it alone over the
-full ledger settles 17 escalations with 0 System 0 flips, 0 stale rows, 0
-missing commits and 0 disagreements, and the `household_activity.py` rule
-settles none prospectively (kept because its decided rows agree and it is a
-read-only sibling of the already-ruled `household_features.py`). `duties.json`
-is the duty schedule itself, so it is not product code, but the rule is the
-file…
-
-A pass on 2026-12-01 (wake 21:3xZ) replayed the same 383 decided rows over 362 paths and found the same six two-vote candidates, but one of them —
-`tools/code_map_args.py` — had been deleted from the checkout when the code-map pilot was retired on 2026-11-21 (`1ed430c07`). A path that is no
-longer in the HEAD tree cannot receive future commits, so an exact-path rule for it settles nothing; the check now skips such candidates and names
-them in the report. The two-vote reading is therefore five live candidates, and the three-vote reading is still `commit_risk.py` alone, excluded by
-its two model escape choices.
-
-A pass on 2026-12-02 (wake 01:3xZ) closed one open delivery observation and narrowed one observation gap in the replay. Delivery first: `3e820650f`
-(the retired-path skip) had been published but the live pin still named the older release, so the pinned release reported six candidates including the
-retired path while the checkout reported five and skipped it. The pin moved to release `7292fe63a385`, and the pinned and checkout reports became
-byte-identical, both skipping `tools/code_map_args.py`. Source is no longer ahead of the live consumer; the finding is resolved.
-
-Second, the replay only surfaced *escape* refusals. A below-threshold answer
-keeps the label the model did offer, and that label can contradict the rule
-being measured — a second, differently-shaped way of disagreeing that the report
-did not count. Four such rows exist in the 1,898-row ledger (`2840ac6b`,
-`05c52a4a`, `96df408c`, `0d23dea8`); one of them, `2840ac6b`, carries the
-model's `dispatch-path` proposal at 0.66 and changes `tools/inkling_proxy.py`, a
-path already under review. The check now counts below-threshold proposal
-conflicts and excludes a candidate carrying either a refusal or a conflict. On
-the live ledger the only conflict is exactly that one: `tools/inkling_proxy.py`
-now reports `1 below-threshold proposal conflicts` and is excluded, where before
-the report called it `no escape refusals` and left it looking clean. A candidate
-is not adopted because a rule would settle its rows; it is adopted only when
-nothing in the ledger disagrees with the label.
-
-The five live candidates at `--min-rows 2` were each re-ruled from their actual
-votes rather than their names, and no new rule was added. `commit_risk.py`
-(three unanimous `ordinary` votes at 0.75/0.94/0.74) settles 8 escalations with
-0 System 0 flips, but two of those are escape refusals and two more settled at
-0.68 and 0.35, and the file is the classifier itself — a rule ruling its own
-common change type is self-referential. `tools/inkling_proxy.py` is excluded by
-the new conflict count. `unit_paths.py` has two unanimous `ordinary` votes
-(0.75/0.80) but settles zero rows, because its heavier vote is a 20-path commit
-that still escalates. `memory_reading.py` still has two votes, zero settled rows
-and no routing, delivery, dispatch, lock or guard effect.
-`.github/workflows/ci.yml` has two `routine` votes and can still gate delivery
-(`deliver.py` names `required_workflows=("CI",)`), so the cautious treatment
-stands. At the default three-row bar the replay still finds 0 candidates.
-A pass on 2026-12-08 (system1, wake 13:57Z) replayed the 2 398-row ledger (419
-decided rows over 377 paths) and added two exact-file `ordinary` rules:
-`tools/audio_listener.py` (4 unanimous votes) and `tools/hint_calibration.py`
-(3). The full-ledger replay settles 4 model rows and 1 escalation for the first
-and 3 model rows for the second, with 0 System 0 flips, 0 stale rows, 0 missing
-commits and no escape refusals. The listener writes only its status ledger and
-the household's speaking-suspend file; the calibration tool writes private temp
-audio. Neither touches a router, guard, pin or wake state.
-`src/mishe_tauftauf/commit_risk.py` remains the only three-vote candidate, still
-excluded because its replay settles two rows where the model chose the escape
-option, and it is the classifier itself.
-A pass on 2026-12-08 (system1, wake 16:38Z) re-ran both thresholds on 421
-decided rows over 377 paths and added no rule. At the default three-row bar,
-`src/mishe_tauftauf/commit_risk.py` is the only candidate (3 `ordinary` votes,
-1 newly settled, 0 disagreements, 0 flips, 8 escalations settled, 0 stale or
-missing rows, 2 model escape choices), excluded for the same two reasons as
-before. At `--min-rows 2` ten paths are uncovered and three are excluded by
-refusals or conflicts: `tools/audio_hint.py` and `tools/inkling_proxy.py`
-(each 1 below-threshold proposal conflict) and `commit_risk.py`. Of the other
-seven, the measured settling each would add is 2 decisions for `ci.yml`,
-`audio_hint.py` and `daylight_curve.py`, 1 each for `claude_quota.py`,
-`page_paths_text.py` and `unit_paths.py`, and 0 for `memory_reading.py` and
-`witness_analysis.py`. `page_paths_text.py` and `witness_analysis.py` have no
-prospective saving at all; `ci.yml` can still gate delivery and has only two
-votes. The savings signal for the same 24 hours reads `rule_share` 0.8775:
-179 commits settled by a rule (178 path, 1 subject), 14 by the model and 11
-escalated to a mind.
-A pass on 2026-12-08 (system1, wake 21:19Z) measured a `system1:` subject rule
-and added none. Over the 2 465-row ledger, a `system1:` area token returning
-`ordinary` on the residual settles 4 escalations with 0 System 0 flips and 0
-proposal conflicts, but it disagrees with a decided model row: `repo_change_signal.py`
-was answered `dispatch-path` (0.73) on "system1: wire the repo-change producer
-into the duty list", and that path is the producer wake admission reads. A
-subject token that hides a dispatch answer is exactly what the no-prefix-shortcut
-rule in the subject-rule paragraph forbids, so the rule stays absent.
-A pass on 2026-12-08 (system1, wake 22:23Z) re-ran the replay over the
-2 478-row ledger (426 decided rows over 383 paths) and added no rule.
-`.github/workflows/ci.yml` now has a third decided vote
-(`285de018` 0.91, `73ad6666` 0.85, `df9afd43` 0.89, all `routine`): the
-proposed rule settles 3 model rows with 0 System 0 flips, 0 conflicts,
-0 stale or missing rows. It stays with the model anyway, for the file's
-content rather than its vote count: `delivery.py` waits on the `CI`
-workflow, and the three votes are a comment, a test-time report and a
-docs-check step, while a step that stops or narrows CI would carry the
-same path and the same `routine` label. At `--min-rows 4` no candidate
-remains. The other two-vote paths each settle at most one row in the
-current ledger, measured with the full-ledger effect: `daylight_curve.py`,
-`claude_quota.py`, `unit_paths.py` and `page_paths_text.py` all read
-0 escalations settled, 0 flips, 0 conflicts. `audio_hint.py`,
-`inkling_proxy.py` and `code-health-baseline.json` are excluded by
-below-threshold proposal conflicts, and `commit_risk.py` by escape
-refusals.
-
-`.github/workflows/ci.yml` has no path rule. Its three `routine` votes were
-each decided on a diff that is not purely additive, measured with `git show --numstat`:
-`285de018` (3 added, 1 deleted), `73ad6666` (6 added, 2 deleted) and `df9afd43`
-(8 added, 0 deleted) - an earlier passage here said all three were additive, and
-the numstat bytes say two of them removed lines. The one larger removal
-(`2e3e4483`, 13 deleted) was answered with the escape option. A path rule
-cannot see whether a diff adds or removes lines, so it would also call a future
-step removal `routine`, and `delivery.py` waits on the `CI` workflow.
-`checks/system1-rung-candidates.py` now reads that shape itself: it counts the
-votes touching a candidate path whose commit removed lines, or whose diff it
-cannot read, and excludes the candidate while naming those SHAs. On the
-2026-12-09 13:52Z replay it excluded `ci.yml` with `285de0185, 73ad66664`.
-A pass on 2026-12-09 (system1 wake 11:46Z, 2 604-row ledger) replayed the same
-proposal and still adds no rule. The exact-path rule would settle 3 model rows
-with 0 System 0 flips, 0 stale rows and 0 below-threshold proposal conflicts
-(290 rows are missing commits, a separate pairing matter). The reason stays the
-one above, now measured on the diffs: of the 38 commits that ever touch
-`ci.yml`, only 5 change nothing else, and the largest real changes are
-non-additive or unanswered: `943276d92` (1 added, 38 deleted, no ledger row),
-`e90292baa` (8 added, 7 deleted, no row), `f0081fa12` and `932690863` (1 added,
-1 deleted each, no row). A rule would label a future CI-narrowing step
-`routine`, and `delivery.py` waits on the `CI` workflow.
+Left with the model. Some candidates stay without a rule for structural reasons, not for lack of a vote. `src/mishe_tauftauf/commit_risk.py` is the
+classifier itself, and its replay includes escape refusals. `.github/workflows/ci.yml` can gate delivery (`delivery.py` waits on the `CI` workflow),
+and its votes include commits that removed lines, which a path rule cannot see. The check excludes a candidate that carries an escape refusal, a
+below-threshold proposal that conflicts with its label, or a commit that removed lines (or whose diff it cannot read), and names the SHAs. A candidate
+whose path is no longer in the HEAD tree is skipped, because it cannot receive future commits. Two-vote paths whose replay settles at most one or two
+escalations stay with the model until a stronger reason appears, since a wrong rule would hide a change for a small saving. The live candidate list is
+the check's report, not this page.
 
 ## Retired System 1 entries
 
