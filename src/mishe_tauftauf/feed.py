@@ -300,6 +300,38 @@ def _records_binary() -> str:
     return str(binary)
 
 
+def _records_home(home) -> str:
+    """The records store home for ``mishe-role-view --home``.
+
+    Records live beside the feed's own site home (``<home>/records``), which
+    the read already carries as ``Feed.home``; the ambient site binding is
+    only the fallback for readers that built entries without one. A tape
+    directory passed here would resolve every cited record as
+    ``<tape>/records/<id>.json`` and the child would refuse the read.
+    """
+    base = Path(home) if home is not None else None
+    if base is None:
+        base = Path(os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME") or "")
+    return str(base)
+
+
+def _records_fault(err: str) -> str | None:
+    """The bare records message when ``err`` is a records fault, else None.
+
+    ``mishe-role-view`` returns ``io::Result`` from ``main``, so every fault
+    is exit 1 and the reason is only in the stderr Debug text: a records
+    fault is ``InvalidData`` carrying ``record unavailable: ...``, a framing
+    fault carries the framer's message. Exit 2 is the records-only code a
+    later binary may use, with the bare message already on stderr.
+    """
+    if "record unavailable:" not in err:
+        return None
+    prefix = 'Error: Custom { kind: InvalidData, error: "'
+    if err.startswith(prefix) and err.endswith('" }'):
+        return err[len(prefix):-3]
+    return err
+
+
 class RoleViewUnknown(RuntimeError):
     """mishe-role-view gave a result outside its contract, or no verified binary exists.
 
@@ -346,20 +378,26 @@ def _spawn_frames(handle, *, start_sequence: int, offset: int, size: int, extra=
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
 
 
-def _spawn_role_view(handle, *, role: str, start_sequence: int, offset: int, size: int):
+def _spawn_role_view(handle, *, role: str, start_sequence: int, offset: int, size: int,
+                     home=None):
     """Run the role-view fold over the captured range of the caller's handle.
 
     Like :func:`_spawn_frames`, the child reads ``/proc/self/fd/N`` so it folds
-    the inode the caller locked, not whatever the path names now.
+    the inode the caller locked, not whatever the path names now. ``home`` turns
+    on record verification: the child verifies every entry through the
+    ``mishe-records`` library in this one pass, so an entry the fold prunes is
+    still verified.
     """
     fd = handle.fileno()
     argv = [_role_view_binary(), f"/proc/self/fd/{fd}", role, "--view",
             "--start", str(start_sequence), "--offset", str(offset), "--size", str(size)]
+    if home is not None:
+        argv += ["--home", str(home)]
     return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, pass_fds=(fd,), close_fds=True)
 
 
-def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, size: int, home):
+def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, size: int, home=None):
     """The fold line and the view entries, folded by ``mishe-role-view``.
 
     The child prints ``fold entries=N view=...``, then ``V <sequence>
@@ -368,14 +406,29 @@ def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, si
     the caller learns the range's entry count (the canonical tail) even though
     only view entries are streamed. The rest are the same ``FeedEntry``
     objects ``_role_view`` returns; a line outside that shape is UNKNOWN, never
-    a partial view.
+    a partial view. With ``home`` set the child verifies every entry through
+    the ``mishe-records`` library in this one pass, so an entry the fold
+    prunes is still verified; a records fault ends the read with the same
+    ``ValueError`` the Python verification pass raises.
     """
     entry_home = Path(home) if home is not None else None
-    proc = _spawn_role_view(handle, role=role, start_sequence=start_sequence, offset=offset, size=size)
+    proc = _spawn_role_view(handle, role=role, start_sequence=start_sequence,
+                            offset=offset, size=size, home=home)
     complete = False
     try:
         stdout = proc.stdout
         line = stdout.readline()
+        if not line:
+            # The child died before any output: read its stderr and map a
+            # records fault to the Python pass's ValueError.
+            rc = proc.wait()
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            proc.stdout.close()
+            proc.stderr.close()
+            fault = _records_fault(err) if rc in (1, 2) else None
+            if fault is not None:
+                raise ValueError(fault)
+            raise RoleViewUnknown(f"mishe-role-view exit {rc}: {err}")
         if not line.endswith(b"\n") or not line.startswith(b"fold "):
             raise RoleViewUnknown("mishe-role-view emitted no fold line")
         try:
@@ -422,6 +475,13 @@ def _role_view_stream(handle, *, role: str, start_sequence: int, offset: int, si
             rc = proc.wait()
             err = proc.stderr.read().decode("utf-8", "replace").strip()
             proc.stderr.close()
+            # Exit 2 is the records-only code; today every fault is exit 1
+            # through io::Result main, so the stderr text decides. Either way
+            # the caller sees the Python pass's ValueError with the bare
+            # message.
+            fault = _records_fault(err) if rc in (1, 2) else None
+            if fault is not None:
+                raise ValueError(fault)
             if rc != 0:
                 raise RoleViewUnknown(f"mishe-role-view exit {rc}: {err}")
 
@@ -1429,39 +1489,52 @@ class Feed:
                                                  offset=offset, size=size):
                     tail = entry.sequence
                     yield entry
-            # One verification pass serves the whole read. A pass per entry
-            # meant a records-directory descriptor, an lstat of the live
-            # records path and a store commit for every entry (299,304 passes
-            # over the live tape), which the profile attributed to 9 CPU-s of
-            # the cold read. The rules are unchanged: every record reference
-            # is verified, and the pass fails closed on a replaced records
-            # directory.
-            verification = _VerificationPass()
             retry = False
-            try:
+            if not extending:
+                # The single-pass Rust fold: one mishe-role-view pass frames,
+                # verifies every entry through the mishe-records library
+                # (in-process, so an entry the fold prunes is still verified)
+                # and folds, streaming back the view. Measured 3.50 vs 9.99
+                # CPU-s on the live tape fixture with an identical view digest
+                # (plan 10.121). A records fault surfaces as the same
+                # ValueError the Python pass raises; a framing fault as
+                # FeedError.
+                stream = _role_view_stream(handle, role=role, start_sequence=start,
+                                           offset=offset, size=size,
+                                           home=_records_home(self.home))
                 try:
-                    if extending:
-                        # Resuming a persisted projection needs the fold's
-                        # previous row, which only the Python fold takes.
+                    _, count = next(stream)
+                    view = list(stream)
+                except FeedError:
+                    raise
+                except ValueError:
+                    raise
+                tail = start - 1 + count
+                # The view is the projection: the child returns exactly the
+                # entries _role_view selects, in view order, so the persisted
+                # projection is rebuilt from them and an extending read can
+                # resume from this tail instead of re-reading the tape.
+                projection = _role_fold(None, view, role)
+            else:
+                # Resuming a persisted projection needs the fold's previous
+                # row, which only the Python fold takes. One verification pass
+                # serves the whole read: a pass per entry meant a
+                # records-directory descriptor, an lstat of the live records
+                # path and a store commit for every entry, which the profile
+                # attributed to 9 CPU-s of the cold read. The rules are
+                # unchanged: every record reference is verified, and the pass
+                # fails closed on a replaced records directory.
+                verification = _VerificationPass()
+                try:
+                    try:
                         projection = _role_fold(cached["projection"],
                                                 _verified_stream(verified(), verification), role)
+                    except FeedError:
+                        retry = True
                     else:
-                        # Every captured entry is verified before the fold
-                        # prunes it: a record cited only by a pruned entry
-                        # must still be checked. The Rust fold streamed back
-                        # only the view entries, so it verified too little on
-                        # the live read (review of 86bf6385f), and it is not
-                        # on this path. The Rust binary stays unwired until
-                        # its verification covers pruned entries.
-                        projection = _role_fold(None, _verified_stream(verified(), verification), role)
-                except FeedError:
-                    if not extending:
-                        raise
-                    retry = True
-                else:
-                    verification.commit()
-            finally:
-                verification.close()
+                        verification.commit()
+                finally:
+                    verification.close()
             if retry:
                 return self.role_entries(role, _force_full=True)
             if valid and tail != checkpoint["sequence"]:
@@ -1473,14 +1546,17 @@ class Feed:
                 index = {"version": 1, "sequence": tail, "tail_offset": offsets[-1] if offsets else 0,
                          "checkpoints": [[n + 1, offsets[n]] for n in range(0, tail, INDEX_STRIDE)]}
                 self._publish_checkpoint(index, list(metadata))
-            if valid and tail == checkpoint["sequence"]:
+            if valid and tail == checkpoint["sequence"] and projection is not None:
                 self._store_role_cache(role, metadata, tail, projection, _prefix_guard(handle, metadata[1]))
         finally:
             handle.close()
-        view = tuple(_role_view(projection))
+        if projection is None:
+            view = tuple(view)
+        else:
+            view = tuple(_role_view(projection))
         with _ENTRIES_CACHE_LOCK:
             current = _ROLE_ENTRIES_CACHE.get(key)
-            if not (current and current["metadata"][0] == metadata[0] and current["metadata"][1] > metadata[1]):
+            if projection is not None and not (current and current["metadata"][0] == metadata[0] and current["metadata"][1] > metadata[1]):
                 _ROLE_ENTRIES_CACHE[key] = {"metadata": metadata, "tail": tail,
                                             "projection": projection, "view": view}
                 _ROLE_ENTRIES_CACHE.move_to_end(key)
