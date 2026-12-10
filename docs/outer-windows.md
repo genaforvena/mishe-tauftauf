@@ -261,7 +261,9 @@ RED one, and the GREEN share says nothing about whether any given reading is cur
 
 The `senses` window's `LISTENER` line reports the audio listener process from its own heartbeat,
 not from the audio log. A fresh heartbeat names the process state and coverage (live pane,
-2026-11-20 17:19Z: `LISTENER: LISTENING, coverage GREEN (heartbeat 7s old)`); a missing, malformed
+2026-11-20 17:19Z: `LISTENER: LISTENING, coverage GREEN (heartbeat 7s old)`). Only `LISTENING`
+reports coverage: a fresh heartbeat in `SUSPENDED` state reads `UNKNOWN` with “suspended by a
+household stop,” and any other non-listening state also reads `UNKNOWN`. A missing, malformed
 or more than two minutes old heartbeat reads `UNKNOWN` with the reason. Read that line separately
 from the `SOUND` rows below it: a stale sound row can mean a dead microphone or a listener that
 never started, and the `LISTENER` line tells the two apart. It carries derived state only, never
