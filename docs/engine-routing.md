@@ -55,7 +55,9 @@ cap is 3, a role whose entry for the same key says 1 waits even though its own
 entry has room. Give one key the same `max_parallel` in every role that lists it,
 or the role with the lower number is starved while the key is busy (2026-12-10:
 novice's only route said 1 while the other 14 roles said 3, and the novice wake sat
-"waiting (no routed model available)").
+"waiting (no routed model available)"). A deliberately lower number on one role is a
+cap, not a reservation: set the shared key's cap for the whole site and give a role
+its own limit only when that role alone must be held back.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
