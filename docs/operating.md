@@ -3,8 +3,10 @@
 [README](../README.md) · [Getting started](getting-started.md) · [Wall coordination](wall-coordination.md)
 
 The short `mishe` command resolves the site from `$MISHE_SEED_HOME` or
-`$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. Examples below assume
-one is exported.
+`$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. It is a global
+option, so it goes before the subcommand: `mishe --home SITE_HOME doctor`.
+After the subcommand the command rejects it as an unrecognized argument.
+Examples below assume one is exported.
 
 ## Is it healthy?
 
