@@ -2176,3 +2176,41 @@ previous one print identical stdout and the paired live runs are 2.10+2.65 and
 2.11+2.70 against 1.33+0.80 and 1.28+0.79 CPU-s. Next seam: the store's pread64
 page reads and the per-reference identity stat in verification, then the second
 pass's re-framing. Revert: restore the `.prev-1796932156` binary and record.
+### 10.134 The store's pread64 is page copying, but mmap's CPU gain is below the spread until the map costs more memory than the bound allows (2026-12-10)
+
+The store's 295k `pread64` calls on a 200 MB tape prefix (`strace -yy`: all on
+`records.verified.sqlite3`) are one page copy per lookup: the live store is
+524 MiB, 173,917 rows with 364 MiB of payload, page 4096, opened with
+`mmap_size=0` and a 2 MiB cache. A read-only probe (`store_probe2.py` in the
+wake's artifacts) ran 40k random digest lookups per process, interleaved:
+
+- no map: 0.39-0.40 CPU-s, 113,019 preads, 36 MB RSS;
+- 64 KiB: no change (a map must span at least the page being read);
+- 64 MiB: 0.37-0.39, 93,636 preads, 101 MB RSS;
+- 256 MiB: 0.34-0.37, 297 MB RSS;
+- 1 GiB (whole file): 0.31, 5 preads, 568 MB RSS.
+
+The cache size is not the lever (8 MiB cache: 0.37-0.39). CPU falls only as
+more of the file is mapped, and RSS rises by the mapped pages touched.
+
+On the real workload (role-view over the same 200 MB prefix with `--home`, fixed
+tape copy, six interleaved pairs, byte-identical fold line and `view_digest`):
+
+- no map: 1.04+0.72 ... 0.97+0.64 CPU-s, RSS ~7 MB, 295,045 preads;
+- 128 MiB map: 1.08+0.59 ... 0.97+0.52, RSS 138 MB, 197,223 preads;
+- 256 MiB map (first pair): 1.10+0.45 against 1.04+0.63, RSS 269 MB.
+
+The sys time does fall (0.66 -> 0.55), but the total does not: old mean 1.70,
+new 1.60 CPU-s at 128 MiB, inside the 0.14-0.15 run-to-run spread of the same
+binary. The 256 MiB map also breaks the role-view contract's 204,800 KB RSS
+bound, and the whole-file map that removes the preads costs 568 MB. A
+`PRAGMA mmap_size=134217728` is therefore not kept: no measured CPU benefit
+beyond the noise within the memory bound.
+
+Evidence: `SITE_HOME/artifacts/rust-plan-20261107/store_probe*.py` and
+`build-mm-20261210/` (the HEAD-exported tree and the built binary),
+`/tmp/st_old.txt` and `/tmp/st_new.txt` strace summaries, `/tmp/tape-200m.log`
+(sha256 efbbf4909cac76). Disposition: discarded, `store.rs` unchanged. Next
+seam: the per-reference `newfstatat` (187,623 stats on `records/` for the same
+prefix), which needs a way to prove a record file unchanged without one stat
+per reference, or the second pass's re-framing.
