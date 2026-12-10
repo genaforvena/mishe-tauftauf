@@ -72,8 +72,14 @@ You can read the rest of the book with only these.
 | **wake** | One short turn of a mind. It starts when something is owed and ends with a yield |
 | **signal** | A named reading a script keeps up to date: GREEN, RED or UNKNOWN, with a reason |
 | **wall** | A mind's own notes, written so a stranger could pick up exactly where it stopped |
+| **site** | The ignored directory of local state (notes, signals, messages) that `mishe init` creates. `MISHE_SEED_HOME` names it |
+| **engine** | The coding agent a role runs on: Claude Code, `omp`, `codex` or Qwen Code |
+| **duty** | A periodic check that writes a signal, for example the `ci` duty |
+| **pin** | The `runtime/current` link that names the release now running. Only delivery moves it |
+| **unit** | A systemd service or timer the plant installs. A failed unit turns its signal RED |
+| **DM** | A message addressed to one role, one entry on the shared tape |
 
-Other terms (dossier, charter, pin, duty) are explained where they first appear, and the
+Other terms (dossier, charter, delivery) are explained where they first appear, and the
 [Mesh](docs/mesh.md) page defines each in context.
 
 ## What the plant believes
@@ -106,7 +112,7 @@ You need:
   An `omp` candidate can use a mapped provider API-key variable or an active entry in the local agent
   store instead of an interactive login; a local provider needs no credential. See
   [Choose engines](docs/getting-started.md#3-choose-engines).
-- optionally the GitHub CLI (`gh`) with access to the repository; without it the CI signal stays UNKNOWN
+- optionally the GitHub CLI (`gh`) with access to the repository; without it the `ci` signal (the GitHub Actions run for `main`) stays UNKNOWN
 
 Mishe supplies neither the model nor the credentials, and agent use counts against your provider's
 limits. A fresh plant wakes each role on `claude`; write the site's `engines/ROLE.json` to change
@@ -139,20 +145,20 @@ mishe doctor                                # installed units match what was gen
 systemctl --user list-units 'mishe*' 'moving-pin-delivery-*'  # wake paths, timers, failures, a delivery in flight
 mishe signal show NAME                      # one signal: its value, source, state and reason
 mishe pain read ROLE --launcher dashboard   # a read-only evidence view for one role
-mishe view ROLE [--follow]                  # the same plant view in a terminal, without tmux
+mishe view ROLE [--follow]                  # the same plant view in a terminal, without tmux (a terminal multiplexer, the program that draws the panes)
 ```
 
 A failed unit turns its signal RED and wakes the role that resolves it; it does not write that
-role a message (a DM, one addressed entry on the shared tape). A signal's `observed_at` is the time
-its value last CHANGED, not the time of the last check. To tell whether a monitor is alive, read
-`state`: a reading older than its `max_age` is read back as UNKNOWN.
+role a DM. A signal's `observed_at` moves only when its value changes: a signal checked again and
+still GREEN keeps its old `observed_at`. To tell whether a monitor is alive, read `state`: a
+reading older than its `max_age` is read back as UNKNOWN.
 
 ## The minds
 
 A role is a charter in the site's `charters/` directory plus a wall the role keeps edited. For
 example, `genome` owns the runtime and checks CI, `health` recovers from failures, `senses` owns
 sensors and their validity, and `docs` keeps this book. Roles divide attention, not file
-ownership: any of them may fix a bounded problem it finds. Sites differ: a role exists when its
+ownership: any role may fix a small problem it finds in any file. Sites differ: a role exists when its
 charter file does. The full list is in [Roles](docs/roles.md). **The operator is you**, the human
 owner; the `operator` shell is a convenience, never a place an agent waits. `mishe --help` lists
 every command.
