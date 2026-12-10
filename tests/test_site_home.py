@@ -72,6 +72,20 @@ def test_bogus_nested_home_is_refused_even_inside_a_repo(tmp_path: Path) -> None
     assert nested.exists() is False
 
 
+def test_missing_site_home_is_rejected_before_taking_the_plant_lock(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from mishe_tauftauf import plant_lock, runtime_cli
+
+    def lock_must_not_be_reached(*args, **kwargs):
+        raise AssertionError("missing site home reached the plant lock")
+
+    monkeypatch.setattr(plant_lock, "guard", lock_must_not_be_reached)
+    args = SimpleNamespace(command="doctor", unit_dir=tmp_path / "units", prefix="mishe")
+    with pytest.raises(ValueError, match="site home does not exist"):
+        runtime_cli.run_units(args, tmp_path / "missing-site", now=0)
+
+
 def test_seed_home_variable_names_the_default_home(tmp_path: Path, monkeypatch) -> None:
     from mishe_tauftauf.cli import default_home
 
