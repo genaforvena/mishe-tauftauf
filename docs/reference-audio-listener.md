@@ -7,11 +7,11 @@ process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
 rather than sampling. Russian speech is transcribed by GigaAM
 (`tools/gigaam_worker.py`, one resident CPU process, model in
-`~/.mesh/models/gigaam-v2-ctc-onnx/`). Whisper's small `base` model handles English, and takes
-over Russian only when GigaAM is unavailable; a segment whose GigaAM text fails the quality gate
-gets only the English pass. Its Russian is poor, and each audio row names the `engine` used so a
-fallback shows.
-English spoken in the room can come out as Russian-looking text. Far-field
+`~/.mesh/models/gigaam-v2-ctc-onnx/`). Whisper's small `base` model runs only
+when GigaAM is unavailable; it is much worse, and each audio row names the
+`engine` used so a fallback shows. There is no separate English pass, so English
+spoken in the room comes out as Russian-looking text or not at all.
+Far-field
 speech from one microphone is often garbled by either engine, so read the
 transcript as a rough hint, not a record. Each segment's text is checked for the hint word and for
 a spoken stop. Beside that, the transcript store keeps the text of every
