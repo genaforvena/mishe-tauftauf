@@ -110,3 +110,12 @@ def test_a_one_line_dm_is_recorded_but_warns_that_it_wakes_nobody(site):
                          "[dm] to=senses\nplease read the queue"], capture_output=True, text=True)
     assert ok.returncode == 0 and ok.stderr == ""
     assert owed.check(site, "senses", now=1.0).reasons == ["inbox"]
+
+
+@pytest.mark.parametrize("line", ["DM to=senses: please read the queue", "[dm] senses: please read the queue"])
+def test_a_bracketless_or_colon_dm_first_line_also_warns(site, line):
+    # 2026-12-10 variant census: 307236 (health->pub) and 303248 (operator->steward) were silent.
+    done = subprocess.run([sys.executable, "-m", "mishe_tauftauf", "--home", str(site), "append", "--source", "operator", line],
+                          capture_output=True, text=True)
+    assert done.returncode == 0 and "not an addressed DM" in done.stderr
+    assert owed.check(site, "senses", now=1.0).reasons == []

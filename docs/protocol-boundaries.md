@@ -89,11 +89,13 @@ nothing else:
   when the named role is one of the roles the caller passes and is not the sender.
   `mishe append` passes the declared roles; `addressed` passes only the role whose
   inbox is being tested.
-  `near_miss_dm` catches any `[dm] to=TOKEN` first line, whether words follow the
-  token, it ends in a separator (`[dm] to=ROLE:`) or it stands alone. In
-  `mishe append`, when `dm_recipient` gives no recipient, the entry is recorded as
-  plain chat and wakes nobody. A warning is printed when `near_miss_dm` finds such
-  a first line; an ordinary plain-chat entry is silent. It warns rather than
+  `near_miss_dm` catches any first line that opens a DM in no address form:
+  `[dm] to=TOKEN` whether words follow the token, it ends in a separator
+  (`[dm] to=ROLE:`) or it stands alone; `[dm] ROLE:`; and the bracketless
+  `dm to=ROLE` / `DM to=ROLE` in any case. In `mishe append`, when `dm_recipient`
+  gives no recipient, the entry is recorded as plain chat and wakes nobody. A
+  warning is printed when `near_miss_dm` finds such a first line; an ordinary
+  plain-chat entry is silent. It warns rather than
   addresses because the token is not exactly a valid role slug, so the recipient
   it names is not woken. `mishe wall dm` is the canonical writer.
   `first_line` returns that line alone; `record_tag` reads the bracketed tag it

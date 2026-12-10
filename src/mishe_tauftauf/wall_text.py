@@ -238,17 +238,22 @@ def failure_notice(text: str) -> tuple[str, str] | None:
     return (match.group("unit"), match.group("signal")) if match else None
 
 
+_DM_NEAR = re.compile(r"^(?:\[dm\]\s*(?:to[=\s]\s*)?|dm\s+to[=\s]\s*)(\S+)", re.IGNORECASE)
+
+
 def near_miss_dm(text: str) -> str | None:
     """The role token of a first line that looks like a DM but is not exactly ``[dm] to=ROLE``, else None.
 
-    Covers a role followed by words (``[dm] to=ROLE some text``) and the forms that
+    Covers a role followed by words (``[dm] to=ROLE some text``), the forms that
     kept no warning at all: a trailing separator (``[dm] to=ROLE:``, ``ROLE.``,
-    ``ROLE,``) or the bare token on its own line. Over the 311,370-entry tape of
-    2026-12-10, 158 such lines were warned about and 233 more were silent, six of
-    them naming a declared peer that was then never woken.
+    ``ROLE,``) or the bare token on its own line, and the other DM syntaxes minds
+    write: ``[dm] ROLE:`` and bracketless ``dm to=ROLE`` / ``DM to=ROLE`` (any case).
+    Over the 311,370-entry tape of 2026-12-10, 158 such lines were warned about and
+    233 more were silent, six of them naming a declared peer that was then never
+    woken; seven further DMs used the bracketless or colon syntax and one of those
+    named a declared peer.
     """
-    first = first_line(text)
-    near = re.match(r"\[dm\] to=(\S+)", first)
+    near = _DM_NEAR.match(first_line(text))
     return near.group(1) if near else None
 
 

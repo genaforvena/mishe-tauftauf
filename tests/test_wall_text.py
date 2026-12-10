@@ -117,4 +117,11 @@ def test_near_miss_dm_warns_for_every_unaddressed_dm_first_line():
     assert near_miss_dm("[dm] to=docs\nbody") == "docs"
     assert near_miss_dm("[dm] to=../escape\nbad") == "../escape"
     assert near_miss_dm("ordinary note\n[dm] to=docs") is None
+    # 2026-12-10 variant census: bracketless and colon syntaxes were silent while a
+    # declared peer was named (307236 health->pub, 303248 operator->steward).
+    assert near_miss_dm("[dm] operator: host-capacity loop") == "operator:"
+    assert near_miss_dm("DM to=pub: failed-mishe-wake-pub-service") == "pub:"
+    assert near_miss_dm("dm to=genome: Health rechecked") == "genome:"
+    assert near_miss_dm("[DM] to=genome x") == "genome"
+    assert near_miss_dm("[dm] containment: re-check") == "containment:"
     assert near_miss_dm("") is None
