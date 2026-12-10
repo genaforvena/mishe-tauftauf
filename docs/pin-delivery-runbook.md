@@ -190,12 +190,14 @@ records on that date, 27 non-terminal ones were older than the newest
 (16 `activating`, 8 `waiting-for-wakes`, 3 `checking`, oldest 11-14).
 
 `pin-delivery` reads only the newest record, so an orphan matters exactly when
-it is that newest one. Since 2026-12-10 it reports UNKNOWN (exit 3) when a
-running record's pin is neither its candidate nor its `previous` release
-(`... neither its candidate nor its previous release; the record is orphaned`).
-Before that guard it read GREEN from the phase alone. Neither phase is
-reconciled against the pin by any other process: the pin-revision refusal in
-activation runs only for a promotion process that is still alive.
+it is that newest one. It reports UNKNOWN (exit 3) when a running record's pin
+is neither its candidate nor its `previous` release. It also reports UNKNOWN
+when phase is `activating`, the pin names the candidate, but `activated` is not
+true: `point()` moves the pin before the record can save that flag, so a process
+death in this gap leaves the record unable to confirm the move. Both cases keep
+the signal from treating an incomplete record as GREEN; neither changes the pin
+or repairs historical records. The pin-revision refusal in activation only
+runs for a promotion process that is still alive.
 
 An orphan says nothing about whether the pin is healthy. Confirm the pin
 separately: `readlink "$MISHE_SEED_HOME"/runtime/current`, and read the record

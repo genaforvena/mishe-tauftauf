@@ -285,6 +285,14 @@ def main(argv=None):
             print(f"pin-delivery: {status} but runtime/current is unusable: {exc}", file=sys.stderr)
             return 3
         # While a promotion runs, the previous release or the candidate may be the live one.
+        # point() changes runtime/current before activate() can persist activated=True. If that
+        # process dies in the gap, the candidate is live but the record still looks in flight.
+        # Do not call that GREEN: the pin moved, but the record never confirmed the transition.
+        if (phase == "activating" and target.name == record.get("sha")
+                and record.get("activated") is not True):
+            print(f"pin-delivery: promotion of {sha} is activating and runtime/current names its candidate, "
+                  "but the record does not confirm activation; outcome is UNKNOWN", file=sys.stderr)
+            return 3
         # A running record whose pin is neither its candidate nor its previous release was
         # orphaned: a later promotion moved the pin past it (2026-12-10, record 2a85a8d1 stayed
         # "activating" for 30 min while runtime/current named 81cd7551). Newest-record GREEN is then false.

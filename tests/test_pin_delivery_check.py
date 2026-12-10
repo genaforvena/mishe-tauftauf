@@ -270,8 +270,15 @@ def test_in_flight_promotion_detects_damage_to_the_current_pin(tmp_path, capsys,
 
 
 def test_in_flight_activation_accepts_the_pin_after_the_flip(tmp_path, capsys):
-    code, output = _run(_site(tmp_path, [_rec("activating", previous="b" * 40)]), capsys)
+    code, output = _run(_site(tmp_path, [_rec("activating", previous="b" * 40, activated=True)]), capsys)
     assert code == 0 and "activating" in output.out
+
+
+def test_activation_pin_flip_without_recorded_activation_is_unknown(tmp_path, capsys):
+    promotion = _rec("activating", previous="b" * 40, activated=False)
+    code, output = _run(_site(tmp_path, [promotion]), capsys)
+    assert code == 3
+    assert "names its candidate, but the record does not confirm activation" in output.err
 
 
 @pytest.mark.parametrize("phase", ["checking", "waiting-for-wakes", "activating"])
@@ -332,7 +339,7 @@ def test_a_short_activation_hold_does_not_lower_the_default_bound(tmp_path, caps
 
 
 def test_activation_is_aged_from_its_own_start(tmp_path, capsys):
-    rec = _rec("activating", created_at=NOW - 9000, activation_started_at=NOW - 120)
+    rec = _rec("activating", created_at=NOW - 9000, activation_started_at=NOW - 120, activated=True)
     code, out = _run(_site(tmp_path, [rec]), capsys)
     assert code == 0 and "activating (2 min)" in out.out
 
