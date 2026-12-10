@@ -264,6 +264,15 @@ The same split by role shows why the pool is misleading: a role whose plate is e
 `verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the per-role split, so any future rule is judged per role,
 never on a pooled rate.
 
+The split is also unstable over time, so an old row is not a current rate. Reconstructed on 2026-12-10 from the
+start ledger (each role's consecutive identical `dossier_hash`, with the 3 h idle escape), the settled deep-run
+population older than 7 days was 69 wakes, 14 changed or blocked (0.203); the last 7 days were 5 settled wakes,
+all 5 changed or blocked. The recent deep wakes are mostly `witness` (`intention:again` and `intention:idle-initiative`,
+4 changed of 4 settled) and one `rust-plan`; the older population is mostly `operator` and `pub` re-waking `verified`
+on an unchanged dossier. A per-role rate therefore also needs its date: `witness` is a role with open work, so a rule
+that read the pooled 0.26 or the older 0.20 as a stable skip rate would be reading a composition that has already
+changed. Recompute the split before any rule decision.
+
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
 deterministic activation, revert and reapply drill and a fresh review by a mind that did not author it.
