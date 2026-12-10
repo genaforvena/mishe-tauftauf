@@ -27,10 +27,11 @@ import json
 import math
 import os
 import re
-import sys
+import socket
 import statistics
-import time
+import sys
 import textwrap
+import time
 
 
 TILE_M = 0.5          # the floorplan tile size; one tile is two characters wide, one row high
@@ -458,6 +459,47 @@ def _room_frame_age(act, now):
     return out
 
 
+HOST_IP_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+ROUTER_FRESH_S = 15 * 60  # same bound as network_view.STALE_ROUTER_S: three missed producer runs
+
+
+def _camera_host_wifi(site, row, now):
+    """(associated, age_s) of the camera host in the newest fresh router read, or None.
+
+    The camera target is an ssh address (`ilya@192.168.8.214`) in the attempt's reason
+    text; the router lists the host by its own name, so the address is resolved to a
+    name and matched with case and punctuation removed. Only a fresh, successful
+    router read counts: a stale listing must not explain a silent camera. None is
+    UNKNOWN, never "not on Wi-Fi".
+    """
+    match = HOST_IP_RE.search(str(row.get("reason") or ""))
+    if not match:
+        return None
+    try:
+        name = socket.gethostbyaddr(match.group(1))[0].split(".", 1)[0]
+    except (OSError, socket.herror):
+        return None
+    path = os.path.join(site, "network", "router.jsonl")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = [ln for ln in fh.read().splitlines() if ln.strip()]
+        rec = json.loads(lines[-1])
+    except (OSError, ValueError, IndexError):
+        return None
+    ts = rec.get("ts") if isinstance(rec, dict) else None
+    if not rec.get("ok") or not _num(ts):
+        return None
+    age = now.timestamp() - ts
+    if not 0 <= age <= ROUTER_FRESH_S:
+        return None
+    key = "".join(ch for ch in name.lower() if ch.isalnum())
+    for client in rec.get("clients") or []:
+        cname = client.get("name") if isinstance(client, dict) else None
+        if isinstance(cname, str) and "".join(ch for ch in cname.lower() if ch.isalnum()) == key:
+            return True, age
+    return False, age
+
+
 def camera_attempt_line(site, now):
     """Show the latest bedroom attempt separately from the last usable frame age.
 
@@ -526,6 +568,14 @@ def camera_attempt_line(site, now):
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "blind":
         return "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+
+    wifi = _camera_host_wifi(site, row, now)
+    if wifi is not None:
+        associated, wifi_age = wifi
+        if associated:
+            result += "; host still on Wi-Fi %s ago, may be asleep" % _age_text(wifi_age)
+        else:
+            result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
 
 

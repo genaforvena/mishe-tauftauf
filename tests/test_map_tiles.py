@@ -343,6 +343,45 @@ def test_camera_attempt_line_marks_old_success_unknown_now(tmp_path):
         "latest bedroom camera attempt 8 h ago: UNKNOWN (last result: image captured)")
 
 
+
+def _attempt_site(tmp_path, now, router=None):
+    import json
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({
+        "room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+        "reason": "scp: Connection closed ilya@192.168.8.214:/tmp/x.swift",
+        "captured_at_epoch_s": now.timestamp() - 90}) + "\n")
+    if router is not None:
+        (tmp_path / "network").mkdir(exist_ok=True)
+        (tmp_path / "network/router.jsonl").write_text(json.dumps(router) + "\n")
+    return str(tmp_path)
+
+
+def test_camera_attempt_line_names_a_host_still_on_wifi(tmp_path):
+    """ARP and ping can fail while the Mac is associated: say sleep, not network fault."""
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    router = {"ts": now.timestamp() - 45, "ok": True,
+              "clients": [{"name": "iMac-Rozalia", "dbm": -29}]}
+    line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
+    assert line == ("latest bedroom camera attempt 90 s ago: UNKNOWN "
+                    "(Mac connection unavailable; host still on Wi-Fi 45 s ago, may be asleep)")
+    router["clients"] = [{"name": "iPhone", "dbm": -40}]
+    line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
+    assert "host not in the Wi-Fi client list 45 s ago" in line
+
+
+def test_camera_attempt_line_keeps_a_stale_or_failed_router_read_unknown(tmp_path):
+    """A stale listing must not explain a silent camera, in either direction."""
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    for router in ({"ts": now.timestamp() - 3600, "ok": True,
+                    "clients": [{"name": "iMac-Rozalia", "dbm": -29}]},
+                   {"ts": now.timestamp() - 45, "ok": False, "clients": []}):
+        line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
+        assert line == "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)"
+    assert mt.camera_attempt_line(_attempt_site(tmp_path, now), now) == (
+        "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)")
+
 def test_camera_attempt_line_fails_closed_for_missing_or_malformed_log(tmp_path):
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
     assert mt.camera_attempt_line(str(tmp_path), now) == (
