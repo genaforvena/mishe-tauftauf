@@ -1341,6 +1341,56 @@ def test_camera_bias_fails_closed(tmp_path):
     assert "only 3 shared activity buckets" in mt.camera_room_bias_line(_bias_site(tmp_path, thin), NOW)
 
 
+def _supply_site(tmp_path, hours, bedroom=(10, 4), living=(10, 0)):
+    """A feature store with `hours` rows before NOW; each camera tuple is (attempts, unavailable)."""
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    start = int(NOW.timestamp()) - 3600 * hours
+    rows = []
+    for k in range(hours):
+        t = start + 3600 * k
+        cam = {"bedroom": {"n": bedroom[0], "unavailable": bedroom[1], "blind": 0},
+               "living room": {"n": living[0], "unavailable": living[1], "blind": 0}}
+        rows.append(json.dumps({"t": t, "hour": "x", "camera": cam}))
+    path.write_text("\n".join(rows) + "\n")
+    return str(tmp_path / "site")
+
+
+def test_camera_supply_names_a_standing_bedroom_gap(tmp_path):
+    site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom captured 96 of 480 frames (20%)" in line
+    assert "standing gap, not one failed attempt" in line
+    assert "living room 100%" in line
+    assert "48 hours read" in line
+
+
+def test_camera_supply_quiet_when_every_room_delivers(tmp_path):
+    site = _supply_site(tmp_path, 48, bedroom=(10, 0), living=(10, 0))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom 100%, living room 100%" in line
+    assert "standing gap" not in line
+
+
+def test_camera_supply_half_is_not_yet_a_gap(tmp_path):
+    # exactly half delivered is the threshold itself, named only below it
+    site = _supply_site(tmp_path, 48, bedroom=(10, 5), living=(10, 0))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom 50%" in line
+    assert "standing gap" not in line
+
+
+def test_camera_supply_fails_closed_on_missing_thin_or_short_tail(tmp_path, monkeypatch):
+    assert "UNKNOWN" in mt.camera_supply_line(str(tmp_path / "absent"), NOW)
+    thin = _supply_site(tmp_path / "thin", 6)
+    assert "only 6 retained hours" in mt.camera_supply_line(thin, NOW)
+    # a bounded tail that starts inside the week cannot count the whole week
+    monkeypatch.setattr(mt, "CAMERA_SUPPLY_TAIL_BYTES", 4096)
+    site = _supply_site(tmp_path / "long", 900)
+    line = mt.camera_supply_line(site, NOW)
+    assert "does not reach a week back" in line
+
+
 def _quiet_site(tmp_path, buckets):
     hh = tmp_path / "site" / "spatial" / "work" / "household"
     hh.mkdir(parents=True, exist_ok=True)

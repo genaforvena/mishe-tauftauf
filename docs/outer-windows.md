@@ -496,6 +496,20 @@ as `Mac connection unavailable` for a failure; raw log text like addresses or pa
 reaches the pane. An attempt older than 900 seconds reads `UNKNOWN` with the last result
 named in parentheses, because an old success is not a current observation.
 
+The `camera supply 7d` line answers a different question from both of those: how many frames each
+room's camera actually delivered over the trailing week, from the retained hourly feature store
+([Household feature store](household-features.md)) and only a bounded tail of it. A frame age says
+when the newest picture arrived and the attempt line says how the newest try ended, so a camera
+that fails for hours every day still looks like a momentary fault; this line names a room that
+delivered fewer than half its expected captures as `a standing gap, not one failed attempt`. Both
+counts come only from hours in which the room reported at all: an hour with no entry for a room is
+UNKNOWN by the store's own rule, not a failure, so one room's outage never lowers another room's
+share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
+store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below a day of rows, or
+`UNKNOWN (feature store tail does not reach a week back)` when the bounded tail cannot cover the
+window, rather than printing a percentage from partial data. The per-room `last usable ... frame`
+ages and the `activity` lines in the same pane are per-room camera health; this line is supply.
+
 
 The tile map's `phone Redmi10` status also explains the newest row's clock evidence. When that
 row includes a finite numeric `phone_stamp_lag_s` from 0 through 600, it adds

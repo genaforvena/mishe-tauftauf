@@ -60,6 +60,10 @@ LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
 # Mirror of map_render.NIGHT_UTC: the renderer scores the living-room day prior
 # only outside this window. Kept local so this file never imports the renderer.
 NIGHT_WINDOW = (21, 5)
+CAMERA_SUPPLY_WINDOW_S = 7 * 24 * 3600  # trailing window: a week is the span the bias line already reads
+CAMERA_SUPPLY_MIN_HOURS = 24  # fewer retained hours than a day is too thin to call a standing gap
+CAMERA_SUPPLY_GAP_PCT = 50    # a room that delivered fewer than half its expected captures is named
+CAMERA_SUPPLY_TAIL_BYTES = 512 * 1024  # a week of rows is ~112 KiB; four times that, never the whole store
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
 GHOST_BELOW = 0.3     # a guess under this number is shown as a ghost, not a letter
@@ -1602,6 +1606,94 @@ def camera_room_bias_line(site, now):
             % (prefix, pct, len(shared), newest_note, len(measured)))
 
 
+def _camera_supply(site, now):
+    """Per-room captured frames and expected captures over the trailing window, from the hourly store.
+
+    Returns ({room: (captured, expected)}, hours_read) or (None, reason). The store keeps
+    every year, so only a bounded tail is read; when that tail does not reach past the window
+    start the counts could be short and the result is UNKNOWN, never a partial percentage.
+    The camera entry counts every attempt in ``n`` and failures in ``unavailable``/``blind``.
+    A room with no entry in an hour is UNKNOWN by the store's own rule, so both its captured
+    and its expected counts skip that hour: a room that stops entirely is not a zero here
+    (the last-usable-frame age covers it), and one room's outage never lowers another's share.
+    """
+    path = os.path.join(site, "features", "house-hourly.jsonl")
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            offset = max(0, size - CAMERA_SUPPLY_TAIL_BYTES)
+            fh.seek(offset)
+            payload = fh.read(CAMERA_SUPPLY_TAIL_BYTES)
+    except OSError:
+        return None, "UNKNOWN (hourly feature store unreadable)"
+    cutoff = now.timestamp() - CAMERA_SUPPLY_WINDOW_S
+    lines = payload.splitlines()
+    if offset and lines:
+        lines = lines[1:]  # the first line may begin in the middle of a JSON record
+    out = {}
+    kept = 0
+    oldest = None
+    for raw in lines:
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        t = row.get("t") if isinstance(row, dict) else None
+        if not _num(t):
+            continue
+        oldest = t if oldest is None else min(oldest, t)
+        if t < cutoff:
+            continue
+        kept += 1
+        for room, cam in (row.get("camera") or {}).items():
+            if not isinstance(cam, dict) or not isinstance(cam.get("n"), int):
+                continue
+            n = cam["n"]
+            un = cam.get("unavailable") if isinstance(cam.get("unavailable"), int) else 0
+            blind = cam.get("blind") if isinstance(cam.get("blind"), int) else 0
+            cap, exp = out.get(room, (0, 0))
+            out[room] = (cap + max(0, n - un - blind), exp + n)
+    if offset and (oldest is None or oldest > cutoff):
+        return None, "UNKNOWN (feature store tail does not reach a week back)"
+    if kept < CAMERA_SUPPLY_MIN_HOURS:
+        return None, "UNKNOWN (only %d retained hours in the trailing week)" % kept
+    if not out:
+        return None, "UNKNOWN (no camera counts in the trailing week)"
+    return out, kept
+
+
+def camera_supply_line(site, now):
+    """One derived status line: the share of camera frames each room actually delivered this week.
+
+    A frame line only says when the newest picture arrived, and the attempt line only the newest
+    try, so a room whose camera fails for hours every day looks like a momentary fault. This line
+    reads the retained hourly store (counts only, never frames) and names a room whose standing
+    delivery is below CAMERA_SUPPLY_GAP_PCT. Missing or thin data stays UNKNOWN.
+    """
+    prefix = "camera supply 7d"
+    supply, info = _camera_supply(site, now)
+    if supply is None:
+        return prefix + " " + info
+    parts = []
+    gaps = []
+    for room in sorted(supply):
+        cap, exp = supply[room]
+        pct = 100 * cap // exp if exp else 0
+        parts.append("%s %d%%" % (room, pct))
+        if exp and pct < CAMERA_SUPPLY_GAP_PCT:
+            gaps.append((room, pct, cap, exp))
+    if not gaps:
+        return "%s: %s of expected frames; every room above the %d%% threshold; %d hours read" % (
+            prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, info)
+    named = "; ".join("%s captured %d of %d frames (%d%%)" % (room, cap, exp, pct)
+                      for room, pct, cap, exp in gaps)
+    return ("%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
+        prefix, named, ", ".join(parts), info))
+
+
 def audio_stall_clause(site, now):
     """Explain a stale listener row when capture is fresh but analysis is behind."""
     path = os.path.join(site, "spatial", "work", "household", "audio-listener-status.json")
@@ -1783,6 +1875,7 @@ def derived_status_lines(site, state, now):
         learned_prior_brier_line(site, now),
         learned_day_prior_line(site, now),
         camera_room_bias_line(site, now),
+        camera_supply_line(site, now),
         camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
