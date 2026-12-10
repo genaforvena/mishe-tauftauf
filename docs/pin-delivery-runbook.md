@@ -209,7 +209,7 @@ To replay the guard on a past record without touching the site:
 mkdir -p /tmp/replay/work/releases /tmp/replay/runtime
 cp "$MISHE_SEED_HOME"/work/releases/2a85a8d1*.json /tmp/replay/work/releases/
 ln -sfn /home/mesh-home/mishe-tauftauf /tmp/replay/runtime/current
-.venv/bin/python checks/pin-delivery.py --home /tmp/replay --now 1796879000
+env PYTHONPATH=src python3 checks/pin-delivery.py --home /tmp/replay --now 1796879000
 ```
 
 That prints the orphaned record and exits 3. `--now` is the epoch seconds to
