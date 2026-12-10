@@ -16,11 +16,10 @@ Exit status:
 
 Usage: host-load-tripwire.py [--proc DIR]   (DIR defaults to /proc; tests pass a fake tree)
 """
-from __future__ import annotations
-
 import argparse
 import os
 import sys
+import time
 
 MIN_AVAILABLE_KB = 6 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
@@ -73,11 +72,70 @@ def verdict(proc: str) -> tuple[int, str]:
     return GREEN, f"GREEN {summary}"
 
 
+def process_reads(proc: str) -> dict[int, tuple[int, str, str]]:
+    """pid -> (read_bytes, command, start token), from ``proc`` (default /proc).
+
+    ``read_bytes`` is block-layer I/O, so page-cache hits do not count and a reader
+    of a large file shows up. The start token (field 22 of ``stat``) keeps a reused
+    pid from being credited with its predecessor's reads. Unreadable entries are
+    skipped: another user's process is not an error.
+    """
+    out: dict[int, tuple[int, str, str]] = {}
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    for name in names:
+        if not name.isdigit():
+            continue
+        base = os.path.join(proc, name)
+        try:
+            with open(os.path.join(base, "io"), encoding="utf-8") as handle:
+                read_bytes = next(int(line.split()[1]) for line in handle
+                                  if line.startswith("read_bytes:"))
+            with open(os.path.join(base, "stat"), encoding="utf-8") as handle:
+                start = handle.read().rsplit(")", 1)[1].split()[19]
+            with open(os.path.join(base, "cmdline"), "rb") as handle:
+                command = handle.read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except (OSError, ValueError, IndexError):
+            continue
+        out[int(name)] = (read_bytes, command[:60] or "?", start)
+    return out
+
+
+def top_reader(before: dict, after: dict, sample_s: float) -> str:
+    """``; top reader ...`` for the process that read the most between two samples, or "".
+
+    Only pids present in both samples with the same start token count, so the
+    number belongs to one process. Empty when nothing read or nothing is comparable:
+    the caller keeps the plain PSI cause rather than inventing an owner.
+    """
+    rows = []
+    for pid, (read_bytes, command, start) in after.items():
+        old = before.get(pid)
+        if old is None or old[2] != start:
+            continue
+        delta = read_bytes - old[0]
+        if delta > 0:
+            rows.append((delta, pid, command))
+    if not rows:
+        return ""
+    delta, pid, command = max(rows)
+    return f"; top reader pid {pid} read {delta / 1048576:.0f} MB in {sample_s:g} s: {command}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proc", default="/proc")
+    parser.add_argument("--sample", type=float, default=3.0,
+                        help="seconds between the two read counters (0 disables attribution)")
     args = parser.parse_args(argv)
     code, line = verdict(args.proc)
+    if code == RED and args.sample > 0:
+        before = process_reads(args.proc)
+        if before:
+            time.sleep(args.sample)
+            line += top_reader(before, process_reads(args.proc), args.sample)
     print(f"host-load-tripwire: {line}")
     return code
 

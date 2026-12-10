@@ -64,3 +64,56 @@ def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
     assert tw.main(["--proc", proc]) == tw.RED
     assert "host-load-tripwire: RED" in capsys.readouterr().out
+
+
+def fake_pid(proc, pid, read_bytes, start, command="reader"):
+    base = Path(proc) / str(pid)
+    base.mkdir(exist_ok=True)
+    (base / "io").write_text(f"rchar: 1\nread_bytes: {read_bytes}\nwrite_bytes: 0\n")
+    fields = ["S"] + ["0"] * 49
+    fields[19] = str(start)
+    (base / "stat").write_text(f"{pid} ({command}) " + " ".join(fields) + "\n")
+    (base / "cmdline").write_text(command + "\0--flag\0")
+
+
+def test_top_reader_names_the_process_that_read_the_most(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50, command="idle")
+    fake_pid(tmp_path, 11, 1_000, start=50, command="reader")
+    before = tw.process_reads(str(tmp_path))
+    fake_pid(tmp_path, 10, 1_000 + 5_000, start=50, command="idle")
+    fake_pid(tmp_path, 11, 1_000 + (300 << 20), start=50, command="reader")
+    after = tw.process_reads(str(tmp_path))
+    line = tw.top_reader(before, after, 3)
+    assert "pid 11" in line and "300 MB" in line and "in 3 s" in line
+    assert "pid 10" not in line
+
+
+def test_top_reader_does_not_credit_a_reused_pid(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50)
+    before = tw.process_reads(str(tmp_path))
+    fake_pid(tmp_path, 10, 1_000 + (300 << 20), start=51)
+    assert tw.top_reader(before, tw.process_reads(str(tmp_path)), 3) == ""
+
+
+def test_top_reader_is_empty_without_a_reader(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50)
+    before = tw.process_reads(str(tmp_path))
+    assert tw.top_reader(before, tw.process_reads(str(tmp_path)), 3) == ""
+
+
+def test_unreadable_pid_is_skipped_not_an_error(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50)
+    (tmp_path / "11").mkdir()
+    (tmp_path / "self").mkdir()
+    assert set(tw.process_reads(str(tmp_path))) == {10}
+
+
+def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
+    calls = []
+    monkeypatch.setattr(tw, "process_reads", lambda proc: calls.append(proc) or {1: (0, "x", "1")})
+    green = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)
+    assert tw.main(["--proc", green, "--sample", "0.01"]) == tw.GREEN
+    assert calls == []
+    red = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    assert tw.main(["--proc", red, "--sample", "0.01"]) == tw.RED
+    assert calls == [red, red]
