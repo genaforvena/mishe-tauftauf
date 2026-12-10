@@ -68,13 +68,17 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   `pswpout`, `swap_free_kib` and each swap file's used KiB
   (`operator/dual_probe.py` in the site home, restarted 07:27:42Z, verified: two
   records, `/swap.img` 7995808 KiB used, the nvme1 file 0). The root-fs-stall
-  RED reports global swap-out across samples close to the first stalled probe's
-  start and the last probe's completion. Zero rules out new swap-out across
-  that measured interval. A positive count can include activity between
-  stalls. If a nearby sample is missing or the counter drops, the delta is
-  unmeasured. The full detail also gives the longer lead-up and the largest
-  rise in net used KiB on a swap file. Net use alone cannot establish the
-  destination of each swap write.
+  RED reports global swap-out and swap-in across samples close to the first
+  stalled probe's start and the last probe's completion. Zero rules out new
+  swap of that direction across that measured interval. A positive count can
+  include activity between stalls. If a nearby sample is missing or a counter
+  drops, the delta is unmeasured. Swap-in is named because it is often the only
+  counter that moves: over the retained history to 2026-12-10 the median stall
+  had 71 pages/60 s of swap-in and 0 of swap-out, so a line carrying only
+  swap-out read as "no swap" while the root drive was serving swap-in reads.
+  The full detail also gives the longer swap-out lead-up and the largest rise in
+  net used KiB on a swap file. Net use alone cannot establish the destination
+  of each swap write.
 
 ## Measured 2026-11-17 07:41-07:57Z: the root device itself is 20-100x slower
 

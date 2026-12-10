@@ -358,7 +358,7 @@ def test_red_names_swap_out_across_the_stall_window():
 def test_red_says_swap_is_unmeasured_without_a_bracketing_sample():
     stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
     code, lines = mod.evaluate([rec(), stall], NOW)
-    assert code == 2 and "swap-out: unmeasured" in lines[0]
+    assert code == 2 and "swap across stalls: unmeasured" in lines[0]
 
 
 def test_red_names_the_swap_device_that_grew_in_the_window():
@@ -383,15 +383,15 @@ def test_red_distinguishes_stall_span_swap_out_from_earlier_swap_out():
     ]
     code, lines = mod.evaluate([rec(), *swaps, *stalls], NOW)
     assert code == 2
-    assert "swap-out across stalls: 0 pages over 20s" in lines[0]
+    assert "swap across stalls: swap-out 0 pages, swap-in 0 pages over 20s" in lines[0]
     assert "swap-out 9054 pages" in lines[0]
 
 
 @pytest.mark.parametrize(
     ("after_offset", "counters", "expected"),
     [
-        (-42, (60, 60, 75), "15 pages over 20s"),
-        (-42, (60, 59, 75), "unmeasured (counter reset)"),
+        (-42, (60, 60, 75), "swap-out 15 pages, swap-in 0 pages over 20s"),
+        (-42, (60, 59, 75), "unmeasured (swap-out counter reset)"),
         (-15, (60, 75, 75), "unmeasured (no nearby bracketing samples)"),
     ],
 )
@@ -403,5 +403,19 @@ def test_red_brackets_the_whole_probe_or_reports_unmeasured(after_offset, counte
     stall = rec(event="slow", at=NOW - 60, total=9.9)
     code, lines = mod.evaluate([rec(), stall, *swaps], NOW)
     assert code == 2
-    assert f"swap-out across stalls: {expected}" in lines[0]
+    assert f"swap across stalls: {expected}" in lines[0]
+
+def test_red_names_swap_in_when_that_is_what_bracketed_the_stall():
+    # 2026-12-10: every stall in the probe history had a median 71 pages/60 s of
+    # swap-in and 0 of swap-out; the line said only "swap-out: 0", which reads as
+    # no swap. Swap-in is the counter that moved.
+    swaps = [
+        rec(dir_=None, event="swap", at=NOW - 62, pswpin=1000, pswpout=1000),
+        rec(dir_=None, event="swap", at=NOW - 52, pswpin=1581, pswpout=1000),
+        rec(dir_=None, event="swap", at=NOW - 42, pswpin=1581, pswpout=1000),
+    ]
+    stall = rec(event="slow", at=NOW - 60, total=9.9)
+    code, lines = mod.evaluate([rec(), stall, *swaps], NOW)
+    assert code == 2
+    assert "swap across stalls: swap-out 0 pages, swap-in 581 pages over 20s" in lines[0]
 

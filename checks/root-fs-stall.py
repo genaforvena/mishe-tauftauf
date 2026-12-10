@@ -217,32 +217,42 @@ SWAP_BRACKET_S = 20.0
 """Allow up to two 10-second sampling intervals outside either end of the stall span."""
 
 
-def stall_span_swap_out(swaps: list[dict], start: float, end: float) -> str:
-    """Bound the global counter delta from first probe start through last completion."""
+def stall_span_swap(swaps: list[dict], start: float, end: float) -> tuple[str, str]:
+    """Bound the global swap-out and swap-in counter deltas from first probe start through last completion.
+
+    Both counters are named: over the retained probe history to 2026-12-10 the
+    median stall had 71 pages/60 s of swap-in and 0 of swap-out (the 08:41Z and
+    10:59Z cliffs had no swap-out at all), so a line that said only
+    "swap-out: 0" read as "no swap" while the drive was serving swap-in reads.
+    """
     at = itemgetter("at")
+    unmeasured = ("; swap across stalls: unmeasured (no nearby bracketing samples)",
+                  "")
     left = bisect_right(swaps, start, key=at) - 1
     right = bisect_left(swaps, end, key=at)
     if (left < 0 or right == len(swaps)
             or start - swaps[left]["at"] > SWAP_BRACKET_S
             or swaps[right]["at"] - end > SWAP_BRACKET_S):
-        return "; swap-out across stalls: unmeasured (no nearby bracketing samples)"
+        return unmeasured
     span = swaps[left:right + 1]
-    if any(a["pswpout"] > b["pswpout"] for a, b in zip(span, span[1:])):
-        return "; swap-out across stalls: unmeasured (counter reset)"
-    pages = span[-1]["pswpout"] - span[0]["pswpout"]
+    parts = []
+    for key, label in (("pswpout", "swap-out"), ("pswpin", "swap-in")):
+        if any(a.get(key, 0) > b.get(key, 0) for a, b in zip(span, span[1:])):
+            return (f"; swap across stalls: unmeasured ({label} counter reset)", "")
+        pages = span[-1].get(key, 0) - span[0].get(key, 0)
+        parts.append(f"{label} {pages:.0f} pages")
     seconds = span[-1]["at"] - span[0]["at"]
-    return f"; swap-out across stalls: {pages:.0f} pages over {seconds:.0f}s"
+    return f"; swap across stalls: {parts[0]}, {parts[1]} over {seconds:.0f}s", ""
 
 
-def swap_out_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[str, str]:
-    """Return the nearby swap-out delta and the longer lead-up for context."""
+def swap_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[str, str]:
+    """Return the nearby swap deltas and the longer swap-out lead-up for context."""
     swaps = sorted((r for r in records if r.get("event") == "swap"
-                    and isinstance(r.get("at"), (int, float)) and r["at"] <= now
-                    and isinstance(r.get("pswpout"), (int, float))),
+                    and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
                    key=lambda r: r["at"])
     first_start = min(r["at"] for r in stalls)
     last_completion = max(r["at"] + r["total"] for r in stalls)
-    nearby = stall_span_swap_out(swaps, first_start, last_completion)
+    nearby, _ = stall_span_swap(swaps, first_start, last_completion)
     lo = first_start - SWAP_LEAD_S
     hi = max(r["at"] for r in stalls)
     start = [r for r in swaps if r["at"] <= lo]
@@ -291,7 +301,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         else:
             lead = (f"{len(stalls)} root-filesystem stall(s) >= {STALL_S:.0f}s in the last "
                     f"{WINDOW_S:.0f}s")
-        nearby_swap, lead_up_swap = swap_out_suffix(records, stalls, now)
+        nearby_swap, lead_up_swap = swap_suffix(records, stalls, now)
         return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
                    f"{reclaim_counter_suffix(seen, stalls)}"
