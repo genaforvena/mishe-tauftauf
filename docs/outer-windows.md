@@ -493,8 +493,13 @@ so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Withi
 900-second freshness window it prints the attempt's age and result: `image captured` for a
 success, `frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
 as `Mac connection unavailable` for a failure; raw log text like addresses or paths never
-reaches the pane. An attempt older than 900 seconds reads `UNKNOWN` with the last result
-named in parentheses, because an old success is not a current observation.
+reaches the pane. For `Mac connection unavailable`, a fresh successful router client list
+(at most 15 minutes old) adds whether the target host is still listed on Wi-Fi or is absent;
+when it is still listed, the line says it may be asleep. This clue appears only when the
+attempt address resolves to a host name and the router sample is current and readable. A
+missing, stale or failed router sample, or an unresolved address, adds no Wi-Fi claim. An
+attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
+because an old success is not a current observation.
 
 The `camera supply 7d` line answers a different question from both of those: how many frames each
 room's camera actually delivered over the trailing week, from the retained hourly feature store
