@@ -178,6 +178,43 @@ wakes have ended. Never flip `runtime/current` by hand. What would change this
 reading: a long `wait` with no overlapping wake, or a growing `activate` or
 `review` stage — re-read the release record before assigning an owner.
 
+## When a release record is orphaned `activating`
+
+A record can stay `activating` (or `waiting-for-wakes`) after the promotion
+that owned it died, while a later promotion moved the pin past it. The record
+is then an orphan: nothing rewrites its phase. Measured 2026-12-10:
+`2a85a8d1` stayed `activating` with `activated: false` and no `delivered_at`
+from 04:57Z, while `runtime/current` moved to `81cd7551` at 05:53Z, whose
+record says `previous: 2a85a8d1` and `phase: delivered`. Across the 969
+records on that date, 27 non-terminal ones were older than the newest
+(16 `activating`, 8 `waiting-for-wakes`, 3 `checking`, oldest 11-14).
+
+`pin-delivery` reads only the newest record, so an orphan matters exactly when
+it is that newest one. Since 2026-12-10 it reports UNKNOWN (exit 3) when a
+running record's pin is neither its candidate nor its `previous` release
+(`... neither its candidate nor its previous release; the record is orphaned`).
+Before that guard it read GREEN from the phase alone. Neither phase is
+reconciled against the pin by any other process: the pin-revision refusal in
+activation runs only for a promotion process that is still alive.
+
+An orphan says nothing about whether the pin is healthy. Confirm the pin
+separately: `readlink "$MISHE_SEED_HOME"/runtime/current`, and read the record
+of the release it names. A GREEN `pin-delivery` from a newer promotion is the
+normal state once one starts; do not repair or delete old records, and never
+flip the pin by hand.
+
+To replay the guard on a past record without touching the site:
+
+```sh
+mkdir -p /tmp/replay/work/releases /tmp/replay/runtime
+cp "$MISHE_SEED_HOME"/work/releases/2a85a8d1*.json /tmp/replay/work/releases/
+ln -sfn /home/mesh-home/mishe-tauftauf /tmp/replay/runtime/current
+.venv/bin/python checks/pin-delivery.py --home /tmp/replay --now 1796879000
+```
+
+That prints the orphaned record and exits 3. `--now` is the epoch seconds to
+judge the record at; without it the check uses the current time.
+
 ## Confirming a retired permission request is live
 
 A request can be `retired` on `main` while the running release still shows it
