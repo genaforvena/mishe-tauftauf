@@ -55,7 +55,7 @@ kernel's in-memory copy of file contents), stalls the plant's memory cgroup (the
 that limits and accounts the plant's memory) and trips the host guard (the check that enforces
 the plant's protected limits; see [hold, host guard and
 revive](reference-hold-guard-revive.md)) (observed 2026-11-16). Search the tracked checkout
-instead (`git grep` covers 1,241 tracked files here in ~0.05 s), and open site files by the
+instead (`git grep` covers 1,242 tracked files here in ~0.05 s), and open site files by the
 exact path you need.
 
 ## One day, followed
