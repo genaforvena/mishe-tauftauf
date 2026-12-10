@@ -96,11 +96,10 @@ def test_hint_row_chains_call_watcher_and_silence_does_not(monkeypatch, tmp_path
     monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
     monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
     monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "Миша включи свет")
-    monkeypatch.setattr(al, "classify", lambda wav, row, v, site, spot, confirm: row.update(status="HINT", lang="ru", text="x"))
     seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert chained == [tmp_path]
-    monkeypatch.setattr(al, "classify", lambda wav, row, v, site, spot, confirm: row.update(status="SILENT_OR_DROPPED"))
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP rms 1")
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert chained == [tmp_path]
 
@@ -120,63 +119,6 @@ def test_coverage_warms_up_before_min_wall():
     ledger.add("analysed", 100.0)
     doc = al.status_doc(ledger, "LISTENING")
     assert doc["coverage"] is None and doc["coverage_state"] == "WARMING"
-
-
-def test_classify_silence_and_no_speech(monkeypatch, tmp_path):
-    wav = tmp_path / "w.wav"
-    wav.write_bytes(b"")
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "DROP energy: silence (RMS 1 < threshold 300)")
-    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["status"] == "SILENT_OR_DROPPED" and row["lang"] is None
-
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
-    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "")
-    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["status"] == "NO_SPEECH"
-
-
-def test_hint_is_spotted_with_tiny_then_confirmed_with_base(monkeypatch, tmp_path):
-    wav = tmp_path / "w.wav"
-    wav.write_bytes(b"")
-    calls = []
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
-    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
-
-    def fake_transcribe(path, prompt, lang, model=ah.MODEL):
-        calls.append((lang, model.stem))
-        return "Миша включи свет"
-
-    monkeypatch.setattr(ah, "transcribe", fake_transcribe)
-    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["status"] == "HINT" and row["lang"] == "ru"
-    assert row["hint"] == "Миша включи свет"
-    assert calls == [("ru", "ggml-tiny"), ("ru", "ggml-base")]
-
-
-def test_unconfirmed_spot_keeps_no_text(monkeypatch, tmp_path):
-    wav = tmp_path / "w.wav"
-    wav.write_bytes(b"")
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
-    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
-
-    def fake_transcribe(path, prompt, lang, model=ah.MODEL):
-        return "Миша включи свет" if model.stem == "ggml-tiny" else "Маша включи"
-
-    monkeypatch.setattr(ah, "transcribe", fake_transcribe)
-    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["status"] == "SPOT_UNCONFIRMED"
-    assert "hint" not in row and "text" not in row
-
-
-def test_classify_records_per_language_spot_elapsed(monkeypatch, tmp_path):
-    wav = tmp_path / "w.wav"
-    wav.write_bytes(b"")
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
-    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "")
-    clock = iter([10.0, 12.5, 13.0, 19.0])
-    monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
-    row = al.classify(wav, {}, vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["lang_elapsed_s"] == {"ru": 2.5, "en": 6.0}
 
 
 def test_read_chunk_returns_none_on_stall():
@@ -242,18 +184,6 @@ def test_short_stop_command_is_still_a_stop():
     assert ah.is_stop(found[2][found[0] + 1:], v)
 
 
-def test_echo_at_spot_stage_is_spot_unconfirmed(monkeypatch, tmp_path):
-    wav = tmp_path / "w.wav"
-    wav.write_bytes(b"")
-    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
-    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
-    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "Миша, Мише, Мише, Мише, Мишка, Mishe, Бруно,")
-    row = al.classify(wav, {}, real_vocab(), tmp_path, al.TINY, al.BASE)
-    assert row["status"] == "SPOT_UNCONFIRMED"
-    assert row["reject"].startswith("prompt echo")
-    assert "hint" not in row and "text" not in row
-
-
 def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     import json
     import time as _t
@@ -283,9 +213,51 @@ def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (1234.0, 8 * ah.RATE))
     clock = iter([100.0, 115.5])
     monkeypatch.setattr(al.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(al, "classify", lambda wav, row, v, site, spot, confirm: row.update(status="NO_SPEECH"))
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
     seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert rows[-1]["elapsed_s"] == 15.5
     assert rows[-1]["load1"] == round(os.getloadavg()[0], 2)
     assert isinstance(rows[-1]["load1"], float)
+
+
+def test_shared_transcript_stores_one_pass_and_skips_the_spot(tmp_path, monkeypatch):
+    """With a shared transcriber the segment is transcribed once, stored, and hint-gated from that text."""
+    from mishe_tauftauf import text_around_us as tau
+    calls, rows = [], []
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, vocab, row=None: calls.append(wav) or (row.update(lang="ru") if row else None) or "Миша, на кухне холодно")
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
+    monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(row))
+    ledger = al.Ledger()
+    seg = al.Segment(1_796_864_000.0, b"\0\0" * 100, 8.0)
+    al.process(seg, ledger, tmp_path, {"hint_words": {"миша"}, "stop_words": set(), "stop_phrases": [],
+                                      "prompt": ""}, "livingroom", "plughw:0,0")
+    assert len(calls) == 1, calls
+    assert any("холодно" in r["text"] for r in tau.read_day(tmp_path, tau.day_of(seg.t)))
+    assert rows[-1]["status"] == "HINT"
+    assert "на кухне холодно" in rows[-1]["hint"]
+
+
+def test_shared_transcript_still_honours_a_stop_phrase(tmp_path, monkeypatch):
+    from mishe_tauftauf import text_around_us as tau
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, vocab, row=None: "стоп")
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    seg = al.Segment(1_796_864_000.0, b"\0\0" * 100, 8.0)
+    al.process(seg, al.Ledger(), tmp_path, {"hint_words": set(), "stop_words": {"стоп"},
+                                           "stop_phrases": [], "prompt": ""}, "livingroom", "plughw:0,0")
+    assert tau.suspend_state(tmp_path, seg.t + 1) == "stop phrase"
+    assert tau.read_day(tmp_path, tau.day_of(seg.t)) == []
+
+
+def test_shared_transcript_suspended_capture_stores_nothing(tmp_path, monkeypatch):
+    from mishe_tauftauf import text_around_us as tau
+    (tmp_path / "quiet").write_text("")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, vocab, row=None: "обычный разговор")
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    seg = al.Segment(1_796_864_000.0, b"\0\0" * 100, 8.0)
+    al.process(seg, al.Ledger(), tmp_path, {"hint_words": set(), "stop_words": set(),
+                                           "stop_phrases": [], "prompt": ""}, "livingroom", "plughw:0,0")
+    assert tau.read_day(tmp_path, tau.day_of(seg.t)) == []

@@ -33,6 +33,7 @@ DAY_S = 86400
 TELEGRAM_LIMIT = 3900  # Telegram caps a message at 4096 characters; keep headroom for the split
 DUP_WINDOW_S = 8.0  # the listener's segments are 8 s long with a 1 s overlap
 STOP_PHRASES = ("mishe stop listening", "стоп", "хватит слушать", "guests")
+HINT_WORDS = ("mishe", "миша", "миш", "мишей", "мишу")
 SUSPEND_S = 3600.0
 # Whisper output on silence or near-silence: known hallucinations, never household speech.
 HALLUCINATIONS = (
@@ -192,6 +193,52 @@ def digest_text(day: str, rows: list[dict], coverage: float) -> str:
     for r in rows:
         lines.append(f"{r['t']} {r['text']}")
     return "\n".join(lines)
+
+
+def prompt_hint(text: str) -> str | None:
+    """The hint word heard in a stored line, if any: the sentence is never returned."""
+    for w in words(text):
+        if w in HINT_WORDS:
+            return w
+    return None
+
+
+# A statement about the house or a device, never a person: (category, pattern, what it is about).
+HOUSE_LABELS = (
+    ("cold", re.compile(r"\b(?:cold|freezing|chilly|холодн\w*|прохладн\w*|мерзн\w*)\b", re.UNICODE), "temperature"),
+    ("hot", re.compile(r"\b(?:hot|warm|heat|жарк\w*|жар\w*|тепл\w*)\b", re.UNICODE), "temperature"),
+    ("dark", re.compile(r"\b(?:dark|темн\w*|тёмн\w*)\b", re.UNICODE), "light"),
+    ("device_off", re.compile(r"\b(?:off|turned off|выключ\w*|не работает)\b", re.UNICODE), "power"),
+    ("device_on", re.compile(r"\b(?:on|turned on|включ\w*|работает)\b", re.UNICODE), "power"),
+    ("device_broken", re.compile(r"\b(?:broken|not working|сломал\w*|сломан\w*|не работает)\b", re.UNICODE), "fault"),
+    ("leaving", re.compile(r"\b(?:leaving|going out|уход\w*|ухож\w*|выхож\w*)\b", re.UNICODE), "motion"),
+    ("arriving", re.compile(r"\b(?:arriving|coming in|came in|пришл\w*|пришёл|пришла|зашл\w*)\b", re.UNICODE), "motion"),
+)
+HOUSE_WORDS = (
+    re.compile(r"\b(?:house|home|room|flat|apartment|heating|window|lamp|light|tv|kettle|fridge|router|wifi|"
+               r"дом\w*|квартир\w*|комнат\w*|кухн\w*|спальн\w*|окн\w*|свет\w*|ламп\w*|телевизор\w*|"
+               r"чайник\w*|холодильник\w*|роутер\w*|вайфай\w*|отоплени\w*|батаре\w*)\b", re.UNICODE),
+)
+ROOM_WORDS = {
+    "kitchen": re.compile(r"\b(?:kitchen|кухн\w*)\b", re.UNICODE),
+    "livingroom": re.compile(r"\b(?:living room|livingroom|hall|зал\w*|гостин\w*)\b", re.UNICODE),
+    "bedroom": re.compile(r"\b(?:bedroom|спальн\w*)\b", re.UNICODE),
+    "bathroom": re.compile(r"\b(?:bathroom|ванн\w*|туалет\w*)\b", re.UNICODE),
+}
+
+
+def house_labels(text: str) -> list[dict]:
+    """Time-stamped {category, room, about} hypotheses drawn from one line, without the sentence.
+
+    Rooms and devices only: a label is kept only when the line names something of the house, and
+    a room only when the line names that room. Nothing here identifies a person or quotes the text.
+    """
+    low = norm(text)
+    if not any(p.search(low) for p in HOUSE_WORDS):
+        return []
+    room = next((name for name, p in ROOM_WORDS.items() if p.search(low)), None)
+    return [{"category": cat, "room": room, "about": about}
+            for cat, p, about in HOUSE_LABELS if p.search(low)]
 
 
 def split_for_telegram(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:

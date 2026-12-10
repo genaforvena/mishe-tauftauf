@@ -153,3 +153,28 @@ def test_transcriber_output_flows_through_gates(site):
         now += 7
     assert results == ["hallucination", "stop", "suspended"]
     assert tau.read_day(site, DAY) == []
+
+
+def test_prompt_hint_returns_the_word_not_the_sentence():
+    assert tau.prompt_hint("Миша, включи свет") == "миша"
+    assert tau.prompt_hint("hey MISHE") == "mishe"
+    assert tau.prompt_hint("просто разговор") is None
+
+
+def test_house_labels_need_a_house_or_device_word():
+    # A person's feeling is not a house reading: no house word, no label.
+    assert tau.house_labels("Мне холодно") == []
+    assert tau.house_labels("Привет, как дела?") == []
+    assert {"category": "cold", "room": "kitchen", "about": "temperature"} in tau.house_labels(
+        "На кухне холодно")
+    assert {"category": "dark", "room": "bedroom", "about": "light"} in tau.house_labels(
+        "В спальне темно")
+    assert {"category": "device_broken", "room": "livingroom", "about": "fault"} in tau.house_labels(
+        "The router is broken in the living room")
+
+
+def test_house_labels_never_carry_the_sentence_or_a_person():
+    labels = tau.house_labels("Илья уходит из дома")
+    assert labels == [{"category": "leaving", "room": None, "about": "motion"}]
+    for l in labels:
+        assert set(l) == {"category", "room", "about"}

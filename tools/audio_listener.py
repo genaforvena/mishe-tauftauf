@@ -7,9 +7,9 @@ the analyser is behind, the OLDEST queued segment is dropped and counted. Droppe
 audio is not counted as covered.
 
 Per segment (the gates are not bypassed):
-  RMS gate (mesh-whisper-filter --wav) -> tiny model spots the hint word (ru, then en)
-  -> base model confirms it on the same language -> text gate -> keep text from the hint word.
-Only hint lines keep text. Every row records the language chosen (`lang`) and the models used.
+  RMS gate (mesh-whisper-filter --wav) -> one base-model transcription pass (ru, then en)
+  -> text gate -> the same text feeds the digest store (text_around_us) and hint detection.
+Only hint lines keep text in the audio log. Every row records the language chosen (`lang`).
 
 Coverage = seconds analysed / wall seconds over the last hour, suspended time excluded.
 A silent segment that the RMS gate drops still counts as analysed (it was observed). Captured
@@ -47,11 +47,11 @@ import wave
 from pathlib import Path
 
 import audio_hint as ah
+from mishe_tauftauf import text_around_us as tau
 
 SEG_S = 8
 HOP_S = 7
 BPS = ah.RATE * 2  # 16-bit mono PCM bytes per second
-TINY = Path.home() / ".mesh" / "whispercpp" / "models" / "ggml-tiny.bin"
 BASE = ah.MODEL
 WINDOW_S = 3600
 MIN_WALL_S = 600  # coverage reads WARMING until this much wall time has been observed
@@ -235,64 +235,36 @@ def hint_match(text: str, vocab: dict):
     return found, None
 
 
-def classify(wav: Path, row: dict, vocab: dict, site: Path, spot: Path, confirm: Path | None) -> dict:
-    """Gate, spot with `spot` (ru, then en), confirm the hint with `confirm` on the same language."""
-    gate = ah.gate_wav(wav)
-    row["gate"] = gate
-    if not gate.startswith("PASS"):
-        row["status"] = "SILENT_OR_DROPPED"
-        row["lang"] = None
-        return row
-    heard_lang = None
-    hit = None
-    rejected = None
+
+def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
+    """The one pass per segment that feeds both the digest store and hint detection.
+
+    Russian is tried first, English only when Russian heard nothing, on the confirm
+    model: one model, one pass per language, and the text is kept nowhere here.
+    The language that was accepted goes in `row` as `lang`; no other text does.
+    """
     for lang in ah.LANGS:
-        t0 = time.monotonic()
-        text = ah.transcribe(wav, vocab["prompt"], lang, spot)
-        # Spot cost per language: which pass spends the worker's time (dropped
-        # audio follows the queue's service time, not the capture).
-        row.setdefault("lang_elapsed_s", {})[lang] = round(time.monotonic() - t0, 2)
-        # Derived count only: how many words the transcriber emitted per language.
-        # The text itself is never stored unless it is a hint (privacy rule above).
-        row.setdefault("words", {})[lang] = len(text.split()) if text else 0
-        if not text or not ah.text_gate(text).startswith("PASS"):
-            continue
-        heard_lang = heard_lang or lang
-        found, reason = hint_match(text, vocab)
-        if found is not None:
-            hit = (lang, text)
-            break
-        rejected = rejected or reason
-    row["spot_model"] = spot.stem
-    if hit is None:
-        row["lang"] = heard_lang
-        if rejected is not None:
-            row["status"] = "SPOT_UNCONFIRMED"
-            row["reject"] = rejected
-        else:
-            row["status"] = "NO_HINT" if heard_lang else "NO_SPEECH"
-        return row
-    lang, text = hit
-    row["lang"] = lang
-    if confirm is not None:
-        row["confirm_model"] = confirm.stem
-        text2 = ah.transcribe(wav, vocab["prompt"], lang, confirm)
-        found = None
-        if text2 and ah.text_gate(text2).startswith("PASS"):
-            found, reason = hint_match(text2, vocab)
-            if reason is not None:
-                row["reject"] = reason
-        if found is None:
-            row["status"] = "SPOT_UNCONFIRMED"
-            return row
-        text = text2
-    idx, offset, toks = ah.find_hint(text, vocab)
-    hint = text[offset:].strip()
-    row.update(status="HINT", hint=hint, text=hint)
-    if ah.is_stop(toks[idx + 1:], vocab):
-        row["suspended_until"] = round(ah.write_suspend(site, 1.0, "mishe stop"), 1)
-        row["action"] = "suspended audio 1 h"
-    return row
+        text = ah.transcribe(wav, vocab["prompt"], lang, BASE)
+        if text and ah.text_gate(text).startswith("PASS"):
+            if row is not None:
+                row["lang"] = lang
+            return text
+    return ""
+
+
+def stop_action(site: Path, row: dict, text: str, now: float, vocab: dict,
+                after_hint: list[str] | None = None) -> None:
+    """A spoken stop suspends capture and is recorded without its sentence.
+
+    The brief's stop words apply to anyone in the house, so this runs on the
+    segment's text whether or not it addresses Mishe (`tau.is_stop`). A stop right
+    after the hint word ("Миша стоп") may be one letter off and is accepted too
+    (`ah.is_stop`, the listener's existing rule). `now` is the segment time.
+    """
+    if not (tau.is_stop(text) or (after_hint and ah.is_stop(after_hint, vocab))):
+        return
+    row["suspended_until"] = round(tau.suspend_capture(site, now), 1)
+    row["action"] = "suspended audio 1 h"
 
 
 def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, device: str) -> None:
@@ -308,7 +280,30 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             w.writeframes(seg.pcm)
         row["rms"], row["samples"] = ah.rms_of_wav(wav)
         started = time.monotonic()
-        classify(wav, row, vocab, site, TINY, BASE)
+        gate = ah.gate_wav(wav)
+        row["gate"] = gate
+        if gate.startswith("PASS"):
+            # One transcription pass per segment: its text feeds the digest store
+            # (gated by text_around_us) and hint detection from the same text.
+            text = transcribe_segment(wav, vocab, row)
+            row["words"] = len(text.split())
+            if text:
+                row["stored"] = tau.accept(site, seg.t, text, vocab["prompt"])
+                found, reason = hint_match(text, vocab)
+                if found is not None:
+                    idx, offset, toks = found
+                    hint = text[offset:].strip()
+                    row.update(status="HINT", hint=hint, text=hint)
+                    stop_action(site, row, text, seg.t, vocab, toks[idx + 1:])
+                else:
+                    stop_action(site, row, text, seg.t, vocab)
+                    row["status"] = "SPOT_UNCONFIRMED" if reason else "NO_HINT"
+                    if reason:
+                        row["reject"] = reason
+            else:
+                row["status"] = "NO_SPEECH"
+        else:
+            row["status"] = "SILENT_OR_DROPPED"
         # Classify wall time per segment: compare with SEG_S to see whether the
         # single worker can keep up (drop-oldest sheds audio when it cannot).
         row["elapsed_s"] = round(time.monotonic() - started, 2)
