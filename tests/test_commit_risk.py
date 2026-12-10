@@ -114,6 +114,8 @@ class CommitRiskTests(unittest.TestCase):
             ("src/mishe_tauftauf/model_policy.py", "dispatch-path"),
             ("src/mishe_tauftauf/router_text.py", "dispatch-path"),
             ("tools/delivery_view.py", "delivery-path"),
+            ("src/mishe_tauftauf/memory_reading.py", "ordinary"),
+            ("src/mishe_tauftauf/page_paths_text.py", "delivery-path"),
         )
         for path, label in checks:
             with self.subTest(path=path):

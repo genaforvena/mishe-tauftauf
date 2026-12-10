@@ -193,6 +193,19 @@ RULES = (
     # beside them stays residual.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/text_around_us\.py\Z")),
     ("ordinary", re.compile(r"^tools/text_around_us_digest\.py\Z")),
+    # Two exact files from the two-row replay, 2026-12-10 (455 decided rows over
+    # 408 paths). Both had 2 unanimous model answers and a clean full-ledger
+    # replay: 0 System 0 flips, 0 stale rows, 0 missing commits, 0 escape
+    # choices, 0 below-threshold conflicts, 0 non-additive diffs.
+    #   src/mishe_tauftauf/memory_reading.py: ordinary 0.74/0.89. Read-only
+    #     /proc and `systemctl show` readers; the producer writes the sample row,
+    #     this module writes nothing and touches no router, guard, pin or wake.
+    #   src/mishe_tauftauf/page_paths_text.py: delivery-path 1.0/0.96. It decodes
+    #     the path tokens a promoted release file spells, and its only caller is
+    #     release_promotion.py, the release reviewer's described-file set. The
+    #     rule settles 1 historical model row. Exact files, not families.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/memory_reading\.py\Z")),
+    ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

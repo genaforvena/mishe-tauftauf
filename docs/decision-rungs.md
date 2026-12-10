@@ -57,6 +57,18 @@ flips and 0 disagreements; the second has no decided row yet and is ruled becaus
 CLI wrapper that only prints or sends that digest. The module writes its private transcript
 directory and the household suspend file, never a router, guard, pin or wake state.
 
+Two exact files from the two-row replay of 2026-12-10 (455 decided rows over 408
+paths, `--min-rows 2`): `src/mishe_tauftauf/memory_reading.py` as `ordinary` (2
+unanimous model votes, 0.74/0.89) and `src/mishe_tauftauf/page_paths_text.py` as
+`delivery-path` (2 votes, 1.0/0.96, 1 historical model row newly settled). Both
+replays showed 0 System 0 flips, 0 stale rows, 0 missing commits, 0 escape
+choices, 0 below-threshold conflicts and 0 non-additive diffs. `memory_reading`
+only reads `/proc` and a `systemctl show` scope; `page_paths_text` decodes the path
+tokens a promoted release file spells and is called only by
+`release_promotion.py`. The other 11 two-row candidates are excluded for the
+reasons the check prints, so the two-row list still does not propose a rule on
+votes alone.
+
 The final-label recorder takes the full SHA, not an abbreviation:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha FULL-SHA --label LABEL`
 matches rows on the exact string an escalation recorded, so a short SHA is refused even
