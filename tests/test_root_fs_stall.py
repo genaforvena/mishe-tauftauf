@@ -248,6 +248,20 @@ def test_main_counts_unstamped_root_probe_from_legacy_writer(tmp_path):
     assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 2
 
 
+def test_main_counts_unstamped_rows_in_this_plants_durable_mirror(tmp_path):
+    # Review finding on 0333b865: pre-stamp rows in SITE/operator/dual-probe.jsonl are this plant's
+    # own probe output, not another plant's; dropping them hides a real root stall right after deploy.
+    live = tmp_path / "live.jsonl"
+    mirror = tmp_path / "operator" / "dual-probe.jsonl"
+    mirror.parent.mkdir()
+    now = time.time()
+    live.write_text("")
+    mirror.write_text(json.dumps({"dir": "root", "event": "slow", "at": now - 30, "total": 6.1}) + "\n"
+                      + json.dumps({"dir": "root", "event": "minute", "at": now, "total": 1.0,
+                                    "source": os.path.realpath(tmp_path)}) + "\n")
+    assert mod.main(["--home", str(tmp_path), "--live-log", str(live)]) == 2
+
+
 def test_foreign_probe_cannot_overwrite_local_stall_at_same_timestamp(tmp_path):
     live = tmp_path / "live.jsonl"
     now = time.time()
