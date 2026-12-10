@@ -1361,8 +1361,19 @@ def learned_prior_line(site, now):
     # A cell can clear both count gates and its own Brier yet sit in a night gate
     # that loses on the aggregate: the renderer then keeps the hand-set prior for
     # every hour, so the count must not read as hours in use.
+    #
+    # An adopted gate can also win over the hand-set constant while losing to the
+    # no-hour night base rate: the per-hour cells then add nothing over one rate,
+    # and "Nh usable" would read as an hour rhythm the aggregate never showed.
+    # The base rate is evidence, not a second adoption gate, so the estimate and
+    # the gates stay as they are and only the verdict names the limit.
+    brier_learned = night.get("brier_learned") if isinstance(night, dict) else None
+    brier_base = night.get("brier_night_base") if isinstance(night, dict) else None
+    level_only = (_num(brier_learned) and _num(brier_base)
+                  and brier_learned >= brier_base)
     verdict = ("hand-set only" if not usable else
-               "%dh usable, rest hand-set" % usable)
+               "%dh usable%s, rest hand-set"
+               % (usable, " (level-only)" if level_only else ""))
     if usable == 0 and clears:
         # "not adopted" is a verdict the artifact gave; a gate with no verdict at
         # all is UNKNOWN, and naming it "not adopted" would state a decision no

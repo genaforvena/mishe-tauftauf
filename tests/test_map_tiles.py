@@ -884,6 +884,31 @@ def test_learned_prior_line_says_when_a_cell_can_clear_both_gates(tmp_path):
     assert mt.learned_prior_line(site, NOW).endswith("— hand-set only")
 
 
+def test_learned_prior_line_marks_a_level_only_aggregate(tmp_path):
+    """A usable hour in a gate that loses to the night base rate is not a rhythm.
+
+    The aggregate can adopt (it beats the hand-set constant) while its Brier is
+    no better than one night rate for every hour. The hour then adds nothing
+    over the level, and "1h usable" alone would read as a learned hour shape.
+    The base rate is not a second adoption gate, so the count stays.
+    """
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(
+        brier_learned=0.2130, brier_hand_set=0.2161, brier_night_base=0.2038)
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_line(site, NOW).endswith("— 1h usable (level-only), rest hand-set")
+    doc["rooms"]["bedroom"]["night_gate"]["brier_learned"] = 0.1900
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_line(site, NOW).endswith("— 1h usable, rest hand-set")
+
+
+def test_learned_prior_line_needs_a_numeric_base_rate_to_mark_level_only(tmp_path):
+    """Without a scored base rate the line keeps the older wording: shape unscored."""
+    site, _ = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    assert mt.learned_prior_line(site, NOW).endswith("— 1h usable, rest hand-set")
+
+
 def test_learned_prior_line_pairs_largest_hour_count_with_its_day_count(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=5, adopted=True, aggregate=30)
     doc = json.loads(path.read_text())
