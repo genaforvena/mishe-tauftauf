@@ -635,8 +635,12 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
         fields["replies"] = own
         fields["foreign_replies"] = foreign
         if expected is not None and len(every) < expected:
-            # A comment nobody read is a comment nobody can rule out.
-            fields["_reply_shortfall"] = expected - len(every)
+            # A comment nobody read is a comment nobody can rule out.  On a
+            # draft the cause is already named above (there is no public
+            # thread to read); on a live thread this is the residual after
+            # tail recovery.
+            if "_reply_unreadable_draft" not in fields:
+                fields["_reply_shortfall"] = expected - len(every)
     except (urllib.error.URLError, ValueError, TypeError) as err:
         fields["_reply_error"] = type(err).__name__
     time.sleep(0.4)
@@ -659,7 +663,14 @@ def verdict_for(fields: dict, terms: list, foreign_handles: list = (), public_re
         unknown = True
     if "_reply_error" in fields:
         unknown = True
-    if "_reply_shortfall" in fields:
+    # A draft's unreadable thread is recorded once, with its cause
+    # (`_reply_unreadable_draft`, a count): an unpublished draft has no public
+    # thread, so the listing row's remembered count can never be read while it
+    # stays a draft.  `_reply_shortfall` is the residual for a LIVE thread that
+    # is still short after tail recovery, where the missing comments might
+    # exist and be fetched.  Both are UNKNOWN, but reporting a draft as both
+    # says "2 unreadable and 2 missing", which is one fact twice.
+    if "_reply_shortfall" in fields or "_reply_unreadable_draft" in fields:
         unknown = True
     for name in ("title", "body", "tags"):
         ok, text = text_or_unknown(fields.get(name))

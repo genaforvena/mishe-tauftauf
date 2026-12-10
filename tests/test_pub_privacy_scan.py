@@ -647,8 +647,10 @@ def test_a_draft_whose_thread_cannot_be_read_names_the_cause(monkeypatch):
 
     The draft's article GET 404s and its comments 404 too, so the two comments
     (ours and a reader's, seen on the live twin 4633089) cannot be read at all.
-    The item stays UNKNOWN, and the report names the unreadable thread rather
-    than only the shortfall, so the signal's edge state has a diagnosable cause.
+    The item stays UNKNOWN, and the report names the unreadable thread with its
+    cause, once: the shortfall would say "2 missing" about the same two
+    comments, which a reader could not tell from a live thread whose tail
+    recovery failed.
     """
     scan = load_scan()
 
@@ -662,9 +664,25 @@ def test_a_draft_whose_thread_cannot_be_read_names_the_cause(monkeypatch):
            "cover_image": None, "comments_count": 2}
     fields = scan.read_item({"id": 4615648, "state": "draft", "row": row}, "key", "owner")
     assert fields.get("_reply_error") is None
-    assert fields.get("_reply_shortfall") == 2
+    assert fields.get("_reply_shortfall") is None
     assert fields.get("_reply_unreadable_draft") == 2
     verdict, violations = scan.verdict_for(fields, **NO_TERMS)
+    assert verdict == "UNKNOWN" and not violations
+
+def test_a_draft_cause_alone_is_unknown():
+    """The draft cause is enough on its own: it is one UNKNOWN, not two.
+
+    A reader of the report must be able to tell a draft's unreadable thread
+    (no public thread exists) from a live thread that is still short after
+    tail recovery (comments that might exist and be fetched).  If only the
+    cause is recorded, the item is still UNKNOWN; if only the shortfall is,
+    it is UNKNOWN too.
+    """
+    scan = load_scan()
+    base = {"title": "x", "body": "a body", "tags": "", "replies": []}
+    verdict, violations = scan.verdict_for({**base, "_reply_unreadable_draft": 2}, **NO_TERMS)
+    assert verdict == "UNKNOWN" and not violations
+    verdict, violations = scan.verdict_for({**base, "_reply_shortfall": 2}, **NO_TERMS)
     assert verdict == "UNKNOWN" and not violations
 
 
