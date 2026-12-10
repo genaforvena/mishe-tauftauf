@@ -72,7 +72,7 @@ def test_a_failed_send_is_unknown_and_keeps_the_day_for_retry(tmp_path, monkeypa
 
 
 def test_an_empty_but_covered_day_reads_nothing_heard(tmp_path, monkeypatch):
-    sent = seed(tmp_path, monkeypatch, now=local_epoch(9))
+    seed(tmp_path, monkeypatch, now=local_epoch(9))
     st = tmp_path / "spatial/work/household/audio-listener-status.json"
     st.write_text(json.dumps({"t": local_epoch(9), "wall_s": 3600.0, "analysed_s": 3600.0}))
     code, detail = dg.run(tmp_path, local_epoch(9))
