@@ -10,8 +10,9 @@ reason.  This module is the single writer of the shared view:
   ``fleet`` block saying where it came from;
 * each name in ``fleet.json`` ``mirror_signals`` is mirrored as a signal of the same name,
   value and cause, with the same ``max_age``;
-* ``budget-free`` is derived here: GREEN while some free route is not cooling, RED when
-  every free route is cooling, UNKNOWN when the file is stale.
+* ``budget-free`` is derived here and published both in this plant's own signals and in
+  each sibling: GREEN while some free route is not cooling, RED when every free route is
+  cooling, UNKNOWN when the file is stale.
 
 Fail closed: a sibling's copy of a signal expires by its own ``max_age`` if this producer
 stops, and an expired or unreadable signal is not GREEN, so a dead producer holds the
@@ -116,6 +117,8 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
         value, reason = derive_free(budget, now)
         signals["budget-free"] = (value, reason, 900.0)
     usage = plant_usage(now)
+    if "budget-free" in config.get("derived", []):
+        _mirror_signal(home, home, "budget-free", now, *signals["budget-free"])
     out = {}
     for plant, dst in sibling_homes(config, unit_dir, home).items():
         try:

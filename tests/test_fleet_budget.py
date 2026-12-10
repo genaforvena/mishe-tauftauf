@@ -43,6 +43,13 @@ def test_mirror_reaches_only_listed_registered_siblings(tmp_path):
     assert signal_store.registry(sib)["budget-claude"]["subscribers"] == []   # mirrors never wake anyone
 
 
+def test_derived_free_is_published_locally_too(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path, cooling_active=True)
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert signal_store.read(main, "budget-free", now=NOW).value == "RED"
+    assert signal_store.read(sib, "budget-free", now=NOW).value == "RED"
+
+
 def test_dead_producer_expires_the_mirror(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path, claude="GREEN")
     fleet_budget.publish(repo, main, units, now=NOW)
