@@ -21,6 +21,15 @@ Files (SITE/features/):
                             rebuildable from the log
   predictions-score.json    derived: the scoreboard the house view prints (live, and a walk-forward replay)
 
+Label hypotheses (SITE/analysis/text-around-us-labels.jsonl, written by text_around_us.record_labels):
+  Each house label (category + room, from a spoken statement about the house or a device) is scored as a
+  held-out prediction: for every hour it was said, did the room's camera motion that hour beat the
+  room's median hour (the map's own crude presence proxy)? The prior is the share of such hours over
+  all held-out hours, so a category that says nothing scores its base rate. A label is `kept` when its
+  lower Wilson bound beats the prior, `dropped` when its upper bound is under it, else `open`; under
+  MIN_LABEL_HOURS it is `thin`. Labels are never fed to a forecast: they are hypotheses, scored only.
+  Each hour is scored once per label, so a repeated sentence does not count twice.
+
 Rules: a forecast is never made from missing data; an hour with no observation is `unobserved`, never an
 error of zero; the replay is retrospective and labelled so, it is not evidence of live skill; the log is
 never rewritten. Units are rooms and devices, never people.
@@ -50,6 +59,8 @@ FIT_PAIRS = 168                     # damp: its coefficient is fitted on the las
 STALE_S = 4 * HOUR
 UNOBSERVED_AFTER_S = 6 * HOUR
 MIN_PAIRS = 24
+MIN_LABEL_HOURS = 8                  # a label with fewer held-out hours is `thin`, not scored
+LABELS_NAME = Path("analysis") / "text-around-us-labels.jsonl"
 HOW_KEEP = 8
 RECENT = 48
 SURPRISE_Z = 3.0
@@ -67,6 +78,90 @@ TARGETS = {   # slug -> (label, section, room, field)
 
 def finite(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def wilson(hits: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95 % interval for a share, so a few lucky hours do not read as a kept hypothesis."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = hits / n
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def load_labels(path: Path) -> list[dict]:
+    """Stored label rows (no sentences). A torn or malformed line is skipped, never repaired."""
+    rows = []
+    if not path.is_file():
+        return rows
+    with open(path, "rb") as fh:
+        for raw in fh:
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and finite(row.get("epoch")) and row.get("kind") in ("house", "hint"):
+                rows.append(row)
+    return rows
+
+
+def score_labels(labels: list[dict], rows: dict) -> dict:
+    """Score each house label against the camera hour it was said in (held-out prediction).
+
+    `rows` is the hourly feature store. The outcome for one (label, hour) is whether that room's
+    camera motion beat the room's median hour over the store. A label with no room is scored against
+    the house median motion. Hours with no camera row or no motion are unobserved, not misses.
+    """
+    if not rows:
+        return {}
+    motion = {}
+    for t, r in rows.items():
+        cam = r.get("camera") if isinstance(r.get("camera"), dict) else {}
+        for room, feat in cam.items():
+            v = feat.get("motion") if isinstance(feat, dict) else None
+            if finite(v):
+                motion.setdefault(room, {})[t] = float(v)
+        allv = [float(f["motion"]) for f in cam.values() if isinstance(f, dict) and finite(f.get("motion"))]
+        if allv:
+            motion.setdefault("house", {})[t] = statistics.median(allv)
+    medians = {k: statistics.median(v.values()) for k, v in motion.items() if v}
+    out = {}
+    for lab in labels:
+        if lab["kind"] != "house":
+            continue
+        key = f"{lab['category']}|{lab.get('room') or 'house'}"
+        room = lab.get("room") or "house"
+        hour = hour_start(float(lab["epoch"]))
+        got = motion.get(room, {}).get(hour)
+        if got is None or room not in medians:
+            out.setdefault(key, {"hits": 0, "n": 0, "unobserved": 0})["unobserved"] += 1
+            continue
+        entry = out.setdefault(key, {"hits": 0, "n": 0, "unobserved": 0, "hours": []})
+        if hour in entry["hours"]:          # one hour counts once per label
+            continue
+        entry["hours"].append(hour)
+        entry["n"] += 1
+        entry["hits"] += 1 if got > medians[room] else 0
+    scored_hours = sum(e["n"] for e in out.values())
+    scored_hits = sum(e["hits"] for e in out.values())
+    prior = scored_hits / scored_hours if scored_hours else None
+    for key, e in out.items():
+        e.pop("hours", None)
+        if e["n"] < MIN_LABEL_HOURS:
+            e["status"] = "thin"
+            continue
+        lo, hi = wilson(e["hits"], e["n"])
+        e["interval95"] = [round(lo, 3), round(hi, 3)]
+        e["rate"] = round(e["hits"] / e["n"], 3)
+        if prior is not None and lo > prior:
+            e["status"] = "kept"
+        elif prior is not None and hi < prior:
+            e["status"] = "dropped"
+        else:
+            e["status"] = "open"
+    return {"prior": None if prior is None else round(prior, 3), "labels": dict(sorted(out.items()))}
 
 
 def hour_start(t: float) -> int:
@@ -451,16 +546,20 @@ def run(site: Path, now: float) -> tuple[int, dict]:
     for fid, p in state["pending"].items():
         if p["t"] in (c + HOUR, c + 24 * HOUR):
             nxt.setdefault(p["slug"], {}).setdefault(str(p["h"]), {})[p["net"]] = p["v"]
+    label_rows = load_labels(site / LABELS_NAME)
+    label_score = score_labels(label_rows, rows)
     score = {"v": 1, "generated": int(now), "store": {"first": min(rows), "last": max(rows), "hours": len(rows)},
              "stale": stale, "counts": state["counts"], "first_live": state["first_live"],
              "chain": verify_chain(log), "targets": {k: v[0] for k, v in TARGETS.items()},
              "live": {k: table_row(v) for k, v in sorted(state["agg"].items())},
              "replay": replay(series, sorted(rows)), "surprises": state["surprises"][-10:],
-             "next": nxt, "pending": len(state["pending"])}
+             "next": nxt, "pending": len(state["pending"]), "labels": label_score}
     tmp = score_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(score, sort_keys=True))
     os.replace(tmp, score_path)
-    detail.update(forecasts=len(forecasts), scored=len(scored),
+    detail.update(labels=len(label_rows),
+                  labels_kept=sorted(k for k, v in label_score.get("labels", {}).items() if v["status"] == "kept"),
+                  forecasts=len(forecasts), scored=len(scored),
                   unobserved=sum(1 for r in records if r["state"] == "unobserved"), pending=len(state["pending"]),
                   chain=score["chain"]["state"], last_hour=time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(max(rows))))
     if stale:

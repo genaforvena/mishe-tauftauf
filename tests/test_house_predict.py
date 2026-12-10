@@ -208,3 +208,61 @@ def test_damped_is_judged_against_the_better_baseline_with_enough_pairs_only():
     assert hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": 11.0})["verdict"] == "damped loses to the better baseline"
     assert hp.net_row(23, {"persist": 10.0, "how": 12.0, "damp": 1.0})["verdict"].startswith("too few")
     assert hp.net_row(30, {"persist": 10.0, "how": 12.0, "damp": None})["verdict"].startswith("too few")
+
+
+def label(t, category, room="living room"):
+    return {"epoch": t, "t": "x", "kind": "house", "category": category, "room": room, "about": "temperature"}
+
+
+def write_labels(site, labels):
+    p = site / "analysis" / "text-around-us-labels.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(json.dumps(l) for l in labels) + "\n")
+
+
+def test_labels_are_scored_held_out_against_the_room_hour(tmp_path):
+    # Busy hours are even hours: a "cold" said only in busy hours should be kept.
+    make_site(tmp_path, 200, fn=lambda t: 100)
+    store = tmp_path / "features" / "house-hourly.jsonl"
+    rows = [json.loads(x) for x in store.read_text().splitlines()]
+    with open(store, "w") as fh:
+        for r in rows:
+            busy = (r["t"] // 3600) % 2 == 0
+            fh.write(json.dumps({**r, "camera": {"living room": {"n": 5, "luma_mean": 50,
+                                                                "motion": 0.5 if busy else 0.01}}}) + "\n")
+    labels = [label(D0 + 2 * i * 3600, "cold") for i in range(12)]
+    labels += [label(D0 + (2 * i + 1) * 3600, "hot") for i in range(12)]
+    write_labels(tmp_path, labels)
+    code, detail = hp.run(tmp_path, D0 + 200 * 3600)
+    assert code == 0
+    ls = score(tmp_path)["labels"]
+    assert ls["labels"]["cold|living room"]["status"] == "kept"
+    assert ls["labels"]["hot|living room"]["status"] == "dropped"
+    assert ls["labels"]["cold|living room"]["interval95"][0] > ls["prior"]
+    assert detail["labels_kept"] == ["cold|living room"]
+
+
+def test_a_repeated_sentence_counts_one_hour_once(tmp_path):
+    make_site(tmp_path, 72)
+    write_labels(tmp_path, [label(D0 + 3600 * 5, "cold")] * 10)
+    hp.run(tmp_path, D0 + 72 * 3600)
+    e = score(tmp_path)["labels"]["labels"]["cold|living room"]
+    assert e["n"] == 1 and e["status"] == "thin"
+
+
+def test_an_unobserved_hour_is_not_a_miss_and_no_labels_means_no_score(tmp_path):
+    make_site(tmp_path, 72)
+    hp.run(tmp_path, D0 + 72 * 3600)
+    assert score(tmp_path)["labels"] == {"prior": None, "labels": {}}
+    write_labels(tmp_path, [label(D0 - 100 * 3600, "cold")])   # before the store
+    hp.run(tmp_path, D0 + 73 * 3600)
+    e = score(tmp_path)["labels"]["labels"]["cold|living room"]
+    assert e["n"] == 0 and e["unobserved"] == 1 and e["status"] == "thin"
+
+
+def test_hint_labels_are_not_house_predictions(tmp_path):
+    make_site(tmp_path, 72)
+    write_labels(tmp_path, [{"epoch": D0 + 3600, "t": "x", "kind": "hint", "category": "миша",
+                             "room": None, "about": "addressed"}])
+    hp.run(tmp_path, D0 + 72 * 3600)
+    assert score(tmp_path)["labels"]["labels"] == {}
