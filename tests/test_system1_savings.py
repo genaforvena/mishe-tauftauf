@@ -479,3 +479,16 @@ def test_rules_reject_bad_and_future_timestamps(tmp_path, at):
         assert rules["malformed"] == 1
     else:
         assert rules["malformed"] == 0
+
+
+def test_rules_count_a_torn_commit_line_as_malformed(tmp_path):
+    # read_json_lines drops a line that is not JSON, so a torn row never reached the
+    # _rules checks and malformed stayed at 0: the docstring promises torn rows are
+    # counted (review of 059ad4d3, 2026-12-10).
+    _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
+    _budget(tmp_path)
+    _commit_rows(tmp_path, [_commit(NOW - 100, "system0", "path rule")])
+    path = tmp_path / "decision-log" / "commit-risk.jsonl"
+    path.write_text(path.read_text(encoding="utf-8") + '{"at": 1796', encoding="utf-8")
+    rules = s.measure(tmp_path, now=NOW)["rules"]
+    assert rules["system0"] == 1 and rules["malformed"] == 1

@@ -392,6 +392,29 @@ def measure(home, *, now: float) -> dict:
     }
 
 
+_TORN = object()  # a line that is not JSON, kept so _rules can count it as malformed
+
+
+def _json_lines_with_torn(path: Path) -> list:
+    """Decoded rows of a JSONL ledger, with each torn line kept as ``_TORN``.
+
+    ``state_files.read_json_lines`` skips a torn line so it cannot hide later rows,
+    which also means a torn row is invisible to a caller that wants to count it.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            rows.append(_TORN)
+    return rows
+
+
+
 def _rules(home: Path, now: float) -> dict:
     """Decisions the deterministic rung took in the trailing window, from the advisory ledger.
 
@@ -409,7 +432,10 @@ def _rules(home: Path, now: float) -> dict:
     counts = Counter()
     malformed = 0
     since = now - WINDOW_S
-    for row in state_files.read_json_lines(path):
+    for row in _json_lines_with_torn(path):
+        if row is _TORN:
+            malformed += 1
+            continue
         if not isinstance(row, dict):
             malformed += 1
             continue
