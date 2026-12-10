@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mishe_tauftauf.site_retention import apply_plan, corpus_basenames, plan_class
+from mishe_tauftauf.site_retention import apply_plan, cited_ids, corpus_basenames, plan_class
 
 CORPUS = ("patches", "work/releases", "signals")
 CORPUS_SUFFIXES = (".json", ".detail")
@@ -53,7 +53,12 @@ def main(argv=None) -> int:
         return 2
 
     corpus = corpus_basenames([home / name for name in CORPUS], CORPUS_SUFFIXES)
-    plan = plan_class(class_dir, corpus, now=time.time(), min_age_s=args.min_age_hours * 3600)
+    # Per-wake files are named <wake id>.<kind>, and signals cite the bare wake id,
+    # which no basename matches: protect every file of a cited wake id too.
+    cited = None
+    if args.class_name == "wakes":
+        cited = cited_ids([home / name for name in CORPUS], CORPUS_SUFFIXES, "wake-")
+    plan = plan_class(class_dir, corpus, now=time.time(), min_age_s=args.min_age_hours * 3600, cited=cited)
     out = {"state": "planned", "class": args.class_name, "corpus_basenames": len(corpus)}
     out.update(plan.summary())
     if args.apply:
