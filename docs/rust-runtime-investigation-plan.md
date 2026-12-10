@@ -1915,3 +1915,26 @@ sum 310,978, exactly the entries framed, and the same view digest
 `d375cacba6f5fe48` as 10.124. `tests/test_rust_measurement.py` passes with the new
 binary pinned (52 tests; one provenance test failed only because HEAD moved under
 the run and passes alone) and the crate's 4 unit tests pass.
+
+### 10.126 The dafcaea08 promotion failure is the release's stale binary, not HEAD (2026-12-10)
+
+The promotion that failed on `test_fold_reports_verifier_decisions_and_checkpoint_rebuild`
+was of release `4bbc44ef3`, and that release is the problem, not HEAD. It
+contains `7a2fc60fc` (the full role read folds in `mishe-role-view`) but not
+`d4dd7466e` (the `decisions=V/N/S` counter). Its `delivery_check` builds the
+crates from the release tree, but `tests/conftest.py` pins the *installed*
+`SITE_HOME/bin/mishe-role-view` for the suite, and the installed binary at that
+moment was sha256 `a9e21ae4`, source `a9add472f`, built before `7a2fc60fc`. Old
+counter, old binary, new in-process path: no decision lines, `record_decisions`
+stays None.
+
+Evidence: run from inside the release tree with its own tests
+(`PYTHONPATH=$R/src`, `MISHE_SEED_HOME` set), the test fails at line 839 exactly
+as the log shows; HEAD's tree passes it (1 passed; the whole file 52 passed,
+also under `-n 4`). Handing that release test HEAD's `checks/rust-measurement.py`
+and the new binary (`91f41c7c`) makes it pass, so both the counter and the binary
+are correct. The release tree was restored afterwards.
+
+Disposition: no repository change. The promotion should be re-run on HEAD with
+the fixed binary installed; the strong gate (review of `7a2fc60fc` +
+`d4dd7466e`, activation, revert, reapply) remains open.
