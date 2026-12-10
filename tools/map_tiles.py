@@ -1712,7 +1712,15 @@ def camera_supply_line(site, now):
         pct = 100 * cap // exp if exp else 0
         room, band = (key if isinstance(key, tuple) else (key, None))
         label = room if band is None else "%s (%s)" % (room, band)
-        parts.append("%s %d%%" % (label, pct))
+        summary = "%s %d%%" % (label, pct)
+        if exp and pct >= CAMERA_SUPPLY_GAP_PCT and (lost_un or lost_bl):
+            reasons = []
+            if lost_un:
+                reasons.append("%d unavailable" % lost_un)
+            if lost_bl:
+                reasons.append("%d blind" % lost_bl)
+            summary += " (%s)" % " + ".join(reasons)
+        parts.append(summary)
         if exp and pct < CAMERA_SUPPLY_GAP_PCT:
             gaps.append((label, pct, cap, exp, lost_un, lost_bl))
     if not gaps:

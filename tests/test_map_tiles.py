@@ -1392,6 +1392,14 @@ def test_camera_supply_half_is_not_yet_a_gap(tmp_path):
     assert "standing gap" not in line
 
 
+def test_camera_supply_explains_losses_above_the_gap_threshold(tmp_path):
+    site = _supply_site(tmp_path, 48, bedroom=(10, 3), living=(10, 0))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (day) 70% (78 unavailable)" in line
+    assert "bedroom (night) 70% (66 unavailable)" in line
+    assert "standing gap" not in line
+
+
 def test_camera_supply_keeps_blind_frames_apart_from_unreachable_ones(tmp_path):
     # Same 20% delivery, different cause: a blind lens is a local aim/cover problem, an
     # unavailable frame is the camera or its host not answering. The gap must say which.

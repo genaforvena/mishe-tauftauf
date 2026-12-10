@@ -510,9 +510,12 @@ also says why its frames were lost: `all N lost frames unavailable` means the ca
 not answer (reachability), `all N lost frames blind` means the lens saw nothing usable (aim, cover,
 darkness), and a mixture reads `lost N unavailable + M blind`. The two point at different repairs, so
 a gap without the split would leave a reader unable to tell a sleeping Mac from a covered lens. Both
-counts come only from hours in which the room reported at all: an hour with no entry for a room is
-UNKNOWN by the store's own rule, not a failure, so one room's outage never lowers another room's
-share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
+loss reasons are also shown as counts in the percentage summary when a band is above the gap threshold
+but still has losses; for example, `bedroom (day) 70% (307 unavailable)`. This makes a partial loss
+visible without calling it a standing gap.
+All supply and loss counts come only from hours in which the room reported at all: an hour with no
+entry for a room is UNKNOWN by the store's own rule, not a failure, so one room's outage never lowers
+another room's share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
 store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below a day of rows, or
 `UNKNOWN (feature store tail does not reach a week back)` when the bounded tail cannot cover the
 window, rather than printing a percentage from partial data. The per-room `last usable ... frame`
