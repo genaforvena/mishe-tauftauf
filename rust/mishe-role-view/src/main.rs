@@ -9,7 +9,7 @@
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, Write};
 
 struct Entry {
     sequence: u64,
@@ -620,13 +620,61 @@ fn bad(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
 
-fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> io::Result<bool> {
-    buf.clear();
-    let n = r.read_until(b'\n', buf)?;
-    if n > 0 && buf.last() != Some(&b'\n') {
-        return Err(bad("unterminated line"));
+// The tape's lines come out of one bounded buffer: take the next
+// `\n`-terminated line from the already-read bytes (memchr) and refill only when
+// none is left. A partial line at the buffer's end keeps its bytes and the
+// refill goes behind them, so a line longer than the buffer still frames. `abs`
+// is the logical read position (the start of the next unread line), which is
+// what the `--size` bound checks, independent of how far the buffer has read
+// ahead.
+struct FastLines<R> {
+    inner: R,
+    buf: Vec<u8>,
+    pos: usize,
+    filled: usize,
+    abs: u64,
+}
+
+impl<R: std::io::Read> FastLines<R> {
+    fn new(inner: R, capacity: usize) -> Self {
+        FastLines { inner, buf: vec![0; capacity], pos: 0, filled: 0, abs: 0 }
     }
-    Ok(n > 0)
+
+    fn seek_to(&mut self, offset: u64) -> io::Result<()>
+    where
+        R: std::io::Seek,
+    {
+        self.inner.seek(std::io::SeekFrom::Start(offset))?;
+        self.pos = 0;
+        self.filled = 0;
+        self.abs = offset;
+        Ok(())
+    }
+
+    fn position(&self) -> u64 {
+        self.abs
+    }
+
+    fn next_line(&mut self) -> io::Result<Option<&[u8]>> {
+        loop {
+            if let Some(i) = memchr::memchr(b'\n', &self.buf[self.pos..self.filled]) {
+                let start = self.pos;
+                self.pos += i + 1;
+                self.abs += (i + 1) as u64;
+                return Ok(Some(&self.buf[start..self.pos]));
+            }
+            if self.pos > 0 {
+                self.buf.copy_within(self.pos..self.filled, 0);
+                self.filled -= self.pos;
+                self.pos = 0;
+            }
+            let n = self.inner.read(&mut self.buf[self.filled..])?;
+            if n == 0 {
+                return if self.filled == 0 { Ok(None) } else { Err(bad("unterminated line")) };
+            }
+            self.filled += n;
+        }
+    }
 }
 
 fn utf8(bytes: &[u8]) -> io::Result<String> {
@@ -638,10 +686,12 @@ fn utf8(bytes: &[u8]) -> io::Result<String> {
 // Frame one entry from `r`: the header line plus the body lines up to the
 // `.`/`.-` terminator. Returns None at end of input. One entry is held at a
 // time, so peak memory is one entry plus the fold's projection, not the tape.
-fn frame_one(r: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
-    if !read_line(r, line)? {
+fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
+    let Some(first) = r.next_line()? else {
         return Ok(None);
-    }
+    };
+    line.clear();
+    line.extend_from_slice(first);
     let header = line.strip_suffix(b"\n").ok_or_else(|| bad("unterminated header"))?;
     if !header.starts_with(b"v1 ") {
         return Err(bad("bad header magic"));
@@ -678,9 +728,11 @@ fn frame_one(r: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<Entr
     }
     let mut body = String::with_capacity(1024);
     loop {
-        if !read_line(r, line)? {
+        let Some(bl) = r.next_line()? else {
             return Err(bad("bad body line prefix"));
-        }
+        };
+        line.clear();
+        line.extend_from_slice(bl);
         if line == b"    .\n" {
             break;
         }
@@ -700,8 +752,8 @@ fn records_error(fault: mishe_records::Fault) -> io::Error {
     }
 }
 
-fn open(tape: &str) -> io::Result<BufReader<std::fs::File>> {
-    Ok(BufReader::with_capacity(1 << 16, std::fs::File::open(tape)?))
+fn open(tape: &str) -> io::Result<FastLines<std::fs::File>> {
+    Ok(FastLines::new(std::fs::File::open(tape)?, 1 << 16))
 }
 
 fn main() -> io::Result<()> {
@@ -759,8 +811,7 @@ fn main() -> io::Result<()> {
     let mut decisions = [0usize; 3];
     let mut reader = open(tape)?;
     if offset > 0 {
-        use std::io::Seek;
-        reader.seek(std::io::SeekFrom::Start(offset))?;
+        reader.seek_to(offset)?;
     }
     let end = size.map(|s| offset + s);
     let mut line = Vec::with_capacity(1024);
@@ -772,8 +823,7 @@ fn main() -> io::Result<()> {
     let mut fold_ns = 0u128;
     while {
         if let Some(end) = end {
-            use std::io::Seek;
-            reader.seek(std::io::SeekFrom::Current(0))? < end
+            reader.position() < end
         } else {
             true
         }
@@ -829,14 +879,12 @@ fn main() -> io::Result<()> {
     let second_start = timings.then(std::time::Instant::now);
     let mut reader = open(tape)?;
     if offset > 0 {
-        use std::io::Seek;
-        reader.seek(std::io::SeekFrom::Start(offset))?;
+        reader.seek_to(offset)?;
     }
     let mut i = (start - 1) as usize;
     while {
         if let Some(end) = end {
-            use std::io::Seek;
-            reader.seek(std::io::SeekFrom::Current(0))? < end
+            reader.position() < end
         } else {
             true
         }
@@ -976,7 +1024,7 @@ mod tests {
     }
 
     fn frame(bytes: &[u8]) -> io::Result<Option<Entry>> {
-        frame_one(&mut std::io::Cursor::new(bytes), &mut Vec::new())
+        frame_one(&mut FastLines::new(std::io::Cursor::new(bytes), 1 << 12), &mut Vec::new())
     }
 
     #[test]
