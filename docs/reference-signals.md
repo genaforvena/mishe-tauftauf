@@ -45,3 +45,12 @@ its check cannot decide: when `next-due.lock` is still held after a 20-second
 wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
 passed, until the re-arm becomes visible.
+
+`host-load-headroom` answers whether the host has room for one more large load
+(a GPU model or a local engine). `checks/host-load-tripwire.py` reads
+`/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
+MemAvailable is below 6 GB or IO PSI `some avg10` is above 15, with memory PSI
+reported beside them but not tripping on its own. A reading it cannot take is
+UNKNOWN, never GREEN. The duty declaration in `duties.json` holds its two-minute
+period and five-minute `max_age`, so a stopped producer reads UNKNOWN rather
+than passing, and names Health as its resolver.
