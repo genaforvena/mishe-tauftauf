@@ -35,7 +35,9 @@ They divide attention, not file ownership, and any of them may fix a bounded pro
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
-this repository is developed in keeps all seven and declares eight more, `novice` included.
+this repository is developed in keeps all seven and declares eight more, `novice` included (fifteen
+roles in all: the eight durable areas in [Mesh](mesh.md#roles-and-live-views) plus `rust-plan`,
+`operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`).
 Messages to a role are visible to everyone, not private. The human owner of a plant is its
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request

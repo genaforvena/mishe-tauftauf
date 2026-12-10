@@ -359,7 +359,7 @@ restarted. A failed read in any window shows `View UNKNOWN` with the cause, and 
 following.
 
 Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs
-it as the `readings` duty every 600 seconds, and the renewal threshold is ten minutes (`RENEWAL_MAX_AGE_SECONDS`).
+it as the `readings` duty every 600 seconds, and the renewal threshold is the same ten minutes (`RENEWAL_MAX_AGE_SECONDS` = 600 s in `discovery.py`).
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current.
