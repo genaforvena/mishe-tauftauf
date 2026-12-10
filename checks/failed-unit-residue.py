@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="failures of one unit inside the window that make it RED (default 3)")
     parser.add_argument("--repeat-span", type=float, default=REPEAT_SPAN_SECONDS,
                         help="seconds between a unit's first and last failure inside the window "
-                             "that make it RED regardless of count (default 600)")
+                             f"that make it RED regardless of count (default {REPEAT_SPAN_SECONDS:g})")
     args = parser.parse_args(argv)
     try:
         code, line = sample(_run, read_uptime(), args.max_age, args.repeat_window,
