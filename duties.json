@@ -642,6 +642,25 @@
       "covers": "root-drive sub-threshold band: probes >= 1 s in the last 30 min at least twice the 6 h median and at least 5; a broad-rise and recovery watch, not a lead (2026-12-10 replay: 8 of 52 fires preceded a >=5 s stall within 30 min, precision 0.15 against a 0.098 base rate)"
     },
     {
+      "name": "host-load-headroom",
+      "command": [
+        "{python}",
+        "{repo}/checks/host-load-tripwire.py"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 300,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "host headroom for one more large load: MemAvailable below 6 GB or IO PSI some avg10 above 15 is RED, memory PSI is reported only, an unreadable /proc reading is UNKNOWN. Added 2026-12-10 after the Qwen trial tripped the host guard twice with memory PSI near 0; the trip signal was available memory and IO pressure from streaming experts off the SSD"
+    },
+    {
       "name": "inotify-headroom",
       "command": [
         "{python}",
