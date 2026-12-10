@@ -952,14 +952,17 @@ the planner consumes decoded values.
 The scope matters because the outer server's memory is charged to the cgroup it runs in, not to
 whoever started it. `checks/plants-scope-memory-headroom.py` follows the live server rather than one
 unit name: it asks the default socket for the outer server's pid (then the inner plant socket), reads
-`/proc/<pid>/cgroup`, and reports the kernel's `memory.peak` against `memory.max` for every answering
-server, worst reading first. It is RED at 90% or more of the cap, GREEN below it, and UNKNOWN when a
+`/proc/<pid>/cgroup`, and reports the kernel's `memory.peak` and `memory.current` against `memory.max`
+for every answering server, worst reading first. It is RED while the squeeze is live: an OOM kill in
+this life, or `memory.current` at 90% or more of the cap now. A peak at 90% or more whose current has
+fallen back is GREEN, reported as a spent cap hit with the peak, anonymous memory and cap-reclaim
+counts kept in the line: `memory.peak` is a lifetime high-water mark that never falls, so a verdict on
+the peak alone stayed RED for hours after one past event (2026-12-10: peak 1024M of 1024M, current
+66M, anon 52M, no OOM kill). It is UNKNOWN when a
 server is missing, its cgroup is unreadable, or its cgroup has no cap. In that last case it names the
 nearest ancestor with a numeric `memory.max` and that ancestor's allowance, which bounds the server
-but is not the server's own cap. Since `memory.peak` records any peak in the server's lifetime, RED
-can remain after a short spike; when available, the RED detail also reports anonymous memory as a
-share of the cap now. That reading helps show how much of the cap anonymous memory uses, but does not
-change the verdict. That was the live case until 2026-12-08: the outer server had been
+but is not the server's own cap, and that reading helps show how much of the cap anonymous memory
+uses. That was the live case until 2026-12-08: the outer server had been
 started plainly and sat uncapped in `plant-mishe-ui.service` (peak 1.0G of unlimited), while the inner
 server is bounded at 1G in an anonymous `run-*.scope`. A named `mishe-tmux-server-plants.scope` exists
 only while the server is launched through `systemd-run --scope`, so reading that name alone said

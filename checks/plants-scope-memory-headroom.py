@@ -21,13 +21,21 @@ the named scope then said UNKNOWN forever while the real server went unwatched,
 and the inner server sits in an anonymous ``run-*.scope`` whose name changes
 every restart.
 
-  * peak at or above ``--ratio`` (default 0.9) of memory.max is RED (exit 2): the
-    server's cgroup has already used most of its headroom in this life.
-  * a readable cgroup below the ratio is GREEN (exit 0).
+``memory.peak`` is a lifetime high-water mark that never falls, so a peak at the
+cap is not by itself a live problem: on 2026-12-10 the scope read peak 1024M of
+1024M while current was 66M, anon 52M and no OOM kill had happened, and the
+signal stayed RED for hours on that one past event.  A permanently RED alarm
+cannot tell a new cap hit from the old one.  The verdict therefore separates the
+two:
+
+  * a live squeeze is RED (exit 2): an OOM kill in this life, or memory in use
+    now (``memory.current``) at or above ``--ratio`` (default 0.9) of memory.max;
+  * a peak at or above the ratio with current below it and no OOM kill is GREEN
+    (exit 0), reported as a spent cap hit with the peak, anon and cap-reclaim
+    counts kept in the line as evidence;
+  * a readable cgroup below the ratio is GREEN.
   * an unreadable cgroup, no memory.max, or an unlimited cap is UNKNOWN (exit 3),
     naming the cgroup and pid it read.  A missing server is UNKNOWN too, never GREEN.
-
-Stdlib only.  Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
 from __future__ import annotations
 
@@ -152,37 +160,46 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
     peak = int(peak_text)
     share = peak / cap
     mib = lambda n: f"{n / (1024 * 1024):.0f}M"  # noqa: E731
+    current = int(props["memory.current"]) if props["memory.current"].isdigit() else None
     detail = (f"peak {mib(peak)} of memory.max {mib(cap)} ({share:.0%}), "
-              f"current {mib(int(props['memory.current']) if props['memory.current'].isdigit() else 0)}")
-    if share >= ratio:
-        # Say what the memory is before implying a kill. oom_kill counts real kills; the anon
-        # share is the memory a kill would have to free. The rest of the peak is file cache the
-        # kernel reclaims, so a cap hit with oom_kill 0 is reclaim pressure, not an imminent kill.
-        oom_kills = _counter(props.get("events", ""), "oom_kill")
-        cap_hits = _counter(props.get("events", ""), "max")
-        anon = _counter(props.get("stat", ""), "anon")
-        current = int(props["memory.current"]) if props["memory.current"].isdigit() else None
-        parts = []
-        if anon is not None and current is not None:
-            parts.append(f"anon {mib(anon)} of current {mib(current)}, the rest reclaimable file cache")
-        if cap_hits is not None:
-            parts.append(f"{cap_hits} cap-reclaim event(s)")
-        if oom_kills is None:
-            outcome = "OOM-kill count unreadable"
-        elif oom_kills > 0:
-            outcome = f"{oom_kills} OOM kill(s) in this life"
-        else:
-            outcome = "no OOM kill in this life"
-        # A lifetime peak says the cap was reached once, not that the server is at it
-        # now: on 2026-12-10 the scope read peak 1024M/1024M while current was 76M and
-        # anon 41M, and the signal stayed RED for 8 h on that one past event. Keep RED
-        # (the cap was really hit) but say how far below it the server sits now, so a
-        # reader can tell a live squeeze from a spent one.
-        if current is not None and anon is not None and cap:
-            outcome += f"; now anon is {anon / cap:.0%} of the cap"
-        extra = "; ".join(parts + [outcome])
-        return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap in this life ({extra})")
-    return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
+              f"current {mib(current) if current is not None else '0'}")
+
+    live = current is not None and current / cap >= ratio
+    if share < ratio and not live:
+        return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
+
+    # Say what the memory is before implying a kill. oom_kill counts real kills; the anon
+    # share is the memory a kill would have to free. The rest of the peak is file cache the
+    # kernel reclaims, so a cap hit with oom_kill 0 is reclaim pressure, not an imminent kill.
+    oom_kills = _counter(props.get("events", ""), "oom_kill")
+    cap_hits = _counter(props.get("events", ""), "max")
+    anon = _counter(props.get("stat", ""), "anon")
+    parts = []
+    if anon is not None and current is not None:
+        parts.append(f"anon {mib(anon)} of current {mib(current)}, the rest reclaimable file cache")
+    if cap_hits is not None:
+        parts.append(f"{cap_hits} cap-reclaim event(s)")
+    if oom_kills is None:
+        outcome = "OOM-kill count unreadable"
+    elif oom_kills > 0:
+        outcome = f"{oom_kills} OOM kill(s) in this life"
+    else:
+        outcome = "no OOM kill in this life"
+    if anon is not None and cap:
+        outcome += f"; now anon is {anon / cap:.0%} of the cap"
+    extra = "; ".join(parts + [outcome])
+
+    # memory.peak is a lifetime high-water mark and never falls, so a peak at the cap alone
+    # would keep this RED forever after a single past event (2026-12-10: peak 1024M/1024M,
+    # current 66M, anon 52M, oom_kill 0, RED for hours). RED only while the squeeze is live:
+    # an OOM kill in this life, or memory in use now at the ratio. A spent peak stays
+    # GREEN with its evidence in the line, so the next real hit is a change again.
+    if oom_kills and oom_kills > 0:
+        return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap ({extra})")
+    if live:
+        return 2, (f"RED {where} {detail}: current at or above {ratio:.0%} of its cap now ({extra})")
+    return 0, (f"GREEN {where} {detail}: peak at {share:.0%} of its cap was reached in this life and "
+               f"has since fallen back ({extra})")
 
 
 def read_server(pid: int, ratio: float, read_file) -> tuple[int, str]:

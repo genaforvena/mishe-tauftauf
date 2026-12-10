@@ -48,16 +48,35 @@ def test_below_ratio_is_green(capsys):
     assert "GREEN" in out and CGROUP in out and "pid 4242" in out
 
 
-def test_peak_at_observed_level_is_red(capsys):
-    # 2026-12-06 04:52Z reading: peak 521744384 B against a 512 MiB cap.
-    assert main(tmux=fake_tmux({}), read=fake_read(files(cap=536870912, peak=521744384))) == 2
+def test_spent_peak_is_green_and_keeps_its_evidence(capsys):
+    # 2026-12-10 live reading: peak 1024M/1024M, current 66M, anon 52M, no OOM kill.
+    # memory.peak never falls, so a peak alone must not keep the alarm RED forever.
+    base = f"/sys/fs/cgroup{CGROUP}"
+    readings = files(peak=1024 * MIB, current=66 * MIB, cap=1024 * MIB)
+    readings[f"{base}/memory.events"] = "max 6619\noom 0\noom_kill 0\n"
+    readings[f"{base}/memory.stat"] = f"anon {52 * MIB}\n"
+    assert mod.main(["--pid", "4242"], run_tmux=fake_tmux({}), read_file=fake_read(readings)) == 0
+    out = capsys.readouterr().out
+    assert "GREEN" in out and "peak 1024M of memory.max 1024M (100%)" in out
+    assert "6619 cap-reclaim event(s)" in out and "no OOM kill" in out
+
+
+def test_current_at_ratio_is_red_even_below_peak():
+    # A live squeeze is RED on what is in use now, not on the lifetime peak.
+    code, line = mod.evaluate(1, CGROUP, {"memory.current": "95", "memory.max": "100", "memory.peak": "100"}, 0.9)
+    assert code == 2 and "current at or above 90% of its cap now" in line
+
+
+def test_exactly_at_ratio_now_is_red():
+    code, _ = mod.evaluate(1, CGROUP, {"memory.current": "90", "memory.max": "100", "memory.peak": "90"}, 0.9)
+    assert code == 2
+
+def test_peak_at_observed_level_with_live_squeeze_is_red(capsys):
+    # 2026-12-06 04:52Z reading: peak 521744384 B against a 512 MiB cap, current still at it.
+    f = files(cap=536870912, peak=521744384, current=500 * MIB)
+    assert main(tmux=fake_tmux({}), read=fake_read(f)) == 2
     out = capsys.readouterr().out
     assert "RED" in out and "97%" in out
-
-
-def test_exactly_at_ratio_is_red():
-    code, _ = mod.evaluate(1, CGROUP, {"memory.current": "0", "memory.max": "100", "memory.peak": "90"}, 0.9)
-    assert code == 2
 
 
 def test_unlimited_cap_is_unknown_and_names_the_cgroup():
@@ -154,15 +173,16 @@ def test_ratio_is_an_argument(capsys):
     assert main(["--ratio", "0.99"], tmux=fake_tmux({}), read=fake_read(files(peak=500 * MIB, cap=512 * MIB))) == 0
 
 
-def test_red_names_anon_and_oom_kills_not_a_kill_prediction():
+def test_spent_peak_names_anon_and_oom_kills_not_a_kill_prediction():
     """A peak at the cap that is page cache with no OOM kill says so; it does not predict a kill."""
     base = f"/sys/fs/cgroup{CGROUP}"
     readings = files(peak=1024 * MIB, current=226 * MIB, cap=1024 * MIB)
     readings[f"{base}/memory.events"] = "low 0\nhigh 0\nmax 6619\noom 0\noom_kill 0\n"
     readings[f"{base}/memory.stat"] = "anon 37941248\nfile 194936832\n"
     code, line = mod.read_server(4242, 0.9, fake_read(readings))
-    assert code == 2
-    assert "no OOM kill in this life" in line
+    assert code == 0
+    assert "has since fallen back" in line
+    assert "no OOM kill" in line
     assert "anon 36M of current 226M" in line
     assert "now anon is 4% of the cap" in line
     assert "6619 cap-reclaim event(s)" in line
