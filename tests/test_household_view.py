@@ -100,6 +100,27 @@ def test_truncated_camera_failure_history_marks_streak_age_as_a_lower_bound(tmp_
     assert any("UNKNOWN: unreachable ≥ " in line for line in lines), lines
 
 
+def test_truncated_history_reports_the_last_ok_age_not_the_streak_length(monkeypatch):
+    # Counterexample the streak lower bound hides: the Mac was last seen 5 h ago and
+    # the retained rows start 2 h ago inside the outage, so "unreachable ≥ 2 h" alone
+    # reads as "last seen 2 h ago". The last ok frame's own age must still be shown.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows_truncated": True, "rows": [
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": now - 7200},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": now - 60},
+    ], "hist": [{"captured_at_epoch_s": now - 5 * 3600}],
+       "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "captured_at_epoch_s": now - 60}, "dist": []}
+
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+
+    assert any("UNKNOWN: unreachable ≥ 2 h" in line for line in lines), lines
+    assert any("last usable frame 5 h ago" in line for line in lines), lines
+
+
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)

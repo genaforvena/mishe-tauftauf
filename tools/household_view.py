@@ -1237,6 +1237,19 @@ def _wifi_presence(target, now=None):
         return None
 
 
+def _last_ok_age(cam, now):
+    """Seconds since the newest ok camera row, from all retained rows and successes.
+
+    The retained rows span only the tail of the log (they are truncated), so the
+    newest ok row may lie before rows[0]; the successes list is the fallback.
+    None when neither holds a usable timestamp.
+    """
+    stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if r.get("status") == "ok"]
+    stamps += [r.get("captured_at_epoch_s") for r in cam.get("hist") or []]
+    stamps = [t for t in stamps if isinstance(t, (int, float))]
+    return max(0.0, now - max(stamps)) if stamps else None
+
+
 def room_box(name, cam, width):
     lines = []
     res = cam["reading"]
@@ -1255,11 +1268,9 @@ def room_box(name, cam, width):
             duration = ("≥ " + age) if lower_bound else ("for " + age)
             lines.append("UNKNOWN: unreachable " + duration)
             lines.append("  last reason: " + reason[:width - 16])
-            successful = (cam.get("hist") or [])
-            last_ok = successful[-1] if successful else None
-            captured = last_ok.get("captured_at_epoch_s") if isinstance(last_ok, dict) else None
-            if isinstance(captured, (int, float)):
-                lines.append("  last usable frame %s ago" % _age_text(max(0, time.time() - captured)))
+            last_ok_age = _last_ok_age(cam, time.time())
+            if last_ok_age is not None:
+                lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
             else:
                 lines.append("  last usable frame UNKNOWN (no retained success)")
             # A sleeping Mac stays on Wi-Fi while it stops answering ssh, so name that
