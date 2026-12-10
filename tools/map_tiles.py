@@ -1648,14 +1648,16 @@ def _camera_supply(site, now):
         if t < cutoff:
             continue
         kept += 1
+        band = _supply_band(row.get("hour"), t)
         for room, cam in (row.get("camera") or {}).items():
             if not isinstance(cam, dict) or not isinstance(cam.get("n"), int):
                 continue
             n = cam["n"]
             un = cam.get("unavailable") if isinstance(cam.get("unavailable"), int) else 0
             blind = cam.get("blind") if isinstance(cam.get("blind"), int) else 0
-            cap, exp = out.get(room, (0, 0))
-            out[room] = (cap + max(0, n - un - blind), exp + n)
+            for key in (((room, band),) if band else ((room,))):
+                cap, exp = out.get(key, (0, 0))
+                out[key] = (cap + max(0, n - un - blind), exp + n)
     if offset and (oldest is None or oldest > cutoff):
         return None, "UNKNOWN (feature store tail does not reach a week back)"
     if kept < CAMERA_SUPPLY_MIN_HOURS:
@@ -1665,13 +1667,34 @@ def _camera_supply(site, now):
     return out, kept
 
 
+def _supply_band(hour, t):
+    """The supply band a store row belongs to: "night" (22-09Z) or "day", from its hour label.
+
+    Falls back to the epoch's UTC hour when the label is missing or malformed, and to
+    None when neither is readable (the row still counts for the room total).
+    """
+    h = None
+    if isinstance(hour, str) and len(hour) >= 13 and hour[10] == "T":
+        try:
+            h = int(hour[11:13])
+        except ValueError:
+            h = None
+    if h is None and _num(t):
+        h = time.gmtime(t).tm_hour
+    if h is None or not 0 <= h <= 23:
+        return None
+    return "night" if (h >= 22 or h < 9) else "day"
+
+
 def camera_supply_line(site, now):
     """One derived status line: the share of camera frames each room actually delivered this week.
 
     A frame line only says when the newest picture arrived, and the attempt line only the newest
     try, so a room whose camera fails for hours every day looks like a momentary fault. This line
     reads the retained hourly store (counts only, never frames) and names a room whose standing
-    delivery is below CAMERA_SUPPLY_GAP_PCT. Missing or thin data stays UNKNOWN.
+    delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, when the
+    Mac sleeps) and day, so a room at 43% overall is not read as equally broken around the clock.
+    Missing or thin data stays UNKNOWN.
     """
     prefix = "camera supply 7d"
     supply, info = _camera_supply(site, now)
@@ -1679,17 +1702,19 @@ def camera_supply_line(site, now):
         return prefix + " " + info
     parts = []
     gaps = []
-    for room in sorted(supply):
-        cap, exp = supply[room]
+    for key in sorted(supply, key=str):
+        cap, exp = supply[key]
         pct = 100 * cap // exp if exp else 0
-        parts.append("%s %d%%" % (room, pct))
+        room, band = (key if isinstance(key, tuple) else (key, None))
+        label = room if band is None else "%s (%s)" % (room, band)
+        parts.append("%s %d%%" % (label, pct))
         if exp and pct < CAMERA_SUPPLY_GAP_PCT:
-            gaps.append((room, pct, cap, exp))
+            gaps.append((label, pct, cap, exp))
     if not gaps:
         return "%s: %s of expected frames; every room above the %d%% threshold; %d hours read" % (
             prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, info)
-    named = "; ".join("%s captured %d of %d frames (%d%%)" % (room, cap, exp, pct)
-                      for room, pct, cap, exp in gaps)
+    named = "; ".join("%s captured %d of %d frames (%d%%)" % (label, cap, exp, pct)
+                      for label, pct, cap, exp in gaps)
     return ("%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
         prefix, named, ", ".join(parts), info))
 

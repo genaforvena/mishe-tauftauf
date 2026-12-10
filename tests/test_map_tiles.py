@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1341,16 +1342,24 @@ def test_camera_bias_fails_closed(tmp_path):
     assert "only 3 shared activity buckets" in mt.camera_room_bias_line(_bias_site(tmp_path, thin), NOW)
 
 
-def _supply_site(tmp_path, hours, bedroom=(10, 4), living=(10, 0)):
-    """A feature store with `hours` rows before NOW; each camera tuple is (attempts, unavailable)."""
+def _supply_site(tmp_path, hours, bedroom=(10, 4), living=(10, 0), bedroom_night=None,
+                 living_night=None):
+    """A feature store with `hours` rows before NOW; each camera tuple is (attempts, unavailable).
+
+    ``*_night`` overrides the tuple for hours 22-09Z, so a test can give the two bands
+    different delivery; without it both bands use the same tuple."""
     path = tmp_path / "site" / "features" / "house-hourly.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     start = int(NOW.timestamp()) - 3600 * hours
     rows = []
     for k in range(hours):
         t = start + 3600 * k
-        cam = {"bedroom": {"n": bedroom[0], "unavailable": bedroom[1], "blind": 0},
-               "living room": {"n": living[0], "unavailable": living[1], "blind": 0}}
+        hour = time.gmtime(t).tm_hour
+        night = hour >= 22 or hour < 9
+        bed = bedroom_night if (night and bedroom_night) else bedroom
+        liv = living_night if (night and living_night) else living
+        cam = {"bedroom": {"n": bed[0], "unavailable": bed[1], "blind": 0},
+               "living room": {"n": liv[0], "unavailable": liv[1], "blind": 0}}
         rows.append(json.dumps({"t": t, "hour": "x", "camera": cam}))
     path.write_text("\n".join(rows) + "\n")
     return str(tmp_path / "site")
@@ -1359,16 +1368,18 @@ def _supply_site(tmp_path, hours, bedroom=(10, 4), living=(10, 0)):
 def test_camera_supply_names_a_standing_bedroom_gap(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
     line = mt.camera_supply_line(site, NOW)
-    assert "bedroom captured 96 of 480 frames (20%)" in line
+    assert "bedroom (day) captured 52 of 260 frames (20%)" in line
+    assert "bedroom (night) captured 44 of 220 frames (20%)" in line
     assert "standing gap, not one failed attempt" in line
-    assert "living room 100%" in line
+    assert "living room (day) 100%" in line
     assert "48 hours read" in line
 
 
 def test_camera_supply_quiet_when_every_room_delivers(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 0), living=(10, 0))
     line = mt.camera_supply_line(site, NOW)
-    assert "bedroom 100%, living room 100%" in line
+    assert "bedroom (day) 100%, bedroom (night) 100%" in line
+    assert "living room (day) 100%, living room (night) 100%" in line
     assert "standing gap" not in line
 
 
@@ -1376,8 +1387,20 @@ def test_camera_supply_half_is_not_yet_a_gap(tmp_path):
     # exactly half delivered is the threshold itself, named only below it
     site = _supply_site(tmp_path, 48, bedroom=(10, 5), living=(10, 0))
     line = mt.camera_supply_line(site, NOW)
-    assert "bedroom 50%" in line
+    assert "bedroom (day) 50%" in line
+    assert "bedroom (night) 50%" in line
     assert "standing gap" not in line
+
+
+def test_camera_supply_separates_a_night_only_gap(tmp_path):
+    # 40 hours at 8 unavailable out of 10: overall 20%, but only the night band fails.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 1), living=(10, 0),
+                       bedroom_night=(10, 9))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (day) 90%" in line
+    assert "bedroom (night) 10%" in line
+    assert "(day) captured" not in line
+    assert "(night) captured" in line
 
 
 def test_camera_supply_fails_closed_on_missing_thin_or_short_tail(tmp_path, monkeypatch):

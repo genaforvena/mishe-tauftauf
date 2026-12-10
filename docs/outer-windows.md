@@ -501,7 +501,11 @@ room's camera actually delivered over the trailing week, from the retained hourl
 ([Household feature store](household-features.md)) and only a bounded tail of it. A frame age says
 when the newest picture arrived and the attempt line says how the newest try ended, so a camera
 that fails for hours every day still looks like a momentary fault; this line names a room that
-delivered fewer than half its expected captures as `a standing gap, not one failed attempt`. Both
+delivered fewer than half its expected captures as `a standing gap, not one failed attempt`. Each
+room is counted twice, once for the night band (22-09Z, when the Mac sleeps) and once for the day,
+so a room at 43% overall is not read as equally broken around the clock: the bedroom, for example,
+can read `bedroom (night) 15%` against `bedroom (day) 69%`. A band is named separately only when it
+is below the threshold; the overall share is not printed, since it is the bands' sum. Both
 counts come only from hours in which the room reported at all: an hour with no entry for a room is
 UNKNOWN by the store's own rule, not a failure, so one room's outage never lowers another room's
 share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
