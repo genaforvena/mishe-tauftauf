@@ -28,14 +28,14 @@ chooses what to do](how-a-mind-chooses.md).
 | --- | --- | --- |
 | **plant** | One running installation of Mishe, in one checkout | this repository, running |
 | **site home** | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
-| **role** | A named job, written down as a *charter* (its job description; see [minds and wakes](#minds-and-wakes)) | `genome` (runtime and CI), `docs` (this book) |
+| **role** | A named job with a written *charter* (job description; see [minds and wakes](#minds-and-wakes)) | `genome`, `docs` |
 | **mind** | A role's lasting identity: charter, notes, history. Not a running process | Genome across many days |
 | **wake** | One short turn of a mind, started only when something is owed to it | Genome fixes a failed test |
 | **wall** | A mind's own notes: what it is doing, why and what to do next | `walls/genome.md` |
 | **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
 | **signal** | A named reading a script keeps current: GREEN, RED or UNKNOWN, with a reason | `ci`, `disk-budget` |
 | **duty** | The periodic check that writes a signal | the `ci` duty |
-| **delivery** | The separate step that makes a checked commit the one the plant runs | moving the `runtime/current` pin (the link that names the release the plant runs) |
+| **delivery** | The step that makes a checked commit the code the plant runs | moving `runtime/current` (the release link) |
 
 For example, a check that reports a new problem can change a signal and wake a role that follows it.
 The mind investigates, records findings on its wall and may make a checked commit. Delivery is
