@@ -164,6 +164,7 @@ def test_red_names_anon_and_oom_kills_not_a_kill_prediction():
     assert code == 2
     assert "no OOM kill in this life" in line
     assert "anon 36M of current 226M" in line
+    assert "now anon is 4% of the cap" in line
     assert "6619 cap-reclaim event(s)" in line
     assert "next step" not in line
 

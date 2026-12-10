@@ -173,6 +173,13 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
             outcome = f"{oom_kills} OOM kill(s) in this life"
         else:
             outcome = "no OOM kill in this life"
+        # A lifetime peak says the cap was reached once, not that the server is at it
+        # now: on 2026-12-10 the scope read peak 1024M/1024M while current was 76M and
+        # anon 41M, and the signal stayed RED for 8 h on that one past event. Keep RED
+        # (the cap was really hit) but say how far below it the server sits now, so a
+        # reader can tell a live squeeze from a spent one.
+        if current is not None and anon is not None and cap:
+            outcome += f"; now anon is {anon / cap:.0%} of the cap"
         extra = "; ".join(parts + [outcome])
         return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap in this life ({extra})")
     return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
