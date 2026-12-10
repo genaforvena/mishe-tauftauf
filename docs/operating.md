@@ -111,7 +111,7 @@ boot-guard hold survive both and resume only through `hold off`.
   reads its systemd state and poll-loop heartbeat, wakes health when either fails,
   and restarts the service at most twice in 30 minutes. The bot token stays outside
   the repository in the bot's own directory. `@lzhezalia_bot` is the same shape in
-  `~/lzhezalia` (model trained on Rosalia's own export), with its own heartbeat and
+  `~/lzhezalia` (model trained on Rozalia's own export), with its own heartbeat and
   `lzhezalia-bot` duty.
   Both bots answer @mentions and replies to their own messages; in groups they also
   answer an occasional untagged message (`BOT_AMBIENT_CHANCE`, default 8%, with a
