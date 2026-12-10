@@ -193,6 +193,8 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert al.hint_reading({"mode": "listen", "t": now, "status": "UNKNOWN"}, now)[0] == "UNKNOWN"
     assert al.hint_reading({"mode": "listen", "t": now, "status": "SUSPENDED"}, now)[0] == "UNKNOWN"
     assert al.hint_reading({"mode": "listen", "t": now, "status": "NO_HINT"}, now)[0] == "GREEN"
+    # A dropped-silence row is not an analysed segment: it must not make the hint duty GREEN.
+    assert al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED"}, now)[0] == "UNKNOWN"
     site = tmp_path
     path = ah.out_dir(site) / "audio.jsonl"
     path.write_text(

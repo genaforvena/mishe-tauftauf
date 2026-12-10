@@ -510,13 +510,20 @@ def last_listen_row(site: Path) -> dict | None:
 
 
 def hint_reading(row: dict | None, now: float) -> tuple[str, str]:
-    """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture."""
+    """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture.
+
+    Only a segment the listener actually analysed is an observation. A SILENT_OR_DROPPED row
+    means the energy gate discarded the audio before transcription, so it says nothing about
+    whether a call was heard and must not refresh the hint duty's freshness.
+    """
     if row is None:
         return "UNKNOWN", "no listener row"
+    status = row.get("status")
+    if status == "SILENT_OR_DROPPED":
+        return "UNKNOWN", "listener only dropped silent segments: no analysed audio"
     age = now - float(row.get("t", 0))
     if age > HINT_FRESH_S:
         return "UNKNOWN", f"last listener row {round(age)} s old"
-    status = row.get("status")
     if status in (None, "UNKNOWN", "SUSPENDED"):
         return "UNKNOWN", f"listener row status {status}"
     return "GREEN", f"listener analysed a segment: {status}"
