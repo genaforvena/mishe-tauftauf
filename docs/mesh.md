@@ -117,7 +117,7 @@ A signal can declare a *reoffer*: if its problem remains, the subscriber is
 woken again after that interval. A current *disposition* — an answer naming who
 owns the issue and when to check again — pauses repeat wakes for the reading it
 covers. A newer fault is offered again; an acknowledged incident wait works the
-same way. The full settlement rule is in
+same way. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
 A RED reason is a bounded text summary; a check that groups several failures can
@@ -142,8 +142,10 @@ A *mind* is a persistent identity for a role, such as Genome (which pushes `main
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
 one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
 recorded hand-back, with its result.
-Before a wake starts (its *dispatch*, defined below), the engine router (the step that picks which model runner may take a wake) must have at least
-one admitted candidate: a model runner it may pick for this wake.
+A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or the
+failure that stands in for a yield when none was written. Before a wake starts, the engine router (the
+step that picks which model runner may take a wake) must have at least one admitted candidate: a model
+runner it may pick for this wake.
 If none is available, no model is called and no dispatch is created: the owed work
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
