@@ -921,7 +921,10 @@ unit name: it asks the default socket for the outer server's pid (then the inner
 server, worst reading first. It is RED at 90% or more of the cap, GREEN below it, and UNKNOWN when a
 server is missing, its cgroup is unreadable, or its cgroup has no cap. In that last case it names the
 nearest ancestor with a numeric `memory.max` and that ancestor's allowance, which bounds the server
-but is not the server's own cap. That was the live case until 2026-12-08: the outer server had been
+but is not the server's own cap. Since `memory.peak` records any peak in the server's lifetime, RED
+can remain after a short spike; when available, the RED detail also reports anonymous memory as a
+share of the cap now. That reading helps show how much of the cap anonymous memory uses, but does not
+change the verdict. That was the live case until 2026-12-08: the outer server had been
 started plainly and sat uncapped in `plant-mishe-ui.service` (peak 1.0G of unlimited), while the inner
 server is bounded at 1G in an anonymous `run-*.scope`. A named `mishe-tmux-server-plants.scope` exists
 only while the server is launched through `systemd-run --scope`, so reading that name alone said
