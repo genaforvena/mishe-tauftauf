@@ -71,6 +71,7 @@
     "src/mishe_tauftauf/system1_savings.py",
     "src/mishe_tauftauf/stats_boundary.py",
     "src/mishe_tauftauf/timestamp_text.py",
+    "src/mishe_tauftauf/text_around_us.py",
     "src/mishe_tauftauf/unit_paths.py",
     "src/mishe_tauftauf/unit_properties.py",
     "src/mishe_tauftauf/unit_psi_text.py",
