@@ -189,10 +189,12 @@ record says `previous: 2a85a8d1` and `phase: delivered`. Across the 969
 records on that date, 27 non-terminal ones were older than the newest
 (16 `activating`, 8 `waiting-for-wakes`, 3 `checking`, oldest 11-14).
 
-`pin-delivery` reads only the newest record, so an orphan matters exactly when
-it is that newest one. It reports UNKNOWN (exit 3) when a running record's pin
-is neither its candidate nor its `previous` release. It also reports UNKNOWN
-when phase is `activating`, the pin names the candidate, but `activated` is not
+`pin-delivery` selects the newest orderable promotion by `created_at`, so an
+orphan matters exactly when it is that promotion. A record declaring a
+non-promotion `kind` is skipped; malformed or unorderable promotion evidence
+still makes the reading UNKNOWN (exit 3). The check reports UNKNOWN when a
+running record's pin is neither its candidate nor its `previous` release. It also
+reports UNKNOWN when phase is `activating`, the pin names the candidate, but `activated` is not
 true: `point()` moves the pin before the record can save that flag, so a process
 death in this gap leaves the record unable to confirm the move. Both cases keep
 the signal from treating an incomplete record as GREEN; neither changes the pin

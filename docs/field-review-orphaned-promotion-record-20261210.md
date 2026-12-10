@@ -22,13 +22,19 @@ same directory (the oldest from 11-14).
 
 ## Why it is not harmless
 
-`checks/pin-delivery.py` ages only the NEWEST record by mtime. The orphan was
+At the time of this observation, `checks/pin-delivery.py` selected the newest
+orderable promotion by `created_at`, and treated a record with no usable
+creation time as unreadable. The orphan was
 written at 04:57:31, after the 04:13-creation record for the same sha, so it is
 the newest until the next promotion writes. Through 04:57-05:29 the pin-delivery
 signal read `GREEN promotion of 2a85a8d1 is waiting-for-wakes/activating` while
 the tree it names was already being replaced. A record's phase is the only thing
 read: the record's own `activation_started_at` was already older than the file it
-was read from, and the pin it was about was about to be superseded.
+was read from, and the pin it was about was about to be superseded. Since
+`b8c563c` (2026-12-10 18:28Z), the checker selects the newest orderable promotion
+by `created_at`, skips records declaring a non-promotion `kind`, and keeps
+malformed or unorderable promotion evidence UNKNOWN. The historical observations
+above remain evidence of the earlier behavior.
 
 Neither `activating` nor `waiting-for-wakes` is ever reconciled against the pin:
 `grep activating src/mishe_tauftauf/release_promotion.py` finds only the write at
