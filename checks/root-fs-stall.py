@@ -266,7 +266,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
             lead = (f"{len(stalls)} root-filesystem stall(s) >= {STALL_S:.0f}s in the last "
                     f"{WINDOW_S:.0f}s")
         nearby_swap, lead_up_swap = swap_out_suffix(records, stalls, now)
-        return 2, [f"{lead}; worst {worst['total']:.1f}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
+        return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
                    f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S
@@ -281,7 +281,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         pressure = (peak_psi_suffix(recurrence) if len(recurrence) >= 2
                     else psi_suffix(worst_hist))
         line += (f"; recurrence: {count} >= {STALL_S:.0f}s in the last "
-                 f"{RECURRENCE_S / 3600:.0f} h, worst {worst_hist['total']:.1f}s"
+                 f"{RECURRENCE_S / 3600:.0f} h, worst {worst_hist['total']:g}s"
                  f"{pressure}"
                  f"{burst_suffix(eps, with_newest=False)}"
                  f", most recent {(now - last) / 60:.0f} min ago")

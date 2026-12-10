@@ -68,6 +68,13 @@ def test_single_stall_does_not_repeat_peak_pressure():
         [rec(), rec(event="slow", at=NOW - 60, total=17.0, fsync=16.97, psi_io=84.66, psi_mem=23.93)], NOW)
     assert code == 2 and "peak" not in lines[0]
 
+def test_stall_duration_is_not_rounded_to_tenths():
+    # The threshold is 5 s, so a tenths-rounded duration can only hide detail, never change
+    # the verdict; but a 11.1997 s cliff read as "11.2s" loses the probe's own precision.
+    code, lines = mod.evaluate(
+        [rec(), rec(event="slow", at=NOW - 60, total=11.1997, fsync=11.1996)], NOW)
+    assert code == 2 and "worst 11.1997s" in lines[0]
+
 
 def test_one_cliff_seen_by_three_probes_is_one_episode():
     stalls = [rec(event="slow", at=NOW - 60 + i * 0.01, total=5.2 + i, fsync=5.2 + i)
