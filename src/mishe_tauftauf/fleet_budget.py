@@ -69,12 +69,58 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
 USAGE_WINDOW = "24h"
 
 
-def plant_usage(now: float, db_path=None) -> dict:
-    """Token use per plant folder over USAGE_WINDOW, so a plant that burns a shared window is named.
+def _plant_prefixes(plants: dict) -> dict:
+    """{"-<label>": plant} for every label a stats folder may start with.
 
-    Read from OMP's stats database by folder (a plant's folder ends in its site name). A read
-    failure is recorded as the reason instead of a zero, so an unreadable total is never
-    shown as an idle plant.
+    A stats folder is a cwd suffix (``-gk-novice-test`` for ``/home/mesh-home/gk-novice-test``).
+    A plant is named two ways: by its unit prefix (the registry key, ``gk``) and by the
+    directory that holds its site (``grainneukeln`` for ``.../grainneukeln/.mishe-tauftauf``).
+    Both are candidates; the longest label wins, so ``-mishe-tauftauf2shell`` is not read as
+    ``mishe`` unless no longer label fits.
+    """
+    labels = {}
+    for name, row in plants.items():
+        home = (row or {}).get("home")
+        for label in (name, Path(home).parent.name if home else None):
+            if label:
+                labels["-" + label] = name
+    return labels
+
+
+def _under(folder: str, prefix: str) -> bool:
+    """True when folder is prefix itself or a path below it (a ``-`` boundary follows).
+
+    Manual slices, not ``startswith``: a new parsing site outside the named boundary
+    adapters is refused by tools/check_parsing.py, and this is a label match, not a protocol.
+    """
+    return folder[:len(prefix)] == prefix and folder[len(prefix):len(prefix) + 1] in ("", "-")
+
+
+def _by_plant(rows: dict, plants: dict) -> dict:
+    """Bucket stats folders by plant, so a row names the plant that burned a shared window.
+
+    Every registered plant is listed (a zero is a real idle window), and a folder no plant
+    label matches stays visible under ``unassigned`` instead of being dropped or guessed.
+    """
+    labels = _plant_prefixes(plants)
+    out = {name: {"tokens": 0, "requests": 0} for name in plants}
+    unassigned = {}
+    for folder, row in rows.items():
+        hit = max((label for label in labels if _under(folder, label)), key=len, default=None)
+        target = out[labels[hit]] if hit else unassigned.setdefault(folder, {"tokens": 0, "requests": 0})
+        target["tokens"] += row["tokens"]
+        target["requests"] += row["requests"]
+    if unassigned:
+        out["unassigned"] = unassigned
+    return out
+
+
+def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
+    """Token use per plant over USAGE_WINDOW, so a plant that burns a shared window is named.
+
+    Read from OMP's stats database by folder, then bucketed by plant through the plant
+    registry (see ``_by_plant``). A read failure is recorded as the reason instead of a zero,
+    so an unreadable total is never shown as an idle plant.
     """
     try:
         report = token_usage.report(None, window=USAGE_WINDOW, now_ms=int(now * 1000), db_path=db_path)
@@ -84,7 +130,8 @@ def plant_usage(now: float, db_path=None) -> dict:
         return {"window": USAGE_WINDOW, "error": str(report["error"])[:200]}
     rows = {row["folder"]: {"tokens": row["tokens"], "requests": row["requests"]}
             for row in report.get("by_folder", [])}
-    return {"window": USAGE_WINDOW, "observed_at": now, "by_folder": rows}
+    plants = plant_lock.registry(Path(unit_dir)) if unit_dir else {}
+    return {"window": USAGE_WINDOW, "observed_at": now, "by_plant": _by_plant(rows, plants)}
 
 
 def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str, max_age: float) -> None:
@@ -116,7 +163,7 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     if "budget-free" in config.get("derived", []):
         value, reason = derive_free(budget, now)
         signals["budget-free"] = (value, reason, 900.0)
-    usage = plant_usage(now)
+    usage = plant_usage(now, unit_dir=unit_dir)
     if "budget-free" in config.get("derived", []):
         _mirror_signal(home, home, "budget-free", now, *signals["budget-free"])
     out = {}

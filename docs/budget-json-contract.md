@@ -310,9 +310,15 @@ only that file and computes nothing itself.
   copies its file to each listed sibling's `engine/budget.json`. `fleet` names the source
   plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept unchanged, so the
   sibling ages the copy out by the same `MAX_AGE_S` as here. `plant_usage` is 24-hour token
-  and request counts per plant folder read from the OMP stats database, so a sibling can see
-  which plant burns a shared window. A failed read is recorded as `error`, never as an idle
-  plant with zero use.
+  and request counts per plant (`by_plant`), read from the OMP stats database by folder and
+  bucketed through the plant registry: a stats folder is a cwd suffix (`-gk-novice-test`),
+  and a plant is named by its unit prefix (`gk`) or by the directory holding its site
+  (`grainneukeln`); the longest label matching at a `-` path boundary wins, so
+  `-mishe2-tmp` is not `mishe` while `-mishe-tauftauf2shell` is (a path below the
+  prefix). Unmatched folders stay visible under
+  `unassigned`. Every registered plant is listed, so a
+  sibling can see which plant burns a shared window; a zero is a real idle window. A failed
+  read is recorded as `error`, never as an idle plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
 

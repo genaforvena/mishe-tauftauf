@@ -84,13 +84,43 @@ def test_verdict_codes():
 
 def test_mirror_names_the_plant_that_burns_the_window(tmp_path, monkeypatch):
     repo, main, units, sib, other = _world(tmp_path)
-    usage = {"window": "24h", "observed_at": NOW, "by_folder": {"-sib": {"tokens": 5, "requests": 2}}}
-    monkeypatch.setattr(fleet_budget, "plant_usage", lambda now, db_path=None: usage)
+    usage = {"window": "24h", "observed_at": NOW,
+             "by_plant": {"sib": {"tokens": 5, "requests": 2}, "other": {"tokens": 0, "requests": 0}}}
+    monkeypatch.setattr(fleet_budget, "plant_usage", lambda now, db_path=None, unit_dir=None: usage)
     fleet_budget.publish(repo, main, units, now=NOW)
     copy = json.loads((sib / "engine" / "budget.json").read_text())
     assert copy["plant_usage"] == usage
 
 
+def test_usage_is_bucketed_by_plant_not_by_cwd_suffix():
+    plants = {"mishe": {"home": "/h/mishe-tauftauf/.mishe-tauftauf"},
+              "gk": {"home": "/h/grainneukeln/.mishe-tauftauf"},
+              "tgft": {"home": "/h/finest-tunes/.mishe-tauftauf"}}
+    rows = {"-mishe-tauftauf": {"tokens": 10, "requests": 1},
+            "-gk-novice-test": {"tokens": 3, "requests": 2},
+            "-grainneukeln-output": {"tokens": 4, "requests": 1},
+            "-tmp": {"tokens": 1, "requests": 1}}
+    assert fleet_budget._by_plant(rows, plants) == {
+        "mishe": {"tokens": 10, "requests": 1},
+        "gk": {"tokens": 7, "requests": 3},
+        "tgft": {"tokens": 0, "requests": 0},
+        "unassigned": {"-tmp": {"tokens": 1, "requests": 1}}}
+
+
+def test_a_label_matches_only_at_a_path_boundary():
+    plants = {"mishe": {"home": "/h/mishe-tauftauf/.mishe-tauftauf"}}
+    rows = {"-mishe2-tmp": {"tokens": 2, "requests": 1},
+            "-mishe-tauftauf-shell": {"tokens": 3, "requests": 1}}
+    assert fleet_budget._by_plant(rows, plants) == {
+        "mishe": {"tokens": 3, "requests": 1},
+        "unassigned": {"-mishe2-tmp": {"tokens": 2, "requests": 1}}}
+
+
+def test_usage_without_a_registry_has_no_plant_names():
+    rows = {"-mishe-tauftauf": {"tokens": 10, "requests": 1}}
+    assert fleet_budget._by_plant(rows, {}) == {"unassigned": {"-mishe-tauftauf": {"tokens": 10, "requests": 1}}}
+
+
 def test_unreadable_usage_is_a_reason_not_an_idle_plant(tmp_path):
     usage = fleet_budget.plant_usage(NOW, db_path=tmp_path / "missing" / "stats.db")
-    assert "by_folder" not in usage and usage.get("error")
+    assert "by_plant" not in usage and usage.get("error")
