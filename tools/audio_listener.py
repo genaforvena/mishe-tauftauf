@@ -316,7 +316,8 @@ def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
 
     Russian first (GigaAM, or whisper base when GigaAM is unavailable), English (whisper
     base) only when Russian heard nothing; the text is kept nowhere here. `row` gets the
-    accepted language as `lang` and the Russian engine, or English one, as `engine`.
+    accepted language as `lang`; `engine` is whose answer it is, and for an empty one
+    `whisper-base` only when GigaAM was unavailable.
     """
     heard = GIGAAM.transcribe(wav)
     if heard and ah.text_gate(heard).startswith("PASS"):
@@ -324,12 +325,12 @@ def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
             row.update(lang="ru", engine="gigaam")
         return heard
     if row is not None:
-        row["engine"] = "whisper-base"
+        row["engine"] = "whisper-base" if heard is None else "gigaam"  # whisper-base: GigaAM failed
     for lang in ah.LANGS if heard is None else ("en",):
         text = ah.transcribe(wav, vocab["prompt"], lang, BASE)
         if text and ah.text_gate(text).startswith("PASS"):
             if row is not None:
-                row["lang"] = lang
+                row.update(lang=lang, engine="whisper-base")
             return text
     return ""
 
