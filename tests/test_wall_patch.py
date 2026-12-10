@@ -1923,3 +1923,22 @@ def test_caller_cap_exhausted_names_a_symbol_with_no_windows(tmp_path, monkeypat
     labels = [label for label in context["modules"] if label.startswith("callers:")]
     assert labels == ["callers:FIRST"], labels
     assert "callers:WEDGE_LIMIT" in context["truncated"]
+
+
+def test_intra_module_caller_of_a_changed_definition_reaches_the_reviewer(tmp_path):
+    # engine_router._eligible is called at engine_router.py:393, inside the patched
+    # module itself. The caller corpus skipped every patched file, so that call site
+    # was never windowed and context_complete read true with the caller missing
+    # (01764e6c, 2026-12-10: the reviewer said it judged _eligible only through tests).
+    import base64
+    home, source, deployed = layout(tmp_path)
+    old = "def _eligible(x):\n    return x > 0\n\ndef pick(x):\n    return _eligible(x)\n"
+    new = "def _eligible(x):\n    return x > 1\n\ndef pick(x):\n    return _eligible(x)\n"
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "return _eligible(x)" in context["modules"]["callers:_eligible"]["text"]
+    assert context["omitted_over_limit"] == [] and context["unresolved"] == []

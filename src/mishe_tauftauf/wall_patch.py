@@ -506,6 +506,30 @@ def _alias_root(node):
     return node.id if isinstance(node, ast.Name) else None
 
 
+def _own_references(text, wanted):
+    """Bare uses of the `wanted` names a module defines itself, as {name: use lines}.
+
+    ``_reference_index`` requires an import, which is right for another module but
+    not for the defining one: ``_eligible(x)`` beside ``def _eligible`` is a real
+    call with no import. Only top-level definitions and assignments count.
+    """
+    tree = _parsed(text)
+    if tree is None:
+        return {}
+    defined = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Assign):
+            defined.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    names = defined & set(wanted)
+    uses = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names:
+            uses.setdefault(node.id, set()).add(node.lineno - 1)
+    return uses
+
+
 def _reference_index(text, wanted, corpus_modules=()):
     """Per-file map of the `wanted` names a file references, with use lines.
 
@@ -754,6 +778,14 @@ def symbol_context(home, record):
                 rel = path.relative_to(root).as_posix()
                 if rel not in patched:
                     corpus[rel] = path.read_text(errors="replace")
+    # A patched module's own call sites are callers too: a changed helper used by
+    # the function beside it (engine_router._eligible, 01764e6c) was never windowed
+    # because the corpus skipped every patched file. Read them from their after bytes,
+    # the same bytes the reviewer already receives.
+    for rel in patched:
+        values = record["files"][rel]
+        if is_python(rel) and values.get("after"):
+            corpus[rel] = decode_b64_text(values["after"]["bytes"])
     # A tools/ script imports its sibling modules by a bare `import map_tiles`
     # after a sys.path insert, so the module name carries no package prefix and
     # the attribute walk saw no caller. Name those modules from the corpus itself.
@@ -761,6 +793,10 @@ def symbol_context(home, record):
     index = {}
     for rel, text in corpus.items():
         refs = _reference_index(text, changed, corpus_modules)
+        if rel in patched:
+            # Inside the module that defines a name, a bare use is the reference.
+            for name, lines in _own_references(text, changed).items():
+                refs.setdefault(name, set()).update(lines)
         if refs:
             index[rel] = refs
     split = {}
