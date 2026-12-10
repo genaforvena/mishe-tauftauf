@@ -25,6 +25,11 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
   read with exit 2 and the fault text on stderr; no partial view is printed.
 - `--offset N --size M --start S`: fold the captured byte range, starting at
   sequence S, as the caller locked it.
+- `--timings` prints one `timings verify_ns=... fold_ns=... flush_ns=...
+  second_pass_ns=... digest_ns=...` line to stderr (nanoseconds of elapsed
+  time around verification, fold, final flush, the second framing pass and the
+  digest). It is off by default; stdout and the fold line are byte-identical
+  with it off or on.
 
 Memory: the reader streams the tape one entry at a time and folds it, keeping
 only the bounded projection. The digest is a second pass that re-reads the tape

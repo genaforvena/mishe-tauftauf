@@ -2105,3 +2105,35 @@ Evidence: `SITE_HOME/components/mishe-records/promotions.jsonl` (latest promote
 event), `SITE_HOME/components/mishe-records/releases/b740485a7.../manifest.json`,
 `SITE_HOME/bin/mishe-records.install.json`. Revert: `mishe component rollback
 mishe-records`, then restore `.prev-1796894500` binary and record.
+
+### 10.132 Opt-in `--timings` attributes the verified fold: verification and the second pass split it evenly (2026-12-10)
+
+The 16:02Z sample (5.686 CPU-s senses, 4.839 genome on the forced rebuild) put
+the cost in the rebuild but could not say which phase. `mishe-role-view
+--timings` (commit `e5416172f`) now prints one stderr line of elapsed
+nanoseconds per phase: verification (`Pass::entry` + `advance`), fold, final
+flush, the second framing pass and the digest. stdout and the fold line are
+byte-identical with the flag off or on, and the fixture test
+(`test_role_view_timings_are_opt_in_and_leave_stdout_unchanged`) runs the
+command both ways, compares stdout bytes, requires empty stderr without the
+flag and pins the five field names.
+
+Measured on the live tape (`SITE_HOME/chat.log`, 266 MB, role genome,
+`--home SITE`, installed binary sha256 `553c2f2e`, three warm runs, digest
+`4f1786c4da4bcbba`, decisions `198235/0/113374`):
+
+- verify 1.77, 1.77, 1.96 s; second pass 2.33 (first, cold page cache), 1.26,
+  1.26 s; fold 0.11-0.12 s; flush 0.003 s; digest 0.013 s.
+- So verification is about half of the 4.5-4.7 CPU-s of the warm verified
+  rebuild, the second framing pass about a third, and the fold a few percent.
+  Peak RSS 46.5 MB.
+
+The instrumentation costs nothing visible in the paired warm runs
+(2.25+3.06 vs 1.86+2.78 CPU-s for off/on) but those swings are wider than the
+effect, so read the phases as shares of one run, not absolute costs.
+
+Disposition: installed with its install record (source `e5416172f`; previous
+binary and record kept as `.prev-1796929509`); the previous install and the
+new one print identical stdout on the live tape. Next seam: the per-reference
+`newfstatat` in verification (10.129) and the second pass's re-framing. Revert:
+restore the `.prev-1796929509` binary and record.
