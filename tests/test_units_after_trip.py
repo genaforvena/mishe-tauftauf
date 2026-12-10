@@ -298,3 +298,54 @@ def test_intermediate_save_keeps_unvisited_units_started_flags():
     mod.evaluate(prior, now=1300.0, latch_present=False, run=run, runj=runj, act=True, grace=120, persist=persist)
     assert saved[0]["mishe-b.service"]["started"] is True
     assert saved[0]["mishe-a.service"]["started"] is True
+
+
+def test_enabled_unit_with_no_unit_file_is_red_and_never_started():
+    # 2026-12-10 02:27Z: 152 generated units vanished from the unit dir; every wake start was
+    # refused for ~10 min and only a journal line said so. An enabled unit systemd cannot load
+    # has ActiveState=inactive, so the dead-after-trip branch alone never reported it.
+    mod = _load()
+    started = []
+
+    def run(args):
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-gone.service enabled enabled\nmishe-ok.service enabled enabled\n")
+        if args[:1] == ["show"] and args[1] == "mishe-gone.service":
+            return _Result("LoadState=not-found\nActiveState=inactive\nResult=success\nRestart=always\n")
+        if args[:1] == ["show"]:
+            return _Result("LoadState=loaded\nActiveState=active\nResult=success\nRestart=always\n")
+        if args[:1] == ["start"]:
+            started.append(args[1])
+        return _Result()
+
+    def runj(args):
+        return _Result("")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 2
+    assert lines[0] == "enabled units systemd cannot load: 1"
+    assert any("mishe-gone.service" in line and "mishe sync" in line for line in lines[1:])
+    assert started == [], "a start cannot succeed before a sync; it must not be attempted"
+    assert state == {}
+
+
+def test_unloadable_units_are_green_again_after_they_load():
+    mod = _load()
+    listed = {"gone": True}
+
+    def run(args):
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-gone.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            load = "not-found" if listed["gone"] else "loaded"
+            return _Result(f"LoadState={load}\nActiveState=active\nResult=success\nRestart=always\n")
+        return _Result()
+
+    code, _, _ = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=lambda a: _Result(""),
+                              act=True, grace=120)
+    assert code == 2
+    listed["gone"] = False
+    code, _, _ = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=lambda a: _Result(""),
+                              act=True, grace=120)
+    assert code == 0

@@ -7,7 +7,9 @@ then re-tried them, but the protected containment drop-in adds ConditionPathExis
 unit, so each retry was skipped as an unmet condition and systemd did not try again. The units stayed dead for
 3.7 h after the latch cleared and no signal said so (operator DM 300608).
 
-For every enabled mishe-*.service with a Restart policy, while the latch is absent:
+For every enabled mishe-*.service, while the latch is absent:
+  * systemd has no unit file for it (LoadState=not-found: the unit dir lost the generated
+    file): RED, named every run, never started (a start cannot succeed before a sync);
   * active, or start-limit-hit, or Restart=no: not dead (nothing to do);
   * DELIBERATE units (mishe-host-guard, stopped by design): never started by this check;
   * inactive, and the unit's last systemd journal event is an unmet-condition skip: dead after trip. Its
@@ -21,7 +23,7 @@ Only stdlib is used, so the check runs from committed HEAD bytes without importi
 
 Exit status:
   0  no enabled mishe unit is dead after a trip (or the latch is present)
-  2  at least one unit is dead after a trip (RED; the detail lists the names and minutes dead)
+  2  at least one unit is dead after a trip, or enabled but unloadable (RED; the detail lists them)
   3  undecidable: systemctl or journalctl could not be read (UNKNOWN)
 """
 from __future__ import annotations
@@ -112,7 +114,7 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
     """
     if latch_present:
         return 0, ["latch present: units are held by design; no episodes"], {}
-    lines, dead_names, new_state, errors = [], [], {}, []
+    lines, dead_names, vanished_names, new_state, errors = [], [], [], {}, []
     names = enabled_units(run)
     visited = set()
     for name in names:
@@ -122,6 +124,14 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
         # A failure on one unit must not lose the episodes already recorded for the others.
         try:
             props = unit_props(run, name)
+            if props.get("LoadState", "loaded") == "not-found":
+                # Enabled in the unit-file listing but systemd has no unit file for it (a wiped
+                # unit dir: 2026-12-10 02:27Z, 152 units gone, every wake start refused for
+                # ~10 min with only a journal line). ActiveState is "inactive" then, so the
+                # dead-after-trip branch below never saw it. No episode state: a start cannot
+                # succeed until a sync reinstalls the file, and it is reported every run.
+                vanished_names.append(name)
+                continue
             if props.get("ActiveState") != "inactive" or props.get("Result") == "start-limit-hit" \
                     or props.get("Restart", "no") == "no":
                 continue
@@ -156,6 +166,9 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                 new_state[name] = state[name]
     if errors:
         return 3, [f"cannot observe {len(errors)} unit(s): " + "; ".join(errors)] + lines, new_state
+    if vanished_names:
+        head = f"enabled units systemd cannot load: {len(vanished_names)}"
+        return 2, [head] + [f"{name}: enabled but no unit file (run `mishe sync`)" for name in vanished_names] + lines, new_state
     if dead_names:
         head = f"dead after trip: {len(dead_names)}"
         return 2, [head] + lines, new_state
