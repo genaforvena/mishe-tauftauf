@@ -121,14 +121,11 @@ def process_io(proc: str) -> dict[int, tuple[int, int, str, str]]:
     return out
 
 
-def top_io(before: dict, after: dict, sample_s: float) -> str:
-    """``; top I/O ...`` for the process with the largest block I/O between two samples, or "".
+def io_deltas(before: dict, after: dict) -> list[tuple[int, int, int, str]]:
+    """(read, write, pid, command) per process present in both samples with the same start token.
 
-    Read and write bytes rank together: an IO-pressure trip is caused by either, and the
-    2026-12-10 probe history named writers as often as readers (median top share 0.99).
-    Only pids present in both samples with the same start token count, so the number
-    belongs to one process. Empty when nothing moved or nothing is comparable: the
-    caller keeps the plain PSI cause rather than inventing an owner.
+    A pid that vanished, appeared or was reused is not comparable, so it drops out:
+    the number belongs to one process, never to its predecessor.
     """
     rows = []
     for pid, (read_bytes, write_bytes, command, start) in after.items():
@@ -137,12 +134,60 @@ def top_io(before: dict, after: dict, sample_s: float) -> str:
             continue
         read_delta, write_delta = read_bytes - old[0], write_bytes - old[1]
         if read_delta > 0 or write_delta > 0:
-            rows.append((read_delta + write_delta, read_delta, write_delta, pid, command))
+            rows.append((read_delta, write_delta, pid, command))
+    return rows
+
+
+def unit_totals(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str]]:
+    """(bytes, unit) summed per systemd unit, largest first; [] when no process names a unit.
+
+    The unit comes from ``proc/<pid>/cgroup``: one service can fork several workers, and
+    each process alone understates what the unit did. A process whose cgroup line cannot
+    be read or names no unit counts under "?" rather than disappearing.
+    """
+    totals: dict[str, int] = {}
+    for read_delta, write_delta, pid, _ in rows:
+        try:
+            with open(os.path.join(proc, str(pid), "cgroup"), encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        unit = "?"
+        for line in text.splitlines():
+            fields = line.strip().split(":", 2)
+            path = fields[2] if len(fields) == 3 else ""
+            for part in reversed(path.split("/")):
+                if part.endswith((".service", ".scope", ".slice")):
+                    unit = part
+                    break
+            if unit != "?":
+                break
+        totals[unit] = totals.get(unit, 0) + read_delta + write_delta
+    return sorted(((total, unit) for unit, total in totals.items() if total > 0),
+                  key=lambda row: (-row[0], row[1]))
+
+
+def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
+    """``; top I/O ...`` for the largest block I/O between two samples, or "".
+
+    Read and write bytes rank together: an IO-pressure trip is caused by either, and the
+    2026-12-10 probe history named writers as often as readers (median top share 0.99).
+    The line names the top process and, when another unit holds I/O, the top units by
+    summed bytes: the process is one sample, the unit is what a person can stop or move.
+    Empty when nothing moved or nothing is comparable: the caller keeps the plain PSI
+    cause rather than inventing an owner.
+    """
+    rows = io_deltas(before, after)
     if not rows:
         return ""
-    _, read_delta, write_delta, pid, command = max(rows)
-    return (f"; top I/O pid {pid} read {read_delta / 1048576:.0f} MB and wrote "
+    read_delta, write_delta, pid, command = max(
+        rows, key=lambda row: (row[0] + row[1], row[0]))
+    line = (f"; top I/O pid {pid} read {read_delta / 1048576:.0f} MB and wrote "
             f"{write_delta / 1048576:.0f} MB in {sample_s:g} s: {command}")
+    units = [(total, unit) for total, unit in unit_totals(proc, rows) if total >= 1048576][:3]
+    if len(units) > 1:
+        line += "; units " + ", ".join(f"{unit} {total / 1048576:.0f} MB" for total, unit in units)
+    return line
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -156,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         before = process_io(args.proc)
         if before:
             time.sleep(args.sample)
-            line += top_io(before, process_io(args.proc), args.sample)
+            line += top_io(args.proc, before, process_io(args.proc), args.sample)
     print(f"host-load-tripwire: {line}")
     return code
 

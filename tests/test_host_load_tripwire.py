@@ -102,7 +102,8 @@ def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     assert "host-load-tripwire: RED" in capsys.readouterr().out
 
 
-def fake_pid(proc, pid, read_bytes, start, command="reader", write_bytes=0):
+def fake_pid(proc, pid, read_bytes, start, command="reader", write_bytes=0,
+             cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service"):
     base = Path(proc) / str(pid)
     base.mkdir(exist_ok=True)
     (base / "io").write_text(f"rchar: 1\nread_bytes: {read_bytes}\nwrite_bytes: {write_bytes}\n")
@@ -110,6 +111,7 @@ def fake_pid(proc, pid, read_bytes, start, command="reader", write_bytes=0):
     fields[19] = str(start)
     (base / "stat").write_text(f"{pid} ({command}) " + " ".join(fields) + "\n")
     (base / "cmdline").write_text(command + "\0--flag\0")
+    (base / "cgroup").write_text(f"0::/{cgroup}\n")
 
 
 def test_top_io_names_the_process_that_read_the_most(tmp_path):
@@ -119,7 +121,7 @@ def test_top_io_names_the_process_that_read_the_most(tmp_path):
     fake_pid(tmp_path, 10, 1_000 + 5_000, start=50, command="idle")
     fake_pid(tmp_path, 11, 1_000 + (300 << 20), start=50, command="reader")
     after = tw.process_io(str(tmp_path))
-    line = tw.top_io(before, after, 3)
+    line = tw.top_io(str(tmp_path), before, after, 3)
     assert "pid 11" in line and "read 300 MB" in line and "in 3 s" in line
     assert "pid 10" not in line
 
@@ -131,7 +133,7 @@ def test_top_io_names_a_writer_not_only_a_reader(tmp_path):
     fake_pid(tmp_path, 11, 1_000, start=50, command="writer")
     before = tw.process_io(str(tmp_path))
     fake_pid(tmp_path, 11, 1_000, start=50, command="writer", write_bytes=300 << 20)
-    line = tw.top_io(before, tw.process_io(str(tmp_path)), 3)
+    line = tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3)
     assert "pid 11" in line and "wrote 300 MB" in line
 
 
@@ -141,20 +143,20 @@ def test_top_io_ranks_read_and_write_together(tmp_path):
     before = tw.process_io(str(tmp_path))
     fake_pid(tmp_path, 10, 1_000 + (40 << 20), start=50, command="half_reader")
     fake_pid(tmp_path, 11, 1_000, start=50, command="full_writer", write_bytes=100 << 20)
-    assert "pid 11" in tw.top_io(before, tw.process_io(str(tmp_path)), 3)
+    assert "pid 11" in tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3)
 
 
 def test_top_io_does_not_credit_a_reused_pid(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
     before = tw.process_io(str(tmp_path))
     fake_pid(tmp_path, 10, 1_000 + (300 << 20), start=51)
-    assert tw.top_io(before, tw.process_io(str(tmp_path)), 3) == ""
+    assert tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3) == ""
 
 
 def test_top_io_is_empty_without_io(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
     before = tw.process_io(str(tmp_path))
-    assert tw.top_io(before, tw.process_io(str(tmp_path)), 3) == ""
+    assert tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3) == ""
 
 
 def test_unreadable_pid_is_skipped_not_an_error(tmp_path):
@@ -170,6 +172,40 @@ def test_pid_without_a_read_bytes_line_is_skipped_not_an_error(tmp_path):
     (tmp_path / "11").mkdir()
     (tmp_path / "11" / "io").write_text("")
     assert set(tw.process_io(str(tmp_path))) == {10}
+
+def test_top_io_sums_a_units_workers_and_names_the_unit(tmp_path):
+    # One service forks workers; each pid alone understates the unit. Two units hold I/O,
+    # so the line names both: the unit is what a person can stop or move.
+    fake_pid(tmp_path, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 11, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 12, 0, start=50, cgroup="/mishe.slice/mishe-producer-budget.service")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 60 << 20, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 11, 40 << 20, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 12, 1 << 20, start=50, cgroup="/mishe.slice/mishe-producer-budget.service")
+    line = tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3)
+    assert "units mishe-wake@a.service 100 MB, mishe-producer-budget.service 1 MB" in line
+
+
+def test_top_io_omits_the_unit_list_when_one_unit_holds_everything(tmp_path):
+    fake_pid(tmp_path, 10, 0, start=50)
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 5 << 20, start=50)
+    line = tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3)
+    assert "units" not in line
+
+
+def test_top_io_counts_a_process_without_a_cgroup_under_unknown(tmp_path):
+    # A pid that exits between the io sample and the cgroup read must still be counted,
+    # and its unreadable cgroup is UNKNOWN, not a silently dropped row.
+    fake_pid(tmp_path, 10, 0, start=50, cgroup="/mishe.slice/a.service")
+    fake_pid(tmp_path, 11, 0, start=50)
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 2 << 20, start=50, cgroup="/mishe.slice/a.service")
+    fake_pid(tmp_path, 11, 3 << 20, start=50)
+    (tmp_path / "11" / "cgroup").unlink()
+    line = tw.top_io(str(tmp_path), before, tw.process_io(str(tmp_path)), 3)
+    assert "units ? 3 MB, a.service 2 MB" in line
 
 
 
