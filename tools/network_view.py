@@ -2087,7 +2087,7 @@ def _sample_span(stamps):
     span_h = (max(stamps) - min(stamps)) / 3600
     if span_h < 1:
         return f"{span_h * 60:.0f} min"
-    return f"{span_h:.0f} h" if span_h < 48 else f"{span_h / 24:.1f} d"
+    return f"{span_h:.0f} h" if span_h < 48 else f"{span_h / 24:.2f} d"
 
 
 def _recent_minutes(stamps):
