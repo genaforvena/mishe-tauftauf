@@ -927,11 +927,15 @@ def audio_listener_line(now):
         return "  LISTENER: UNKNOWN (heartbeat %d min old — not reporting)" % (age // 60)
     cov_state = data.get("coverage_state", "?")
     if cov_state == "WARMING":
-        # A restart reads UNKNOWN until 600 s of listening is measured: say so, with the progress.
+        # WARMING means under 600 s of listening inside the hour. Name the cause: a household stop
+        # suspends capture (excluded from wall), so wall alone reads like a slow restart.
         wall = data.get("wall_s")
+        susp = data.get("suspended_s")
         progress = ("; %d of 600 s listened" % wall) if isinstance(wall, (int, float)) else ""
-        return "  LISTENER: %s, coverage warming up%s (heartbeat %ds old)" % (
-            data.get("state", "?"), progress, age)
+        stopped = (" (%d min suspended by a household stop)" % (susp // 60)
+                   if isinstance(susp, (int, float)) and susp >= 60 else "")
+        return "  LISTENER: %s, coverage warming up%s%s (heartbeat %ds old)" % (
+            data.get("state", "?"), progress, stopped, age)
     return "  LISTENER: %s, coverage %s (heartbeat %ds old)" % (
         data.get("state", "?"), cov_state, age)
 

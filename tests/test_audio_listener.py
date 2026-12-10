@@ -120,12 +120,19 @@ def test_coverage_just_under_half_reads_red_not_rounded_green():
     assert doc["coverage_state"] == "RED"
 
 
-def test_coverage_warms_up_before_min_wall():
+def test_coverage_warms_up_before_min_wall_and_says_how_much_is_missing():
     ledger = al.Ledger()
     ledger.add("wall", 100.0)
     ledger.add("analysed", 100.0)
+    ledger.add("suspended", 900.0)  # an hour-long household stop is not wall; it must not read as uptime
     doc = al.status_doc(ledger, "LISTENING")
     assert doc["coverage"] is None and doc["coverage_state"] == "WARMING"
+    assert doc["warming_need_s"] == 500.0
+    assert doc["suspended_s"] == 900.0
+    ledger.add("wall", 600.0)
+    ledger.add("analysed", 600.0)
+    doc = al.status_doc(ledger, "LISTENING")
+    assert doc["coverage_state"] == "GREEN" and doc["warming_need_s"] is None
 
 
 def test_read_chunk_returns_none_on_stall():

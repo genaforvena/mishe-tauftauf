@@ -829,11 +829,13 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     import os
     now = 1795194160.0
     path = tmp_path / "audio-listener-status.json"
-    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING", "wall_s": 240.4}))
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING", "wall_s": 240.4,
+                                "suspended_s": 1800.0}))
     os.utime(path, (now - 5, now - 5))
     monkeypatch.setattr(hv, "AUDIO_STATUS", path)
     line = hv.audio_listener_line(now)
     assert "LISTENING" in line and "coverage warming up" in line and "240 of 600 s listened" in line
+    assert "(30 min suspended by a household stop)" in line  # a stop, not a slow restart, explains it
     assert "heartbeat 5s old" in line
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING"}))
     assert "coverage warming up" in hv.audio_listener_line(now) and "of 600 s" not in hv.audio_listener_line(now)

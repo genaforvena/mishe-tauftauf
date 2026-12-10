@@ -55,7 +55,7 @@ SEG_S = 8
 HOP_S = 7
 BPS = ah.RATE * 2  # 16-bit mono PCM bytes per second
 BASE = ah.MODEL
-WINDOW_S = 3600
+WINDOW_S = 3600  # the coverage window: wall older than this is trimmed, so MIN_WALL_S must stay under it
 MIN_WALL_S = 600  # coverage reads WARMING until this much wall time has been observed
 COVERAGE_MIN = 0.5  # coverage under this reads RED (target: at least half of wall time observed)
 EXIT_GREEN, EXIT_RED, EXIT_UNKNOWN = 0, 2, 4
@@ -214,25 +214,29 @@ class Ledger:
                 else:
                     sums[kind] += value
             return {"wall": sums["wall"], "captured": sums["captured"], "analysed": sums["analysed"],
-                    "hints": hints, "drops": self.drops, "segments": self.segments,
-                    "restarts": self.restarts}
+                    "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
+                    "segments": self.segments, "restarts": self.restarts}
 
 
 def status_doc(ledger: Ledger, state: str) -> dict:
     s = ledger.summary()
-    wall, ana, cap = s["wall"], s["analysed"], s["captured"]
+    wall, ana, cap, susp = s["wall"], s["analysed"], s["captured"], s["suspended"]
     if wall >= MIN_WALL_S:
         raw = ana / wall  # compare the unrounded ratio: 0.4996 must read RED, not round up to GREEN
         cov = round(raw, 3)
         cov_cap = round(cap / wall, 3)
         coverage_state = "RED" if raw < COVERAGE_MIN else "GREEN"
     else:
+        # WARMING means less than MIN_WALL_S of listening inside the window. wall_s alone reads like
+        # uptime, which hid a listener that had run 2h45m but was repeatedly stopped: say what is missing.
         cov = cov_cap = None
         coverage_state = "WARMING"
     return {
         "t": round(time.time(), 1), "pid": os.getpid(), "state": state,
         "window_s": WINDOW_S, "wall_s": round(wall, 1), "analysed_s": round(ana, 1),
         "captured_s": round(cap, 1), "coverage": cov, "coverage_captured": cov_cap,
+        "warming_need_s": round(max(0.0, MIN_WALL_S - wall), 1) if coverage_state == "WARMING" else None,
+        "suspended_s": round(susp, 1),
         "coverage_state": coverage_state, "segments": s["segments"], "drops": s["drops"],
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
@@ -460,7 +464,9 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 stop_proc(proc)
                 proc = None
                 state = "SUSPENDED"
+                waited = time.monotonic()
                 stop.wait(5)
+                ledger.add("suspended", time.monotonic() - waited)  # excluded from wall; explains WARMING
                 last = time.monotonic()
             else:
                 state = "LISTENING"
