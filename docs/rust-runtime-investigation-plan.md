@@ -1780,3 +1780,38 @@ and folds it, so an entry the fold prunes is still verified. Measured on
 `tests/test_feed.py` (54) and `tests/test_wake.py` (57) pass with the binary
 installed. Committed as `a9add472f`. Not yet wired into `feed.role_entries`:
 that cutover is the strong path (protocol change) and is next.
+
+### 10.122 The 10.121 binary was never installed, so the cutover WIP cannot pass (2026-12-10)
+
+Reconciled the timed-out wake (attempt 864, no yield) first. It wired the
+single-pass fold into `role_entries` (`feed.py` +61/-36, uncommitted) but
+committed and yielded nothing. Its diff is preserved at
+`SITE_HOME/artifacts/rust-plan-20261107/feed-wip-20261210T0023Z.patch` and
+stashed; the shared tree is clean again.
+
+Why it could not have passed: the installed `$SITE/bin/mishe-role-view`
+(`install.json` `source_commit dc514bba7`, 2026-12-09T15:51Z) predates
+`a9add472f`. It has no `--home` argument; `strings` finds no `--home`, and
+passing it is silently ignored, so the child folds without verifying records.
+No release binary and no `/tmp` build had it either. `tests/test_feed.py` on
+clean HEAD is 54 passed; with the WIP applied, 5 failed even against a binary
+rebuilt from HEAD (`/tmp/rp-target/release/mishe-role-view`, built in a
+2 GB/1-CPU user scope at 00:49Z, installed sha256 differs, preserved at
+`SITE_HOME/artifacts/rust-plan-20261107/mishe-role-view-a9add472f-uninstalled`).
+
+Two defects found in the WIP and in the 10.121 exit contract:
+
+- The WIP's full path passes `self.home`, which for `role_entries` is the
+  caller's tape directory, not the records store: `records/c901…json` beside
+  the tape resolves as `<tape>/records/c901…json` and fails. The process's
+  records home must be used, and a wrong home must fail, not verify nothing.
+- `mishe-role-view --home` exits 1 on a records fault
+  (`Error: Custom { kind: InvalidData, error: "record unavailable: …" }`),
+  while the Python pass raises `ValueError` with the same text. The WIP maps
+  only exit 2 to `ValueError`; 1 must map there too (and stderr must carry the
+  bare message).
+
+Disposition: not committed. Next is a rebuilt-and-installed binary plus a
+revised WIP, then the 10.121 A/B; the build and the A/B wait for memory
+pressure below the bar (some avg10 25 at 00:52Z, a finest_tunes training run
+holding 1.9 GB, a CUDA build, several wakes).
