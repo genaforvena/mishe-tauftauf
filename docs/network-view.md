@@ -366,6 +366,8 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   the current cadence), not the duration of the slowdown — the headline above already says how long
   that lasted; a bare "over 24 h" read here as a day-long slowdown that contradicted it. The
   `trend 24 h` label still names the whole loaded day, a wider window than the baseline.
+  Spans of two days or more are written in days with two decimals (`24.34 d`), so a long baseline
+  is not rounded to a coarse day count; spans under two days stay in whole hours (`21 h`).
 - `SPIKES`: how many of the same last ten web probes took over 1 s (`SPIKE_WEB_MS`). A median
   hides intermittent spikes, so this row names the count beside `USUAL`, on its own line because
   `USUAL` is already at the pane width. It counts the web samples in the window even when the
