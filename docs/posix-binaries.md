@@ -43,12 +43,10 @@ A Mishe binary owns exactly one responsibility and meets all of these:
 Not every responsibility should become a binary. Keep Python where it is
 simpler. The role fold's full read was cut to Rust (`mishe-role-view`) and then
 pulled back in `9b26508d4`: the binary streams only the view entries, so a record
-cited only by a pruned entry was never verified. Source runs the fold in Python on
-every path again, and nothing in source spawns the binary. It returns when a
-single pass verifies every entry before folding it: the crate's `--home` mode
-does that, measured at 3.50 CPU-s against Python's 9.99 with an identical view
-(plan 10.121), but `feed.role_entries` is not cut over to it yet (see the
-ranking below).
+cited only by a pruned entry was never verified. Its single-pass `--home` mode
+verifies every entry before folding it, measured at 3.50 CPU-s against Python's
+9.99 with an identical view (plan 10.121), and `7a2fc60fc` makes source call it
+for the full role read (see the ranking below).
 
 ## Exit statuses (the house convention)
 
@@ -151,12 +149,15 @@ them. Updated 2026-11-15 after the operator DM 301336.
    verification in Python). The fold's byte part was cut in `741fca53c` (measured
    2.65 vs 5.50 CPU-s cold, plan 10.119) and pinned in release `86bf6385f`, but
    `9b26508d4` removed it from the full role read: the binary streams only the view
-  entries, so pruned entries were never verified. Source is Python-only again.
+  entries, so pruned entries were never verified. Source was Python-only again
+  after that, until `7a2fc60fc` cut the full role read over (see below).
   The binary's verification now covers the whole captured stream: its `--home`
   mode verifies each entry through the `mishe-records` library in the same pass
   that folds it, at 3.50 CPU-s against Python's 9.99 on the same tape with an
-  identical view (plan 10.121, `a9add472f`). What is left is the cutover of
-  `feed.role_entries` to it, which is a protocol change, not a measurement.
+  identical view (plan 10.121, `a9add472f`). `7a2fc60fc` cuts `feed.py`'s full
+  role read over to that mode: it fails closed when the installed binary is
+  missing and never falls back to Python. This page states the source fact only;
+  whether the live pin runs the cutover is a delivery fact it does not assert.
 
 6. **Dossier cut** (`src/mishe_tauftauf/dossier.py`). Input: the
    readings a wake needs. Output: the dossier sections. Least stable: it composes
