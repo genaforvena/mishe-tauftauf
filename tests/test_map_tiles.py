@@ -1141,7 +1141,33 @@ def test_learned_day_prior_line_counts_only_cells_the_renderer_can_score(tmp_pat
         "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
-    assert "adopted; 1 hours usable" in line
+    assert "adopted; 1 hours usable, 1 drive a guess" in line
+
+
+def test_learned_day_prior_line_separates_hours_that_can_drive_a_night_guess(tmp_path):
+    """A night hour below the bedroom's hand-set prior loses the max and drives nothing.
+
+    map_render.add_guesses keeps a prior only when it beats the last label's
+    confidence. Outside the night window the living room is the only candidate,
+    so every usable hour there can drive a guess; inside it the value is the max
+    over both rooms and the bedroom falls back to 0.4 for every thumbed-out
+    night hour, so a learned 0.15 at 02Z never wins. Counting it as driving
+    would promise a night guess the renderer does not make.
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {
+            "10": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.7, "beats_hand_set": True},
+            "22": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.6, "beats_hand_set": True},
+            "2": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.15, "beats_hand_set": True},
+            "4": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.4, "beats_hand_set": True},
+        },
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    # 4 hours clear the gates; at night only 22Z beats 0.4 (04Z equals it, not above).
+    assert "adopted; 4 hours usable, 2 drive a guess" in line
 
 
 def test_learned_day_prior_line_fails_closed(tmp_path):

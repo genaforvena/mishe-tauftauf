@@ -1471,7 +1471,7 @@ def learned_day_prior_line(site, now):
     if adopted is not True:
         return prefix + ": not adopted — guesses use hand-set 0.4"
     cells = room.get("by_hour_utc") if isinstance(room, dict) else None
-    usable = 0
+    usable = driving = 0
     if isinstance(cells, dict):
         for hour, cell in cells.items():
             if not isinstance(cell, dict):
@@ -1491,13 +1491,20 @@ def learned_day_prior_line(site, now):
                     and cell["heldout_n"] >= LEARNED_PRIOR_MIN_HELDOUT
                     and cell["heldout_days"] >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
                 usable += 1
+                # map_render.add_guesses keeps a prior only when it beats the
+                # last label's confidence. By day this room is the only candidate;
+                # at night it is the max over both rooms against the bedroom's
+                # hand-set 0.4, so a learned hour below 0.4 cannot drive a guess.
+                # 0.4 mirrors map_render.NIGHT_BEDROOM, the bedroom's night fallback.
+                if not _in_night(hour) or cell["p_active"] > 0.4:
+                    driving += 1
     aggregate = gate.get("heldout_n") if isinstance(gate, dict) else None
     aggregate_days = gate.get("heldout_days") if isinstance(gate, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (held-out hour/day counts missing)"
-    return ("%s: adopted; %d hours usable — these drive the person guesses "
+    return ("%s: adopted; %d hours usable, %d drive a guess "
             "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)"
-            % (prefix, usable, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
+            % (prefix, usable, driving, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
                aggregate, aggregate_days))
 
 
