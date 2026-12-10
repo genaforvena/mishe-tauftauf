@@ -521,12 +521,18 @@ def last_listen_row(site: Path) -> dict | None:
     return newest
 
 
-def hint_reading(row: dict | None, now: float) -> tuple[str, str]:
+def hint_reading(row: dict | None, now: float,
+                 suspended_until: float | None = None) -> tuple[str, str]:
     """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture.
 
     Only a segment the listener actually analysed is an observation. A SILENT_OR_DROPPED row
     means the energy gate discarded the audio before transcription, so it says nothing about
     whether a call was heard and must not refresh the hint duty's freshness.
+
+    ``suspended_until`` (from audio-suspend.json) names an active household stop. While it
+    holds, no capture runs, so a row's age is the suspension's doing, not a silent listener:
+    the reason must say so instead of "last listener row N s old", which reads as a stall
+    (2026-12-10 09:00Z: 456 s old while suspended until 09:49Z).
     """
     if row is None:
         return "UNKNOWN", "no listener row"
@@ -534,6 +540,9 @@ def hint_reading(row: dict | None, now: float) -> tuple[str, str]:
     if status == "SILENT_OR_DROPPED":
         return "UNKNOWN", "listener only dropped silent segments: no analysed audio"
     age = now - float(row.get("t", 0))
+    if suspended_until is not None and suspended_until > now:
+        return "UNKNOWN", ("listener suspended by a household stop until %s: no capture"
+                           % time.strftime("%H:%MZ", time.gmtime(suspended_until)))
     if age > HINT_FRESH_S:
         return "UNKNOWN", f"last listener row {round(age)} s old"
     if status in (None, "UNKNOWN", "SUSPENDED"):
@@ -545,7 +554,7 @@ def hint(args: argparse.Namespace) -> int:
     site = ah.site_home(args.site)
     now = time.time()
     row = last_listen_row(site)
-    value, why = hint_reading(row, now)
+    value, why = hint_reading(row, now, ah.is_suspended(site, now))
     out = {"reading": value, "reason": why, "status": (row or {}).get("status")}
     print(json.dumps(out, sort_keys=True, ensure_ascii=False))
     return EXIT_GREEN if value == "GREEN" else EXIT_HINT_UNKNOWN

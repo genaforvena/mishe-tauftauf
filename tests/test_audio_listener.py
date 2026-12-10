@@ -195,6 +195,12 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert al.hint_reading({"mode": "listen", "t": now, "status": "NO_HINT"}, now)[0] == "GREEN"
     # A dropped-silence row is not an analysed segment: it must not make the hint duty GREEN.
     assert al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED"}, now)[0] == "UNKNOWN"
+    # An active household stop explains an old row: the reason must name it, not a stall.
+    row = {"mode": "listen", "t": now - 600, "status": "NO_HINT"}
+    value, why = al.hint_reading(row, now, suspended_until=now + 1800)
+    assert value == "UNKNOWN" and "household stop" in why and " s old" not in why
+    # An expired suspension is not evidence: the age speaks again.
+    assert "s old" in al.hint_reading(row, now, suspended_until=now - 1)[1]
     site = tmp_path
     path = ah.out_dir(site) / "audio.jsonl"
     path.write_text(
