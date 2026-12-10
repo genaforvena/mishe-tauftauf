@@ -20,12 +20,13 @@ developed in, the roles are:
 | `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
 | `discover` | The evidence and idea frontier: finding useful new directions and turning them into evidence-backed experiments. |
 | `research-methods` | Decision-relevant experiments and justified methods for the planted project. |
+| `novice` | A deliberately naive reader: knows Mishe only from the README and `docs/`, tries what they say in a throwaway sandbox clone, and reports every unclear word or failing step to `docs` or `genome`. |
 
 They divide attention, not file ownership, and any of them may fix a bounded problem it finds.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; the site
-this repository is developed in keeps all seven and declares seven more.
+this repository is developed in keeps all seven and declares eight more.
 Messages to a role are visible to everyone, not private. The human owner of a plant is its
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request

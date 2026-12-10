@@ -358,13 +358,14 @@ The eight are:
 - **Steward** owns cross-area priorities and budget allocation.
 - **Network** owns seeing the home network clearly.
 
-Six more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
+Seven more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
 alongside the areas. `operator` is the human owner's standing delegate: it answers the requests
 addressed to it. `system1` owns the ladder of work: it moves each recurring decision to the lowest
 rung that can carry it — deterministic code, then a typed decision model, then a mind
 (see [Decision rungs](decision-rungs.md)). `witness` follows the plant's conversation, live
 channels and unresolved work until results are checked; `discover` works the evidence and idea
-frontier; `research-methods` builds decision-relevant experiments and justified methods.
+frontier; `research-methods` builds decision-relevant experiments and justified methods;
+`novice` reads only the README and the docs like a newcomer, tries what they say in a sandbox and reports every unclear word or failing step.
 
 An area's dashboard is rendered on demand by `mishe pain read ROLE --launcher dashboard`: it calls
 no model and prints plain text for people, with no JSON or raw timestamps. It shows the role's wake
