@@ -497,8 +497,8 @@ reaches the pane. For `Mac connection unavailable`, a fresh successful router cl
 (at most 15 minutes old) adds whether the target host is still listed on Wi-Fi or is absent;
 when it is still listed, the line says it may be asleep. This clue appears only when the
 attempt address resolves to a host name and the router sample is current and readable. A
-missing, stale or failed router sample, or an unresolved address, adds no Wi-Fi claim. An
-attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
+missing, stale or failed router sample, a malformed router row, or an unresolved address
+adds no Wi-Fi claim. An attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 
 The `camera supply 7d` line answers a different question from both of those: how many frames each

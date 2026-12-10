@@ -486,14 +486,19 @@ def _camera_host_wifi(site, row, now):
         rec = json.loads(lines[-1])
     except (OSError, ValueError, IndexError):
         return None
-    ts = rec.get("ts") if isinstance(rec, dict) else None
+    if not isinstance(rec, dict):
+        return None
+    ts = rec.get("ts")
     if not rec.get("ok") or not _num(ts):
+        return None
+    clients = rec.get("clients")
+    if not isinstance(clients, list):
         return None
     age = now.timestamp() - ts
     if not 0 <= age <= ROUTER_FRESH_S:
         return None
     key = "".join(ch for ch in name.lower() if ch.isalnum())
-    for client in rec.get("clients") or []:
+    for client in clients:
         cname = client.get("name") if isinstance(client, dict) else None
         if isinstance(cname, str) and "".join(ch for ch in cname.lower() if ch.isalnum()) == key:
             return True, age

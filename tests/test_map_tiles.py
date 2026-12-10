@@ -385,6 +385,16 @@ def test_camera_attempt_line_keeps_a_stale_or_failed_router_read_unknown(tmp_pat
     assert mt.camera_attempt_line(_attempt_site(tmp_path, now), now) == (
         "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)")
 
+
+def test_camera_attempt_line_keeps_non_object_router_evidence_unknown(tmp_path, monkeypatch):
+    monkeypatch.setattr(mt.socket, "gethostbyaddr",
+                        lambda ip: ("iMac-Rozalia.local", [], [ip]))
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    malformed = ([], 1, {"ts": now.timestamp() - 45, "ok": True, "clients": 1})
+    for router in malformed:
+        line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
+        assert line == "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)"
+
 def test_camera_attempt_line_fails_closed_for_missing_or_malformed_log(tmp_path):
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
     assert mt.camera_attempt_line(str(tmp_path), now) == (
