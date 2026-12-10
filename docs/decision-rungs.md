@@ -261,17 +261,16 @@ timer wakes, not signal or inbox wakes: a deep run is not a near-zero-loss popul
 by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
 
 The same split by role shows why the pool is misleading: a role whose plate is empty keeps re-waking on an unchanged dossier and yields
-`verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the per-role split, so any future rule is judged per role,
-never on a pooled rate.
+`verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the lifetime per-role split and `by_role_recent` the
+same split over the last 7 days, so any future rule is judged per role and on recent rows, never on a pooled rate.
 
-The split is also unstable over time, so an old row is not a current rate. Reconstructed on 2026-12-10 from the
-start ledger (each role's consecutive identical `dossier_hash`, with the 3 h idle escape), the settled deep-run
-population older than 7 days was 69 wakes, 14 changed or blocked (0.203); the last 7 days were 5 settled wakes,
-all 5 changed or blocked. The recent deep wakes are mostly `witness` (`intention:again` and `intention:idle-initiative`,
-4 changed of 4 settled) and one `rust-plan`; the older population is mostly `operator` and `pub` re-waking `verified`
-on an unchanged dossier. A per-role rate therefore also needs its date: `witness` is a role with open work, so a rule
-that read the pooled 0.26 or the older 0.20 as a stable skip rate would be reading a composition that has already
-changed. Recompute the split before any rule decision.
+The split is also unstable over time, so an old row is not a current rate. `by_role_recent` is that dated split, computed by the report itself
+instead of by hand. Recomputed 2026-12-10: the settled deep-run population older than 7 days was 69 wakes, 14 changed or blocked (0.203); the last
+7 days were 5 settled wakes, all changed or blocked (`witness` 4 of 4 and `rust-plan` 1 of 1, both roles with open work). The older population is
+mostly `operator` (28 settled, 0 changed) and `pub` (17 settled, 1 changed) re-waking `verified` on an unchanged dossier. A rule that read the
+pooled 0.26 or the older 0.20 as a stable skip rate would be reading a composition that has already changed, and a rule that read only the
+recent 1.0 would be reading four wakes. No rule: the recent deep population is too small, and the only near-zero per-role rates are old rows of
+roles whose recent wakes are all productive.
 
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a

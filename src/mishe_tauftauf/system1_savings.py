@@ -99,6 +99,7 @@ def _rate(num: int, den: int):
 
 
 ROLE_IDLE_S = 3 * 3600
+RECENT_S = 7 * 86400   # a per-role deep-run rate is dated: this is the recent split
 
 
 def _projected_skip(history: list) -> tuple[list, int]:
@@ -130,7 +131,7 @@ def _projected_skip(history: list) -> tuple[list, int]:
 DEEP_RUN = 6   # repeat band where a wake's dossier has been identical for the 6th+ time
 
 
-def _unchanged_runs(history: list) -> dict:
+def _unchanged_runs(history: list, *, now: float) -> dict:
     """Skip-eligible same-dossier wakes grouped by how many consecutive wakes shared the dossier.
 
     A run of length N means this wake and the N-1 before it of the same role had one dossier
@@ -149,12 +150,16 @@ def _unchanged_runs(history: list) -> dict:
     ``again`` timer run and must not be pooled into one decision. ``by_role`` splits the same
     settled deep wakes by role: the pooled rate hides a bimodal population, where a role whose
     plate is empty keeps re-waking verified while a role with open work changes or blocks, so a
-    rule is judged per role, never on the pool.
+    rule is judged per role, never on the pool. ``by_role_recent`` is the same split over only
+    the last ``RECENT_S``: a role's rate moves as its plate fills or empties, so an undated
+    per-role rate is a composition that may have changed, and a rule decision needs the recent
+    number, not the lifetime pool.
     """
     state: dict[str, dict[str, Any]] = {}
     bands: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     settled: list[Any] = [0, 0, Counter()]
     by_role: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
+    recent: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = state.get(role)
@@ -175,6 +180,9 @@ def _unchanged_runs(history: list) -> dict:
                 settled[2][_trigger_class(trigger)] += 1
                 by_role[str(role)][0] += 1
                 by_role[str(role)][1] += end.get("result") in ("changed", "blocked")
+                if start["ts"] >= now - RECENT_S:
+                    recent[str(role)][0] += 1
+                    recent[str(role)][1] += end.get("result") in ("changed", "blocked")
             else:
                 settled[2]["unsettled"] += 1
         state[role] = {"ts": start["ts"], "hash": start.get("dossier_hash"), "run": run}
@@ -188,12 +196,16 @@ def _unchanged_runs(history: list) -> dict:
                 "changed_rate": _rate(settled[1], settled[0]),
                 "unsettled": settled[2]["unsettled"],
                 "by_trigger": dict(sorted((k, v) for k, v in settled[2].items() if k != "unsettled")),
-                "by_role": {role: {"settled": counts[0], "changed": counts[1],
-                                   "changed_rate": _rate(counts[1], counts[0])}
-                            for role, counts in sorted(by_role.items())},
+                "by_role": _rates(by_role),
+                "by_role_recent": _rates(recent),
             },
         },
     }
+
+
+def _rates(counts: dict) -> dict:
+    return {role: {"settled": n, "changed": c, "changed_rate": _rate(c, n)}
+            for role, (n, c) in sorted(counts.items())}
 
 
 def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] | None:
@@ -386,7 +398,7 @@ def measure(home, *, now: float) -> dict:
         "skip_eligible_in_window": sum(1 for s, _ in skip_eligible if s.get("ts", 0) >= since),
         "skip_forced": skip_forced,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
-        "unchanged_runs": _unchanged_runs(history),
+        "unchanged_runs": _unchanged_runs(history, now=now),
         "rules": _rules(home, now),
         "decision": budget,
     }

@@ -113,7 +113,7 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
     }
     assert out["unchanged_runs"]["settled_runs"]["run6+"] == {
         "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {},
-        "by_role": {}}
+        "by_role": {}, "by_role_recent": {}}
 
 
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
@@ -172,9 +172,33 @@ def test_deep_run_role_split_separates_a_plate_empty_role_from_one_with_work(tmp
     _budget(tmp_path)
     out = s.measure(tmp_path, now=NOW)
     by_role = out["unchanged_runs"]["settled_runs"]["run6+"]["by_role"]
+    recent = out["unchanged_runs"]["settled_runs"]["run6+"]["by_role_recent"]
     # The pooled rate is 0.5, which alone would hide that one role never changed
     assert by_role["idle"] == {"settled": 2, "changed": 0, "changed_rate": 0.0}
     assert by_role["busy"] == {"settled": 2, "changed": 2, "changed_rate": 1.0}
+    # All rows are inside the recent window here, so the dated split matches the lifetime one
+    assert recent == by_role
+
+
+def test_deep_run_recent_role_split_drops_rows_older_than_the_window(tmp_path):
+    # Two roles each run seven identical-dossier wakes: runs 6 and 7 are deep for both.
+    # "old" settles verified ten days back; "new" settles changed inside the window. The
+    # lifetime split keeps both; the dated split keeps only the recent role.
+    rows = []
+    for role, base, result in (("old", NOW - s.RECENT_S - 10 * 86400, "verified"),
+                               ("new", NOW - 900, "changed")):
+        for i in range(7):
+            rows += _wake(f"{role}-{i}", base + 10 * i, "intention:again", True, result)
+    for row in rows:
+        row.setdefault("dossier_hash", "same")
+        row["role"] = row["key"].split("-")[0]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    deep = out["unchanged_runs"]["settled_runs"]["run6+"]
+    assert deep["by_role"]["old"] == {"settled": 2, "changed": 0, "changed_rate": 0.0}
+    assert deep["by_role"]["new"] == {"settled": 2, "changed": 2, "changed_rate": 1.0}
+    assert deep["by_role_recent"] == {"new": {"settled": 2, "changed": 2, "changed_rate": 1.0}}
 
 
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):
