@@ -30,6 +30,13 @@ from pathlib import Path
 
 AMBER_WAIT_S = 15 * 60.0
 RED_WAIT_S = 45 * 60.0
+"""Fallback RED bound, used only when the promotion's own hold bound cannot be read.
+
+The normal RED bound is ``release_promotion.activation_hold_s``: the promotion gives up waiting
+for the dispatch lock at that bound, so a wait short of it is legal (2026-12-10: a wake held the
+lock 3139 s while promotion 397aadeb waited 3838 s; the site's route cap is 4200 s, so the
+45-minute RED fired on a wait the promotion was still allowed to make).
+"""
 RUNNING_STATES = frozenset({"started", "unknown"})
 
 
@@ -104,8 +111,20 @@ def running_wakes(dispatch: Path) -> tuple[list[dict], bool]:
     return holders, True
 
 
+def promotion_hold_bound(home: Path) -> float:
+    """The promotion's own bound on waiting for wakes (release_promotion.activation_hold_s)."""
+    src = Path(__file__).resolve().parent.parent / "src"
+    if str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+    try:
+        from mishe_tauftauf.release_promotion import activation_hold_s
+        return float(activation_hold_s(home))
+    except Exception:  # the check must still answer when the package is not importable
+        return RED_WAIT_S
+
+
 def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
-             red_wait: float = RED_WAIT_S) -> tuple[int, list[str]]:
+             red_wait: float | None = None) -> tuple[int, list[str]]:
     dispatch = home / "dispatch"
     lock = quiet_lock_state(dispatch)
     holders, readable = running_wakes(dispatch)
@@ -133,6 +152,9 @@ def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
     lines.append(f"promotion {sha} waiting on wakes for {wait:.0f}s")
     if not holders and lock == "held":
         lines.append("lock held with no live wake record: a delivery or stale hold, not a wake")
+    if red_wait is None:
+        red_wait = promotion_hold_bound(home)
+    lines.append(f"red bound: promotion gives up waiting at {red_wait:.0f}s")
     if wait >= red_wait:
         return 2, lines
     if wait >= amber_wait:
@@ -146,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
                         default=Path(__file__).resolve().parent.parent / ".mishe-tauftauf",
                         help="site home (--home is the name the scheduler coverage check passes)")
     parser.add_argument("--amber-wait", type=float, default=AMBER_WAIT_S)
-    parser.add_argument("--red-wait", type=float, default=RED_WAIT_S)
+    parser.add_argument("--red-wait", type=float, default=None,
+                        help="override the RED bound (default: the promotion hold bound)")
     args = parser.parse_args(argv)
     code, lines = evaluate(args.site, time.time(), args.amber_wait, args.red_wait)
     state = {0: "GREEN", 1: "AMBER", 2: "RED", 3: "UNKNOWN"}[code]

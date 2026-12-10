@@ -54,7 +54,7 @@ def test_promotion_waiting_past_amber_is_amber(dw, tmp_path):
 def test_promotion_waiting_past_red_is_red(dw, tmp_path):
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote)
-    code, _ = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 1)
+    code, _ = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 1, red_wait=dw.RED_WAIT_S)
     assert code == 2
 
 
@@ -100,3 +100,27 @@ def test_missing_created_at_is_unknown(dw, tmp_path):
     home = make_home(tmp_path, promote={"phase": "waiting-for-wakes", "sha": "ab"})
     code, _ = dw.evaluate(home, 1000.0)
     assert code == 3
+
+
+def test_wait_inside_promotion_hold_bound_is_not_red(dw, tmp_path):
+    # 2026-12-10: promotion 397aadeb waited 3838 s behind a wake; the promotion's own bound
+    # (route hard cap plus quiet poll) is longer, so this wait is legal, not RED.
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps({"version": 1, "hard_timeout_s": 4200, "roles": {"genome": [{"engine": "omp", "model": "m"}]}}))
+    bound = dw.promotion_hold_bound(home)
+    assert bound == 4200 + 120
+    code, lines = dw.evaluate(home, 1000.0 + 3838.0)
+    assert code == 1
+    assert any(line.startswith("red bound:") for line in lines)
+
+
+def test_wait_past_promotion_hold_bound_is_red(dw, tmp_path):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps({"version": 1, "hard_timeout_s": 4200, "roles": {"genome": [{"engine": "omp", "model": "m"}]}}))
+    bound = dw.promotion_hold_bound(home)
+    code, _ = dw.evaluate(home, 1000.0 + bound + 1)
+    assert code == 2
