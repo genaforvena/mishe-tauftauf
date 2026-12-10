@@ -270,8 +270,11 @@ outage survivable otherwise hides it. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
 its producer unit, so an owed review is RED. The exception is declared: a duty
 may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`
-lists `[1]`, so its AMBER exit (a promotion waiting 15 to 45 minutes) observes
-GREEN, the unit succeeds and the detail keeps the state. An undeclared exit 1 is
+lists `[1]`, so its AMBER exit (a promotion waiting at least 15 minutes for the
+dispatch lock) observes GREEN, the unit succeeds and the detail keeps the state.
+RED is the promotion's own hold bound (the site's route hard cap plus the quiet
+poll, `activation_hold_s`), not a fixed 45 minutes; the 45-minute figure is only
+the fallback when that bound cannot be read. An undeclared exit 1 is
 still UNKNOWN.
 
 Every change takes this one path (operator policy, 2026-11-14): delivery is
