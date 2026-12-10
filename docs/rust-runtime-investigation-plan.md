@@ -2152,8 +2152,9 @@ at 1.27-1.84 s per verified read, about a third of the run, while the plain fold
 
 Change (`rust/mishe-role-view/src/main.rs`, `FastLines`): the reader scans the
 already-read bytes with memchr for the newline, keeps a partial line and refills
-behind it (so a line longer than the buffer still frames), and tracks the
-logical line-start offset (`abs`) so the `--offset/--size` bound is unchanged.
+behind it while the buffer has room. A line filling the 64 KiB buffer without
+a newline is rejected as unterminated. The reader tracks the logical line-start
+offset (`abs`) so the `--offset/--size` bound is unchanged.
 `memchr = "2"` is the only new dependency. The first version without `abs`
 overran the `--size` range on a growing live tape and was discarded before any
 commit.

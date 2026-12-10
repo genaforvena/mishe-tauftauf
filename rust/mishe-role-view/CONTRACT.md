@@ -33,9 +33,10 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 
 Memory: the reader streams the tape one entry at a time and folds it, keeping
 only the bounded projection. Lines come from one reused 64 KiB buffer scanned
-with memchr; a partial line is kept and the refill goes behind it, and the
-logical line-start offset (not the buffered file position) is what the
-`--offset/--size` bound checks. The digest is a second pass that re-reads the tape
+with memchr; a partial line is kept when the buffer refills, but a line that
+fills all 64 KiB without a newline is rejected as unterminated. The logical
+line-start offset (not the buffered file position) is what the `--offset/--size`
+bound checks. The digest is a second pass that re-reads the tape
 and retains only the view entries. On the frozen tape: maxrss 4,948 KB, 0.43
 CPU-s without verification (the plan bound is 204,800 KB).
 

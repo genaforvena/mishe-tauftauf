@@ -622,11 +622,11 @@ fn bad(msg: &str) -> io::Error {
 
 // The tape's lines come out of one bounded buffer: take the next
 // `\n`-terminated line from the already-read bytes (memchr) and refill only when
-// none is left. A partial line at the buffer's end keeps its bytes and the
-// refill goes behind them, so a line longer than the buffer still frames. `abs`
-// is the logical read position (the start of the next unread line), which is
-// what the `--size` bound checks, independent of how far the buffer has read
-// ahead.
+// none is left. A partial line at the buffer's end keeps its bytes while the
+// buffer has room to refill behind them; a line that fills the buffer without
+// a newline is rejected as unterminated. `abs` is the logical read position
+// (the start of the next unread line), which is what the `--size` bound checks,
+// independent of how far the buffer has read ahead.
 struct FastLines<R> {
     inner: R,
     buf: Vec<u8>,
