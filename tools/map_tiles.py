@@ -137,11 +137,16 @@ def read_phone_row(path):
         row = json.loads(last)
         r = row["redmi10"]
         note3_app = None
+        note3_sample_age_s = None
         note3 = row.get("note3")
-        if isinstance(note3, dict) and isinstance(note3.get("body_app"), dict):
-            note3_app = note3["body_app"]
+        if isinstance(note3, dict):
+            if isinstance(note3.get("body_app"), dict):
+                note3_app = note3["body_app"]
+            if _num(note3.get("age_s")):
+                note3_sample_age_s = note3["age_s"]
         phone = {"age_s": r.get("age_s"), "status": r.get("status"),
                  "collector_t": row.get("t"), "note3_body_app": note3_app,
+                 "note3_sample_age_s": note3_sample_age_s,
                  "phone_stamp_lag_s": r.get("phone_stamp_lag_s")}
         # Also fetch acceleration status from the stream log
         try:
@@ -917,8 +922,18 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
         reason = str(app.get("reason") or "no receipt")
         app_state_qualifier = " (app state UNKNOWN)" if app.get("app_state_unknown") is True else ""
+        sample_age = (phone or {}).get("note3_sample_age_s")
+        if _num(sample_age) and _num((phone or {}).get("collector_t")):
+            sample_age += now.timestamp() - phone["collector_t"]
+        else:
+            sample_age = None
+        sample_clause = ""
+        if _num(sample_age) and sample_age >= 0:
+            sample_age_text = ("%s s" % int(sample_age) if sample_age < 120
+                               else _gap_text(sample_age))
+            sample_clause = "; separate adb sampler row %s old" % sample_age_text
         m["status"].append("phone Note3 body app %s%s: %s" % (
-            app.get("status"), app_state_qualifier, reason))
+            app.get("status"), app_state_qualifier, reason + sample_clause))
     elif phone is not None:
         m["status"].append("phone Note3 body app ok")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"
