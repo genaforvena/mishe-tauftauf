@@ -124,8 +124,15 @@ The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 404 dec
 rise with confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 106 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 99 rows,
 0.13; exactly 1.0: 47 rows,
 0.17. A five-band chi-square is 2.5 on four degrees of freedom, and the low half (below 0.9) does not differ from the high half (0.15 against 0.16).
-The label separates better than the confidence does: `dispatch-path` rows are followed 0.31 of the time (127 rows) against 0.12–0.22 for every
-other label, a difference of about 5.7 standard errors, and the rate is the same whether a path rule or the model chose the label. The fix/revert
+The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
+same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,207 aged
+ledger rows one path is followed 0.114, two 0.097, three or more 0.219, while the any-touch control stays 0.92 in
+every band. `dispatch-path` rows are followed 0.31 (127 rows) overall, but within the three-or-more-path stratum
+0.36 against 0.20 for the rest (z 3.2), and within the two-path stratum 0.20 against 0.10 (z 1.6), not 5.7
+overall; escalation rows (no label) sit below their stratum base. A 60 s window flattens every label to 0.00, so
+the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
+expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
+whether a path rule or the model chose the label. The fix/revert
 proxy counts a later fix or revert on the same paths within 72 hours, so it needs a control: `same_commit_measure` in
 `src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths, and 0.91 of aged commits have one, so the
 control is nearly universal and cannot separate labels by itself. Nearly every `followed` row (295 of 296) is a `fix`-prefixed commit, not a
