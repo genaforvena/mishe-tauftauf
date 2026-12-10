@@ -91,8 +91,10 @@ def process_reads(proc: str) -> dict[int, tuple[int, str, str]]:
         base = os.path.join(proc, name)
         try:
             with open(os.path.join(base, "io"), encoding="utf-8") as handle:
-                read_bytes = next(int(line.split()[1]) for line in handle
-                                  if line.startswith("read_bytes:"))
+                read_bytes = next((int(line.split()[1]) for line in handle
+                                   if line.startswith("read_bytes:")), None)
+            if read_bytes is None:
+                continue
             with open(os.path.join(base, "stat"), encoding="utf-8") as handle:
                 start = handle.read().rsplit(")", 1)[1].split()[19]
             with open(os.path.join(base, "cmdline"), "rb") as handle:

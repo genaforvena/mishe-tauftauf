@@ -108,6 +108,14 @@ def test_unreadable_pid_is_skipped_not_an_error(tmp_path):
     assert set(tw.process_reads(str(tmp_path))) == {10}
 
 
+def test_pid_without_a_read_bytes_line_is_skipped_not_an_error(tmp_path):
+    # A process exiting between the io open and read yields an empty/incomplete io file.
+    fake_pid(tmp_path, 10, 1_000, start=50)
+    (tmp_path / "11").mkdir()
+    (tmp_path / "11" / "io").write_text("")
+    assert set(tw.process_reads(str(tmp_path))) == {10}
+
+
 def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
     calls = []
     monkeypatch.setattr(tw, "process_reads", lambda proc: calls.append(proc) or {1: (0, "x", "1")})
