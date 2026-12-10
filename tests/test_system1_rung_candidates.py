@@ -433,3 +433,20 @@ def test_evaluate_is_unknown_when_full_ledger_audit_has_a_missing_row(monkeypatc
     ledger.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
     status, reason = check.evaluate(tmp_path, ledger)
     assert status == 2 and "full-ledger audit" in reason and "1 missing" in reason
+
+
+def test_escalation_replay_counts_settled_rows_and_their_outcomes():
+    commits = {"a": ("fixture", ["tools/network_view.py"]),
+               "b": ("fixture", ["tools/network_view.py"]),
+               "c": ("fixture", ["tools/unruled.py"])}
+    rows = [{"sha": "a", "source": "escalate", "label": None, "outcome": "followed"},
+            {"sha": "b", "source": "escalate", "label": None, "outcome": "clean"},
+            {"sha": "c", "source": "escalate", "label": None},
+            {"sha": "a", "source": "system1", "label": "ordinary"}]
+    counts = check.escalation_replay(rows, commits)
+    assert counts == {"settled": 2, "followed": 1, "scored": 2, "residual": 1, "missing": 0}
+
+
+def test_escalation_replay_counts_an_unreadable_commit_as_missing():
+    rows = [{"sha": "gone", "source": "escalate", "label": None}]
+    assert check.escalation_replay(rows, {})["missing"] == 1

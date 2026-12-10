@@ -169,6 +169,15 @@ The check reads one more input that a path rule itself cannot see: the diff shap
 commit removed lines (or whose diff cannot be read), and excludes the candidate when any exist, because the same rule would also label a future
 removal. This is the line-count reason below, decided by code instead of re-judged each wake.
 
+The same run ends with an `escalations replayed` line: how many historical escalations today's
+path rules would now settle (a rule added after the commit was escalated), how many of those
+scored rows had a later fix or revert on the same paths, and how many are still residual. This
+is the rule rung's delayed saving, which the candidate pass cannot see because escalation rows
+carry no model label. On 2026-12-10: 152 settled, 24 of 152 scored followed (0.16), 229
+residual; the whole-ledger followed rate of settled `system1` rows was 0.16 and of
+`system0` rows 0.14. A rule does not only take the easy commits, so the line is evidence for
+review, not a reason to add one.
+
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
 truncated tail that would push the choice back to a mind. Its System 0 decision

@@ -68,6 +68,7 @@ def decided_label(subject, paths, *, label_path=None):
 
 
 def full_ledger_effect(rows, commits, path, label):
+
     """Effect of adding one exact-path rule across every ledger row.
 
     ``commits`` maps a SHA to ``(subject, changed paths)`` from one git log.
@@ -109,6 +110,33 @@ def full_ledger_effect(rows, commits, path, label):
             proposed = row.get("proposed_label")
             if isinstance(proposed, str) and proposed != after:
                 counts["proposal_conflicts"] += 1
+    return counts
+def escalation_replay(rows, commits):
+    """Historical escalations today's path rules would now settle, and their outcomes.
+
+    A rule added after a commit was escalated settles it on replay, so this counts
+    the delayed saving of the rule rung that the candidate pass cannot see (those
+    rows carry no model label). ``followed`` counts rows whose later outcome was a
+    fix or revert on the same paths, so a reviewer can compare the settled rate with
+    the residual escalations' rate instead of assuming rules only take easy commits.
+    ``missing`` counts rows whose commit is unreadable, never dropped silently.
+    """
+    counts = {"settled": 0, "followed": 0, "scored": 0, "residual": 0, "missing": 0}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("source") != "escalate":
+            continue
+        entry = commits.get(row.get("sha")) if isinstance(row.get("sha"), str) else None
+        if entry is None:
+            counts["missing"] += 1
+            continue
+        subject, paths = entry
+        if decided_label(subject, paths) is None:
+            counts["residual"] += 1
+            continue
+        counts["settled"] += 1
+        if row.get("outcome") in ("clean", "followed"):
+            counts["scored"] += 1
+            counts["followed"] += row.get("outcome") == "followed"
     return counts
 
 
@@ -318,6 +346,12 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
             detail += f"; {len(found) - excluded} without refusals or conflicts, {excluded} excluded"
             if missing_full:
                 return 2, f"git missing {missing_full} ledger row(s) in full-ledger audit: {detail}"
+            settled = escalation_replay(rows, commits)
+            if settled["missing"]:
+                return 2, f"git missing {settled['missing']} escalation row(s) in replay: {detail}"
+            detail += (f"; escalations replayed: {settled['settled']} now settled by today's rules "
+                       f"({settled['followed']} of {settled['scored']} scored followed), "
+                       f"{settled['residual']} still residual")
         return 0, detail
     except (OSError, ValueError, UnicodeError, subprocess.CalledProcessError) as exc:
         return 2, f"cannot replay: {exc}"
