@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from .retention_text import basenames, is_protected_name
+from .retention_text import basenames, is_id_protected, is_protected_name, prefixed_ids
 
 
 @dataclass
@@ -99,31 +99,8 @@ def cited_ids(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...], prefix: st
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            for token in _id_tokens(text):
-                if token.startswith(prefix):
-                    found.add(token)
+            found.update(prefixed_ids(text, prefix))
     return found
-
-
-def _id_tokens(text: str) -> list[str]:
-    tokens: list[str] = []
-    start = None
-    for i, ch in enumerate(text + " "):
-        if ch.isalnum() or ch in "_.-":
-            if start is None:
-                start = i
-        elif start is not None:
-            tokens.append(text[start:i].rstrip("."))
-            start = None
-    return [t for t in tokens if t]
-
-
-def is_id_protected(name: str, cited: set[str]) -> bool:
-    """True when ``name`` is ``<cited id>`` or ``<cited id>.<anything>``."""
-    for c in cited:
-        if name == c or name.startswith(c + "."):
-            return True
-    return False
 
 
 def extract_basenames(text: str) -> set[str]:

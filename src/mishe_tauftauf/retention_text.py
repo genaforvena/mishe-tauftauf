@@ -50,3 +50,29 @@ def basenames(text: str) -> list[str]:
 def is_protected_name(name: str) -> bool:
     """True for a name a unit may execute; such a file is never a candidate."""
     return name.endswith(PROTECTED_SUFFIXES)
+
+
+def prefixed_ids(text: str, prefix: str) -> list[str]:
+    """Return the cited record ids in ``text`` that start with ``prefix``.
+
+    Tokens are maximal runs of name characters; trailing dots are stripped so a
+    sentence-final period does not change the id.
+    """
+    tokens: list[str] = []
+    start = None
+    for i, ch in enumerate(text + " "):
+        if ch.isalnum() or ch in "_.-":
+            if start is None:
+                start = i
+        elif start is not None:
+            tokens.append(text[start:i].rstrip("."))
+            start = None
+    return [t for t in tokens if t and t.startswith(prefix)]
+
+
+def is_id_protected(name: str, cited: set[str]) -> bool:
+    """True when ``name`` is ``<cited id>`` or ``<cited id>.<anything>``."""
+    for c in cited:
+        if name == c or name.startswith(c + "."):
+            return True
+    return False
