@@ -48,6 +48,12 @@ def band_detail(seen: list[dict], now: float) -> str:
     Also names how many separate episodes make the count, so a reader can tell a broad
     rise from one long cliff counted several times: sustained multi-second fsyncs on one
     dirty inode produce consecutive 1 s+ probe-seconds with no quiet second between them.
+
+    And whether a full ``stall.STALL_S`` stall is in the same window: replayed over the
+    46.8 h in /dev/shm/dual-probe.jsonl (2026-12-10), only 2 of 12 stall episodes were
+    preceded by a band fire, while 31 of 52 fires sat in the 30 min after one. A rising
+    count alone therefore reads mostly as a broad rise or a recovery, not a lead; the
+    coexistence clause lets a reader see which this is without changing the verdict.
     """
     slow = [r for r in seen if r.get("event") == "slow"
             and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
@@ -59,8 +65,11 @@ def band_detail(seen: list[dict], now: float) -> str:
     eps = stall.episodes(slow)
     episodes = (f"; {len(eps)} episode(s), longest {max(len(ep) for ep in eps)} probe-second(s)"
                 if len(eps) < len(slow) or len(eps) > 1 else "")
+    full = sum(1 for r in slow if r["total"] >= stall.STALL_S)
+    full_note = (f"; includes {full} probe(s) >= {stall.STALL_S:g} s"
+                 if full else f"; no probe >= {stall.STALL_S:g} s in the window")
     return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
-            f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}")
+            f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}{full_note}")
 
 def swap_detail(records: list[dict], now: float) -> str:
     """Swap-out and swap-in the probes saw across the band window, bracketed by samples.

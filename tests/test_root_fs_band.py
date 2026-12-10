@@ -123,6 +123,24 @@ def test_red_line_says_how_many_episodes_make_the_count():
     assert "5 episode(s), longest 1 probe-second(s)" in lines[0]
 
 
+def test_red_line_says_whether_a_full_stall_is_in_the_same_window():
+    # 2026-12-10: replaying 46.8 h of /dev/shm/dual-probe.jsonl, only 2 of 12 stall episodes
+    # were preceded by a band fire while 31 of 52 fires sat in the 30 min after one. A rising
+    # count alone reads mostly as a broad rise or recovery, so the line must say whether a
+    # full 5 s stall is in the same window: then a reader can tell lead from coexistence.
+    with_full = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(4)] + [slow(NOW - 30, total=6.2)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + with_full, NOW)
+    assert code == 2
+    assert "includes 1 probe(s) >= 5 s" in lines[0]
+
+
+def test_red_line_says_when_no_full_stall_is_in_the_window():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "no probe >= 5 s in the window" in lines[0]
+
+
 def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
     # 2026-12-08 04:0xZ: swap-out ran 115 MiB in the hour (8.3 pages/s) while 62 MiB came back
     # in, and around each 1 s+ probe the swap-out in +/-30 s was 0 MiB. (An earlier note said
