@@ -292,10 +292,14 @@ stop still wins.
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the
 pane rather than cut. It reads `SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl` read-only and
-copies, logs and keeps nothing itself; the listener's own coverage line sits above it. `no
-transcript yet` means the day file is missing or empty, not a silent house, and an unreadable file
-reads `transcript UNKNOWN (unreadable: ...)` rather than an empty list. The store, its retention and
-the listener that writes it are explained in [the mesh overview](mesh.md#signals-and-recovery).
+copies, logs and keeps nothing itself; the listener's own coverage line sits above it, and below it
+the `DIGEST` line prints the `text-around-us-delivery` signal's own reading: `delivered` with the
+day's value and its age in minutes, or `UNKNOWN` with the signal's reason when there is no reading,
+it is not OK, or it is unreadable. Nothing is inferred from the store, so a quiet store never reads
+as a delivered day. `no transcript yet` means the day file is missing or empty, not a silent
+house, and an unreadable file reads `transcript UNKNOWN (unreadable: ...)` rather than an empty
+list. The store, its retention and the listener and digest that write and deliver it are
+explained in [the mesh overview](mesh.md#signals-and-recovery).
 
 The `NOTE3 sampler` line in the `senses` window counts rows from the local sampler, not receipts
 from the phone's body app. When the `household-phones` detail says that body-app stream is silent,
