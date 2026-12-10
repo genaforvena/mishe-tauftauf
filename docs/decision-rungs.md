@@ -239,10 +239,9 @@ settled wake could have done work. Over settled wakes the deep band is much high
 timer wakes, not signal or inbox wakes: a deep run is not a near-zero-loss population. The report keeps `bands` and a `settled_runs` split
 by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
 
-The same split by role shows why the pool is misleading. Of the settled deep repeats, `operator` settled 28 with 0 changed and `steward` 4 with 0,
-while `rust-plan` changed 6 of 8, `witness` 4 of 4 and `network` 4 of 8. A role whose plate is empty keeps re-waking on an unchanged dossier and
-yields `verified`; a role with open work changes or blocks. `settled_runs.by_role` records that per-role split, so any future rule is judged per role,
-never on the pooled 0.26.
+The same split by role shows why the pool is misleading: a role whose plate is empty keeps re-waking on an unchanged dossier and yields
+`verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the per-role split, so any future rule is judged per role,
+never on a pooled rate.
 
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
