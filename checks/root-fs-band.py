@@ -85,6 +85,14 @@ def rise_side_detail(seen: list[dict], now: float) -> str:
     and a median read the same in both cases. The line states the two facts and their order;
     it does not call the rise a recovery or a lead, because a fresh rise after an old cliff
     would carry the same numbers as a decay, and the verdict does not change either way.
+    Replayed against the next 30 min (2026-12-10, 64.6 h, 18 full-stall bursts): the side did
+    not separate them. Fires where a full stall was already in the window were followed by
+    another within 30 min 1 of 2 times; the near case (band within 10 min after a stall) 1 of
+    5; the far case 2 of 10. The base rate after any full stall in the last 30 min is 27%
+    (4 of 15 half-hour samples) against 9% otherwise, and only 4 of 18 stalls had a band
+    fire in the 30 min before. So the note is context for a reader, not evidence of a lead;
+    it stays because it is cheap and honest, and a claimed lead would need a different
+    measurement.
 
     A full stall is itself a >= 1 s probe, so it is excluded from the sub-threshold set; the
     lead test caught that the first version could never reach its lead branch.
