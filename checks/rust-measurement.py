@@ -180,11 +180,38 @@ if hasattr(feed_module.Feed, "_load_role_cache"):
 
     feed_module.Feed._load_role_cache = _observing_load_role_cache
 
-# Observe the existing decision stream at the Python boundary. This wrapper
-# leaves framing and verification untouched; it only counts the contract lines
-# the production drain already reads. No decision lines means verification was
-# not observed and stays UNKNOWN rather than looking like a zero-cost pass.
+# Observe the decision stream at the Python boundary. Two paths verify records
+# now, so both are counted the same way and neither is narrowed: the extending
+# read's records child (its drain thread, wrapped below without touching framing
+# or verification) and the Rust role-view fold, which verifies in-process and
+# reports its split as `decisions=V/N/S` on the fold line (read by wrapping the
+# stream the production caller consumes). No decision lines means verification
+# was not observed and stays UNKNOWN rather than looking like a zero-cost pass.
 _record_decisions = {"V": 0, "N": 0, "S": 0}
+
+def _count_fold_decisions(fold_line):
+    fields = dict(part.split("=", 1) for part in fold_line.split() if "=" in part)
+    split = fields.get("decisions")
+    if not split:
+        return
+    for name, value in zip(("V", "N", "S"), split.split("/")):
+        try:
+            _record_decisions[name] += int(value)
+        except ValueError:
+            return
+
+if hasattr(feed_module, "_role_view_stream"):
+    _role_view_stream = feed_module._role_view_stream
+
+    def _counting_role_view_stream(*args, **kwargs):
+        for item in _role_view_stream(*args, **kwargs):
+            # The first item is (fold_line, entry_count); the rest are entries.
+            if isinstance(item, tuple) and item and isinstance(item[0], str):
+                _count_fold_decisions(item[0])
+            yield item
+
+    feed_module._role_view_stream = _counting_role_view_stream
+
 if hasattr(feed_module, "_RecordsChild"):
     _records_drain = feed_module._RecordsChild._drain
 

@@ -19,7 +19,9 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 - `--home SITE` verifies records: every entry is run through `mishe-records`'
   verification pass in this same process (the library, not a child), before it
   is folded, so an entry the fold prunes is still verified. The fold line gains
-  ` verified=N` (entries that cited a record). A verification fault ends the
+  ` verified=N` (entries that cited a record) and ` decisions=V/N/S`, the
+  verified, newly verified and skipped counts (the same split the records
+  child's `V`/`N`/`S` lines carry). A verification fault ends the
   read with exit 2 and the fault text on stderr; no partial view is printed.
 - `--offset N --size M --start S`: fold the captured byte range, starting at
   sequence S, as the caller locked it.

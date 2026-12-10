@@ -1895,3 +1895,23 @@ of 10) and the Python figure counts its children. A cold verified store cost
 Disposition: committed `7a2fc60fc`, not activated (the pin moves only through
 the delivery path). The strong gate (fresh review, activation, revert,
 reapply) is open.
+
+### 10.125 The role-view fold reports its decision split, so the measurement stays honest (2026-12-10)
+
+`7a2fc60fc` routed the full role read through `mishe-role-view`, which verifies
+in-process. `checks/rust-measurement.py` counted `V`/`N`/`S` by wrapping
+`feed._RecordsChild._drain`, and that child no longer runs on the full path, so
+every reading printed `record_decisions=None` and the promotion of `dafcaea08`
+failed on `tests/test_rust_measurement.py::test_fold_reports_verifier_decisions_and_checkpoint_rebuild`
+(genome's report). The observation was kept, not narrowed: the Rust fold line
+now carries `decisions=V/N/S` beside `verified=N` (verified + new), and the check
+counts both paths, the fold line through `feed._role_view_stream` and the
+extending read's drain unchanged.
+
+Evidence: the frozen golden tape still prints `view_digest=2a884084be2b0aa5`
+(both the old installed binary and the new build); on `/tmp/rp-ab-3265644`
+(genome, `--home`) the fold reports `verified=198167 decisions=198167/0/112811`,
+sum 310,978, exactly the entries framed, and the same view digest
+`d375cacba6f5fe48` as 10.124. `tests/test_rust_measurement.py` passes with the new
+binary pinned (52 tests; one provenance test failed only because HEAD moved under
+the run and passes alone) and the crate's 4 unit tests pass.

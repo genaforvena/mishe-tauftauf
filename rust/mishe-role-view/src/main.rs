@@ -749,7 +749,9 @@ fn main() -> io::Result<()> {
     // the fold prunes, is verified in this one pass through the `mishe-records`
     // library. Without it the fold is the pure function of the framed entries.
     let mut pass = home.as_deref().map(|home| mishe_records::Pass::open(home, false));
-    let mut verified = 0usize;
+    // The decision split the caller used to read from the records child's
+    // drain: V verified, N newly verified, S skipped (no record reference).
+    let mut decisions = [0usize; 3];
     let mut reader = open(tape)?;
     if offset > 0 {
         use std::io::Seek;
@@ -776,9 +778,12 @@ fn main() -> io::Result<()> {
                     let (decision, _) = pass
                         .entry(&mishe_records::Entry { sequence: e.sequence, body: e.body.clone() })
                         .map_err(records_error)?;
-                    if decision != mishe_records::Decision::Skip {
-                        verified += 1;
-                    }
+                    let slot = match decision {
+                        mishe_records::Decision::Verified => 0,
+                        mishe_records::Decision::New => 1,
+                        mishe_records::Decision::Skip => 2,
+                    };
+                    decisions[slot] += 1;
                     pass.advance().map_err(records_error)?;
                 }
                 fold_entry(&mut row, &e, index, &role);
@@ -825,7 +830,12 @@ fn main() -> io::Result<()> {
     for i in &view {
         h = entry_digest(h, by_index.get(i).expect("view index was read in the second pass"));
     }
-    let verify_summary = if pass.is_some() { format!(" verified={verified}") } else { String::new() };
+    let verify_summary = if pass.is_some() {
+        format!(" verified={} decisions={}/{}/{}", decisions[0] + decisions[1],
+                decisions[0], decisions[1], decisions[2])
+    } else {
+        String::new()
+    };
     println!(
         "fold entries={} view={} control={} inbox={} recent={} sources={} yield={} view_digest={:016x}{verify_summary}",
         count,
