@@ -7,6 +7,7 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Set up and operate a running plant | [Getting started](getting-started.md), [Operating a plant](operating.md) |
 | Reach the owner's other home machines | [Reaching the other home machines](home-network.md) |
 | Understand the culture and its couplings | [Mesh](mesh.md) |
+| Read the exact rules: signals, audio listener, hold and revive, turns | [Signal reference](reference-signals.md), [Audio listener reference](reference-audio-listener.md), [Hold, guard and revive reference](reference-hold-guard-revive.md), [Turn reference](reference-turns.md) |
 | Read what Mishe thinks a sense is | [New senses](new-senses.md) |
 | See how a wake, a signal and a yield fit together | [Working as a durable mind](wall-coordination.md) |
 | Follow one mind's choice from dossier to yield | [How a mind chooses what to do](how-a-mind-chooses.md) |

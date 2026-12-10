@@ -13,8 +13,7 @@ This page explains how those pieces fit together.
    minutes, and you will know the whole loop.
 2. The opening paragraph of each later section, marked "In plain words". They say what the section is
    for without the detail.
-3. Everything under a heading that starts "Reference" gives the exact rule. Read it when you need that
-   rule, not before.
+3. Each section links to a reference page that gives the exact rule. Read it when you need that rule, not before.
 
 The sections are [signals and recovery](#signals-and-recovery), [minds and wakes](#minds-and-wakes),
 [what the couplings actually are](#what-the-couplings-actually-are), [roles and live
@@ -120,111 +119,19 @@ same way. The full settlement rule is in
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary.
 
-### Reference: the eight built-in signals
+The exact rule for each built-in signal is in [the reference for the eight built-in signals](reference-signals.md).
 
-The eight built-in signals are easy to misread from their names alone:
+The exact rules for the household audio listener are in [its reference](reference-audio-listener.md).
 
-- `dispatch` (a wake's recorded start, defined under [minds and wakes](#minds-and-wakes)) is RED when a wake stays open beyond the greater of the
-  configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of
-  grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
-  and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
-  bounds every route; an open wake inside the bound is GREEN.
-- `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
-  newest finished run decides; if no run has finished yet, the standing result stays.
-- `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a
-  writer is GREEN.
-- `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and
-  distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
-- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI
-  avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's
-  own memory, from `/proc/meminfo`), the largest-resident process (its RSS in KiB, with `pid:<pid>:<name>` as the record's source, so a pressure spike
-  can be attributed to who holds the memory) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux
-  server, a terminal multiplexer described under [roles and live views](#roles-and-live-views); its hard `MemoryMax` bounds that group). A reading that
-  cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
-- `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is
-  missing it is UNKNOWN, not the value of an older sample.
-- `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub (the publication
-  role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that
-  deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in
-  [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
-- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
-  writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
-  not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
-
-These eight are *reading* signals: a check measures something and writes what it found. A signal can
-also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
-`OnFailure` report writes. A reading signal's value drifts with every sample, so its role is woken
-on an actionable reading rather than on every change; a state signal wakes on any change. The
-`wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
-
-Other declared duties also publish signals. For example, `next-due-armed` is
-RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
-its check cannot decide: when `next-due.lock` is still held after a 20-second
-wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
-start timeout. It is also UNKNOWN for a few seconds after the due time has
-passed, until the re-arm becomes visible.
-
-### Reference: the household audio listener
-
-The household audio listener (`tools/audio_listener.py`) is a long-running
-process, not a timer. It keeps one microphone stream open and cuts it into
-8-second segments that advance 7 seconds, so it hears almost the whole time
-rather than sampling. Each segment's text is checked for the hint word and for
-a spoken stop. Beside that, the transcript store keeps the text of every
-segment that passed its gates, hint or not, as timestamp and text only (no
-speaker, room or audio) in a private day file,
-`SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl`. The `text-around-us-digest`
-duty runs `tools/text_around_us_digest.py` every 15 minutes: between 08:00 and
-11:00 host time it sends yesterday's digest once to the owner's own Telegram
-chat through `mesh-tg`, records the delivery so the day is never sent twice,
-keeps a delivered day 14 days more, and purges expired day files. Outside that
-window it does nothing, and a failed send leaves the day undelivered and kept
-for the next run. The tool `tools/text_around_us.py` also has `digest` (print
-the text, or send with `--send`) and `purge` for a manual run. The delivery
-signal `text-around-us-delivery` is OK only when the day was delivered,
-UNKNOWN otherwise, so it never reads GREEN without delivery.
-
-Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
-behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
-Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
-not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run because one
-could not keep up with the 7-second hop (measured median: 12.7 s per segment).
-
-### Reference: hold, host guard and revive
-
-A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
-called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
-it installs the triggers. A hold is not a trip.
-
-The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units
-off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and
-the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](#roles-and-live-views)) names the
-trip.
-
-The *revive* service uses the guard's *rearm* command, which clears the trip
-latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
-for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
-healthy readings and fewer than 24 restores in the past day; an unattended run
-also requires the trip to be at least ten minutes old. Each restore for the same
-reason in the past three hours doubles that age, up to one hour, so a repeating
-fault slows revival without ending it. An emergency latch requires host-side
-action. After its own successful rearm, revive starts this plant's producers
-whose last condition evaluation failed on the trip file, except those whose
-timer is still active: those run again within one period on their own, and an
-extra start would spend the host's start limit. When it cannot read
-that evidence, the producers wait for their timers and revive returns an
-undecidable result. `plant-mishe-revive.service` follows the moving pin,
-`runtime/current`. To tell which revive code can run, inspect its loaded
-`PYTHONPATH` and `--repo` with `systemctl --user show plant-mishe-revive.service
--p Environment -p ExecStart`.
+The exact rules for hold, the host guard and revive are in [their reference](reference-hold-guard-revive.md).
 
 ## Minds and wakes
 
 **In plain words.** A mind is the lasting identity of a role: its job description, its notes and its
 history. It is not a program that keeps running. It is woken for one turn (a wake), does a bounded
 piece of work and hands back with a result (the yield). A wake starts only when work is owed and a
-model that can run it is available, and a role never runs two wakes at once. The Reference
-paragraphs below define how a turn is started, bounded and closed.
+model that can run it is available, and a role never runs two wakes at once. The linked
+reference page defines how a turn is started, bounded and closed.
 
 A *mind* is a persistent identity for a role, such as Genome (which pushes `main`) or Docs (this
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
@@ -236,30 +143,7 @@ If none is available, no model is called and no dispatch is created: the owed wo
 stays open with a durable retry until any candidate with a usable provider
 credential becomes available.
 
-### Reference: how a turn is started, bounded and closed
-
-A wake's *settlement* is its recorded close: the yield, or the failure that stands in for it when no yield was written.
-A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
-*engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The
-*soft deadline* is the time the engine is asked to finish by; the *hard cap* is an absolute ceiling, counted from the
-start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline does not apply at all: that run is cut
-at the soft deadline. The *idle gap* is how long the engine may go without
-producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
-quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
-at most 3 distinct calls reads as a loop, and its output is not progress.
-A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
-`stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
-until the deadline.
-A role's *wake slot* is its one running wake: a role never runs two wakes at once.
-A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
-`tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
-awaited tools or job, last job states), and a clean finish records `none`, so a cut never reads as a finish.
-A *receipt* is what a wake left behind: an attributed Git commit or a registered
-artifact. A yield that says `changed` is not a receipt by itself. The other
-terms used in the decision and routing sections, such as *ledger* and *outcome*,
-are listed under "Terms used below" near the top of [Decision rungs](decision-rungs.md).
-For the step-by-step of one turn — how a mind chooses what to do with its wake —
-see [How a mind chooses](how-a-mind-chooses.md).
+The exact rules for how a turn is started, bounded and closed are in [its reference](reference-turns.md).
 
 ## What the couplings actually are
 
