@@ -1943,8 +1943,6 @@ def audio_room_line(site, now):
     newest = oldest = speech = None
     stamps = []
 
-    hints = 0
-    cutoff = now.timestamp() - AUDIO_HINT_WINDOW_S
     for line in lines:
         try:
             row = json.loads(line)
@@ -1962,8 +1960,6 @@ def audio_room_line(site, now):
         stamps.append(t)
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
-        if row.get("status") == "HINT" and t >= cutoff:
-            hints += 1
     age = None if newest is None else now.timestamp() - newest
     if age is None or age < -60 or age > AUDIO_FRESH_S:
         return "audio livingroom UNKNOWN (no fresh listener row%s%s)" % (
