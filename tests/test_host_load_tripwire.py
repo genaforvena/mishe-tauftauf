@@ -68,6 +68,25 @@ def test_missing_memory_pressure_is_unknown_not_green(tmp_path):
     assert code == tw.UNKNOWN
     assert "memory pressure" in line
 
+
+def test_missing_memory_pressure_does_not_hide_low_available_memory(tmp_path):
+    proc = fake_proc(tmp_path, int(5.5 * 1024 * 1024), 2.0)
+    (Path(proc) / "pressure" / "memory").unlink()
+    code, line = tw.verdict(proc)
+    assert code == tw.RED
+    assert "MemAvailable" in line
+    assert "memory pressure" in line
+
+
+def test_missing_memory_pressure_does_not_hide_high_io_pressure(tmp_path):
+    proc = fake_proc(tmp_path, int(8.6 * 1024 * 1024), 23.0)
+    (Path(proc) / "pressure" / "memory").unlink()
+    code, line = tw.verdict(proc)
+    assert code == tw.RED
+    assert "IO PSI some avg10 23" in line
+    assert "memory pressure" in line
+
+
 def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
     assert tw.main(["--proc", proc]) == tw.RED

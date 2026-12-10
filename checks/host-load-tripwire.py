@@ -57,25 +57,35 @@ def verdict(proc: str) -> tuple[int, str]:
     available = read_available_kb(proc)
     io_avg10 = read_some_avg10(proc, "io")
     mem_avg10 = read_some_avg10(proc, "memory")
-    if available is None or io_avg10 is None or mem_avg10 is None:
-        missing = [
-            name
-            for name, value in (
-                ("MemAvailable", available),
-                ("io pressure", io_avg10),
-                ("memory pressure", mem_avg10),
-            )
-            if value is None
-        ]
-        return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)}"
     reasons = []
-    if available < MIN_AVAILABLE_KB:
+    if available is not None and available < MIN_AVAILABLE_KB:
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
-    if io_avg10 > MAX_IO_AVG10:
+    if io_avg10 is not None and io_avg10 > MAX_IO_AVG10:
         reasons.append(f"IO PSI some avg10 {io_avg10:g} above {MAX_IO_AVG10:g}")
-    summary = f"MemAvailable {available / 1048576:.1f} GB; IO PSI some avg10 {io_avg10:g}; memory PSI some avg10 {mem_avg10:g}"
+    missing = [
+        name
+        for name, value in (
+            ("MemAvailable", available),
+            ("io pressure", io_avg10),
+            ("memory pressure", mem_avg10),
+        )
+        if value is None
+    ]
+    summary = "; ".join(
+        item
+        for item in (
+            f"MemAvailable {available / 1048576:.1f} GB" if available is not None else None,
+            f"IO PSI some avg10 {io_avg10:g}" if io_avg10 is not None else None,
+            f"memory PSI some avg10 {mem_avg10:g}" if mem_avg10 is not None else None,
+        )
+        if item is not None
+    )
     if reasons:
-        return RED, f"RED {'; '.join(reasons)} ({summary})"
+        evidence = f"{summary}; " if summary else ""
+        unreadable = f"; unreadable: {', '.join(missing)}" if missing else ""
+        return RED, f"RED {'; '.join(reasons)} ({evidence.rstrip('; ')}{unreadable})"
+    if missing:
+        return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)} ({summary})"
     return GREEN, f"GREEN {summary}"
 
 
