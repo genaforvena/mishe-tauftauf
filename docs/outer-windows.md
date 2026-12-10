@@ -690,7 +690,12 @@ analysis coverage at least 10 points lower, the stale line adds
 `mic capture N%, analysis N% (analysis behind)`: a slow transcriber can leave
 the newest analysed row old while the microphone is still capturing. Both cases
 stay UNKNOWN, and the clause is omitted when the status file is stale, absent or
-does not show that gap. This is separate from the `LISTENER` line in the
+does not show that gap. When a household stop is active (`audio-suspend.json`
+holds a future `until`), the stale line instead adds `capture suspended by a
+household stop until HH:MMZ`: the listener records the stop but writes no
+analysed rows while it holds, so the row age alone would read like a dead
+listener. An expired or unreadable stop record adds nothing and the line stays
+the plain UNKNOWN. This is separate from the `LISTENER` line in the
 `senses` window above, which is the listener process's own heartbeat; neither
 draws audio content.
 

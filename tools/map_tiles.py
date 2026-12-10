@@ -1907,6 +1907,25 @@ def audio_stall_clause(site, now):
         round(captured * 100), round(analysed * 100))
 
 
+def audio_suspend_clause(site, now):
+    """Name an active household stop: a stale listener row then has a known cause, not a stall.
+
+    The listener records suspension but writes no analysed rows while stopped, so a
+    reader of the map cannot tell a stop from a dead listener by the row age alone
+    (2026-12-10 22:1xZ: status SUSPENDED until 22:43Z, newest row ~26 min old).
+    """
+    path = os.path.join(site, "spatial", "work", "household", "audio-suspend.json")
+    try:
+        with open(path, "rb") as fh:
+            until = float(json.load(fh)["until"])
+    except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):
+        return ""  # unreadable: the row age already reads UNKNOWN; do not claim a stop
+    if not until > now.timestamp():
+        return ""
+    return "; capture suspended by a household stop until %s" % time.strftime(
+        "%H:%MZ", time.gmtime(until))
+
+
 def audio_room_line(site, now):
     """Newest living-room speech and listener row as derived ages, or UNKNOWN; no transcript text."""
     path = os.path.join(site, "spatial", "work", "household", "audio.jsonl")
@@ -1947,7 +1966,8 @@ def audio_room_line(site, now):
             hints += 1
     age = None if newest is None else now.timestamp() - newest
     if age is None or age < -60 or age > AUDIO_FRESH_S:
-        return "audio livingroom UNKNOWN (no fresh listener row%s)" % audio_stall_clause(site, now)
+        return "audio livingroom UNKNOWN (no fresh listener row%s%s)" % (
+            audio_suspend_clause(site, now), audio_stall_clause(site, now))
     if oldest is None:
         return "audio livingroom UNKNOWN (no dated listener row)"
     rhythm = "; " + hint_count_clause(path, now)

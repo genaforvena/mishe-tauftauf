@@ -1871,6 +1871,23 @@ def test_audio_line_stale_row_without_fresh_listener_stays_plain(tmp_path):
         assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
 
 
+def test_audio_line_names_an_active_household_stop(tmp_path):
+    # A stop writes no listener rows, so a stale row alone reads like a dead listener.
+    t = NOW.timestamp()
+    site = _audio_site(tmp_path, [{"t": t - 1500, "room": "livingroom", "status": "NO_HINT"}])
+    hh = Path(site) / "spatial" / "work" / "household"
+    until = t + 1800
+    (hh / "audio-suspend.json").write_text(json.dumps({"until": until, "reason": "stop"}))
+    line = mt.audio_room_line(site, NOW)
+    assert line.startswith("audio livingroom UNKNOWN (no fresh listener row; capture suspended")
+    assert "until %s" % time.strftime("%H:%MZ", time.gmtime(until)) in line
+    # Counterexample: an expired stop is not an explanation, and an unreadable record is
+    # not evidence of one either.
+    for doc in ({"until": t - 1}, {"until": "later"}, {}):
+        (hh / "audio-suspend.json").write_text(json.dumps(doc))
+        assert mt.audio_room_line(site, NOW) == "audio livingroom UNKNOWN (no fresh listener row)"
+
+
 def test_audio_line_names_measured_row_spacing_for_a_slow_cycle(tmp_path):
     # Row t is the segment start and rows appear only when a cycle ends, so a 100 s age
     # with rows 90 s apart is one slow cycle; without the spacing a reader cannot tell
