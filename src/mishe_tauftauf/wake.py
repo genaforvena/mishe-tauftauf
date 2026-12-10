@@ -197,10 +197,14 @@ def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
             if change is not None:
                 # Persist even when the change raises: a start accepted before the failure is real
                 # evidence and must not be lost (review of 906a146e: a later exception dropped it).
+                # Unsynced on purpose: the fsync can block for the whole root-filesystem stall while
+                # every peer waits on this lock (2026-12-10 15:44-15:46Z, 21.6 s stalls, 54 timeouts).
+                # The rename is atomic; only a power loss could drop the last record, and the ledger
+                # is spacing state a later pass rewrites, not accepted evidence.
                 try:
                     change(ledger)
                 finally:
-                    write_json(path, ledger)
+                    write_json(path, ledger, fsync=False)
             return ledger
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
@@ -239,7 +243,7 @@ def _start_once(home, ledger: dict, role: str, starter, clock) -> tuple[str, flo
     if last is not None and request_at - float(last) < START_SPACING_SECONDS:
         return "wait", START_SPACING_SECONDS - (request_at - float(last))
     ledger[role] = request_at + START_WRITE_AHEAD_SECONDS
-    write_json(Path(home) / START_LEDGER, ledger)
+    write_json(Path(home) / START_LEDGER, ledger, fsync=False)  # see _ledger_update
     return "start", ledger[role]
 
 

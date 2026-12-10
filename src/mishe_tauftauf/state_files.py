@@ -43,8 +43,15 @@ def read_json_lines(path: Path) -> list:
     return rows
 
 
-def write_json(path: Path, payload) -> None:
-    """Replace ``path`` atomically; a crash leaves the old or the new file."""
+def write_json(path: Path, payload, *, fsync: bool = True) -> None:
+    """Replace ``path`` atomically; a crash leaves the old or the new file.
+
+    ``fsync=False`` skips the file and directory sync for state a later pass rewrites or
+    reads tolerantly (the wake start ledger): each sync can block for the whole
+    root-filesystem stall, and a caller inside a shared lock pays that stall for every peer
+    (2026-12-10 15:44-15:46Z: 21.6 s fsync stalls and 54 processes timing out on the ledger
+    lock in three minutes). The rename stays atomic.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
                                          prefix=f".{path.name}.", delete=False)
@@ -52,7 +59,8 @@ def write_json(path: Path, payload) -> None:
         with handle:
             json.dump(payload, handle, sort_keys=True)
             handle.flush()
-            os.fsync(handle.fileno())
+            if fsync:
+                os.fsync(handle.fileno())
         os.replace(handle.name, path)
     except BaseException:
         try:

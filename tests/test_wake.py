@@ -952,3 +952,22 @@ def test_contended_lock_settles_against_the_request_time_read_under_the_lock(hom
 
     assert wake._start(home, "genome", lambda _role: True, contended())[0] == "start"
     assert json.loads(path.read_text())["genome"] == NOW + 10
+
+
+def test_ledger_writes_do_not_fsync_under_the_shared_lock(home, monkeypatch):
+    # 2026-12-10 15:44-15:46Z: 54 processes timed out on the start ledger lock in three minutes
+    # while root-filesystem fsync stalls reached 21.6 s. The ledger write runs inside the lock,
+    # so each sync paid the stall for every waiting peer. The ledger must stay unsynced;
+    # other state files keep their durable default.
+    synced = []
+    real_fsync = wake.os.fsync
+    monkeypatch.setattr(wake.os, "fsync", lambda fd: (synced.append(fd), real_fsync(fd))[1])
+
+    wake.record_wake_start(home, "genome", now=NOW)
+    assert wake._start(home, "genome", lambda _role: True, lambda: NOW + 200)[0] == "start"
+    assert synced == []
+    assert json.loads((home / wake.START_LEDGER).read_text())["genome"] == NOW + 200
+
+    from mishe_tauftauf.state_files import write_json
+    write_json(home / "durable.json", {"kept": True})
+    assert len(synced) == 1
