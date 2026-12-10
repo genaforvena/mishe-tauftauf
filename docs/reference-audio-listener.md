@@ -5,7 +5,14 @@ The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#sig
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
-rather than sampling. Each segment's text is checked for the hint word and for
+rather than sampling. Russian speech is transcribed by GigaAM
+(`tools/gigaam_worker.py`, one resident CPU process, model in
+`~/.mesh/models/gigaam-v2-ctc-onnx/`). Whisper's small `base` model runs only
+when GigaAM heard nothing, for English, or when GigaAM is unavailable; its
+Russian is poor, and each audio row names the `engine` used so a fallback shows.
+English spoken in the room can come out as Russian-looking text. Far-field
+speech from one microphone is often garbled by either engine, so read the
+transcript as a rough hint, not a record. Each segment's text is checked for the hint word and for
 a spoken stop. Beside that, the transcript store keeps the text of every
 segment that passed its gates, hint or not, as timestamp and text only (no
 speaker, room or audio) in a private day file,
@@ -23,5 +30,5 @@ UNKNOWN otherwise, so it never reads GREEN without delivery.
 Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
-not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run because one
-could not keep up with the 7-second hop (measured median: 12.7 s per segment).
+not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run; one could
+not keep up with the 7-second hop while Whisper did every segment (median 12.7 s per segment).
