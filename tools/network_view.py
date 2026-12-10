@@ -31,6 +31,9 @@ ROUTER_EVERY_S = 60
 SLOW_WEB_MS = 1500
 SPIKE_WEB_MS = 1000  # a single probe over this is a spike worth counting beside the median
 SLOW_DNS_MS = 500
+DNS_SLOW_RATIO = 1.5   # the newest lookup this many times the earlier median is named as slow
+DNS_BASELINE_MIN = 60  # earlier answered lookups needed before "usual" means anything
+DNS_RECENT_EXCLUDE = 5 # newest lookups left out of the baseline so a slowdown cannot set its own usual
 SPEED_USUAL_RATIO = 1.10    # within 10% of the earlier nights' median counts as "about usual"
 SPEED_BASELINE_NIGHTS = 14  # measured nights the SPEED and UPLOAD lines compare against
 
@@ -1645,11 +1648,35 @@ def dns_line(data):
     The probe's curl `%{time_connect}` (the source of "reaching the site" in `phase_line`) counts name
     lookup as well as the TCP connect, while this is one separate, freshly measured lookup. A cached
     answer makes the connect's lookup far quicker, so the smaller number below is not a contradiction.
+
+    The absolute SLOW_DNS_MS bar cannot see the usual case getting worse: on 2026-12-10 the cold lookup
+    sat at ~380 ms (5x the ~70 ms usual) for minutes at a time, and three hours of ~366 ms on 12-09,
+    all below it. So the newest lookup is also compared with the median of the earlier loaded rows
+    (recent ones left out so the slowdown cannot set its own baseline), and a 1.5x or more increase is
+    named beside the usual figure.
     """
     vals = [r.get("dns_ms") for r in data]
     now = f"{vals[-1]:.0f} ms" if vals and vals[-1] is not None else "UNKNOWN"
-    return (f"  {'DNS lookup':<22}{now:>10}  {spark(vals)}"
-            f"  (the connect time below includes a lookup; cached answers are faster); {probe_sample_age(data)}")
+    note = ""
+    answered = [r["dns_ms"] for r in data if r.get("dns_ms") is not None]
+    base = answered[:-DNS_RECENT_EXCLUDE]
+    if len(base) >= DNS_BASELINE_MIN and len(answered) > DNS_RECENT_EXCLUDE:
+        typical = statistics.median(base)
+        if typical and answered[-1] / typical >= DNS_SLOW_RATIO:
+            note = f"; {answered[-1] / typical:.1f}x usual {typical:.0f} ms"
+    tail = f"cached answers are faster{note}"
+    age = probe_sample_age(data)
+    prefix = f"  {'DNS lookup':<22}{now:>10}  "
+    # The pane is 172 columns and a wrapped line is unreadable: try the full explanation on the full
+    # sparkline, then shorter ones, then a narrower sparkline, before ever dropping the slowdown note.
+    for width, explain in ((40, "the connect time below includes a lookup; "),
+                           (40, "the connect below includes a lookup; "),
+                           (40, "connect below includes a lookup; "), (40, ""),
+                           (28, "the connect below includes a lookup; ")):
+        line = f"{prefix}{spark(vals, width)}  ({explain}{tail}); {age}"
+        if len(line) <= 172:
+            return line
+    return f"{prefix}{spark(vals, 28)}  ({tail}); {age}"
 
 
 def web_sample(row):

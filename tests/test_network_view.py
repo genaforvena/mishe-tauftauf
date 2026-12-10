@@ -1097,6 +1097,24 @@ def test_dns_line_is_unknown_when_the_probe_did_not_measure_lookup_time():
     assert "cached answers are faster" in line
 
 
+def test_dns_line_names_a_lookup_far_above_the_earlier_median_even_below_the_absolute_bar():
+    """~380 ms is 5x the usual ~70 ms but under SLOW_DNS_MS, so the absolute bar alone stays quiet."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    data = [{"dns_ms": 70.0} for _ in range(80)] + [{"at": at, "dns_ms": 380.0}]
+    line = view.dns_line(data)
+    assert "5.4x usual 70 ms" in line
+    assert len(line) <= 172
+
+
+def test_dns_line_keeps_quiet_when_the_newest_lookup_is_about_usual():
+    data = [{"dns_ms": 70.0} for _ in range(80)] + [{"dns_ms": 72.0}]
+    assert "usual" not in view.dns_line(data)
+
+
+def test_dns_line_does_not_compare_before_it_has_a_baseline():
+    assert "usual" not in view.dns_line([{"dns_ms": 70.0}, {"dns_ms": 380.0}])
+
+
 def test_phase_line_splits_reaching_the_site_from_the_handshake():
     line = view.phase_line([_fresh_phase_row(70.0, 900.0)])
     assert "reaching the site 70 ms" in line and "secure handshake 830 ms" in line
