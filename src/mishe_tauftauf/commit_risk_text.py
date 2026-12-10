@@ -181,6 +181,18 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/signal_samples\.py\Z")),
     ("ordinary", re.compile(r"^research/field-review/field_review\.py\Z")),
     ("delivery-path", re.compile(r"^tools/root-migration-verify-copy\.sh\Z")),
+    # Two paths of the daily household digest, replayed 2026-12-10 from the
+    # 2 727-row ledger. src/mishe_tauftauf/text_around_us.py had 3 decided model
+    # answers, all `ordinary` (0.98/0.98/0.79): the pure core of the text store and
+    # digest, which writes only its private transcript directory and the
+    # household's suspend file, never a router, guard, pin or wake state.
+    # tools/text_around_us_digest.py appears in no decided row yet, so its rule is
+    # the reader's own: it is the CLI wrapper that prints or sends that digest.
+    # Full-ledger replay of the src rule: 0 System 0 flips, 2 model rows newly
+    # settled, 0 disagreements. Exact files, not a family: the listener wiring
+    # beside them stays residual.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/text_around_us\.py\Z")),
+    ("ordinary", re.compile(r"^tools/text_around_us_digest\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

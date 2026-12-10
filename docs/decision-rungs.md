@@ -48,6 +48,13 @@ commits and 0 disagreements, and drops the uncovered two-row candidate count fro
 model on purpose, because it verifies the `mishe-unit-paths` binary against a recorded
 sha256 and so touches guard state.
 
+Two more exact `ordinary` rules, replayed 2026-12-10 from the 2727-row ledger:
+`src/mishe_tauftauf/text_around_us.py` (3 unanimous model votes, 0.98/0.98/0.79) and
+`tools/text_around_us_digest.py`. The first settles 2 historical model rows with 0 System 0
+flips and 0 disagreements; the second has no decided row yet and is ruled because it is the
+CLI wrapper that only prints or sends that digest. The module writes its private transcript
+directory and the household suspend file, never a router, guard, pin or wake state.
+
 The final-label recorder takes the full SHA, not an abbreviation:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha FULL-SHA --label LABEL`
 matches rows on the exact string an escalation recorded, so a short SHA is refused even
