@@ -35,7 +35,7 @@ chooses what to do](how-a-mind-chooses.md).
 | **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
 | **signal** | A named reading a script keeps current: GREEN, RED or UNKNOWN, with a reason | `ci`, `disk-budget` |
 | **duty** | The periodic check that writes a signal | the `ci` duty |
-| **delivery** | The separate step that makes a checked commit the one the plant runs | moving the `runtime/current` pin |
+| **delivery** | The separate step that makes a checked commit the one the plant runs | moving the `runtime/current` pin (the link that names the release the plant runs) |
 
 For example, a check that reports a new problem can change a signal and wake a role that follows it.
 The mind investigates, records findings on its wall and may make a checked commit. Delivery is
