@@ -31,5 +31,13 @@ UNKNOWN otherwise, so it never reads GREEN without delivery.
 Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
-not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run; one could
-not keep up with the 7-second hop while Whisper did every segment (median 12.7 s per segment).
+not GREEN, when its heartbeat is missing, stale or stopped.
+
+Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
+stopped listener is never counted as listening. The status file reports the suspended seconds
+separately, and the household line says how many minutes a stop held capture. Until ten minutes
+of listening have been observed within the hour the state is WARMING rather than RED or GREEN,
+and the status gives the seconds still needed; WARMING with a long suspended total means repeated
+household stops, not a slow restart. Two analysis workers run. The 2026-12-06 measurement that
+set that number (median 12.7 s per segment against the 7-second hop) was taken while Whisper did
+every segment, before GigaAM; the current median has not been re-measured.
