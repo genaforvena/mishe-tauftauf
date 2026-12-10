@@ -325,6 +325,11 @@ def retire(home, name: str, *, now: float, reason: str) -> list:
     the history (the reason is kept there). Refuses an empty reason. Subscribers must be checked by
     the caller: a retired name is no longer readable, and its unit's failure hook must not depend on it.
 
+    Also removes the failure incident ``work/incidents/NAME.json`` when one exists: it belongs to the
+    record, and a name registered again later must start a new incident (count 1, a fresh first_seen)
+    instead of inheriting the retired one's history. It is archived under ``work/incidents/retired/``
+    first, never deleted, so the original evidence survives.
+
     Returns the retired entry's subscribers. A subscribed name is watched by the generated wake
     ``.path`` unit of each subscriber, so retiring it leaves a dangling ``PathChanged`` line that
     doctor reports as drift until ``mishe sync`` regenerates the unit: a caller that has a sync
@@ -344,6 +349,11 @@ def retire(home, name: str, *, now: float, reason: str) -> list:
     write_json(_dir(home) / "registry.json", reg)
     for suffix in (".json", ".seen", ".ran", ".detail", ".cause"):
         (_dir(home) / f"{name}{suffix}").unlink(missing_ok=True)
+    incident = Path(home) / "work" / "incidents" / f"{name}.json"
+    if incident.exists():
+        archived = incident.parent / "retired" / f"{name}.{int(now)}.json"
+        archived.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(incident, archived)
     return subscribers
 
 

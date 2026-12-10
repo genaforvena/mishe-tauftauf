@@ -173,6 +173,25 @@ def test_retire_keeps_the_reason_as_given(home, tmp_path):
     assert last["reason"] == "  experiment closed\n"
 
 
+def test_retire_archives_the_failure_incident_so_a_recurrence_starts_fresh(home, tmp_path):
+    # 2026-12-10: an orphan failed- producer signal kept its incident (count 1) after the record was retired;
+    # a later failure of the same unit must not inherit that history as if it were one continuing incident.
+    from mishe_tauftauf.state_files import write_json
+    incident = tmp_path / "work" / "incidents" / "failed-mishe-producer-x-service.json"
+    write_json(incident, {"unit": "mishe-producer-x.service", "count": 3, "first_seen": 900.0, "last_seen": 1000.0})
+    store.register(home, "failed-mishe-producer-x-service", max_age=604800, subscribers=["health"])
+    store.retire(home, "failed-mishe-producer-x-service", now=1100.0, reason="stale record")
+    assert not incident.exists()
+    archived = tmp_path / "work" / "incidents" / "retired" / "failed-mishe-producer-x-service.1100.json"
+    assert json.loads(archived.read_text())["count"] == 3          # evidence kept, not deleted
+
+
+def test_retire_without_an_incident_is_unchanged(home, tmp_path):
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    store.retire(home, "ci", now=1100.0, reason="experiment closed")
+    assert not (tmp_path / "work" / "incidents").exists()
+
+
 def test_retire_needs_a_registered_name_and_a_reason(home):
     with pytest.raises(ValueError):
         store.retire(home, "nope", now=1.0, reason="closed")
