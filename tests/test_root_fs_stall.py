@@ -491,3 +491,35 @@ def test_stall_line_omits_writer_detail_when_the_probe_did_not_record_it():
     stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2 and "root writers" not in lines[0] and "dirty" not in lines[0]
+
+
+def test_stall_line_names_the_processes_inside_the_busiest_unit():
+    # The unit total says which unit; root_write_procs says which process inside it, so the
+    # next cliff can name the engine or tool instead of only "mishe-wake@field-review.service".
+    stall = rec(event="slow", at=NOW - 60, total=8.0,
+                root_write_top=[["mishe-wake@field-review.service", 320_000_000]],
+                root_write_procs=[[582981, 4_200_000], [594967, 2_700_000]])
+    code, lines = mod.evaluate([rec(), stall], NOW)
+    assert code == 2
+    assert "mishe-wake@field-review.service 320.0MB" in lines[0]
+    assert "by pid 582981 4.2MB, 594967 2.7MB" in lines[0]
+
+
+def test_process_totals_sum_across_the_burst_and_keep_the_top_three():
+    rows = [
+        rec(),
+        rec(event="slow", at=NOW - 63, total=8.0, root_write_procs=[[10, 1_000_000], [11, 500_000]]),
+        rec(event="slow", at=NOW - 62, total=9.0, root_write_procs=[[10, 2_000_000], [12, 300_000], [13, 100_000]]),
+    ]
+    code, lines = mod.evaluate(rows, NOW)
+    assert code == 2
+    assert "by pid 10 3.0MB, 11 0.5MB, 12 0.3MB" in lines[0]
+    assert "13" not in lines[0]
+
+
+def test_malformed_process_rows_are_ignored_not_printed():
+    stall = rec(event="slow", at=NOW - 60, total=8.0,
+                root_write_procs=[["not-a-pid", 5], [7], [8, "x"], [9, 1_000_000]])
+    code, lines = mod.evaluate([rec(), stall], NOW)
+    assert code == 2
+    assert "by pid 9 1.0MB" in lines[0] and "not-a-pid" not in lines[0]

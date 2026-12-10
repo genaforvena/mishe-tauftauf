@@ -125,7 +125,10 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     WRITER_ATTRIBUTION_S before the newest stall, because a single interval is one sample
     of a burst; Dirty and Writeback are the newest row in that window that carries them. A named unit
     is a candidate, not proof: page cache can be written back long after the process that
-    dirtied it. Rows written before these fields existed carry neither, so each renders
+    dirtied it. The busiest unit's rows also carry ``root_write_procs`` (pid, bytes), the
+    processes inside it that wrote, so a reader can name the engine or tool, not only the
+    unit; pids are host-local and reused, so they are evidence for the hour's rows, not
+    identity. Rows written before these fields existed carry none, so each renders
     only when present.
     """
     end = max(r["at"] for r in stalls)
@@ -142,6 +145,15 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     if top:
         named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top)
         parts.append(f"root writers over {WRITER_ATTRIBUTION_S:.0f}s {named}")
+    procs: dict[int, float] = {}
+    for row in rows:
+        for item in row.get("root_write_procs") or []:
+            if (isinstance(item, list) and len(item) == 2
+                    and isinstance(item[0], int) and isinstance(item[1], (int, float))):
+                procs[item[0]] = procs.get(item[0], 0) + item[1]
+    top_procs = sorted(procs.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+    if top_procs:
+        parts.append("by pid " + ", ".join(f"{pid} {b / 1e6:.1f}MB" for pid, b in top_procs))
     for row in sorted(rows, key=lambda r: r["at"], reverse=True):
         dirty = row.get("dirty_kb")
         if isinstance(dirty, (int, float)):
