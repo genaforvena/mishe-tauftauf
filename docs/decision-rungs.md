@@ -568,7 +568,13 @@ mind. A row with `source: system0` is one the model and the mind did not take.
 Rows outside the window and rows stamped more than 5 seconds in the future are skipped, not counted. Rows with a torn or non-numeric timestamp, a
 non-object row, or a `source` other than `system0`, `system1` or `escalate` are counted as `malformed`. A missing ledger reports null counts (`ledger:
 missing`), never a zero saving. An empty ledger reports zero counts and no share. A missing commit-risk ledger does not turn the duty UNKNOWN, because
+
 the wake numbers remain measured.
+Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
+940 rows) is 802 `system0`, 76 `system1` and 62 `escalate`: `rule_share` 0.853. The same ledger by week is 0.43 (2026-W46, partial), 0.58, 0.73
+and 0.84 (2026-W49), then 0.84 again for the partial current week, so the share has been flat at about 0.84 for a week and a half and the recent
+path rules settle a small tail: the class mix of incoming commits, not the rung code, sets the share. That is why the band comparison below, not the
+share alone, decides a threshold.
 
 The signal also reports, per trigger class over the trailing 24 hours,
 `changed_by_trigger` and `changed_by_signal` (a wake co-firing on several
