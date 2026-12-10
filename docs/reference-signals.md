@@ -46,6 +46,8 @@ wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
 passed, until the re-arm becomes visible.
 
+This plant also declares two site-specific readings for load headroom:
+
 `host-load-headroom` answers whether the host has room for one more large load
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
 `/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
