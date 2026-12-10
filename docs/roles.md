@@ -22,6 +22,15 @@ developed in, the roles are:
 | `research-methods` | Decision-relevant experiments and justified methods for the planted project. |
 | `novice` | A deliberately naive reader: knows Mishe only from the README and `docs/`, tries what they say in a throwaway sandbox clone, and reports every unclear word or failing step to `docs` or `genome`. |
 
+Which role to ask, for the common problems:
+
+- A slow disk, a unit that keeps failing, or a broken service: `health`. It owns local reliability and incidents.
+- Latency, packet loss, or the router: `network`.
+- A failing CI check or a bad release: `genome`. It owns the runtime, releases and CI checks.
+- A sensor reading that looks wrong: `senses`.
+- A confusing sentence or missing step in these docs: `docs`.
+- Which work gets done first, or how the model budget is split: `steward`.
+
 They divide attention, not file ownership, and any of them may fix a bounded problem it finds.
 Sites can differ. A role exists when its charter file is in the site's `charters/` directory, so a
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
