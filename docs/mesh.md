@@ -127,7 +127,7 @@ The exact rule for each built-in signal is in [the reference for the eight built
 
 The exact rules for the household audio listener are in [its reference](reference-audio-listener.md).
 
-The exact rules for hold, the host guard and revive are in [their reference](reference-hold-guard-revive.md).
+The exact rules for hold, the host guard (the check that enforces the plant's protected limits and can latch it into a hold) and revive are in [their reference](reference-hold-guard-revive.md).
 
 ## Minds and wakes
 
