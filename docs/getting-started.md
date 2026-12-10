@@ -61,7 +61,8 @@ its own (the site this repository is developed in also declares `field-review`, 
 
 ## 3. Choose engines
 
-For a fresh site using Claude Code, keep the default and continue to step 4. An *engine* is the coding-agent CLI a role's wake runs through (defined in full below). Read
+For a fresh site using Claude Code, keep the default and continue to step 4. An *engine* is the coding-agent CLI a
+role's wake runs through (defined in full below). Read
 the rest of this section only if you need another engine or ordered routes.
 
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
