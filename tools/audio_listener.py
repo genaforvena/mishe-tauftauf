@@ -8,8 +8,8 @@ audio is not counted as covered.
 
 Per segment (the gates are not bypassed):
   RMS gate (mesh-whisper-filter --wav) -> Russian: GigaAM (tools/gigaam_worker.py, one resident
-  process); English, only when Russian heard nothing: whisper base. If GigaAM is missing or fails,
-  whisper base does both (rows say which in `engine`, because its Russian is far worse)
+  process). Only if GigaAM is missing or fails does whisper base (ru, then en) run instead (rows
+  say which in `engine`, because whisper base is far worse)
   -> text gate -> the same text feeds the digest store (text_around_us) and hint detection.
 Only hint lines keep text in the audio log. Every row records the language chosen (`lang`).
 
@@ -314,23 +314,26 @@ def hint_match(text: str, vocab: dict):
 def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
     """The one text per segment that feeds both the digest store and hint detection.
 
-    Russian first (GigaAM, or whisper base when GigaAM is unavailable), English (whisper
-    base) only when Russian heard nothing; the text is kept nowhere here. `row` gets the
-    accepted language as `lang`; `engine` is whose answer it is, and for an empty one
-    `whisper-base` only when GigaAM was unavailable.
+    GigaAM decides: when it hears no words the segment has no text. Whisper base (ru, then
+    en) runs only when GigaAM is unavailable. It used to take an English pass whenever
+    GigaAM heard nothing, and so was fed music and noise: it invented sentences and echoed
+    the prompt's "stop listening", which paused capture (2026-12-10). `row` gets the
+    accepted language as `lang` and whose answer it is as `engine`.
     """
     heard = GIGAAM.transcribe(wav)
-    if heard and ah.text_gate(heard).startswith("PASS"):
-        if row is not None:
-            row.update(lang="ru", engine="gigaam")
-        return heard
     if row is not None:
-        row["engine"] = "whisper-base" if heard is None else "gigaam"  # whisper-base: GigaAM failed
-    for lang in ah.LANGS if heard is None else ("en",):
+        row["engine"] = "whisper-base" if heard is None else "gigaam"
+    if heard is not None:
+        if not (heard and ah.text_gate(heard).startswith("PASS")):
+            return ""
+        if row is not None:
+            row["lang"] = "ru"
+        return heard
+    for lang in ah.LANGS:
         text = ah.transcribe(wav, vocab["prompt"], lang, BASE)
         if text and ah.text_gate(text).startswith("PASS"):
             if row is not None:
-                row.update(lang=lang, engine="whisper-base")
+                row["lang"] = lang
             return text
     return ""
 

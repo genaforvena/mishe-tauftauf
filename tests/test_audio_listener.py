@@ -313,16 +313,10 @@ def test_russian_comes_from_gigaam_without_a_whisper_pass(monkeypatch):
     assert calls == [] and row == {"lang": "ru", "engine": "gigaam"}
 
 
-def test_nothing_from_gigaam_leaves_only_the_english_whisper_pass(monkeypatch):
+def test_nothing_from_gigaam_is_no_text_and_no_whisper_guess(monkeypatch):
     calls, row = engines(monkeypatch, "", "stop listening"), {}
-    assert al.transcribe_segment(Path("x.wav"), vocab(), row) == "stop listening"
-    assert calls == ["en"] and row == {"lang": "en", "engine": "whisper-base"}
-
-
-def test_silence_from_both_is_not_reported_as_a_gigaam_failure(monkeypatch):
-    calls, row = engines(monkeypatch, "", ""), {}
     assert al.transcribe_segment(Path("x.wav"), vocab(), row) == ""
-    assert calls == ["en"] and row == {"engine": "gigaam"}
+    assert calls == [] and row == {"engine": "gigaam"}
 
 
 def test_unavailable_gigaam_falls_back_to_both_whisper_passes_and_says_so(monkeypatch):
