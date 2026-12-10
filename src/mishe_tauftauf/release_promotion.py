@@ -478,7 +478,7 @@ def _probe_fields(timeout=30, prefix="mishe"):
     return release_boundary.unit_fields(out)
 
 
-def ensure_dual_probe(home, unit_dir=None):
+def ensure_dual_probe(home, unit_dir=None, prefix=None):
     """The root-fs stall probe runs as the installed unit when one exists, otherwise as the transient it was before.
 
     systemd loads a transient unit (/run/user/...) ahead of an installed file of the same name, so while the
@@ -486,23 +486,29 @@ def ensure_dual_probe(home, unit_dir=None):
     the installed unit. Without an installed unit (revert), start the transient again so the probe never lapses.
     """
     unit_dir = Path(unit_dir) if unit_dir else Path.home() / ".config/systemd/user"
-    durable = unit_dir / DUAL_PROBE
+    # The plant's own probe unit: a plant must never start or stop another plant's probe (a bssh promotion
+    # started the main plant's mishe-dual-probe.service, 2026-12-10). Default: the plant's bound prefix.
+    if prefix is None:
+        from .plant_lock import site_prefix
+        prefix = site_prefix(Path(home)) or "mishe"
+    unit = dual_probe_unit(prefix)
+    durable = unit_dir / unit
     if durable.is_file():
-        fields = _probe_fields()
+        fields = _probe_fields(prefix=prefix)
         if fields.get("FragmentPath") != str(durable):
             if not release_boundary.is_transient_fragment(fields.get("FragmentPath", "")):
                 raise RuntimeError(f"root-fs probe fragment UNKNOWN: {fields}")
-            subprocess.run(["systemctl", "--user", "stop", DUAL_PROBE], check=True, capture_output=True, timeout=60)
+            subprocess.run(["systemctl", "--user", "stop", unit], check=True, capture_output=True, timeout=60)
             reload_units()
-        subprocess.run(["systemctl", "--user", "enable", DUAL_PROBE], check=True, capture_output=True, timeout=30)
-        subprocess.run(["systemctl", "--user", "start", DUAL_PROBE], check=True, capture_output=True, timeout=60)
-        fields = _probe_fields()
+        subprocess.run(["systemctl", "--user", "enable", unit], check=True, capture_output=True, timeout=30)
+        subprocess.run(["systemctl", "--user", "start", unit], check=True, capture_output=True, timeout=60)
+        fields = _probe_fields(prefix=prefix)
         if fields.get("FragmentPath") != str(durable) or fields.get("ActiveState") != "active":
             raise RuntimeError(f"root-fs probe not running from its installed unit: {fields}")
         return "installed"
-    if _probe_fields().get("ActiveState") != "active":
+    if _probe_fields(prefix=prefix).get("ActiveState") != "active":
         script = Path(home) / "operator" / "dual_probe.py"
-        subprocess.run(["systemd-run", "--user", "--collect", f"--unit={DUAL_PROBE}", "--slice=mishe-plants.slice",
+        subprocess.run(["systemd-run", "--user", "--collect", f"--unit={unit}", "--slice=mishe-plants.slice",
                         "--property=Restart=always", "--property=RestartSec=60",
                         f"--working-directory={Path(home) / 'operator'}", "--setenv=MISHE_WORKLOAD_SLICE=mishe-plants.slice",
                         "/usr/bin/python3", str(script)], check=True, capture_output=True, timeout=60)

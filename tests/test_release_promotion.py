@@ -1870,7 +1870,7 @@ def no_real_systemd_run(monkeypatch):
 
 def _systemctl_recorder(monkeypatch, states):
     calls = []
-    monkeypatch.setattr(p, "_probe_fields", lambda: states.pop(0))
+    monkeypatch.setattr(p, "_probe_fields", lambda **kw: states.pop(0))
     monkeypatch.setattr(p.subprocess, "run", lambda argv, **k: calls.append(" ".join(argv)))
     return calls
 
@@ -1891,6 +1891,24 @@ def test_installed_probe_already_loaded_is_only_started(tmp_path, monkeypatch):
                                               dict(FragmentPath=str(durable), ActiveState="active")])
     assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir) == "installed"
     assert not any("daemon-reload" in c or "stop " in c for c in calls)
+
+
+def test_plant_prefix_probe_never_touches_the_main_probe(tmp_path, monkeypatch):
+    # A bssh promotion once started mishe-dual-probe.service with the default name (2026-12-10).
+    unit_dir = tmp_path / "units"; unit_dir.mkdir(); durable = unit_dir / "bssh-dual-probe.service"; durable.write_text("unit")
+    calls = _systemctl_recorder(monkeypatch, [dict(FragmentPath=str(durable), ActiveState="active"),
+                                              dict(FragmentPath=str(durable), ActiveState="active")])
+    assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir, prefix="bssh") == "installed"
+    assert calls and all("bssh-dual-probe.service" in c for c in calls)
+    assert not any("mishe-dual-probe" in c for c in calls)
+
+
+def test_plant_prefix_transient_is_named_for_its_plant(tmp_path, monkeypatch):
+    unit_dir = tmp_path / "units"; unit_dir.mkdir()
+    calls = _systemctl_recorder(monkeypatch, [dict(FragmentPath="", ActiveState="inactive")])
+    assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir, prefix="bssh") == "transient"
+    assert any("--unit=bssh-dual-probe.service" in c for c in calls)
+    assert not any("mishe-dual-probe" in c for c in calls)
 
 
 def test_unknown_probe_fragment_is_refused_not_guessed(tmp_path, monkeypatch):
