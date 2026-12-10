@@ -274,6 +274,20 @@ def test_in_flight_activation_accepts_the_pin_after_the_flip(tmp_path, capsys):
     assert code == 0 and "activating" in output.out
 
 
+@pytest.mark.parametrize("phase", ["checking", "waiting-for-wakes", "activating"])
+def test_an_orphaned_running_record_is_unknown_once_the_pin_moved_past_it(tmp_path, capsys, phase):
+    # The pin names a later release than this record's candidate and previous: the record is orphaned.
+    orphan = _rec(phase, sha="c" * 40, previous="b" * 40, created_at=NOW - 300)
+    code, output = _run(_site(tmp_path, [orphan], pointer=SHA), capsys)
+    assert code == 3
+    assert "neither its candidate nor its previous release; the record is orphaned" in output.err
+
+
+def test_a_running_record_whose_pin_is_its_previous_release_stays_green(tmp_path, capsys):
+    running = _rec("waiting-for-wakes", sha="c" * 40, previous=SHA, created_at=NOW - 300, waiting_since=NOW - 60)
+    assert _run(_site(tmp_path, [running], pointer=SHA), capsys)[0] == 0
+
+
 def test_a_long_check_does_not_age_the_wait_that_follows_it(tmp_path, capsys):
     """The check stage can take 25 min and a healthy wait for the dispatch lock 50 more.
 

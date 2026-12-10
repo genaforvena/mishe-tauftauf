@@ -285,6 +285,14 @@ def main(argv=None):
             print(f"pin-delivery: {status} but runtime/current is unusable: {exc}", file=sys.stderr)
             return 3
         # While a promotion runs, the previous release or the candidate may be the live one.
+        # A running record whose pin is neither its candidate nor its previous release was
+        # orphaned: a later promotion moved the pin past it (2026-12-10, record 2a85a8d1 stayed
+        # "activating" for 30 min while runtime/current named 81cd7551). Newest-record GREEN is then false.
+        previous = record.get("previous")
+        if phase in RUNNING and isinstance(previous, str) and previous and target.name not in (record.get("sha"), previous):
+            print(f"pin-delivery: promotion of {sha} is {phase} but runtime/current names {target.name[:8]}, "
+                  f"neither its candidate nor its previous release; the record is orphaned", file=sys.stderr)
+            return 3
         if phase == "delivered" and target.name != record.get("sha"):
             print(f"pin-delivery: {sha} is recorded delivered but runtime/current names {target.name[:8]}", file=sys.stderr)
             return 3
