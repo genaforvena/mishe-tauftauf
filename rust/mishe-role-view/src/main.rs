@@ -722,6 +722,10 @@ fn main() -> io::Result<()> {
     let mut size: Option<u64> = None;
     let mut start: u64 = 1;
     let mut home: Option<String> = None;
+    // `--timings` prints opt-in phase timings to stderr (never stdout, which is
+    // the contract): verification, fold, flush, the second pass and the digest.
+    // Off by default so a live caller pays nothing for the clock reads.
+    let mut timings = false;
     let mut i = 3;
     while i < args.len() {
         match args[i].as_str() {
@@ -741,6 +745,7 @@ fn main() -> io::Result<()> {
                 i += 1;
                 home = Some(args.get(i).expect("--home value").clone());
             }
+            "--timings" => timings = true,
             _ => {}
         }
         i += 1;
@@ -763,6 +768,8 @@ fn main() -> io::Result<()> {
     let mut count = 0usize;
     let mut wanted: std::collections::HashSet<usize> = std::collections::HashSet::new();
     let mut by_index: HashMap<usize, Entry> = HashMap::new();
+    let mut verify_ns = 0u128;
+    let mut fold_ns = 0u128;
     while {
         if let Some(end) = end {
             use std::io::Seek;
@@ -775,6 +782,7 @@ fn main() -> io::Result<()> {
             Some(e) => {
                 let index = (start - 1) as usize + count;
                 if let Some(pass) = pass.as_mut() {
+                    let t = timings.then(std::time::Instant::now);
                     let (decision, _) = pass
                         .entry(&mishe_records::Entry { sequence: e.sequence, body: e.body.clone() })
                         .map_err(records_error)?;
@@ -785,16 +793,32 @@ fn main() -> io::Result<()> {
                     };
                     decisions[slot] += 1;
                     pass.advance().map_err(records_error)?;
+                    if let Some(t) = t {
+                        verify_ns += t.elapsed().as_nanos();
+                    }
                 }
+                let t = timings.then(std::time::Instant::now);
                 fold_entry(&mut row, &e, index, &role);
+                if let Some(t) = t {
+                    fold_ns += t.elapsed().as_nanos();
+                }
                 count += 1;
             }
             None => break,
         }
     }
-    if let Some(pass) = pass.as_mut() {
-        pass.flush().map_err(records_error)?;
-    }
+    let flush_ns = match (timings, pass.as_mut()) {
+        (true, Some(pass)) => {
+            let t = std::time::Instant::now();
+            pass.flush().map_err(records_error)?;
+            Some(t.elapsed().as_nanos())
+        }
+        (_, Some(pass)) => {
+            pass.flush().map_err(records_error)?;
+            None
+        }
+        (_, None) => None,
+    };
     drop(reader);
     let view = role_view(&row);
     // The digest covers only the view entries, in view order. Re-read the tape
@@ -802,6 +826,7 @@ fn main() -> io::Result<()> {
     // hash exactly as the retained-entries version did.
     wanted.extend(view.iter().copied());
     by_index.reserve(view.len());
+    let second_start = timings.then(std::time::Instant::now);
     let mut reader = open(tape)?;
     if offset > 0 {
         use std::io::Seek;
@@ -826,9 +851,22 @@ fn main() -> io::Result<()> {
             None => break,
         }
     }
+    let second_pass_ns = second_start.map(|t| t.elapsed().as_nanos());
+    let digest_start = timings.then(std::time::Instant::now);
     let mut h = 0xcbf29ce484222325u64;
     for i in &view {
         h = entry_digest(h, by_index.get(i).expect("view index was read in the second pass"));
+    }
+    let digest_ns = digest_start.map(|t| t.elapsed().as_nanos());
+    if timings {
+        eprintln!(
+            "timings verify_ns={} fold_ns={} flush_ns={} second_pass_ns={} digest_ns={}",
+            verify_ns,
+            fold_ns,
+            flush_ns.unwrap_or(0),
+            second_pass_ns.unwrap_or(0),
+            digest_ns.unwrap_or(0)
+        );
     }
     let verify_summary = if pass.is_some() {
         format!(" verified={} decisions={}/{}/{}", decisions[0] + decisions[1],

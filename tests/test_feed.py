@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 import time
+import subprocess
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -1008,6 +1009,41 @@ class ReadTextTailTest(unittest.TestCase):
 
     def test_missing_file_reads_as_empty(self):
         self.assertEqual(feed_module.read_text_tail(self.directory / "absent.log", 10), "")
+
+    @requires_tape_binary
+    def test_role_view_timings_are_opt_in_and_leave_stdout_unchanged(self):
+        # `--timings` exists to attribute the fold's cost to a phase. It must
+        # never change what the caller reads: stdout is the contract (`--view`
+        # headers and bodies), the timings go to stderr, and without the flag
+        # stderr stays empty.
+        binary = os.environ.get("MISHE_ROLE_VIEW_BIN")
+        if not binary:
+            self.skipTest("mishe-role-view not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            feed.append("operator", "[dm] to=health\nfirst")
+            feed.append("sensor/noise", "noise")
+            data = feed.read_bytes()
+            path = Path(directory) / "tape.log"
+            path.write_bytes(data)
+            runs = {}
+            for flag in ((), ("--timings",)):
+                proc = subprocess.run(
+                    [binary, str(path), "health", "--view", "--start", "1",
+                     "--offset", "0", "--size", str(len(data)), *flag],
+                    stdin=subprocess.DEVNULL, capture_output=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+                runs[flag] = proc
+            self.assertEqual(runs[()].stdout, runs[("--timings",)].stdout)
+            self.assertEqual(runs[()].stderr, b"")
+            timings = runs[("--timings",)].stderr.decode("ascii")
+            self.assertTrue(timings.startswith("timings "), timings)
+            fields = dict(part.split("=", 1) for part in timings.split()[1:])
+            self.assertEqual(
+                sorted(fields),
+                ["digest_ns", "flush_ns", "fold_ns", "second_pass_ns", "verify_ns"])
+            for value in fields.values():
+                self.assertGreaterEqual(int(value), 0)
 
 
 @pytest.mark.parametrize("record_text", ["[]", "1", '"sha"', "null"])
