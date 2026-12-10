@@ -209,13 +209,22 @@ def subject_label(subject: str) -> str | None:
 
 
 def changed_paths(repo, sha: str) -> tuple[str, list[str]]:
-    """Return ``(subject, changed paths)`` for one commit."""
+    """Return ``(subject, changed paths)`` for one commit.
+
+    A merge has no diff against HEAD alone, so plain ``git show --name-only``
+    printed nothing and the merge was escalated to the model with no evidence
+    (ledger 5901e2cc5). ``-m`` shows the diff against each parent; the union is
+    the path set the merge could have introduced. On 5901e2cc5 the first-parent
+    diff is empty (the merge kept the first parent's tree) and the second
+    parent's diff holds all five paths, so a first-parent-only read would stay
+    pathless. Duplicates across parents are dropped, keeping first-seen order.
+    """
     subject = subprocess.run(["git", "-C", str(repo), "show", "-s", "--format=%s", sha], check=True,
                              capture_output=True, text=True).stdout.strip()
     # -z keeps paths with spaces or newlines intact; split on NUL, not whitespace.
-    files = subprocess.run(["git", "-C", str(repo), "show", "-z", "--format=", "--name-only", sha], check=True,
-                           capture_output=True, text=True).stdout.split("\0")
-    return subject, [path for path in files if path]
+    files = subprocess.run(["git", "-C", str(repo), "show", "-m", "-z", "--format=", "--name-only", sha],
+                           check=True, capture_output=True, text=True).stdout.split("\0")
+    return subject, list(dict.fromkeys(path for path in files if path))
 
 
 def recent_shas(repo, count: int) -> list[str]:

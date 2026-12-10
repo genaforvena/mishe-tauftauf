@@ -367,6 +367,23 @@ class RecordNewTest(unittest.TestCase):
             cr.classify = original
         self.assertEqual(len(cr.recorded_shas(self.home)), 0)
 
+    def test_a_merge_reads_the_paths_of_both_parents(self):
+        # A merge has no diff against HEAD alone, so git show --name-only printed
+        # nothing and the merge was escalated with n_paths 0 (ledger 5901e2cc5).
+        self.git("checkout", "-q", "-b", "side")
+        self._commit(["src/mishe_tauftauf/budget_producer.py"], "side: residual path")
+        side = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "-q", "-")
+        self._commit(["tools/merge_probe.py"], "tools: main moves")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge side into main", side)
+        sha = self.git("rev-parse", "HEAD").strip()
+        subject, paths = cr.changed_paths(self.repo, sha)
+        self.assertEqual(subject, "Merge side into main")
+        # Each parent contributes its own diff; the merge introduced both paths.
+        self.assertEqual(sorted(paths),
+                         ["src/mishe_tauftauf/budget_producer.py", "tools/merge_probe.py"])
+        self.assertEqual(len(paths), len(set(paths)))
+
 
 class AdvisoryDutyTest(unittest.TestCase):
     """The duty's observation: UNKNOWN only for a missing provider or a service failing with cap room."""

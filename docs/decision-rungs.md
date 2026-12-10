@@ -229,7 +229,7 @@ rows. Other reasons to leave a file with the model (an engine shim holding a
 different proposal, or decided rows with no recorded confidence) still need a
 mind's judgment.
 
-Escalations and pathless merges contribute no votes. A missing commit from a
+Escalations contribute no votes. A merge used to contribute none either: `git show --name-only` prints nothing for a merge, so `changed_paths` saw an empty path set and the merge went to the model with no evidence (three ledger rows, `5901e2cc5`, `91599159e`, `905972e59`). It now reads `-m`, the diff against each parent, and keeps the union: each parent's diff is what that side of the merge introduced, and on `5901e2cc5` the first-parent diff alone is empty. A missing commit from a
 decided model row makes the replay UNKNOWN. Earlier on 2026-11-30 the replay
 read 359 decided rows over 343 paths and found zero candidates; a later pass
 that day read 361 decided rows and found `tools/delivery_view.py` (3 votes, all
