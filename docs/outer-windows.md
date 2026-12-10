@@ -106,9 +106,9 @@ Read the current dispatch and later yield receipts to establish recovery separat
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
 turns with no visible prose, at least 30% of those turns repeating an earlier tool call, and no yield
 command or completion receipt. A separate hit names every active stream that has run 25 minutes with
-no yield command or completion receipt, whatever its prose: it reports the assistant turns, prose
-characters and repeated tool calls so a reader can judge progress from the counts instead of the
-length alone.
+no yield command or completion receipt and no prose: over the receipts to 2026-12-10, of streams
+with 20 or more turns, 597 yielded and 594 of those carried prose, while 50 of 70 hard-cap cuts
+wrote none, so a long wake that writes anything is not the shape that ends cut.
 A wake doing distinct work is busy, not looping: on 2026-12-08 the
 field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
 128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
@@ -122,18 +122,7 @@ The prose gap is still common on hard-cap cuts: in the 24 h of cut streams to 20
 of 23 hard-cap cuts wrote no prose at all (mistral-large 4 of 8, nemotron 4 of 4, minimax 3 of 3,
 inkling 5 of 6, step-5-preview 1 of 2), which is why a repeating tail without a yield stays an early
 warning rather than a failure verdict. Its completion receipt clears it from the next signal
-reading. The detector also warns when a recently
-written stream belongs to a wake at least 25 minutes old with no yield command or completion receipt.
-That is an early warning ahead of that candidate's hard cap; this site's route table currently ranges
-from 2100 to 4200 seconds. The hit names the stream's assistant turns, prose characters and repeated
-tool calls, because length alone does not separate a busy wake from a loop: over the 72 h of receipts
-to 2026-12-08 20:00Z, 97 wakes ran 25 min or more and 68 yielded (every scanned yielding stream had
-prose and none repeated calls), while 17 of the 28 cut ones wrote no prose. A RED alone does not mean
-the long investigation is wasted. What separates the classes is the repeat share and the duration:
-in the newest 72 h (to 2026-12-09 08:45Z) all 7 wakes cut at the 70-min route cap had no prose and
-no repeated calls, while the prose-free streams that did loop repeated a third or more of their
-turns; three prose-free wakes still yielded, so prose alone is never the verdict. A missing or
-invalid start time on such an active non-overflowing stream is UNKNOWN.
+reading. A missing or invalid start time on such an active non-overflowing stream is UNKNOWN.
 
 `route-burn` reads the same discards over a 24-hour window instead of two hours and asks which
 candidate is burning whole engine slots. `wake-waste` reports its highest-ranked candidate and

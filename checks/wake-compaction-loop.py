@@ -212,7 +212,13 @@ def evaluate(wakes_dir, now):
             if age <= ACTIVE_S and not overflowing and started_at is None:
                 unavailable.append(f"{key}: active wake start time is missing or invalid")
                 continue
-            long_active = age <= ACTIVE_S and started_at is not None and now - started_at >= LONG_WAKE_S
+            # Prose is the measured separator for a long wake, not length: over the receipts to
+            # 2026-12-10, of streams with 20+ turns, 597 yielded and 594 of those carried prose,
+            # while 50 of 70 hard-cap cuts wrote none. A long wake that writes prose asks the
+            # reader to re-read a healthy investigation every 25 min; a long silent one is the
+            # shape that ends cut.
+            long_active = (age <= ACTIVE_S and started_at is not None
+                           and now - started_at >= LONG_WAKE_S and prose_chars == 0)
             tool_only_loop = (bool(engine) and assistant_turns >= TOOL_ONLY_TURNS
                               and prose_chars == 0
                               and repeated_calls >= REPEAT_FRACTION * assistant_turns)
@@ -240,11 +246,10 @@ def evaluate(wakes_dir, now):
             elif overflowing:
                 hits.append(f"{wake}: {counts}")
             elif elapsed >= LONG_WAKE_S:
-                # 72 h of receipts: 97 wakes ran 25 min or more and 68 yielded (69 with a result;
-                # every one of the 68 scanned streams carried prose and none repeated calls), while
-                # 17 of the 28 cut ones wrote no prose at all. Length alone is therefore not the
-                # loop: the hit asks a reader whether this wake is still making progress, and
-                # names the shape counts so they can answer from the stream.
+                # The gate above is no-prose, so this hit is the shape that ends cut: of 20+
+                # turn streams to 2026-12-10, 594 of 597 yielding wakes wrote prose, 50 of 70
+                # hard-cap cuts wrote none. The counts are still printed so a reader can check
+                # the tail itself before deciding.
                 hits.append(f"{wake}: long-running wake ({assistant_turns} assistant turn(s), "
                             f"{prose_chars} prose char(s), {repeated_calls} repeated tool call(s)) "
                             f"without a yield command or completion receipt; "

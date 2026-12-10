@@ -1812,7 +1812,7 @@
         3
       ],
       "resolver": "health",
-      "covers": "RED names a stream written in the last 15 min that shows two length stops or context-full compactions in total, three handoffs, one length-recovery give-up, or 20 assistant turns without visible prose on any engine, without a yield or completion; it also warns when a stream still active in that window belongs to a wake at least 25 min old with no yield or completion, giving ten minutes before the common 35-minute cap. This duration warning is advisory and does not classify useful long work as waste. GREEN includes completed and older loops from the last two hours. Reads at most 4 MB per stream, and returns UNKNOWN when the directory or relevant evidence cannot be read.",
+      "covers": "RED names a stream written in the last 15 min that shows two length stops or context-full compactions in total, three handoffs, one length-recovery give-up, or 20 assistant turns without visible prose on any engine, without a yield or completion; it also warns when a stream still active in that window belongs to a wake at least 25 min old with no yield or completion and no prose, giving ten minutes before the common 35-minute cap, because over the receipts to 2026-12-10, of streams with 20+ turns, 594 of 597 yielding wakes carried prose while 50 of 70 hard-cap cuts wrote none. This duration warning is advisory and does not classify useful long work as waste. GREEN includes completed and older loops from the last two hours. Reads at most 4 MB per stream, and returns UNKNOWN when the directory or relevant evidence cannot be read.",
       "replaces": []
     },
     {

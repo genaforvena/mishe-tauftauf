@@ -142,9 +142,22 @@ def test_long_active_wake_without_yield_is_warned_before_hard_cap(wakes):
     assert code == 2
     assert "long-running wake" in message
     assert "26 min old" in message
-    # Length alone does not distinguish a busy wake from a loop (68 of 97 wakes that ran 25 min or
-    # more in 72 h of receipts yielded), so the hit carries the shape counts a reader judges it by.
+    # Length alone does not distinguish a busy wake from a loop, and prose is the measured
+    # separator: 594 of 597 yielding wakes of 20+ turns wrote prose, 50 of 70 hard-cap cuts wrote
+    # none. A silent long wake is the hit; the counts let a reader check the tail itself.
     assert "0 assistant turn(s), 0 prose char(s), 0 repeated tool call(s)" in message
+
+
+def test_long_active_wake_that_writes_prose_is_not_warned(wakes):
+    """The 03:30Z health wake: 131 turns, all with prose, flagged only for being 25 min old."""
+    module = load()
+    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    turn = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"text","text":"Reading the check."}]}}\n')
+    write_wake(wakes, started_ns, "health", turn * 3, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "long-running wake" not in message
 
 
 def test_long_wake_with_stale_stream_is_not_claimed_active(wakes):
