@@ -539,12 +539,20 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if state != "LISTENING":
         return "UNKNOWN", f"listener state {state}"
     cov_state = doc.get("coverage_state")
+    susp = doc.get("suspended_s")
+    # A stop explains the missing share; without it, coverage reads like an unexplained gap
+    # (2026-12-10: 9 h of the day suspended, and a GREEN 0.992 covered only 16 min of the hour).
+    stopped = (f" ({round(susp / 60)} min of the hour suspended by a household stop)"
+               if isinstance(susp, (int, float)) and susp >= 60 else "")
     if cov_state == "WARMING":
-        return "UNKNOWN", "warming up: coverage not yet measured"
+        need = doc.get("warming_need_s")
+        more = f"{round(need)} s more listening needed" if isinstance(need, (int, float)) else ""
+        why = "; ".join(x for x in (stopped.strip(" ()"), more) if x)
+        return "UNKNOWN", "warming up: " + (why or "coverage not yet measured")
     if cov_state == "RED":
-        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}"
+        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}"
     if cov_state == "GREEN":
-        return "GREEN", f"coverage {doc.get('coverage')}"
+        return "GREEN", f"coverage {doc.get('coverage')}{stopped}"
     return "UNKNOWN", f"coverage_state {cov_state}"
 
 

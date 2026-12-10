@@ -1182,7 +1182,7 @@
         4
       ],
       "resolver": "senses",
-      "covers": "resident living-room listener heartbeat: GREEN when its status is fresh and at least half of wall time is observed, RED under 50 %, UNKNOWN when the status is stale, missing, stopped, restarting, suspended or warming up. max_age sits above every + the timer's per-period jitter + clock accuracy (105 + 26 + 5) so a healthy run never reads expired between samples",
+      "covers": "resident living-room listener heartbeat: GREEN when its status is fresh and at least half of wall time is observed, RED under 50 %, UNKNOWN when the status is stale, missing, stopped, restarting, suspended or warming up; every reason names the share of the last hour suspended by a household stop (when a minute or more) so a high coverage over a mostly deaf hour is not read as a full one. max_age sits above every + the timer's per-period jitter + clock accuracy (105 + 26 + 5) so a healthy run never reads expired between samples",
       "replaces": []
     },
     {

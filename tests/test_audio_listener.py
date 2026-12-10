@@ -82,6 +82,30 @@ def test_heartbeat_reading_is_green_red_or_unknown_never_green_when_stale():
     assert al.reading(dict(fresh, coverage_state="WARMING", coverage=None), now)[0] == "UNKNOWN"
 
 
+def test_warming_reason_names_the_suspension_and_what_is_still_needed():
+    now = 1_000_000.0
+    doc = {"t": now - 10, "state": "LISTENING", "coverage_state": "WARMING", "coverage": None,
+           "suspended_s": 3050.1, "warming_need_s": 48.7}
+    value, why = al.reading(doc, now)
+    assert value == "UNKNOWN"
+    assert "51 min of the hour suspended by a household stop" in why and "49 s more listening needed" in why
+    # Counterexample: a slow restart (no suspension) must not claim a stop.
+    _, why = al.reading(dict(doc, suspended_s=0.0), now)
+    assert "suspended" not in why and "49 s more listening needed" in why
+    # An old status without the fields keeps the plain reason.
+    _, why = al.reading({"t": now - 10, "state": "LISTENING", "coverage_state": "WARMING"}, now)
+    assert why == "warming up: coverage not yet measured"
+    # GREEN and RED carry the same clause: a high coverage over a mostly suspended hour is not a full hour.
+    green = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.992,
+             "suspended_s": 2620.1}
+    assert al.reading(green, now) == ("GREEN", "coverage 0.992 (44 min of the hour suspended by a household stop)")
+    _, why = al.reading(dict(green, coverage_state="RED", coverage=0.3), now)
+    assert why == "coverage 0.3 under 0.5 (44 min of the hour suspended by a household stop)"
+    # A short suspension (under a minute) is noise and stays out.
+    _, why = al.reading(dict(green, suspended_s=12.0), now)
+    assert why == "coverage 0.992"
+
+
 def test_heartbeat_exit_codes(tmp_path, monkeypatch):
     import json
     import time as _t
