@@ -121,6 +121,30 @@ def test_truncated_history_reports_the_last_ok_age_not_the_streak_length(monkeyp
     assert any("last usable frame 5 h ago" in line for line in lines), lines
 
 
+def test_long_outage_filling_the_window_still_reports_the_last_ok_age(tmp_path, monkeypatch):
+    # A 22 h outage can fill all 600 retained rows, so no success survives in the
+    # window and "last usable frame" used to read UNKNOWN. The reverse scan of the
+    # log must find the last ok frame before the outage.
+    import json
+
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    log = tmp_path / "signatures.jsonl"
+    rows = [{"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 30 * 3600}]
+    rows += [{"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+              "reason": "scp: Connection closed", "captured_at_epoch_s": now - 600 * 60 + i * 60}
+             for i in range(600)]
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    monkeypatch.setattr(hv, "LOG", log)
+    cam = {"reading": None, "hist": [], "dist": []}
+
+    hv.refresh("bedroom", cam)
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+
+    assert any("UNKNOWN: unreachable ≥ " in line for line in lines), lines
+    assert any("last usable frame 30 h ago" in line for line in lines), lines
+
+
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)

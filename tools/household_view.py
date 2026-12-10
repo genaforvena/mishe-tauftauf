@@ -152,6 +152,9 @@ def refresh(room, cam):
         return
     cam["reading"] = mine[-1]
     ok = [r for r in mine if r.get("status") == "ok"]
+    # A long outage can fill the whole retained window, so no success survives in
+    # mine; the last usable frame is then found by scanning the log backwards.
+    cam["last_ok"] = None if ok else last_ok_stamp(LOG, room)
     cam["hist"] = ok[-60:]
     recent = ok[-41:]  # consecutive pairs: each frame against the one before it
     cam["dist"] = [round(camsig.grid_distance(a["grid"], b["grid"]), 2)
@@ -906,6 +909,47 @@ def read_rows(path, limit=400):
     return rows
 
 
+def last_ok_stamp(path, room):
+    """Newest ok frame stamp for a room, scanned backwards from the end of the log.
+
+    The window keeps only the last 600 rows, so a long outage can fill all of them
+    and hide every success. This reads the file's lines in reverse and stops at the
+    first ok row for the room, so the cost is bounded by the outage, not the log.
+    None when no ok row exists or the file cannot be read.
+    """
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            pos = fh.tell()
+            rest = b""
+            while pos > 0:
+                step = min(65536, pos)
+                pos -= step
+                fh.seek(pos)
+                chunk = fh.read(step) + rest
+                lines = chunk.split(b"\n")
+                rest = lines[0]  # may be a partial line; complete it on the next chunk
+                for line in reversed(lines[1:]):
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    if row.get("room") == room and row.get("status") == "ok":
+                        t = row.get("captured_at_epoch_s")
+                        if isinstance(t, (int, float)):
+                            return t
+            try:
+                row = json.loads(rest)
+            except ValueError:
+                return None
+            t = row.get("captured_at_epoch_s")
+            if row.get("room") == room and row.get("status") == "ok" and isinstance(t, (int, float)):
+                return t
+    except OSError:
+        return None
+    return None
+
+
 def rms_spark(values):
     if not values:
         return ""
@@ -1241,11 +1285,13 @@ def _last_ok_age(cam, now):
     """Seconds since the newest ok camera row, from all retained rows and successes.
 
     The retained rows span only the tail of the log (they are truncated), so the
-    newest ok row may lie before rows[0]; the successes list is the fallback.
-    None when neither holds a usable timestamp.
+    newest ok row may lie before rows[0]; the successes list is the fallback, and
+    ``last_ok`` (a reverse scan of the log) covers a window with no success at all.
+    None when none holds a usable timestamp.
     """
     stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if r.get("status") == "ok"]
     stamps += [r.get("captured_at_epoch_s") for r in cam.get("hist") or []]
+    stamps += [cam.get("last_ok")]
     stamps = [t for t in stamps if isinstance(t, (int, float))]
     return max(0.0, now - max(stamps)) if stamps else None
 
