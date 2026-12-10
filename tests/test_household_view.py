@@ -334,6 +334,38 @@ def test_daylight_lines_append_the_camera_freshness_note(tmp_path, monkeypatch):
     assert any("camera dark for 5 h" in line for line in lines), lines
 
 
+def test_camera_freshness_note_ages_a_room_from_the_backwards_scan_when_the_window_hides_its_successes(monkeypatch):
+    # Counterexample: a 20 h outage fills the 600-row window, so no ok row is left,
+    # yet the last frame was 20 h ago, not "no ok frame on record".
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "unavailable", "reason_code": "mac_unreachable",
+                              "captured_at_epoch_s": now - 100}],
+                    "last_ok": now - 20 * 3600},
+        "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}], "last_ok": None},
+    })
+    note = hv.camera_freshness_note(now, last_ok={"bedroom": now - 20 * 3600})
+    assert note == "camera dark for 20 h in at least one room — curve is the outage, not the room"
+    # without the scan the room stays UNKNOWN, never a shorter dark time
+    assert hv.camera_freshness_note(now) == (
+        "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)")
+
+
+def test_last_ok_by_room_scans_only_rooms_without_an_ok_row(tmp_path, monkeypatch):
+    log = tmp_path / "signatures.jsonl"
+    rows = [{"room": "bedroom", "status": "ok", "captured_at_epoch_s": 50},
+            {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+             "captured_at_epoch_s": 60}]
+    import json
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    monkeypatch.setattr(hv, "LOG", log)
+    monkeypatch.setattr(hv, "CAMERAS", {
+        "bedroom": {"rows": [{"status": "unavailable", "captured_at_epoch_s": 60}]},
+        "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": 30}]},
+    })
+    assert hv.last_ok_by_room() == {"bedroom": 50}
+
+
 def test_rhythm_line_comes_from_the_activity_summary(tmp_path, monkeypatch):
     import json
     activity = tmp_path / "activity.json"

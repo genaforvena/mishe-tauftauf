@@ -1165,7 +1165,7 @@ def daylight_lines(now):
     data, mtime = read_json_file(DAYLIGHT_FILE)
     if not isinstance(data, dict) or not data.get("rooms"):
         return ["  DAYLIGHT: UNKNOWN (no daylight curve yet)"]
-    cam_age = camera_freshness_note(now)
+    cam_age = camera_freshness_note(now, last_ok=last_ok_by_room())
     out = []
     for room, info in data["rooms"].items():
         hours = info.get("hours", {})
@@ -1179,24 +1179,48 @@ def daylight_lines(now):
         out.append("           " + cam_age)
     return out
 
+def last_ok_by_room():
+    """room -> newest ok frame stamp, by a backwards scan of the log, for rooms whose window has no ok row.
 
-def camera_freshness_note(now, window_s=2 * 3600):
+    The window keeps only the last 600 rows, so a long outage can hide every
+    success from it. A room with an ok row in its window needs no scan (None),
+    so the cost is bounded by the outage, not by every draw.
+    """
+    out = {}
+    for room, cam in CAMERAS.items():
+        if any(r.get("status") == "ok" for r in cam.get("rows") or []):
+            continue
+        out[room] = last_ok_stamp(LOG, room)
+    return out
+
+def camera_freshness_note(now, window_s=2 * 3600, last_ok=None):
     """Age of the newest ok camera row across all rooms, as a person-readable note.
 
     A daylight curve built from a camera that has been dark for hours describes
     the outage, not the room; say so beside the curve instead of letting the
     stale numbers read as fresh darkness. None only when every room saw a frame
     recently (the oldest room's newest ok frame is within window_s).
+
+    The retained rows span only the tail of the log, so a long outage can fill
+    the window with no success and this note then says "no ok frame on record"
+    although earlier frames exist. Pass ``last_ok`` (room -> newest ok stamp,
+    from a backwards scan of the log, as ``room_box`` already does) and such a
+    room is aged from that stamp instead; a missing entry stays UNKNOWN.
     """
+    last_ok = last_ok or {}
     ages = []
     no_frame_rooms = 0
-    for cam in CAMERAS.values():
+    for room, cam in CAMERAS.items():
         rows = cam.get("rows") or []
         ok = [r for r in rows if r.get("status") == "ok" and isinstance(r.get("captured_at_epoch_s"), (int, float))]
         if ok:
             ages.append(now - max(r["captured_at_epoch_s"] for r in ok))
         else:
-            no_frame_rooms += 1
+            stamp = last_ok.get(room)
+            if isinstance(stamp, (int, float)):
+                ages.append(now - stamp)
+            else:
+                no_frame_rooms += 1
     if not ages:
         return "camera: no ok frame on record (curve is UNKNOWN, not dark)"
     if max(ages) > window_s:
