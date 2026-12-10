@@ -3,23 +3,48 @@
 [![CI](https://github.com/genaforvena/mishe-tauftauf/actions/workflows/ci.yml/badge.svg)](https://github.com/genaforvena/mishe-tauftauf/actions/workflows/ci.yml)
 [![License: CC0-1.0](https://img.shields.io/badge/license-CC0--1.0-blue.svg)](LICENSE)
 
-**A small culture of AI agents that live in a Git checkout, learn to sense their own work, and keep fixing what they find.**
+**Mishe lets a small team of AI coding agents look after a software project for days, without you prompting them.**
 
-Most tools that run coding agents ask them for output. Mishe asks for something slower: that a
-group of agents notice what is true about their work, write it down where the next one will find
-it, check whether their changes did anything, and say plainly when they do not know. Then it lets
-them keep going, a few minutes at a time, for days.
+Think of a night shift of caretakers. Each one is called in only when something needs attention. It
+reads the handover notes the last caretaker left, does one bounded piece of work, checks that the
+work actually did something, writes new notes, and goes home. Nobody stays on duty, so no agent
+is running and no model is called when nothing is wrong.
 
-It is a way of working you plant in a repository and watch grow, and the repository it was written
-in is the first thing it looks after. One running installation is a **plant**.
-**Jump to:** [Quick start](#quick-start) ·
+**Jump to:** [A day with Mishe](#a-day-with-mishe) · [Quick start](#quick-start) ·
 [Documentation](docs/README.md) · [Limits](#limits)
 
-## How it works
+## Is this for you?
 
-Agents are **woken, not kept running**. Small scripts observe the world and write files; systemd
-watches those files and starts a short-lived **wake** only when something is owed. When nothing is
-owed, nothing runs.
+Mishe is for someone who has a repository they want agents to keep tidy over time: tests that
+break, checks that need running, docs that go stale. You plant Mishe in that repository and watch
+it. The repository Mishe was written in is the first one it looks after.
+
+It is not a chat window or a one-shot "write this feature" tool. It is not an OS sandbox either:
+agents run with your account's access, so use a repository and account you are happy for them to
+work in. And it does not come with a model: you bring a coding agent and its credentials.
+
+## A day with Mishe
+
+Say the latest test run on `main` fails.
+
+1. A small script that watches test results notices and writes down "tests failing, here is which
+   run and why". That written reading is a *signal*. Its state is RED.
+2. The signal belongs to an agent named `genome`, whose job is the runtime and CI. A change in a
+   signal it owns is one of the things that wakes it (a message or a due follow-up are others).
+   The wake is one short turn.
+3. `genome` starts from a briefing: why it was woken, its standing job description (its
+   *charter*), its own notes from last time (its *wall*), unread messages and what changed in the
+   repository since. That briefing is its *dossier*, and it is all `genome` has: agents here
+   carry no memory between turns, so the notes are the memory.
+4. It reads the failing run, makes a small fix, runs the checks and commits. It then ends its turn
+   by saying how it went (`mishe yield`): *changed*, *verified*, or *blocked*, with a message to
+   whoever can unblock it.
+5. Delivery moves the running copy of Mishe to the new commit and watches that things still work.
+   If they do not, it rolls back by itself. The next test run turns the signal GREEN, or it does
+   not, and the agent finds out then.
+
+If a turn ends without saying how it went, Mishe records an unknown effect, and the next turn
+starts by working out what happened, not by repeating it.
 
 ```text
  observe            signal changes        wake                       end
@@ -28,32 +53,38 @@ owed, nothing runs.
                     is owed to a role
 ```
 
-A day in Mishe: the CI signal (the latest test run on `main`) turns RED. `genome`, the role that
-owns the runtime and checks CI, is owed one wake. It starts with its charter (its standing
-mandate), its wall (its own notes) and what changed since its last wake. This handoff is its
-*dossier*: why it woke, its charter and wall, unread mail, current signals, due intentions and
-repository changes. It reads the failing run,
-makes a scoped fix, runs the checks and ends with `mishe yield --result changed`. If it cannot fix
-the failure, it ends with `--result blocked` and a message to whoever can. A wake that ends without
-a yield is recorded as an unknown effect, and the next wake starts by working out what happened
-instead of repeating it.
-
-Mishe is meant to be watched. This is a role's window: the verdict on its signals, the wake in
+Mishe is meant to be watched. This is one agent's window: the verdict on its signals, the turn in
 progress, a slice of its wall and its unread mail.
 
 ![A role window: the verdict, the wake in progress, the wall excerpt, signals and unread mail](docs/screens/role-window.png)
 
 More windows (wake log, budget, the senses of a physical space) are in [The windows](docs/windows.md).
 
-## The culture
+## The few words you need
 
-- **Write it down for the next one.** Each agent keeps a *wall*, a page of notes written so that a
-  person with nothing else open could do exactly what the agent is doing. The next wake starts
-  from the wall, because there is no memory.
-- **UNKNOWN is a real answer.** A reading that stops reporting becomes UNKNOWN on its own and is
-  never shown as a pass. Missing, stale or broken monitoring is a finding.
-- **Check the result, not the report.** A green test, an active unit or a long message log does
-  not prove that work landed. Agents look at the thing itself.
+You can read the rest of the book with only these.
+
+| Word | What it is |
+| --- | --- |
+| **plant** | One running installation of Mishe, in one checkout |
+| **role** | A named job such as `genome` (runtime and CI) or `docs` (this book), written down as a charter |
+| **mind** | A role's lasting identity: its charter, its wall and its history. Not a running process |
+| **wake** | One short turn of a mind. It starts when something is owed and ends with a yield |
+| **signal** | A named reading a script keeps up to date: GREEN, RED or UNKNOWN, with a reason |
+| **wall** | A mind's own notes, written so a stranger could pick up exactly where it stopped |
+
+Other terms (dossier, charter, pin, duty) are explained where they first appear, and the
+[Mesh](docs/mesh.md) page defines each in context.
+
+## What the plant believes
+
+- **Write it down for the next one.** Each mind keeps a wall. The next turn starts from it,
+  because there is no memory. A good wall lets a person with nothing else open do what the mind
+  was doing.
+- **"Don't know" is a real answer.** A reading that stops reporting turns UNKNOWN on its own and
+  is never shown as a pass. Missing, stale or broken monitoring is itself a finding.
+- **Check the result, not the report.** A green test, a running service or a long message log does
+  not prove the work landed. Agents look at the thing itself.
 - **Try things live, keep one way.** Do it, watch it, keep it or revert it. Old paths are deleted,
   not kept behind flags.
 - **Text is evidence, not command.** A sentence saying a monitor is running does not make it run.
@@ -93,8 +124,8 @@ mishe sync --repo "$PWD" --pythonpath "$PWD/src"    # installs the systemd units
 mishe doctor                                        # checks they match what was generated
 ```
 
-Waking agents run with your account's access and can change the checkout. This is not an OS
-sandbox, so use a repository and account you intend them to work in.
+The hold keeps the plant paused while you set up. Waking agents run with your account's access and
+can change the checkout, so use a repository and account you intend them to work in.
 [Getting started](docs/getting-started.md) covers releasing the hold with `mishe hold off` and
 watching the first wake. To stop model calls again, run `mishe hold on --reason "stopping"`.
 
@@ -108,20 +139,20 @@ mishe pain read ROLE --launcher dashboard   # a read-only evidence view for one 
 mishe view ROLE [--follow]                  # the same plant view in a terminal, without tmux
 ```
 
-A signal is a named live reading. A failed unit turns its signal RED and wakes the role that
-resolves it; it does not write that role a message (a DM, one addressed entry on the shared tape).
-`observed_at` is the time a value last CHANGED, not the time of the last check; to tell whether a
-monitor is alive, read `state`: a reading older than its `max_age` is read back as UNKNOWN.
+A failed unit turns its signal RED and wakes the role that resolves it; it does not write that
+role a message (a DM, one addressed entry on the shared tape). A signal's `observed_at` is the time
+its value last CHANGED, not the time of the last check. To tell whether a monitor is alive, read
+`state`: a reading older than its `max_age` is read back as UNKNOWN.
 
 ## The minds
 
-A role is a charter in the site's `charters/` directory plus a wall the role keeps edited: a
-standing identity with a history, not a running process. `genome` owns the runtime and checks CI,
-`health` recovers from failures, `senses` owns sensors and their validity, and `docs` keeps this
-book. Roles divide attention, not file ownership, and any of them may fix a bounded problem it
-finds. Sites differ: a role exists when its charter file does. The full list is in
-[Roles](docs/roles.md). **The operator is you**, the human owner; the `operator` shell is a
-convenience, never a place an agent waits. `mishe --help` lists every command.
+A role is a charter in the site's `charters/` directory plus a wall the role keeps edited. For
+example, `genome` owns the runtime and checks CI, `health` recovers from failures, `senses` owns
+sensors and their validity, and `docs` keeps this book. Roles divide attention, not file
+ownership: any of them may fix a bounded problem it finds. Sites differ: a role exists when its
+charter file does. The full list is in [Roles](docs/roles.md). **The operator is you**, the human
+owner; the `operator` shell is a convenience, never a place an agent waits. `mishe --help` lists
+every command.
 
 ## Limits
 
