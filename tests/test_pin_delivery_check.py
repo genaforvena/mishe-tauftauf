@@ -390,6 +390,38 @@ def test_a_corrupt_record_alongside_a_good_newest_is_unknown(tmp_path, capsys):
     assert "could not be read" in out.err
 
 
+def test_a_declared_non_promotion_record_does_not_make_the_pin_unknown(tmp_path, capsys):
+    """A review-observation is not a torn promotion (2026-12-10).
+
+    ``work/releases`` also holds a reviewer's finding on one release, written
+    as ``{"kind": "review-observation", ...}`` with ``recorded_at`` and no
+    ``created_at``. Treating it as an unorderable promotion made pin-delivery
+    UNKNOWN for a healthy pin; a record that declares itself something other
+    than a promotion is skipped by that declaration.
+    """
+    home = _site(tmp_path, [_rec("delivered")])
+    (home / "work" / "releases" / "mishe-release-review-observation-2aec.json").write_text(
+        json.dumps({"kind": "review-observation", "reviewer_role": "docs", "sha": SHA,
+                    "review_state_kept": "action-needed", "recorded_at": NOW - 60,
+                    "observed_at": NOW - 30}), encoding="utf-8")
+    code, out = _run(home, capsys)
+    assert code == 0 and "delivered" in out.out
+
+
+def test_a_promotion_record_without_a_creation_time_is_still_unknown(tmp_path, capsys):
+    """The kind skip is not a way around the unorderable-record rule.
+
+    A record that is a promotion (no ``kind``, or ``kind`` promotion) but has
+    no usable ``created_at`` could still describe the newest promotion, so the
+    check must stay UNKNOWN rather than pass on an older readable record.
+    """
+    home = _site(tmp_path, [_rec("delivered")])
+    (home / "work" / "releases" / "9.json").write_text(
+        json.dumps({"kind": "promotion", "sha": SHA, "phase": "delivered"}), encoding="utf-8")
+    code, out = _run(home, capsys)
+    assert code == 3 and "could not be read" in out.err
+
+
 @pytest.mark.parametrize("malformed", [
     [],
     {},

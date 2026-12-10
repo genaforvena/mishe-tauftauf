@@ -41,6 +41,15 @@ def newest(directory):
 
     A file with no usable creation time could describe the latest promotion.
     The caller reports UNKNOWN even when an orderable record matches the pin.
+
+    ``work/releases`` also holds records that are not promotions: a
+    ``review-observation`` (a reviewer's finding on one release) carries its own
+    ``recorded_at``/``observed_at`` and no ``created_at``, so reading it as a torn
+    promotion made pin-delivery UNKNOWN for a healthy pin (2026-12-10, record
+    mishe-release-review-observation-2aec3e84b101.json). A record that declares a
+    non-promotion ``kind`` is skipped by what it says it is, never by what it
+    lacks: a promotion record with no usable creation time still makes the
+    newest promotion UNKNOWN.
     """
     best = None
     unreadable = None
@@ -49,6 +58,9 @@ def newest(directory):
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict):
                 raise ValueError("expected a JSON object")
+            kind = record.get("kind")
+            if isinstance(kind, str) and kind and kind != "promotion":
+                continue
             created_at = record.get("created_at")
             if (type(created_at) not in (int, float)
                     or not -sys.float_info.max <= created_at <= sys.float_info.max):
