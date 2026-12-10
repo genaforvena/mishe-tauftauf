@@ -53,9 +53,9 @@ def test_bogus_cli_homes_refuse_and_create_nothing(tmp_path: Path) -> None:
     ):
         refused = cli(bogus, *argv)
         assert refused.returncode != 0, argv
-        # doctor is also guarded by the plant lock, which refuses a foreign prefix first.
-        assert ("site home does not exist" in refused.stderr
-                or "refused: prefix" in refused.stderr), argv
+        # The existence check runs before the plant lock (runtime_cli.run_units), so a
+        # nonexistent home is refused by name and never waits on the host's lock.
+        assert "site home does not exist" in refused.stderr, argv
     assert tree(repository) == before, "a refused home must not change the filesystem"
 
 
@@ -66,9 +66,8 @@ def test_bogus_nested_home_is_refused_even_inside_a_repo(tmp_path: Path) -> None
     nested = repository / "checkout" / ".mishe-tauftauf"
     refused = cli(nested, "doctor")
     assert refused.returncode != 0
-    # The plant lock refuses a foreign prefix before the existence check runs,
-    # so either refusal is correct; what matters is that nothing was created.
-    assert "site home does not exist" in refused.stderr or "refused: prefix" in refused.stderr
+    # Refused by the existence check, which runs before the plant lock: nothing was created.
+    assert "site home does not exist" in refused.stderr
     assert nested.exists() is False
 
 
