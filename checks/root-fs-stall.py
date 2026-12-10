@@ -105,31 +105,52 @@ def psi_suffix(record: dict) -> str:
         parts.append(f"mem_psi {mem:.2f}")
     return ", " + ", ".join(parts) if parts else ""
 
-def cause_suffix(record: dict) -> str:
-    """Who was writing to the root drive, and how dirty it was, at the stalled probe.
+WRITER_ATTRIBUTION_S = 120.0
+"""How far back from the newest stall the per-unit writer totals reach.
 
-    dual_probe.py records on a root slow row the write bytes each plant unit added to
-    the root device since the previous probe (``root_write_top``) and the host's Dirty
-    and Writeback at that moment. A fsync cliff with one unit far ahead of the rest
-    names a candidate writer; a large dirty count names unflushed data still waiting.
-    Rows written before these fields existed carry neither, so each renders only when
-    present. A named writer is a candidate, not proof: the probe samples 1 s apart and
-    page cache can be written back long after the process that dirtied it.
+The probe records per-unit root-device write deltas only on the rows it marks slow, and
+those rows sit at every 1 s probe, so one stall row shows one interval: on 2026-12-10 the
+16.6 s cliff's row named a 267.9 MB write by rust-plan while most of the burst's other
+slow rows each named 50-215 MB by the same unit. Summing the rows in the window names the
+writer that spans the stall instead of whichever interval the worst probe happened to see.
+"""
+
+
+def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
+    """Which units wrote to the root drive around the stalls, and how dirty it was there.
+
+    dual_probe.py records on each root slow row the write bytes each plant unit added to
+    the root device since the previous probe (``root_write_top``) and the host's Dirty and
+    Writeback at that moment. The totals are summed over every slow row within
+    WRITER_ATTRIBUTION_S before the newest stall, because a single interval is one sample
+    of a burst; Dirty and Writeback are the newest row in that window that carries them. A named unit
+    is a candidate, not proof: page cache can be written back long after the process that
+    dirtied it. Rows written before these fields existed carry neither, so each renders
+    only when present.
     """
+    end = max(r["at"] for r in stalls)
+    rows = [r for r in seen if r.get("event") == "slow"
+            and end - WRITER_ATTRIBUTION_S <= r["at"] <= end]
+    totals: dict[str, float] = {}
+    for row in rows:
+        for item in row.get("root_write_top") or []:
+            if (isinstance(item, list) and len(item) == 2
+                    and isinstance(item[0], str) and isinstance(item[1], (int, float))):
+                totals[item[0]] = totals.get(item[0], 0) + item[1]
     parts = []
-    top = record.get("root_write_top")
-    if isinstance(top, list):
-        named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top
-                          if isinstance(unit, str) and isinstance(bytes_, (int, float)))
-        if named:
-            parts.append(f"root writers {named}")
-    dirty = record.get("dirty_kb")
-    if isinstance(dirty, (int, float)):
-        text = f"dirty {dirty / 1024:.1f}MB"
-        writeback = record.get("writeback_kb")
-        if isinstance(writeback, (int, float)):
-            text += f" writeback {writeback / 1024:.1f}MB"
-        parts.append(text)
+    top = sorted((kv for kv in totals.items() if kv[1] > 0), key=lambda kv: (-kv[1], kv[0]))[:3]
+    if top:
+        named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top)
+        parts.append(f"root writers over {WRITER_ATTRIBUTION_S:.0f}s {named}")
+    for row in sorted(rows, key=lambda r: r["at"], reverse=True):
+        dirty = row.get("dirty_kb")
+        if isinstance(dirty, (int, float)):
+            text = f"dirty {dirty / 1024:.1f}MB"
+            writeback = row.get("writeback_kb")
+            if isinstance(writeback, (int, float)):
+                text += f" writeback {writeback / 1024:.1f}MB"
+            parts.append(text)
+            break
     return "; " + "; ".join(parts) if parts else ""
 
 
@@ -336,7 +357,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
                     f"{WINDOW_S:.0f}s")
         nearby_swap, lead_up_swap = swap_suffix(records, stalls, now)
         return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
-                   f"{psi_suffix(worst)}{cause_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
+                   f"{psi_suffix(worst)}{cause_suffix(seen, stalls)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
                    f"{reclaim_counter_suffix(seen, stalls)}"
                    f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S

@@ -452,8 +452,37 @@ def test_stall_line_names_the_units_writing_to_the_root_drive():
                 dirty_kb=20480, writeback_kb=1024)
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2
-    assert "root writers mishe-wake@operator.service 2.5MB, mishe-audio-listener.service 0.4MB" in lines[0]
+    assert "root writers over 120s mishe-wake@operator.service 2.5MB, mishe-audio-listener.service 0.4MB" in lines[0]
     assert "dirty 20.0MB writeback 1.0MB" in lines[0]
+
+
+def test_writer_totals_sum_the_burst_not_only_the_worst_intervals_row():
+    # 2026-12-10 14:47Z: one 16.6 s cliff; its worst row named 267.9 MB from rust-plan while
+    # neighbouring slow rows in the same burst each named 150-215 MB from the same unit. One
+    # interval is one sample of the burst, so the totals must add every slow row in the window.
+    rows = [
+        rec(),
+        rec(event="slow", at=NOW - 64, total=6.4, root_write_top=[["mishe-wake@rust-plan.service", 97_200_000]]),
+        rec(event="slow", at=NOW - 63, total=16.6, root_write_top=[["mishe-wake@rust-plan.service", 267_900_000]],
+            dirty_kb=8192, writeback_kb=0),
+        rec(event="slow", at=NOW - 62, total=12.8,
+            root_write_top=[["mishe-wake@rust-plan.service", 206_400_000], ["mishe-producer-budget.service", 10_400_000]]),
+    ]
+    code, lines = mod.evaluate(rows, NOW)
+    assert code == 2
+    assert ("root writers over 120s mishe-wake@rust-plan.service 571.5MB, "
+            "mishe-producer-budget.service 10.4MB") in lines[0]
+    assert "dirty 8.0MB writeback 0.0MB" in lines[0]
+
+
+def test_writer_totals_ignore_slow_rows_older_than_the_attribution_window():
+    stale = rec(event="slow", at=NOW - 60 - mod.WRITER_ATTRIBUTION_S - 1, total=9.0,
+                root_write_top=[["mishe-wake@old.service", 900_000_000]])
+    stall = rec(event="slow", at=NOW - 60, total=8.0,
+                root_write_top=[["mishe-wake@operator.service", 1_000_000]])
+    code, lines = mod.evaluate([rec(), stale, stall], NOW)
+    assert code == 2
+    assert "mishe-wake@operator.service 1.0MB" in lines[0] and "old.service" not in lines[0]
 
 
 def test_stall_line_omits_writer_detail_when_the_probe_did_not_record_it():
