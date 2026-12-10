@@ -251,7 +251,7 @@ The eight are:
 - **Steward** owns cross-area priorities and budget allocation.
 - **Network** owns seeing the home network clearly.
 
-Eight more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
+Seven more roles are not areas. `rust-plan` is a migration mind that carries the Rust runtime move
 alongside the areas. `operator` is the human owner's standing delegate: it answers the requests
 addressed to it. `system1` owns the ladder of work: it moves each recurring decision to the lowest
 rung that can carry it — deterministic code, then a typed decision model, then a mind
