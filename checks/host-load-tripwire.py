@@ -57,6 +57,11 @@ def verdict(proc: str) -> tuple[int, str]:
     available = read_available_kb(proc)
     io_avg10 = read_some_avg10(proc, "io")
     mem_avg10 = read_some_avg10(proc, "memory")
+    return judge(available, io_avg10, mem_avg10)
+
+
+def judge(available: int | None, io_avg10: float | None, mem_avg10: float | None) -> tuple[int, str]:
+    """The verdict for readings taken at one moment; `verdict` reads them from `proc`."""
     reasons = []
     if available is not None and available < MIN_AVAILABLE_KB:
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
@@ -196,13 +201,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample", type=float, default=3.0,
                         help="seconds between the two I/O counters (0 disables attribution)")
     args = parser.parse_args(argv)
-    code, line = verdict(args.proc)
+    available = read_available_kb(args.proc)
+    mem_avg10 = read_some_avg10(args.proc, "memory")
+    io_avg10 = read_some_avg10(args.proc, "io")
+    attribution = ""
+    code, line = judge(available, io_avg10, mem_avg10)
     if code == RED and args.sample > 0:
+        # Sample first, then re-read the pressure: a reading taken before the window
+        # describes a moment the named reader may not have been running (the 2026-12-10
+        # host-load incident kept a RED 19.14 while the named pid had already exited).
         before = process_io(args.proc)
         if before:
             time.sleep(args.sample)
-            line += top_io(args.proc, before, process_io(args.proc), args.sample)
-    print(f"host-load-tripwire: {line}")
+            after = process_io(args.proc)
+            io_avg10 = read_some_avg10(args.proc, "io")
+            code, line = judge(read_available_kb(args.proc), io_avg10, read_some_avg10(args.proc, "memory"))
+            attribution = top_io(args.proc, before, after, args.sample)
+    print(f"host-load-tripwire: {line}{attribution}")
     return code
 
 

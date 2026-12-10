@@ -219,3 +219,36 @@ def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
     red = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
     assert tw.main(["--proc", red, "--sample", "0.01"]) == tw.RED
     assert calls == [red, red]
+
+
+def test_main_rejudges_pressure_after_the_window_and_keeps_the_window_reader(tmp_path, capsys, monkeypatch):
+    """The reader named is the one measured in the window; the verdict is the pressure at its end."""
+    io_file = tmp_path / "pressure" / "io"
+    fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    real_sleep = tw.time.sleep
+
+    def clear_during_window(seconds):
+        io_file.write_text(
+            "some avg10=1.00 avg60=1.00 avg300=1.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+        real_sleep(seconds)
+
+    monkeypatch.setattr(tw.time, "sleep", clear_during_window)
+    before = {1: (0, 0, "reader", "7")}
+    after = {1: (300 << 20, 0, "reader", "7")}
+    samples = iter([before, after])
+    monkeypatch.setattr(tw, "process_io", lambda proc: next(samples))
+    assert tw.main(["--proc", str(tmp_path), "--sample", "0.01"]) == tw.GREEN
+    out = capsys.readouterr().out
+    assert out.startswith("host-load-tripwire: GREEN")
+    assert "top I/O pid 1 read 300 MB" in out
+
+
+def test_main_names_the_reader_when_pressure_still_holds(tmp_path, capsys, monkeypatch):
+    fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    before = {1: (0, 0, "reader", "7")}
+    after = {1: (300 << 20, 0, "reader", "7")}
+    samples = iter([before, after])
+    monkeypatch.setattr(tw, "process_io", lambda proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda seconds: None)
+    assert tw.main(["--proc", str(tmp_path), "--sample", "0.01"]) == tw.RED
+    assert "top I/O pid 1 read 300 MB" in capsys.readouterr().out
