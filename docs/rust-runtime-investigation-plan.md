@@ -2047,3 +2047,26 @@ Evidence: `SITE_HOME/artifacts/rust-plan-20261107/` A/B outputs under
 `/tmp/rv-ab` of the wake, the strace summaries there, and the probe output above.
 Disposition: the role-view binary at HEAD carries this change; installing it
 (component promote plus install record) and observing the live pin is next.
+
+### 10.130 The store-held read is installed and observed: 34% less CPU cold, byte-identical view (2026-12-10)
+
+Delivered 10.129's change to the live install. Built HEAD (1c69a601c) in the site's cache
+directory under a 1G / 50% capped scope (1m38s, host IO PSI quiet), then
+A/B on one stable copy of the 310,978-entry genome tape with the same
+records store: the two binaries print byte-identical output
+(sha256 ebc44c77a8f5cb5b) and the same fold line
+(view=30352 verified=198167 view_digest=d375cacba6f5fe48).
+
+- cold: old 8.40 CPU-s, new 5.54 CPU-s (about 34% less);
+- warm, reverse order: old 6.31 and 6.63, new 5.55 and 5.60 CPU-s;
+- peak RSS 46,412 -> 53,268 KB, well under the 204,800 KB bound;
+- the golden tape still prints view_digest=2a884084be2b0aa5.
+
+Installed as `SITE_HOME/bin/mishe-role-view` sha256 68c25d81b579fda9 with the
+previous binary and record kept as `.prev-1796892309`. Observed live: the
+running release's `feed._role_view_stream` over the live 276 MB tape with
+`--home SITE` returned entries=311348 view=2165 verified=198182 in 7.2 s.
+
+Evidence: the A/B tape copy and install record under `SITE_HOME`; the wall
+08:48Z. Revert: restore the `.prev` binary and record. Disposition: closed;
+the next seam candidates are the per-reference newfstatat and the store preads.
