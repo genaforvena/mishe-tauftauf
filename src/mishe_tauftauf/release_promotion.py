@@ -1326,14 +1326,23 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
                 if activate is not None:
                     rollback_flip_us = switch(old, previous)
                 else:
-                    restore_configuration(home, configs)
+                    # The pin move must not depend on the unit restore: a failed restore used to
+                    # skip point() and leave the pin on the release whose observation failed
+                    # (reproduced 2026-12-10 by field-review: restore raises, pin stays on sha).
+                    try:
+                        restore_configuration(home, configs)
+                    except (OSError,ValueError,subprocess.SubprocessError) as restore_error:
+                        record["rollback_error"] = str(restore_error)
                     rollback_flip_us = point(home, old)
                     record["restored_consumer_invocation"] = boundary.invoke_arm_consumer(old/"src")
                 # the probe code is the NEW source (an older release may not carry it); cwd names the release being observed
                 rollback_env = dict(env, MISHE_PIN_CUTOFF_US=str(rollback_flip_us or time.monotonic_ns() // 1000))
                 record["rollback_probe"] = probe(observe,cwd=old,env=rollback_env,timeout=OBSERVE_TIMEOUT_S)
-                record["phase"]="rolled-back" if record["rollback_probe"]["code"]==0 else "UNKNOWN"
-                record["rollback_completed_at" if record["phase"] == "rolled-back" else "rollback_failed_at"] = time.time()
+                # A restore error keeps the outcome UNKNOWN even when the pin's probe passes:
+                # the units may still name the failed release while the pointer is old.
+                clean = record["rollback_probe"]["code"]==0 and "rollback_error" not in record
+                record["phase"]="rolled-back" if clean else "UNKNOWN"
+                record["rollback_completed_at" if clean else "rollback_failed_at"] = time.time()
             except (OSError,ValueError,subprocess.SubprocessError) as restore_error:
                 record.update(phase="UNKNOWN",rollback_error=str(restore_error),rollback_failed_at=time.time())
             save(); return record

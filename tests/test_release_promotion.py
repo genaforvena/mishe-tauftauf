@@ -146,6 +146,28 @@ def test_failed_restore_is_unknown(tree):
     assert r["rollback_probe"]["code"]==1
 
 
+def test_failed_unit_restore_still_returns_the_pin(tree, monkeypatch):
+    # 2026-12-10: restore_configuration ran before point(), so a restore error skipped the pin
+    # move and left runtime/current on the release whose observation had just failed.
+    from mishe_tauftauf import runtime_cli
+    repo,home,old,sha=tree
+    p.point(home,p.materialize(home,repo,old))
+    monkeypatch.setattr(runtime_cli,"default_pythonpath",lambda: str(p.current_link(home)/"src"))
+    monkeypatch.setattr(runtime_cli,"run_units",lambda *a: None)
+    monkeypatch.setattr(p,"config_paths",lambda home:[home/"units-installed"])
+    monkeypatch.setattr(p,"reload_units",lambda: None)
+    monkeypatch.setattr(p,"ensure_dual_probe",lambda home: None)
+    monkeypatch.setattr(p.boundary,"invoke_arm_consumer",lambda *a: {"result":"success"})
+    def boom(home, before): raise ValueError("unit configuration could not be restored")
+    monkeypatch.setattr(p,"restore_configuration",boom)
+    r=p.promote(home,repo,sha,check=[sys.executable,"-c","assert True"],observe=["probe"],
+        previous=old,probe=lambda *a,**k:dict(code=1,output="bad"),
+        reviewer=lambda *a:None,closure=lambda *a:None)
+    assert p.pin_revision(home)==old
+    assert r["rollback_error"]=="unit configuration could not be restored"
+    assert r["phase"]=="UNKNOWN"    # the pin's probe failed here; a restore error alone also keeps UNKNOWN
+
+
 @pytest.mark.parametrize("path", ["README.md", "docs/page.md", "src/mishe_tauftauf/producers.py",
                                   "tests/test_release_promotion.py"])
 def test_admitted_paths_are_ordinary(path):
