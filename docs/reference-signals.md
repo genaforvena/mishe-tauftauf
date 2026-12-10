@@ -56,9 +56,11 @@ swapping) is below 6 GB or IO PSI `some avg10` is above 15 (the percentage of
 the last ten seconds when at least one task was stalled waiting for I/O), with memory PSI
 reported beside them but not tripping on its own. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
-unreadable one. On RED it samples per-process block I/O from `/proc/<pid>/io`
-for a few seconds and names the top process by read plus write bytes (a writer
-counts, not only a reader), then sums those bytes per systemd unit from
+unreadable one. When the initial reading is RED and a process sample is
+available, it samples per-process block I/O from `/proc/<pid>/io` for a few
+seconds, then re-reads pressure to decide whether RED still holds. It names the
+top process by read plus write bytes (a writer counts, not only a reader), then
+sums those bytes per systemd unit from
 `/proc/<pid>/cgroup` and names the top units when more than one moved by 1 MB or
 more, because a service's workers together are what a person can stop or move.
 Both names are candidates, not proof of cause. Its duty
