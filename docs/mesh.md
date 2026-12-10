@@ -308,8 +308,8 @@ window and pane.) They live in the inner tmux server, on the socket
 it), and `Ctrl-b [` scrolls. Attach through the `mishe` window of the outer `plants` session,
 or point `tmux -S` at the socket directly.
 
-This plant runs fourteen role windows — one for each of the eight durable areas plus `rust-plan`,
-`operator`, `system1`, `witness`, `discover` and `research-methods` — alongside the three shared windows in
+This plant runs fifteen role windows — one for each of the eight durable areas plus `rust-plan`,
+`operator`, `system1`, `witness`, `discover`, `research-methods` and `novice` — alongside the three shared windows in
 that session below (`chat`, `git`, `wakes`); the `budget` window lives in the outer `plants` session.
 A resting role still has its window; it simply shows no running wake.
 
