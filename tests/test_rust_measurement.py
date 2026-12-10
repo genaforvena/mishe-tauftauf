@@ -29,7 +29,8 @@ def run(home: Path, *extra: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
          "--roles", "senses", "--no-artifact",
-         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--min-free-kb", "0", *extra],
+         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000",
+         "--min-free-kb", "0", *extra],
         capture_output=True, text=True, timeout=120)
 
 
@@ -183,6 +184,17 @@ def test_pressure_guard_is_unknown_not_green(tmp_path):
     proc = run(home, "--max-load", "100000", "--max-cpu-pressure", "-1")
     assert proc.returncode == 3
     assert "cpu pressure" in proc.stderr
+
+
+def test_io_pressure_guard_is_unknown_not_green(tmp_path):
+    # 2026-12-10: the senses forced fold timed out at 240 s with IO `some avg10`
+    # 16.97 and CPU 1.06. The guard passed it because it never read IO pressure.
+    home = tmp_path / "site"
+    home.mkdir()
+    proc = run(home, "--max-load", "100000", "--max-cpu-pressure", "100",
+               "--max-mem-pressure", "100", "--max-io-pressure", "-1")
+    assert proc.returncode == 3
+    assert "io pressure" in proc.stderr
 
 
 def test_default_cpu_pressure_bar_admits_the_measured_busy_host():

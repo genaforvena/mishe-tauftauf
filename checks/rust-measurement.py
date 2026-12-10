@@ -118,6 +118,10 @@ DEFAULT_MAX_LOAD_FRAC = 1.0  # runnable tasks per online CPU; above it the host 
 # some avg10 32.85 with load1 1.17 (plan 10.45).
 DEFAULT_MAX_CPU_PRESSURE = 60.0
 DEFAULT_MAX_MEMORY_PRESSURE = 10.0  # percent of a 10 s window stalled on memory
+# A cold role read is mostly tape I/O. On 2026-12-10 the senses forced fold hit the
+# 240 s timeout with IO PSI some avg10 at 16.97 while CPU was at 1.06, so the
+# guard must refuse an IO-stalled host too, not only CPU and memory stalls.
+DEFAULT_MAX_IO_PRESSURE = 10.0
 DEFAULT_MIN_FREE_KB = 8 * 1024 * 1024
 DEFAULT_TIMEOUT_S = 240
 ARTIFACT_DIR = Path("artifacts") / "rust-plan-20261107"
@@ -342,7 +346,8 @@ def pressure_some_avg10(path: Path) -> float | None:
 
 
 def host_guard(max_load: float | None, min_free_kb: int,
-               max_cpu_pressure: float, max_memory_pressure: float
+               max_cpu_pressure: float, max_memory_pressure: float,
+               max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE
                ) -> tuple[str | None, dict]:
     """Return the reason the host is too loaded to measure, and the observed facts."""
     facts: dict = {}
@@ -384,6 +389,13 @@ def host_guard(max_load: float | None, min_free_kb: int,
     facts["memory_pressure_some_avg10"] = mem_psi
     if mem_psi > max_memory_pressure:
         return f"memory pressure some avg10 {mem_psi:g} above the {max_memory_pressure:g} bar", facts
+
+    io_psi = pressure_some_avg10(Path("/proc/pressure/io"))
+    if io_psi is None:
+        return "io pressure unreadable (/proc/pressure/io)", facts
+    facts["io_pressure_some_avg10"] = io_psi
+    if io_psi > max_io_pressure:
+        return f"io pressure some avg10 {io_psi:g} above the {max_io_pressure:g} bar", facts
     return None, facts
 
 
@@ -741,6 +753,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="absolute load1 bar; default one runnable task per online CPU")
     parser.add_argument("--max-cpu-pressure", type=float, default=DEFAULT_MAX_CPU_PRESSURE)
     parser.add_argument("--max-mem-pressure", type=float, default=DEFAULT_MAX_MEMORY_PRESSURE)
+    parser.add_argument("--max-io-pressure", type=float, default=DEFAULT_MAX_IO_PRESSURE)
     parser.add_argument("--min-free-kb", type=int, default=DEFAULT_MIN_FREE_KB)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     parser.add_argument("--no-artifact", action="store_true")
@@ -757,7 +770,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
 
     skip, guard = host_guard(args.max_load, args.min_free_kb,
-                             args.max_cpu_pressure, args.max_mem_pressure)
+                             args.max_cpu_pressure, args.max_mem_pressure,
+                             args.max_io_pressure)
     if skip:
         if not args.no_artifact:
             append_history(home, {
