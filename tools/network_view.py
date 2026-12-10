@@ -1892,7 +1892,7 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
             f"last probe {a:.0f} s ago{split}{note}")
 
 
-SLOW_HANDSHAKE_MS = 600      # the secure handshake is about 430 ms median when healthy (p10 about 200 ms, 3.6 days measured); an hour above this is slow
+SLOW_HANDSHAKE_MS = 600      # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 
