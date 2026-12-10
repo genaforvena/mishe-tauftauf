@@ -639,7 +639,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "root-drive sub-threshold band: probes >= 1 s in the last 30 min at least twice the 6 h median and at least 5, the lead the 5 s root-fs-stall RED cannot give"
+      "covers": "root-drive sub-threshold band: probes >= 1 s in the last 30 min at least twice the 6 h median and at least 5; a broad-rise and recovery watch, not a lead (2026-12-10 replay: 8 of 52 fires preceded a >=5 s stall within 30 min, precision 0.15 against a 0.098 base rate)"
     },
     {
       "name": "inotify-headroom",
