@@ -1,6 +1,22 @@
 import os
 import subprocess
 
+def test_presentation_refuses_a_charter_without_a_window_and_accepts_it_after(tmp_path):
+    # 2026-12-10: charters/novice.md existed but presentation.json did not list it, so the
+    # view rebuild failed with "presentation active areas must match the local charters".
+    import json
+    import pytest
+    from mishe_tauftauf import plant_boot
+    (tmp_path / 'charters').mkdir()
+    for role in ('genome', 'novice'):
+        (tmp_path / 'charters' / f'{role}.md').write_text('owned area')
+    config = tmp_path / 'presentation.json'
+    config.write_text(json.dumps({'active': ['genome'], 'resting': [], 'session': 'inner'}))
+    with pytest.raises(ValueError, match='presentation active areas must match'):
+        plant_boot.presentation(tmp_path)
+    config.write_text(json.dumps({'active': ['genome', 'novice'], 'resting': [], 'session': 'inner'}))
+    assert plant_boot.presentation(tmp_path)['active'] == ['genome', 'novice']
+
 from mishe_tauftauf.plant_boot import layout, boot_start
 
 
