@@ -143,13 +143,20 @@ passed, until the re-arm becomes visible.
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
-rather than sampling. Each segment is checked for the hint word, and only hint
-lines keep text. Capture never waits for analysis: segments wait in a queue of
-three, and when the analysers fall behind the oldest queued segment is dropped
-and counted. Dropped audio is not counted as covered. Its coverage is the share
-of the last hour's wall time that was analysed, and it reads UNKNOWN, not GREEN,
-when its heartbeat is missing, stale or stopped. Two analysis workers run because
-one could not keep up with the 7-second hop (measured median: 12.7 s per segment).
+rather than sampling. Each segment's text is checked for the hint word and for
+a spoken stop. Beside that, the transcript store keeps the text of every
+segment that passed its gates, hint or not, as timestamp and text only (no
+speaker, room or audio) in a private day file,
+`SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl`; `tools/text_around_us.py
+digest` sends a day's digest to the owner's own Telegram chat through
+`mesh-tg`, and `purge` deletes a day file 14 days after its digest was
+delivered, keeping undelivered days. Capture never waits for analysis: segments
+wait in a queue of three, and when the analysers fall behind the oldest queued
+segment is dropped and counted. Dropped audio is not counted as covered. Its
+coverage is the share of the last hour's wall time that was analysed, and it
+reads UNKNOWN, not GREEN, when its heartbeat is missing, stale or stopped. Two
+analysis workers run because one could not keep up with the 7-second hop
+(measured median: 12.7 s per segment).
 
 A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
 called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
