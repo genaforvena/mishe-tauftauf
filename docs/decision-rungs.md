@@ -16,8 +16,10 @@ Terms used below:
 
 - **Residual**: a case that no System 0 rule settles.
 - **Escalate**: hand a case to a mind (System 2) instead of answering it with a model.
-- **Ledger**: a JSON-lines log, one row per answer, in `.mishe-tauftauf/decision-log/`. Decision services append rows; commit-risk pairs outcomes in
-  the same hourly duty pass, rewriting the file atomically without changing row order (see below).
+- **Commit-risk**: the one live System 1 decision. It labels each new commit's risk class (`routine`, `delivery-path`, `dispatch-path`, `ordinary`),
+  advises a mind, and never gates delivery. See [its section](#commit-risk-question-criteria-and-threshold) below.
+- **Ledger**: a JSON-lines log, one row per answer, in the site's `decision-log/` directory (commit-risk writes `commit-risk.jsonl`). Decision
+  services append rows; commit-risk pairs outcomes in the same hourly duty pass, rewriting the file atomically without changing row order (see below).
 - **Outcome**: a later measured result joined to a ledger row. It stays null until one exists. For commit-risk, the hourly duty joins a fix/revert
   proxy and records `outcome_basis` so a later calibration can tell it from a stronger outcome.
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).
