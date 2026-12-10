@@ -1417,7 +1417,15 @@ def _supply_ceiling(doc, aggregate_days):
 
 
 def learned_prior_brier_line(site, now):
-    """Name the held-out accuracy gate the count line cannot fit; fail closed."""
+    """Name the held-out accuracy gate the count line cannot fit; fail closed.
+
+    Beating the hand-set 0.4 is the adoption test, but the base rate is the no-
+    hour-information competitor: a per-hour prior that only matches one night rate
+    is a level, not a rhythm. When the cell carries the base-rate score, a win over
+    the hand-set value that loses to (or ties) the base rate is said to be the
+    level, not the hour shape. An artifact without that field keeps the older
+    hand-set wording: its shape was never scored.
+    """
     prefix = "learned Brier (bedroom)"
     doc, problem = _priors_artifact(site, now)
     if problem:
@@ -1429,13 +1437,20 @@ def learned_prior_brier_line(site, now):
     hand = night.get("brier_hand_set") if isinstance(night, dict) else None
     if not _num(learned) or not _num(hand):
         return prefix + " UNKNOWN (held-out Brier scores missing)"
-    if learned < hand:
-        return ("%s: %.3f vs hand-set %.3f — learned more accurate on held-out night hours"
+    base = night.get("brier_night_base") if isinstance(night, dict) else None
+    if learned > hand:
+        return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
                 % (prefix, learned, hand))
     if learned == hand:
         return ("%s: %.3f vs hand-set %.3f — equal on held-out night hours, hand-set kept"
                 % (prefix, learned, hand))
-    return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
+    if _num(base) and learned >= base:
+        return ("%s: %.3f vs hand-set %.3f, night base %.3f — beats the constant but "
+                "not the base rate: level, not hour shape" % (prefix, learned, hand, base))
+    if _num(base):
+        return ("%s: %.3f vs hand-set %.3f, night base %.3f — beats both on held-out "
+                "night hours" % (prefix, learned, hand, base))
+    return ("%s: %.3f vs hand-set %.3f — learned more accurate on held-out night hours"
             % (prefix, learned, hand))
 
 

@@ -15,10 +15,13 @@ over its ok-frame pairs and is kept. A learned hour needs at least MIN_N
 training samples, otherwise it stays null and the renderer falls back.
 
 Scoring: each held-out day's labels use that fold's training-only median. Per-hour Brier
-scores compare the learned prior (or hand-set fallback) with the hand-set constant.
+scores compare the learned prior (or hand-set fallback) with the hand-set constant and with
+the night base rate, one rate for every night hour fitted on the same fold's training side:
+beating 0.4 can be the room's level alone, so the base rate is what an hour shape must beat.
 Adoption requires both MIN_HELDOUT night hours and MIN_HELDOUT_DAYS distinct held-out
-dates, then a strict aggregate Brier win. This is leave-one-day-out evidence, not a
-prospective trial; the renderer keeps the hand-set prior for every thin or losing hour.
+dates, then a strict aggregate Brier win over the hand-set constant. This is leave-one-day-out
+evidence, not a prospective trial; the renderer keeps the hand-set prior for every thin or
+losing hour.
 One aggregate decides a whole room, but the renderer uses that room's hours in different
 windows: the bedroom prior only at night, the living-room prior only by day. So on
 2026-12-08 the night-scored gate refused the bedroom a prior that wins on its full-day
@@ -156,16 +159,23 @@ def _learn_room(series, now):
             continue
         fold_median = statistics.median(m for _, m in train_raw)
         fold_counts = {h: [0, 0] for h in range(24)}
+        fold_active = fold_night = 0
         for t, m in train_raw:
             fold_counts[t.hour][0] += 1 if m > fold_median else 0
             fold_counts[t.hour][1] += 1
+            if in_night(t.hour):
+                fold_night += 1
+                fold_active += 1 if m > fold_median else 0
+        # The night base rate from this fold's own training hours: the no-hour-
+        # information competitor the per-hour shape must beat to claim a shape.
+        fold_base = fold_active / float(fold_night) if fold_night else None
         for t, m in held_rows:
             active, n = fold_counts[t.hour]
             pred = round(active / n, 3) if n >= MIN_N else HAND_NIGHT
-            predictions.append((t, pred, 1 if m > fold_median else 0))
+            predictions.append((t, pred, fold_base, 1 if m > fold_median else 0))
 
     held_by_hour = {h: [] for h in range(24)}
-    for t, pred, y in predictions:
+    for t, pred, _, y in predictions:
         held_by_hour[t.hour].append((t, pred, y))
     for h in range(24):
         cell = room["by_hour_utc"][str(h)]
@@ -180,16 +190,25 @@ def _learn_room(series, now):
                     brier_learned=round(b_learn, 4), brier_hand_set=round(b_hand, 4),
                     beats_hand_set=b_learn < b_hand)
 
+    # The night base rate is the no-hour-information competitor, one rate for every
+    # night hour fitted per fold on that fold's training side (fold_base above). A
+    # learned hour prior that only beats the hand-set constant can still carry no
+    # hour shape, and the constant's Brier is far easier to beat, so the shape is
+    # scored too.
     night_doc = {"adopted": False, "heldout_n": 0, "heldout_days": 0,
-                 "brier_learned": None, "brier_hand_set": None, "reason": "not evaluated"}
-    held = [(t, pred, y) for t, pred, y in predictions if in_night(t.hour)]
+                 "brier_learned": None, "brier_hand_set": None, "brier_night_base": None,
+                 "reason": "not evaluated"}
+    held = [(t, pred, base, y) for t, pred, base, y in predictions
+            if in_night(t.hour) and base is not None]
     n = len(held)
-    days = len({t.date() for t, _, _ in held})
-    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, y in held) / n if n else None
-    b_learn = sum((pred - y) ** 2 for _, pred, y in held) / n if n else None
+    days = len({t.date() for t, _, _, _ in held})
+    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n if n else None
+    b_learn = sum((pred - y) ** 2 for _, pred, _, y in held) / n if n else None
+    b_base = sum((base - y) ** 2 for _, _, base, y in held) / n if n else None
     night_doc.update(heldout_n=n, heldout_days=days,
                      brier_learned=round(b_learn, 4) if b_learn is not None else None,
-                     brier_hand_set=round(b_hand, 4) if b_hand is not None else None)
+                     brier_hand_set=round(b_hand, 4) if b_hand is not None else None,
+                     brier_night_base=round(b_base, 4) if b_base is not None else None)
     if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
         night_doc["reason"] = (
             "held-out night hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
@@ -197,9 +216,22 @@ def _learn_room(series, now):
         return room, night_doc, stats
     adopted = b_learn < b_hand
     night_doc["adopted"] = adopted
-    night_doc["reason"] = (
-        ("learned hour prior beats hand-set %.1f on held-out night hours" % HAND_NIGHT) if adopted
-        else ("learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept" % HAND_NIGHT))
+    if not adopted:
+        night_doc["reason"] = (
+            "learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept"
+            % HAND_NIGHT)
+    elif b_base is not None and b_learn >= b_base:
+        # Adoption answers "better than the constant the renderer would otherwise
+        # use"; the base rate asks whether the per-hour shape adds anything. A win
+        # over the hand-set value alone may be the room's level, not its hours.
+        # An equal score is not a win: the shape must be strictly better.
+        night_doc["reason"] = (
+            "learned prior %.4f beats hand-set %.1f but not the night base rate %.4f: "
+            "the win is the level, not the hour shape" % (b_learn, HAND_NIGHT, b_base))
+    else:
+        night_doc["reason"] = (
+            "learned hour prior beats hand-set %.1f and the night base rate on held-out night hours"
+            % HAND_NIGHT)
     return room, night_doc, stats
 
 

@@ -1045,6 +1045,28 @@ def test_learned_brier_line_does_not_call_equal_scores_less_accurate(tmp_path):
     assert line == "learned Brier (bedroom): 0.244 vs hand-set 0.244 — equal on held-out night hours, hand-set kept"
 
 
+def test_learned_brier_line_says_a_level_win_is_not_an_hour_shape(tmp_path):
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(
+        brier_learned=0.20, brier_hand_set=0.2444, brier_night_base=0.20)
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_brier_line(site, NOW)
+    assert line == ("learned Brier (bedroom): 0.200 vs hand-set 0.244, night base 0.200 — "
+                    "beats the constant but not the base rate: level, not hour shape")
+
+
+def test_learned_brier_line_names_a_shape_win_over_the_base_rate(tmp_path):
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(
+        brier_learned=0.18, brier_hand_set=0.2444, brier_night_base=0.22)
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_brier_line(site, NOW)
+    assert line == ("learned Brier (bedroom): 0.180 vs hand-set 0.244, night base 0.220 — "
+                    "beats both on held-out night hours")
+
+
 def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_path):
     site, path = _priors_site(tmp_path)
     assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)  # fixture has no scores

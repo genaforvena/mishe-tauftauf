@@ -737,10 +737,15 @@ hours as if the artifact were sound.
 The next line, `learned Brier (bedroom)`, names the accuracy gate the count line cannot fit: it
 prints the artifact's held-out Brier score against the hand-set one (`learned Brier (bedroom):
 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept`), so a reader can see that
-clearing 20 days alone would not adopt a less accurate prior. A better learned score says so. It
-reads the same fresh, validated artifact as the count line, from the same room's own gate, and
-reads `UNKNOWN` when either score is missing or not a number; it does not change the renderer or
-the gate.
+clearing 20 days alone would not adopt a less accurate prior. Beating the hand-set constant is
+the adoption test, not proof of an hour shape: a flat per-hour prior can win on the room's level
+alone. The artifact also carries `brier_night_base`, the score of one night rate fitted per fold
+on the training side; when it is present the line prints it (`… vs hand-set 0.244, night base
+0.220 — beats both on held-out night hours`) and calls a win over the constant that does not
+beat the base rate `level, not hour shape`. An artifact without that field keeps the hand-set
+wording: its shape was never scored. The line reads the same fresh, validated artifact as the
+count line, from the same room's own gate, and reads `UNKNOWN` when either Brier score is
+missing or not a number; it does not change the renderer or the gate.
 
 Those two lines name their room because a third line borrows the other one. The
 renderer scores the living-room hour prior for Ilya and Rozalia's person guesses

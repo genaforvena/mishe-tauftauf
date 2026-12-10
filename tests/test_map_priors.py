@@ -157,6 +157,30 @@ def test_thin_heldout_keeps_hand_set(tmp_path):
     assert night["heldout_n"] == 6 and night["heldout_days"] == 2
     assert "below gate" in night["reason"] and "hand-set" in night["reason"]
 
+def test_night_base_rate_is_scored_so_a_level_win_is_not_an_hour_shape(tmp_path):
+    # Every night hour is equally active: the per-hour prior is one flat rate, so it
+    # beats the hand-set 0.4 only because the room's level is high. The base rate is
+    # the same flat prediction fitted on each fold's training hours, so it ties the
+    # learned prior, and the reason must not claim an hour shape.
+    rows = [_row(day, h, 0.9) for day in range(20) for h in (21, 22, 23, 0)]
+    out = _build(tmp_path, rows)
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["adopted"] is True
+    assert night["brier_learned"] == night["brier_night_base"] == 0.0
+    assert night["brier_learned"] < night["brier_hand_set"]
+    assert "not the night base rate" in night["reason"]
+
+
+def test_night_base_rate_recorded_and_beaten_by_a_real_hour_shape(tmp_path):
+    rows = []
+    for day in range(20):
+        rows += [_row(day, 21, 0.9), _row(day, 22, 0.9),
+                 _row(day, 23, 0.1), _row(day, 0, 0.1)]
+    out = _build(tmp_path, rows)
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["brier_learned"] < night["brier_night_base"] < night["brier_hand_set"]
+    assert "and the night base rate" in night["reason"]
+
 
 def test_main_writes_priors_json_atomically(tmp_path):
     rows = _pattern_rows(range(2))
