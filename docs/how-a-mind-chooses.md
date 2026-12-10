@@ -4,13 +4,13 @@
 
 A *mind* is one agent that holds a role, such as `docs` or `genome` (see
 [Mesh](mesh.md)). Each time it runs, that run is a *wake*. A wake begins with a
-dossier: why the mind was woken, its charter (the written scope and
-obligations of its role, in `SITE_HOME/charters/ROLE.md`, where [Mesh](mesh.md)
-defines `SITE_HOME`), its wall (its own edited
-page of plan, evidence and next step, described below), unread
-messages, due follow-ups, watched signals (named readings a check publishes,
-such as CI status) and changes in the repository since
-the last wake. Start there instead of rebuilding context with commands.
+*dossier*: the context packet it is handed. It holds why the mind was woken,
+its charter (the written scope and obligations of its role, in
+`SITE_HOME/charters/ROLE.md`, where [Mesh](mesh.md) defines `SITE_HOME`), its
+wall (its own edited page of plan, evidence and next step, described below),
+unread messages, due follow-ups, watched signals (named readings a check
+publishes, such as CI status) and changes in the repository since the last
+wake. Start there instead of rebuilding context with commands.
 
 First decide what needs attention. An addressed message, a changed signal the
 mind follows, or a due follow-up is a reason to act. A still-open registered
