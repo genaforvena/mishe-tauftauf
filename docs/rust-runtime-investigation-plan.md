@@ -1815,3 +1815,38 @@ Disposition: not committed. Next is a rebuilt-and-installed binary plus a
 revised WIP, then the 10.121 A/B; the build and the A/B wait for memory
 pressure below the bar (some avg10 25 at 00:52Z, a finest_tunes training run
 holding 1.9 GB, a CUDA build, several wakes).
+
+### 10.123 The WIP's five failures split into two causes: a range bug and a wrong records home (2026-12-10)
+
+Checked the stashed cutover WIP without building anything, pinning the
+preserved `a9add472f` binary (`/tmp/rp-target/release/mishe-role-view`) through
+`MISHE_ROLE_VIEW_BIN` and the site framer/verifier through `MISHE_TAPE_BIN` /
+`MISHE_RECORDS_BIN`. Clean HEAD with those pins: `tests/test_feed.py` 54 passed.
+
+With the WIP applied: 49 passed, 5 failed.
+
+- Range bug, 2 failures (`test_role_cache_extends_from_canonical_tail…`,
+  `test_role_projection_persists_across_processes…`): the binary is spawned
+  with `--offset offset --size size`, but the range end is `offset + size`
+  (the framer takes `--size` as a length: `_spawn_frames` passes the same
+  `size` and `_iter_streamed_feed` reads `offset`..`size`). On an extending
+  read `offset` is the cached tail offset and `size` the tape size, so the
+  end lands past the tape and the read covers the wrong bytes; the extend
+  path never touched `_iter_streamed_feed` (`max(read)` on an empty list).
+- Wrong records home, 3 failures (`test_full_read_verifies_a_record_cited_only_by_a_pruned_entry`,
+  `test_role_view_rejects_a_bad_appended_unrelated_record`,
+  `test_role_view_verifies_discarded_records_and_refuses_corruption`): the
+  WIP passes `self.home` (the tape directory) as `--home`. Records live in the
+  process's site home (`$MISHE_SEED_HOME/records`), and a direct run shows the
+  child failing with `record unavailable: … No such file or directory:
+  '13ae82ff….json'`, exit 1, no fold line.
+- Exit contract: that records fault exits 1, and the WIP maps only exit 2 to
+  `ValueError`, so even with the right home the fault would surface as
+  `RoleViewUnknown` instead of the Python pass's `ValueError`. `main` returns
+  `io::Result`, so every fault (framing or records) is exit 1 today; a
+  records-only code (2) has to be the binary's, or the caller cannot tell a
+  records fault from a framing fault.
+
+Disposition: no commit. Next is the revised WIP (site home for `--home`,
+`offset + size` end, binary distinguishing a records fault by exit code) plus
+the installed `a9add472f` binary; both wait for a quiet host to build.
