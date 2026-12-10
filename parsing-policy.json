@@ -1,5 +1,6 @@
 {
   "boundaries": [
+    "tools/gigaam_worker.py",
     "src/mishe_tauftauf/argv_text.py",
     "src/mishe_tauftauf/body_perception.py",
     "src/mishe_tauftauf/boot_rearm.py",

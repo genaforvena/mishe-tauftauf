@@ -12,8 +12,15 @@ if str(TOOLS) not in sys.path:
 
 import audio_hint as ah  # noqa: E402
 import audio_listener as al  # noqa: E402
+import pytest  # noqa: E402
 
 BPS = al.BPS
+
+
+@pytest.fixture(autouse=True)
+def no_real_gigaam(monkeypatch):
+    """Tests never start the host's model; each GigaAM test says what it answers."""
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: None)
 
 
 def chunk(seconds=1):
@@ -283,3 +290,64 @@ def test_shared_transcript_suspended_capture_stores_nothing(tmp_path, monkeypatc
     al.process(seg, al.Ledger(), tmp_path, {"hint_words": set(), "stop_words": set(),
                                            "stop_phrases": [], "prompt": ""}, "livingroom", "plughw:0,0")
     assert tau.read_day(tmp_path, tau.day_of(seg.t)) == []
+
+
+def engines(monkeypatch, gigaam, whisper):
+    calls = []
+    monkeypatch.setattr(al.GIGAAM, "transcribe", lambda wav: gigaam)
+    monkeypatch.setattr(ah, "transcribe", lambda wav, prompt, lang, model=None: calls.append(lang) or whisper)
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    return calls
+
+
+def test_russian_comes_from_gigaam_without_a_whisper_pass(monkeypatch):
+    calls, row = engines(monkeypatch, "проверка связи", "никогда"), {}
+    assert al.transcribe_segment(Path("x.wav"), vocab(), row) == "проверка связи"
+    assert calls == [] and row == {"lang": "ru", "engine": "gigaam"}
+
+
+def test_nothing_from_gigaam_leaves_only_the_english_whisper_pass(monkeypatch):
+    calls, row = engines(monkeypatch, "", "stop listening"), {}
+    assert al.transcribe_segment(Path("x.wav"), vocab(), row) == "stop listening"
+    assert calls == ["en"] and row == {"lang": "en", "engine": "whisper-base"}
+
+
+def test_unavailable_gigaam_falls_back_to_both_whisper_passes_and_says_so(monkeypatch):
+    calls, row = engines(monkeypatch, None, ""), {}
+    assert al.transcribe_segment(Path("x.wav"), vocab(), row) == ""
+    assert calls == ["ru", "en"] and row == {"engine": "whisper-base"}
+
+
+FAKE_WORKER = """import json, sys
+for line in sys.stdin:
+    path = line.rstrip("\\n")
+    if path == "die":
+        sys.exit(1)
+    print(json.dumps({"error": "x"} if path == "bad" else {"text": "heard " + path}), flush=True)
+"""
+
+
+def test_gigaam_client_answers_reports_failure_as_none_and_restarts_later(tmp_path):
+    script = tmp_path / "w.py"
+    script.write_text(FAKE_WORKER)
+    clock = [0.0]
+    c = al.Worker([sys.executable, "-I", str(script)], clock=lambda: clock[0])
+    try:
+        assert c.request("a.wav") == "heard a.wav"
+        assert c.request("bad") is None  # one bad segment keeps the process
+        assert c.request("b.wav") == "heard b.wav"
+        assert c.request("die") is None
+        assert c.request("c.wav") is None  # inside the retry delay: no respawn storm
+        clock[0] = al.GIGAAM_RETRY_S + 1
+        assert c.request("c.wav") == "heard c.wav"
+    finally:
+        c.close()
+
+
+def test_worker_front_end_decodes_ctc_and_frames_like_the_model_expects():
+    np = pytest.importorskip("numpy")
+    import gigaam_worker as gw
+    assert gw.ctc_decode([1, 1, 3, 1, 3, 2, 2], ["", "а", "б"]) == "аа" + "б"
+    feats = gw.log_mel(np.zeros(gw.RATE, dtype=np.float32))
+    assert feats.shape == (gw.N_MELS, 101)
+    assert float(feats.max()) == pytest.approx(float(np.log(1e-9)))

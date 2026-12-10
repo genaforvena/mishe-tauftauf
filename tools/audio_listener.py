@@ -7,7 +7,9 @@ the analyser is behind, the OLDEST queued segment is dropped and counted. Droppe
 audio is not counted as covered.
 
 Per segment (the gates are not bypassed):
-  RMS gate (mesh-whisper-filter --wav) -> one base-model transcription pass (ru, then en)
+  RMS gate (mesh-whisper-filter --wav) -> Russian: GigaAM (tools/gigaam_worker.py, one resident
+  process); English, only when Russian heard nothing: whisper base. If GigaAM is missing or fails,
+  whisper base does both (rows say which in `engine`, because its Russian is far worse)
   -> text gate -> the same text feeds the digest store (text_around_us) and hint detection.
 Only hint lines keep text in the audio log. Every row records the language chosen (`lang`).
 
@@ -66,6 +68,75 @@ STATUS_EVERY = 30.0
 STATUS_NAME = "audio-listener-status.json"
 STALE_S = 120.0
 LAST_HINTS = 5
+GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onnxruntime
+GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
+GIGAAM_TIMEOUT_S = 60.0  # covers a cold load on a loaded host
+GIGAAM_RETRY_S = 60.0
+
+
+class Worker:
+    """One resident speech-to-text process: a WAV path in, a JSON line out; None means unavailable."""
+
+    def __init__(self, argv: list[str], clock=time.monotonic):
+        self.argv = argv
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self.retry_at = 0.0
+
+    def request(self, path: str) -> str | None:
+        with self.lock:
+            if self.proc is None and self.clock() < self.retry_at:
+                return None
+            try:
+                if self.proc is None:
+                    self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                self.proc.stdin.write((path + "\n").encode())
+                self.proc.stdin.flush()
+                reply = json.loads(self._line())
+            except (OSError, ValueError) as exc:
+                print(f"gigaam unavailable: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
+                self._drop()
+                self.retry_at = self.clock() + GIGAAM_RETRY_S
+                return None
+        if "text" not in reply:
+            print(f"gigaam error: {reply.get('error')}", file=sys.stderr)
+            return None
+        return " ".join(str(reply["text"]).split())
+
+    def transcribe(self, wav: Path) -> str | None:
+        return self.request(str(wav))
+
+    def _line(self) -> bytes:
+        fd, buf = self.proc.stdout.fileno(), bytearray()
+        deadline = time.monotonic() + GIGAAM_TIMEOUT_S
+        while not buf.endswith(b"\n"):
+            if not select.select([fd], [], [], max(0.0, deadline - time.monotonic()))[0]:
+                raise OSError("no reply in time")
+            part = os.read(fd, 65536)
+            if not part:
+                raise OSError("worker exited")
+            buf += part
+        return bytes(buf)
+
+    def _drop(self) -> None:
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.wait()
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+            self.proc.stdout.close()
+            self.proc = None
+
+    def close(self) -> None:
+        with self.lock:
+            self._drop()
+
+
+GIGAAM = Worker([str(GIGAAM_PYTHON), "-I", str(Path(__file__).resolve().with_name("gigaam_worker.py")),
+                 str(GIGAAM_MODEL_DIR)])
 
 
 class Segment:
@@ -237,13 +308,20 @@ def hint_match(text: str, vocab: dict):
 
 
 def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
-    """The one pass per segment that feeds both the digest store and hint detection.
+    """The one text per segment that feeds both the digest store and hint detection.
 
-    Russian is tried first, English only when Russian heard nothing, on the confirm
-    model: one model, one pass per language, and the text is kept nowhere here.
-    The language that was accepted goes in `row` as `lang`; no other text does.
+    Russian first (GigaAM, or whisper base when GigaAM is unavailable), English (whisper
+    base) only when Russian heard nothing; the text is kept nowhere here. `row` gets the
+    accepted language as `lang` and the Russian engine, or English one, as `engine`.
     """
-    for lang in ah.LANGS:
+    heard = GIGAAM.transcribe(wav)
+    if heard and ah.text_gate(heard).startswith("PASS"):
+        if row is not None:
+            row.update(lang="ru", engine="gigaam")
+        return heard
+    if row is not None:
+        row["engine"] = "whisper-base"
+    for lang in ah.LANGS if heard is None else ("en",):
         text = ah.transcribe(wav, vocab["prompt"], lang, BASE)
         if text and ah.text_gate(text).startswith("PASS"):
             if row is not None:
@@ -433,6 +511,7 @@ def listen(args: argparse.Namespace) -> int:
             offer(q, None, ledger)  # one stop sentinel per worker
         for th in threads:
             th.join(timeout=60)
+        GIGAAM.close()
         write_status(site, status_doc(ledger, "STOPPED"))
     return 0
 
