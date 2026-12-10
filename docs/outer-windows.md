@@ -670,10 +670,9 @@ speech was heard without a hint word), and the line ends `(not a person claim)`.
 It also prints a seven-day wake-word hint count,
 `wake-word hints N in 7d, newest Y ago`: a hint is the listener hearing the wake
 word, and the age is that of the newest one, so "heard yesterday" cannot read as
-"heard a week ago". It scans the log backward from the end, stopping at the
-first dated row older than seven days (or at 24 MB, since the log grows about
-2.2 MB a day), and counts living-room `HINT` rows inside that window. When the
-24 MB cap, not the window, ends the scan, the line reads
+first dated row older than seven days (or at 40 MB, since the log grows about
+2.5 MB a day), and counts living-room `HINT` rows inside that window. When the
+40 MB cap, not the window, ends the scan, the line reads
 `wake-word hints N in latest X MB searched (7d cutoff not reached, oldest scanned Y ago, newest Z ago)`
 so a capped count is never read as a full seven days; an unreadable log reads
 `wake-word hints UNKNOWN`. Undated rows are skipped because they cannot locate

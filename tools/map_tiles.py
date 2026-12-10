@@ -50,9 +50,9 @@ CAMERA_ATTEMPT_TAIL_BYTES = 65536  # enough for recent derived status rows, neve
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, name the measured row spacing
-AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only ~27 MB log, about 70 min at 7 s/hop
+AUDIO_TAIL_BYTES = 200000  # bounded tail of the append-only log, about 70 min at 7 s/hop
 AUDIO_HINT_WINDOW_S = 7 * 24 * 3600  # trailing window for the speech-rhythm hint count
-AUDIO_HINT_SCAN_BYTES = 24_000_000  # backward scan cap for the 7d hint count; the log grows ~2.2 MB/day
+AUDIO_HINT_SCAN_BYTES = 40_000_000  # backward scan cap for the 7d hint count; the log grows ~2.5 MB/day
 # The renderer only uses a learned hour with this many held-out hours from this many
 # independent dates; mirrors map_render so the status line measures the same gates.
 LEARNED_PRIOR_MIN_HELDOUT = 20
