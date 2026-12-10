@@ -785,6 +785,40 @@ def test_payment_probe_refused_again_arms_the_next_probe(tree,monkeypatch):
     assert p.review_retry_delay(home,identity,since=p._ladder_since(record))==p.REVIEW_RETRY_BASE_S
 
 
+def test_rearm_scan_rearms_a_destroyed_payment_probe(tmp_path,monkeypatch):
+    # The probe's transient unit is removed (stop/collect) before it fires. Arming the
+    # probe starts a new ladder, so the record's count must start with it: a count left
+    # from the old ladder makes the scan compare it with zero archives since the new
+    # start, decide the probe was already accepted, and wait for a manual run.
+    (tmp_path/"dispatch").mkdir()
+    (tmp_path/"work/reviews").mkdir(parents=True)
+    calls=[]
+    monkeypatch.setattr(p.subprocess,"run",lambda argv,**kw:calls.append(argv))
+    identity="pay-lost"
+    now=time.time()
+    write_json(p.record_path(tmp_path,identity),
+               dict(id=identity,sha="a"*40,source=str(tmp_path),review_pending=True,
+                    review_error="payment is past due",review_retry_attempts=3,
+                    review_ladder_since=now-3600))
+    write_json(tmp_path/"work/reviews"/f"{identity}.result.json",
+               dict(id=identity,result=dict(review_error="payment is past due"),merged=False))
+    p.merge_reviews(tmp_path)
+    record=read_json(p.record_path(tmp_path,identity))
+    assert record["review_retry_state"]=="blocked: payment"
+    assert record["review_retry_attempts"]==0 and record["review_ladder_since"]>=now
+    # The probe's deadline passes with its unit gone (a stop/collect cycle removed it):
+    # the scan must arm the next probe instead of waiting for a manual run.
+    record["review_retry_due"]=time.time()-p.REVIEW_RETRY_REARM_GRACE_S-1
+    write_json(p.record_path(tmp_path,identity),record)
+    calls.clear()
+    armed=p.rearm_lost_review_retries(tmp_path,live_units={},stop=lambda names: None)
+    assert armed==[identity], armed
+    runs=[c for c in calls if c[0]=="systemd-run"]
+    assert len(runs)==1 and any(a.startswith("--on-calendar=") for a in runs[0]), runs
+    record=read_json(p.record_path(tmp_path,identity))
+    assert record["review_retry_due"]>time.time()+p.REVIEW_PAYMENT_PROBE_S-60
+
+
 def test_payment_refusal_recovery_rearms_the_ladder(tree,monkeypatch):
     # After the payment is settled the same record must not stay fenced off: a
     # merged successful review calls the scheduler again and the ladder works.

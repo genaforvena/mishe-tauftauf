@@ -1019,7 +1019,11 @@ def schedule_review_retry_if_needed(home, current):
         if isinstance(due, (int, float)) and now < due:
             return False
         # Probe refusals must not spend a later ladder: start its count after this one.
+        # The recorded attempt count belongs to the old ladder too; keeping it would make
+        # the re-arm scan's _accepted_attempt gate compare a stale count against archives
+        # since this new start and skip a destroyed probe.
         current["review_ladder_since"] = now
+        current["review_retry_attempts"] = _review_attempts(home, current["id"], now)
         try:
             current["review_retry_due"] = schedule_review_retry(home, current, due=now + REVIEW_PAYMENT_PROBE_S)
         except (OSError, subprocess.SubprocessError) as exc:
