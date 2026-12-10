@@ -80,10 +80,10 @@ report alone: each step leaves a record someone can read afterwards.
 ## Signals and recovery
 
 **In plain words.** A signal is a note a script keeps up to date about one thing that can go wrong:
-"do the tests pass?", "is there disk left?". It says GREEN, RED or UNKNOWN, and RED comes with its
-cause. UNKNOWN means "cannot tell" and is never counted as a pass: when a script stops reporting, its
-signal turns UNKNOWN by itself. When a signal turns RED or UNKNOWN, the role that answers for it is
-woken. The rest of this section gives the exact rules.
+"do the tests pass?", "is there disk left?". It says GREEN (all well), RED (a problem, with its
+cause) or UNKNOWN ("cannot tell"). UNKNOWN is never counted as a pass: when a script stops
+reporting, its signal turns UNKNOWN by itself. When a signal turns RED or UNKNOWN, the role that
+answers for it is woken. The rest of this section gives the exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
 writes it when its value changes, and a role subscribed to it is woken. The
@@ -223,8 +223,8 @@ undecidable result. `plant-mishe-revive.service` follows the moving pin,
 **In plain words.** A mind is the lasting identity of a role: its job description, its notes and its
 history. It is not a program that keeps running. It is woken for one turn (a wake), does a bounded
 piece of work and hands back with a result (the yield). A wake starts only when work is owed and a
-model runner is available, and a role never runs two wakes at once. The paragraphs after "settlement"
-define how a turn is started, bounded and closed; they are reference.
+model that can run it is available, and a role never runs two wakes at once. The Reference
+paragraphs below define how a turn is started, bounded and closed.
 
 A *mind* is a persistent identity for a role, such as Genome (which pushes `main`) or Docs (this
 book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
@@ -338,8 +338,8 @@ path. The plant answers each one where it can check it, and records rather than 
 
 **In plain words.** Each role looks after one area of the plant, such as the runtime, reliability,
 sensors or this book. The list below says who owns what, and `mishe pain read ROLE --launcher
-dashboard` shows any one role at a glance: its wake state, its signals, what its last wake changed
-and its unread mail.
+dashboard` shows any one role at a glance (despite its name, `pain` only prints a page, and calls no
+model): its wake state, its signals, what its last wake changed and its unread mail.
 
 This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
 standing responsibility, such as
@@ -486,7 +486,7 @@ described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-f
 
 ## Work, authority, and delivery
 
-**In plain words.** Agents may commit their own checked work without asking. A wall records what a
+**In plain words.** Minds may commit their own checked work without asking. A wall records what a
 mind saw and intends; it does not grant permission. A change to how the plant itself schedules,
 locks or delivers gets an extra fresh-eyes review after it is delivered. A mind that must wait says
 exactly what it is waiting for, who can resolve it and when it will decide.
