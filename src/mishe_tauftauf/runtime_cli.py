@@ -488,6 +488,8 @@ def run(args) -> int:
 def run_units(args, home: Path, now: float) -> int:
     """sync and doctor, under the plant lock: one prefix, one site (see plant_lock)."""
     from . import plant_lock
+    if not home.is_dir():                   # before the plant lock: a bogus home must not wait on the host's lock
+        raise ValueError(f"site home does not exist: {home}")
     live = Path(args.unit_dir).resolve() == (Path.home() / ".config" / "systemd" / "user").resolve()
     binds = args.command == "sync" and not getattr(args, "uninstall", False)
     try:
