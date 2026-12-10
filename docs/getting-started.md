@@ -18,9 +18,9 @@ the hold with `mishe hold off`.
   in the clone (Python 3.11+ reads TOML from the standard library).
 - A Rust toolchain (`cargo` via rustup): step 2 builds the Rust components the
   site's readers need, each on the version pinned in its `rust/*/rust-toolchain.toml`.
-- At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a coding-agent CLI that runs many model
-  providers),
-  **`codex`** (the `codex` CLI's own login), or **`qwen`** (Qwen Code).
+- At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a
+  coding-agent CLI that runs many model providers), **`codex`** (the `codex` CLI's own login), or **`qwen`**
+  (Qwen Code).
   Mishe supplies neither the model nor credentials; usage counts against your plan.
 - Optional: GitHub CLI `gh` with repository access, for the CI reading (CI is the automated test run). Without it
   the CI reading stays UNKNOWN (no reading yet, so it is not claimed green).
@@ -46,9 +46,10 @@ already initialized site in another checkout, set `MISHE_SEED_HOME` to that
 site's absolute path instead and skip `mishe init`; the install script uses
 the selected site's `bin/` directory.
 
-`init` alone is not enough. The tape (the shared message log), the records writer and the signal readers (the programs that read each producer's
-stored reading) are Rust binaries. Each one refuses to run (it *fails closed*: it stops rather than guesses) until the install script has put it in
-the site's `bin/` with a checksum record (its sha256 hash, a fingerprint of the exact file).
+`init` alone is not enough. The *tape* (the shared message log), the records writer and the signal readers
+(the programs that read each producer's stored reading) are Rust binaries. Each one refuses to run
+(it *fails closed*: it stops rather than guesses) until the install script has put it in the site's `bin/`
+with a checksum record (its sha256 hash, a fingerprint of the exact file).
 
 The site (`SITE_HOME`, the directory `$MISHE_SEED_HOME` points to) holds everything
 local (walls, signals, chat, wake files) and is never committed. A *wall* is a role's
@@ -61,9 +62,8 @@ its own (the site this repository is developed in also declares `field-review`, 
 
 ## 3. Choose engines
 
-For a fresh site using Claude Code, keep the default and continue to step 4. An *engine* is the coding-agent CLI a
-role's wake runs through (defined in full below). Read
-the rest of this section only if you need another engine or ordered routes.
+For a fresh site using Claude Code, keep the default and continue to step 4. Read the rest of this section
+only if you need another engine or ordered routes.
 
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
 that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, write
