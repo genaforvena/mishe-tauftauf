@@ -63,11 +63,11 @@ unknown, unavailable, skipped questions, malformed output and timeouts refuse.
 
 ## The two duplication detectors
 
-`checks/pub-article-duplication.py` (duty `pub-article-duplication`) reports a
-paragraph repeated verbatim inside one article body; the write path refuses a
-draft that trips it. `checks/pub-title-duplication.py` (duty
-`devto-title-duplication`, every 1800 s) does the complementary check across
-the account: two published articles carrying the same title — identical or
+`checks/pub-article-duplication.py` (duty `devto-article-duplication`, every
+1800 s) reports a paragraph repeated verbatim inside one article body; the
+write path refuses a draft that trips it. `checks/pub-title-duplication.py`
+(duty `devto-title-duplication`, every 1800 s) does the complementary check
+across the account: two published articles carrying the same title — identical or
 truncated to a shared prefix — read RED, because a revision is not a copy.
 Bodies are compared after trimming their edge whitespace, so a truncated copy
 that opens with a blank line still counts as the same post.
