@@ -49,6 +49,38 @@ def test_room_box_discloses_how_long_the_mac_has_been_unreachable(monkeypatch):
     assert any("last reason: scp: Connection closed" in l for l in lines), lines
 
 
+def test_room_box_discloses_age_of_last_usable_frame_during_unreachable_streak(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": now - 4 * 3600,
+         "grid": [0] * 24, "grid_w": 6, "grid_h": 4},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": now - 3 * 3600},
+    ], "hist": [{"captured_at_epoch_s": now - 4 * 3600}],
+       "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "captured_at_epoch_s": now - 60}, "dist": []}
+
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+
+    assert any("last usable frame 4 h ago" in line for line in lines), lines
+
+
+def test_room_box_keeps_last_usable_frame_unknown_without_successful_history(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [{"room": "bedroom", "status": "unavailable",
+                     "reason_code": "mac_unreachable", "captured_at_epoch_s": now - 60}],
+           "hist": [], "reading": {"status": "unavailable",
+                                    "reason_code": "mac_unreachable",
+                                    "captured_at_epoch_s": now - 60}, "dist": []}
+
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+
+    assert any("last usable frame UNKNOWN (no retained success)" in line
+               for line in lines), lines
+
+
 def test_truncated_camera_failure_history_marks_streak_age_as_a_lower_bound(tmp_path, monkeypatch):
     import json
 

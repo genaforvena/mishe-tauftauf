@@ -1255,6 +1255,13 @@ def room_box(name, cam, width):
             duration = ("≥ " + age) if lower_bound else ("for " + age)
             lines.append("UNKNOWN: unreachable " + duration)
             lines.append("  last reason: " + reason[:width - 16])
+            successful = (cam.get("hist") or [])
+            last_ok = successful[-1] if successful else None
+            captured = last_ok.get("captured_at_epoch_s") if isinstance(last_ok, dict) else None
+            if isinstance(captured, (int, float)):
+                lines.append("  last usable frame %s ago" % _age_text(max(0, time.time() - captured)))
+            else:
+                lines.append("  last usable frame UNKNOWN (no retained success)")
             # A sleeping Mac stays on Wi-Fi while it stops answering ssh, so name that
             # when the router saw it: a night-time outage then reads as sleep, not a fault.
             dbm = _wifi_presence(cam.get("target"))
