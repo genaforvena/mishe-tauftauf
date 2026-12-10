@@ -14,7 +14,8 @@ provider, so a missing decision service cannot stop it:
 Over the trailing 24 h it reports wake starts per day by trigger class, wakes avoided by a
 live gate, the projected skip of same-dossier starts (what a gate would skip, not what it
 skipped), the changed-rate of those projected skips against the changed-rate of all wakes,
-and the decision calls and spend. Exit 0 measured (GREEN), 3 UNKNOWN when a ledger or
+and the lost rate (changed or blocked) of the wakes a gate could actually skip, since a
+skipped blocking wake loses work too, plus the decision calls and spend. Exit 0 measured (GREEN), 3 UNKNOWN when a ledger or
 the budget is unusable. The wake-gate ledger needs a readable start row, even when
 none of its starts fall inside the window.
 
@@ -366,6 +367,9 @@ def measure(home, *, now: float) -> dict:
     changed_all = sum(1 for _, e in ended if e.get("result") == "changed")
     changed_same = sum(1 for _, e in same if e.get("result") == "changed")
     changed_eligible = sum(1 for _, e in skip_eligible if e.get("result") == "changed")
+    # A skipped wake that would have blocked also loses work: blocked is a yielded result
+    # with real evidence behind it, and a gate that reads only changed would skip it.
+    lost_eligible = sum(1 for _, e in skip_eligible if e.get("result") in ("changed", "blocked"))
 
     live_path = home / LIVE_LOG
     live_rows = state_files.read_json_lines(live_path) if live_path.exists() else []
@@ -398,6 +402,7 @@ def measure(home, *, now: float) -> dict:
         "skip_eligible_in_window": sum(1 for s, _ in skip_eligible if s.get("ts", 0) >= since),
         "skip_forced": skip_forced,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
+        "lost_rate_skip_eligible": _rate(lost_eligible, len(skip_eligible)),
         "unchanged_runs": _unchanged_runs(history, now=now),
         "rules": _rules(home, now),
         "decision": budget,

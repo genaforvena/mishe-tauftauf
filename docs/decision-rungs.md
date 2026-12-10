@@ -350,19 +350,23 @@ not allowed to skip all of them: the escapes required above force a wake when a
 role has had none for three hours. `skip_eligible` and `skip_forced` apply that
 escape to the same wakes, using each role's previous start in the ledger (not only
 starts inside the window), and `changed_rate_skip_eligible` is the changed rate of
-the wakes a gate could actually skip. The idle-escape projection needs the whole
+the wakes a gate could actually skip. A wake that would have blocked also loses work
+when skipped, so `lost_rate_skip_eligible` counts changed or blocked together and is
+the rate a gate should be judged against; the changed-only figure understates it.
+The idle-escape projection needs the whole
 ledger to know a role's real previous wake, so its eligible list spans all of it,
 while the report is a trailing-24 h measurement: `skip_eligible_in_window` counts
 only those eligible starts inside the window, and that is the number to read
 against the window's other counts (`skip_eligible` is a lifetime figure and grows
-with the ledger). On 2026-12-09 (system1 wake 08:02Z) the report read
-`skip_eligible` 438 over the whole ledger but 10 in the window, `skip_forced` 5
-and `changed_rate_skip_eligible` 0.0936 against 0.5565 for all ended wakes; of the
-10 in-window eligible wakes, 2 changed, both from roles that had open work
-(rust-plan 5, operator 3, network 1, witness 1). The earlier 2026-12-08 reading
-(437 against 5, changed rate 0.092 against 0.387) quoted the lifetime figure
-against window counts; its conclusion is unchanged, since the in-window sample is
-also about one wake in ten changed and too small to gate on.
+with the ledger). Recomputed 2026-12-10 (system1 wake 21:58Z): `skip_eligible` 456
+over the whole ledger but 14 in the window, `skip_forced` 5, `changed_rate_skip_eligible`
+0.1031 and `lost_rate_skip_eligible` 0.1096 against `changed_rate_all` 0.5603 over
+all ended wakes. Of the 456 eligible wakes, 47 changed and 3 blocked, and 8 have an
+end row that never settled (`unknown` or `failed`), so they count against the rate
+although no settled wake could have done work.
+The conclusion is unchanged from the earlier readings (2026-12-09:
+0.0936 against 0.5565; 2026-12-08: 0.092 against 0.387): about one wake in ten would
+lose work if skipped, and the in-window sample is too small to gate on.
 `projected_skip` still counts every same-dossier wake, so read the numbers together.
 
 Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts

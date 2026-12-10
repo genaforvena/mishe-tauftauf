@@ -95,26 +95,28 @@ def test_skip_eligible_in_window_excludes_same_dossier_wakes_before_the_window(t
     assert out["skip_eligible_in_window"] == 1
 
 def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp_path):
-    rows = _wake("first", NOW - 300, "intention:again", False, "verified")
-    rows += _wake("second", NOW - 200, "intention:again", True, "verified")
-    rows += _wake("third", NOW - 100, "intention:again", True, "changed")
+    rows = _wake("first", NOW - 400, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 300, "intention:again", True, "verified")
+    rows += _wake("third", NOW - 200, "intention:again", True, "changed")
+    rows += _wake("fourth", NOW - 100, "intention:again", True, "blocked")
     _write_rows(tmp_path, rows)
     _budget(tmp_path)
     out = s.measure(tmp_path, now=NOW)
-    assert out["skip_eligible"] == 2
+    assert out["skip_eligible"] == 3
     assert out["skip_forced"] == 0
-    assert out["changed_rate_skip_eligible"] == 0.5
-    assert out["changed_rate_projected_skip"] == 0.5
-    # "second" is the first repeat (run2); "third" follows a repeat with the same dossier (run3).
-    # Neither reaches the deep-run band, so there is no settled deep-run evidence yet.
+    assert out["changed_rate_skip_eligible"] == round(1 / 3, 4)
+    # A skipped wake that would have blocked also loses work, so the lost rate counts both.
+    assert out["lost_rate_skip_eligible"] == round(2 / 3, 4)
+    assert out["changed_rate_projected_skip"] == round(1 / 3, 4)
+    # "second" is the first repeat (run2); the later ones extend the run.
     assert out["unchanged_runs"]["bands"] == {
         "run2": {"n": 1, "changed": 0, "changed_rate": 0.0},
         "run3": {"n": 1, "changed": 1, "changed_rate": 1.0},
+        "run4": {"n": 1, "changed": 1, "changed_rate": 1.0},
     }
     assert out["unchanged_runs"]["settled_runs"]["run6+"] == {
         "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {},
         "by_role": {}, "by_role_recent": {}}
-
 
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
     rows = _wake("z", NOW - 500, "intention:again", False, "verified")
