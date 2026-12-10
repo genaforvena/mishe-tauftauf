@@ -765,6 +765,7 @@ def test_night_guess_uses_an_adopted_living_room_prior(tmp_path):
     assert rows["ilya"]["guess"]["room"] == "living_room"
     assert rows["rozalia"]["guess"]["room"] == "living_room"
     assert "living_room" in rows["ilya"]["guess"]["evidence"]
+    assert "learned camera-motion proxy, not occupancy" in rows["ilya"]["guess"]["evidence"]
 
     doc["rooms"]["living_room"]["night_gate"]["adopted"] = False
     priors.write_text(json.dumps(doc))
@@ -1000,6 +1001,7 @@ def test_day_learned_prior_places_only_household_members_not_unlabeled_bruno(mon
     rows = {p: {"room": None, "confidence": None, "age_h": 0.0, "why": "none"} for p in mr.PEOPLE}
     mr.add_guesses(rows, {})
     assert rows["ilya"]["guess"]["room"] == "living_room"
+    assert "camera-motion proxy, not occupancy" in rows["ilya"]["guess"]["evidence"]
     assert rows["rozalia"]["guess"]["room"] == "living_room"
     assert rows["bruno"]["guess"]["room"] is None
 

@@ -484,13 +484,13 @@ def add_guesses(rows, activity):
             prior, prior_room, prior_note = max(candidates, key=lambda c: c[0])
             if prior > best_conf:
                 best_room, best_conf = prior_room, prior
-                why = "night prior %02d-%02d UTC (assumed local night, %s; %s); last label: %s" % (
+                why = "night prior %02d-%02d UTC (assumed local night, %s; learned camera-motion proxy, not occupancy; %s); last label: %s" % (
                     NIGHT_UTC[0], NIGHT_UTC[1], prior_room, prior_note, base_why)
         elif not night and person in ("ilya", "rozalia"):
             prior, prior_note = room_prior("living_room", NOW.hour)
             if prior > best_conf:
                 best_room, best_conf = "living_room", prior
-                why = "day prior %02d UTC (learned living-room hour prior, %s); last label: %s" % (
+                why = "day prior %02d UTC (learned camera-motion proxy, not occupancy; living-room hour prior, %s); last label: %s" % (
                     NOW.hour, prior_note, base_why)
         if person == "ilya":
             why = "%s; %s" % (why, home_note)
