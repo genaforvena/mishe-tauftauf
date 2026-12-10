@@ -169,9 +169,16 @@ membership fix) and 0.66 on `819998fe` (the role-view Rust fold), both settled
 highest-confidence unpaired offers that had none: 0.65 on `1ff62884a` (a dotted
 import root in `wall_patch.py`) and 0.60 on `bcf6a4a3c` (deduplicating the review
 request in `wall_patch.py` and its tests), both settled `ordinary` as proposed.
-Nine of the eleven offers agree with the mind; the two disagreements sit at
+Eleven of the thirteen offers agree with the mind; the two disagreements sit at
 0.27 and 0.16, so they do not show a high-confidence offer is safe, only that
 the low end is where the model errs, and the threshold stays 0.7.
+A sixth pairing on 2026-12-10 (system1 wake 05:35Z) added the two highest
+unpaired offers: 0.68 on `1d52afc04` (`tools/network_boundary.py` and
+`network_router.py` decode the router's busiest `top` row for the probe, with
+two tests) and 0.65 on `fed256d75` (the network-probe Rust binary records the
+HTTPS socket peer `remote_ip` and `checks/network-care.py` validates it), both
+settled `ordinary` as proposed. Neither writes a router setting, guard, pin or
+wake state: the first parses a reading and the second records one.
 
 The fix/revert proxy needs a control before a label can be called risky: how often
 does *any* later commit touch the same paths in the same 72 h window? On
