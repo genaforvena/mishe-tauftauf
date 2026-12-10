@@ -71,6 +71,38 @@ def band_detail(seen: list[dict], now: float) -> str:
     return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
             f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}{full_note}")
 
+
+RISE_SIDE_S = 600.0
+"""How close a full stall must be to the newest band probe to still count as coexistence."""
+
+
+def rise_side_detail(seen: list[dict], now: float) -> str:
+    """Whether the newest sub-threshold probe came after the last full stall (recovery) or before it (lead).
+
+    2026-12-10: the band replayed RED at 19:10Z with no probe >= 5 s in 30 min, 94 min after a
+    26-minute sustained cliff (15:31-15:57Z, ~160 probe-seconds, fsyncs completing at 10 s and
+    20 s, field-review writing 24 GB); the same line was RED before the cliff too. A reader
+    cannot tell a quiet recovery from a fresh rise from a count and a median, so the line says
+    which side of the last full stall the newest sub-threshold probe is on. It does not change
+    the verdict. A full stall is itself a >= 1 s probe, so it must be excluded from "band" or
+    the lead branch can never be reached (found by the lead test failing).
+    """
+    full = [r for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= stall.STALL_S]
+    band = [r for r in seen if r.get("event") == "slow"
+            and isinstance(r.get("total"), (int, float))
+            and stall.RATE_MIN_S <= r["total"] < stall.STALL_S
+            and now - r["at"] < stall.RATE_WINDOW_S]
+    if not full or not band:
+        return ""
+    last_band = max(r["at"] for r in band)
+    last_full = max(r["at"] for r in full)
+    if last_full > last_band:
+        return f"; a full stall {(last_full - last_band) / 60:.0f} min after the newest sub-threshold probe"
+    age = (last_band - last_full) / 60
+    side = "coexisting" if age <= RISE_SIDE_S / 60 else "recovery"
+    return f"; {side}: newest sub-threshold probe {age:.0f} min after the last full stall"
+
+
 def swap_detail(records: list[dict], now: float) -> str:
     """Swap-out and swap-in the probes saw across the band window, bracketed by samples.
 
@@ -403,7 +435,8 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
         return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {stall.STALE_S:.0f}s)"]
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
-            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + swap_detail(records, now)
+            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + rise_side_detail(seen, now)
+            + swap_detail(records, now)
             + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))
     if stall.is_rising(recent, baseline):

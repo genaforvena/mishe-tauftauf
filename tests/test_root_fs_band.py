@@ -141,6 +141,31 @@ def test_red_line_says_when_no_full_stall_is_in_the_window():
     assert "no probe >= 5 s in the window" in lines[0]
 
 
+def test_red_line_says_when_the_rise_is_recovery_after_a_cliff():
+    # 2026-12-10 19:10Z: the band was RED with no full stall in 30 min, 94 min after the
+    # 15:31-15:57Z sustained cliff. Without this the line reads the same as a fresh rise.
+    recent = [slow(NOW - 10 - 10 * k, total=1.5) for k in range(5)]
+    cliff = [slow(NOW - 94 * 60, total=10.0)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + cliff, NOW)
+    assert code == 2
+    assert "recovery: newest sub-threshold probe 94 min after the last full stall" in lines[0]
+
+
+def test_red_line_says_when_the_rise_coexists_with_a_full_stall():
+    recent = [slow(NOW - 10 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + [slow(NOW - 50, total=6.2)], NOW)
+    assert code == 2
+    assert "coexisting: newest sub-threshold probe 1 min after the last full stall" in lines[0]
+
+
+def test_red_line_says_when_a_full_stall_followed_the_newest_sub_threshold_probe():
+    # Lead case: the band rose at 15:28Z and the 10 s cliff began at 15:29Z.
+    recent = [slow(NOW - 270 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + [slow(NOW - 60, total=10.0)], NOW)
+    assert code == 2
+    assert "a full stall 4 min after the newest sub-threshold probe" in lines[0]
+
+
 def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
     # 2026-12-08 04:0xZ: swap-out ran 115 MiB in the hour (8.3 pages/s) while 62 MiB came back
     # in, and around each 1 s+ probe the swap-out in +/-30 s was 0 MiB. (An earlier note said
