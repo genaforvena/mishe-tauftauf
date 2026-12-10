@@ -1850,3 +1850,48 @@ With the WIP applied: 49 passed, 5 failed.
 Disposition: no commit. Next is the revised WIP (site home for `--home`,
 `offset + size` end, binary distinguishing a records fault by exit code) plus
 the installed `a9add472f` binary; both wait for a quiet host to build.
+
+### 10.124 The cutover WIP is repaired, installed and committed: exact view, 45 MB RSS against 377 (2026-12-10)
+
+Reconciled the no-yield wake first (attempt 867): it left the tree and the
+stash list unchanged; its last command was a pinned test run.
+
+The preserved `a9add472f` binary (sha256 `a9e21ae4…`, identical to the
+artifact copy of the same build) is now installed as
+`$SITE/bin/mishe-role-view` with its install record (`source_commit
+a9add472f`); the crates have not changed since, so no rebuild was needed. The
+prior `dc514bba7` binary and record are kept as `.prev-1796870829`.
+
+Three defects in the stashed WIP, fixed in `7a2fc60fc` (feed.py +112/-36):
+
+- `--size` is the framer's absolute end offset, so the child gets `size`,
+  never `size - offset`.
+- `--home` is the site home (`_records_home`), not the tape directory.
+- One `_records_fault` helper maps a records fault to the Python pass's
+  `ValueError` on both paths: exit 2, or exit 1 whose Debug stderr carries
+  `record unavailable:`. Exit 1 is the only code the binary produces today
+  (`io::Result` main), so the text decides; a framing fault stays
+  `RoleViewUnknown`.
+
+The extend path keeps the Python fold (it needs the cached row). The full
+path rebuilds the projection from the streamed view, so a following extending
+read resumes from its tail.
+
+Evidence: `tests/test_feed.py` 54 passed against the installed binary
+(18.9 s); feed + wall 113 passed with the binary pinned; crate unit tests 4
+passed; ruff clean. A/B on `/tmp/rp-ab-3265644` (310,978 entries, genome,
+warm verified store):
+
+- Rust: 7.6, 7.3, 4.2 CPU-s over three runs, maxrss 45 MB, view digest
+  `d375cacba6f5fe48`.
+- HEAD Python `role_entries(genome, _force_full=True)`: 11.8 and 9.2 CPU-s
+  (self + children), maxrss 377 MB, same 30,352 entries.
+
+The digest is identical; the CPU gap is narrower than 10.121's 3.50 vs 9.99
+because this host is loaded (memory pressure some avg10 24-30 against the bar
+of 10) and the Python figure counts its children. A cold verified store cost
+51 CPU-s once; that run is not comparable and is not the figure.
+
+Disposition: committed `7a2fc60fc`, not activated (the pin moves only through
+the delivery path). The strong gate (fresh review, activation, revert,
+reapply) is open.
