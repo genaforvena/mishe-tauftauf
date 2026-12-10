@@ -1,6 +1,6 @@
 """Continuous listener machinery for tools/audio_listener.py (no devices, no models, no site data)."""
+import json
 import os
-import importlib.util
 import queue
 import subprocess
 import sys
@@ -309,6 +309,22 @@ def test_shared_transcript_still_honours_a_stop_phrase(tmp_path, monkeypatch):
                                            "stop_phrases": [], "prompt": ""}, "livingroom", "plughw:0,0")
     assert tau.suspend_state(tmp_path, seg.t + 1) == "stop phrase"
     assert tau.read_day(tmp_path, tau.day_of(seg.t)) == []
+
+
+def test_stop_records_which_phrase_fired(tmp_path, monkeypatch):
+    # Ten stops on 2026-12-10 read the same generic reason, so a real stop, a misheard
+    # word and a hallucination could not be told apart. The reason now names the match.
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    seg = al.Segment(1_796_864_000.0, b"\0\0" * 100, 8.0)
+    row = {}
+    al.stop_action(tmp_path, row, "ну всё, хватит слушать", seg.t, {"stop_words": set(), "stop_phrases": []})
+    assert row["action"] == "suspended audio 1 h"
+    reason = json.loads((tmp_path / "spatial/work/household/audio-suspend.json").read_text())["reason"]
+    assert reason == "text-around-us stop: хватит слушать"
+    # Counterexample: ordinary talk writes nothing and keeps the earlier reason.
+    al.stop_action(tmp_path, row, "добрый день", seg.t + 10, {"stop_words": set(), "stop_phrases": []})
+    assert json.loads((tmp_path / "spatial/work/household/audio-suspend.json").read_text())["reason"] == reason
 
 
 def test_shared_transcript_suspended_capture_stores_nothing(tmp_path, monkeypatch):

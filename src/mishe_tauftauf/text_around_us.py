@@ -71,15 +71,19 @@ def words(text: str) -> list[str]:
     return _WORD_RE.findall(text.lower())
 
 
-def is_stop(text: str) -> bool:
-    """A stop phrase anywhere in the segment, matched on whole words (not inside another word)."""
-    toks = words(text)
-    joined = " ".join(toks)
+def stop_phrase(text: str) -> str | None:
+    """The stop phrase this text contains, or None, matched on whole words (not inside another word)."""
+    joined = " ".join(words(text))
     for phrase in STOP_PHRASES:
         p = " ".join(words(phrase))
         if p and (f" {p} " in f" {joined} " or joined == p):
-            return True
-    return False
+            return p
+    return None
+
+
+def is_stop(text: str) -> bool:
+    """A stop phrase anywhere in the segment, matched on whole words (not inside another word)."""
+    return stop_phrase(text) is not None
 
 
 def is_hallucination(text: str) -> bool:
@@ -108,12 +112,18 @@ def suspend_state(site: Path, now: float) -> str | None:
     return "stop phrase" if until > now else None
 
 
-def suspend_capture(site: Path, now: float) -> float:
-    """Write the one-hour suspension file the listener already honours."""
+def suspend_capture(site: Path, now: float, phrase: str | None = None) -> float:
+    """Write the one-hour suspension file the listener already honours.
+
+    `phrase` is the stop phrase that fired, recorded so the reason says which rule
+    stopped capture instead of a generic label (2026-12-10: ten stops whose cause
+    was UNKNOWN between a real stop, a misheard word and a hallucination).
+    """
     p = site / "spatial" / "work" / "household" / "audio-suspend.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     until = now + SUSPEND_S
-    p.write_text(json.dumps({"until": until, "reason": "text-around-us stop"}) + "\n")
+    reason = f"text-around-us stop: {phrase}" if phrase else "text-around-us stop"
+    p.write_text(json.dumps({"until": until, "reason": reason}) + "\n")
     return until
 
 
@@ -151,8 +161,9 @@ def accept(site: Path, now: float, text: str, prompt: str) -> str:
     """
     if suspend_state(site, now):
         return "suspended"
-    if is_stop(text):
-        suspend_capture(site, now)
+    phrase = stop_phrase(text)
+    if phrase:
+        suspend_capture(site, now, phrase)
         return "stop"
     if is_hallucination(text):
         return "hallucination"

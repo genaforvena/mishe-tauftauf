@@ -347,9 +347,14 @@ def stop_action(site: Path, row: dict, text: str, now: float, vocab: dict,
     after the hint word ("Миша стоп") may be one letter off and is accepted too
     (`ah.is_stop`, the listener's existing rule). `now` is the segment time.
     """
-    if not (tau.is_stop(text) or (after_hint and ah.is_stop(after_hint, vocab))):
+    phrase = tau.stop_phrase(text)
+    # The hint rule is a fuzzier match (one letter off after the wake word), so it is
+    # named separately: its phrase is not a literal match in the text.
+    if after_hint and ah.is_stop(after_hint, vocab):
+        phrase = phrase or "after hint: " + " ".join(after_hint[:3])
+    if phrase is None:
         return
-    row["suspended_until"] = round(tau.suspend_capture(site, now), 1)
+    row["suspended_until"] = round(tau.suspend_capture(site, now, phrase), 1)
     row["action"] = "suspended audio 1 h"
 
 
