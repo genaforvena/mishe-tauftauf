@@ -78,10 +78,31 @@ def cgroup_path(pid: int, read_file=None) -> str:
 
 
 def read_cgroup(cgroup: str, read_file=None) -> dict:
-    """memory.current/max/peak of a cgroup as a dict of raw strings."""
+    """memory.current/max/peak of a cgroup as a dict of raw strings.
+
+    Also the evidence that tells a kill risk from reclaim churn: ``memory.events`` (oom_kill
+    and the count of times the cap was hit) and the anonymous share of ``memory.stat``. The
+    peak counts reclaimable page cache too, so a peak at the cap alone does not say memory
+    is about to be killed. Those extra reads are optional; a missing file reads as ''.
+    """
     read_file = read_file or (lambda p: open(p, encoding="utf-8").read())
     base = f"/sys/fs/cgroup{cgroup}"
-    return {k: read_file(f"{base}/{k}").strip() for k in ("memory.current", "memory.max", "memory.peak")}
+    props = {k: read_file(f"{base}/{k}").strip() for k in ("memory.current", "memory.max", "memory.peak")}
+    for key, name in (("events", "memory.events"), ("stat", "memory.stat")):
+        try:
+            props[key] = read_file(f"{base}/{name}")
+        except (OSError, KeyError, ValueError):
+            props[key] = ""
+    return props
+
+
+def _counter(text: str, name: str) -> int | None:
+    """One named counter from a cgroup v2 flat-keyed file (``memory.events``, ``memory.stat``)."""
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] == name and fields[1].isdigit():
+            return int(fields[1])
+    return None
 
 
 def nearest_cap(cgroup: str, read_file=None) -> tuple[str, int | None]:
@@ -134,8 +155,26 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
     detail = (f"peak {mib(peak)} of memory.max {mib(cap)} ({share:.0%}), "
               f"current {mib(int(props['memory.current']) if props['memory.current'].isdigit() else 0)}")
     if share >= ratio:
-        return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap in this life; "
-                   f"a memory kill of the tmux server is the next step")
+        # Say what the memory is before implying a kill. oom_kill counts real kills; the anon
+        # share is the memory a kill would have to free. The rest of the peak is file cache the
+        # kernel reclaims, so a cap hit with oom_kill 0 is reclaim pressure, not an imminent kill.
+        oom_kills = _counter(props.get("events", ""), "oom_kill")
+        cap_hits = _counter(props.get("events", ""), "max")
+        anon = _counter(props.get("stat", ""), "anon")
+        current = int(props["memory.current"]) if props["memory.current"].isdigit() else None
+        parts = []
+        if anon is not None and current is not None:
+            parts.append(f"anon {mib(anon)} of current {mib(current)}, the rest reclaimable file cache")
+        if cap_hits is not None:
+            parts.append(f"{cap_hits} cap-reclaim event(s)")
+        if oom_kills is None:
+            outcome = "OOM-kill count unreadable"
+        elif oom_kills > 0:
+            outcome = f"{oom_kills} OOM kill(s) in this life"
+        else:
+            outcome = "no OOM kill in this life"
+        extra = "; ".join(parts + [outcome])
+        return 2, (f"RED {where} {detail}: at or above {ratio:.0%} of its cap in this life ({extra})")
     return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
 
 

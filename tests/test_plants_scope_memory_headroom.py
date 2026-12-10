@@ -152,3 +152,26 @@ def test_cgroup_path_requires_the_unified_line():
 
 def test_ratio_is_an_argument(capsys):
     assert main(["--ratio", "0.99"], tmux=fake_tmux({}), read=fake_read(files(peak=500 * MIB, cap=512 * MIB))) == 0
+
+
+def test_red_names_anon_and_oom_kills_not_a_kill_prediction():
+    """A peak at the cap that is page cache with no OOM kill says so; it does not predict a kill."""
+    base = f"/sys/fs/cgroup{CGROUP}"
+    readings = files(peak=1024 * MIB, current=226 * MIB, cap=1024 * MIB)
+    readings[f"{base}/memory.events"] = "low 0\nhigh 0\nmax 6619\noom 0\noom_kill 0\n"
+    readings[f"{base}/memory.stat"] = "anon 37941248\nfile 194936832\n"
+    code, line = mod.read_server(4242, 0.9, fake_read(readings))
+    assert code == 2
+    assert "no OOM kill in this life" in line
+    assert "anon 36M of current 226M" in line
+    assert "6619 cap-reclaim event(s)" in line
+    assert "next step" not in line
+
+
+def test_red_reports_real_oom_kills():
+    base = f"/sys/fs/cgroup{CGROUP}"
+    readings = files(peak=1024 * MIB, current=226 * MIB, cap=1024 * MIB)
+    readings[f"{base}/memory.events"] = "max 3\noom_kill 2\n"
+    code, line = mod.read_server(4242, 0.9, fake_read(readings))
+    assert code == 2
+    assert "2 OOM kill(s) in this life" in line
