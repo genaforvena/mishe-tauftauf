@@ -39,7 +39,8 @@ Terms used below:
   commits are skipped (`pub_verdict`), so neither one owes pub a read.
 
 Four more exact System 0 path rules, replayed from the 1811-row ledger on 2026-11-30,
-each with two unanimous model answers and no router, guard (the host check that enforces protected limits), pin (the `runtime/current` link naming the running release) or wake write:
+each with two unanimous model answers and no router, guard (the host check that enforces
+protected limits), pin (the `runtime/current` link naming the running release) or wake write:
 `tools/health_view.py` and `research/field-review/field_review.py` and
 `src/mishe_tauftauf/signal_samples.py` as `ordinary` (0.82/0.96, 0.94/0.89, 0.80/0.87),
 and `tools/root-migration-verify-copy.sh` as `delivery-path` (0.84/0.76) — step 7 of
