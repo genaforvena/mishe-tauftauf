@@ -159,3 +159,34 @@ def test_apply_to_release_records_still_removes_an_unreferenced_old_record(tmp_p
     run = _retention_apply(home)
     assert run.returncode == 0, run.stdout + run.stderr
     assert not old.exists()
+
+
+def test_cited_wake_id_protects_its_files_not_a_lookalike(tmp_path: Path) -> None:
+    from mishe_tauftauf.site_retention import cited_ids, is_id_protected
+
+    corpus_dir = tmp_path / "signals"
+    corpus_dir.mkdir()
+    (corpus_dir / "s.json").write_text(
+        '{"text": "see wake-rust-plan-1796859820783645600. and wake-senses-17968591"}',
+        encoding="utf-8",
+    )
+    cited = cited_ids([corpus_dir], (".json", ".detail"), "wake-")
+    assert cited == {"wake-rust-plan-1796859820783645600", "wake-senses-17968591"}
+    cls = tmp_path / "wakes"
+    kept = _file(cls / "wake-rust-plan-1796859820783645600.json")
+    kept2 = _file(cls / "wake-rust-plan-1796859820783645600.startup-memory.json")
+    lookalike = _file(cls / "wake-rust-plan-17968598207836456001.json")
+    gone = _file(cls / "wake-other-1796859820783645601.json")
+    plan = plan_class(cls, set(), now=NOW, min_age_s=86400, cited=cited)
+    assert kept in plan.kept_protected and kept2 in plan.kept_protected
+    assert lookalike in plan.candidates  # longer id is not the cited id
+    assert gone in plan.candidates
+    assert is_id_protected("wake-senses-17968591.x", cited)
+    assert not is_id_protected("wake-senses-179685912", cited)
+
+
+def test_cited_empty_keeps_prior_behaviour(tmp_path: Path) -> None:
+    cls = tmp_path / "wakes"
+    f = _file(cls / "wake-x-1.json")
+    plan = plan_class(cls, set(), now=NOW, min_age_s=86400)
+    assert plan.candidates == [f]

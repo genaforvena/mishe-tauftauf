@@ -80,6 +80,52 @@ def corpus_basenames(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...]) -> 
     return basename_set
 
 
+def cited_ids(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...], prefix: str) -> set[str]:
+    """Return the cited record ids that start with ``prefix`` (e.g. ``wake-``).
+
+    Bare ids (a signal cites ``wake-rust-plan-1796859820783645600``, not a file
+    name) never match a basename, so a class holding per-id files needs this
+    second protection.  Tokens are maximal runs of name characters; trailing dots
+    are stripped so a sentence-final period does not change the id.
+    """
+    found: set[str] = set()
+    for root in corpus_dirs:
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.is_symlink() or path.suffix not in suffixes:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for token in _id_tokens(text):
+                if token.startswith(prefix):
+                    found.add(token)
+    return found
+
+
+def _id_tokens(text: str) -> list[str]:
+    tokens: list[str] = []
+    start = None
+    for i, ch in enumerate(text + " "):
+        if ch.isalnum() or ch in "_.-":
+            if start is None:
+                start = i
+        elif start is not None:
+            tokens.append(text[start:i].rstrip("."))
+            start = None
+    return [t for t in tokens if t]
+
+
+def is_id_protected(name: str, cited: set[str]) -> bool:
+    """True when ``name`` is ``<cited id>`` or ``<cited id>.<anything>``."""
+    for c in cited:
+        if name == c or name.startswith(c + "."):
+            return True
+    return False
+
+
 def extract_basenames(text: str) -> set[str]:
     """Extract cited basenames from a pre-joined corpus text (tests)."""
     return set(basenames(text))
@@ -116,6 +162,7 @@ def plan_class(
     *,
     now: float,
     min_age_s: float,
+    cited: set[str] | None = None,
 ) -> Plan:
     """Return the retention plan for one class directory (no side effects).
 
@@ -134,7 +181,7 @@ def plan_class(
     for path in sorted(class_dir.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
-        if is_protected_name(path.name):
+        if is_protected_name(path.name) or (cited and is_id_protected(path.name, cited)):
             result.kept_protected.append(path)
             continue
         try:
