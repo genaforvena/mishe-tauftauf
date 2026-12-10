@@ -93,7 +93,7 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
 - Residual that stays with the model: `tools/root-migration-flip.sh`. `duties.json` gained an exact `routine` rule in the 1,878-row replay (eight
   unanimous model rows at 0.71–0.99); a duties change that touches dispatch or delivery code still escalates.
 
-Threshold: 0.7, not calibrated. Below it a commit escalates to a mind.
+Threshold: 0.7, uncalibrated but not yet contradicted. Below it a commit escalates to a mind.
 `src/mishe_tauftauf/commit_risk_outcomes.py` scores aged rows with a git-history
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
@@ -101,11 +101,18 @@ rows as `outcome` (`clean` or `followed`) with `outcome_basis`; it does not fill
 missing, pending or unscored rows, and it leaves a row with a different non-null
 `outcome_basis` unchanged. `commit-risk-outcomes --repo … --ledger … --write`
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
-1528 of 1616 rows were paired (140 followed); a second run filled none. The
-proxy measures fix-ups, not classification correctness: follow-up tracks the
-commit's label, not the model's confidence, and no aged model-labelled row fell
-below 0.7. The threshold stays 0.7 until an outcome that measures a wrong
-decision exists.
+1528 of 1616 rows were paired (140 followed); a second run filled none.
+
+2026-12-10, on 2,888 rows (2026-11-14..12-10): System 0 rules decided 1,476
+scored rows (198 followed, 13%), the model 404 (64 followed, 16%) and
+escalations to a mind 338 (34 followed, 10%). Sweeping the threshold over the
+412 paired answers changes almost nothing: 0.5 would keep 409 rows with 67
+followed, 0.7 keeps 404 with 64. The model's confidence barely separates
+followed from clean, so a lower threshold would buy a few mind turns with no
+measured accuracy gain. The proxy measures fix-ups, not classification
+correctness: follow-up tracks the commit's label, not the model's confidence,
+and the lowest scored model row is exactly 0.7. The threshold stays 0.7 until an
+outcome that measures a wrong decision exists.
 
 A ledger row that names a commit missing from git is not necessarily a deleted object. `git log --all` walks refs only, so a commit
 reachable from no ref but still stored (found in the reflog) looks missing to it. `git_commits` therefore reads `--all --reflog`. A row still
