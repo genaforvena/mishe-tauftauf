@@ -7780,13 +7780,16 @@ def scan(home: Path) -> Path:
         attempt["status"] = "succeeded"
         _write_attempt(home, attempt)
         snapshot_s, local_readings_s = _keep_scan_timing(home, trace_path, scan_id)
-        # Retain the trace when a stack dump fired, or when a measured stage ran over the slow
-        # threshold. An unmeasured stage (None) cannot prove slowness, so it deletes as before: the
-        # local-readings stage is added because a cut scan has stopped there (2026-11-30, 17:21 and
-        # 17:32 readings runs), and its slow stages must survive the clean scan.
-        if not _stack_dump_fired(stack_path) and not any(
-                stage_s is not None and stage_s > SLOW_STAGE_TRACE_S
-                for stage_s in (snapshot_s, local_readings_s)):
+        # Retain the trace when a stack dump fired, when a measured stage ran over the slow
+        # threshold, or when the snapshot stage's time is unknown (a missing measurement cannot
+        # prove the scan was fast). An unmeasured local-readings stage (None) cannot prove
+        # slowness, so it deletes as before: the local-readings stage is added because a cut scan
+        # has stopped there (2026-11-30, 17:21 and 17:32 readings runs), and its slow stages must
+        # survive the clean scan.
+        if not _stack_dump_fired(stack_path) and not (
+                snapshot_s is None
+                or any(stage_s is not None and stage_s > SLOW_STAGE_TRACE_S
+                       for stage_s in (snapshot_s, local_readings_s))):
             trace_path.unlink(missing_ok=True)
     except Exception as error:
         trace(f"failed {type(error).__name__} at {attempt.get('stage')}")

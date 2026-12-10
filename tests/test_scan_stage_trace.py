@@ -26,7 +26,9 @@ def test_clean_scan_records_each_stage_in_order_and_removes_its_trace(tmp_path: 
     value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
 
     def slow_sample(home, trace=None):
+        trace("stage:snapshot:start")  # a measured snapshot stage: the timing row records its seconds
         time.sleep(0.05)  # a forced slow stage: the trace must show its elapsed time
+        trace("stage:snapshot:done")
         return value
 
     with patch("mishe_tauftauf.discovery.sample", side_effect=slow_sample):
@@ -37,7 +39,13 @@ def test_clean_scan_records_each_stage_in_order_and_removes_its_trace(tmp_path: 
 
 def test_failed_scan_keeps_its_trace_with_the_failing_stage(tmp_path: Path) -> None:
     value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
-    with patch("mishe_tauftauf.discovery.sample", return_value=value):
+
+    def clean_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        return value
+
+    with patch("mishe_tauftauf.discovery.sample", side_effect=clean_sample):
         scan(tmp_path)
     with patch("mishe_tauftauf.discovery.sample", side_effect=OSError("controlled acquisition failure")):
         with pytest.raises(OSError, match="controlled acquisition failure"):
@@ -155,10 +163,15 @@ def test_slow_clean_scan_keeps_its_stage_trace_and_fast_one_removes_it(tmp_path:
     assert len(_traces(tmp_path)) == 1
     assert "stage:snapshot:done" in _traces(tmp_path)[0].read_text(encoding="utf-8")
 
-    with patch("mishe_tauftauf.discovery.sample", return_value=value):
+    def fast_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        return value
+
+    with patch("mishe_tauftauf.discovery.sample", side_effect=fast_sample):
         scan(tmp_path)
-    # Under the threshold: no new trace; the earlier slow one is still there.
-    assert len(_traces(tmp_path)) == 1
+    # Under the threshold with a measured snapshot: the fast run removes its own trace; the
+    # earlier slow one is still there.
 
 
 def test_slow_clean_scan_keeps_its_trace_when_only_local_readings_is_slow(tmp_path: Path) -> None:
@@ -206,6 +219,24 @@ def test_fast_clean_scan_removes_its_trace_and_leaves_no_local_readings_field(tm
     assert record["local_readings_s"] is None
     assert record["snapshot_s"] is not None
 
+
+
+def test_clean_scan_keeps_its_trace_when_the_snapshot_time_is_unknown(tmp_path: Path) -> None:
+    # Regression for release 05c52a4a1 review finding: an unmeasured snapshot stage (None) must
+    # keep the trace, because a missing measurement cannot prove the scan was fast. Only an
+    # unmeasured local-readings stage deletes as before.
+    value = {"created": "2026-01-01T00:00:00Z", "node": "node", "observations": []}
+
+    def fast_sample(home, trace=None):
+        trace("stage:snapshot:start")
+        trace("stage:snapshot:done")
+        return value
+
+    with patch("mishe_tauftauf.discovery.sample", side_effect=fast_sample), \
+            patch.object(discovery, "_keep_scan_timing", return_value=(None, None)):
+        scan(tmp_path)
+    assert len(_traces(tmp_path)) == 1
+    assert "stage:snapshot:done" in _traces(tmp_path)[0].read_text(encoding="utf-8")
 
 def test_failed_scan_after_stack_dump_does_not_claim_success(tmp_path: Path) -> None:
     def slow_failure(home, trace=None):
