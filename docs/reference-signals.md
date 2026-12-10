@@ -52,7 +52,11 @@ passed, until the re-arm becomes visible.
 `MemAvailable` (the kernel's estimate of memory available to new work without
 swapping) is below 6 GB or IO PSI `some avg10` is above 15, with memory PSI
 reported beside them but not tripping on its own. A reading it cannot take is
-UNKNOWN, never GREEN. Its duty declaration in `duties.json` sets a two-minute
+UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
+unreadable one. On RED it samples per-process block I/O from `/proc/<pid>/io`
+for a few seconds and names the top process by read plus write bytes (a writer
+counts, not only a reader); that name is a candidate, not proof of cause. Its duty
+declaration in `duties.json` sets a two-minute
 period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
 explains those fields. A stopped producer therefore reads UNKNOWN rather than
 passing, and Health is its resolver.

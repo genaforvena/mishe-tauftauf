@@ -84,16 +84,16 @@ def test_missing_memory_pressure_does_not_hide_high_io_pressure_or_attribution(
     proc = fake_proc(tmp_path, int(8.6 * 1024 * 1024), 23.0)
     (Path(proc) / "pressure" / "memory").unlink()
     samples = iter((
-        {42: (100, "reader", "start")},
-        {42: (100 + (25 << 20), "reader", "start")},
+        {42: (100, 0, "reader", "start")},
+        {42: (100 + (25 << 20), 0, "reader", "start")},
     ))
-    monkeypatch.setattr(tw, "process_reads", lambda _proc: next(samples))
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
     monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
     assert tw.main(["--proc", proc, "--sample", "3"]) == tw.RED
     line = capsys.readouterr().out
     assert "IO PSI some avg10 23" in line
     assert "memory pressure" in line
-    assert "top reader pid 42 read 25 MB" in line
+    assert "top I/O pid 42 read 25 MB" in line
 
 
 def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
@@ -102,46 +102,66 @@ def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     assert "host-load-tripwire: RED" in capsys.readouterr().out
 
 
-def fake_pid(proc, pid, read_bytes, start, command="reader"):
+def fake_pid(proc, pid, read_bytes, start, command="reader", write_bytes=0):
     base = Path(proc) / str(pid)
     base.mkdir(exist_ok=True)
-    (base / "io").write_text(f"rchar: 1\nread_bytes: {read_bytes}\nwrite_bytes: 0\n")
+    (base / "io").write_text(f"rchar: 1\nread_bytes: {read_bytes}\nwrite_bytes: {write_bytes}\n")
     fields = ["S"] + ["0"] * 49
     fields[19] = str(start)
     (base / "stat").write_text(f"{pid} ({command}) " + " ".join(fields) + "\n")
     (base / "cmdline").write_text(command + "\0--flag\0")
 
 
-def test_top_reader_names_the_process_that_read_the_most(tmp_path):
+def test_top_io_names_the_process_that_read_the_most(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50, command="idle")
     fake_pid(tmp_path, 11, 1_000, start=50, command="reader")
-    before = tw.process_reads(str(tmp_path))
+    before = tw.process_io(str(tmp_path))
     fake_pid(tmp_path, 10, 1_000 + 5_000, start=50, command="idle")
     fake_pid(tmp_path, 11, 1_000 + (300 << 20), start=50, command="reader")
-    after = tw.process_reads(str(tmp_path))
-    line = tw.top_reader(before, after, 3)
-    assert "pid 11" in line and "300 MB" in line and "in 3 s" in line
+    after = tw.process_io(str(tmp_path))
+    line = tw.top_io(before, after, 3)
+    assert "pid 11" in line and "read 300 MB" in line and "in 3 s" in line
     assert "pid 10" not in line
 
 
-def test_top_reader_does_not_credit_a_reused_pid(tmp_path):
+def test_top_io_names_a_writer_not_only_a_reader(tmp_path):
+    # /proc/<pid>/io write_bytes is block-layer write I/O: an IO-pressure trip from a
+    # write storm must name the writer, not stay empty because it read nothing.
+    fake_pid(tmp_path, 10, 1_000, start=50, command="idle")
+    fake_pid(tmp_path, 11, 1_000, start=50, command="writer")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 11, 1_000, start=50, command="writer", write_bytes=300 << 20)
+    line = tw.top_io(before, tw.process_io(str(tmp_path)), 3)
+    assert "pid 11" in line and "wrote 300 MB" in line
+
+
+def test_top_io_ranks_read_and_write_together(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50, command="half_reader")
+    fake_pid(tmp_path, 11, 1_000, start=50, command="full_writer")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 1_000 + (40 << 20), start=50, command="half_reader")
+    fake_pid(tmp_path, 11, 1_000, start=50, command="full_writer", write_bytes=100 << 20)
+    assert "pid 11" in tw.top_io(before, tw.process_io(str(tmp_path)), 3)
+
+
+def test_top_io_does_not_credit_a_reused_pid(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
-    before = tw.process_reads(str(tmp_path))
+    before = tw.process_io(str(tmp_path))
     fake_pid(tmp_path, 10, 1_000 + (300 << 20), start=51)
-    assert tw.top_reader(before, tw.process_reads(str(tmp_path)), 3) == ""
+    assert tw.top_io(before, tw.process_io(str(tmp_path)), 3) == ""
 
 
-def test_top_reader_is_empty_without_a_reader(tmp_path):
+def test_top_io_is_empty_without_io(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
-    before = tw.process_reads(str(tmp_path))
-    assert tw.top_reader(before, tw.process_reads(str(tmp_path)), 3) == ""
+    before = tw.process_io(str(tmp_path))
+    assert tw.top_io(before, tw.process_io(str(tmp_path)), 3) == ""
 
 
 def test_unreadable_pid_is_skipped_not_an_error(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
     (tmp_path / "11").mkdir()
     (tmp_path / "self").mkdir()
-    assert set(tw.process_reads(str(tmp_path))) == {10}
+    assert set(tw.process_io(str(tmp_path))) == {10}
 
 
 def test_pid_without_a_read_bytes_line_is_skipped_not_an_error(tmp_path):
@@ -149,12 +169,14 @@ def test_pid_without_a_read_bytes_line_is_skipped_not_an_error(tmp_path):
     fake_pid(tmp_path, 10, 1_000, start=50)
     (tmp_path / "11").mkdir()
     (tmp_path / "11" / "io").write_text("")
-    assert set(tw.process_reads(str(tmp_path))) == {10}
+    assert set(tw.process_io(str(tmp_path))) == {10}
+
+
 
 
 def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
     calls = []
-    monkeypatch.setattr(tw, "process_reads", lambda proc: calls.append(proc) or {1: (0, "x", "1")})
+    monkeypatch.setattr(tw, "process_io", lambda proc: calls.append(proc) or {1: (0, 0, "x", "1")})
     green = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)
     assert tw.main(["--proc", green, "--sample", "0.01"]) == tw.GREEN
     assert calls == []

@@ -89,15 +89,16 @@ def verdict(proc: str) -> tuple[int, str]:
     return GREEN, f"GREEN {summary}"
 
 
-def process_reads(proc: str) -> dict[int, tuple[int, str, str]]:
-    """pid -> (read_bytes, command, start token), from ``proc`` (default /proc).
+def process_io(proc: str) -> dict[int, tuple[int, int, str, str]]:
+    """pid -> (read_bytes, write_bytes, command, start token), from ``proc`` (default /proc).
 
-    ``read_bytes`` is block-layer I/O, so page-cache hits do not count and a reader
-    of a large file shows up. The start token (field 22 of ``stat``) keeps a reused
-    pid from being credited with its predecessor's reads. Unreadable entries are
-    skipped: another user's process is not an error.
+    ``read_bytes`` and ``write_bytes`` are block-layer I/O, so page-cache hits do not
+    count and a process streaming a large file, or writing one out, shows up. The start
+    token (field 22 of ``stat``) keeps a reused pid from being credited with its
+    predecessor's I/O. Unreadable entries are skipped: another user's process is not
+    an error.
     """
-    out: dict[int, tuple[int, str, str]] = {}
+    out: dict[int, tuple[int, int, str, str]] = {}
     try:
         names = os.listdir(proc)
     except OSError:
@@ -108,53 +109,54 @@ def process_reads(proc: str) -> dict[int, tuple[int, str, str]]:
         base = os.path.join(proc, name)
         try:
             with open(os.path.join(base, "io"), encoding="utf-8") as handle:
-                read_bytes = next((int(line.split()[1]) for line in handle
-                                   if line.startswith("read_bytes:")), None)
-            if read_bytes is None:
-                continue
+                counters = dict(line.split(":")[:2] for line in handle if line.strip())
+            read_bytes, write_bytes = int(counters["read_bytes"]), int(counters["write_bytes"])
             with open(os.path.join(base, "stat"), encoding="utf-8") as handle:
                 start = handle.read().rsplit(")", 1)[1].split()[19]
             with open(os.path.join(base, "cmdline"), "rb") as handle:
                 command = handle.read().replace(b"\0", b" ").decode(errors="replace").strip()
-        except (OSError, ValueError, IndexError):
+        except (OSError, ValueError, IndexError, KeyError):
             continue
-        out[int(name)] = (read_bytes, command[:60] or "?", start)
+        out[int(name)] = (read_bytes, write_bytes, command[:60] or "?", start)
     return out
 
 
-def top_reader(before: dict, after: dict, sample_s: float) -> str:
-    """``; top reader ...`` for the process that read the most between two samples, or "".
+def top_io(before: dict, after: dict, sample_s: float) -> str:
+    """``; top I/O ...`` for the process with the largest block I/O between two samples, or "".
 
-    Only pids present in both samples with the same start token count, so the
-    number belongs to one process. Empty when nothing read or nothing is comparable:
-    the caller keeps the plain PSI cause rather than inventing an owner.
+    Read and write bytes rank together: an IO-pressure trip is caused by either, and the
+    2026-12-10 probe history named writers as often as readers (median top share 0.99).
+    Only pids present in both samples with the same start token count, so the number
+    belongs to one process. Empty when nothing moved or nothing is comparable: the
+    caller keeps the plain PSI cause rather than inventing an owner.
     """
     rows = []
-    for pid, (read_bytes, command, start) in after.items():
+    for pid, (read_bytes, write_bytes, command, start) in after.items():
         old = before.get(pid)
-        if old is None or old[2] != start:
+        if old is None or old[3] != start:
             continue
-        delta = read_bytes - old[0]
-        if delta > 0:
-            rows.append((delta, pid, command))
+        read_delta, write_delta = read_bytes - old[0], write_bytes - old[1]
+        if read_delta > 0 or write_delta > 0:
+            rows.append((read_delta + write_delta, read_delta, write_delta, pid, command))
     if not rows:
         return ""
-    delta, pid, command = max(rows)
-    return f"; top reader pid {pid} read {delta / 1048576:.0f} MB in {sample_s:g} s: {command}"
+    _, read_delta, write_delta, pid, command = max(rows)
+    return (f"; top I/O pid {pid} read {read_delta / 1048576:.0f} MB and wrote "
+            f"{write_delta / 1048576:.0f} MB in {sample_s:g} s: {command}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proc", default="/proc")
     parser.add_argument("--sample", type=float, default=3.0,
-                        help="seconds between the two read counters (0 disables attribution)")
+                        help="seconds between the two I/O counters (0 disables attribution)")
     args = parser.parse_args(argv)
     code, line = verdict(args.proc)
     if code == RED and args.sample > 0:
-        before = process_reads(args.proc)
+        before = process_io(args.proc)
         if before:
             time.sleep(args.sample)
-            line += top_reader(before, process_reads(args.proc), args.sample)
+            line += top_io(before, process_io(args.proc), args.sample)
     print(f"host-load-tripwire: {line}")
     return code
 
