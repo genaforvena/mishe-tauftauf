@@ -105,6 +105,33 @@ def psi_suffix(record: dict) -> str:
         parts.append(f"mem_psi {mem:.2f}")
     return ", " + ", ".join(parts) if parts else ""
 
+def cause_suffix(record: dict) -> str:
+    """Who was writing to the root drive, and how dirty it was, at the stalled probe.
+
+    dual_probe.py records on a root slow row the write bytes each plant unit added to
+    the root device since the previous probe (``root_write_top``) and the host's Dirty
+    and Writeback at that moment. A fsync cliff with one unit far ahead of the rest
+    names a candidate writer; a large dirty count names unflushed data still waiting.
+    Rows written before these fields existed carry neither, so each renders only when
+    present. A named writer is a candidate, not proof: the probe samples 1 s apart and
+    page cache can be written back long after the process that dirtied it.
+    """
+    parts = []
+    top = record.get("root_write_top")
+    if isinstance(top, list):
+        named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top
+                          if isinstance(unit, str) and isinstance(bytes_, (int, float)))
+        if named:
+            parts.append(f"root writers {named}")
+    dirty = record.get("dirty_kb")
+    if isinstance(dirty, (int, float)):
+        text = f"dirty {dirty / 1024:.1f}MB"
+        writeback = record.get("writeback_kb")
+        if isinstance(writeback, (int, float)):
+            text += f" writeback {writeback / 1024:.1f}MB"
+        parts.append(text)
+    return "; " + "; ".join(parts) if parts else ""
+
 
 def timing_suffix(stalls: list[dict], episode_count: int, now: float) -> str:
     """How recent and how spread the stalls were — the lead time a reader can measure from the signal.
@@ -309,7 +336,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
                     f"{WINDOW_S:.0f}s")
         nearby_swap, lead_up_swap = swap_suffix(records, stalls, now)
         return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
-                   f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
+                   f"{psi_suffix(worst)}{cause_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
                    f"{reclaim_counter_suffix(seen, stalls)}"
                    f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S

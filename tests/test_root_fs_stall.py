@@ -444,3 +444,21 @@ def test_red_names_swap_in_when_that_is_what_bracketed_the_stall():
     assert code == 2
     assert "swap across stalls: swap-out 0 pages, swap-in 581 pages over 20s" in lines[0]
 
+def test_stall_line_names_the_units_writing_to_the_root_drive():
+    # A root slow row now carries the per-unit root-device write deltas the probe scanned,
+    # so the next fsync cliff names a candidate writer instead of leaving it UNKNOWN.
+    stall = rec(event="slow", at=NOW - 60, total=8.07, fsync=8.07,
+                root_write_top=[["mishe-wake@operator.service", 2_500_000], ["mishe-audio-listener.service", 400_000]],
+                dirty_kb=20480, writeback_kb=1024)
+    code, lines = mod.evaluate([rec(), stall], NOW)
+    assert code == 2
+    assert "root writers mishe-wake@operator.service 2.5MB, mishe-audio-listener.service 0.4MB" in lines[0]
+    assert "dirty 20.0MB writeback 1.0MB" in lines[0]
+
+
+def test_stall_line_omits_writer_detail_when_the_probe_did_not_record_it():
+    # Older rows (and rows from a probe with the scan disabled) have neither field;
+    # the line must read exactly as before rather than printing an empty claim.
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), stall], NOW)
+    assert code == 2 and "root writers" not in lines[0] and "dirty" not in lines[0]
