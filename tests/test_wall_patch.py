@@ -1942,3 +1942,23 @@ def test_intra_module_caller_of_a_changed_definition_reaches_the_reviewer(tmp_pa
     context = wall_patch.symbol_context(home, record)
     assert "return _eligible(x)" in context["modules"]["callers:_eligible"]["text"]
     assert context["omitted_over_limit"] == [] and context["unresolved"] == []
+
+
+def test_imported_and_defined_name_in_one_patched_file_does_not_crash(tmp_path):
+    # _reference_index returned line lists while _own_references returns a set, so
+    # merging a name that is both imported and defined in the same patched module
+    # raised AttributeError: 'list' object has no attribute 'update' (0f9a2c59,
+    # 2026-12-10). `helper` is imported at the top and defined below, so the
+    # patched-file merge hits the same name twice.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    old = "from mishe_tauftauf import helper\n\ndef pick(x):\n    return helper.run(x)\n"
+    new = ("from mishe_tauftauf import helper\n\ndef helper(x):\n    return x + 1\n"
+           "\ndef pick(x):\n    return helper(x)\n")
+    source.write_text(new)
+    record = {"runtime": str(tmp_path / "runtime"),
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": {"bytes": base64.b64encode(old.encode()).decode(), "mode": 0o644},
+                  "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "return helper(x)" in context["modules"]["callers:helper"]["text"]

@@ -792,7 +792,11 @@ def symbol_context(home, record):
     corpus_modules = {Path(rel).stem for rel in corpus if "/" in rel}
     index = {}
     for rel, text in corpus.items():
-        refs = _reference_index(text, changed, corpus_modules)
+        # Values are line sets here: _reference_index returns sorted lists, and a
+        # patched file merges _own_references (a set) into the same names. A list
+        # has no .update, so a name both imported and defined in one patched file
+        # crashed the review (0f9a2c59, 2026-12-10).
+        refs = {name: set(lines) for name, lines in _reference_index(text, changed, corpus_modules).items()}
         if rel in patched:
             # Inside the module that defines a name, a bare use is the reference.
             for name, lines in _own_references(text, changed).items():
