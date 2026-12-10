@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mishe_tauftauf.body_perception import read_redmi10_dense_baseline
+from mishe_tauftauf import text_around_us as tau
 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME")
             or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
@@ -991,6 +992,51 @@ def sound_lines(now):
                                       str(r["text"])[:90]))
     return out
 
+TEXT_AROUND_US_TAIL = 30  # lines of today's transcript shown; the digest keeps the whole day
+
+
+def wrap_text(text, width):
+    """Wrap one transcript line to the pane, keeping every word whole (no ellipsis, no cut)."""
+    lines, cur = [], ""
+    for word in str(text).split():
+        if cur and len(cur) + 1 + len(word) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}" if cur else word
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def text_around_us_lines(now, width):
+    """Rolling tail of today's transcript, newest last, read-only from the private store.
+
+    The text stays on this screen: nothing is copied, logged or kept here. An absent
+    store reads "no transcript yet" and an absent or stale listener heartbeat reads
+    its UNKNOWN state, so an unwritten day never looks like a silent house.
+    """
+    out = ["  " + audio_listener_line(now).strip()]
+    try:
+        rows = [json.loads(x) for x in tau._day_path(SITE, tau.day_of(now)).read_text(
+            encoding="utf-8").splitlines() if x.strip()]
+    except FileNotFoundError:
+        out.append("  no transcript yet")
+        return out
+    except (OSError, ValueError) as exc:
+        out.append("  transcript UNKNOWN (unreadable: %s)" % type(exc).__name__)
+        return out
+    if not rows:
+        out.append("  no transcript yet")
+        return out
+    out.append("  today: %d lines kept (tail %d)" % (len(rows), min(len(rows), TEXT_AROUND_US_TAIL)))
+    for r in rows[-TEXT_AROUND_US_TAIL:]:
+        stamp = str(r.get("t", "?"))
+        body = wrap_text(r.get("text", ""), max(10, width - 12))
+        out.append("  %sZ  %s" % (stamp, body[0]))
+        out += ["  " + " " * 9 + b for b in body[1:]]
+    return out
+
 
 def read_json_file(path):
     try:
@@ -1306,6 +1352,8 @@ def draw():
     out += sound_lines(now)
     out += voice_lines()
     out += note3_lines(now)
+    out.append("TEXT AROUND US (host screen only; read-only tail of today's private transcript)")
+    out += text_around_us_lines(now, cols)
     out.append("")
     out.append("DAYLIGHT, RHYTHM (camera source; all retained days; not validated)")
     out += daylight_lines(now)

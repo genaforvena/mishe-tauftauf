@@ -1113,3 +1113,55 @@ def test_redmi10_clock_line_fails_closed_on_bad_or_old_lags():
     assert "UNKNOWN" in hv.redmi10_clock_line(now, [
         {"t": now - 10, "redmi10": 7},
         {"t": now - 20, "redmi10": {"phone_stamp_lag_s": "150"}}])
+
+
+def test_text_around_us_tail_reads_the_private_day_read_only(tmp_path, monkeypatch):
+    import json as _json
+    from mishe_tauftauf import text_around_us as tau
+    now = 1_796_864_000.0
+    day = tau.day_of(now)
+    rows = [{"epoch": now - 60 + i, "t": "00:%02d:00" % i, "text": "line %d" % i} for i in range(35)]
+    p = tau._day_path(tmp_path, day)
+    p.parent.mkdir(parents=True)
+    p.write_text("\n".join(_json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+    before = (p.read_text(), p.stat().st_mtime_ns)
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    lines = hv.text_around_us_lines(now, 60)
+    assert lines[0].strip().startswith("LISTENER: UNKNOWN")
+    assert any("today: 35 lines kept (tail 30)" in l for l in lines)
+    assert any("line 34" in l for l in lines) and not any("line 4 " in l or l.endswith("line 4") for l in lines)
+    assert (p.read_text(), p.stat().st_mtime_ns) == before
+    assert not list(tmp_path.glob("private/text-around-us/*.tmp"))
+
+
+def test_text_around_us_says_no_transcript_yet_never_blank(tmp_path, monkeypatch):
+    now = 1_796_864_000.0
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    lines = hv.text_around_us_lines(now, 60)
+    assert any("no transcript yet" in l for l in lines)
+    # an empty day file is the same honest state, not an empty section
+    from mishe_tauftauf import text_around_us as tau
+    p = tau._day_path(tmp_path, tau.day_of(now))
+    p.parent.mkdir(parents=True)
+    p.write_text("")
+    assert any("no transcript yet" in l for l in hv.text_around_us_lines(now, 60))
+
+
+def test_text_around_us_unreadable_file_is_unknown(tmp_path, monkeypatch):
+    import json as _json
+    from mishe_tauftauf import text_around_us as tau
+    now = 1_796_864_000.0
+    p = tau._day_path(tmp_path, tau.day_of(now))
+    p.parent.mkdir(parents=True)
+    p.write_text(_json.dumps({"epoch": now, "t": "00:00:00", "text": "ok"}) + "\ngarbage\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    assert any("transcript UNKNOWN (unreadable: JSONDecodeError)" in l for l in hv.text_around_us_lines(now, 60))
+
+
+def test_wrap_text_keeps_words_whole_and_long_words():
+    assert hv.wrap_text("aa bb cc dd", 5) == ["aa bb", "cc dd"]
+    assert hv.wrap_text("abcdefghij", 4) == ["abcdefghij"]
+    assert hv.wrap_text("", 10) == [""]
