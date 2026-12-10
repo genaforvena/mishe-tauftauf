@@ -134,6 +134,11 @@ RED = "RED"
 UNKNOWN = "UNKNOWN"
 
 API = "https://dev.to/api"
+#: The pause after each answered DEV request.  The pace limit is on the
+#: request rate, so the pause belongs to the request (measured 2026-12-10: the
+#: --all run paced per ARTICLE and per article field read, which is three
+#: pauses per article for one answer).
+REQUEST_PACE_S = 0.4
 MAX_AGE_SECONDS = 86400  # a report older than this is UNKNOWN for the signal
 SIGNAL_NAME = "pub-privacy-scan"
 SELF_TEST_SIGNAL = "pub-privacy-scan-selftest"
@@ -381,7 +386,7 @@ def get(path: str, key: str | None = None):
     delays = (2, 5, 30, 65)
     for attempt in range(len(delays) + 1):
         try:
-            return json.loads(_fetch(path, headers))
+            body = json.loads(_fetch(path, headers))
         except urllib.error.HTTPError as err:
             if err.code == 429 and attempt < len(delays):
                 time.sleep(delays[attempt])
@@ -391,6 +396,14 @@ def get(path: str, key: str | None = None):
             if attempt == len(delays):
                 raise
             time.sleep(delays[attempt])
+        else:
+            # The pace belongs to the request.  Measured 2026-12-10: the
+            # --all run spent 0.4 s per ARTICLE (289 pauses) and again per
+            # article read and per comments read, while the pace limit is on
+            # DEV's answer rate.  One pause per answered request keeps the
+            # same rate and costs one pause per request.
+            time.sleep(REQUEST_PACE_S)
+            return body
 
 
 def page_rows(path: str, key: str) -> list[dict]:
@@ -403,6 +416,34 @@ def page_rows(path: str, key: str) -> list[dict]:
         if len(rows) < 100:
             return rows_out
         page += 1
+
+
+def _listing_row_is_whole(row) -> bool:
+    """Whether a published listing row carries the whole article.
+
+    The scan reads seven published fields.  A row that carries every one of
+    them in the shape the scan reads is used as the article; a row that is
+    missing one, or carries it in another shape, is not guessed at: the by-id
+    read answers instead.  ``cover_image`` is read as an address or as
+    nothing, so both count as present.
+    """
+    if not isinstance(row, dict):
+        return False
+    if not isinstance(row.get("title"), str):
+        return False
+    if not isinstance(row.get("body_markdown"), str):
+        return False
+    if not isinstance(row.get("tag_list"), list):
+        return False
+    if not isinstance(row.get("description"), str):
+        return False
+    if not isinstance(row.get("canonical_url"), str):
+        return False
+    if row.get("cover_image") is not None and not isinstance(row.get("cover_image"), str):
+        return False
+    if not isinstance(row.get("comments_count"), int):
+        return False
+    return True
 
 
 def collect(key: str) -> list[dict]:
@@ -423,13 +464,15 @@ def collect(key: str) -> list[dict]:
             else:
                 # The published listing already carries every field read_item
                 # needs: body_markdown, title, tag_list, description,
-                # canonical_url, cover_image and comments_count.  Keep it as a
-                # fallback because DEV answers 404 on GET /articles/{id} for a
-                # just-published article that is live in this listing and on
-                # its public page (first seen on 5079796, 2026-11-20).
+                # canonical_url, cover_image and comments_count.  Measured
+                # 2026-12-10 on all 273 published rows, and a by-id read of 15
+                # of them answered the same values, so the row is the article.
+                # It is also the fallback when DEV answers 404 on
+                # GET /articles/{id} for a just-published article that is live
+                # in this listing and on its public page (first seen on
+                # 5079796, 2026-11-20).
                 item["listing_row"] = row
             items.append(item)
-            time.sleep(0.4)
     return items
 
 
@@ -489,7 +532,6 @@ def recover_tail(comments: list, key: str) -> list:
             node = get(f"/comments/{code}", key)
         except (urllib.error.URLError, ValueError, TypeError):
             break
-        time.sleep(0.4)
         if not isinstance(node, dict):
             break
         known = {c.get("id_code") for c in parent.get("children") or []}
@@ -561,6 +603,18 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
     try:
         if "row" in item:
             art = item["row"]
+        elif _listing_row_is_whole(item.get("listing_row")):
+            # The published listing already carries the whole article: measured
+            # 2026-12-10 on all 273 published rows, title, body_markdown,
+            # tag_list, description, canonical_url, cover_image and
+            # comments_count are present, and a by-id read of 15 articles
+            # (shortest, longest and middle bodies) answered the same values.
+            # The by-id read of every live article was the run's largest cost:
+            # 273 extra requests plus their 0.4 s pace put the scan on its
+            # 540 s ceiling, which failed the producer at 22:38Z.  The listing
+            # row is read from the same account in the same run, so it is the
+            # same snapshot, not an older one.
+            art = item["listing_row"]
         else:
             try:
                 art = get(f"/articles/{item['id']}", key)
@@ -591,7 +645,6 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             expected = art["comments_count"]
     except (urllib.error.URLError, ValueError, KeyError, TypeError) as err:
         fields["_read_error"] = type(err).__name__
-    time.sleep(0.4)
     own: list[str] = []
     foreign: list[str] = []
     try:
@@ -643,7 +696,6 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
                 fields["_reply_shortfall"] = expected - len(every)
     except (urllib.error.URLError, ValueError, TypeError) as err:
         fields["_reply_error"] = type(err).__name__
-    time.sleep(0.4)
     return fields
 
 

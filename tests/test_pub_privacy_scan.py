@@ -592,6 +592,71 @@ def test_a_by_id_404_without_a_listing_row_stays_unknown():
     assert fields.get("_read_error") == "HTTPError"
 
 
+# The --all run read every live article twice: once from the published listing
+# and once by id.  Measured 2026-12-10, the by-id reads were 273 extra requests
+# plus their pace, and the run crossed its 540 s producer ceiling and failed at
+# 22:38Z.  The listing row already carries every field the scan reads, so it is
+# the article; the by-id read stays as the answer for a row that is not whole.
+
+
+def _whole_listing_row():
+    """A published listing row that carries every field the scan reads."""
+    return {"title": "A live post", "body_markdown": "A clean body.",
+            "tag_list": ["one"], "description": "the card",
+            "canonical_url": "https://example.org/p", "cover_image": None,
+            "comments_count": 0}
+
+
+def test_a_whole_listing_row_is_the_article_and_needs_no_by_id_read():
+    """The listing row is read in the same run, so it is the same snapshot."""
+    scan = load_scan()
+    calls = []
+
+    def get(path, key=None):
+        calls.append(path)
+        if path.startswith("/comments?"):
+            return []
+        raise AssertionError("no by-id read is needed: " + path)
+
+    scan.get = get
+    fields = scan.read_item({"id": 5079796, "state": "live",
+                             "listing_row": _whole_listing_row()}, "key", "owner")
+    assert "_read_error" not in fields
+    assert fields["title"] == "A live post"
+    assert fields["body"] == "A clean body."
+    assert fields["tags"] == "one"
+    assert fields["description"] == "the card"
+    assert fields["canonical_url"] == "https://example.org/p"
+    assert not any(path.startswith("/articles/") for path in calls)
+
+
+def test_a_listing_row_missing_a_field_is_not_the_article():
+    """A row that is not whole is not guessed at: the by-id read answers."""
+    scan = load_scan()
+    row = _whole_listing_row()
+    del row["description"]
+    article = dict(row)
+    article["description"] = "the card"
+    scan.get = lambda path, key=None: article if path.startswith("/articles/") else []
+    fields = scan.read_item({"id": 5079796, "state": "live", "listing_row": row},
+                            "key", "owner")
+    assert fields["description"] == "the card"
+
+
+def test_the_pace_is_one_pause_per_answered_request():
+    """The pace limit is on the request rate, so the pause belongs to it."""
+    from unittest import mock
+    scan = load_scan()
+    scan._CONNECTION["conn"] = None
+    with mock.patch.object(scan.http.client, "HTTPSConnection", _FakeConnection), \
+            mock.patch.object(scan.time, "sleep") as sleep:
+        scan.get("/articles/me?per_page=1", "k")
+        scan.get("/articles/me?per_page=2", "k")
+    assert sleep.call_count == 2
+    assert all(call.args == (scan.REQUEST_PACE_S,) for call in sleep.call_args_list)
+    scan._CONNECTION["conn"] = None
+
+
 def _comments_404_get(path, key=None):
     """The comments read 404s; the article read answers, as on article 5215572."""
     if path.startswith("/comments?"):
@@ -1227,7 +1292,10 @@ def test_a_429_is_retried_until_it_answers_and_other_codes_are_not():
     with mock.patch.object(scan.http.client, "HTTPSConnection", Throttled), \
             mock.patch.object(scan.time, "sleep") as sleep:
         assert scan.get("/articles/me?per_page=1", "k") == [{"id": 1}]
-    assert sleep.call_count == 1
+    # The 429 waited out the window, and the answered request was paced once.
+    assert sleep.call_count == 2
+    assert sleep.call_args_list[0].args == (2,)
+    assert sleep.call_args_list[1].args == (scan.REQUEST_PACE_S,)
     scan._CONNECTION["conn"] = None
 
 

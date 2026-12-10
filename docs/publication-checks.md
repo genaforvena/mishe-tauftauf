@@ -97,6 +97,13 @@ makes two (one retry after 2 s). An HTTP 429 (the per-minute rate limit) is also
 retried with that longer backoff, because a 2 s or 5 s pause does not clear the
 minute window; every other HTTP error is an answer and is not retried.
 
+The scan reads a live article from the published listing row, which carries every
+field it scans (measured 2026-12-10 on all 273 published rows; a by-id read of 15
+of them answered the same values). The by-id read stays as the answer for a row
+that is missing a field. The pace is one pause per answered DEV request: the rate
+limit is on the request rate, and pacing per article instead made the run cross
+its 540 s producer ceiling and fail (2026-12-10, 22:38Z).
+
 The check is a committed file, not a site-local script. A reviewer can only
 judge bytes it is given, so a check whose contract lives outside the repository
 can never be reviewed; the scanner therefore lives in `checks/`, not under
