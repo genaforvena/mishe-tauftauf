@@ -35,9 +35,11 @@ not GREEN, when its heartbeat is missing, stale or stopped.
 
 Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
 stopped listener is never counted as listening. The status file reports the suspended seconds
-separately, and the household line says how many minutes a stop held capture. Until ten minutes
-of listening have been observed within the hour the state is WARMING rather than RED or GREEN,
-and the status gives the seconds still needed; WARMING with a long suspended total means repeated
-household stops, not a slow restart. Two analysis workers run. The 2026-12-06 measurement that
+separately. For fresh listening status, the household line includes how many minutes a stop held
+capture when the suspended time is at least one minute; this appears with WARMING, RED and GREEN
+coverage reasons. Until ten minutes of listening have been observed within the hour the state is
+WARMING rather than RED or GREEN, and the reason gives the seconds still needed when available.
+WARMING with a long suspended total means repeated household stops, not a slow restart. Two
+analysis workers run. The 2026-12-06 measurement that
 set that number (median 12.7 s per segment against the 7-second hop) was taken while Whisper did
 every segment, before GigaAM; the current median has not been re-measured.
