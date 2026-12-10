@@ -841,6 +841,20 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     assert "coverage warming up" in hv.audio_listener_line(now) and "of 600 s" not in hv.audio_listener_line(now)
 
 
+def test_audio_listener_line_does_not_show_green_while_suspended(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795194160.0
+    path = tmp_path / "audio-listener-status.json"
+    path.write_text(json.dumps({"state": "SUSPENDED", "coverage_state": "GREEN", "coverage": 0.9,
+                                "suspended_s": 1800.0}))
+    os.utime(path, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", path)
+    line = hv.audio_listener_line(now)
+    assert "UNKNOWN" in line and "suspended by a household stop" in line
+    assert "coverage GREEN" not in line
+
+
 def test_audio_listener_line_fails_closed(tmp_path, monkeypatch):
     import json
     import os

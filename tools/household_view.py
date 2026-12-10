@@ -925,6 +925,10 @@ def audio_listener_line(now):
     age = max(0, int(now - mtime))
     if age > 120:
         return "  LISTENER: UNKNOWN (heartbeat %d min old — not reporting)" % (age // 60)
+    state = data.get("state", "?")
+    if state != "LISTENING":
+        reason = "suspended by a household stop" if state == "SUSPENDED" else "listener state %s" % state
+        return "  LISTENER: UNKNOWN (%s; heartbeat %ds old)" % (reason, age)
     cov_state = data.get("coverage_state", "?")
     if cov_state == "WARMING":
         # WARMING means under 600 s of listening inside the hour. Name the cause: a household stop
