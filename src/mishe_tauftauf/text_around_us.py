@@ -241,6 +241,31 @@ def house_labels(text: str) -> list[dict]:
             for cat, p, about in HOUSE_LABELS if p.search(low)]
 
 
+
+def label_store(site: Path) -> Path:
+    """SITE_HOME/analysis/text-around-us-labels.jsonl: derived labels only, never the sentence."""
+    return site / "analysis" / "text-around-us-labels.jsonl"
+
+
+def record_labels(site: Path, now: float, text: str, hint: str | None = None) -> list[dict]:
+    """Append one line's labels (addressed hint word and/or house/device categories) to the store.
+
+    Each kept row is {epoch, t, kind: "hint"|"house", category, room, about} and nothing else:
+    no sentence, no speaker, no person. Rows are the hypotheses household_patterns can score.
+    """
+    rows = []
+    if hint:
+        rows.append({"kind": "hint", "category": hint, "room": None, "about": "addressed"})
+    rows += [dict(kind="house", **l) for l in house_labels(text)]
+    if not rows:
+        return []
+    p = label_store(site)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps({"epoch": round(now, 1), "t": hhmmss(now), **r}, ensure_ascii=False) + "\n")
+    return rows
+
 def split_for_telegram(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
     """Split at line boundaries so no line is cut; a single over-long line is hard-split."""
     out: list[str] = []

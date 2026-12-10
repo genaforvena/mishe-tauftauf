@@ -178,3 +178,20 @@ def test_house_labels_never_carry_the_sentence_or_a_person():
     assert labels == [{"category": "leaving", "room": None, "about": "motion"}]
     for l in labels:
         assert set(l) == {"category", "room", "about"}
+
+
+def test_record_labels_keeps_only_categories_and_the_hint_word(site):
+    rows = tau.record_labels(site, NOW, "Миша, на кухне холодно", tau.prompt_hint("Миша, на кухне холодно"))
+    kinds = {(r["kind"], r["category"], r["room"]) for r in rows}
+    assert ("hint", "миша", None) in kinds
+    assert ("house", "cold", "kitchen") in kinds
+    stored = [json.loads(x) for x in tau.label_store(site).read_text().splitlines()]
+    assert stored == [dict(r, epoch=NOW, t=tau.hhmmss(NOW)) for r in rows]
+    for r in stored:
+        assert not any("холодно" in str(v) or "Миша" in str(v) for v in r.values())
+        assert set(r) == {"epoch", "t", "kind", "category", "room", "about"}
+
+
+def test_record_labels_writes_nothing_without_a_label(site):
+    assert tau.record_labels(site, NOW, "Привет, как дела?") == []
+    assert not tau.label_store(site).exists()

@@ -300,6 +300,9 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
                     row["status"] = "SPOT_UNCONFIRMED" if reason else "NO_HINT"
                     if reason:
                         row["reject"] = reason
+                # Derived labels only (accepted hint word, house/device category + room): no sentence.
+                hint_word = tau.prompt_hint(hint) if found is not None else None
+                row["labels"] = len(tau.record_labels(site, seg.t, text, hint_word))
             else:
                 row["status"] = "NO_SPEECH"
         else:
