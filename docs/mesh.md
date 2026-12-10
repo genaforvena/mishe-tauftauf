@@ -273,8 +273,8 @@ An area's dashboard is rendered on demand by `mishe pain read ROLE --launcher da
 no model and prints plain text for people, with no JSON or raw timestamps. It shows the role's wake
 state, what the last wake changed in git, the wall's opening lines, signals, the next due item and
 unread mail. Signals are named conditions a mind watches, such as a new commit on the repository
-(`repo-change`). A model that differs from the configured one is stated, and output that cannot be
-read is labelled UNKNOWN with its raw tail, never hidden. Walls and site notes are outside git and
+(`repo-change`). A model that differs from the configured one is stated. A dashboard section that
+cannot be read is labelled UNKNOWN with the read error. Walls and site notes are outside git and
 are not counted. A failed read stays visibly UNKNOWN.
 
 The operator's top pane (built by `_dialogue_block` in `src/mishe_tauftauf/plant_view.py`) shows
