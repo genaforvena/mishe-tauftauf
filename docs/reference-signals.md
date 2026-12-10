@@ -50,7 +50,8 @@ passed, until the re-arm becomes visible.
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
 `/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
 `MemAvailable` (the kernel's estimate of memory available to new work without
-swapping) is below 6 GB or IO PSI `some avg10` is above 15, with memory PSI
+swapping) is below 6 GB or IO PSI `some avg10` is above 15 (the percentage of
+the last ten seconds when at least one task was stalled waiting for I/O), with memory PSI
 reported beside them but not tripping on its own. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
 unreadable one. On RED it samples per-process block I/O from `/proc/<pid>/io`
