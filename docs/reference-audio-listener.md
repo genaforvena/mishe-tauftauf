@@ -43,3 +43,8 @@ WARMING with a long suspended total means repeated household stops, not a slow r
 analysis workers run. The 2026-12-06 measurement that
 set that number (median 12.7 s per segment against the 7-second hop) was taken while Whisper did
 every segment, before GigaAM; the current median has not been re-measured.
+
+The local suspension record also keeps the stop rule that fired: the recognized words for a
+literal stop match, or `after hint: ...` when the fuzzier match after the hint word fired. This is
+recognizer output, not proof that someone said or intended those words; read it with the same
+caution as any other transcript.
