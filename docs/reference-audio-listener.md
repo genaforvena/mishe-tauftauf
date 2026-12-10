@@ -1,0 +1,27 @@
+# The household audio listener
+
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
+
+The household audio listener (`tools/audio_listener.py`) is a long-running
+process, not a timer. It keeps one microphone stream open and cuts it into
+8-second segments that advance 7 seconds, so it hears almost the whole time
+rather than sampling. Each segment's text is checked for the hint word and for
+a spoken stop. Beside that, the transcript store keeps the text of every
+segment that passed its gates, hint or not, as timestamp and text only (no
+speaker, room or audio) in a private day file,
+`SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl`. The `text-around-us-digest`
+duty runs `tools/text_around_us_digest.py` every 15 minutes: between 08:00 and
+11:00 host time it sends yesterday's digest once to the owner's own Telegram
+chat through `mesh-tg`, records the delivery so the day is never sent twice,
+keeps a delivered day 14 days more, and purges expired day files. Outside that
+window it does nothing, and a failed send leaves the day undelivered and kept
+for the next run. The tool `tools/text_around_us.py` also has `digest` (print
+the text, or send with `--send`) and `purge` for a manual run. The delivery
+signal `text-around-us-delivery` is OK only when the day was delivered,
+UNKNOWN otherwise, so it never reads GREEN without delivery.
+
+Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
+behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
+Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
+not GREEN, when its heartbeat is missing, stale or stopped. Two analysis workers run because one
+could not keep up with the 7-second hop (measured median: 12.7 s per segment).

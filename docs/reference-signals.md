@@ -1,0 +1,45 @@
+# The eight built-in signals
+
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
+
+The eight built-in signals are easy to misread from their names alone:
+
+- `dispatch` (a wake's recorded start, defined under [minds and wakes](mesh.md#minds-and-wakes)) is RED when a wake stays open beyond the greater of the
+  configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of
+  grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
+  and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
+  bounds every route; an open wake inside the bound is GREEN.
+- `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
+  newest finished run decides; if no run has finished yet, the standing result stays.
+- `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a
+  writer is GREEN.
+- `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and
+  distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
+- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI
+  avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's
+  own memory, from `/proc/meminfo`), the largest-resident process (its RSS in KiB, with `pid:<pid>:<name>` as the record's source, so a pressure spike
+  can be attributed to who holds the memory) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux
+  server, a terminal multiplexer described under [roles and live views](mesh.md#roles-and-live-views); its hard `MemoryMax` bounds that group). A reading that
+  cannot be taken writes no row, and when none can be taken the signal is UNKNOWN. Nothing is carried forward from an older sample.
+- `footprint` shows the latest anonymous memory, charged memory and pressure samples from the last 15 minutes side by side. If any one of the three is
+  missing it is UNKNOWN, not the value of an older sample.
+- `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub (the publication
+  role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that
+  deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in
+  [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
+- `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
+  writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
+  not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
+
+These eight are *reading* signals: a check measures something and writes what it found. A signal can
+also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
+`OnFailure` report writes. A reading signal's value drifts with every sample, so its role is woken
+on an actionable reading rather than on every change; a state signal wakes on any change. The
+`wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
+
+Other declared duties also publish signals. For example, `next-due-armed` is
+RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
+its check cannot decide: when `next-due.lock` is still held after a 20-second
+wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
+start timeout. It is also UNKNOWN for a few seconds after the due time has
+passed, until the re-arm becomes visible.

@@ -1,0 +1,29 @@
+# Hold, host guard and revive
+
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
+
+A *hold* is an operator's site-wide stop, set with `mishe hold on` and released with `mishe hold off`. While it stands no wake starts and no model is
+called; owed wakes wait and the installed units stay in place. It is the switch [getting started](getting-started.md) asks a new plant to set before
+it installs the triggers. A hold is not a trip.
+
+The *host guard* enforces the plant's protected limits and holds a latch that stays set until cleared. A *trip* sets the latch and holds Mishe's units
+off. The guard's drop-in makes producer starts conditional on the absence of the trip file. Signals age to UNKNOWN when those runs are skipped, and
+the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](mesh.md#roles-and-live-views)) names the
+trip.
+
+The *revive* service uses the guard's *rearm* command, which clears the trip
+latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
+for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
+healthy readings and fewer than 24 restores in the past day; an unattended run
+also requires the trip to be at least ten minutes old. Each restore for the same
+reason in the past three hours doubles that age, up to one hour, so a repeating
+fault slows revival without ending it. An emergency latch requires host-side
+action. After its own successful rearm, revive starts this plant's producers
+whose last condition evaluation failed on the trip file, except those whose
+timer is still active: those run again within one period on their own, and an
+extra start would spend the host's start limit. When it cannot read
+that evidence, the producers wait for their timers and revive returns an
+undecidable result. `plant-mishe-revive.service` follows the moving pin,
+`runtime/current`. To tell which revive code can run, inspect its loaded
+`PYTHONPATH` and `--repo` with `systemctl --user show plant-mishe-revive.service
+-p Environment -p ExecStart`.

@@ -1,0 +1,26 @@
+# How a turn is started, bounded and closed
+
+The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#minds-and-wakes).
+
+A wake's *settlement* is its recorded close: the yield, or the failure that stands in for it when no yield was written.
+A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
+*engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The
+*soft deadline* is the time the engine is asked to finish by; the *hard cap* is an absolute ceiling, counted from the
+start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline does not apply at all: that run is cut
+at the soft deadline. The *idle gap* is how long the engine may go without
+producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
+quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
+at most 3 distinct calls reads as a loop, and its output is not progress.
+A run that has written output and then goes quiet for 600 seconds before the deadline is cut as a
+`stall` too, when no child or background job is waiting — a hung engine cannot hold the wake slot
+until the deadline.
+A role's *wake slot* is its one running wake: a role never runs two wakes at once.
+A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
+`tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
+awaited tools or job, last job states), and a clean finish records `none`, so a cut never reads as a finish.
+A *receipt* is what a wake left behind: an attributed Git commit or a registered
+artifact. A yield that says `changed` is not a receipt by itself. The other
+terms used in the decision and routing sections, such as *ledger* and *outcome*,
+are listed under "Terms used below" near the top of [Decision rungs](decision-rungs.md).
+For the step-by-step of one turn — how a mind chooses what to do with its wake —
+see [How a mind chooses](how-a-mind-chooses.md).
