@@ -1392,8 +1392,30 @@ def test_camera_supply_half_is_not_yet_a_gap(tmp_path):
     assert "standing gap" not in line
 
 
+def test_camera_supply_keeps_blind_frames_apart_from_unreachable_ones(tmp_path):
+    # Same 20% delivery, different cause: a blind lens is a local aim/cover problem, an
+    # unavailable frame is the camera or its host not answering. The gap must say which.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
+    line = mt.camera_supply_line(site, NOW)
+    assert "all 208 lost frames unavailable" in line
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    for row in rows:
+        cam = row["camera"]["bedroom"]
+        cam["blind"], cam["unavailable"] = cam["unavailable"], 0
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_supply_line(site, NOW)
+    assert "all 208 lost frames blind" in line
+    assert "unavailable" not in line
+    day_row = next(row for row in rows
+                   if not (time.gmtime(row["t"]).tm_hour >= 22 or time.gmtime(row["t"]).tm_hour < 9))
+    day_row["camera"]["bedroom"].update(blind=1, unavailable=7)
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_supply_line(site, NOW)
+    assert "lost 7 unavailable + 201 blind" in line
+
+
 def test_camera_supply_separates_a_night_only_gap(tmp_path):
-    # 40 hours at 8 unavailable out of 10: overall 20%, but only the night band fails.
     site = _supply_site(tmp_path, 48, bedroom=(10, 1), living=(10, 0),
                        bedroom_night=(10, 9))
     line = mt.camera_supply_line(site, NOW)

@@ -1609,13 +1609,16 @@ def camera_room_bias_line(site, now):
 def _camera_supply(site, now):
     """Per-room captured frames and expected captures over the trailing window, from the hourly store.
 
-    Returns ({room: (captured, expected)}, hours_read) or (None, reason). The store keeps
-    every year, so only a bounded tail is read; when that tail does not reach past the window
-    start the counts could be short and the result is UNKNOWN, never a partial percentage.
-    The camera entry counts every attempt in ``n`` and failures in ``unavailable``/``blind``.
-    A room with no entry in an hour is UNKNOWN by the store's own rule, so both its captured
-    and its expected counts skip that hour: a room that stops entirely is not a zero here
-    (the last-usable-frame age covers it), and one room's outage never lowers another's share.
+    Returns ({key: (captured, expected, lost_unavailable, lost_blind)}, hours_read) or (None, reason).
+    The store keeps every year, so only a bounded tail is read; when that tail does not reach past the
+    window start the counts could be short and the result is UNKNOWN, never a partial percentage.
+    The camera entry counts every attempt in ``n`` and failures in ``unavailable``/``blind``. The two
+    failure reasons are kept apart because they name different repairs: an unavailable frame means
+    the camera or its host did not answer (reachability), a blind one means the lens saw nothing
+    usable (aim, cover, darkness). A room with no entry in an hour is UNKNOWN by the store's own
+    rule, so both its captured and its expected counts skip that hour: a room that stops entirely
+    is not a zero here (the last-usable-frame age covers it), and one room's outage never lowers
+    another's share.
     """
     path = os.path.join(site, "features", "house-hourly.jsonl")
     try:
@@ -1656,8 +1659,8 @@ def _camera_supply(site, now):
             un = cam.get("unavailable") if isinstance(cam.get("unavailable"), int) else 0
             blind = cam.get("blind") if isinstance(cam.get("blind"), int) else 0
             for key in (((room, band),) if band else ((room,))):
-                cap, exp = out.get(key, (0, 0))
-                out[key] = (cap + max(0, n - un - blind), exp + n)
+                cap, exp, lost_un, lost_bl = out.get(key, (0, 0, 0, 0))
+                out[key] = (cap + max(0, n - un - blind), exp + n, lost_un + un, lost_bl + blind)
     if offset and (oldest is None or oldest > cutoff):
         return None, "UNKNOWN (feature store tail does not reach a week back)"
     if kept < CAMERA_SUPPLY_MIN_HOURS:
@@ -1694,7 +1697,9 @@ def camera_supply_line(site, now):
     reads the retained hourly store (counts only, never frames) and names a room whose standing
     delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, when the
     Mac sleeps) and day, so a room at 43% overall is not read as equally broken around the clock.
-    Missing or thin data stays UNKNOWN.
+    A named gap says how its lost frames split between unavailable (the camera or its host did not
+    answer: reachability) and blind (the lens saw nothing usable: aim, cover, darkness), because
+    the two point at different repairs. Missing or thin data stays UNKNOWN.
     """
     prefix = "camera supply 7d"
     supply, info = _camera_supply(site, now)
@@ -1703,20 +1708,31 @@ def camera_supply_line(site, now):
     parts = []
     gaps = []
     for key in sorted(supply, key=str):
-        cap, exp = supply[key]
+        cap, exp, lost_un, lost_bl = supply[key]
         pct = 100 * cap // exp if exp else 0
         room, band = (key if isinstance(key, tuple) else (key, None))
         label = room if band is None else "%s (%s)" % (room, band)
         parts.append("%s %d%%" % (label, pct))
         if exp and pct < CAMERA_SUPPLY_GAP_PCT:
-            gaps.append((label, pct, cap, exp))
+            gaps.append((label, pct, cap, exp, lost_un, lost_bl))
     if not gaps:
         return "%s: %s of expected frames; every room above the %d%% threshold; %d hours read" % (
             prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, info)
-    named = "; ".join("%s captured %d of %d frames (%d%%)" % (label, cap, exp, pct)
-                      for label, pct, cap, exp in gaps)
+    named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (label, cap, exp, pct, _lost_text(lost_un, lost_bl))
+                      for label, pct, cap, exp, lost_un, lost_bl in gaps)
     return ("%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
         prefix, named, ", ".join(parts), info))
+
+
+def _lost_text(lost_un, lost_bl):
+    """The reason split of a gap's lost frames, or "" when neither reason was counted."""
+    if lost_un and lost_bl:
+        return ", lost %d unavailable + %d blind" % (lost_un, lost_bl)
+    if lost_un:
+        return ", all %d lost frames unavailable" % lost_un
+    if lost_bl:
+        return ", all %d lost frames blind" % lost_bl
+    return ""
 
 
 def audio_stall_clause(site, now):
