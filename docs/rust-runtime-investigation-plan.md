@@ -2137,3 +2137,41 @@ binary and record kept as `.prev-1796929509`); the previous install and the
 new one print identical stdout on the live tape. Next seam: the per-reference
 `newfstatat` in verification (10.129) and the second pass's re-framing. Revert:
 restore the `.prev-1796929509` binary and record.
+### 10.133 The line reader, not the syscalls, was the framer's cost: memchr over one buffer (2026-12-10)
+
+`strace -f -c` on the installed binary over the live tape (266 MB, genome,
+`--home SITE`) named the verified read's syscalls: pread64 313,069 (58%),
+newfstatat 198,874 (39% the per-reference identity stat of 10.129), read 8,495,
+fstat 642. The summary's seconds are instrumented wall time, so they give call
+counts and ratios, not CPU.
+
+A temporary `frame_ns` counter (scratch copy, never committed) showed framing
+at 1.27-1.84 s per verified read, about a third of the run, while the plain fold
+(no `--home`) is only 0.62 CPU-s. The cost was per-line allocation:
+`read_until` into a `Vec` cleared each line plus the 16 KiB `BufReader` copy.
+
+Change (`rust/mishe-role-view/src/main.rs`, `FastLines`): the reader scans the
+already-read bytes with memchr for the newline, keeps a partial line and refills
+behind it (so a line longer than the buffer still frames), and tracks the
+logical line-start offset (`abs`) so the `--offset/--size` bound is unchanged.
+`memchr = "2"` is the only new dependency. The first version without `abs`
+overran the `--size` range on a growing live tape and was discarded before any
+commit.
+
+Paired A/B on a snapshot of the live tape (`/tmp/tape-snap.log`, same source
+except the reader, `--offset 0 --size` set, three interleaved pairs,
+byte-identical fold line and `view_digest=2c20781f32718585`):
+
+- BufReader: 2.04+2.71, 2.01+2.81, 2.15+2.81 CPU-s, frame 1.27-1.84 s;
+- FastLines: 1.45+0.82, 1.64+0.88, 1.35+0.79 CPU-s, frame 0.18-0.32 s.
+
+Evidence: `SITE_HOME/artifacts/rust-plan-20261107/ab-secondpass-20261210/`
+(the HEAD-exported crate copy and the built binary), strace summaries in
+`/tmp/rv_st*.txt`. The 4 Rust unit tests and the Python fixture tests
+(`tests/test_feed.py -k "role_view or ReadTextTail"`) pass. Commit `356b36a4a`;
+Disposition: installed with its install record (source `356b36a4a`, previous
+binary and record kept as `.prev-1796932156`); the live install and the
+previous one print identical stdout and the paired live runs are 2.10+2.65 and
+2.11+2.70 against 1.33+0.80 and 1.28+0.79 CPU-s. Next seam: the store's pread64
+page reads and the per-reference identity stat in verification, then the second
+pass's re-framing. Revert: restore the `.prev-1796932156` binary and record.
