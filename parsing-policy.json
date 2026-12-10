@@ -80,6 +80,7 @@
     "src/mishe_tauftauf/work_boundary.py",
     "tools/check_dangling.py",
     "tools/check_docs_command_names.py",
+    "tools/check_docs_duty_names.py",
     "tools/check_leaf_invocation_coverage.py",
     "tools/check_parsing.py",
     "tools/network_view.py",
