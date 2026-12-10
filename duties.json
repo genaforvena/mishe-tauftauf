@@ -2554,6 +2554,25 @@
       "resolver": "steward",
       "covers": "runs tools/tmux_restore.py --apply so a missing or dead registered window (restore: true in operator/window-registry.json) comes back without a hand; it never types into a pane; RED when a restore command failed, UNKNOWN when the registry or its sessions cannot be read",
       "replaces": []
+    },
+    {
+      "name": "gpu-free",
+      "command": [
+        "{python}",
+        "{repo}/checks/gpu-free.py"
+      ],
+      "every": 120,
+      "timeout": 30,
+      "max_age": 300,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "operator",
+      "replaces": [],
+      "covers": "free memory on the GPU against the 10 GiB Qwen4 load gate: RED below it and naming the largest compute holder, UNKNOWN when nvidia-smi is missing or fails (never GREEN). Added 2026-12-10: the gate was re-read by hand every wake while the finest-tunes plant held the card"
     }
   ],
   "retired": [

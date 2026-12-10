@@ -54,3 +54,12 @@ reported beside them but not tripping on its own. A reading it cannot take is
 UNKNOWN, never GREEN. The duty declaration in `duties.json` holds its two-minute
 period and five-minute `max_age`, so a stopped producer reads UNKNOWN rather
 than passing, and names Health as its resolver.
+
+`gpu-free` answers the other half of the same question: how much GPU memory is
+free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
+10 GiB gate a large model load needs, naming the largest compute process on the
+card; a missing or failing `nvidia-smi` is UNKNOWN, never GREEN. It exists so the
+gate is a signal instead of a command re-run by hand each wake: on 2026-12-10 the
+card showed 7,103 MiB free of 12,288 MiB while another plant's training server
+held 4,800 MiB. Operator resolves it, and its two-minute period with five-minute
+`max_age` means a stopped producer reads UNKNOWN rather than passing.
