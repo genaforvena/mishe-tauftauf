@@ -87,6 +87,41 @@ def test_no_routed_model_waits_without_dispatch_or_engine_call(home, monkeypatch
     assert waits[0]["due"] == NOW + wake.MODEL_WAIT_SECONDS
 
 
+def test_exhausted_legacy_engine_waits_until_its_bounded_quota_reset(home, monkeypatch):
+    from mishe_tauftauf import claude_error_text
+
+    refusal = "account out of quota before any tool call: usage_limit_reached You've hit your 5-hour limit · resets 1am (UTC)"
+
+    class ExhaustedEngine(FakeEngine):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
+            raise wake.EngineExhausted(refusal)
+
+    owed.touch_inbox(home, "genome")
+    wake._arm_model_wait(home, "genome", now=NOW)
+    result = go(home, "genome", ExhaustedEngine(lambda *_: 0))
+
+    waits = intentions.list_(home, "genome")
+    expected_due = claude_error_text.reset_at({"result": refusal}, now=NOW)
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    assert DispatchStore(home / "dispatch").read("genome") is None
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == expected_due
+    assert NOW + wake.MODEL_WAIT_SECONDS < waits[0]["due"] <= NOW + 86400
+
+
+def test_quota_wait_falls_back_and_caps_unusual_reset_times(home):
+    wake._arm_quota_wait(home, "genome", now=NOW, error=wake.EngineExhausted("quota exhausted"))
+    waits = intentions.list_(home, "genome")
+    assert waits[0]["due"] == NOW + wake.QUOTA_WAIT_FALLBACK_SECONDS
+
+    intentions.remove(home, "genome", wake.MODEL_WAIT_ID)
+    far_reset = "You've hit your 5-hour limit · resets Dec 10, 1am (UTC)"
+    wake._arm_quota_wait(home, "genome", now=NOW,
+                         error=wake.EngineExhausted(far_reset))
+    waits = intentions.list_(home, "genome")
+    assert waits[0]["due"] == NOW + wake.QUOTA_WAIT_MAX_SECONDS
+
+
 def test_any_admitted_model_clears_the_wait_and_runs_owed_work(home, monkeypatch):
     candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})

@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import delivery_requests, dm_triage, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dm_triage, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -40,6 +40,8 @@ MODEL_WAIT_DETAIL = "no routed model available"
 # Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
 # the next path/producer edge still performs the same read-only admission check.
 MODEL_WAIT_SECONDS = START_SPACING_SECONDS
+QUOTA_WAIT_MAX_SECONDS = 86400.0
+QUOTA_WAIT_FALLBACK_SECONDS = 1800.0
 # Bound on one start request, enforced by a `timeout -s KILL` wrapper. The wrapper is a separate process,
 # so it can still end the client if the calling wake dies. This bounds the CLIENT only: a job that systemd
 # already queued may be accepted after its client is killed (not established either way; see the wall).
@@ -68,15 +70,26 @@ class WakeResult:
     detail: str = ""
 
 
-def _arm_model_wait(home, role: str, *, now: float) -> None:
+def _arm_model_wait(home, role: str, *, now: float, due: float | None = None,
+                    preserve_earlier: bool = True) -> None:
     """Keep one durable retry for owed work, without moving an earlier retry later."""
-    due = now + MODEL_WAIT_SECONDS
-    for item in intentions.list_(home, role):
-        if item.get("id") == MODEL_WAIT_ID and isinstance(item.get("due"), (int, float)):
-            if item["due"] > now:
-                due = min(due, float(item["due"]))
+    due = now + MODEL_WAIT_SECONDS if due is None else due
+    if preserve_earlier:
+        for item in intentions.list_(home, role):
+            if item.get("id") == MODEL_WAIT_ID and isinstance(item.get("due"), (int, float)):
+                if item["due"] > now:
+                    due = min(due, float(item["due"]))
     intentions.add(home, role, MODEL_WAIT_ID,
                    note="waiting for any routed model; owed work stays open", due=due)
+
+
+def _arm_quota_wait(home, role: str, *, now: float, error: BaseException) -> None:
+    """Wait for a provider's stated quota reset, bounded when the text is absent or extreme."""
+    reset = claude_error_text.reset_at({"result": str(error)}, now=now)
+    due = now + QUOTA_WAIT_FALLBACK_SECONDS
+    if reset is not None:
+        due = min(reset, now + QUOTA_WAIT_MAX_SECONDS)
+    _arm_model_wait(home, role, now=now, due=due, preserve_earlier=False)
 
 
 def _defer_unavailable_engine(home, role: str, engine, *, now: float,
@@ -506,6 +519,9 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
                     raise EngineNotStarted("spontaneous work has no routed free engine or paid budget")
             code = engine.run(prompt, env=env, cwd=repo or Path(home), timeout=timeout, on_start=on_start,
                               **options)
+        except EngineExhausted as exc:
+            _arm_quota_wait(home, role, now=now, error=exc)
+            return "skipped", MODEL_WAIT_DETAIL
         except EngineUnavailable:
             _arm_model_wait(home, role, now=now)
             return "skipped", MODEL_WAIT_DETAIL
