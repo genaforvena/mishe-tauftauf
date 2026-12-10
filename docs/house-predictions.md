@@ -37,7 +37,7 @@ The files are in `features/`: `predictions.jsonl` (the log), `predictions.state.
 `predictions-score.json` (both derived and rebuildable from the log). The duty `house-predictions` runs the
 tool `tools/house_predict.py` every 15 minutes.
 **Spoken labels are scored, not trusted.** The listener also writes derived labels to
-`analysis/text-around-us-labels.jsonl` (see [the mesh overview](mesh.md#signals-and-recovery)):
+a file in the site's local, gitignored analysis directory (see [the mesh overview](mesh.md#signals-and-recovery)):
 a category such as `cold` or `device_off`, a room when the line names one, and the addressed hint
 word. The sentence, speaker and person are never written. Each house label is a held-out
 prediction: for every hour it was said, did that room's camera motion beat the room's median hour?
