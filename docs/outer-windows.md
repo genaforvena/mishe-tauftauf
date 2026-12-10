@@ -355,12 +355,16 @@ ages to UNKNOWN instead of masking the silence (the case that went unnoticed for
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
 
-When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also gives the age of the current outage streak and the
-latest raw reason. It separately gives the age of the last usable frame, so the failed-attempt streak is not mistaken for frame freshness; if no successful frame is retained, that age stays `UNKNOWN`. The compact line keeps the duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer keeps the newest
-600 duty rows, then selects the bedroom rows; if the log is longer and the oldest retained bedroom row is still `mac_unreachable`, earlier adjacent
-failures may have fallen out, so the age is a lower bound, not a measured outage start. Otherwise the age runs from the earliest adjacent
-`mac_unreachable` row still retained for the room. A newer non-unreachable row ends the streak, so a fresh camera or another failure reason does not
-inherit the age.
+When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also
+gives the age of the current outage streak and the latest raw reason. It separately gives the
+age of the last usable frame, so the failed-attempt streak is not mistaken for frame freshness;
+if no successful frame is retained, that age stays `UNKNOWN`. The compact line keeps the
+duration visible in the fixed-width room box; a `≥` marks a lower bound. The renderer keeps the
+newest 600 duty rows, then selects the bedroom rows; if the log is longer and the oldest retained
+bedroom row is still `mac_unreachable`, earlier adjacent failures may have fallen out, so the age
+is a lower bound, not a measured outage start. Otherwise the age runs from the earliest adjacent
+`mac_unreachable` row still retained for the room. A newer non-unreachable row ends the streak,
+so a fresh camera or another failure reason does not inherit the age.
 
 Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. A sleeping Mac stays
 associated with the router while it stops answering ssh, so an overnight `UNKNOWN` is the Mac's sleep, not necessarily a fault; the hint appears only
