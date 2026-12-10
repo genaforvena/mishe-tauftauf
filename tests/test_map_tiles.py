@@ -358,8 +358,11 @@ def _attempt_site(tmp_path, now, router=None):
     return str(tmp_path)
 
 
-def test_camera_attempt_line_names_a_host_still_on_wifi(tmp_path):
+def test_camera_attempt_line_names_a_host_still_on_wifi(tmp_path, monkeypatch):
     """ARP and ping can fail while the Mac is associated: say sleep, not network fault."""
+    # Reverse DNS for the camera address exists on the dev host only; pin it so CI agrees.
+    monkeypatch.setattr(mt.socket, "gethostbyaddr",
+                        lambda ip: ("iMac-Rozalia.local", [], [ip]))
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
     router = {"ts": now.timestamp() - 45, "ok": True,
               "clients": [{"name": "iMac-Rozalia", "dbm": -29}]}
