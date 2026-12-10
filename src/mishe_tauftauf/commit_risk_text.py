@@ -205,6 +205,16 @@ RULES = (
     #     release_promotion.py, the release reviewer's described-file set. The
     #     rule settles 1 historical model row. Exact files, not families.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/memory_reading\.py\Z")),
+    # wall_text.py is the wall/DM text boundary: comparison of wall documents, DM
+    # addressing and excerpting, a read-only adapter whose callers act on its plain
+    # answers. Replayed 2026-12-10 from the 2 848-row ledger: 5 model rows on it are
+    # all `ordinary` (0.87-1.0, the mix of dm-triage and wall review work), and the
+    # full-ledger replay with this exact file settles 6 model rows with 0 System 0
+    # flips, 0 escalations settled and 0 disagreements (one dispatch-path answer
+    # came from a commit that also touched failure.py, which the rule does not cover).
+    # Exact file, not a family: a mixed path set with dispatch or delivery code
+    # still escalates.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/wall_text\.py\Z")),
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )

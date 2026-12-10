@@ -136,6 +136,7 @@ class CommitRiskTests(unittest.TestCase):
             ("src/mishe_tauftauf/redmi10_stream.py", "ordinary"),
             ("tools/wake_view.py", "ordinary"),
             ("tools/household_features.py", "ordinary"),
+            ("src/mishe_tauftauf/wall_text.py", "ordinary"),
         )
         for path, label in checks:
             with self.subTest(path=path):
@@ -146,6 +147,9 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
                 result = cr.classify("unrelated subject", [path], None)
                 self.assertEqual((result["label"], result["source"]), (label, "system0"))
+        # wall_text is a text boundary, not a dispatch module: a wake change beside it
+        # stays the model's residual, as the one dispatch-path answer on it showed.
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/wall_text.py", "src/mishe_tauftauf/wake.py"]))
 
     def test_helper_lookups_decide_without_a_model(self):
         checks = (
