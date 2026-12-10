@@ -1165,3 +1165,29 @@ def test_wrap_text_keeps_words_whole_and_long_words():
     assert hv.wrap_text("aa bb cc dd", 5) == ["aa bb", "cc dd"]
     assert hv.wrap_text("abcdefghij", 4) == ["abcdefghij"]
     assert hv.wrap_text("", 10) == [""]
+
+
+def test_draw_shows_the_text_around_us_section(tmp_path, monkeypatch, capsys):
+    import json as _json
+    from mishe_tauftauf import text_around_us as tau
+    now = time.time()
+    p = tau._day_path(tmp_path, tau.day_of(now))
+    p.parent.mkdir(parents=True)
+    p.write_text(_json.dumps({"epoch": now, "t": "00:00:00", "text": "Привет дом"}, ensure_ascii=False) + "\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "LOG", tmp_path / "signatures.jsonl")
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    monkeypatch.setattr(hv, "CAMERAS", {})
+    monkeypatch.setattr(sys, "argv", ["household_view.py", "--once"])
+    hv.main()
+    out = capsys.readouterr().out
+    assert "TEXT AROUND US" in out
+    assert "00:00:00Z  Привет дом" in out
+
+
+def test_text_around_us_unknown_line_names_the_digest_signal(tmp_path, monkeypatch):
+    now = 1_796_864_000.0
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    lines = hv.text_around_us_lines(now, 60)
+    assert any("DIGEST: UNKNOWN" in l and "text-around-us-delivery" in l for l in lines)

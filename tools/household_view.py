@@ -1016,7 +1016,7 @@ def text_around_us_lines(now, width):
     store reads "no transcript yet" and an absent or stale listener heartbeat reads
     its UNKNOWN state, so an unwritten day never looks like a silent house.
     """
-    out = ["  " + audio_listener_line(now).strip()]
+    out = ["  " + audio_listener_line(now).strip(), digest_line(now)]
     try:
         rows = [json.loads(x) for x in tau._day_path(SITE, tau.day_of(now)).read_text(
             encoding="utf-8").splitlines() if x.strip()]
@@ -1036,6 +1036,23 @@ def text_around_us_lines(now, width):
         out.append("  %sZ  %s" % (stamp, body[0]))
         out += ["  " + " " * 9 + b for b in body[1:]]
     return out
+
+
+def digest_line(now):
+    """Whether yesterday's digest was delivered: the signal's own reading, never inferred from the store.
+
+    An absent or expired signal is UNKNOWN, so a quiet day never reads as a delivered one.
+    """
+    try:
+        doc = json.loads((SITE / "signals" / "text-around-us-delivery.json").read_text())
+    except (OSError, ValueError):
+        return "  DIGEST: UNKNOWN (text-around-us-delivery has no reading yet)"
+    if not isinstance(doc, dict):
+        return "  DIGEST: UNKNOWN (text-around-us-delivery unreadable)"
+    age = int(now - float(doc.get("observed_at", 0) or 0))
+    if doc.get("state") != "OK":
+        return "  DIGEST: UNKNOWN (text-around-us-delivery: %s)" % (doc.get("reason") or "no value")[:90]
+    return "  DIGEST: delivered (%s, %d min ago)" % (doc.get("value", "?"), age // 60)
 
 
 def read_json_file(path):
