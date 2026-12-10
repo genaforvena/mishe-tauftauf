@@ -268,12 +268,17 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   through the tunnel. The proxy endpoint 144.225.67.36 answers a direct TLS
   handshake in ~0.83 s itself, so the tunnel figure is about that plus the
   direct one; the TCP connect to it is a single 27 ms round trip and ping to it
-  loses nothing, while the endpoint path retransmits many segments. That points
+  loses nothing, and twenty endpoint handshakes retransmitted one segment of
+  about 2600 (2026-12-10), so loss is not the cause. That points
   at the endpoint's TLS answer, not at a per-packet tunnel penalty. The outer
-  connections are pooled: conntrack on the router held 140 established ones to
-  the endpoint and four requests added one, so it is not a fresh outer
-  handshake per request. Small samples; the endpoint figure may follow
-  REALITY's decoy fallback.
+  connections churn rather than pool: the vless outbound sets no multiplexing
+  (router config, read 2026-12-10), so each inner connection needs its own outer
+  one, and while requests ran the established count to the endpoint moved
+  192->206->198->200 with 4-17 new source ports per few seconds (also household
+  traffic, so a single request cannot be attributed). An earlier note read a
+  steady total as proof of pooling; a steady total with equal creates and closes
+  does not prove that. Small samples; the endpoint figure may follow REALITY's
+  decoy fallback.
   It also gives the handshake's usual median from up to 10,000 retained probe rows (about three
   weeks at the current cadence), excluding the newest 60 measured handshakes so the current slowdown
   cannot set its own reference. The displayed span names the baseline rows actually used; the other
