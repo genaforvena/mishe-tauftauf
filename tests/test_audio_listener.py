@@ -209,6 +209,20 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert al.main(["hint", "--site", str(site)]) == al.EXIT_HINT_UNKNOWN
 
 
+def test_last_listen_row_is_newest_by_time_not_file_order(tmp_path):
+    # Two analysis workers append in completion order, so the last line can be an older
+    # segment. The reader must return the newest t, or a live listener reads as stale.
+    import json
+    import time as _t
+    now = _t.time()
+    path = ah.out_dir(tmp_path) / "audio.jsonl"
+    path.write_text(
+        json.dumps({"mode": "listen", "t": now - 30, "status": "NO_SPEECH"}) + "\n"
+        + json.dumps({"mode": "listen", "t": now - 3600, "status": "NO_HINT"}) + "\n")
+    assert al.last_listen_row(tmp_path)["t"] == now - 30
+    assert al.hint_reading(al.last_listen_row(tmp_path), now)[0] == "GREEN"
+
+
 def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     rows = []
     monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))

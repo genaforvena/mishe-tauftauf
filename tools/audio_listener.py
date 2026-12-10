@@ -491,7 +491,13 @@ EXIT_HINT_UNKNOWN = 3  # the audio-hint-livingroom duty's declared UNKNOWN code
 
 
 def last_listen_row(site: Path) -> dict | None:
-    """Newest listener row (mode == listen) in audio.jsonl, read from the file tail only."""
+    """Newest listener row (mode == listen) by its own ``t``, read from the file tail only.
+
+    Two analysis workers append rows, so file order is completion order, not segment
+    order: the last line can be an older segment that finished later. Taking the last
+    line made a live listener read as stale (2026-12-10 06:36Z, 3600 s when the newest
+    segment was 30 s old), so the newest ``t`` in the tail wins.
+    """
     path = ah.out_dir(site) / "audio.jsonl"
     if not path.exists():
         return None
@@ -499,14 +505,20 @@ def last_listen_row(site: Path) -> dict | None:
         fh.seek(0, 2)
         fh.seek(max(0, fh.tell() - 65536))
         lines = fh.read().decode("utf-8", "replace").splitlines()
+    newest = None
     for line in reversed(lines):
         try:
             row = json.loads(line)
         except ValueError:
             continue  # a partial first line of the tail, or a torn write
-        if isinstance(row, dict) and row.get("mode") == "listen":
-            return row
-    return None
+        if not (isinstance(row, dict) and row.get("mode") == "listen"):
+            continue
+        t = row.get("t")
+        if not isinstance(t, (int, float)):
+            continue
+        if newest is None or t > newest["t"]:
+            newest = row
+    return newest
 
 
 def hint_reading(row: dict | None, now: float) -> tuple[str, str]:
