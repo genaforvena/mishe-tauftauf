@@ -309,11 +309,13 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
    any page still swapping from the old `/swap.img`; routing is already fixed
    (see the 07:21Z section), so the next suspect is the journal's `Storage=`
    (currently the default `auto`, i.e. persistent, 3.0 G in `/var/log/journal`).
-   The current `checks/root-fs-stall.py` detail also reports per-unit root-device
-   write deltas and host Dirty/Writeback memory for each stall. A named unit is a
-   candidate writer, not proof: page-cache writeback can happen after the process
-   that dirtied it has moved on. This newer context does not change the dated
-   diagnosis above.
+   The current `checks/root-fs-stall.py` detail also attributes root-device writes:
+   it sums each unit's write deltas over the slow probe rows in the 120 s before the
+   newest stall, so one burst reads as the writers that span it rather than whichever
+   1 s interval the worst probe saw, and it reports host Dirty/Writeback from the
+   newest row that carries them. A named unit is a candidate writer, not proof:
+   page-cache writeback can happen after the process that dirtied it has moved on.
+   This newer context does not change the dated diagnosis above.
    Device-throughput watch (run when stalls recur or monthly; 1 GiB each, safe,
    delete the files):
    `dd if=/dev/zero of=/var/lib/mishe-rootprobe/t.bin bs=4M count=256 oflag=direct`
