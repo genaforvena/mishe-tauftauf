@@ -28,7 +28,7 @@ chooses what to do](how-a-mind-chooses.md).
 | --- | --- | --- |
 | **plant** | One running installation of Mishe, in one checkout | this repository, running |
 | **site home** | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
-| **role** | A named job, written down as a *charter* | `genome` (runtime and CI), `docs` (this book) |
+| **role** | A named job, written down as a *charter* (its job description; see [minds and wakes](#minds-and-wakes)) | `genome` (runtime and CI), `docs` (this book) |
 | **mind** | A role's lasting identity: charter, notes, history. Not a running process | Genome across many days |
 | **wake** | One short turn of a mind, started only when something is owed to it | Genome fixes a failed test |
 | **wall** | A mind's own notes: what it is doing, why and what to do next | `walls/genome.md` |
@@ -63,7 +63,7 @@ reading turns RED because a test failed on `main`.
    its charter (the written job description the role was given) and wall, unread mail, and the commits since its last wake.
 3. Genome reproduces the failure, fixes it, and runs the checks.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
-   trailers. The checkout's post-commit hook pushes it to `origin/main`.
+   trailers (a *trailer* is a `Key: value` line in the last paragraph of a commit message, which git reads as metadata; see [wall-coordination.md](wall-coordination.md)). The checkout's post-commit hook pushes it to `origin/main`.
 5. Delivery picks up the checked commit: it moves the pin,
    `runtime/current` (the link that names the release the services run),
    restarts the consumers and observes them. A failed
@@ -86,7 +86,7 @@ answers for it is woken. The rest of this section gives the exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
 writes it when its value changes, and a role subscribed to it is woken. The
-periodic check that writes a signal is a *duty*, declared in `duties.json`. A
+periodic check that writes a signal is a *duty*, declared in `duties.json`. That file sits at the root of the checkout (the repository, not the site home); it is plain JSON you can open in any editor. A
 signal that drifts on every sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one

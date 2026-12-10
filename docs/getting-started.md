@@ -61,7 +61,7 @@ its own (the site this repository is developed in also declares `field-review`, 
 
 ## 3. Choose engines
 
-For a fresh site using Claude Code, keep the default and continue to step 4. Read
+For a fresh site using Claude Code, keep the default and continue to step 4. An *engine* is the coding-agent CLI a role's wake runs through (defined in full below). Read
 the rest of this section only if you need another engine or ordered routes.
 
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
@@ -74,10 +74,9 @@ copies no credential into an engine store. A plant runs it only where its own
 `engine/routes.json` names `codex`; that route does not settle a sandbox mode. Codex wakes
 run with `-s danger-full-access`, so they work without the codex sandbox, as claude and
 omp minds do; the host guard and the protected limits are the boundary. Its
-*account window* (the account's plan usage for the current period, which the router reads to
-decide whether the account still has room) comes from the codex CLI's own rollout files,
-so an account that has not run lately reads STALE (its last reading is too old to count as current) and the router (the component that picks which
-engine and account runs each wake) skips it.
+*account window* (the account's plan usage for the current period, which the *router* (the component that picks which
+engine and account runs each wake) reads to decide whether the account still has room) comes from the codex CLI's own rollout files,
+so an account that has not run lately reads STALE (its last reading is too old to count as current) and the router skips it.
 
 `qwen` runs the Qwen Code CLI (`qwen -p`) with the login that CLI already holds, reading
 the dossier (the context packet a wake is handed: why it woke, its charter, its wall and messages) on stdin like `claude`. Without a model it uses
@@ -85,7 +84,7 @@ the dossier (the context packet a wake is handed: why it woke, its charter, its 
 envelope has the claude shape, so wake views read it the same way. Its stderr — qwen
 writes advisory warnings there on every run — is kept in a sibling `.err` file, so it
 cannot corrupt the one JSON envelope. The router has no account-window reading for it:
-a qwen candidate carries `"account": null` and is admitted without a budget window,
+a qwen *candidate* (one engine and account pair the router may pick) carries `"account": null` and is admitted without a budget window,
 cooling off on failure like any other candidate.
 
 A site can instead list ordered *candidates* (one engine and account pair each) per role in
