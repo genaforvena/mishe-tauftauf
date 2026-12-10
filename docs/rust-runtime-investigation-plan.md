@@ -2176,7 +2176,7 @@ previous one print identical stdout and the paired live runs are 2.10+2.65 and
 2.11+2.70 against 1.33+0.80 and 1.28+0.79 CPU-s. Next seam: the store's pread64
 page reads and the per-reference identity stat in verification, then the second
 pass's re-framing. Revert: restore the `.prev-1796932156` binary and record.
-### 10.134 The store's pread64 is page copying, but mmap's CPU gain is below the spread until the map costs more memory than the bound allows (2026-12-10)
+### 10.134 mmap's CPU gain is below the spread until the map costs more memory than the bound allows (2026-12-10)
 
 The store's 295k `pread64` calls on a 200 MB tape prefix (`strace -yy`: all on
 `records.verified.sqlite3`) are one page copy per lookup: the live store is
