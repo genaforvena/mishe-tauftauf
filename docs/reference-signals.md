@@ -33,8 +33,10 @@ The eight built-in signals are easy to misread from their names alone:
 
 These eight are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
-`OnFailure` report writes. A reading signal's value drifts with every sample, so its role is woken
-on an actionable reading rather than on every change; a state signal wakes on any change. The
+`OnFailure` report writes. Health clears a failed-unit state only after repairing the cause and
+observing the check recover; an enabled unit alone does not establish that its work succeeds. A
+reading signal's value drifts with every sample, so its role is woken on an actionable reading
+rather than on every change; a state signal wakes on any change. The
 `wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
