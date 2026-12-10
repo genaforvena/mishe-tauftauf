@@ -158,6 +158,70 @@ def read_phone_row(path):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
+PEER_DELIVERY_OBS = "sense.body.redmi10.peer-delivery"
+
+
+def read_peer_delivery(path):
+    """The latest discovery observation for the Redmi10 peer-delivery sense, or None.
+
+    The producer writes latest.json as one JSON document whose observations are
+    a list; older snapshots and the archives are one observation per line. Both
+    are read, and the last matching row wins, so a newer unrelated observation
+    never hides it. Missing, malformed or non-object rows are skipped; no match
+    is None (UNKNOWN).
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    found = None
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = None
+    if isinstance(doc, dict) and isinstance(doc.get("observations"), list):
+        rows = doc["observations"]
+    else:
+        rows = []
+        for line in text.splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    for row in rows:
+        if isinstance(row, dict) and row.get("id") == PEER_DELIVERY_OBS:
+            found = row
+    return found
+
+
+def peer_delivery_clause(obs):
+    """What the peer-delivery reading says about the silent phone, as one clause.
+
+    The phone's row age cannot tell a phone that is off from one that is on
+    but not sending. The peer-delivery sense crosses the tailnet peer's
+    control-plane presence with the delivery cursor and names that apart:
+    peer-absent, delivering or present-not-sending. This clause only repeats
+    that verdict with its age; an unknown or unreadable reading is no clause,
+    and the clause never claims reachability the sense does not establish.
+    """
+    if not isinstance(obs, dict) or obs.get("state") != "verified":
+        return ""
+    verdict = obs.get("verdict")
+    age = obs.get("delivery_age_seconds")
+    if not isinstance(verdict, str) or not _num(age):
+        return ""
+    peer = "online" if obs.get("peer_online") is True else (
+        "offline" if obs.get("peer_online") is False else "state UNKNOWN")
+    if verdict == "present-not-sending":
+        return ("; peer %s, no delivery for %s: present but not sending "
+                "(broken path and silent app both fit)" % (peer, _gap_text(age)))
+    if verdict == "peer-absent":
+        return "; peer offline: not on the tailnet, or not reachable from here"
+    if verdict == "delivering":
+        return "; peer %s and delivering (%s ago)" % (peer, _gap_text(age))
+    return ""
+
 
 def read_phone_history(path):
     """All collector rows, newest last, or None when missing or malformed."""
@@ -195,13 +259,22 @@ def phone_stability(rows, now, window_s=None):
     fresh = sum(1 for s in statuses if s == "ok")
     return drops, fresh, len(statuses)
 
-def phone_and_history(path, now):
-    """(newest phone row, 7d stability) from one collector file; both fail closed."""
+def phone_and_history(path, now, peer_path=None):
+    """(newest phone row, 7d stability) from one collector file; both fail closed.
+
+    ``peer_path`` is the discovery file holding the peer-delivery reading; when
+    it is given the newest phone row carries that reading under
+    ``peer_delivery``, so the status line can say whether a silent phone is
+    reachable. A missing reading leaves the key absent, never a guess.
+    """
     rows = read_phone_history(path)
-    if rows is None:
-        return read_phone_row(path), None
-    # Use read_phone_row to get the full phone dict including acceleration status
     phone = read_phone_row(path)
+    if peer_path is not None:
+        peer = read_peer_delivery(peer_path)
+        if phone is not None and peer is not None:
+            phone["peer_delivery"] = peer
+    if rows is None:
+        return phone, None
     return phone, phone_stability(rows, now)
 
 
@@ -828,8 +901,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             timing = "host-corrected; phone stamp %.0f s behind host; " % lag
         else:
             timing = ""
-        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)" % (
-            _bar(frac), _age_text(age), timing, phone_status))
+        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)%s" % (
+            _bar(frac), _age_text(age), timing, phone_status,
+            peer_delivery_clause(phone.get("peer_delivery"))))
     if stability is None:
         m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
     else:
@@ -1989,7 +2063,12 @@ def derived_status_lines(site, state, now):
 
 
 def model_from_site(site, now, phone_path=None):
-    """Load the derived files under SITE and build the model. Missing files are UNKNOWN."""
+    """Load the derived files under SITE and build the model. Missing files are UNKNOWN.
+
+    The Redmi10 peer-delivery reading comes from SITE/discovery/latest.json,
+    the renewed producer snapshot; it is read for the newest observation with
+    that id and absent means UNKNOWN, never assumed presence.
+    """
     mapdir = os.path.join(site, "senses", "map")
     floor, floor_reason = None, "missing"
     try:
@@ -2010,7 +2089,8 @@ def model_from_site(site, now, phone_path=None):
     except (OSError, ValueError):
         pass
     phone_file = phone_path or os.path.join(site, "spatial", "work", "household", "phones.jsonl")
-    phone, stability = phone_and_history(phone_file, now)
+    peer_file = os.path.join(site, "discovery", "latest.json")
+    phone, stability = phone_and_history(phone_file, now, peer_file)
     model = build_model(floor, floor_reason, state, state_reason, phone, now, stability)
     model["status"].extend(derived_status_lines(site, state, now))
     return model

@@ -518,6 +518,87 @@ def test_note3_body_app_line_absent_without_phone_row():
     model = _model(_state(FRESH_ILYA), phone=None)
     assert not any("phone Note3 body app" in s for s in model["status"])
 
+def _write_discovery(site, observations):
+    path = Path(site) / "discovery" / "latest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The producer's real shape: one JSON document with an observations list.
+    path.write_text(json.dumps({"created": "2026-11-13T23:49:00Z",
+                                "observations": observations}), encoding="utf-8")
+    return path
+
+
+def test_peer_delivery_clause_names_present_but_not_sending():
+    obs = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "present-not-sending",
+           "peer_online": True, "peer_active": True, "delivery_age_seconds": 92019}
+    clause = mt.peer_delivery_clause(obs)
+    assert "peer online" in clause and "no delivery for 1.1d" in clause
+    assert "present but not sending" in clause and "broken path and silent app" in clause
+
+
+def test_peer_delivery_clause_names_offline_peer_without_claiming_why():
+    # The tailnet report says offline; whether the phone is off, on another
+    # network or unreachable from here is not established by this reading.
+    obs = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "peer-absent",
+           "peer_online": False, "delivery_age_seconds": 500}
+    assert mt.peer_delivery_clause(obs) == \
+        "; peer offline: not on the tailnet, or not reachable from here"
+
+
+def test_peer_delivery_clause_is_empty_for_unknown_or_unusable_reading():
+    # UNKNOWN means the peer state could not be read: the line must not then
+    # claim the phone is absent or present.
+    assert mt.peer_delivery_clause(None) == ""
+    assert mt.peer_delivery_clause({"id": mt.PEER_DELIVERY_OBS, "state": "unknown",
+                                    "reason": "peer-state-unavailable"}) == ""
+    assert mt.peer_delivery_clause({"id": mt.PEER_DELIVERY_OBS, "state": "verified",
+                                    "verdict": "present-not-sending"}) == ""
+    assert mt.peer_delivery_clause({"id": mt.PEER_DELIVERY_OBS, "state": "verified",
+                                    "verdict": 7, "delivery_age_seconds": 60}) == ""
+
+
+def test_read_peer_delivery_reads_the_document_and_keeps_the_last_match(tmp_path):
+    doc = tmp_path / "latest.json"
+    doc.write_text(json.dumps({"observations": [
+        {"id": mt.PEER_DELIVERY_OBS, "state": "unknown"},
+        {"id": "command.git", "state": "available"},
+        {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "delivering"},
+        "[1, 2]",
+    ]}), encoding="utf-8")
+    assert mt.read_peer_delivery(str(doc))["verdict"] == "delivering"
+    # An older per-line snapshot is read too; garbage lines are skipped.
+    lines = tmp_path / "per-line.json"
+    lines.write_text("\n".join([
+        "{not json sense.body.redmi10.peer-delivery",
+        json.dumps({"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "peer-absent"}),
+        json.dumps({"id": "command.git", "state": "available"}),
+    ]) + "\n", encoding="utf-8")
+    assert mt.read_peer_delivery(str(lines))["verdict"] == "peer-absent"
+    assert mt.read_peer_delivery(str(tmp_path / "absent.json")) is None
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"observations": [', encoding="utf-8")
+    assert mt.read_peer_delivery(str(broken)) is None
+
+
+def test_phone_line_carries_peer_verdict_when_discovery_has_it(tmp_path):
+    site = tmp_path / "site"
+    t = NOW.timestamp()
+    _write_phones(site, [{"t": t - 100, "redmi10": {"status": "stale", "age_s": 92019}}])
+    _write_discovery(site, [{"id": mt.PEER_DELIVERY_OBS, "state": "verified",
+                             "verdict": "present-not-sending", "peer_online": True,
+                             "delivery_age_seconds": 92019}])
+    model = mt.model_from_site(str(site), NOW)
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10 ["))
+    assert "present but not sending" in line
+
+
+def test_phone_line_has_no_peer_clause_without_a_reading(tmp_path):
+    site = tmp_path / "site"
+    _write_phones(site, [{"t": NOW.timestamp() - 100, "redmi10": {"status": "stale", "age_s": 4}}])
+    model = mt.model_from_site(str(site), NOW)
+    line = next(s for s in model["status"] if s.startswith("phone Redmi10 ["))
+    assert "peer" not in line
+
+
 def test_phone_stability_counts_drops_and_fresh_rows():
     t = NOW.timestamp()
     rows = [{"t": t - 600 + i * 100, "redmi10": {"status": s}}
