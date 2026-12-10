@@ -1969,3 +1969,36 @@ Disposition: next is a rebuild and reinstall of `mishe-records` from HEAD
 source with its sha256 record, then a detector re-run to clear the provenance
 RED. If the build gate is not met, the state stays RED with an UNKNOWN reason
 rather than a GREEN.
+
+### 10.128 The `mishe-records` provenance RED is cleared, and the detector stops calling a current install "newer" (2026-12-10)
+
+The host was quiet at 05:53Z (IO PSI 2.45, memory 0.01, 23 GB available), so the
+rebuild 10.127 left pending ran. `rust/mishe-records` was built at HEAD
+`12174cb4` under the 1G/50% cgroup cap (warm target, 3.7 s) and its 17 contract
+tests passed against those bytes (`tests/test_mishe_records_verify.py`, run with
+`PYTHONPATH=src` and `MISHE_RECORDS_BIN`). A real check argv was written
+(`SITE_HOME/artifacts/rust-plan-20261107/check-mishe-records.json`): it verifies
+a record-bearing entry into a temp site and requires exactly `N 1 k` plus the
+payload line `P 1 13` / `{"text":"hi"}`, and requires exit 2 for the same stream
+with a wrong digest. `mishe component promote mishe-records 12174cb4` then
+built out of the committed bytes (1m34s capped), ran that check against the
+release, swapped `current` and verified GREEN; the previous release was
+`dd8b62db`.
+
+`SITE_HOME/bin/mishe-records` and its install record were then replaced by
+atomic rename with the promoted bytes (sha256 `d5446b3d…`), source commit
+`12174cb4`. `mishe component verify` reports all four components GREEN, and the
+contract suite passes against the installed binary.
+
+One detector wart surfaced while re-running it: `binary_provenance` reported
+`mishe-records: built from 12174cb4, newer than release 12174cb4`, because the
+`merge-base --is-ancestor` test is also true when the two commits are equal. An
+install built from the release's own commit is neither ahead nor drift, so the
+function now skips the `ahead` note when `install_commit == pin`
+(`checks/rust-measurement.py`), with the clean-provenance test asserting
+`ahead == []`. Live re-run at `SITE_HOME`: 7 checked, drift `[]`, ahead `[]`,
+broken `[]`, unknown `null`.
+
+Evidence: the promotion ledger `SITE_HOME/components/mishe-records/promotions.jsonl`,
+the release manifest under `SITE_HOME/components/mishe-records/releases/12174cb4…`,
+`SITE_HOME/bin/mishe-records.install.json`, and the check argv above.

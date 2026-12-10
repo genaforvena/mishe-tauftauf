@@ -498,6 +498,7 @@ def test_binary_provenance_is_clean_when_the_crates_match_the_installed_bytes(tm
     facts = mod.binary_provenance(home, repo)
     assert facts["checked"] == len(mod.CRATES)
     assert facts["drift"] == [] and facts["broken"] == []
+    assert facts["ahead"] == []  # an install at the release commit is not "newer"
     assert facts["unknown"] is None
 
 

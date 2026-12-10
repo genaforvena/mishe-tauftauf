@@ -487,6 +487,8 @@ def binary_provenance(home: Path, repo: Path) -> dict:
             facts["broken"].append(
                 f"{binary}: sha256 {digest[:12]} != install record {recorded[:12]}")
         ahead = _git(repo, "merge-base", "--is-ancestor", pin, install_commit)
+        if install_commit == pin:
+            continue  # built from this release's own source: nothing to name
         if ahead.returncode == 0:
             # The bytes were built from source newer than this release: the release carries
             # no source the installed bytes lack, so this is not drift. Named, never hidden.
