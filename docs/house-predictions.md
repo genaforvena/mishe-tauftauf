@@ -36,6 +36,17 @@ usual pattern did not expect.
 The files are in `features/`: `predictions.jsonl` (the log), `predictions.state.json` and
 `predictions-score.json` (both derived and rebuildable from the log). The duty `house-predictions` runs the
 tool `tools/house_predict.py` every 15 minutes.
+**Spoken labels are scored, not trusted.** The listener also writes derived labels to
+`analysis/text-around-us-labels.jsonl` (see [the mesh overview](mesh.md#signals-and-recovery)):
+a category such as `cold` or `device_off`, a room when the line names one, and the addressed hint
+word. The sentence, speaker and person are never written. Each house label is a held-out
+prediction: for every hour it was said, did that room's camera motion beat the room's median hour?
+The prior is the share of hits over all such hours, so a category that says nothing scores its base
+rate. A label is `kept` when its lower 95% bound beats the prior, `dropped` when its upper bound is
+under it, else `open`; under eight hours it is `thin`. An hour counts once per label, an hour with
+no camera row is unobserved (not a miss), and hint labels are not house predictions. The result is
+the `labels` section of `predictions-score.json` and `labels_kept` in the duty detail. Labels never
+feed a forecast.
 
 **Limits.** Two baselines and seven targets are a start, not a finding. With about two weeks of history the
 weekly rhythm is not yet visible, so `same-hour` is mostly a daily rhythm. A forecast made while a sensor was
