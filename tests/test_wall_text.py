@@ -1,7 +1,7 @@
 """Ownership comparison for wall notes: the approved wall-text adapter."""
 import hashlib
 import pytest
-from mishe_tauftauf.wall_text import decode_audit_entries, dm_recipient, document_digest, first_line, is_peer_copy
+from mishe_tauftauf.wall_text import decode_audit_entries, dm_recipient, document_digest, first_line, is_peer_copy, near_miss_dm
 
 
 def test_identical_notes_are_a_peer_copy():
@@ -105,3 +105,16 @@ def test_first_line_is_exactly_splitlines_first_over_every_break_character():
                  "a\x1cb", "a\x1db", "a\x1eb", "a\x85b", "a\u2028b", "a\u2029b",
                  "\x85first\nsecond", "\rfirst\nsecond", "x\u2028y\nz"):
         assert first_line(text) == (text.splitlines()[0] if text else ""), repr(text)
+
+
+def test_near_miss_dm_warns_for_every_unaddressed_dm_first_line():
+    # 2026-12-10 census over the real tape: a trailing ':' or '.' after the role, or the bare
+    # token on its own line, was silent while the canonical form with words after it warned.
+    assert near_miss_dm("[dm] to=docs one line") == "docs"
+    assert near_miss_dm("[dm] to=docs: body") == "docs:"
+    assert near_miss_dm("[dm] to=docs.\nbody") == "docs."
+    # a well-formed line parses no differently here; the caller warns only after dm_recipient found no recipient
+    assert near_miss_dm("[dm] to=docs\nbody") == "docs"
+    assert near_miss_dm("[dm] to=../escape\nbad") == "../escape"
+    assert near_miss_dm("ordinary note\n[dm] to=docs") is None
+    assert near_miss_dm("") is None

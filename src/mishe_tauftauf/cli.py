@@ -92,10 +92,12 @@ def cmd_append(args) -> int:
     else:
         from .wall_text import near_miss_dm
         if (missed := near_miss_dm(text)):
-            # A "[dm] to=ROLE" line with words after it is not an address: the entry is kept as evidence but it wakes nobody and reaches
+            # A "[dm] to=TOKEN" line that is not an address: the entry is kept as evidence but it wakes nobody and reaches
             # no mail. Say so at the moment it happens (2026-11-06: a day of operator DMs written this way were never delivered).
-            print(f"warning: first line is not an addressed DM; it must be exactly '[dm] to={missed}' with the text on the next line. "
-                  f"Recorded as plain chat: {missed} is not woken and will not see it in mail.", file=sys.stderr)
+            # The token can carry a separator ("[dm] to=ROLE:"), so the hint strips it instead of echoing a form that would fail again.
+            role = missed.rstrip(":,.!;")
+            print(f"warning: first line is not an addressed DM; it must be exactly '[dm] to={role}' with the text on the next line. "
+                  f"Recorded as plain chat: {role} is not woken and will not see it in mail.", file=sys.stderr)
     print(entry.sequence)
     return 0
 
