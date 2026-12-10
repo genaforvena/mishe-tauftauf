@@ -1399,6 +1399,19 @@ def test_camera_supply_explains_losses_above_the_gap_threshold(tmp_path):
     assert "bedroom (night) 70% (66 unavailable)" in line
     assert "standing gap" not in line
 
+def test_camera_supply_summary_joins_mixed_loss_reasons(tmp_path):
+    # Above the threshold the summary still names losses; both kinds read as one joined
+    # parenthetical, the same form a named gap's mixture uses.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 3), living=(10, 0))
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    for row in rows:
+        row["camera"]["bedroom"]["blind"] = 1
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_supply_line(site, NOW)
+    assert "(78 unavailable + 26 blind)" in line
+    assert "standing gap" not in line
+
 
 def test_camera_supply_keeps_blind_frames_apart_from_unreachable_ones(tmp_path):
     # Same 20% delivery, different cause: a blind lens is a local aim/cover problem, an
