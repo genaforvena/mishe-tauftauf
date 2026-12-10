@@ -237,6 +237,10 @@ def stall_span_swap(swaps: list[dict], start: float, end: float) -> tuple[str, s
     span = swaps[left:right + 1]
     parts = []
     for key, label in (("pswpout", "swap-out"), ("pswpin", "swap-in")):
+        # Older swap probes may lack pswpin, which has historically meant zero;
+        # pswpout is required for this report and must not silently default to zero.
+        if key == "pswpout" and any(not isinstance(row.get(key), (int, float)) for row in span):
+            return (f"; swap across stalls: unmeasured ({label} counter missing)", "")
         if any(a.get(key, 0) > b.get(key, 0) for a, b in zip(span, span[1:])):
             return (f"; swap across stalls: unmeasured ({label} counter reset)", "")
         pages = span[-1].get(key, 0) - span[0].get(key, 0)
@@ -260,6 +264,8 @@ def swap_suffix(records: list[dict], stalls: list[dict], now: float) -> tuple[st
     if not start or not end or end[-1]["at"] <= start[-1]["at"]:
         return nearby, "; lead-up swap-out: unmeasured (missing samples)"
     a, b = start[-1], end[-1]
+    if not all(isinstance(row.get("pswpout"), (int, float)) for row in (a, b)):
+        return nearby, "; lead-up swap-out: unmeasured (counter missing)"
     delta = b["pswpout"] - a["pswpout"]
     if delta < 0:
         return nearby, "; lead-up swap-out: unmeasured (counter reset)"

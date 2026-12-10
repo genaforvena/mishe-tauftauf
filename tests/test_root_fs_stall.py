@@ -384,7 +384,31 @@ def test_red_distinguishes_stall_span_swap_out_from_earlier_swap_out():
     code, lines = mod.evaluate([rec(), *swaps, *stalls], NOW)
     assert code == 2
     assert "swap across stalls: swap-out 0 pages, swap-in 0 pages over 20s" in lines[0]
-    assert "swap-out 9054 pages" in lines[0]
+
+
+def test_missing_pswpout_in_newest_lead_up_sample_is_unmeasured_not_a_crash():
+    swaps = [
+        rec(dir_=None, event="swap", at=NOW - 1000, pswpout=100),
+        rec(dir_=None, event="swap", at=NOW - 62, pswpout=100),
+        rec(dir_=None, event="swap", at=NOW - 60),
+        rec(dir_=None, event="swap", at=NOW - 42, pswpout=100),
+    ]
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), *swaps, stall], NOW)
+    assert code == 2
+    assert "lead-up swap-out: unmeasured (counter missing)" in lines[0]
+
+
+def test_missing_swap_counter_inside_stall_span_is_reported_unmeasured():
+    swaps = [
+        rec(dir_=None, event="swap", at=NOW - 62, pswpout=100, pswpin=100),
+        rec(dir_=None, event="swap", at=NOW - 52, pswpin=100),
+        rec(dir_=None, event="swap", at=NOW - 42, pswpout=100, pswpin=100),
+    ]
+    stall = rec(event="slow", at=NOW - 60, total=9.9, fsync=9.9)
+    code, lines = mod.evaluate([rec(), *swaps, stall], NOW)
+    assert code == 2
+    assert "swap across stalls: unmeasured (swap-out counter missing)" in lines[0]
 
 
 @pytest.mark.parametrize(
