@@ -63,6 +63,29 @@ def test_burst_reports_peak_pressure_from_every_stall_not_only_the_worst():
     assert "peak mem_psi 0.22" in lines[0]                            # pressure hidden by a worst-only reading
 
 
+def test_stall_line_reports_slice_memory_high_events_across_the_stalls():
+    # Reclaim at memory.high can stall a write while mem_psi stays near zero: the
+    # cumulative counter's rise across the stall span is the evidence PSI misses.
+    code, lines = mod.evaluate(
+        [rec(at=NOW - 900, slice_mem_high=1000), rec(at=NOW - 120, slice_mem_high=1000),
+         rec(event="slow", at=NOW - 60, total=11.2, fsync=11.19, psi_io=60.94, psi_mem=0.0,
+             slice_mem_high=9027)], NOW)
+    assert code == 2 and "slice memory.high events across stalls: 8027" in lines[0]
+
+
+def test_stall_line_omits_the_reclaim_counter_when_the_probe_did_not_record_it():
+    code, lines = mod.evaluate([rec(), rec(event="slow", at=NOW - 60, total=17.0, fsync=16.97)], NOW)
+    assert code == 2 and "memory.high" not in lines[0]
+
+
+def test_reclaim_counter_is_a_span_delta_not_one_rows_value():
+    code, lines = mod.evaluate(
+        [rec(at=NOW - 500, slice_mem_high=40), rec(event="slow", at=NOW - 300, total=6.0,
+                                                   slice_mem_high=90),
+         rec(at=NOW - 5, slice_mem_high=500)], NOW)
+    assert code == 2 and "slice memory.high events across stalls: 50" in lines[0]
+
+
 def test_single_stall_does_not_repeat_peak_pressure():
     code, lines = mod.evaluate(
         [rec(), rec(event="slow", at=NOW - 60, total=17.0, fsync=16.97, psi_io=84.66, psi_mem=23.93)], NOW)

@@ -143,6 +143,32 @@ def peak_psi_suffix(stalls: list[dict]) -> str:
     return "; " + ", ".join(parts) if parts else ""
 
 
+def reclaim_counter_suffix(seen: list[dict], stalls: list[dict]) -> str:
+    """Whether the plant slice's memory.high events ran during these stalls.
+
+    dual_probe.py records the slice's cumulative ``memory.high`` event count beside
+    each probe (``slice_mem_high``). Reclaim at memory.high is invisible in PSI when it
+    is cheap, so a stall at mem_psi 0 can still be a reclaim sweep. The counter is
+    cumulative, so the reading that matters is its rise across the stall span (the
+    probe before the first stall to the last stall's own row), never one row's value.
+    Absent counters (older rows, another plant's log) render nothing.
+    """
+    rows = sorted((r for r in seen if isinstance(r.get("slice_mem_high"), int)), key=lambda r: r["at"])
+    if not rows or not stalls:
+        return ""
+    start = min(r["at"] for r in stalls)
+    end = max(r["at"] for r in stalls)
+    before = [r for r in rows if r["at"] < start]
+    # The span end may fall between probe rows: the last counter at or before it is
+    # the newest reading the probe took inside the stall, and a later row would add
+    # reclaim that happened after it.
+    during = [r for r in rows if r["at"] <= end]
+    if not before or not during or during[-1] is before[-1]:
+        return ""
+    delta = during[-1]["slice_mem_high"] - before[-1]["slice_mem_high"]
+    return f"; slice memory.high events across stalls: {delta}"
+
+
 def episodes(stalls: list[dict]) -> list[list[dict]]:
     """Group stall records by time proximity; one cliff seen by N probes is one episode."""
     groups: list[list[dict]] = []
@@ -268,6 +294,7 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         nearby_swap, lead_up_swap = swap_out_suffix(records, stalls, now)
         return 2, [f"{lead}; worst {worst['total']:g}s (create {worst.get('create')}, fsync {worst.get('fsync')})"
                    f"{psi_suffix(worst)}{timing_suffix(stalls, len(eps), now)}{peak_psi_suffix(stalls)}"
+                   f"{reclaim_counter_suffix(seen, stalls)}"
                    f"{nearby_swap}{burst_suffix(eps)}{lead_up_swap}"]
     recurrence = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S
                   and (r.get("total") or 0) >= STALL_S]
