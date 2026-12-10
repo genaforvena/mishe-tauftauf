@@ -137,8 +137,9 @@ proxy counts a later fix or revert on the same paths within 72 hours, so it need
 `src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths, and 0.91 of aged commits have one, so the
 control is nearly universal and cannot separate labels by itself. Nearly every `followed` row (295 of 296) is a `fix`-prefixed commit, not a
 revert. A label difference counts as evidence only when the fix rate separates from both the base rate and that control on many more rows. The
-threshold moves only after outcomes separate the bands and mind-settled escalations exist in a non-trivial count (13 paired rows today, all
-below-threshold escalations between 0.16 and 0.69); repeat the band comparison before any change.
+threshold moves only after outcomes separate the bands and mind-settled escalations exist in a non-trivial count (13 paired rows today, of which
+11 agree with the model's offer; the two disagreements are at 0.27 and 0.16, and the eight rows that also carry a scored outcome agree 6 times);
+repeat the band comparison before any change.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
