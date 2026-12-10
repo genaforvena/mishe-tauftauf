@@ -11,6 +11,19 @@ off. The guard's drop-in makes producer starts conditional on the absence of the
 the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](mesh.md#roles-and-live-views)) names the
 trip.
 
+A package upgrade on the host can restart the guard itself. needrestart, run
+by unattended-upgrades through `/etc/apt/apt.conf.d/99needrestart`, restarts
+every service whose running process used an upgraded library, and
+`mishe-containment.service` is in that list when libc or dbus changes. Any
+supervisor restart latches "sentinel started/restarted: explicit rearm
+required", so the plant stays off until revive's gate or a human rearms. The
+exact restart command is in
+`/var/log/unattended-upgrades/unattended-upgrades-dpkg.log` under
+"Restarting services...", and the trip record
+`/var/lib/mishe-containment/tripped-*.json` names the restart reason rather
+than resource pressure. Observed 2026-12-10 06:53Z after the libc6 upgrade;
+the latch was cleared at 07:07Z.
+
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
 for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
