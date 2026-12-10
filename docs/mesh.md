@@ -45,7 +45,7 @@ reading turns RED because a test failed on `main`.
    step when it could look them up. Genome is the `ci` duty's *resolver* (the
    role that answers for a signal when it goes RED), so Genome is owed a wake.
 2. The wake starts. Genome reads its dossier (the briefing a wake starts from): the RED signal with its cause,
-   its charter and wall, unread mail, and the commits since its last wake.
+   its charter (the written job description the role was given) and wall, unread mail, and the commits since its last wake.
 3. Genome reproduces the failure, fixes it, and runs the checks.
 4. Genome commits its scoped change with the `Mishe-Wake` and `Mishe-Role`
    trailers. The checkout's post-commit hook pushes it to `origin/main`.
