@@ -223,7 +223,9 @@ path. The plant answers each one where it can check it, and records rather than 
 **In plain words.** Each role looks after one area of the plant, such as the runtime, reliability,
 sensors or this book. The list below says who owns what, and `mishe pain read ROLE --launcher
 dashboard` shows any one role at a glance (despite its name, `pain` only prints a page, and calls no
-model): its wake state, its signals, what its last wake changed and its unread mail.
+model): its wake state, its signals, what its last wake changed and its unread mail. `--launcher`
+picks the form of that page: `dashboard` is the plain-text view for people, and the default,
+`headless`, is the form machines read.
 
 This plant starts with eight durable areas. (A fresh site's starter set differs; see [Getting started](getting-started.md).) A durable area is a
 standing responsibility, such as
