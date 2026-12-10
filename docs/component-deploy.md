@@ -66,7 +66,9 @@ that the mechanism works, not a plan.
   and the re-apply are in the ledger, so the revert path has been walked on real bytes rather than only in a test.
 - `mishe-tape` was promoted at `a2b7d182`, then at `2b5d7ea1`.
 - `mishe-network-probe` was promoted at `6989d18f`, then at `2f1a2d4f`.
-- `mishe-records` was promoted at `cc071b62`.
+- `mishe-records` was promoted at `cc071b62`, then at `e25524ac`, `dd8b62db`, `12174cb4` and `b740485a`; the last one built from the pin's committed
+  bytes and replaced `$SITE/bin/mishe-records` with the promoted bytes. The full chain, with timestamps, is in
+  `components/mishe-records/promotions.jsonl`.
 
 `mishe component verify` reports all four GREEN, and the bytes it checks are the bytes the site runs: the sha256 of `components/NAME/current/bin/NAME`
 equals the sha256 of the `$SITE/bin/NAME` install and the one recorded in that component's `manifest.json`.
