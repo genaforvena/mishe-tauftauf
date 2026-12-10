@@ -221,6 +221,7 @@ def note3_summary(site: str, now: float) -> dict:
            "light_note": "raw channels; lux channel not verified",
            "accel": accel.get("values") if accel.get("status") == "ok" else None,
            "battery_pct": (row.get("battery") or {}).get("level_pct"),
+           "wifi_rssi_dbm": (row.get("wifi") or {}).get("rssi_dbm") if (row.get("wifi") or {}).get("status") == "ok" else None,
            "body_app": note3_body_app(site, now)}
     if out["status"] == "ok" and out["body_app"].get("status") == "silent":
         # the sampler is alive; the body app's own light/RSSI stream is not

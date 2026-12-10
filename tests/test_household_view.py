@@ -989,6 +989,24 @@ def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeyp
     detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": {"status": "live"}}}))
     assert hv.note3_lines(now) == ["  NOTE3 sampler: last raw sample 44s ago"]
 
+def test_note3_line_shows_wifi_rssi_only_when_the_link_is_ok(tmp_path, monkeypatch):
+    # 2026-12-10: the sampler reads the Wi-Fi link; a no-link row must not print a number.
+    import json
+    now = 1795994000.0
+    household = tmp_path / "spatial" / "work" / "household"
+    household.mkdir(parents=True)
+    samples = household / "note3_samples_run1.jsonl"
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    detail = tmp_path / "household-phones.detail"
+    detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": {"status": "live"}}}))
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    samples.write_text(json.dumps({"wall_ts": now - 44,
+                                   "wifi": {"status": "ok", "rssi_dbm": -14}}) + "\n")
+    assert hv.note3_lines(now) == ["  NOTE3 sampler: last raw sample 44s ago; wifi -14 dBm to its access point"]
+    samples.write_text(json.dumps({"wall_ts": now - 44,
+                                   "wifi": {"status": "no-link", "rssi_dbm": None}}) + "\n")
+    assert hv.note3_lines(now) == ["  NOTE3 sampler: last raw sample 44s ago"]
+
 
 def test_note3_line_fails_closed_when_body_app_detail_is_unreadable(tmp_path, monkeypatch):
     import json

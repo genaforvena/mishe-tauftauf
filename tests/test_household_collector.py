@@ -491,3 +491,19 @@ def test_mac_without_camera_device_is_unknown_not_a_crash(tmp_path, monkeypatch)
     no_camera = {"status": "unavailable", "reason_code": "mac_no_camera",
                  "reason": "DeviceNoCamera: Mac has no camera device: nodevice"}
     assert _mac_exit(monkeypatch, tmp_path, no_camera) == 4
+
+
+def test_note3_summary_exposes_wifi_rssi_from_a_fresh_row(tmp_path):
+    # 2026-12-10: the adb sampler reads the Wi-Fi link; the summary must carry it,
+    # and a row whose wifi block is not ok must not turn into a number.
+    f = tmp_path / "spatial/work/household/note3_samples_run1.jsonl"
+    f.parent.mkdir(parents=True)
+    now = time.time()
+    base = {"sensors": {"light": {"status": "ok", "values": [0.0, 2300.0, 0.0]},
+                        "accelerometer": {"status": "ok", "values": [0, 0, 10]}}}
+    f.write_text(json.dumps({**base, "wall_ts": now - 5,
+                             "wifi": {"status": "ok", "rssi_dbm": -14}}) + "\n")
+    assert hc.note3_summary(str(tmp_path), now)["wifi_rssi_dbm"] == -14
+    f.write_text(json.dumps({**base, "wall_ts": now - 5,
+                             "wifi": {"status": "no-link", "rssi_dbm": None}}) + "\n")
+    assert hc.note3_summary(str(tmp_path), now)["wifi_rssi_dbm"] is None

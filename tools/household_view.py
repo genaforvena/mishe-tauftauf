@@ -289,6 +289,11 @@ def note3_lines(now):
         qualifier = "; body app %s: %s" % (body_app.get("status"), reason)
     else:
         qualifier = ""
+    wifi = newest.get("wifi") or {}
+    rssi = wifi.get("rssi_dbm") if wifi.get("status") == "ok" else None
+    if isinstance(rssi, (int, float)):
+        # link RSSI only: it says how strong the Note3's own link is, not where anyone is
+        qualifier += "; wifi %d dBm to its access point" % rssi
     return ["  NOTE3 sampler: last raw sample %s ago%s%s" % (
         "?" if age is None else "%ds" % age, qualifier,
         "  STALE (UNKNOWN)" if age is None or age > 300 else "")]
