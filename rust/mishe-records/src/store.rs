@@ -32,6 +32,12 @@ pub struct Hit {
 
 pub struct Store {
     connection: Option<Connection>,
+    /// A read transaction held open across the pass's lookups. In autocommit every
+    /// one-statement read is its own transaction, and sqlite ends it with an `fstat`
+    /// of the database file: 198k of them on the live pass (plan 10.129). One held
+    /// read serves the same rows without that per-lookup teardown, and a WAL reader
+    /// never blocks a writer.
+    reading: bool,
 }
 
 /// One row before the type rules are applied.
@@ -60,11 +66,15 @@ impl Store {
             }
             Some(c)
         });
-        Store { connection }
+        Store { connection, reading: false }
     }
 
     pub fn lookup(&mut self, digest: &str, want_payload: bool) -> Option<Hit> {
         let connection = self.connection.as_mut()?;
+        if !self.reading {
+            connection.execute_batch("BEGIN").ok()?;
+            self.reading = true;
+        }
         let sql = if want_payload {
             "SELECT ino, size, ctime_ns, mtime_ns, verified_at, payload, kind FROM verified WHERE digest=?1"
         } else {
@@ -115,6 +125,15 @@ impl Store {
         let Some(connection) = self.connection.as_mut() else {
             return;
         };
+        // A write cannot start inside the held read: end it first. A failure here
+        // leaves the store disabled below, never written outside a transaction.
+        if self.reading {
+            self.reading = false;
+            if connection.execute_batch("COMMIT").is_err() {
+                self.connection = None;
+                return;
+            }
+        }
         let written = (|| -> rusqlite::Result<()> {
             let transaction = connection.transaction()?;
             {

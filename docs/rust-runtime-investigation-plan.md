@@ -2002,3 +2002,48 @@ broken `[]`, unknown `null`.
 Evidence: the promotion ledger `SITE_HOME/components/mishe-records/promotions.jsonl`,
 the release manifest under `SITE_HOME/components/mishe-records/releases/12174cb4…`,
 `SITE_HOME/bin/mishe-records.install.json`, and the check argv above.
+### 10.129 The verification pass's syscalls are per-lookup transaction teardowns, and one held read removes them (2026-12-10)
+
+The role-view child was profiled on the live tape (`SITE_HOME/chat.log`,
+genome, 311,306 entries) to find the next measured seam. Splitting the child
+with the installed binary: the plain fold is 0.53 CPU-s (0.43 user + 0.10 sys),
+while the same fold with `--home SITE` (record verification through the
+`mishe-records` library) is 3.40 CPU-s (1.97 user + 1.43 sys). Verification is
+about 87% of the child, and half of it is kernel time.
+
+`strace -f -c` on the verify run named the syscalls: 1,111,852 total, of which
+fcntl 396,381, pread64 309,019, newfstatat 198,812 and fstat 198,818; the plain
+fold has 8,448 syscalls, all reads. A full trace attributed `fstat(4)` to the
+`records.verified.sqlite3` connection (198,184 calls) and `newfstatat(8)` to the
+per-reference record stat (198,177), so each cached lookup paid one file stat of
+the database plus one lock round-trip on each side. A Python probe over the same
+store confirmed the cause: 2,000 one-statement selects in autocommit issue
+2,101 `fstat` and 4,052 `fcntl`, the same selects inside one `BEGIN` issue 102
+and 54. In autocommit every read is its own transaction and sqlite tears it down
+per statement; a held read keeps the same rows visible (a WAL reader never
+blocks a writer).
+
+Change (`rust/mishe-records/src/store.rs`): the store opens one read
+transaction on the first lookup of a pass and ends it before any write
+(`insert`), so the flush keeps its own write transaction and a failed commit
+disables the store exactly as before. Rebuilt `mishe-role-view` under the
+1G/50% cgroup cap; the 4 Rust unit tests and the 17 `mishe-records` contract
+tests pass against the new bytes (`tests/test_mishe_records_verify.py` with
+`PYTHONPATH=src` and `MISHE_RECORDS_BIN` the HEAD build).
+
+Paired A/B on the same tape, three interleaved runs, byte-identical output
+(same fold line, `view_digest` and decision split):
+
+- verify (fold + records): A 2.54, 2.55, 2.55 CPU-s; B 1.98, 1.99, 2.00 CPU-s
+  (about 0.56 CPU-s, 22%, less; sys time 1.03 -> 0.70);
+- plain fold: A 0.48, 0.49; B 0.49, 0.48 CPU-s, unchanged.
+
+`strace -f -c` on B: 517,322 syscalls against 1,111,852, with fcntl 396,381 ->
+27 and fstat 198,818 -> 641. The remaining 198,812 `newfstatat` calls are the
+per-reference identity stat the contract requires, and pread64 (309,019) is the
+store's page reads: both are the next candidates, not this change.
+
+Evidence: `SITE_HOME/artifacts/rust-plan-20261107/` A/B outputs under
+`/tmp/rv-ab` of the wake, the strace summaries there, and the probe output above.
+Disposition: the role-view binary at HEAD carries this change; installing it
+(component promote plus install record) and observing the live pin is next.
