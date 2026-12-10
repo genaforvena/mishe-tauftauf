@@ -1,5 +1,15 @@
 {
-  "plants": ["bssh", "gk", "tgft"],
-  "mirror_signals": ["budget", "budget-claude", "budget-codex", "budget-opencode-go"],
-  "derived": ["budget-free"]
+  "plants": [
+    "gk",
+    "tgft"
+  ],
+  "mirror_signals": [
+    "budget",
+    "budget-claude",
+    "budget-codex",
+    "budget-opencode-go"
+  ],
+  "derived": [
+    "budget-free"
+  ]
 }
