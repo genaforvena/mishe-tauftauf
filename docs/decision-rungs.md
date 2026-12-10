@@ -103,11 +103,13 @@ missing, pending or unscored rows, and it leaves a row with a different non-null
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
 
-2026-12-10, on 2,888 rows (2026-11-14..12-10): System 0 rules decided 1,476
-scored rows (198 followed, 13%), the model 404 (64 followed, 16%) and
-escalations to a mind 338 (34 followed, 10%). Sweeping the threshold over the
-412 paired answers changes almost nothing: 0.5 would keep 409 rows with 67
-followed, 0.7 keeps 404 with 64. The model's confidence barely separates
+2026-12-10, on 2,924 rows (2026-11-14..12-10): System 0 rules decided 1,482
+scored rows (198 followed, 13%), the model 406 (64 followed, 16%) and
+escalations to a mind 338 (34 followed, 10%). The threshold sweep cannot move
+anything today: every scored model row already carries at least 0.7, so 0.5
+keeps the same 406 rows with the same 64 followed, and only lower thresholds
+would admit escalations (28 scored escalation rows carry a proposal, all below
+0.7, 6 followed). The model's confidence barely separates
 followed from clean, so a lower threshold would buy a few mind turns with no
 measured accuracy gain. The proxy measures fix-ups, not classification
 correctness: follow-up tracks the commit's label, not the model's confidence,
@@ -127,16 +129,17 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 404 decided model rows with aged outcomes: the follow-up rate does not
-rise with confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 106 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 99 rows,
-0.13; exactly 1.0: 47 rows,
-0.17. A five-band chi-square is 2.5 on four degrees of freedom, and the low half (below 0.9) does not differ from the high half (0.15 against 0.16).
+The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 406 decided model rows with aged outcomes: the follow-up rate does not
+rise with confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 107 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 100 rows,
+0.13; exactly 1.0: 47 rows, 0.17. A five-band chi-square is 2.6 on four degrees of freedom, and the low half (below 0.9) does not differ from the
+high half (0.15 against 0.16).
 The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
-same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,207 aged
-ledger rows one path is followed 0.114, two 0.097, three or more 0.219, while the any-touch control stays 0.92 in
-every band. `dispatch-path` rows are followed 0.31 (127 rows) overall, but within the three-or-more-path stratum
-0.36 against 0.20 for the rest (z 3.2), and within the two-path stratum 0.20 against 0.10 (z 1.6), not 5.7
-overall; escalation rows (no label) sit below their stratum base. A 60 s window flattens every label to 0.00, so
+same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,226 aged
+ledger rows one path is followed 0.112, two 0.096, three or more 0.218, while the any-touch control stays 0.92 in
+every band. `dispatch-path` rows are followed 0.305 (128 rows) overall, but within the three-or-more-path stratum
+0.36 against 0.20 for the rest (z 3.2), and within the two-path stratum 0.20 against 0.09 (z 2.3), below the
+5.9 overall (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
+flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
 whether a path rule or the model chose the label. The fix/revert
