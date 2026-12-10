@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import engine_boundary, engine_process
 from .model_policy import refuse_banned_model
-from .router_text import model_provider, stream_events
+from .router_text import RETRY_START, model_provider, stream_events
 from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
 
 
@@ -94,8 +94,19 @@ def saw_provider_output(stream: Path) -> bool:
     (``text_start``, ``thinking_start`` or ``toolcall_start``): that is the model producing
     output. Byte growth cannot stand in for it, because a stall writes the optimistic
     ``message_start`` and then nothing.
+    ``omp`` retries a failed request inside the same stream, so an event from an earlier
+    attempt is not evidence the current one is answering: only events after the newest
+    ``auto_retry_start`` count (2026-12-10 05:30Z docs wake: the first attempt emitted its
+    events, the retry stayed silent, and the 120 s bound did not fire).
     """
-    for event in stream_events(stream):
+    seen = 0
+    retry_at = 0
+    with stream.open("rb") as handle:
+        for line in handle:
+            seen += len(line)
+            if RETRY_START in line:
+                retry_at = seen
+    for event in stream_events(stream, offset=retry_at):
         if event.get("type") == "message_update":
             inner = event.get("assistantMessageEvent")
             if isinstance(inner, dict) and inner.get("type") in PROVIDER_EVENT_TYPES:

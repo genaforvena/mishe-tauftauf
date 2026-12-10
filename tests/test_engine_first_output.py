@@ -125,3 +125,23 @@ def test_a_thinking_or_tool_call_event_also_counts_as_output(tmp_path: Path):
         stream.write_text('{"type":"message_update","assistantMessageEvent":{"type":"%s"}}\n' % kind,
                           encoding="utf-8")
         assert engine_omp.saw_provider_output(stream) is True, kind
+
+
+def test_an_event_from_an_earlier_attempt_does_not_satisfy_the_bound(tmp_path: Path):
+    """2026-12-10 05:30Z docs wake: the first attempt answered, the retry stayed silent.
+
+    ``omp`` retries inside the same stream, so the first attempt's ``message_update`` was
+    still in the file when the retry began. Counting it would make the bound a no-op for
+    exactly the retry it exists to cut.
+    """
+    stream = tmp_path / "stream.jsonl"
+    stream.write_text('{"type":"message_update","assistantMessageEvent":{"type":"text_start"}}\n'
+                      '{"type":"message_end","message":{"role":"assistant","stopReason":"aborted",'
+                      '"errorMessage":"Request was aborted"}}\n'
+                      '{"type":"auto_retry_start","attempt":1}\n'
+                      '{"type":"message_start","message":{"role":"assistant","content":[]}}\n',
+                      encoding="utf-8")
+    assert engine_omp.saw_provider_output(stream) is False
+    with stream.open("a", encoding="utf-8") as handle:
+        handle.write('{"type":"message_update","assistantMessageEvent":{"type":"thinking_start"}}\n')
+    assert engine_omp.saw_provider_output(stream) is True

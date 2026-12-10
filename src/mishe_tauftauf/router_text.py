@@ -3,6 +3,7 @@ the wake-concurrency JSON files."""
 from __future__ import annotations
 
 from datetime import datetime
+import io
 import json
 from pathlib import Path
 import re
@@ -66,21 +67,24 @@ def load_json(path: Path, *, retry_s: float = 0.0):
             time.sleep(min(ROUTE_TORN_READ_POLL_S, remaining))
 
 
-def stream_events(path: Path, *, malformed: list[int] | None = None):
+def stream_events(path: Path, *, malformed: list[int] | None = None, offset: int = 0):
     """Yield the decoded events of an engine JSON-lines stream, oldest first.
 
     A line that is not a JSON object is not an event: it is skipped, so a
     truncated or interleaved stream yields the events it does hold. A missing
     stream yields no events. When requested, malformed also receives the line
     numbers of rejected JSON-shaped rows. Plain startup diagnostics are omitted.
-
+    ``offset`` starts reading at that byte, for a caller that only wants what
+    was written after a boundary it already found (a provider retry, say).
     The events are yielded as they are decoded: an engine stream runs to tens
     of megabytes, and a caller that stops at the first tool call must not pay
     for the rest of the file.
     """
     if not path.exists():
         return
-    with path.open(encoding="utf-8", errors="replace") as lines:
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        lines = io.TextIOWrapper(handle, encoding="utf-8", errors="replace")
         for number, line in enumerate(lines, 1):
             try:
                 event = json.loads(line)
@@ -90,6 +94,14 @@ def stream_events(path: Path, *, malformed: list[int] | None = None):
                 yield event
             elif malformed is not None and line.lstrip().startswith(("{", "[")):
                 malformed.append(number)
+
+
+RETRY_START = b'"auto_retry_start"'
+"""The OMP stream event that opens a fresh provider attempt after a failed one.
+
+Every event before it belongs to an attempt that has ended; only what follows it shows
+whether the current attempt is answering (engine_omp.saw_provider_output).
+"""
 
 
 def opencode_go_terminal_error(path: Path) -> str | None:
