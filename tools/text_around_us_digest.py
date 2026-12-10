@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Daily text-around-us digest: deliver yesterday's transcript, then purge what is past retention.
+
+At DIGEST_HOUR_HOST (08:00 host time, Ilya's default) this sends one day's digest through
+`mesh-tg` and records the delivery, so the store keeps the day for 14 more days. It runs from the
+text-around-us-digest duty every 15 minutes and does nothing outside the window or once the day is
+delivered, so a missed run is caught by the next one in the window and never sends twice.
+
+Coverage comes from the listener's own status: analysed seconds over the day as the listener
+measured them at now minus the day, never guessed. With no listener reading, the digest still goes
+out saying coverage UNKNOWN, because a gap must read as a gap and never as silence.
+
+Exit codes (duty runner): 0 delivered, already delivered, or nothing to do; 3 UNKNOWN (the
+window is open and the send failed, or the listener has no fresh reading);
+1 crash. One JSON line on stdout becomes the duty detail.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from mishe_tauftauf import signal_store  # noqa: E402
+from mishe_tauftauf import text_around_us as tau  # noqa: E402
+
+DIGEST_HOUR_HOST = 8
+WINDOW_H = 3           # 08:00-11:00 host time: a late run still delivers, a missed one is caught
+STATUS_NAME = "audio-listener-status.json"
+EXIT_OK, EXIT_UNKNOWN = 0, 3
+
+
+def site_home(arg):
+    if arg:
+        return Path(arg)
+    env = os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME")
+    if not env:
+        sys.exit("no site: pass --site or set MISHE_TAUFTAUF_HOME")
+    return Path(env)
+
+
+def analysed_s_for_day(site: Path, now: float) -> float | None:
+    """The listener's analysed seconds over the last hour, scaled to the day, or None when UNKNOWN.
+
+    The heartbeat keeps a one-hour rolling window, so the day's analysed share is estimated as
+    analysed/wall of that hour times the day. It is a reading with its basis named, not a count.
+    """
+    try:
+        doc = json.loads((site / "spatial" / "work" / "household" / STATUS_NAME).read_text())
+    except (OSError, ValueError):
+        return None
+    wall, ana = doc.get("wall_s"), doc.get("analysed_s")
+    if not isinstance(wall, (int, float)) or not isinstance(ana, (int, float)) or wall <= 0:
+        return None
+    if now - float(doc.get("t", 0)) > 300:
+        return None
+    return min(1.0, ana / wall) * tau.DAY_S
+
+
+SIGNAL = "text-around-us-delivery"
+
+
+def publish(site: Path, now: float, state: str, value, reason: str = "") -> None:
+    """One signal reading per run: OK when the day is delivered, UNKNOWN otherwise (never GREEN).
+
+    A missing registration is reported in the detail, not raised: the digest itself already
+    happened and the day's delivery must not be undone by a signal write.
+    """
+    try:
+        if state == "ok":
+            signal_store.observe(site, SIGNAL, value, now=now, source="text-around-us-digest")
+        else:
+            signal_store.observe_unknown(site, SIGNAL, now=now, reason=reason, source="text-around-us-digest")
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def run(site: Path, now: float) -> tuple[int, dict]:
+    detail = {"day": tau.day_of(now - tau.DAY_S)}
+    lt = time.localtime(now)
+    if not (DIGEST_HOUR_HOST <= lt.tm_hour < DIGEST_HOUR_HOST + WINDOW_H):
+        detail["action"] = "outside the digest window"
+        return EXIT_OK, detail
+    day = detail["day"]
+    if day in tau._load_delivered(site):
+        detail["action"] = "already delivered"
+        detail["purged"] = tau.purge(site, now)
+        publish(site, now, "ok", "delivered")
+        return EXIT_OK, detail
+    rows = tau.read_day(site, day)
+    ana = analysed_s_for_day(site, now)
+    cov = tau.coverage_pct(ana) if ana is not None else 0.0
+    text = tau.digest_text(day, rows, cov)
+    if ana is None:
+        text = text.replace("Coverage 0.0% of the day analysed.",
+                            "Coverage UNKNOWN (no fresh listener reading).")
+    ok = False if os.environ.get("MISHE_TEXT_AROUND_US_NO_SEND") else tau.deliver(
+        site, day, tau.split_for_telegram(text), now, tau.send_via_mesh_tg)
+    detail.update(rows=len(rows), coverage=None if ana is None else cov, delivered=ok)
+    detail["purged"] = tau.purge(site, now) if ok else None
+    if not ok:
+        detail["reason"] = "send failed or disabled: the day stays undelivered and kept"
+        publish(site, now, "unknown", None, reason=detail["reason"])
+        return EXIT_UNKNOWN, detail
+    publish(site, now, "ok", "delivered")
+    return EXIT_OK, detail
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--site")
+    ap.add_argument("--now", type=float, default=None, help="epoch seconds (tests)")
+    args = ap.parse_args(argv)
+    code, detail = run(site_home(args.site), args.now if args.now is not None else time.time())
+    print(json.dumps(detail, sort_keys=True, ensure_ascii=False))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

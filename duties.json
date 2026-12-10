@@ -1406,6 +1406,24 @@
       "replaces": []
     },
     {
+    "name": "text-around-us-digest",
+    "command": [
+      "{python}",
+      "{repo}/tools/text_around_us_digest.py",
+      "--site",
+      "{home}"
+    ],
+    "every": 900,
+    "timeout": 300,
+    "max_age": 4500,
+    "unknown_codes": [
+      3
+    ],
+    "resolver": "senses",
+    "covers": "daily digest of the private text-around-us transcript to Ilya's Telegram: inside the 08:00-11:00 host window it sends yesterday once (recorded, so never twice), estimates the day's coverage from the listener's own heartbeat (UNKNOWN when absent, never a zero), and purges day files 14 days after delivery. A failed send stays UNKNOWN and keeps the day for the next run. max_age sits above every + the timer's per-period jitter + clock accuracy (900 + 26 + 5)",
+    "replaces": []
+  },
+  {
       "name": "household-activity",
       "command": [
         "{python}",

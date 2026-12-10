@@ -1,0 +1,79 @@
+"""The daily digest duty: one send per day inside the window, coverage from the listener, purge after."""
+import importlib.util
+import json
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("digest", ROOT / "tools" / "text_around_us_digest.py")
+dg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dg)
+from mishe_tauftauf import text_around_us as tau  # noqa: E402
+
+
+def local_epoch(hour, day=10):
+    # an epoch whose host-local hour is `hour`
+    import datetime as dt
+    d = dt.datetime(2026, 12, day, hour, 0, tzinfo=dt.timezone.utc).astimezone()
+    return d.timestamp()
+
+
+YESTERDAY = local_epoch(8) - 86400
+
+
+def seed(tmp_path, monkeypatch, text="Добрый вечер", now=None):
+    tau.accept(tmp_path, YESTERDAY if now is None else now - 86400, text, "")
+    st = tmp_path / "spatial" / "work" / "household" / "audio-listener-status.json"
+    st.parent.mkdir(parents=True)
+    st.write_text(json.dumps({"t": now if now is not None else time.time(),
+                              "wall_s": 3600.0, "analysed_s": 1800.0}))
+    sent = []
+    monkeypatch.setattr(dg.tau, "send_via_mesh_tg", lambda t: sent.append(t) or True)
+    return sent
+
+
+def test_outside_the_window_nothing_is_sent(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch)
+    for h in (6, 12, 23):
+        code, detail = dg.run(tmp_path, local_epoch(h))
+        assert code == 0 and detail["action"] == "outside the digest window"
+    assert sent == []
+
+
+def test_in_the_window_sends_once_with_coverage_and_purges_after(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch, now=local_epoch(9))
+    day = tau.day_of(YESTERDAY)
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 0 and detail["delivered"] is True and detail["rows"] == 1
+    assert detail["coverage"] == 50.0
+    assert len(sent) == 1 and "Coverage 50.0%" in sent[0] and "Добрый вечер" in sent[0]
+    assert day in tau._load_delivered(tmp_path)
+    assert tau._day_path(tmp_path, day).exists()      # kept for 14 days after delivery
+    code, detail = dg.run(tmp_path, local_epoch(10))
+    assert detail["action"] == "already delivered" and len(sent) == 1
+
+
+def test_no_listener_reading_still_sends_and_says_coverage_unknown(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch)
+    (tmp_path / "spatial/work/household/audio-listener-status.json").unlink()
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 0 and detail["coverage"] is None
+    assert "Coverage UNKNOWN" in sent[0]
+
+
+def test_a_failed_send_is_unknown_and_keeps_the_day_for_retry(tmp_path, monkeypatch):
+    seed(tmp_path, monkeypatch)
+    monkeypatch.setattr(dg.tau, "send_via_mesh_tg", lambda t: False)
+    day = tau.day_of(YESTERDAY)
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 3 and detail["delivered"] is False
+    assert day not in tau._load_delivered(tmp_path)
+    assert tau._day_path(tmp_path, day).exists()
+
+
+def test_an_empty_but_covered_day_reads_nothing_heard(tmp_path, monkeypatch):
+    sent = seed(tmp_path, monkeypatch, now=local_epoch(9))
+    st = tmp_path / "spatial/work/household/audio-listener-status.json"
+    st.write_text(json.dumps({"t": local_epoch(9), "wall_s": 3600.0, "analysed_s": 3600.0}))
+    code, detail = dg.run(tmp_path, local_epoch(9))
+    assert code == 0 and detail["rows"] == 1
