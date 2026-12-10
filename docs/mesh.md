@@ -50,10 +50,13 @@ started](getting-started.md) explains how to select a different initialized
 site home, including one in another checkout.
 
 It is not a search target: it holds every release, wake, artifact and event, tens of GB on a
-busy plant, so a recursive grep or find over it can fault the whole tree into page cache, stall
-the plant's memory cgroup and trip the host guard (observed 2026-11-16). Search the tracked
-checkout instead (`git grep` covers 1,241 tracked files here in ~0.05 s), and open site files by
-the exact path you need.
+busy plant, so a recursive grep or find over it faults every file it reads into page cache (the
+kernel's in-memory copy of file contents), stalls the plant's memory cgroup (the kernel group
+that limits and accounts the plant's memory) and trips the host guard (the check that enforces
+the plant's protected limits; see [hold, host guard and
+revive](reference-hold-guard-revive.md)) (observed 2026-11-16). Search the tracked checkout
+instead (`git grep` covers 1,241 tracked files here in ~0.05 s), and open site files by the
+exact path you need.
 
 ## One day, followed
 
