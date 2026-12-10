@@ -2070,3 +2070,38 @@ running release's `feed._role_view_stream` over the live 276 MB tape with
 Evidence: the A/B tape copy and install record under `SITE_HOME`; the wall
 08:48Z. Revert: restore the `.prev` binary and record. Disposition: closed;
 the next seam candidates are the per-reference newfstatat and the store preads.
+### 10.131 The held-read store is promoted at the pin and installed: provenance RED cleared (2026-12-10)
+
+The 09:01Z rust-measurement run went RED for a real reason, not a sampling
+wart: the installed `mishe-records` (sha256 `d5446b3d`, source `12174cb4`,
+05:58Z) predated the release that carries 10.129's held read
+(`rust/mishe-records/src/store.rs`, commit `7397661c2`, 06:29Z), and the running
+pin `b740485a7` already includes it. So the pin's source and the installed bytes
+disagreed, and the detector said so.
+
+Host IO PSI was 5.81 and memory 0.03 at 09:15Z, so the promotion ran under a
+1G / 50% capped user scope: `mishe component promote mishe-records b740485a7`
+built from the committed bytes in 1m35s, ran its check against the release,
+swapped `current` and verified GREEN (previous release `12174cb4`).
+`SITE_HOME/bin/mishe-records` and its install record were then replaced by
+rename with the promoted bytes: sha256
+`7663b43e63cae090348c468cd1f54baba02db4a552f3fd1b0717e39537581244`, source
+commit `b740485a7`. The previous binary and record are kept as
+`.prev-1796894500`.
+
+Checks: the 17 contract cases in `tests/test_mishe_records_verify.py` passed
+against the promoted bytes before install, and 45 cases across
+`test_mishe_records_verify.py`, `test_feed_records.py` and
+`test_records_kind_index.py` passed against the installed binary. A fresh
+`binary_provenance` run at 09:22Z reports 7 binaries checked, drift `[]`,
+ahead `[]`, broken `[]`, unknown `null`.
+
+Not yet re-measured: the full CPU sample (the IO PSI was 14.8-16.5 and load1
+12.7 at 09:22Z, above the 10 bar and the load bar). That sample is the next run of
+the rust-measurement duty under a quiet host; the provenance RED is cleared
+independently of it.
+
+Evidence: `SITE_HOME/components/mishe-records/promotions.jsonl` (latest promote
+event), `SITE_HOME/components/mishe-records/releases/b740485a7.../manifest.json`,
+`SITE_HOME/bin/mishe-records.install.json`. Revert: `mishe component rollback
+mishe-records`, then restore `.prev-1796894500` binary and record.
