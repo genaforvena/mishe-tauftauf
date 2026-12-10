@@ -257,6 +257,25 @@ def test_failed_command_reports_to_resolver(site, monkeypatch):
     assert sent == ["health"]
 
 
+def test_failed_command_exits_three_when_the_publication_lock_is_held(site, monkeypatch, capsys):
+    # A held publication lock used to hang the reporter until its unit SIGTERMed it at 60 s.
+    import fcntl
+    from mishe_tauftauf import failure, work_boundary
+    monkeypatch.setattr(failure, "PUBLICATION_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(work_boundary, "unit_load_state", lambda unit: "loaded")
+    holder = (site / ".publication.lock").open("a+")
+    try:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        assert cli("failed", "mishe-wake@docs.service") == 3
+    finally:
+        holder.close()
+    err = capsys.readouterr().err
+    assert "failure recorded, resolver message not published" in err
+    assert "held after 0.3s" in err
+    # The failure itself is still recorded: only the resolver's message was lost.
+    assert (site / "signals" / "failed-mishe-wake-docs-service.json").exists()
+
+
 def test_signal_run_and_produce_commands(site):
     cli("signal", "register", "egress", "--max-age", "900")
     assert cli("signal", "run", "egress", "--timeout", "10", "--", sys.executable, "-c", "pass") == 0

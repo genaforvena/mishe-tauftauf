@@ -224,7 +224,11 @@ mishe signal observe failed-mishe-wake-docs-service GREEN
 Clearing without a repair is the failure this system is built to make visible.
 
 The `OnFailure` report is itself a unit, so it can time out under load and lose the
-failure it was meant to record. The `failed-unit-residue` duty (under health) is the
+failure it was meant to record. Its one long wait is the publication lock that serializes
+chat and wall writes; that wait is bounded at 40 s, so a queued report exits 3 with
+`failure recorded, resolver message not published` in the journal instead of being
+SIGTERMed at its 60 s start timeout with no trace (2026-12-10 15:35-15:50Z: 51 reports
+timed out behind the lock). The `failed-unit-residue` duty (under health) is the
 net for that case: a user unit still in the failed state an hour after it failed turns
 RED and names the unit and its age. It only reads systemd; it resets nothing, so the
 journal stays the record.

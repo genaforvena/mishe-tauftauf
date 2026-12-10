@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
+import time
 from collections import OrderedDict, deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -49,12 +50,47 @@ _ENTRIES_CACHE_LOCK = threading.Lock()
 _ROLE_ENTRIES_CACHE = OrderedDict()
 
 
+def _lock_exclusive(fd, *, wait: float | None = None, on_wait=None) -> None:
+    """Take an exclusive flock on ``fd``, waiting at most ``wait`` seconds when given.
+
+    flock has no timeout, so a bounded wait is a non-blocking attempt in a short sleep loop.
+    Raises TimeoutError naming the lock file when the wait runs out, so a queued caller fails
+    visibly instead of being killed at its unit's TimeoutStartSec with no trace.
+    """
+    if wait is None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return
+    started = time.monotonic()
+    deadline = started + wait
+    announced = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if on_wait is not None and not announced:
+                on_wait(time.monotonic() - started)
+                announced = True
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"publication lock {os.readlink(f'/proc/self/fd/{fd}')} "
+                                   f"held after {wait:.1f}s")
+            time.sleep(0.05)
+
+
 @contextmanager
-def publication_lock(home):
+def publication_lock(home, *, wait: float | None = None, on_wait=None):
     """Serialize context capture, private admission and publication across writers.
 
     Reentrant within a thread so one handoff transaction checks both receipts
     before installing its authoritative files. The feed lock remains inference-free.
+
+    ``wait`` bounds how long an exclusive flock is attempted before raising TimeoutError.
+    The reporter (``mishe ... failed``) uses it: a process blocked in flock is in
+    ``locks_lock_inode_wait``, accounts no CPU and appears in no ``/proc/locks`` row of its own,
+    so an unbounded wait was indistinguishable from a hang and burned the unit's 60 s
+    TimeoutStartSec (2026-12-10 15:35-15:50Z: 51 failure reports timed out queued behind the
+    lock and their failure signals were never published). ``on_wait`` is called once with the
+    seconds already waited when the first attempt fails.
     """
     key = str(Path(home).resolve())
     with _PUBLICATION_GUARDS_LOCK:
@@ -67,7 +103,7 @@ def publication_lock(home):
         fd = None
         if depth == 0:
             fd = os.open(Path(home) / '.publication.lock', os.O_RDWR | os.O_CREAT, 0o600)
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _lock_exclusive(fd, wait=wait, on_wait=on_wait)
         depths[key] = depth + 1
         try:
             yield

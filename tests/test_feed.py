@@ -612,6 +612,24 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(Feed(directory).append_runtime_once("mishe-tauftauf", request).sequence, 1)
             self.assertEqual(feed.tail_sequence(), 2)
 
+    def test_publication_lock_wait_is_bounded_and_announced(self):
+        # 2026-12-10: the failure reporter waited unbounded on this flock and was SIGTERMed at
+        # its 60 s TimeoutStartSec with no trace, so its failure signal was never published.
+        with tempfile.TemporaryDirectory() as directory:
+            waited = []
+            holder = (Path(directory) / ".publication.lock").open("a+")
+            self.addCleanup(holder.close)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            started = time.monotonic()
+            with self.assertRaises(TimeoutError) as caught:
+                with feed_module.publication_lock(directory, wait=0.3, on_wait=waited.append):
+                    self.fail("a held publication lock must not be entered")
+            self.assertLess(time.monotonic() - started, 5)
+            self.assertIn("held after 0.3s", str(caught.exception))
+            self.assertEqual(len(waited), 1)          # announced once, not once per poll
+            self.assertGreaterEqual(waited[0], 0)
+
+
     def test_reader_does_not_hold_the_shared_lock_while_it_parses(self):
         # The writer's exclusive lock must not wait for a reader's parse. A
         # reader that parsed under the shared lock would starve every writer

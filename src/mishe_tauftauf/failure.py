@@ -6,6 +6,7 @@ standing fault returns to its resolver at a bounded interval until cleared.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from . import intentions, owed, revive_boundary, signal_store, units, wall_text
@@ -180,9 +181,25 @@ def clear_recovered(home, *, now, last_exit=None, active_since=None) -> list[str
     return cleared
 
 
+PUBLICATION_WAIT_SECONDS = 40.0
+"""How long the reporter waits for the publication lock on the resolver's message.
+
+The reporter unit's TimeoutStartSec is 60 s; half of it is left for the rest of the report.
+An unbounded flock wait was indistinguishable from a hang: on 2026-12-10 15:35-15:50Z 51
+reporters were SIGTERMed at 60 s queued behind the lock. Their failure signals and re-offers
+were recorded, but the resolver's messages were never published.
+"""
+
+
+def _warn_lock_wait(seconds: float) -> None:
+    print(f"mishe: failure report waiting for the publication lock {seconds:.1f}s "
+          f"(bounded at {PUBLICATION_WAIT_SECONDS:.0f}s)", file=sys.stderr, flush=True)
+
+
 def default_notify(home, role: str, text: str) -> None:
     from . import wall
-    wall.message(Path(home), "mishe", role, text)
+    wall.message(Path(home), "mishe", role, text,
+                 wait=PUBLICATION_WAIT_SECONDS, on_wait=_warn_lock_wait)
 
 
 def report(home, unit: str, *, now: float, notify=None, signature="unit-failed") -> str:

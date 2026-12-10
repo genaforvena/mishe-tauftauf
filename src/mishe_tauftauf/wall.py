@@ -896,12 +896,14 @@ def _reject_peer_history_copy(home: Path, role: str, digest: str,
             )
 
 
-def message(home: Path, source: str, recipient: str, text: str):
+def message(home: Path, source: str, recipient: str, text: str, *, wait: float | None = None,
+            on_wait=None):
     from .observations import validate_slug
     validate_slug(recipient)
     if not text.strip():
         raise ValueError("message is empty")
-    entry = Feed(home).append(source, f"[dm] to={recipient}\n{text}")
+    with publication_lock(home, wait=wait, on_wait=on_wait):
+        entry = Feed(home).append(source, f"[dm] to={recipient}\n{text}")
     from .owed import touch_inbox
     touch_inbox(home, recipient)         # the tape is the record; this is only the trigger
     return entry

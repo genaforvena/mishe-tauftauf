@@ -470,7 +470,13 @@ def run(args) -> int:
         if refused:
             print(refused, file=sys.stderr)
             return 2
-        print(failure.report(home, args.unit, now=now, signature=work_boundary.failure_signature(args.unit)))
+        try:
+            print(failure.report(home, args.unit, now=now, signature=work_boundary.failure_signature(args.unit)))
+        except TimeoutError as exc:
+            # The signal and re-offer are already recorded; only the resolver's message was not
+            # published. Fail visibly (exit 3) instead of a 60 s SIGTERM with no trace.
+            print(f"mishe: failure recorded, resolver message not published: {exc}", file=sys.stderr)
+            return 3
         return 0
     if args.command in ("sync", "doctor"):
         return run_units(args, home, now)
