@@ -72,20 +72,22 @@ def band_detail(seen: list[dict], now: float) -> str:
             f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}{full_note}")
 
 
-RISE_SIDE_S = 600.0
-"""How close a full stall must be to the newest band probe to still count as coexistence."""
+RISE_NEAR_S = 600.0
+"""A full stall this close to the newest sub-threshold probe is named as nearby, nothing more."""
 
 
 def rise_side_detail(seen: list[dict], now: float) -> str:
-    """Whether the newest sub-threshold probe came after the last full stall (recovery) or before it (lead).
+    """Where the newest sub-threshold probe sits relative to the last full stall.
 
-    2026-12-10: the band replayed RED at 19:10Z with no probe >= 5 s in 30 min, 94 min after a
+    2026-12-10: the band replayed RED at 19:10Z with no probe >= 5 s in 30 min, 84 min after a
     26-minute sustained cliff (15:31-15:57Z, ~160 probe-seconds, fsyncs completing at 10 s and
-    20 s, field-review writing 24 GB); the same line was RED before the cliff too. A reader
-    cannot tell a quiet recovery from a fresh rise from a count and a median, so the line says
-    which side of the last full stall the newest sub-threshold probe is on. It does not change
-    the verdict. A full stall is itself a >= 1 s probe, so it must be excluded from "band" or
-    the lead branch can never be reached (found by the lead test failing).
+    20 s, field-review writing 24 GB), and was RED at 15:28Z before that cliff began. A count
+    and a median read the same in both cases. The line states the two facts and their order;
+    it does not call the rise a recovery or a lead, because a fresh rise after an old cliff
+    would carry the same numbers as a decay, and the verdict does not change either way.
+
+    A full stall is itself a >= 1 s probe, so it is excluded from the sub-threshold set; the
+    lead test caught that the first version could never reach its lead branch.
     """
     full = [r for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= stall.STALL_S]
     band = [r for r in seen if r.get("event") == "slow"
@@ -99,8 +101,8 @@ def rise_side_detail(seen: list[dict], now: float) -> str:
     if last_full > last_band:
         return f"; a full stall {(last_full - last_band) / 60:.0f} min after the newest sub-threshold probe"
     age = (last_band - last_full) / 60
-    side = "coexisting" if age <= RISE_SIDE_S / 60 else "recovery"
-    return f"; {side}: newest sub-threshold probe {age:.0f} min after the last full stall"
+    near = " (within the same window)" if age <= RISE_NEAR_S / 60 else ""
+    return f"; newest sub-threshold probe {age:.0f} min after the last full stall{near}"
 
 
 def swap_detail(records: list[dict], now: float) -> str:

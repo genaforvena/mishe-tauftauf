@@ -141,21 +141,21 @@ def test_red_line_says_when_no_full_stall_is_in_the_window():
     assert "no probe >= 5 s in the window" in lines[0]
 
 
-def test_red_line_says_when_the_rise_is_recovery_after_a_cliff():
-    # 2026-12-10 19:10Z: the band was RED with no full stall in 30 min, 94 min after the
+def test_red_line_says_how_long_after_a_cliff_the_rise_is():
+    # 2026-12-10 19:10Z: the band was RED with no full stall in 30 min, 84 min after the
     # 15:31-15:57Z sustained cliff. Without this the line reads the same as a fresh rise.
     recent = [slow(NOW - 10 - 10 * k, total=1.5) for k in range(5)]
     cliff = [slow(NOW - 94 * 60, total=10.0)]
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + cliff, NOW)
     assert code == 2
-    assert "recovery: newest sub-threshold probe 94 min after the last full stall" in lines[0]
+    assert "newest sub-threshold probe 94 min after the last full stall" in lines[0]
 
 
-def test_red_line_says_when_the_rise_coexists_with_a_full_stall():
+def test_red_line_says_when_the_full_stall_is_in_the_same_window_as_the_rise():
     recent = [slow(NOW - 10 - 10 * k, total=1.5) for k in range(5)]
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + [slow(NOW - 50, total=6.2)], NOW)
     assert code == 2
-    assert "coexisting: newest sub-threshold probe 1 min after the last full stall" in lines[0]
+    assert "newest sub-threshold probe 1 min after the last full stall (within the same window)" in lines[0]
 
 
 def test_red_line_says_when_a_full_stall_followed_the_newest_sub_threshold_probe():
