@@ -58,7 +58,10 @@ reported beside them but not tripping on its own. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
 unreadable one. On RED it samples per-process block I/O from `/proc/<pid>/io`
 for a few seconds and names the top process by read plus write bytes (a writer
-counts, not only a reader); that name is a candidate, not proof of cause. Its duty
+counts, not only a reader), then sums those bytes per systemd unit from
+`/proc/<pid>/cgroup` and names the top units when more than one moved by 1 MB or
+more, because a service's workers together are what a person can stop or move.
+Both names are candidates, not proof of cause. Its duty
 declaration in `duties.json` sets a two-minute
 period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
 explains those fields. A stopped producer therefore reads UNKNOWN rather than
