@@ -540,6 +540,18 @@ the label is omitted while the row age and status remain visible. This describes
 collector-row age calculation; it is separate from the household senses reader's stricter
 stream-timestamp correction rules above.
 
+The same `phone Redmi10` line adds one clause about why the phone is silent,
+from the `peer-delivery` reading in `discovery/latest.json`: `peer online, no
+delivery for N: present but not sending (broken path and silent app both fit)`,
+`peer offline: not on the tailnet, or not reachable from here`, or `peer online
+and delivering (N ago)`. It crosses the tailnet peer's control-plane presence
+with the time the delivery cursor last advanced, because row age alone cannot
+tell a phone that is off from one that is on but not sending. `peer online` is
+presence on the tailnet's control plane, not proof this host can reach the
+phone's data path, so `present but not sending` leaves both a broken path and a
+silent app possible. A missing, unknown or unreadable reading adds no clause
+rather than guessing presence.
+
 `map confidence` is a geometry verdict only: LOW until one drawn room has both its width and
 depth marked `measured` in `floorplan.json`, then MEDIUM. A fresh person label or a known door
 position is reported beside it but does not change the level. While LOW, the last hint names
