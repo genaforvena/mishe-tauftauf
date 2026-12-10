@@ -193,7 +193,14 @@ boot-guard hold survive both and resume only through `hold off`.
   grouping (the same one `root-fs-stall` uses) differs from one episode per
   record, appends `N episode(s), longest M probe-second(s)`: a broad rise of
   separate bursts reads many short episodes, one sustained cliff on a dirty
-  inode reads few long ones. The detail also names per-unit root-device write
+  inode reads few long ones. When both a full stall and a sub-threshold probe
+  are in the window, the detail also says where the newest sub-threshold probe
+  sits relative to the last full stall: `a full stall N min after the newest
+  sub-threshold probe`, or `newest sub-threshold probe N min after the last
+  full stall` with `(within the same window)` when N is under 10 min. It states
+  the order and the gap, not a cause: a rise after an old cliff and a quiet
+  decay carry the same numbers, and the verdict is unchanged.
+  The detail also names per-unit root-device write
   deltas since the prior probe and host Dirty/Writeback memory; these identify
   candidate writers, because page-cache writeback may happen after the process
   that dirtied it has moved on. It also names the live units that hold the

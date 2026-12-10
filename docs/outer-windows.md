@@ -327,7 +327,11 @@ two hours the block appends `camera dark for N in at least one room — curve is
 not the room`, where N is the age of the stalest room. With no `ok` frame on record at all it
 appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. When some room has a fresh
 frame but another room has no `ok` frame at all, it appends `camera: no ok frame on record in at
-least one room (that curve is UNKNOWN, not dark)`. The note is omitted only when every room saw a
+least one room (that curve is UNKNOWN, not dark)`. The ages come from the newest `ok` frame per
+room, and a room with no `ok` row in the retained window is aged from a backwards scan of the
+whole log (the same scan the room box uses), so a long outage that pushes every success out of
+the window reads as its true age instead of "no ok frame on record"; only a room with no `ok`
+row anywhere reads as no frame. The note is omitted only when every room saw a
 frame within two hours, so a curve backed by fresh frames in all rooms never carries the warning. The `--once` draw refreshes each camera before it
 draws, so the
 note reflects the frames on disk at that moment.
