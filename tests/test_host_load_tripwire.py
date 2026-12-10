@@ -78,13 +78,22 @@ def test_missing_memory_pressure_does_not_hide_low_available_memory(tmp_path):
     assert "memory pressure" in line
 
 
-def test_missing_memory_pressure_does_not_hide_high_io_pressure(tmp_path):
+def test_missing_memory_pressure_does_not_hide_high_io_pressure_or_attribution(
+    tmp_path, monkeypatch, capsys
+):
     proc = fake_proc(tmp_path, int(8.6 * 1024 * 1024), 23.0)
     (Path(proc) / "pressure" / "memory").unlink()
-    code, line = tw.verdict(proc)
-    assert code == tw.RED
+    samples = iter((
+        {42: (100, "reader", "start")},
+        {42: (100 + (25 << 20), "reader", "start")},
+    ))
+    monkeypatch.setattr(tw, "process_reads", lambda _proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
+    assert tw.main(["--proc", proc, "--sample", "3"]) == tw.RED
+    line = capsys.readouterr().out
     assert "IO PSI some avg10 23" in line
     assert "memory pressure" in line
+    assert "top reader pid 42 read 25 MB" in line
 
 
 def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
