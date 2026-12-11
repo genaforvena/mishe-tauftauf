@@ -354,12 +354,12 @@ the wake numbers remain measured.
 The same block also reports `outcomes`: the retained ledger's rows that already carry a later
 fix-or-revert outcome, grouped by their label and counted as `rows` with how many were `followed`.
 It reads the whole ledger, not the window, because an outcome is only filled after its 72 h window
-has elapsed. This is what calibrates the confidence threshold: a decided row with a high confidence
-but a follow-up rate no better than a lower-confidence one is not worth acting on more trust. Read
-2026-12-11 over 415 aged decided rows, the decided rows below 0.85 confidence had a follow-up rate
-of 0.11 and those at or above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37)
-and `delivery-path` not at all (0.22 vs 0.18); the exact-confidence buckets hold 6 to 48 rows each,
-so that gap is a weak signal and the 0.7 threshold stays as it is.
+has elapsed. These label groups are descriptive, not confidence calibration: they do not split rows
+by confidence. The separate confidence-band comparison below asks whether follow-up rates rise with
+confidence. Read 2026-12-11 over 415 aged decided rows, the decided rows below 0.85 confidence had
+a follow-up rate of 0.11 and those at or above it 0.18, with `dispatch-path` separating most clearly
+(0.16 vs 0.37) and `delivery-path` not at all (0.22 vs 0.18); the exact-confidence buckets hold 6
+to 48 rows each, so that gap is a weak signal and the 0.7 threshold stays as it is.
 
 Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
 1,094 rows) is 942 `system0`, 88 `system1` and 64 `escalate`:
