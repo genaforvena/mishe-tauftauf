@@ -424,12 +424,14 @@ ledger to know a role's real previous wake, so its eligible list spans all of it
 while the report is a trailing-24 h measurement: `skip_eligible_in_window` counts
 only those eligible starts inside the window, and that is the number to read
 against the window's other counts (`skip_eligible` is a lifetime figure and grows
-with the ledger). Recomputed 2026-12-10 (system1 wake 21:58Z): `skip_eligible` 456
-over the whole ledger but 14 in the window, `skip_forced` 5, `changed_rate_skip_eligible`
-0.1031 and `lost_rate_skip_eligible` 0.1096 against `changed_rate_all` 0.5603 over
-all ended wakes. Of the 456 eligible wakes, 47 changed and 3 blocked, and 8 have an
-end row that never settled (`unknown` or `failed`), so they count against the rate
-although no settled wake could have done work.
+with the ledger). `skip_eligible_unsettled` counts the eligible wakes whose end row never
+settled (state not `yielded`, or no known result), so the rates can be re-read over settled
+wakes instead of trusting the raw denominator. Recomputed 2026-12-11 (system1 wake 15:33Z):
+`skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5,
+`changed_rate_skip_eligible` 0.1065 and `lost_rate_skip_eligible` 0.113 against
+`changed_rate_all` 0.6209 over all ended wakes. Of the 460 eligible wakes, 49 changed and 3
+blocked, and `skip_eligible_unsettled` is 8, so they count against the rate although no
+settled wake could have done work.
 The conclusion is unchanged from the earlier readings (2026-12-09:
 0.0936 against 0.5565; 2026-12-08: 0.092 against 0.387): about one wake in ten would
 lose work if skipped, and the in-window sample is too small to gate on.

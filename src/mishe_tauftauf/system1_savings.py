@@ -405,6 +405,13 @@ def measure(home, *, now: float) -> dict:
         "skip_forced": skip_forced,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
         "lost_rate_skip_eligible": _rate(lost_eligible, len(skip_eligible)),
+        # An end row that never settled (state not yielded, or no known result) counts against
+        # the rates above, although no settled wake could have done work: expose it so a rate
+        # can be re-read over settled wakes without trusting the raw denominator.
+        "skip_eligible_unsettled": sum(
+            1 for _, e in skip_eligible
+            if e.get("state") != "yielded" or e.get("result") not in yielding.RESULTS
+        ),
         "unchanged_runs": _unchanged_runs(history, now=now),
         "rules": _rules(home, now),
         "decision": budget,

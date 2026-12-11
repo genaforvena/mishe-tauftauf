@@ -118,6 +118,29 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
         "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {},
         "by_role": {}, "by_role_recent": {}}
 
+
+def test_skip_eligible_unsettled_counts_end_rows_that_never_settled(tmp_path):
+    rows = _wake("first", NOW - 500, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 400, "intention:again", True, "verified")
+    rows += _wake("third", NOW - 300, "intention:again", True, "changed")
+    # An end row the engine never settled, and one with an unknown result: both stay
+    # skip-eligible but no settled wake could have done work.
+    rows += [
+        {"kind": "start", "key": "torn", "role": "x", "ts": NOW - 200,
+         "trigger": "intention:again", "same_dossier_as_last": True},
+        {"kind": "end", "key": "torn", "role": "x", "ts": NOW - 195, "state": "unknown"},
+        {"kind": "start", "key": "failed", "role": "x", "ts": NOW - 100,
+         "trigger": "intention:again", "same_dossier_as_last": True},
+        {"kind": "end", "key": "failed", "role": "x", "ts": NOW - 95, "state": "failed"},
+    ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    assert out["skip_eligible"] == 4
+    assert out["skip_eligible_unsettled"] == 2
+    # The lost rate keeps the unsettled ends in its denominator: 1 changed of 4.
+    assert out["lost_rate_skip_eligible"] == round(1 / 4, 4)
+
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
     rows = _wake("z", NOW - 500, "intention:again", False, "verified")
     rows += _wake("a", NOW - 400, "intention:again", False, "verified")
