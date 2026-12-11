@@ -221,8 +221,10 @@ boot-guard hold survive both and resume only through `hold off`.
   large. The split shows its memory composition, but does not by itself say
   whether the file memory is reclaimable or the working set exceeds the cap
   (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon 481MiB and
-  file 1083MiB, reclaim climbing ~170/s). It is stateless — each run decides
-  from the window. Exit 0 is not
+  file 1083MiB, reclaim climbing ~170/s). The slice reclaim delta uses slow-probe
+  samples up to five minutes outside the window edges; its output gives the span
+  between the samples, so a long span is a coarse estimate. It is stateless —
+  each run decides from the window. Exit 0 is not
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
