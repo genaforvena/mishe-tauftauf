@@ -1,4 +1,4 @@
-"""The host load tripwire reads MemAvailable and IO PSI, not memory PSI alone (Qwen4 trial, 2026-12-10)."""
+"""The host load tripwire reads MemAvailable, IO PSI, and the Qwen memory-PSI trial limit."""
 import importlib.util
 from pathlib import Path
 
@@ -22,6 +22,18 @@ def test_quiet_host_is_green(tmp_path):
     code, line = tw.verdict(fake_proc(tmp_path, 24 * 1024 * 1024, 0.5))
     assert code == tw.GREEN
     assert line.startswith("GREEN")
+
+
+def test_memory_psi_at_trial_limit_is_red(tmp_path):
+    code, line = tw.verdict(fake_proc(tmp_path, 24 * 1024 * 1024, 0.5, mem_avg10=10.0))
+    assert code == tw.RED
+    assert "memory PSI some avg10 10 at or above 10" in line
+
+
+def test_memory_psi_below_trial_limit_is_green(tmp_path):
+    code, line = tw.verdict(fake_proc(tmp_path, 24 * 1024 * 1024, 0.5, mem_avg10=9.99))
+    assert code == tw.GREEN
+    assert "memory PSI some avg10 9.99" in line
 
 
 def test_low_available_memory_is_red_even_with_zero_memory_psi(tmp_path):

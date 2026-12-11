@@ -3,11 +3,12 @@
 
 The 2026-12-10 Qwen4 trial tripped the host guard twice while memory PSI stayed near 0: the
 trip signal was available memory and IO pressure (SSD streaming of experts), not memory stall.
-This check reads the three numbers that would have caught it:
+The 2026-12-11 bounded retry reached memory PSI 10.05 with only 3.9 GB available, so this
+check now treats the trial's PSI threshold as RED too. It reads all three host signals:
 
   MemAvailable   from /proc/meminfo          RED below 6 GB (6 * 1024 * 1024 kB)
   IO PSI avg10   from /proc/pressure/io      RED above 15 (`some avg10`)
-  memory PSI     from /proc/pressure/memory  reported, not a trip on its own; unreadable is UNKNOWN
+  memory PSI avg10 from /proc/pressure/memory RED at or above 10; unreadable is UNKNOWN
 
 Exit status:
   0  every reading inside its limit (GREEN)
@@ -23,6 +24,7 @@ import time
 
 MIN_AVAILABLE_KB = 6 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
+MAX_MEMORY_AVG10 = 10.0
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 
@@ -67,6 +69,8 @@ def judge(available: int | None, io_avg10: float | None, mem_avg10: float | None
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
     if io_avg10 is not None and io_avg10 > MAX_IO_AVG10:
         reasons.append(f"IO PSI some avg10 {io_avg10:g} above {MAX_IO_AVG10:g}")
+    if mem_avg10 is not None and mem_avg10 >= MAX_MEMORY_AVG10:
+        reasons.append(f"memory PSI some avg10 {mem_avg10:g} at or above {MAX_MEMORY_AVG10:g}")
     missing = [
         name
         for name, value in (
