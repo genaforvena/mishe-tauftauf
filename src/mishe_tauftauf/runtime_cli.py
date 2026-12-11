@@ -376,6 +376,11 @@ def run(args) -> int:
             command = args.cmd
             if not command:
                 raise ValueError("signal run needs a command after --")
+            # The producer runs in SITE_HOME, so a relative script path typed in the caller's directory
+            # (./check.sh) would not exist there (DM 311852: EngineNotStarted, silent). Resolve a path-like
+            # program against the caller's cwd when that file exists; bare names keep their PATH lookup.
+            if "/" in command[0] and not os.path.isabs(command[0]) and os.path.exists(command[0]):
+                command = [os.path.abspath(command[0])] + list(command[1:])
             # A producer that overruns its unit's TimeoutStartSec is SIGTERMed by systemd with no trace of
             # where it was (2026-11-25 unit-restart-churn: check printed exit=0, process still alive 53 s later).
             # Dump every thread's stack to the journal on SIGTERM, then let the default action terminate.

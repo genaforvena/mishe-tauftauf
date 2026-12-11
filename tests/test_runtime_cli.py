@@ -276,6 +276,18 @@ def test_failed_command_exits_three_when_the_publication_lock_is_held(site, monk
     assert (site / "signals" / "failed-mishe-wake-docs-service.json").exists()
 
 
+def test_signal_run_resolves_a_relative_script_against_the_callers_cwd(site, tmp_path, monkeypatch):
+    # DM 311852: the producer runs in SITE_HOME, so ./check.sh typed in the caller's directory must
+    # still be found there; the verdict then comes from the script, not from EngineNotStarted.
+    cli("signal", "register", "weeds", "--max-age", "900")
+    script = tmp_path / "weeds-check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n")
+    script.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    assert cli("signal", "run", "weeds", "--timeout", "10", "--", "./weeds-check.sh") == 0
+    assert store.read(site, "weeds", now=__import__("time").time()).value == "GREEN"
+
+
 def test_signal_run_and_produce_commands(site):
     cli("signal", "register", "egress", "--max-age", "900")
     assert cli("signal", "run", "egress", "--timeout", "10", "--", sys.executable, "-c", "pass") == 0
