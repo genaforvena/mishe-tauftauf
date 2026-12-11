@@ -502,6 +502,41 @@ def test_binary_provenance_is_clean_when_the_crates_match_the_installed_bytes(tm
     assert facts["unknown"] is None
 
 
+def test_promoted_component_provenance_uses_its_pointer_not_runtime_pin(tmp_path):
+    import hashlib
+
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    body = home / "bin" / "mishe-tape"
+    install_record = json.loads((home / "bin" / "mishe-tape.install.json").read_text())
+    source_commit = install_record["source_commit"]
+    release = home / "components" / "mishe-tape" / "releases" / source_commit
+    (release / "bin").mkdir(parents=True)
+    digest = hashlib.sha256(body.read_bytes()).hexdigest()
+    (release / "bin" / "mishe-tape").write_bytes(body.read_bytes())
+    (release / "manifest.json").write_text(json.dumps({
+        "name": "mishe-tape", "sha": source_commit, "bin_sha256": digest,
+    }))
+    (release.parent.parent / "current").symlink_to(release)
+
+    # The runtime pin moves and carries different crate source; the installed
+    # binary remains the verified bytes selected by the component pointer.
+    (repo / "rust" / "mishe-tape" / "src" / "main.rs").write_text("fn main() { }\n")
+    _commit(repo, "runtime release with different component source")
+    facts = mod.binary_provenance(home, repo)
+    assert facts["drift"] == [] and facts["broken"] == [] and facts["unknown"] is None
+
+    # The component pointer remains authoritative: claiming a different source
+    # commit in the install record is still RED even if the bytes hash correctly.
+    install_record["source_commit"] = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    (home / "bin" / "mishe-tape.install.json").write_text(json.dumps(install_record))
+    facts = mod.binary_provenance(home, repo)
+    assert len(facts["drift"]) == 1 and "promoted component" in facts["drift"][0]
+
+
 def test_binary_provenance_flags_crate_source_newer_than_the_installed_bytes(tmp_path):
     # The plan's 10.46 gap: $SITE/bin is not refreshed by a pin move, so a release
     # can carry crate source newer than the bytes the consumer execs.

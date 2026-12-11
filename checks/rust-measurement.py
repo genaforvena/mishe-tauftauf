@@ -69,17 +69,17 @@ how the next calibration gets a curve instead of another forced fold; it is
 bounded to the newest `HISTORY_MAX_LINES` lines.
 
 Each run also checks the binary side of the same slice, because a CPU reading of
-a path that cannot run says nothing. The Rust binaries live in `$SITE/bin` and a
-pin move does not refresh them (plan 10.46), so a release can carry crate source
-newer than the bytes the consumer execs. `git diff` from a binary's recorded
-install commit to the release commit over that crate's `.rs`, `Cargo.toml`,
-`Cargo.lock` and `build.rs` is positive drift: the reading then cannot stand for
-the release's source, so the run is RED and names the rebuild. A record whose
-sha256 no longer matches its bytes is RED too, since the resolver refuses those
-bytes. A site with no `bin/` installs, a crate with no install record, a release
-whose commit git cannot read, or an install commit git cannot resolve is
-UNKNOWN (exit 3): unverified bytes cannot stand behind a GREEN about the path
-that runs them.
+a path that cannot run says nothing. Binaries with a promoted component under
+`$SITE/components/NAME/current` are checked against that component's manifest
+and pointer: the runtime pin is a separate source tree and does not own those
+bytes. Other binaries are compared with the pinned release source. A source
+difference is positive drift: the reading then cannot stand for the
+authoritative source, so the run is RED. A record whose sha256 no longer
+matches its bytes is RED too, since the resolver refuses those bytes. A site
+with no `bin/` installs, a crate with no install record, a malformed component
+pointer, a release whose commit git cannot read, or an install commit git
+cannot resolve is UNKNOWN (exit 3): unverified bytes cannot stand behind a
+GREEN about the path that runs them.
 """
 from __future__ import annotations
 
@@ -443,11 +443,12 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def binary_provenance(home: Path, repo: Path) -> dict:
-    """Compare each installed Rust binary with the crate source in this release.
+    """Compare each installed Rust binary with its authoritative source.
 
-    Drift is source the release carries that the installed bytes were not built
-    from; `broken` is an install record that no longer matches its bytes and that
-    the resolvers therefore refuse. `unknown` names evidence this run could not
+    Drift is source the authoritative component or runtime release carries that
+    the installed bytes were not built from; `broken` is an install record that
+    no longer matches its bytes and that the resolvers therefore refuse.
+    `unknown` names evidence this run could not
     read at all; it is reported and never turns into GREEN on its own. Every
     unreadable fact is named: one crate's unreadable record does not hide
     another's, because a person diagnosing the gap needs both.
@@ -486,6 +487,37 @@ def binary_provenance(home: Path, repo: Path) -> dict:
         if digest != recorded:
             facts["broken"].append(
                 f"{binary}: sha256 {digest[:12]} != install record {recorded[:12]}")
+        component = home / "components" / binary / "current"
+        if component.exists() or component.is_symlink():
+            if not component.is_symlink():
+                unknowns.append(f"{binary}: promoted component pointer is not a symlink")
+                continue
+            try:
+                component_release = component.resolve(strict=True)
+                releases_root = (home / "components" / binary / "releases").resolve(strict=True)
+                component_release.relative_to(releases_root)
+                manifest = json.loads((component_release / "manifest.json").read_text())
+                component_sha = component_release.name
+                if (manifest.get("name") != binary or manifest.get("sha") != component_sha
+                        or not isinstance(manifest.get("bin_sha256"), str)):
+                    raise ValueError("component manifest does not match its release pointer")
+                component_digest = hashlib.sha256(
+                    (component_release / "bin" / binary).read_bytes()).hexdigest()
+            except (OSError, ValueError, TypeError) as exc:
+                unknowns.append(f"{binary}: promoted component provenance unreadable: {exc}")
+                continue
+            if component_digest != manifest["bin_sha256"]:
+                unknowns.append(f"{binary}: promoted component bytes do not match manifest")
+                continue
+            if install_commit != component_sha:
+                facts["drift"].append(
+                    f"{binary}: installed source {install_commit[:8]} differs from "
+                    f"promoted component {component_sha[:8]}")
+            if digest != manifest["bin_sha256"]:
+                facts["drift"].append(
+                    f"{binary}: installed bytes {digest[:12]} differ from promoted "
+                    f"component {manifest['bin_sha256'][:12]}")
+            continue
         ahead = _git(repo, "merge-base", "--is-ancestor", pin, install_commit)
         if install_commit == pin:
             continue  # built from this release's own source: nothing to name
