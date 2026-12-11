@@ -44,6 +44,15 @@ MIN_REPEATS = 3
 #: The journal's own phrasing for a unit's run ending badly; counted per unit over the window.
 FAILURE_MARK = ": Failed with result"
 MAX_AGE_SECONDS = 3600
+#: How long a failed *transient* unit may stay failed before it is RED. A transient unit is a
+#: one-shot run started by systemd-run (row37 score jobs, delivery scopes); its failed entry is
+#: kept only so the journal and `systemctl status` can explain the run, and the only way to clear
+#: it is `reset-failed`, which erases that state. Measured 2026-12-11: row37-llama-8083-score's
+#: load_model ran ~3.5 min under the CPU-starved slice, failed at 07:13:49, and stayed RED as
+#: "residue" for 90 min with no report lost and no reviewer to read a reset. The longer bound
+#: still catches a transient left failed for hours, while a durable unit keeps the 60 min bound:
+#: its failure is meant to be reported and reset.
+TRANSIENT_MAX_AGE_SECONDS = 6 * 3600
 UNIT_SUFFIXES = (".service", ".socket", ".timer", ".path", ".mount")
 
 
@@ -79,6 +88,16 @@ def failed_since_monotonic(run, unit: str) -> float | None:
         return int(raw) / 1_000_000
     except ValueError:
         return None
+
+
+def is_transient(run, unit: str) -> bool:
+    """Whether systemd reports the unit as transient (a one-shot run, not a durable unit).
+
+    An unreadable answer counts as durable: the 60 min bound is the stricter one, so a failed
+    read never hides a stuck unit behind the longer transient bound.
+    """
+    res = run(["systemctl", "--user", "show", unit, "-p", "Transient", "--value"])
+    return res.returncode == 0 and res.stdout.strip() == "yes"
 
 
 def failure_repeats(run, units: list[str], window: float) -> dict[str, list[int]] | None:
@@ -124,23 +143,30 @@ def is_repeating(stamps: list[int], min_repeats: int = MIN_REPEATS,
 def classify(units: dict[str, float | None], uptime: float, max_age: float,
              repeats: dict[str, list[int] | None] | None = None,
              min_repeats: int = MIN_REPEATS,
-             min_span: float = REPEAT_SPAN_SECONDS) -> tuple[int, str]:
+             min_span: float = REPEAT_SPAN_SECONDS,
+             transient: set[str] | None = None,
+             transient_max_age: float = TRANSIENT_MAX_AGE_SECONDS) -> tuple[int, str]:
     """Return (exit code, line) for failed units mapped to the boot-relative second they failed at.
 
     ``repeats`` maps a failed unit to its failure times inside the repeat window (None when the
     journal could not be read). A unit younger than ``max_age`` is still RED when it repeated at
     least ``min_repeats`` times or its failures span ``min_span`` seconds: a timer-driven unit that
     fails every run never ages.
+    A failed unit that systemd reports as transient (a one-shot ``systemd-run`` job) is measured
+    against ``transient_max_age`` instead: its failed entry is diagnostic state that only
+    ``reset-failed`` clears.
     """
     if not units:
         return 0, "GREEN: no failed user unit"
     unknown = [name for name, since in units.items() if since is None]
     ages = {name: uptime - since for name, since in units.items() if since is not None}
-    old = sorted(((age, name) for name, age in ages.items() if age > max_age), reverse=True)
+    transient = transient or set()
+    old = sorted(((age, name) for name, age in ages.items()
+                  if age > (transient_max_age if name in transient else max_age)), reverse=True)
     repeats = repeats or {}
     repeating = []
     for name, stamps in repeats.items():
-        if stamps is None or (name in ages and ages[name] > max_age):
+        if stamps is None or (name in ages and ages[name] > (transient_max_age if name in transient else max_age)):
             continue
         if is_repeating(stamps, min_repeats, min_span):
             span = max(stamps) - min(stamps) if stamps else 0
@@ -150,7 +176,7 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
     if old:
         shown = ", ".join(f"{name} {age / 60:.0f} min" for age, name in old[:12])
         more = f" (+{len(old) - 12} more)" if len(old) > 12 else ""
-        causes.append(f"{len(old)} failed user unit(s) older than {max_age / 60:.0f} min not reset: "
+        causes.append(f"{len(old)} failed user unit(s) older than their bound not reset: "
                       f"{shown}{more}; the failure reports for these were lost or never ran")
     if repeating:
         shown = ", ".join(f"{name} x{count} over {span / 60:.0f} min" for count, span, name in repeating[:12])
@@ -179,13 +205,15 @@ def sample(run, uptime: float | None, max_age: float,
     if names is None:
         return 3, "UNKNOWN: systemctl --user list-units --state=failed could not be read"
     units = {name: failed_since_monotonic(run, name) for name in names}
+    transient = {name for name in names if is_transient(run, name)}
     # Only units the age test would call fresh need the journal: an old unit is RED anyway.
-    fresh = [name for name, since in units.items() if since is not None and uptime - since <= max_age]
+    fresh = [name for name, since in units.items()
+             if since is not None and uptime - since <= (TRANSIENT_MAX_AGE_SECONDS if name in transient else max_age)]
     repeats: dict[str, list[int] | None] | None = None
     if fresh:
         times = failure_repeats(run, fresh, repeat_window)
         repeats = {name: None for name in fresh} if times is None else times
-    return classify(units, uptime, max_age, repeats, min_repeats, min_span)
+    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient)
 
 
 def _run(args):

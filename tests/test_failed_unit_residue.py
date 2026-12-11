@@ -18,8 +18,10 @@ def check():
     return module
 
 
-def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = ""):
+def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
+             transient: set[str] | None = None):
     """A run stub: unit listing, per-unit timestamps, and the journal text (None = unreadable)."""
+    transient = transient or set()
     def run(args):
         if "list-units" in args:
             return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
@@ -28,6 +30,8 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
                 return subprocess.CompletedProcess(args, 1, stdout="", stderr="denied")
             return subprocess.CompletedProcess(args, 0, stdout=journal, stderr="")
         unit = args[3]
+        if "Transient" in args:
+            return subprocess.CompletedProcess(args, 0, stdout="yes" if unit in transient else "no", stderr="")
         return subprocess.CompletedProcess(args, 0, stdout=stamps.get(unit, ""), stderr="")
     return run
 
@@ -136,3 +140,31 @@ def test_unreadable_uptime_is_unknown(check):
     code, line = check.sample(fake_run("", {}), uptime=None, max_age=3600)
     assert code == 3
     assert line.startswith("UNKNOWN")
+
+
+def test_failed_transient_unit_within_its_longer_bound_is_green(check):
+    """A one-shot run's failed entry is diagnostic state: 90 min is not residue for it."""
+    listing = "row37-score.service loaded failed failed One-shot run\n"
+    run = fake_run(listing, {"row37-score.service": str(1000 * 1_000_000)},
+                   transient={"row37-score.service"})
+    code, line = check.sample(run, uptime=1000 + 5400, max_age=3600)
+    assert code == 0
+    assert line.startswith("GREEN")
+
+
+def test_failed_transient_unit_past_its_longer_bound_is_red(check):
+    listing = "row37-score.service loaded failed failed One-shot run\n"
+    run = fake_run(listing, {"row37-score.service": str(1000 * 1_000_000)},
+                   transient={"row37-score.service"})
+    code, line = check.sample(run, uptime=1000 + 7 * 3600, max_age=3600)
+    assert code == 2
+    assert "row37-score.service" in line
+
+
+def test_durable_unit_keeps_the_short_bound(check):
+    """The same age is RED for a durable unit: the transient bound is not a general relaxation."""
+    listing = "plant-y.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-y.service": str(1000 * 1_000_000)})
+    code, line = check.sample(run, uptime=1000 + 5400, max_age=3600)
+    assert code == 2
+    assert "plant-y.service 90 min" in line

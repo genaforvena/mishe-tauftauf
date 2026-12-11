@@ -285,7 +285,10 @@ chat and wall writes; that wait is bounded at 40 s, so a queued report exits 3 w
 SIGTERMed at its 60 s start timeout with no trace (2026-12-10 15:35-15:50Z: 51 reports
 timed out behind the lock). The `failed-unit-residue` duty (under health) is the
 net for that case: a user unit still in the failed state an hour after it failed turns
-RED and names the unit and its age. It only reads systemd; it resets nothing, so the
+RED and names the unit and its age. A transient unit (a one-shot `systemd-run` job) gets
+six hours instead: its failed entry is diagnostic state that only `reset-failed` clears,
+so the hour bound would demand erasing the record of a run that already finished. It
+only reads systemd; it resets nothing, so the
 journal stays the record.
 `resolvers.json` in the site home overrides which role resolves which unit.
 
