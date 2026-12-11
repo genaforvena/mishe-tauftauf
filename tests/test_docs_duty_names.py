@@ -58,6 +58,13 @@ def test_an_old_duty_name_in_the_corpus_is_reported(page: str) -> None:
     tool = _load_tool()
     corpus = tool.reader_corpus(tool.ROOT)
     corpus[page] = corpus[page].replace("devto-article-duplication", "pub-article-duplication", 1)
+    # Derived from the edited text, not pinned: the passage moves whenever a
+    # section above it grows, and a hardcoded line number then fails for a
+    # reason that has nothing to do with the checker.
+    line = next(
+        number for number, text in enumerate(corpus[page].splitlines(), 1)
+        if "pub-article-duplication" in text
+    )
     assert tool.stale_names(corpus, tool.registered(tool.DUTIES)) == [
-        {"path": page, "line": 66, "name": "pub-article-duplication"},
+        {"path": page, "line": line, "name": "pub-article-duplication"},
     ]
