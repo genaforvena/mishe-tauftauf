@@ -685,7 +685,20 @@ def recorded_clients_line(now=None):
     last = rows_[-1]
     ago = now - last["ts"]
     if not last.get("ok"):
-        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {last.get('error', 'no reason recorded')})"
+        reason = str(last.get("error", "no reason recorded"))
+        if reason.startswith("skipped:"):
+            good = next((r for r in reversed(rows_) if r.get("ok")
+                         and isinstance(r.get("clients"), list)), None)
+            if good:
+                good_ago = now - good["ts"]
+                stale = "  STALE" if good_ago > STALE_ROUTER_S else ""
+                count = len(good["clients"])
+                noun = "client" if count == 1 else "clients"
+                return (f"UNKNOWN (no new read {ago:.0f} s ago: {reason}; last good listing: "
+                        f"{count} {noun}; read {good_ago:.0f} s ago{stale})")
+            return (f"UNKNOWN (no new read {ago:.0f} s ago: {reason}; "
+                    "no successful client listing recorded)")
+        return f"UNKNOWN (last router read failed {ago:.0f} s ago: {reason})"
     clients = last.get("clients", [])
     bands = {}
     for c in clients:

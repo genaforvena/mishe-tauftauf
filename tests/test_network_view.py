@@ -322,6 +322,23 @@ def test_recorded_clients_line_reports_failed_read_not_calm(tmp_path, monkeypatc
     assert line.startswith("UNKNOWN") and "ssh timeout" in line
 
 
+def test_recorded_clients_line_distinguishes_self_limit_skip_from_failed_read(tmp_path, monkeypatch):
+    log = tmp_path / "router.jsonl"
+    now = 1_800_000_000.0
+    clients = [{"band": "2.4", "dbm": -81, "name": "iMac-Rozalia", "id": "a"}]
+    rows = [
+        {"ts": now - 300, "ok": True, "clients": clients},
+        {"ts": now, "ok": False, "error": "skipped: router over its self-limit"},
+    ]
+    log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+
+    line = view.recorded_clients_line(now)
+
+    assert line.startswith("UNKNOWN (no new read 0 s ago: skipped:")
+    assert "last good listing: 1 client" in line and "read 300 s ago" in line
+
+
 def test_recorded_clients_line_marks_stale(tmp_path, monkeypatch):
     log = tmp_path / "router.jsonl"
     log.write_text('{"ts": 1000000.0, "ok": true, "clients": []}\n')
