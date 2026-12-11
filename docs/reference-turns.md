@@ -27,9 +27,12 @@ what that attempt did before it acts on the inputs it sees again. Until it is re
 other role starts: a waiting wake returns `blocked` with `<role> has an open dispatch to
 reconcile first`. While the earlier wake's worker process is still alive, the reconcile step
 itself returns `blocked` (`worker pid N still alive`) instead of running beside it. A record
-left open is also a fault of its own: the `dispatch` duty reads RED once the record file's
-mtime is older than the engine bound plus five minutes (the larger of the route hard cap and
+left open is also a fault of its own: the `dispatch` duty reads RED once the open record's
+wake key is older than the engine bound plus five minutes (the larger of the route hard cap and
 the 1800 s soft deadline, so 65 minutes by default and 75 on a site whose route cap is 4200 s).
+The key carries the time the wake was minted and survives the record rewrite of each reconcile
+attempt, so an episode retried for days still ages; a legacy key with no time falls back to the
+file mtime. The RED detail names the role, key and age.
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,
