@@ -147,7 +147,12 @@ def _usage_usec(directory: str) -> int | None:
 
 def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
                   slice_dir: str | None = None) -> str | None:
-    """The busiest children between the previous sample and `now`, or None without samples."""
+    """The busiest children between the previous sample and `now`, or None without samples.
+
+    The named rows are followed by the summed usage of every child, so the line cannot
+    read as if the top three were the whole slice: on 2026-12-11 the top three held
+    0.9 of 2.8 cpu while ~40 tmux scopes together used 1.7.
+    """
     before = previous.get("children")
     after = current.get("children")
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -163,8 +168,10 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
     rows.sort(reverse=True)
     if not rows or rows[0][0] <= 0:
         return None
-    return ", ".join(f"{name}{process_hint(slice_dir, name) if slice_dir else ''} {cpu:.1f} cpu"
-                     for cpu, name in rows[:limit] if cpu > 0)
+    named = [f"{name}{process_hint(slice_dir, name) if slice_dir else ''} {cpu:.1f} cpu"
+             for cpu, name in rows[:limit] if cpu > 0]
+    total = sum(cpu for cpu, _ in rows)
+    return f"{', '.join(named)}; {len(named)} named of {total:.1f} cpu over {len(rows)} units"
 
 
 def process_hint(slice_dir: str, unit: str, limit: int = 2, proc: str = "/proc") -> str:

@@ -248,8 +248,10 @@ def test_child_usage_names_the_busiest_units_between_samples(tmp_path, capsys):
     code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
     out = capsys.readouterr().out
     assert code == 2
-    # 60 s window: a grew 60 s (1.0 cpu), c appeared at 30 s (0.5 cpu), b grew 2 s (0.03 cpu)
-    assert "busiest units: a.service 1.0 cpu, c.service 0.5 cpu, b.service 0.0 cpu" in out
+    # 60 s window: a grew 60 s (1.0 cpu), c appeared at 30 s (0.5 cpu), b grew 2 s (0.03 cpu).
+    # The trailing sum says the three named rows are not the whole slice (1.5 cpu here).
+    assert ("busiest units: a.service 1.0 cpu, c.service 0.5 cpu, b.service 0.0 cpu; "
+            "3 named of 1.5 cpu over 3 units") in out
 
 
 def test_first_sample_has_no_consumer_names(tmp_path, capsys):
