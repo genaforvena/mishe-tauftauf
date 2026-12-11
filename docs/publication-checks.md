@@ -102,7 +102,8 @@ field it scans (measured 2026-12-10 on all 273 published rows; a by-id read of 1
 of them answered the same values). The by-id read stays as the answer for a row
 that is missing a field. The pace is one pause per answered DEV request: the rate
 limit is on the request rate, and pacing per article instead made the run cross
-its 540 s producer ceiling and fail (2026-12-10, 22:38Z).
+the then-540 s producer ceiling and fail (2026-12-10, 22:38Z; the ceiling is now
+900 s, below).
 
 The check is a committed file, not a site-local script. A reviewer can only
 judge bytes it is given, so a check whose contract lives outside the repository

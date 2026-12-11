@@ -68,9 +68,11 @@ unrecognised outcome is UNKNOWN, never zero timeouts. Read this to tell an engin
 a wake that simply ran long before yielding.
 
 The wrong-pin count includes failed promotions whose cause was an active or queued
-consumer on the wrong pin, including cases where the rollback probe failed. An
-unreadable promotion record makes the total UNKNOWN. Any wrong-pin failures
-confirmed by readable records still appear below it.
+consumer on the wrong pin, including cases where the rollback probe failed. A
+record that declares a non-promotion `kind` (such as a reviewer's
+`review-observation` finding) is skipped, not counted unreadable; a promotion
+record with no usable creation time is unreadable and makes the total UNKNOWN.
+Any wrong-pin failures confirmed by readable records still appear below it.
 
 The `wake-view` window's `in flight` count is not a count of engines running now. It counts
 distinct wakes whose first `select` is inside the seven-day outcome window and whose id has no
