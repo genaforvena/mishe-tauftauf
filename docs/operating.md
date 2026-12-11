@@ -254,6 +254,13 @@ boot-guard hold survive both and resume only through `hold off`.
   A bracketing sample from before a counter existed is a missing baseline,
   printed `unmeasured (no vmstat baseline in the bracketing sample)`;
   `counter reset` is kept for samples that carry counters at both ends.
+  The detail also prints the direct-reclaim rate at the 1 s+ probes
+  (`reclaim at probes`), each probe bracketed by its nearest counted swap
+  samples within 30 s, with `n of N` when some probes have no such bracket: a
+  window total cannot say whether reclaim caused the probes or ran alongside
+  them, while the median and max at the probes can be compared with burst
+  counts. A probe with no bracket is skipped, and a missing counter stays
+  unmeasured, never zero.
   Added 2026-12-11 after the 233 stalls >= 5 s in 24 h showed a median
   3.6 pages/s of swap-in in the 30 s before each, too little for swap volume
   alone to explain them.

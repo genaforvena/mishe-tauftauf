@@ -60,6 +60,12 @@ its own (the site this repository is developed in also declares `field-review`, 
 `rust-plan`, `steward`, `network`, `system1`, `operator` and `novice`, and keeps the starter
 `witness`, `discover` and `research-methods` charters).
 
+To drop a role, delete `SITE_HOME/charters/ROLE.md`: a role is seated only while
+its charter exists, and the next `mishe sync` removes its wake units. Retire any
+signal that should go with `mishe signal retire NAME --reason "..."`, which also
+regenerates the units that watched it. The role's inbox, engine file, wall and
+dispatch record are not deleted by these steps; remove them by hand if unwanted.
+
 ## 3. Choose engines
 
 For a fresh site using Claude Code, keep the default and continue to step 4. Read the rest of this section
