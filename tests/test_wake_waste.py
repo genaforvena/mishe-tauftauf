@@ -360,3 +360,33 @@ def test_withdrawn_model_dead_start_is_named_not_an_anonymous_no_yield(tmp_path)
     assert code == 3
     assert "dead start" in msg and "hungerg-free not found" in msg
     assert "lacks readable tool" not in msg
+
+
+def test_no_yield_after_a_clean_agent_end_is_named_as_a_turn_completion_gap(tmp_path):
+    # 2026-12-11: the steward 01:57Z and docs 00:44Z muse-ember wakes both ended with
+    # ``agent_end`` after a normal assistant ``stopReason: stop`` and simply never called yield.
+    # That is not an execution fault, and the bare "no yield" class hid the difference.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
+                                          "content": [{"type": "text", "text": "Checkpoint wall written."}]}},
+        {"type": "agent_end"},
+    ])) + "\n")
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "engine ended its turn cleanly, model never yielded" in msg
+
+
+def test_no_yield_at_a_cut_stream_keeps_the_plain_class(tmp_path):
+    # A stream that stops mid-turn is an execution fault, not a completion gap: it must not
+    # borrow the clean-end label.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
+                                          "content": [{"type": "text", "text": "Reading the next file."}]}},
+    ])) + "\n")
+    _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert "(1x no yield)" in msg
+    assert "ended its turn cleanly" not in msg

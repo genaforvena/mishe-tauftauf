@@ -62,6 +62,41 @@ def recovery_note(ev):
     return note
 
 
+TAIL_BYTES = 2 * 1024 * 1024
+
+
+def ended_without_yield(stream):
+    """Whether the stream's last event is the engine's own end-of-run marker.
+
+    A wake can lose its receipt in two unrelated ways: the engine was cut mid-run (a
+    timeout, a crash, a provider error), or the engine finished its turn normally and
+    the model simply never called yield. Only the first is an execution fault; the
+    second is a turn-completion failure, and 2026-12-11 both muse-ember no-yield
+    wakes (steward 01:57Z, docs 00:44Z) ended in ``agent_end`` with the last
+    assistant ``stopReason: stop`` after a normal checkpoint message. The stream is
+    tens of megabytes, so only a bounded tail is read: a last event outside it stays
+    unlabelled rather than guessed.
+    """
+    with stream.open("rb") as handle:
+        end = handle.seek(0, 2)
+        start = max(0, end - TAIL_BYTES)
+        handle.seek(start - 1 if start else 0)
+        starts_inside_line = start and handle.read(1) != b"\n"
+        tail = handle.read(end - start)
+    lines = tail.split(b"\n")
+    if starts_inside_line:
+        lines = lines[1:]
+    for line in reversed(lines):
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        return event.get("type") in ("agent_end", "turn.completed")
+    return None
+
+
 def classify(ev):
     """Short cause class for a retained timeout or discarded wake."""
     if ev.get("yield_receipt"):
@@ -255,6 +290,14 @@ def evaluate(events, home, now):
                 unavailable.append(f"{ev['role']} {ev['wake']}: quota detail unavailable")
             if quota_error:
                 cause = f"{cause}: codex quota spent"
+        if cause == "no yield" and stream is not None:
+            clean_end = None
+            try:
+                clean_end = ended_without_yield(stream)
+            except OSError:
+                unavailable.append(f"{ev['role']} {ev['wake']}: stream tail unavailable")
+            if clean_end:
+                cause = "no yield: engine ended its turn cleanly, model never yielded"
         slot = per_key[key]
         slot["count"] += 1
         slot["classes"][cause] += 1
