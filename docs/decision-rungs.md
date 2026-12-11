@@ -426,12 +426,14 @@ only those eligible starts inside the window, and that is the number to read
 against the window's other counts (`skip_eligible` is a lifetime figure and grows
 with the ledger). `skip_forced` is likewise lifetime; `skip_forced_in_window` counts
 the forced wakes inside the window, so a window whose escapes are all old does not
-hide behind a large lifetime count. `skip_eligible_unsettled` counts the eligible wakes whose end row never
-settled (state not `yielded`, or no known result), so the rates can be re-read over settled
-wakes instead of trusting the raw denominator: `settled_changed_rate_skip_eligible_in_window`
-and `settled_lost_rate_skip_eligible_in_window` do exactly that for the window, and are
+hide behind a large lifetime count. `skip_eligible_unsettled` is likewise a lifetime
+count: it counts every eligible wake in the ledger whose end row never settled (state not
+`yielded`, or no known result), so the rates can be re-read over settled wakes instead of
+trusting the raw denominator. `settled_changed_rate_skip_eligible_in_window` and
+`settled_lost_rate_skip_eligible_in_window` do exactly that for the window, and are
 `None` (not `0.0`) when the window has no settled eligible wake, so an empty sample
-cannot read as a zero rate. Recompute rather than trusting these numbers:
+cannot read as a zero rate.
+Recompute rather than trusting these numbers:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.system1_savings --home SITE` prints them, and they
 grow with every wake. Recomputed 2026-12-11 16:09Z (system1 wake):
 `skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5 with
