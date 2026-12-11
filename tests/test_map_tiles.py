@@ -1592,6 +1592,21 @@ def test_camera_supply_separates_a_night_only_gap(tmp_path):
     assert "(night) captured" in line
 
 
+def test_camera_supply_recent_line_shows_a_short_term_gap_separately(tmp_path):
+    site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
+    line = mt.camera_supply_recent_line(site, NOW)
+    assert line.startswith("camera supply 24h:")
+    assert "bedroom (day) captured" in line
+    assert "bedroom (night) captured" in line
+    assert "living room (day) 100%" in line
+    assert "24 hours read" in line
+
+
+def test_camera_supply_recent_line_keeps_an_incomplete_day_unknown(tmp_path):
+    site = _supply_site(tmp_path, 18, bedroom=(10, 8), living=(10, 0))
+    assert "UNKNOWN (feature store tail does not reach a day back)" in mt.camera_supply_recent_line(site, NOW)
+
+
 def test_camera_supply_fails_closed_on_missing_thin_or_short_tail(tmp_path, monkeypatch):
     assert "UNKNOWN" in mt.camera_supply_line(str(tmp_path / "absent"), NOW)
     thin = _supply_site(tmp_path / "thin", 6)

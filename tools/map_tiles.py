@@ -63,6 +63,8 @@ LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
 NIGHT_WINDOW = (21, 5)
 CAMERA_SUPPLY_WINDOW_S = 7 * 24 * 3600  # trailing window: a week is the span the bias line already reads
 CAMERA_SUPPLY_MIN_HOURS = 24  # fewer retained hours than a day is too thin to call a standing gap
+CAMERA_SUPPLY_RECENT_WINDOW_S = 24 * 3600
+CAMERA_SUPPLY_RECENT_MIN_HOURS = 12  # at least half a day of rows before showing a 24h share
 CAMERA_SUPPLY_GAP_PCT = 50    # a room that delivered fewer than half its expected captures is named
 CAMERA_SUPPLY_TAIL_BYTES = 512 * 1024  # a week of rows is ~112 KiB; four times that, never the whole store
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
@@ -1750,8 +1752,9 @@ def camera_room_bias_line(site, now):
             % (prefix, pct, len(shared), newest_note, len(measured)))
 
 
-def _camera_supply(site, now):
-    """Per-room captured frames and expected captures over the trailing window, from the hourly store.
+def _camera_supply(site, now, window_s=CAMERA_SUPPLY_WINDOW_S, min_hours=CAMERA_SUPPLY_MIN_HOURS,
+                   window_name="week"):
+    """Per-room captured frames and expected captures over a complete trailing window.
 
     Returns ({key: (captured, expected, lost_unavailable, lost_blind)}, hours_read) or (None, reason).
     The store keeps every year, so only a bounded tail is read; when that tail does not reach past the
@@ -1774,7 +1777,7 @@ def _camera_supply(site, now):
             payload = fh.read(CAMERA_SUPPLY_TAIL_BYTES)
     except OSError:
         return None, "UNKNOWN (hourly feature store unreadable)"
-    cutoff = now.timestamp() - CAMERA_SUPPLY_WINDOW_S
+    cutoff = now.timestamp() - window_s
     lines = payload.splitlines()
     if offset and lines:
         lines = lines[1:]  # the first line may begin in the middle of a JSON record
@@ -1805,12 +1808,13 @@ def _camera_supply(site, now):
             for key in (((room, band),) if band else ((room,))):
                 cap, exp, lost_un, lost_bl = out.get(key, (0, 0, 0, 0))
                 out[key] = (cap + max(0, n - un - blind), exp + n, lost_un + un, lost_bl + blind)
-    if offset and (oldest is None or oldest > cutoff):
-        return None, "UNKNOWN (feature store tail does not reach a week back)"
-    if kept < CAMERA_SUPPLY_MIN_HOURS:
-        return None, "UNKNOWN (only %d retained hours in the trailing week)" % kept
+    if kept < min_hours:
+        return None, "UNKNOWN (only %d retained hours in the trailing %s)" % (kept, window_name)
+    if oldest is None or ((window_name == "24h" or offset) and oldest > cutoff):
+        return None, "UNKNOWN (feature store tail does not reach a %s back)" % (
+            "day" if window_name == "24h" else "week")
     if not out:
-        return None, "UNKNOWN (no camera counts in the trailing week)"
+        return None, "UNKNOWN (no camera counts in the trailing %s)" % window_name
     return out, kept
 
 
@@ -1833,20 +1837,10 @@ def _supply_band(hour, t):
     return "night" if (h >= 22 or h < 9) else "day"
 
 
-def camera_supply_line(site, now):
-    """One derived status line: the share of camera frames each room actually delivered this week.
-
-    A frame line only says when the newest picture arrived, and the attempt line only the newest
-    try, so a room whose camera fails for hours every day looks like a momentary fault. This line
-    reads the retained hourly store (counts only, never frames) and names a room whose standing
-    delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, when the
-    Mac sleeps) and day, so a room at 43% overall is not read as equally broken around the clock.
-    A named gap says how its lost frames split between unavailable (the camera or its host did not
-    answer: reachability) and blind (the lens saw nothing usable: aim, cover, darkness), because
-    the two point at different repairs. Missing or thin data stays UNKNOWN.
-    """
-    prefix = "camera supply 7d"
-    supply, info = _camera_supply(site, now)
+def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
+    """Summarize camera delivery over a complete window, using counts only."""
+    prefix = "camera supply %s" % window_name
+    supply, info = _camera_supply(site, now, window_s, min_hours, window_name)
     if supply is None:
         return prefix + " " + info
     parts = []
@@ -1870,10 +1864,32 @@ def camera_supply_line(site, now):
     if not gaps:
         return "%s: %s of expected frames; every room above the %d%% threshold; %d hours read" % (
             prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, info)
-    named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (label, cap, exp, pct, _lost_text(lost_un, lost_bl))
-                      for label, pct, cap, exp, lost_un, lost_bl in gaps)
-    return ("%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
-        prefix, named, ", ".join(parts), info))
+    named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (
+        label, cap, exp, pct, _lost_text(lost_un, lost_bl))
+        for label, pct, cap, exp, lost_un, lost_bl in gaps)
+    return "%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
+        prefix, named, ", ".join(parts), info)
+
+
+def camera_supply_line(site, now):
+    """One derived status line: the share of camera frames each room delivered this week.
+
+    A frame line only says when the newest picture arrived, and the attempt line only the newest
+    try, so a room whose camera fails for hours every day looks like a momentary fault. This line
+    reads the retained hourly store (counts only, never frames) and names a room whose standing
+    delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, when the
+    Mac sleeps) and day, so a room at 43% overall is not read as equally broken around the clock.
+    A named gap says how its lost frames split between unavailable (the camera or its host did not
+    answer: reachability) and blind (the lens saw nothing usable: aim, cover, darkness), because
+    the two point at different repairs. Missing or thin data stays UNKNOWN.
+    """
+    return _camera_supply_status_line(site, now, CAMERA_SUPPLY_WINDOW_S, "7d", CAMERA_SUPPLY_MIN_HOURS)
+
+
+def camera_supply_recent_line(site, now):
+    """Short-window companion: recent delivery complements the trailing-week pattern."""
+    return _camera_supply_status_line(
+        site, now, CAMERA_SUPPLY_RECENT_WINDOW_S, "24h", CAMERA_SUPPLY_RECENT_MIN_HOURS)
 
 
 def _lost_text(lost_un, lost_bl):
@@ -2085,6 +2101,7 @@ def derived_status_lines(site, state, now):
         learned_day_prior_line(site, now),
         camera_room_bias_line(site, now),
         camera_supply_line(site, now),
+        camera_supply_recent_line(site, now),
         camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),

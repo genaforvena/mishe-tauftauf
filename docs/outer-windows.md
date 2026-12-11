@@ -532,6 +532,12 @@ store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below
 window, rather than printing a percentage from partial data. The per-room `last usable ... frame`
 ages and the `activity` lines in the same pane are per-room camera health; this line is supply.
 
+The companion `camera supply 24h` line uses the same room bands and loss counts over the trailing
+day. It sits beside the week summary because a seven-day share can hide a recent drop or recovery.
+It requires at least 12 retained hourly rows and evidence reaching back to the start of the day;
+otherwise it says `UNKNOWN`. Hours with no room entry remain unknown, not zero captures. Treat the
+day line as a short-term view, not as a replacement for the longer pattern.
+
 
 The tile map's `phone Redmi10` status also explains the newest row's clock evidence. When that
 row includes a finite numeric `phone_stamp_lag_s` from 0 through 600, it adds
