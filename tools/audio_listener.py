@@ -677,7 +677,13 @@ def hint_reading(row: dict | None, now: float,
     if age > HINT_FRESH_S:
         return "UNKNOWN", f"last listener row {round(age)} s old"
     if status == "SILENT_OR_DROPPED":
-        return "UNKNOWN", "listener alive, newest segment dropped as silence: no analysed audio"
+        # Quote the row's own gate verdict (RMS against the threshold) so a person can tell a
+        # quiet room from a deaf microphone; older rows without `gate` keep the plain wording.
+        gate = row.get("gate")
+        detail = gate.split(":", 1)[1].strip() if isinstance(gate, str) and ":" in gate else ""
+        what = detail or "silence"
+        return "UNKNOWN", ("listener alive, newest segment dropped as "
+                           f"{what}: no analysed audio")
     if status in (None, "UNKNOWN", "SUSPENDED"):
         return "UNKNOWN", f"listener row status {status}"
     return "GREEN", f"listener analysed a segment: {status}"

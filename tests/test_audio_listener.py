@@ -253,6 +253,15 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     # but a fresh one means the listener is alive, so its reason must not read as a stale row.
     value, why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED"}, now)
     assert value == "UNKNOWN" and "dropped as silence" in why
+    # A row that carries the gate's verdict must quote the measured level, so a person can tell
+    # a room sitting at the threshold from a microphone that hears nothing.
+    value, why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED",
+                                  "gate": "DROP energy: silence (RMS 280 < threshold 300)"}, now)
+    assert value == "UNKNOWN" and "RMS 280 < threshold 300" in why and "dropped as silence" in why
+    # An unfamiliar gate text is passed through as-is, not parsed into a claim.
+    why = al.hint_reading({"mode": "listen", "t": now, "status": "SILENT_OR_DROPPED",
+                           "gate": "DROP energy: wav-read-error"}, now)[1]
+    assert "wav-read-error" in why and "dropped as silence" not in why
     # Age wins over the drop explanation: an old silent row is a stall, not a live listener.
     assert "s old" in al.hint_reading({"mode": "listen", "t": now - 600,
                                       "status": "SILENT_OR_DROPPED"}, now)[1]
