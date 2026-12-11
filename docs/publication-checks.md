@@ -173,6 +173,13 @@ keys, counted by item (`reply_unreadable_draft on 2 items`), so a steward who
 reads only the bus can tell an unreadable draft thread from a failed read; the
 item ids stay in the site-local report.
 
+Forem's [API v1 comments documentation](https://developers.forem.com/api/v1)
+describes `GET /api/comments?a_id=…` for an article, but does not say whether
+the author's API key can read a draft's comments. Treat the 404 behavior above
+as an observed DEV response, not an API guarantee; keep the lane UNKNOWN while
+the listed count is nonzero, and revisit this conclusion if a future read
+returns the thread or the draft's count changes.
+
 DEV shows the description on every card and in
 every link preview, and DEV freezes it at creation, so a corrected body keeps
 showing the sentence the description was written with; the publisher sends it
