@@ -1767,6 +1767,14 @@ def test_camera_supply_names_a_short_day_band_beside_a_worse_night(tmp_path):
     assert "day bands short of 75%: bedroom (day) captured" in line
 
 
+def test_camera_supply_does_not_repeat_a_day_band_below_both_thresholds(tmp_path):
+    site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0),
+                       bedroom_night=(10, 9))
+    line = mt.camera_supply_line(site, NOW)
+    assert line.count("bedroom (day) captured") == 1
+    assert "day bands short of" not in line
+
+
 def test_camera_supply_does_not_name_a_healthy_day_band(tmp_path):
     # 80% day is above the day ceiling: nothing to add beside the night gap.
     site = _supply_site(tmp_path, 48, bedroom=(10, 2), living=(10, 0),
