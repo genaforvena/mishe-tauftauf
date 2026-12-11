@@ -378,6 +378,27 @@ def test_no_yield_after_a_clean_agent_end_is_named_as_a_turn_completion_gap(tmp_
     assert "engine ended its turn cleanly, model never yielded" in msg
 
 
+def test_no_yield_on_a_backgrounded_command_is_not_blamed_on_the_model(tmp_path):
+    # 2026-12-11 07:16Z genome: the model ran `mishe yield`, the bash tool answered
+    # "Backgrounded as job bg_1", the model wrote a closing sentence and the engine exited, so
+    # the one-shot run killed the job and no receipt was written. The cause must name that.
+    (tmp_path / "wakes").mkdir()
+    # omp writes compact JSON, which is the prefix the stream helpers read.
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(
+        json.dumps(row, separators=(",", ":")) for row in [
+            {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+            {"type": "message_end", "message": {"role": "toolResult", "content": [
+                {"type": "text", "text": "Backgrounded as job bg_1; its output is injected as a follow-up."}]}},
+            {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
+                                              "content": [{"type": "text", "text": "Yielding now."}]}},
+            {"type": "agent_end"},
+        ]) + "\n")
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "ended on a backgrounded command (job bg_1)" in msg
+    assert "model never yielded" not in msg
+
+
 def test_no_yield_at_a_cut_stream_keeps_the_plain_class(tmp_path):
     # A stream that stops mid-turn is an execution fault, not a completion gap: it must not
     # borrow the clean-end label.

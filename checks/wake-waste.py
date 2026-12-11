@@ -28,6 +28,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.engine_boundary import background_left_running
 from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events, unresolved_model_error
@@ -298,6 +299,18 @@ def evaluate(events, home, now):
                 unavailable.append(f"{ev['role']} {ev['wake']}: stream tail unavailable")
             if clean_end:
                 cause = "no yield: engine ended its turn cleanly, model never yielded"
+        if cause.startswith("no yield") and stream is not None:
+            # A command the bash tool backgrounded is lost when the one-shot engine exits on the
+            # notice, so a yield issued that way leaves no receipt: genome 2026-12-11 07:16Z ran
+            # `rtk mishe yield ...`, got "Backgrounded as job bg_1", wrote a closing sentence and
+            # ended. That is not the model declining to yield.
+            try:
+                left = background_left_running(stream)
+            except OSError:
+                left = None
+                unavailable.append(f"{ev['role']} {ev['wake']}: background detail unavailable")
+            if left:
+                cause = f"no yield: ended on a backgrounded command (job {left}), lost at engine exit"
         slot = per_key[key]
         slot["count"] += 1
         slot["classes"][cause] += 1
