@@ -1577,3 +1577,36 @@ def test_singbox_line_is_unknown_without_a_log_and_stale_with_a_dead_collector(t
     status.write_text(json.dumps({"ok": True, "last_success": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))}))
     empty = view.singbox_line(now=now, path=tmp_path / "empty.log", status_path=status)
     assert empty.startswith("UNKNOWN (no sing-box log collected yet)") or "no error lines" in empty
+
+
+def test_singbox_line_names_the_dominant_kind_and_destination(tmp_path):
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    same_min = now - 30 * 60
+    log.write_text(
+        f"{stamp(same_min)} x sing-box[1]: ERROR[1] connection: open connection to 45.15.184.29:443 using outbound/direct[direct]: dial tcp 45.15.184.29:443: i/o timeout\n"
+        f"{stamp(same_min)} x sing-box[1]: ERROR[2] connection: open connection to 45.15.184.29:443 using outbound/direct[direct]: dial tcp 45.15.184.29:443: i/o timeout\n"
+        f"{stamp(same_min)} x sing-box[1]: ERROR[3] connection: report handshake success: connection refused\n"
+        f"{stamp(same_min)} x sing-box[1]: ERROR[4] connection: open connection to 1.1.1.1:443 using outbound/direct[direct]: dial tcp 1.1.1.1:443: i/o timeout\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "mostly dial timeout (3 of 4) to 45.15.184.29:443" in text
+
+
+def test_singbox_line_names_no_destination_when_the_flood_is_spread_out(tmp_path):
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    minute = now - 30 * 60
+    log.write_text(
+        f"{stamp(minute)} x sing-box[1]: ERROR[1] dial tcp 1.1.1.1:443: i/o timeout\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[2] something else entirely\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[3] report handshake success: connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[4] link icmp connection: icmp is not supported by default outbound: proxy\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    after_log = text.split("stored since the log began")[1]
+    assert "mostly" not in after_log and " to " not in after_log

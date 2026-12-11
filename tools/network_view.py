@@ -2580,6 +2580,29 @@ SINGBOX_LOG = SITE / "analysis" / "router-singbox-stream.log"
 SINGBOX_STATUS = SITE / "analysis" / "router-singbox-stream.status.json"
 SINGBOX_STALE_S = 15 * 60  # the collector runs every 2 min; fifteen minutes without a success is stale
 SINGBOX_SPARK_MIN = 40     # minutes of history a per-minute count needs before it is drawn
+SINGBOX_DOMINANT = 0.5     # a destination is named only when it is at least half the hour's lines
+
+
+def _singbox_dest(text):
+    """The ip:port a sing-box dial line names, or None when the line names none."""
+    marker = "open connection to "
+    at = text.find(marker)
+    if at < 0:
+        return None
+    token = text[at + len(marker):].split(" ", 1)[0]
+    host, _, port = token.rpartition(":")
+    return token if host and port.isdigit() else None
+
+
+def _singbox_kind(text):
+    """The short kind of one sing-box log line, in the log's own wording."""
+    if "i/o timeout" in text:
+        return "dial timeout"
+    if "connection refused" in text:
+        return "connection refused"
+    if "icmp is not supported" in text:
+        return "icmp unsupported"
+    return "other"
 
 
 def _singbox_counts(now, path=None, minutes=60):
@@ -2588,9 +2611,13 @@ def _singbox_counts(now, path=None, minutes=60):
     Every line the collector stored already starts with its UTC stamp, so the minutes come from the
     lines themselves; a minute with no line is a zero only when the log covers it, which the caller
     decides from the newest stamp. Unstamped or unparseable lines are skipped, never counted as calm.
+    `kinds` counts the hour's lines by `_singbox_kind` and `dests` by `_singbox_dest`: a flood is
+    named by what it is, not only by how many lines it made.
     """
     path = path or SINGBOX_LOG
     counts = [0] * minutes
+    kinds = {}
+    dests = {}
     total = 0
     newest = None
     try:
@@ -2608,11 +2635,16 @@ def _singbox_counts(now, path=None, minutes=60):
                 idx = int((t - (now - minutes * 60)) // 60)
                 if 0 <= idx < minutes:
                     counts[idx] += 1
+                    kind = _singbox_kind(line)
+                    kinds[kind] = kinds.get(kind, 0) + 1
+                    dest = _singbox_dest(line)
+                    if dest is not None:
+                        dests[dest] = dests.get(dest, 0) + 1
     except FileNotFoundError:
-        return None, 0, None
+        return None, 0, None, {}, {}
     except OSError:
-        return None, 0, None
-    return counts, total, newest
+        return None, 0, None, {}, {}
+    return counts, total, newest, kinds, dests
 
 
 def singbox_line(now=None, path=None, status_path=None):
@@ -2627,7 +2659,7 @@ def singbox_line(now=None, path=None, status_path=None):
     """
     now = time.time() if now is None else now
     status_path = status_path or SINGBOX_STATUS
-    counts, total, newest = _singbox_counts(now, path, minutes=60)
+    counts, total, newest, kinds, dests = _singbox_counts(now, path, minutes=60)
     if counts is None:
         return "UNKNOWN (no sing-box log collected yet)"
     last_ok = None
@@ -2652,6 +2684,13 @@ def singbox_line(now=None, path=None, status_path=None):
     else:
         kind = f"{hour} error lines"
     line = f"{kind}{span_txt}, {total} stored since the log began; {age_txt}{stale}"
+    if hour:
+        top_kind, top_n = max(kinds.items(), key=lambda kv: kv[1])
+        if top_n >= hour * SINGBOX_DOMINANT:
+            line += f"; mostly {top_kind} ({top_n} of {hour})"
+        top_dest, dest_n = max(dests.items(), key=lambda kv: kv[1], default=(None, 0))
+        if top_dest is not None and dest_n >= hour * SINGBOX_DOMINANT:
+            line += f" to {top_dest}"
     peak = max(counts)
     if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
         line += f"; per minute {spark(counts, 40)}"
