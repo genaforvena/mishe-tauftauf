@@ -808,7 +808,7 @@
       "name": "delivery-requests",
       "builtin": true,
       "every": 120,
-      "timeout": 30,
+      "timeout": 60,
       "max_age": 600,
       "resolver": "genome",
       "replaces": [],
@@ -818,7 +818,7 @@
       "name": "tape-lock",
       "builtin": true,
       "every": 120,
-      "timeout": 30,
+      "timeout": 60,
       "max_age": 600,
       "resolver": "genome",
       "replaces": [
@@ -1141,7 +1141,7 @@
         "{repo}"
       ],
       "every": 120,
-      "timeout": 60,
+      "timeout": 120,
       "max_age": 300,
       "resolver": "genome",
       "replaces": [],
