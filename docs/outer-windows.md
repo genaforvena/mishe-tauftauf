@@ -99,6 +99,11 @@ site home. The router records the hard cap when it applies and the fixed deadlin
 For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's
 paired duration. The monotonic `engine_seconds` in `wakes/<wake>.work.json` covers the whole
 router call, including any retries and cleanup.
+A `no yield` stream is read further: a turn that ended on a `Backgrounded as job`
+notice is named as a backgrounded command lost at engine exit (the one-shot engine
+exits on the notice, so even a yield issued that way leaves no receipt), while a
+clean end with no such notice is named as a turn-completion gap, not an execution
+fault.
 
 The two-hour `wake-waste` and `wake-wait-stall` signals describe retained incidents, not live
 processes or pending reconciliation. A later yield can reconcile the dispatch while these signals
