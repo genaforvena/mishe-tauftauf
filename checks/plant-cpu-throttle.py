@@ -19,7 +19,7 @@ Exit status:
   0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
      bound while the slice stayed well under its own quota and stalled nothing
   2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
-     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10 at
+     saturated at its quota, or runnable work is stalled (cpu.pressure full avg300 at
      least STALL_PRESSURE), or the pressure file is unreadable
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
@@ -91,10 +91,12 @@ def read_quota(slice_dir: str) -> str | None:
 
 
 def read_pressure(slice_dir: str) -> dict[str, float] | None:
-    """PSI `full avg10` and `some avg10` of the slice, or None when unreadable.
+    """PSI `full`/`some` avg10 and avg300 of the slice, or None when unreadable.
 
     `full` is the share of time every runnable task was stalled, so it separates a
     quota that binds harmfully from one that binds on short bursts while work flows.
+    avg300 is the 5-minute average: avg10 reads 0 between throttled bursts, and a
+    sample period of 2-7 minutes is closer to avg300 than to avg10.
     """
     values = {}
     try:
@@ -104,8 +106,8 @@ def read_pressure(slice_dir: str) -> dict[str, float] | None:
                 if len(parts) >= 2 and parts[0] in ("some", "full"):
                     for field in parts[1:]:
                         key, _, raw = field.partition("=")
-                        if key == "avg10":
-                            values[parts[0]] = float(raw)
+                        if key in ("avg10", "avg300"):
+                            values[parts[0] + ("" if key == "avg10" else "300")] = float(raw)
     except (OSError, ValueError):
         return None
     return values or None
@@ -315,14 +317,18 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
         budget = min(cpus, limit) if limit is not None else cpus
         line += f"; used {avg:.1f} of {budget:.1f} cpus ({avg / budget:.0%})"
     if pressure:
+        # avg10 is a short window and can read 0 in the instant between throttled bursts;
+        # avg300 is the whole 5-minute window, which is what a 2-7-minute sample covers.
         line += (f"; cpu.pressure full avg10 {pressure.get('full', 0.0):.1f}% "
-                 f"some avg10 {pressure.get('some', 0.0):.1f}%")
+                 f"some avg10 {pressure.get('some', 0.0):.1f}% "
+                 f"(avg300 full {pressure.get('full300', 0.0):.1f}% "
+                 f"some {pressure.get('some300', 0.0):.1f}%)")
     if fraction >= FAIL_FRACTION:
-        stalled = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
+        stalled = pressure is not None and pressure.get("full300", pressure.get("full", 0.0)) >= STALL_PRESSURE
         limit = quota_cpus(quota)
         saturated = avg is not None and limit is not None and avg >= SATURATED_FRACTION * limit
         if stalled or pressure is None:
-            why = (f"cpu.pressure full avg10 is at least {STALL_PRESSURE:.0f}%" if stalled else
+            why = (f"cpu.pressure avg300 full is at least {STALL_PRESSURE:.0f}%" if stalled else
                    "cpu.pressure is unreadable, so stalling cannot be ruled out")
             return 2, ("FAIL: " + line + f"; {why}{detail}; the 2026-12-06 CPU-starvation incident "
                        "showed producer timeouts under this cause; check current producers for timeouts")

@@ -130,6 +130,17 @@ def test_no_cpu_count_keeps_the_line_unchanged():
     assert "cpus" not in line
 
 
+
+def test_avg300_keeps_a_stalled_throttle_visible_when_avg10_reads_zero():
+    # Measured 2026-12-11: 71% of periods bound and avg10 full 0 while avg300 full was 25.7.
+    # A 2-7 minute sample must judge stalling on the 5-minute average, not the instant.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 60_000_000), 160.0,
+                                 cpus=16, pressure={"some": 1.0, "full": 0.0,
+                                                    "some300": 22.0, "full300": 18.0})
+    assert code == 2
+    assert "cpu.pressure avg300 full is at least 10%" in line
+
+
 def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, capsys):
     state = tmp_path / "state.json"
     throttle.main(["--slice", str(_slice(tmp_path, 1000, 500, quota="300000 100000")),
@@ -144,8 +155,8 @@ def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, cap
 
 def test_pressure_separates_a_stalling_throttle_from_a_busy_slice():
     _, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 100_000_000), 160.0,
-                              pressure={"some": 12.5, "full": 9.0})
-    assert "cpu.pressure full avg10 9.0% some avg10 12.5%" in line
+                              pressure={"some": 12.5, "full": 9.0, "some300": 14.0, "full300": 11.5})
+    assert "cpu.pressure full avg10 9.0% some avg10 12.5% (avg300 full 11.5% some 14.0%)" in line
 
 
 def test_no_pressure_keeps_the_line_unchanged():
@@ -170,7 +181,7 @@ def test_pressure_file_is_read_from_the_slice(tmp_path):
         "some avg10=4.16 avg60=4.86 avg300=6.75 total=1\n"
         "full avg10=3.95 avg60=4.77 avg300=6.58 total=2\n"
     )
-    assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95}
+    assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95, "some300": 6.75, "full300": 6.58}
 def test_binding_quota_with_idle_slice_is_not_fail():
     # The live 2026-12-08 shape: 4.5-cpu quota on 16 cpus, 70% of periods bound but the
     # slice uses a tenth of the machine and stalls nothing. A mis-sized ceiling, not starvation.
@@ -183,9 +194,9 @@ def test_binding_quota_with_idle_slice_is_not_fail():
 
 def test_binding_quota_with_stalled_work_is_fail():
     code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
-                                 cpus=16, pressure={"some": 14.0, "full": 10.5})
+                                 cpus=16, pressure={"some": 14.0, "full": 10.5, "some300": 13.0, "full300": 10.2})
     assert code == 2
-    assert "cpu.pressure full avg10 is at least 10%" in line
+    assert "cpu.pressure avg300 full is at least 10%" in line
 
 
 def test_binding_quota_without_pressure_stays_fail():
