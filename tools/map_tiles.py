@@ -662,7 +662,10 @@ def camera_attempt_line(site, now):
     if wifi is not None:
         associated, wifi_age = wifi
         if associated:
-            result += "; host on Wi-Fi %s ago, connection cause unknown" % _age_text(wifi_age)
+            # The listing is the router's view of the host's Wi-Fi link, not a reachability
+            # test: measured 2026-12-11, the Mac stayed listed while every capture attempt
+            # failed and ping/ssh to its address got no ARP answer, so claim only what is known.
+            result += "; host listed on Wi-Fi %s ago, but that listing does not prove it answers" % _age_text(wifi_age)
         else:
             result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)

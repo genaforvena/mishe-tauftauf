@@ -368,7 +368,8 @@ def test_camera_attempt_line_does_not_infer_a_cause_from_wifi_presence(tmp_path,
               "clients": [{"name": "iMac-Rozalia", "dbm": -29}]}
     line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
     assert line == ("latest bedroom camera attempt 90 s ago: UNKNOWN "
-                    "(Mac connection unavailable; host on Wi-Fi 45 s ago, connection cause unknown)")
+                    "(Mac connection unavailable; host listed on Wi-Fi 45 s ago, but that listing "
+                    "does not prove it answers)")
     router["clients"] = [{"name": "iPhone", "dbm": -40}]
     line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
     assert "host not in the Wi-Fi client list 45 s ago" in line
@@ -400,7 +401,8 @@ def test_camera_attempt_line_reads_the_newest_successful_router_poll(tmp_path, m
     path.write_text("\n".join(json.dumps(r) for r in (good, skipped)) + "\n")
     assert mt.camera_attempt_line(site, now) == (
         "latest bedroom camera attempt 90 s ago: UNKNOWN "
-        "(Mac connection unavailable; host on Wi-Fi 45 s ago, connection cause unknown)")
+        "(Mac connection unavailable; host listed on Wi-Fi 45 s ago, but that listing "
+        "does not prove it answers)")
     # The bound still applies to that read's own ts: an old success stays UNKNOWN.
     old = dict(good, ts=now.timestamp() - mt.ROUTER_FRESH_S - 1)
     path.write_text("\n".join(json.dumps(r) for r in (old, skipped)) + "\n")
