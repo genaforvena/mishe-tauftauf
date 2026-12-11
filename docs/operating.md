@@ -85,10 +85,19 @@ boot-guard hold survive both and resume only through `hold off`.
 
 - **A role:** add `charters/ROLE.md`, then `mishe sync` (path unit, drop-in) and
   `mishe doctor`. Removing the charter and syncing removes its units.
-- **An engine or model:** edit `engines/ROLE.json`, e.g.
-  `{"engine": "claude", "model": "claude-haiku-5-5", "tools": ["Bash", "Read"]}` or
-  `{"engine": "omp", "model": "...", "env": {"PI_CODING_AGENT_DIR": "..."}}`. It
-  applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
+- **An engine or model:** edit `SITE_HOME/engines/ROLE.json`. For example, a Claude config can be:
+
+  ```json
+  {"engine": "claude", "model": "claude-haiku-5-5", "tools": ["Bash", "Read"]}
+  ```
+
+  An OMP config can set its agent directory in `env`:
+
+  ```json
+  {"engine": "omp", "model": "...", "env": {"PI_CODING_AGENT_DIR": "..."}}
+  ```
+
+  The choice applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
   runs the `codex` CLI with the login it already holds, and only where the site-local
   routes file names it; codex minds run with `-s danger-full-access` (no codex sandbox,
   like claude and omp minds), and the host guard is the boundary. A claude role defaults to
