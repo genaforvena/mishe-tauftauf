@@ -627,9 +627,13 @@ def hint_reading(row: dict | None, now: float,
                  suspended_until: float | None = None) -> tuple[str, str]:
     """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture.
 
-    Only a segment the listener actually analysed is an observation. A SILENT_OR_DROPPED row
-    means the energy gate discarded the audio before transcription, so it says nothing about
-    whether a call was heard and must not refresh the hint duty's freshness.
+    A fresh SILENT_OR_DROPPED row says the listener was alive and the energy gate dropped a
+    quiet segment before transcription. That is a live listener with no analysed audio, so it
+    is reported as such (UNKNOWN for a call) rather than as a stall. Making it a plain drop
+    (c9d950dd4) made the duty flap UNKNOWN whenever the newest segment happened to be quiet:
+    2026-12-11 03:57Z, 65% of the last hour's segments were drops (median RMS 258 against the
+    300 gate), 56 silent/analysed flips per hour, and the newest row was a drop 14% of the
+    time over 14 days. It never refreshes GREEN: only an analysed segment does.
 
     ``suspended_until`` (from audio-suspend.json) names an active household stop. While it
     holds, no capture runs, so a row's age is the suspension's doing, not a silent listener:
@@ -639,14 +643,14 @@ def hint_reading(row: dict | None, now: float,
     if row is None:
         return "UNKNOWN", "no listener row"
     status = row.get("status")
-    if status == "SILENT_OR_DROPPED":
-        return "UNKNOWN", "listener only dropped silent segments: no analysed audio"
     age = now - float(row.get("t", 0))
     if suspended_until is not None and suspended_until > now:
         return "UNKNOWN", ("listener suspended by a household stop until %s: no capture"
                            % time.strftime("%H:%MZ", time.gmtime(suspended_until)))
     if age > HINT_FRESH_S:
         return "UNKNOWN", f"last listener row {round(age)} s old"
+    if status == "SILENT_OR_DROPPED":
+        return "UNKNOWN", "listener alive, newest segment dropped as silence: no analysed audio"
     if status in (None, "UNKNOWN", "SUSPENDED"):
         return "UNKNOWN", f"listener row status {status}"
     return "GREEN", f"listener analysed a segment: {status}"
