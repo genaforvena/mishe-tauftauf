@@ -858,7 +858,7 @@
         "{repo}"
       ],
       "every": 600,
-      "timeout": 120,
+      "timeout": 240,
       "max_age": 900,
       "resolver": "genome",
       "replaces": [],
