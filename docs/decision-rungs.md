@@ -143,11 +143,13 @@ and within the two-path stratum 0.20 against 0.09 (z-score 2.3), below the
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
-whether a path rule or the model chose the label. The fix/revert
-proxy counts a later fix or revert on the same paths within 72 hours, so it needs a control: `same_commit_measure` in
-`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths, and 0.91 of aged commits have one, so the
-control is nearly universal and cannot separate labels by itself. Nearly every `followed` row (295 of 296) is a `fix`-prefixed commit, not a
-revert. A label difference counts as evidence only when the fix rate separates from both the base rate and that control on many more rows. The
+whether a path rule or the model chose the label. Because the fix/revert proxy counts a later fix on the same paths, it needs a control:
+`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths. Measured 2026-12-11 on the
+2,459 aged rows: 0.912 have one (0.84-0.96 per `source:label` group), so the control is nearly universal and cannot separate labels by itself.
+Every `followed` row (318 of 318) is a `fix`- or `revert`-prefixed commit (317 fix, 1 revert), not ordinary churn. A label difference counts as
+evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
+ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261211.json`: `dispatch-path` has the highest fix rate (0.32 from the path rule
+on 63 rows, 0.29 from the model on 82, 0.33 on 6 settled escalations), while `ordinary` and `routine` stay at 0.07-0.18. The
 threshold moves only after outcomes separate the bands and the paired escalations are a non-trivial count and their agreement separates from
 chance (the live pairing line below reads the ledger; repeat the band comparison before any change).
 
