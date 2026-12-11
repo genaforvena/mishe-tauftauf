@@ -77,7 +77,7 @@ def unit_recovery_properties(units: set[str]) -> dict[str, dict[str, str]]:
         result = subprocess.run(
             ["systemctl", "--user", "show", "-p",
              "Id,Names,Result,ExecMainStatus,ExecMainExitTimestamp,InactiveEnterTimestamp,"
-             "ActiveState,ActiveEnterTimestamp,ConditionResult", "--", *sorted(units)],
+             "ActiveState,ActiveEnterTimestamp,ConditionResult,Type", "--", *sorted(units)],
             capture_output=True, text=True, timeout=20,
         )
     except (OSError, subprocess.SubprocessError):

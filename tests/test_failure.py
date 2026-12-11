@@ -293,7 +293,7 @@ def test_the_sweep_checks_multiple_unit_recoveries_in_one_manager_request(tmp_pa
     rows = {
         "mishe-producer-work-watch.service": {"Result": "success", "ExecMainStatus": "0",
                                              "ExecMainExitTimestamp": latest, "ActiveState": "inactive"},
-        "mishe-dual-probe.service": {"Result": "success", "ActiveState": "active",
+        "mishe-dual-probe.service": {"Result": "success", "ActiveState": "active", "Type": "simple",
                                     "ActiveEnterTimestamp": latest},
         "mishe-producer-work-trial.service": {"Result": "exit-code", "ExecMainStatus": "2",
                                              "ExecMainExitTimestamp": latest, "ActiveState": "failed"},
@@ -413,11 +413,23 @@ def test_a_wake_unit_active_for_a_while_does_not_clear_its_failure(tmp_path):
     never_exited = lambda u: None
     later = NOW + failure.RECOVERY_STABLE_S + 60
     assert failure.clear_recovered(tmp_path, now=later, last_exit=never_exited,
-                                   active_since=lambda u: NOW + 60) == []
+                                   active_since=lambda u: NOW + 60, unit_type=lambda u: "oneshot") == []
     assert store.read(tmp_path, name, now=later).value == "RED"
     # the run exits 0 after the RED reading: observed GREEN
     assert failure.clear_recovered(tmp_path, now=later + 60, last_exit=lambda u: (later + 30, True)) == [name]
     assert store.read(tmp_path, name, now=later + 60).value == "GREEN"
+
+
+def test_another_plants_oneshot_wake_does_not_clear_on_stable_activity(tmp_path):
+    # 2026-12-11 22:08Z: the tgft plant's tgft-wake@trainer.service kept failing every ~3 min (account quota), yet
+    # this site's sweep observed failed-tgft-wake-trainer-service GREEN after its path unit was active 10 min: the
+    # wake test was a name-prefix check, and a foreign prefix read as an ordinary long-running service.
+    unit, name = "tgft-wake@trainer.service", "failed-tgft-wake-trainer-service"
+    failure.report(tmp_path, unit, now=NOW, notify=lambda *a: None)
+    later = NOW + failure.RECOVERY_STABLE_S + 60
+    assert failure.clear_recovered(tmp_path, now=later, last_exit=lambda u: None,
+                                   active_since=lambda u: NOW + 60, unit_type=lambda u: "oneshot") == []
+    assert store.read(tmp_path, name, now=later).value == "RED"
 
 
 def test_a_unit_active_since_before_the_failure_does_not_clear_it(tmp_path):

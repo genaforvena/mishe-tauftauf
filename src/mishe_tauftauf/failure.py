@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from . import intentions, owed, revive_boundary, signal_store, units, wall_text
+from . import intentions, owed, signal_store, units, wall_text
 from .state_files import read_json, write_json
 
 DEFAULT_RESOLVER = "health"
@@ -75,7 +75,7 @@ def _unit_for(name: str, incident) -> str | None:
 RECOVERY_STABLE_S = 600   # a restarted unit must stay active this long before its failure record clears (no crash loops)
 
 
-def clear_recovered(home, *, now, last_exit=None, active_since=None) -> list[str]:
+def clear_recovered(home, *, now, last_exit=None, active_since=None, unit_type=None) -> list[str]:
     """Observe GREEN every RED failure signal whose unit has since recovered after the failure reading.
 
     A failure is a level, so the record must follow the unit: without this a unit that failed once stayed RED after
@@ -160,10 +160,14 @@ def clear_recovered(home, *, now, last_exit=None, active_since=None) -> list[str
         # recovered record needs only a stable-active unit: a long-running unit's start time is fixed, so
         # ``started > since`` would fail on every pass after the refresh that moved the stamp, and the record would
         # age to a false UNKNOWN anyway (2026-11-16: the dual-probe service, active since 11-14 00:50Z).
-        # A wake unit is not a long-running service: it runs one engine and its success is its clean exit (the yield).
-        # Being active for a while proves nothing (2026-11-27: senses GREEN at 22:02Z while its 22:00:21Z run had
-        # just failed without a yield), so only a service may clear on stable activity.
-        is_wake = revive_boundary.unit_kind(unit) == "wake-service"
+        # A oneshot unit is not a long-running service: a wake runs one engine and its success is its clean exit (the
+        # yield), and a producer is one bounded run. Being active for a while proves nothing (2026-11-27: senses GREEN
+        # at 22:02Z while its 22:00:21Z run had just failed without a yield), so only Type=simple may clear on stable
+        # activity. The kind is the unit's Type, not a name prefix: another plant's wake (tgft-wake@trainer.service) is
+        # a oneshot wake too, and a name check read it as an ordinary service and cleared its RED record to GREEN
+        # while it kept failing every ~3 min (2026-12-11 22:08Z, tgft site, from this site's sweep).
+        kind = unit_type(unit) if unit_type else values.get("Type")
+        is_wake = kind == "oneshot"
         running_clean = started is not None and now - started >= RECOVERY_STABLE_S \
             and (already_green or (started > since and not is_wake))
         if not (exited_clean or running_clean):
