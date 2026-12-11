@@ -1770,7 +1770,8 @@ def _camera_supply(site, now, window_s=CAMERA_SUPPLY_WINDOW_S, min_hours=CAMERA_
                    window_name="week"):
     """Per-room captured frames and expected captures over a complete trailing window.
 
-    Returns ({key: (captured, expected, lost_unavailable, lost_blind)}, hours_read) or (None, reason).
+    Returns ({key: (captured, expected, lost_unavailable, lost_blind)}, hours_read,
+    window_complete) or (None, reason, None).
     The store keeps every year, so only a bounded tail is read; when that tail does not reach past the
     window start the counts could be short and the result is UNKNOWN, never a partial percentage.
     The camera entry counts every attempt in ``n`` and failures in ``unavailable``/``blind``. The two
@@ -1790,7 +1791,7 @@ def _camera_supply(site, now, window_s=CAMERA_SUPPLY_WINDOW_S, min_hours=CAMERA_
             fh.seek(offset)
             payload = fh.read(CAMERA_SUPPLY_TAIL_BYTES)
     except OSError:
-        return None, "UNKNOWN (hourly feature store unreadable)"
+        return None, "UNKNOWN (hourly feature store unreadable)", None
     cutoff = now.timestamp() - window_s
     lines = payload.splitlines()
     if offset and lines:
@@ -1823,13 +1824,13 @@ def _camera_supply(site, now, window_s=CAMERA_SUPPLY_WINDOW_S, min_hours=CAMERA_
                 cap, exp, lost_un, lost_bl = out.get(key, (0, 0, 0, 0))
                 out[key] = (cap + max(0, n - un - blind), exp + n, lost_un + un, lost_bl + blind)
     if kept < min_hours:
-        return None, "UNKNOWN (only %d retained hours in the trailing %s)" % (kept, window_name)
+        return None, "UNKNOWN (only %d retained hours in the trailing %s)" % (kept, window_name), None
     if oldest is None or ((window_name == "24h" or offset) and oldest > cutoff):
         return None, "UNKNOWN (feature store tail does not reach a %s back)" % (
-            "day" if window_name == "24h" else "week")
+            "day" if window_name == "24h" else "week"), None
     if not out:
-        return None, "UNKNOWN (no camera counts in the trailing %s)" % window_name
-    return out, kept
+        return None, "UNKNOWN (no camera counts in the trailing %s)" % window_name, None
+    return out, kept, oldest <= cutoff
 
 
 def _supply_band(hour, t):
@@ -1856,9 +1857,18 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
     """Summarize camera delivery over a complete window, using counts only."""
     start, end = CAMERA_SUPPLY_NIGHT
     prefix = "camera supply %s (night %02d-%02dZ)" % (window_name, start, end)
-    supply, info = _camera_supply(site, now, window_s, min_hours, window_name)
+    supply, info, complete = _camera_supply(site, now, window_s, min_hours, window_name)
     if supply is None:
         return prefix + " " + info
+    expected_hours = window_s // 3600
+    missing_hours = max(0, expected_hours - info) if complete else 0
+    if missing_hours:
+        hour_word = "hour" if missing_hours == 1 else "hours"
+        verb = "has" if missing_hours == 1 else "have"
+        coverage = "; %d %s %s no hourly store row (%d/%d hours read)" % (
+            missing_hours, hour_word, verb, info, expected_hours)
+    else:
+        coverage = "; %d hours read" % info
     parts = []
     gaps = []
     for key in sorted(supply, key=str):
@@ -1878,13 +1888,13 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
         if exp and pct < CAMERA_SUPPLY_GAP_PCT:
             gaps.append((label, pct, cap, exp, lost_un, lost_bl))
     if not gaps:
-        return "%s: %s of expected frames; every room above the %d%% threshold; %d hours read" % (
-            prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, info)
+        return "%s: %s of expected frames; every room above the %d%% threshold%s" % (
+            prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, coverage)
     named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (
         label, cap, exp, pct, _lost_text(lost_un, lost_bl))
         for label, pct, cap, exp, lost_un, lost_bl in gaps)
-    return "%s: %s — a standing gap, not one failed attempt; %s; %d hours read" % (
-        prefix, named, ", ".join(parts), info)
+    return "%s: %s — a standing gap, not one failed attempt; %s%s" % (
+        prefix, named, ", ".join(parts), coverage)
 
 
 def camera_supply_line(site, now):

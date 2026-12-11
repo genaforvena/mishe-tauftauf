@@ -1545,6 +1545,32 @@ def test_camera_supply_names_a_standing_bedroom_gap(tmp_path):
     assert "48 hours read" in line
 
 
+def test_camera_supply_names_missing_hourly_camera_records(tmp_path):
+    site = _supply_site(tmp_path, 168)
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    # Nine whole hours have no hourly camera record for either room.
+    path.write_text("\n".join(json.dumps(row) for row in rows[:70] + rows[79:]) + "\n")
+
+    line = mt.camera_supply_line(site, NOW)
+
+    assert "9 hours have no hourly store row (159/168 hours read)" in line
+
+
+def test_recent_camera_supply_uses_singular_for_one_missing_hour(tmp_path):
+    site = _supply_site(tmp_path, 48)
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    cutoff = NOW.timestamp() - mt.CAMERA_SUPPLY_RECENT_WINDOW_S
+    kept = [row for row in rows if row["t"] >= cutoff]
+    one_missing = [row for row in rows if row not in kept] + kept[1:]
+    path.write_text("\n".join(json.dumps(row) for row in one_missing) + "\n")
+
+    line = mt.camera_supply_recent_line(site, NOW)
+
+    assert "1 hour has no hourly store row (23/24 hours read)" in line
+
+
 def test_camera_supply_quiet_when_every_room_delivers(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 0), living=(10, 0))
     line = mt.camera_supply_line(site, NOW)
