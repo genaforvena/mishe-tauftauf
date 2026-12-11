@@ -659,7 +659,7 @@ def camera_attempt_line(site, now):
     if wifi is not None:
         associated, wifi_age = wifi
         if associated:
-            result += "; host still on Wi-Fi %s ago, may be asleep" % _age_text(wifi_age)
+            result += "; host on Wi-Fi %s ago, connection cause unknown" % _age_text(wifi_age)
         else:
             result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)

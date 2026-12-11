@@ -358,8 +358,8 @@ def _attempt_site(tmp_path, now, router=None):
     return str(tmp_path)
 
 
-def test_camera_attempt_line_names_a_host_still_on_wifi(tmp_path, monkeypatch):
-    """ARP and ping can fail while the Mac is associated: say sleep, not network fault."""
+def test_camera_attempt_line_does_not_infer_a_cause_from_wifi_presence(tmp_path, monkeypatch):
+    """A fresh Wi-Fi association does not explain why this camera connection failed."""
     # Reverse DNS for the camera address exists on the dev host only; pin it so CI agrees.
     monkeypatch.setattr(mt.socket, "gethostbyaddr",
                         lambda ip: ("iMac-Rozalia.local", [], [ip]))
@@ -368,7 +368,7 @@ def test_camera_attempt_line_names_a_host_still_on_wifi(tmp_path, monkeypatch):
               "clients": [{"name": "iMac-Rozalia", "dbm": -29}]}
     line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
     assert line == ("latest bedroom camera attempt 90 s ago: UNKNOWN "
-                    "(Mac connection unavailable; host still on Wi-Fi 45 s ago, may be asleep)")
+                    "(Mac connection unavailable; host on Wi-Fi 45 s ago, connection cause unknown)")
     router["clients"] = [{"name": "iPhone", "dbm": -40}]
     line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
     assert "host not in the Wi-Fi client list 45 s ago" in line
