@@ -33,7 +33,7 @@ chooses what to do](how-a-mind-chooses.md).
 | **wake** | One short turn of a mind, started only when something is owed to it | Genome fixes a failed test |
 | **wall** | A mind's own notes: what it is doing, why and what to do next | `walls/genome.md` |
 | **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
-| **signal** | A named reading a script keeps current: GREEN, RED or UNKNOWN, with a reason | `ci`, `disk-budget` |
+| **signal** | A named reading with a freshness state and a verdict (GREEN, RED or UNKNOWN) | `ci`, `disk-budget` |
 | **duty** | The periodic check that writes a signal | the `ci` duty |
 | **delivery** | The step that makes a checked commit the code the plant runs | moving `runtime/current` (the release link) |
 
@@ -87,10 +87,12 @@ report alone: each step leaves a record someone can read afterwards.
 ## Signals and recovery
 
 **In plain words.** A signal is a note a script keeps up to date about one thing that can go wrong:
-"do the tests pass?", "is there disk left?". It says GREEN (all well), RED (a problem, with its
-cause) or UNKNOWN ("cannot tell"). UNKNOWN is never counted as a pass: when a script stops
-reporting, its signal turns UNKNOWN by itself. When a signal turns RED or UNKNOWN, the role that
-answers for it is woken. The rest of this section gives the exact rules.
+"do the tests pass?", "is there disk left?". Its freshness state says whether the reading is
+current; its verdict says GREEN (all well), RED (a problem, with its cause) or UNKNOWN ("cannot
+tell"). A fresh reading can still have a RED verdict. UNKNOWN is never counted as a pass: when a
+script stops reporting, its signal becomes stale and its verdict becomes UNKNOWN. When a signal's
+verdict is RED or UNKNOWN, the role that answers for it is woken. The rest of this section gives the
+exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
 writes it when its value changes, and a role subscribed to it is woken. The
