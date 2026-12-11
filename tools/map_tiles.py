@@ -563,14 +563,17 @@ def _camera_host_wifi(site, row, now):
     path = os.path.join(site, "network", "router.jsonl")
     try:
         with open(path, encoding="utf-8") as fh:
-            lines = [ln for ln in fh.read().splitlines() if ln.strip()]
-        rec = json.loads(lines[-1])
-    except (OSError, ValueError, IndexError):
+            recs = [json.loads(ln) for ln in fh.read().splitlines() if ln.strip()]
+    except (OSError, ValueError):
         return None
-    if not isinstance(rec, dict):
+    # The newest successful read, not merely the newest row: a poll skipped for the
+    # router's own load limit writes ok=False, and that must not hide the listing from
+    # the poll just before it. The freshness bound is checked against that read's ts.
+    rec = next((r for r in reversed(recs) if isinstance(r, dict) and r.get("ok")), None)
+    if rec is None:
         return None
     ts = rec.get("ts")
-    if not rec.get("ok") or not _num(ts):
+    if not _num(ts):
         return None
     clients = rec.get("clients")
     if not isinstance(clients, list):

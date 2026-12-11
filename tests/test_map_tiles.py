@@ -386,6 +386,28 @@ def test_camera_attempt_line_keeps_a_stale_or_failed_router_read_unknown(tmp_pat
         "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)")
 
 
+def test_camera_attempt_line_reads_the_newest_successful_router_poll(tmp_path, monkeypatch):
+    """A skipped poll (router over its load limit) must not hide the fresh listing before it."""
+    monkeypatch.setattr(mt.socket, "gethostbyaddr",
+                        lambda ip: ("iMac-Rozalia.local", [], [ip]))
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    site = _attempt_site(tmp_path, now, {"ts": 0})
+    (tmp_path / "network").mkdir(exist_ok=True)
+    good = {"ts": now.timestamp() - 45, "ok": True, "clients": [{"name": "iMac-Rozalia"}]}
+    skipped = {"ts": now.timestamp() - 5, "ok": False, "clients": [],
+               "error": "skipped: router over its self-limit"}
+    path = tmp_path / "network/router.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in (good, skipped)) + "\n")
+    assert mt.camera_attempt_line(site, now) == (
+        "latest bedroom camera attempt 90 s ago: UNKNOWN "
+        "(Mac connection unavailable; host on Wi-Fi 45 s ago, connection cause unknown)")
+    # The bound still applies to that read's own ts: an old success stays UNKNOWN.
+    old = dict(good, ts=now.timestamp() - mt.ROUTER_FRESH_S - 1)
+    path.write_text("\n".join(json.dumps(r) for r in (old, skipped)) + "\n")
+    assert mt.camera_attempt_line(site, now) == (
+        "latest bedroom camera attempt 90 s ago: UNKNOWN (Mac connection unavailable)")
+
+
 def test_camera_attempt_line_keeps_non_object_router_evidence_unknown(tmp_path, monkeypatch):
     monkeypatch.setattr(mt.socket, "gethostbyaddr",
                         lambda ip: ("iMac-Rozalia.local", [], [ip]))
