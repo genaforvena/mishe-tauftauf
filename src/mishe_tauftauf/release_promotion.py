@@ -1312,11 +1312,11 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["failure"] = (str(exc) if isinstance(exc, DeliveryOwned) else
                                  f"dispatch lock still held after a {int(wait_s)}s activation hold"
                                  if wait_s else "dispatch lock busy")
-            # waiting_since is written before the wait starts, but a refused promotion never
-            # waited: wait_s 0 gives up at the first busy poll (seconds after waiting_since), and a
-            # hold-wait stamps lock_wait.waited_s when it ends. checks/pin-delivery.py ages this
-            # phase from waiting_since, so a zero-hold refusal read as a healthy wait for up to
-            # --stuck-min after its process was gone (field-review 2026-12-11, sha 240cacfe).
+            # waiting_since is stamped before the wait starts and nothing else says how long the
+            # wait lasted: wait_s 0 gives up at the first busy poll, and a hold-wait records its
+            # shape only in lock_wait. checks/pin-delivery.py ages this phase from waiting_since,
+            # so a refusal read as a healthy in-flight wait for up to --stuck-min after its
+            # process was gone (field-review 2026-12-11, sha 240cacfe: hold_s 0).
             record["wait_elapsed_s"] = round(time.time() - wait_started, 3)
             publish_outcome(home, record); save()
             raise
