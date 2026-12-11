@@ -151,6 +151,20 @@ def test_each_stored_edge_is_appended_to_history_and_refresh_is_not(home):
         (OK, "GREEN", 1000.0, 1), (OK, "RED", 1060.0, 2), (UNKNOWN, None, 1100.0, 3)]
     assert edges[0]["event"] == "a" and edges[0]["source"] == "t"
 
+def test_turn_at_is_the_newest_edge_of_the_current_reading_not_the_oldest(home):
+    # An older GREEN under the same reading must not win over the newest edge: turn_at
+    # kept the first match while scanning backwards and returned 100 here (found
+    # 2026-12-11: outer-pane-code's turn read 09:10:43 while its reading was GREEN at
+    # 18:02:55, so signal-coverage called a recovered signal ignored for 9 h).
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    store.observe(home, "ci", "RED", now=1060.0, source="t")
+    store.observe_unknown(home, "ci", now=1100.0, reason="no input", source="t")
+    # UNKNOWN is not recovery: the RED still opened the run, so its first RED is the turn.
+    assert store.turn_at(home, "ci", 1100.0) == 1060.0
+    store.observe(home, "ci", "GREEN", now=1200.0, source="t")
+    # After recovery the newest GREEN is the turn, not the oldest GREEN of the history.
+    assert store.turn_at(home, "ci", 1200.0) == 1200.0
+
 
 def test_retire_removes_registration_and_files_and_keeps_reason_in_history(home, tmp_path):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")

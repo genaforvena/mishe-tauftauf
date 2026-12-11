@@ -191,11 +191,17 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
         if current_event is not None and edge.get("event") not in (None, current_event):
             break  # a newer event under the same RED is a new incident
         seen = (edge.get("state"), edge.get("value"))
-        if seen != current and (seen[0] not in (None, "OK") or seen[1] in ("RED", "UNKNOWN")):
+        if seen[0] not in (None, "OK") or seen[1] == "UNKNOWN":
+            # UNKNOWN is not recovery: it does not end the incident it followed, and a
+            # failed observation is no turn of its own. Keep looking for the run that opened it.
             continue
-        if seen != current:
-            break
-        turn = at
+        if seen[1] == "RED":
+            turn = at  # a RED of the run: keep to its first RED across UNKNOWN gaps
+            continue
+        if seen == current:
+            turn = at
+            break  # rows are oldest first: this is the current reading's own newest edge
+        break  # a healthy edge under a non-healthy reading is recovery: it opened nothing
     return observed_at if turn is None else turn
 
 
