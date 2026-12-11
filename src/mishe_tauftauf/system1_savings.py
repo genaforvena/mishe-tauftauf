@@ -187,6 +187,46 @@ def _rate(num: int, den: int):
     return None if den == 0 else round(num / den, 4)
 
 
+TREND_BANDS_S = (86400, 7 * 86400)   # last day, the week before it, everything older
+
+
+def _trigger_trend(history: list, *, now: float) -> dict:
+    """Changed rate per trigger class over three trailing bands: day, prior week, older.
+
+    A lifetime rate is a composition of populations that have changed: on 2026-12-11 the
+    repo-change-system1 wakes of system1 read 0.10 changed for wakes older than a week,
+    0.25 for the week before the last day and 0.72 for the last day, so the one lifetime
+    number 0.31 described none of them and would have argued a skip rule that the recent
+    population contradicts. Bands are measured from ``now``, not from the newest row, so a
+    stale ledger does not silently relabel old wakes as recent. ``changed`` counts a
+    settled yield of changed only; ``ended`` keeps every end row, as ``changed_by_trigger``
+    does, so an unsettled wake stays visible in the denominator it inflates.
+    """
+    day, week = TREND_BANDS_S
+    counts: dict[str, dict[str, list[int]]] = {}
+    for start, end in history:
+        if end is None:
+            continue
+        timestamp = start.get("ts")
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
+            continue
+        age = now - timestamp
+        band = "day" if age <= day else "week" if age <= week else "older"
+        counts.setdefault(_trigger_class(start.get("trigger")), {}).setdefault(band, [0, 0])
+        row = counts[_trigger_class(start.get("trigger"))][band]
+        row[0] += 1
+        if end.get("result") == "changed":
+            row[1] += 1
+    out = {}
+    for trigger, bands in sorted(counts.items()):
+        out[trigger] = {
+            band: {"ended": bands[band][0], "changed": bands[band][1],
+                   "changed_rate": _rate(bands[band][1], bands[band][0])}
+            for band in ("day", "week", "older") if band in bands
+        }
+    return out
+
+
 ROLE_IDLE_S = 3 * 3600
 RECENT_S = 7 * 86400   # a per-role deep-run rate is dated: this is the recent split
 
@@ -502,6 +542,7 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
         "starts_by_trigger": dict(sorted(by_trigger.items())),
         "ended": len(ended),
         "changed_by_trigger": trigger_rates,
+        "trigger_trend": _trigger_trend(history, now=now),
         "changed_by_signal": signal_rates,
         "sole_signal_receipts": {
             name: {field: counts[field] for field in (

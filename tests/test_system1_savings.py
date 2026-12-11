@@ -756,3 +756,35 @@ def test_path_class_separates_code_from_detector_and_docs_only():
     assert s._path_class(["rust/mishe-records/src/lib.rs"]) == "other"
     assert s._path_class([]) is None and s._path_class(None) is None
     assert s._path_class(["src/x.py", "", None]) is None
+
+
+def test_trigger_trend_splits_lifetime_rate_into_day_week_and_older(tmp_path):
+    rows = []
+    rows += _wake("day-1", NOW - 3600, "signal:repo", False, "changed")
+    rows += _wake("day-2", NOW - 7200, "signal:repo", False, "verified")
+    rows += _wake("week-1", NOW - 3 * 86400, "signal:repo", False, "verified")
+    rows += _wake("week-2", NOW - 4 * 86400, "signal:repo", False, "verified")
+    rows += _wake("old-1", NOW - 30 * 86400, "signal:repo", False, "changed")
+    rows += _wake("old-2", NOW - 31 * 86400, "signal:repo", False, "verified")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+
+    out = s.measure(tmp_path, now=NOW)
+
+    # The windowed rate sees only the day band; the trend shows all three populations.
+    assert out["changed_by_trigger"]["signal"]["changed_rate"] == 0.5
+    assert out["trigger_trend"]["signal"] == {
+        "day": {"ended": 2, "changed": 1, "changed_rate": 0.5},
+        "week": {"ended": 2, "changed": 0, "changed_rate": 0.0},
+        "older": {"ended": 2, "changed": 1, "changed_rate": 0.5},
+    }
+
+
+def test_trigger_trend_bands_from_now_so_a_stale_ledger_is_not_recent(tmp_path):
+    _write_rows(tmp_path, _wake("old", NOW - 10 * 86400, "signal:repo", False, "changed"))
+    _budget(tmp_path)
+
+    trend = s.measure(tmp_path, now=NOW)["trigger_trend"]["signal"]
+
+    assert "day" not in trend and "week" not in trend
+    assert trend["older"] == {"ended": 1, "changed": 1, "changed_rate": 1.0}
