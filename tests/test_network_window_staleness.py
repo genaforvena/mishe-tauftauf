@@ -6,6 +6,7 @@ copy that is still old more than RELOAD_GRACE_S after the code changed into RED 
 command.  A difference within that grace is an edit racing the check, not a stale window.
 """
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -101,6 +102,22 @@ def test_committing_unchanged_code_is_not_stale(tmp_path):
 
 def care_paths():
     return [REPO / "tools" / "network_view.py", REPO / "tools" / "network_boundary.py"]
+
+
+def test_only_a_tty_process_reports_live_window_state(monkeypatch):
+    calls = []
+    monkeypatch.setattr(view, "report_window_state", lambda: calls.append("reported"))
+    monkeypatch.setattr(view.sys, "stdout", io.StringIO())
+    view.report_window_state_if_live()
+    assert calls == []
+
+    class PaneOutput:
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(view.sys, "stdout", PaneOutput())
+    view.report_window_state_if_live()
+    assert calls == ["reported"]
 
 
 def test_window_state_is_written_by_the_view(tmp_path, monkeypatch):

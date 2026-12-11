@@ -99,6 +99,12 @@ STAMP = own_stamp()
 LOADED_FINGERPRINT = code_fingerprint()
 
 
+def report_window_state_if_live():
+    """Only a pane with a terminal may claim the live window identity."""
+    if sys.stdout.isatty():
+        report_window_state()
+
+
 def report_window_state():
     """Record when this copy of the view started and which code it runs; the window duty reads it."""
     try:
@@ -2704,7 +2710,7 @@ if __name__ == "__main__":
     if "--once" in sys.argv:
         print(draw())
     else:
-        report_window_state()
+        report_window_state_if_live()
         state_at = time.time()
         while True:
             STAMP = maybe_reexec(STAMP)
@@ -2712,10 +2718,10 @@ if __name__ == "__main__":
             # code label on the loaded copy, or it would name a commit/edits that never took effect.
             if not REFUSED and time.time() - VERSION_AT > 60:  # commits and edits show within a minute
                 VERSION, VERSION_AT = code_version(), time.time()
-            # Re-record once a minute: a stray loop run (not --once) overwrites window.json with its own pid,
-            # and the window check would then call the live pane's copy stale until this copy writes again.
+            # Keep the live identity fresh, but let non-pane copies redraw without claiming the pane's
+            # window.json. Otherwise a manual loop run can make the detector follow the wrong pid.
             if time.time() - state_at > 60:
-                report_window_state()
+                report_window_state_if_live()
                 state_at = time.time()
             sys.stdout.write("\x1b[H\x1b[2J" + render_frame() + "\n")
             sys.stdout.flush()
