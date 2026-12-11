@@ -176,10 +176,12 @@ def reclaim_detail(records: list[dict], now: float) -> str:
     appears in the medians while only a unit under our slice appears there.
     Unmeasured when no sample brackets the window: samples exist only on slow rows (median
     gap 16 s, p90 297 s over the whole retained log), so most quiet minutes print unmeasured
-    rather than zero. The two cases are named apart: samples present but none bracketing
-    the window is "no bracketing samples", while no sample carrying the counter at all is
-    "probes carry no slice counter", which points at the probe writer instead. A counter
-    reset is reported as unmeasured too.
+    rather than zero. ``RECLAIM_BRACKET_S`` allows a sample up to 5 min outside the window,
+    because the tight swap bracket bracketed 1% of windows over 72 h; the printed span says
+    how far apart the two samples were. The two cases are named apart: samples present but
+    none bracketing the window is "no bracketing samples", while no sample carrying the
+    counter at all is "probes carry no slice counter", which points at the probe writer
+    instead. A counter reset is reported as unmeasured too.
     """
     highs = sorted((r for r in records if r.get("event") == "slow"
                     and isinstance(r.get("at"), (int, float))
@@ -190,14 +192,26 @@ def reclaim_detail(records: list[dict], now: float) -> str:
     left = [r for r in highs if r["at"] <= lo]
     right = [r for r in highs if r["at"] <= hi]
     newest = right[-1] if right else None
-    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
-            or now - newest["at"] > stall.SWAP_BRACKET_S:
+    if not left or newest is None or left[-1]["at"] < lo - RECLAIM_BRACKET_S \
+            or now - newest["at"] > RECLAIM_BRACKET_S:
         return "; slice memory.high events: unmeasured (no bracketing samples)"
     delta = newest["slice_mem_high"] - left[-1]["slice_mem_high"]
     if delta < 0:
         return "; slice memory.high events: unmeasured (counter reset)"
     return (f"; slice subtree memory.high events: {delta} over {newest['at'] - left[-1]['at']:.0f}s"
             f" ({delta / max(newest['at'] - left[-1]['at'], 1):.0f}/s)")
+
+
+RECLAIM_BRACKET_S = 300.0
+"""How far outside the band window a sample may sit and still bracket the slice reclaim delta.
+
+The probe writes a row only on a slow probe (>= 0.3 s), and rows carrying the slice counter
+have a median gap of 16 s but a p90 of 297 s. Measured over 72.3 h of retained log at 5-minute
+steps, the swap bracket (20 s) bracketed 1% of windows, 60 s bracketed 5% and 300 s bracketed
+35%, so the tight bracket printed the reclaim delta in almost no RED line. The span between
+the two samples is printed with the delta, so a loose bracket widens the stated span rather
+than the claim: a reader sees "over Ns" and can discount a long one.
+"""
 
 
 

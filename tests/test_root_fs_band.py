@@ -203,6 +203,21 @@ def test_reclaim_is_unmeasured_without_a_bracketing_sample():
     assert "slice memory.high events: unmeasured (no bracketing samples)" in lines[0]
 
 
+
+def test_reclaim_uses_a_sample_a_few_minutes_outside_the_window_and_prints_the_span():
+    # 2026-12-11: over 72 h of retained log the 20 s swap bracket bracketed 1% of windows,
+    # so the reclaim delta was almost never printed. A sample up to RECLAIM_BRACKET_S
+    # outside the window now brackets it, and the span says how far apart the two are.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r in recent:
+        r["slice_mem_high"] = 1010
+    older = dict(slow(NOW - W - 200, total=0.4), slice_mem_high=1000)
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + [older] + recent, NOW)
+    assert code == 2
+    # newest sample at NOW-60, the bracketing one at NOW-W-200: span 1940 s.
+    assert "slice subtree memory.high events: 10 over 1940s" in lines[0]
+
+
 def test_no_probe_carrying_the_slice_counter_is_named_apart_from_no_bracketing_sample():
     # 2026-12-11: every unmeasured reason read "no bracketing samples", which points at the
     # sample timing even when the probe writer records no slice counter at all. The two
