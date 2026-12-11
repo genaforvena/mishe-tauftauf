@@ -89,6 +89,16 @@ def test_missing_memory_pressure_does_not_hide_low_available_memory(tmp_path):
     assert "MemAvailable" in line
     assert "memory pressure" in line
 
+def test_memory_psi_trip_survives_unreadable_meminfo(tmp_path):
+    # Memory PSI is now a trip in its own right: an unreadable MemAvailable must not
+    # downgrade a crossed memory-PSI limit to UNKNOWN.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.5, mem_avg10=10.05)
+    (Path(proc) / "meminfo").write_text("MemTotal:  32787668 kB\n")
+    code, line = tw.verdict(proc)
+    assert code == tw.RED
+    assert "memory PSI some avg10 10.05 at or above 10" in line
+    assert "unreadable: MemAvailable" in line
+
 
 def test_missing_memory_pressure_does_not_hide_high_io_pressure_or_attribution(
     tmp_path, monkeypatch, capsys
