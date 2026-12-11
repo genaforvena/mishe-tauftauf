@@ -73,6 +73,12 @@ Shorter than RETRY_S because a failure is often a defect fixed minutes later
 ordinary bound exists to keep a deterministic failure from re-running the suite
 every tick. One retry per half hour is cheap next to a stale RED latch, and the
 retry is still bounded by the ordinary bound when the sha keeps failing.
+Observed 2026-12-11 over SITE/work/releases: 99 of 1017 promotion records are
+check-failed and 98 of their shas were never delivered later. The gap to the next
+promotion is usually 10-30 min because HEAD moves on, but it was 97 min
+(62cbb6457) and 327 min (a2671680c) when it did not, and the latch stayed RED for
+that whole time with nothing re-checking the failed sha.
+
 """
 
 
