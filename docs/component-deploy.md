@@ -67,11 +67,14 @@ that the mechanism works, not a plan.
 - `mishe-tape` was promoted at `a2b7d182`, then at `2b5d7ea1`.
 - `mishe-network-probe` was promoted at `6989d18f`, then at `2f1a2d4f`.
 - `mishe-records` was promoted at `cc071b62`, then at `e25524ac`, `dd8b62db`, `12174cb4` and `b740485a`; the last one built from the pin's committed
-  bytes and replaced `$SITE/bin/mishe-records` with the promoted bytes. The full chain, with timestamps, is in
-  `components/mishe-records/promotions.jsonl`.
+  bytes and replaced `$SITE/bin/mishe-records` with the promoted bytes. It was promoted once more, at `0af23233`. The full chain, with timestamps, is
+  in `components/mishe-records/promotions.jsonl`.
 
-`mishe component verify` reports all four GREEN, and the bytes it checks are the bytes the site runs: the sha256 of `components/NAME/current/bin/NAME`
-equals the sha256 of the `$SITE/bin/NAME` install and the one recorded in that component's `manifest.json`.
+`mishe component verify` reports all four promoted components GREEN. That command checks only the pointer, the release bytes and the runtime pin: it
+does not read `$SITE/bin/NAME`. The components duty adds that comparison, and on 2026-12-11 it was RED for two names: `$SITE/bin/mishe-records` was
+`865a2c34` and `$SITE/bin/mishe-tape` `7257af63`, while their promoted bytes were `1b3aa77b` and `d67f07b0`. A run of
+`tools/install-rust-binaries.sh` at 11:15Z had installed HEAD builds over both. The script now skips a component-managed name (commit `068d74b39`),
+but it cannot undo that install: the two files stay drifted until a promotion rewrites them.
 
 The promotion code was reviewed independently before that, in two passes. The first found one real defect: a promotion that came out RED when there
 was no previous release reported `rolled-back` even though nothing had been rolled back. That was repaired, and the second pass, again against real
