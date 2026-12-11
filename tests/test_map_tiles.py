@@ -1116,6 +1116,27 @@ def test_learned_prior_line_says_when_a_cell_can_clear_both_gates(tmp_path):
     assert mt.learned_prior_line(site, NOW).endswith("— hand-set only")
 
 
+def test_learned_prior_line_does_not_count_a_hour_below_the_hand_set_prior(tmp_path):
+    """A cleared hour below the fallback never drives a night guess.
+
+    Live shape (2026-12-11): the bedroom's only gate-clearing night hour is
+    23Z with p_active 0.15, while the living room falls back to 0.4 at that
+    hour. map_render.add_guesses takes the max over both rooms, so the guess
+    keeps 0.4 and the learned 0.15 is never used; "1h usable" would promise a
+    learned prior the renderer does not consume.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=True, aggregate=109)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["p_active"] = 0.15
+    path.write_text(json.dumps(doc))
+    line = mt.learned_prior_line(site, NOW)
+    assert line.endswith("— 1h clear the hour gates but none beats the hand-set prior: none in use")
+    assert "usable" not in line
+    doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["p_active"] = 0.41
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_line(site, NOW).endswith("— 1h usable, rest hand-set")
+
+
 def test_learned_prior_line_marks_a_level_only_aggregate(tmp_path):
     """A usable hour in a gate that loses to the night base rate is not a rhythm.
 

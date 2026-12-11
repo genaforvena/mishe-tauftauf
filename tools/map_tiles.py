@@ -62,6 +62,7 @@ LEARNED_PRIOR_MAX_AGE_S = 48 * 3600  # mirrors map_render.PRIOR_STALE_HOURS
 # Mirror of map_render.NIGHT_UTC: the renderer scores the living-room day prior
 # only outside this window. Kept local so this file never imports the renderer.
 NIGHT_WINDOW = (21, 5)
+NIGHT_BEDROOM_PRIOR = 0.4  # mirrors map_render.NIGHT_BEDROOM, the hand-set night fallback
 CAMERA_SUPPLY_WINDOW_S = 7 * 24 * 3600  # trailing window: a week is the span the bias line already reads
 CAMERA_SUPPLY_MIN_HOURS = 24  # fewer retained hours than a day is too thin to call a standing gap
 CAMERA_SUPPLY_RECENT_WINDOW_S = 24 * 3600
@@ -1570,10 +1571,10 @@ def learned_prior_line(site, now):
             if not all(_num(cell.get(field)) for field in fields):
                 continue
             counts.append((cell.get("heldout_n"), cell.get("heldout_days"),
-                           cell.get("beats_hand_set")))
+                           cell.get("beats_hand_set"), cell.get("p_active")))
     if not counts:
         return prefix + " UNKNOWN (no held-out night hour/day counts in priors artifact)"
-    largest, largest_days, _ = max(counts, key=lambda row: (row[0], row[1]))
+    largest, largest_days, _, _ = max(counts, key=lambda row: (row[0], row[1]))
     night = bedroom.get("night_gate") if isinstance(bedroom, dict) else None
     adopted = night.get("adopted") if isinstance(night, dict) else None
     adopted_text = {True: "adopted", False: "not adopted"}.get(adopted, "adoption UNKNOWN")
@@ -1581,14 +1582,24 @@ def learned_prior_line(site, now):
     aggregate_days = night.get("heldout_days") if isinstance(night, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (night held-out hour/day counts missing)"
-    clears = sum(1 for hours, days, wins in counts
+    # map_render.add_guesses keeps a night prior only when it beats the last
+    # label's confidence, and the guess takes the max over both rooms against
+    # the bedroom's hand-set fallback. A bedroom hour below 0.4 therefore loses
+    # the max whenever the living room falls back, so it never drives a guess
+    # and must not be counted as one in use. 0.4 mirrors map_render.NIGHT_BEDROOM.
+    clears = sum(1 for hours, days, wins, prior in counts
                  if hours >= LEARNED_PRIOR_MIN_HELDOUT
                  and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True)
-    usable = clears if adopted is True else 0
+    driving = sum(1 for hours, days, wins, prior in counts
+                  if hours >= LEARNED_PRIOR_MIN_HELDOUT
+                  and days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS and wins is True
+                  and prior > NIGHT_BEDROOM_PRIOR)
+    usable = driving if adopted is True else 0
     # A cell can clear both count gates and its own Brier yet sit in a night gate
     # that loses on the aggregate: the renderer then keeps the hand-set prior for
-    # every hour, so the count must not read as hours in use.
-    #
+    # every hour, so the count must not read as hours in use. An adopted gate
+    # whose cleared hours all sit below the fallback is the same case for the
+    # guess: the max keeps the hand-set prior at those hours.
     # An adopted gate can also win over the hand-set constant while losing to the
     # no-hour night base rate: the per-hour cells then add nothing over one rate,
     # and "Nh usable" would read as an hour rhythm the aggregate never showed.
@@ -1608,6 +1619,9 @@ def learned_prior_line(site, now):
         # adopted is True (map_render.room_prior), so "none in use" holds in both.
         if adopted is False:
             verdict = ("%dh clear the hour gates, but the aggregate is not adopted: none in use"
+                       % clears)
+        elif adopted is True:
+            verdict = ("%dh clear the hour gates but none beats the hand-set prior: none in use"
                        % clears)
         else:
             verdict = ("%dh clear the hour gates, but the aggregate's adoption is UNKNOWN: none in use"
