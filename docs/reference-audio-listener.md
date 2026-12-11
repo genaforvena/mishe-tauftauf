@@ -60,7 +60,8 @@ A fresh silent segment is a live listener, not a stall. When the newest row is
 `SILENT_OR_DROPPED` and fresh, the hint reading says the listener is alive and the newest
 segment was dropped as silence: no analysed audio, so still UNKNOWN for a call, but not a
 stale-row reason. Only an analysed segment turns it GREEN. An old silent row reads as a
-stall by its age. This matters in a quiet room, where the newest row is a drop often
+stall by its age, unless an active household stop takes precedence and reports the
+suspension. This matters in a quiet room, where the newest row is a drop often
 (2026-12-11 03:57Z: 65% of the last hour's segments were drops).
 
 The local suspension record also keeps the stop rule that fired: the recognized words for a
