@@ -637,10 +637,11 @@ mind: the run count can be one higher than the transition count for this reason 
 the named start time is a lower bound on the outage, not its true beginning. The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
-The map draws a `rssi vantages` line directly beneath the phone-outage line. It says which RSSI
-vantage is stale over the same seven days: `redmi10 fresh in N% of M rows; router-station fresh in N% of M
-rows`. A flat phone `UNKNOWN` is often one vantage going stale while the other stays fresh, so
-the clause shows the surviving evidence. A vantage with no rows reads `UNKNOWN (no rows)`; when
+The map draws a `rssi vantages` line directly beneath the phone-outage line. It shows each
+vantage's fresh-row share over the same seven days, judged against that reader's own staleness
+bound: `redmi10 fresh (<60s) in N% of M rows; router-station fresh (<330s) in N% of M rows`.
+A flat phone `UNKNOWN` is often one vantage going stale while the other stays fresh, so the
+clause shows the surviving evidence. A vantage with no rows reads `UNKNOWN (no rows)`; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
 `rssi vantages UNKNOWN (no vantage rows in 7d)`; a missing or unreadable `rssi-history.jsonl`
 reads `rssi vantages UNKNOWN (rssi-history unreadable)`, never silence. It is
