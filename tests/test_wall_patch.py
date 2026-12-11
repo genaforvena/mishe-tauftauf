@@ -1810,6 +1810,15 @@ def test_bare_package_import_does_not_abort_the_reference_index():
     assert index["nonblank"] == [2, 3]
 
 
+def test_wanted_import_keeps_alias_for_other_wanted_attribute():
+    # Filtering the import itself must not drop the alias needed to find another
+    # changed symbol referenced through that import.
+    text = ("from mishe_tauftauf import early_floor as ef\n"
+            "x = ef._own_cgroup\n")
+    index = wall_patch._reference_index(text, {"early_floor", "_own_cgroup"})
+    assert index == {"early_floor": [0], "_own_cgroup": [1]}
+
+
 def test_tools_module_named_by_the_patch_reaches_the_reviewer(tmp_path):
     # A tools/ script imported by dotted name lives outside src/mishe_tauftauf, so
     # patch_text.module_file found nothing and the import was dropped silently.
