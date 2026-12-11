@@ -116,6 +116,26 @@ def test_a_label_matches_only_at_a_path_boundary():
         "unassigned": {"-mishe2-tmp": {"tokens": 2, "requests": 1}}}
 
 
+def test_a_folder_matching_two_plants_labels_is_unassigned():
+    # "-gk-novice" matches gk's "-gk" and another plant's "-gk-novice": charging it to
+    # either would name the wrong plant as the one that burned the window.
+    plants = {"gk": {"home": "/h/grainneukeln/.mishe-tauftauf"},
+              "other": {"home": "/h/gk-novice/.mishe-tauftauf"}}
+    rows = {"-gk-novice-test": {"tokens": 5, "requests": 1},
+            "-gk-output": {"tokens": 2, "requests": 1}}
+    assert fleet_budget._by_plant(rows, plants) == {
+        "gk": {"tokens": 2, "requests": 1},
+        "other": {"tokens": 0, "requests": 0},
+        "unassigned": {"-gk-novice-test": {"tokens": 5, "requests": 1}}}
+
+
+def test_two_labels_of_one_plant_still_attribute():
+    # The main plant is named by its unit prefix and its directory; both labels agree.
+    plants = {"mishe": {"home": "/h/mishe-tauftauf/.mishe-tauftauf"}}
+    rows = {"-mishe-tauftauf-shell": {"tokens": 3, "requests": 1}}
+    assert fleet_budget._by_plant(rows, plants) == {"mishe": {"tokens": 3, "requests": 1}}
+
+
 def test_usage_without_a_registry_has_no_plant_names():
     rows = {"-mishe-tauftauf": {"tokens": 10, "requests": 1}}
     assert fleet_budget._by_plant(rows, {}) == {"unassigned": {"-mishe-tauftauf": {"tokens": 10, "requests": 1}}}

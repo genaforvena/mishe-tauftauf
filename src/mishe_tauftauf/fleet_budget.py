@@ -101,12 +101,24 @@ def _by_plant(rows: dict, plants: dict) -> dict:
 
     Every registered plant is listed (a zero is a real idle window), and a folder no plant
     label matches stays visible under ``unassigned`` instead of being dropped or guessed.
+
+    The longest matching label wins only when every matching label names the same plant:
+    ``-mishe`` and ``-mishe-tauftauf`` are both the main plant.  A folder matching labels
+    of two different plants (``-gk-novice`` matches ``-gk`` and a ``-gk-novice`` label of
+    another plant) is charged to neither and stays under ``unassigned``.  A folder that
+    only matches one plant's label with an extra ``-suffix`` (a sibling checkout named
+    ``<plant>-newtrial``) is still attributed to that plant: the folder string alone cannot
+    tell a subdirectory from a sibling directory, and the stats rows carry no path.
     """
     labels = _plant_prefixes(plants)
     out = {name: {"tokens": 0, "requests": 0} for name in plants}
     unassigned = {}
     for folder, row in rows.items():
-        hit = max((label for label in labels if _under(folder, label)), key=len, default=None)
+        hits = [label for label in labels if _under(folder, label)]
+        # Longest label wins, but only when every matching label names the same plant:
+        # -mishe and -mishe-tauftauf are both the main plant, while a folder matching two
+        # plants' labels (-gk-novice vs -gk and -gk-novice) is charged to neither.
+        hit = max(hits, key=len, default=None) if len({labels[h] for h in hits}) <= 1 else None
         target = out[labels[hit]] if hit else unassigned.setdefault(folder, {"tokens": 0, "requests": 0})
         target["tokens"] += row["tokens"]
         target["requests"] += row["requests"]
