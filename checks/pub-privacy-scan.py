@@ -1006,7 +1006,13 @@ def run_all(key: str, *, terms_file: Path | None = None, report: Path | None = N
     tmp = report_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, report_path)
-    print(f"pub-privacy-scan {overall} items={len(results)} {counts} foreign={foreign_total}")
+    # One line, one fact: the verdict and its counts.  The cause of an UNKNOWN
+    # is published with it below, and the foreign hits are in the report
+    # (foreign_findings), not in this line: the producer appends this stdout to
+    # the bus detail, and a second summary of the same run made the detail read
+    # as two different verdicts (2026-12-11: "pub-privacy-scan: signal
+    # pub-privacy-scan = UNKNOWN (edge)" after the counts).
+    print(f"pub-privacy-scan {overall} items={len(results)} {counts}")
     # The bus must carry this verdict, not only the report file. When it cannot, the run
     # is UNKNOWN rather than a silent GREEN: the signal keeps its old reading and ages
     # to UNKNOWN on its own, which is the honest state for "we scanned but could not
