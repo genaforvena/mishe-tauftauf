@@ -319,10 +319,14 @@ window and pane.) They live in the inner tmux server, on the socket
 it), and `Ctrl-b [` scrolls. Attach through the `mishe` window of the outer `plants` session,
 or point `tmux -S` at the socket directly.
 
-This plant runs fifteen role windows — one for each of the eight durable areas plus `rust-plan`,
-`operator`, `system1`, `witness`, `discover`, `research-methods` and `novice` — alongside the three shared windows in
-that session below (`chat`, `git`, `wakes`); the `budget` window lives in the outer `plants` session.
-A resting role still has its window; it simply shows no running wake.
+Each role named in `presentation.json` has one window in that session, with the three shared
+windows below them (`chat`, `git`, `wakes`); `tmux -S <socket> list-windows` shows the actual set.
+The `budget` window lives in the outer `plants` session, and [Outer windows](outer-windows.md)
+describes that session's windows. At the time of writing there are fifteen role windows: one for
+each of the eight durable areas plus `rust-plan`, `operator`, `system1`, `witness`, `discover`,
+`research-methods` and `novice`. That list changes when a site seats or drops a role, so prefer
+the session's own window list. A resting role still has its window; it simply shows no running
+wake.
 
 - **Role windows.** Each active or resting role has a window named after the role, with
   two panes stacked vertically. The top pane is the dashboard described above: it redraws
