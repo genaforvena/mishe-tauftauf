@@ -356,6 +356,11 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   the line names the measured count and the span of those rows, for example `5 of last 10 probes
   (14 min) measured`: the minutes come from the five phase-measured probes, not all ten web-good
   probes that supplied the web median.
+  When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms:
+  measured 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl
+  on eth0), one more indented line says `direct WAN path was ~200 ms, so the tunnel is the slow
+  leg`. It separates a tunnel-path problem (sing-box on the router) from an ISP problem, which the
+  measured number alone cannot. It is a past measurement, so it says "was" and gives no "now".
 - `SLOW SINCE`: since when the secure handshake has stayed above 600 ms
   (`SLOW_HANDSHAKE_MS`), counted in whole UTC hours. It walks back from the
   newest hour while each hour's median stays slow; an hour with fewer than three

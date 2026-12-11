@@ -1959,7 +1959,7 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
     sent = (f"reaching the site {conn:.0f} ms{_lookup_part(last)}, secure handshake {hs:.0f} ms, "
             f"rest of page {body:.0f} ms")
     split = _handshake_split(last)
-    note = _slowdown_note(facts)
+    note = _slowdown_note(facts) + _direct_path_clause(hs)
     if usual is None:
         return (f"{sent}; handshake usually UNKNOWN (too few probes: only {baseline_count} baseline rows); "
                 f"last probe {a:.0f} s ago{split}{note}")
@@ -1971,7 +1971,24 @@ def phase_line(data, now=None, facts=None, baseline_data=None):
             f"last probe {a:.0f} s ago{split}{note}")
 
 
-SLOW_HANDSHAKE_MS = 600      # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
+def _direct_path_clause(hs):
+    """The direct-WAN handshake figure beside the measured one, when the tunnel path is clearly slower.
+
+    The tunnel (sing-box on the router) is the usual cause of a slow secure handshake, and a person
+    cannot tell a tunnel regression from an ISP problem by the measured number alone. The direct
+    path was measured read-only from the router (`curl --interface eth0`): 0.15-0.17 s on
+    2026-12-11, 0.086 s on 2026-12-09 (network/direct-vs-tunnel-2026-12-09.md,
+    network/tunnel-handshake-step-2026-12-11.md). Only shown when the measured handshake is at
+    least twice that, so an ordinary probe is not cluttered with a second number; the figure is a
+    past measurement, so the clause says "measured" and gives its order of magnitude, not "now".
+    """
+    if hs < 2 * DIRECT_HANDSHAKE_MS:
+        return ""
+    return f"\n                direct WAN path was ~{DIRECT_HANDSHAKE_MS} ms, so the tunnel is the slow leg"
+
+
+SLOW_HANDSHAKE_MS = 600     # the secure handshake was about 430 ms median in the 3.6-day baseline, but the last 24 h run about 800-900 ms median (cloudflare steady near 910 ms, 2026-12-10); an hour above this is slow
+DIRECT_HANDSHAKE_MS = 200  # direct WAN (eth0) handshake from the router: 0.15-0.17 s on 2026-12-11, 0.086 s on 2026-12-09; the tunnel path is what lifts the figure above this
 SLOW_SINCE_MIN_ROWS = 3      # fewer measured rows in an hour make that hour UNKNOWN, not slow or fast
 
 

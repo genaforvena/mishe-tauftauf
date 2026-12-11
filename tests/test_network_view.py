@@ -1244,6 +1244,16 @@ def test_phase_line_uses_long_retained_handshake_history_for_its_usual_value():
     assert "handshake usually 830 ms" not in line
 
 
+def test_phase_line_names_the_direct_path_only_when_the_tunnel_is_clearly_slower():
+    # The direct WAN handshake was measured at ~0.1-0.2 s from the router; a handshake several times
+    # that is the tunnel leg, and a person cannot tell that from an ISP problem by the number alone.
+    slow = view.phase_line([_fresh_phase_row(70.0, 900.0)])
+    assert f"direct WAN path was ~{view.DIRECT_HANDSHAKE_MS} ms" in slow
+    ordinary = view.phase_line([_fresh_phase_row(70.0, 250.0)])
+    assert "direct WAN path" not in ordinary
+    assert all(len(part) <= 172 for part in slow.split("\n"))
+
+
 def test_phase_line_phases_sum_to_the_page_total():
     line = view.phase_line([_fresh_phase_row(70.0, 900.0)])
     assert "reaching the site 70 ms, secure handshake 830 ms, rest of page 72 ms" in line
