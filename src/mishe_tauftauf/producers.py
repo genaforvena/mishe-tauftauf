@@ -133,6 +133,27 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
         print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
 
+UNIT_START_SLACK_S = 30
+"""Seconds systemd gets beyond a producer's check budget (see :func:`unit_start_timeout`)."""
+
+
+def unit_start_timeout(timeout: float) -> float:
+    """systemd's ``TimeoutStartSec`` for a producer whose check gets ``timeout`` seconds.
+
+    The check budget bounds only the check. Before it, the process starts (interpreter and
+    package import: 0.7-1.6 s measured on a quiet host, more under load) and writes its memory
+    floor (a cgroup write and a ``systemctl show``); after it, the tail writes the signal, the
+    journal and stops the floor guard, which joins its thread for up to two poll intervals.
+    A fixed 30 s slack made those parts share the check's budget: on 2026-12-11 06:45-06:52Z
+    plant-cpu-throttle was killed at 30 s having logged ``done total=26.0s``/``34.1s`` with a
+    0.2-3.4 s check, and audio-listener-coverage at 15 s having logged ``done total=15.3s``
+    with a 0.3 s check. The slack covers a 10 s ``systemctl show`` ceiling, a 4 s guard join
+    and a slow import; it still does not allow the check itself to overrun, because the
+    in-process ``run_bounded`` timeout kills it first and records a failed observation.
+    """
+    return timeout + UNIT_START_SLACK_S
+
+
 def _run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=(),
          green_codes=()) -> int:
     detail = Path(home) / "signals" / f"{name}.detail"
@@ -478,5 +499,6 @@ def load(home, *, python: str, declared=None, register: bool = True) -> list:
         else:
             command = base + ["signal", "run", name, "--timeout", str(timeout), "--red-codes", red,
                               "--unknown-codes", unknown, "--green-codes", green, "--"] + list(item["command"])
-        found.append(units.Producer(name=name, command=command, every_seconds=item["every"], timeout=timeout + 30))
+        found.append(units.Producer(name=name, command=command, every_seconds=item["every"],
+                                    timeout=unit_start_timeout(timeout)))
     return found
