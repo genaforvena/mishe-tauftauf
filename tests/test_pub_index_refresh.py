@@ -70,6 +70,21 @@ def test_listed_posts_are_not_duplicated():
     assert text.count("[One](https://dev.to/u/one)") == 2  # list line and conversation line
 
 
+def test_post_sharing_a_title_with_a_listed_one_is_added():
+    # Mutation: key "listed" on the title -> the second post of a title pair is
+    # never listed, though the account holds both.
+    page = ("- 2026-01-01 — [One](https://dev.to/u/one) — tag\n")
+    articles = [
+        {"title": "One", "url": "https://dev.to/u/one", "published": True,
+         "published_at": "2026-01-01T00:00:00Z", "tag_list": ["tag"]},
+        {"title": "One", "url": "https://dev.to/u/one-again", "published": True,
+         "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag"]},
+    ]
+    text, added = refresh.rebuild(page, articles, COUNTS, "2026-01-05")
+    assert added == 1
+    assert "[One](https://dev.to/u/one-again)" in text
+
+
 def test_conversation_section_is_unchanged():
     # Mutation: rebuild the whole body from data -> the conversation list is lost.
     text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")

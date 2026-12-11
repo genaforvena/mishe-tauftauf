@@ -42,8 +42,8 @@ def _claims():
     return module
 
 
-ENTRY = re.compile(r"^- \d{4}-\d\d-\d\d — \[([^\]]+)\]\(")
-"""One line of the post list."""
+ENTRY = re.compile(r"^- \d{4}-\d\d-\d\d — \[([^\]]+)\]\(([^)]+)\)")
+"""One line of the post list: its title and its URL."""
 
 
 def notice(posts: int, titles: int, threads: int, total: int, reader: int,
@@ -78,14 +78,16 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str) -> tuple[
     readings of ``pub-index-self-claims`` (threads, total, reader, people,
     notices first line and within three).  The list keeps its place and order;
     only missing posts are inserted, sorted by date.
+    A post is listed when its URL is, not its title: two live posts can share
+    one title, and a title-keyed check would never list the second.
     """
     published = [a for a in articles if a.get("published")]
     lines = page.splitlines()
     rows = [i for i, line in enumerate(lines) if line.startswith("- 2026-")]
     if not rows:
         raise ValueError("the page carries no post list to rebuild; refusing to guess")
-    listed = {ENTRY.match(lines[i]).group(1) for i in rows if ENTRY.match(lines[i])}
-    missing = [a for a in published if a.get("title") not in listed]
+    listed = {ENTRY.match(lines[i]).group(2) for i in rows if ENTRY.match(lines[i])}
+    missing = [a for a in published if a.get("url") not in listed]
     entries = [lines[i] for i in rows] + [entry_line(a) for a in missing]
     entries.sort(key=lambda line: line[2:12])
     body = lines[:rows[0]] + entries + lines[rows[-1] + 1:]
