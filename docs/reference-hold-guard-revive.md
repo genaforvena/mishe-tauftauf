@@ -27,10 +27,12 @@ the latch was cleared at 07:07Z.
 The *revive* service uses the guard's *rearm* command, which clears the trip
 latch once its own checks pass (`host_containment.py`, `rearm`). Revive's gate
 for automatic rearm (in `src/mishe_tauftauf/revive.py`) requires two minutes of
-healthy readings and fewer than 24 restores in the past day; an unattended run
-also requires the trip to be at least ten minutes old. Each restore for the same
-reason in the past three hours doubles that age, up to one hour, so a repeating
-fault slows revival without ending it. An emergency latch requires host-side
+healthy readings and fewer than 24 restores in the past day; there is no trip-age
+cooldown, so a young trip revives as soon as that readiness gate passes. Each
+restore for the same reason in the past three hours is still reported on the
+result (`repeating fault: ... its cause is still open`), and the readiness gate
+plus the daily restore budget are what slow a repeating fault, without leaving
+the fleet down for a fixed age. An emergency latch requires host-side
 action. After its own successful rearm, revive starts this plant's producers
 whose last condition evaluation failed on the trip file, except those whose
 timer is still active: those run again within one period on their own, and an
