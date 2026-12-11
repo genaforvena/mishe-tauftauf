@@ -89,21 +89,23 @@ def _plain(name):
 
 
 def wifi_state(home, name, mac=None, now=None):
-    """Whether the router's newest reading lists the device as a Wi-Fi client: ASSOCIATED, ABSENT, or UNKNOWN.
+    """Whether the router's newest successful read lists the device as a Wi-Fi client: ASSOCIATED, ABSENT, or UNKNOWN.
 
     A client matches by its MAC's id (when the device's MAC is known) or by its hostname.
 
     Read from SITE/network/router.jsonl only (no extra SSH). Only a fresh, successful router read counts:
-    a stopped router producer must not explain a silent device with hours-old data. A device associated
-    to Wi-Fi but silent to ARP and ping is asleep or its IP stack is suspended; a device absent from
-    Wi-Fi has left.
+    a stopped router producer must not explain a silent device with hours-old data. A poll the router
+    skipped for its own load limit writes ok=False and lists no clients; deciding from that row would
+    hide a device the poll just before it listed, so the newest successful read decides and the
+    freshness bound is checked against that read's ts. A device associated to Wi-Fi but silent to ARP
+    and ping is asleep or its IP stack is suspended; a device absent from Wi-Fi has left.
     """
     now = time.time() if now is None else now
     rows = nb.decode_router_rows(_read_text(home / "network" / "router.jsonl"))
     if not rows:
         return "UNKNOWN"
-    last = rows[-1]
-    if not last.get("ok") or not 0 <= now - last["ts"] <= ROUTER_STALE_S:
+    last = next((r for r in reversed(rows) if r.get("ok")), None)
+    if last is None or not 0 <= now - last["ts"] <= ROUTER_STALE_S:
         return "UNKNOWN"
     if not isinstance(last.get("clients"), list):
         return "UNKNOWN"

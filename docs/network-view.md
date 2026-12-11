@@ -201,10 +201,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   not answer or its result is unreadable, and names the affected device. When the reading's
   neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says
   `not answering the LAN (no ARP answer)`: the device is asleep or firewalled, not a fault on the
-  router side. When the newest router read does not list that device as a client, it has left the
-  Wi-Fi, and the line says `off the Wi-Fi (not listed by the router) and not answering the LAN`
-  instead: absent from Wi-Fi must not read the same as a powered-on device that
-  dropped ARP. A device that is still associated on Wi-Fi also gets
+  router side. When the newest successful router read does not list that device as a client, it has
+  left the Wi-Fi, and the line says `off the Wi-Fi (not listed by the router) and not answering the
+  LAN` instead: absent from Wi-Fi must not read the same as a powered-on device that
+  dropped ARP. A poll the router skipped for its own load limit (`ok: false`, no client list)
+  does not count as a read: the listing just before it still decides, and its age is measured
+  from its own timestamp. A device that is still associated on Wi-Fi also gets
   `still on Wi-Fi` on the same line, and, when its router counters have not
   moved over the last six reads, gets
   `router counters unchanged over the last 6 reads (associated but not answering; a sleeping device or a dead link can look like this)`.

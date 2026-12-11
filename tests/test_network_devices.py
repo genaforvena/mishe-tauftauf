@@ -224,7 +224,22 @@ class WifiStateTests(unittest.TestCase):
     def test_failed_router_read_is_unknown(self):
         self.assertEqual(self._state(self._row([{"name": "iMac-Rozalia"}], ok=False)), "UNKNOWN")
 
-    def test_newest_row_decides_not_an_older_fresh_one(self):
+    def test_skipped_poll_does_not_hide_the_previous_successful_read(self):
+        # A self-limit skip writes ok=False with no clients; the poll just before listed the device.
+        text = (self._row([{"name": "iMac-Rozalia"}], ts=self.NOW - 120)
+                + self._row(None, ok=False))
+        self.assertEqual(self._state(text), "ASSOCIATED")
+
+    def test_skipped_poll_does_not_make_a_listed_absent_device_look_unknown(self):
+        text = self._row([{"name": "iPhone"}], ts=self.NOW - 120) + self._row(None, ok=False)
+        self.assertEqual(self._state(text), "ABSENT")
+
+    def test_skipped_poll_does_not_revive_a_stale_success(self):
+        text = (self._row([{"name": "iMac-Rozalia"}], ts=self.NOW - devices.ROUTER_STALE_S - 120)
+                + self._row(None, ok=False))
+        self.assertEqual(self._state(text), "UNKNOWN")
+
+    def test_newest_successful_row_decides_not_an_older_fresh_one(self):
         text = self._row([{"name": "iMac-Rozalia"}], ts=self.NOW - 600) + self._row([{"name": "iPhone"}])
         self.assertEqual(self._state(text), "ABSENT")
 
