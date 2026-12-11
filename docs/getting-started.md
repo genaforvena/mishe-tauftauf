@@ -72,9 +72,15 @@ For a fresh site using Claude Code, keep the default and continue to step 4. Rea
 only if you need another engine or ordered routes.
 
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
-that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, write
-`SITE_HOME/engines/ROLE.json` (for example `{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`). Four engines
-exist: `claude`, `omp`, `codex` and `qwen`.
+that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, create
+the settings directory, then write `SITE_HOME/engines/ROLE.json` (for example
+`{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`):
+
+```sh
+mkdir -p "$MISHE_SEED_HOME/engines"
+```
+
+Four engines exist: `claude`, `omp`, `codex` and `qwen`.
 
 To inspect a role's choice, run `mishe view ROLE`. Its header shows the latest routed or
 reported model when available; otherwise it shows the configured engine and model. The
@@ -118,12 +124,14 @@ though the installed units stay in place. `mishe hold off` (step 5) releases it.
 ```sh
 mishe hold on --reason "first install"
 mishe sync --repo "$PWD" --pythonpath "$PWD/src"
-mishe doctor                # exits 0 only when GREEN; RED exits 1 and prints each problem; UNKNOWN exits 3
+mishe doctor --repo "$PWD" --pythonpath "$PWD/src"  # exits 0 only when GREEN; RED exits 1 and prints each problem; UNKNOWN exits 3
 ```
 
-If you synced with a non-default `--unit-dir` or `--prefix` (step 4's multi-plant
-note), pass the same two flags to `doctor`; without them it reads the default
-location and reports every unit missing.
+Give `doctor` the same `--repo` and `--pythonpath` values you gave `sync`, so it
+rebuilds the generated units with the same source paths. If you also synced with
+a non-default `--unit-dir` or `--prefix` (step 4's multi-plant note), pass those
+same flags to `doctor` too; otherwise it reads the default location and reports
+units missing or drift from the generated content.
 
 The doctor prints GREEN when every check passes and RED when a check fails.
 UNKNOWN means a reading could not be taken at all; a missing or stale reading is never GREEN.
