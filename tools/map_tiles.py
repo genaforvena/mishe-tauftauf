@@ -66,6 +66,7 @@ CAMERA_SUPPLY_MIN_HOURS = 24  # fewer retained hours than a day is too thin to c
 CAMERA_SUPPLY_RECENT_WINDOW_S = 24 * 3600
 CAMERA_SUPPLY_RECENT_MIN_HOURS = 12  # at least half a day of rows before showing a 24h share
 CAMERA_SUPPLY_GAP_PCT = 50    # a room that delivered fewer than half its expected captures is named
+CAMERA_SUPPLY_NIGHT = (22, 9)  # the band split; not the map's night prior window (21-05Z)
 CAMERA_SUPPLY_TAIL_BYTES = 512 * 1024  # a week of rows is ~112 KiB; four times that, never the whole store
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
@@ -1834,12 +1835,14 @@ def _supply_band(hour, t):
         h = time.gmtime(t).tm_hour
     if h is None or not 0 <= h <= 23:
         return None
-    return "night" if (h >= 22 or h < 9) else "day"
+    start, end = CAMERA_SUPPLY_NIGHT
+    return "night" if (h >= start or h < end) else "day"
 
 
 def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
     """Summarize camera delivery over a complete window, using counts only."""
-    prefix = "camera supply %s" % window_name
+    start, end = CAMERA_SUPPLY_NIGHT
+    prefix = "camera supply %s (night %02d-%02dZ)" % (window_name, start, end)
     supply, info = _camera_supply(site, now, window_s, min_hours, window_name)
     if supply is None:
         return prefix + " " + info
@@ -1877,8 +1880,10 @@ def camera_supply_line(site, now):
     A frame line only says when the newest picture arrived, and the attempt line only the newest
     try, so a room whose camera fails for hours every day looks like a momentary fault. This line
     reads the retained hourly store (counts only, never frames) and names a room whose standing
-    delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, when the
-    Mac sleeps) and day, so a room at 43% overall is not read as equally broken around the clock.
+    delivery is below CAMERA_SUPPLY_GAP_PCT. Each room is also split into night (22-09Z, printed in
+    the line) and day, so a room at 43% overall is not read as equally broken around the clock. The
+    band is a fixed hour split, not the map's night prior window (21-05Z), and it does not claim why
+    the night share is lower: the attempt records only say the host did not answer.
     A named gap says how its lost frames split between unavailable (the camera or its host did not
     answer: reachability) and blind (the lens saw nothing usable: aim, cover, darkness), because
     the two point at different repairs. Missing or thin data stays UNKNOWN.

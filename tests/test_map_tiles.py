@@ -1592,10 +1592,20 @@ def test_camera_supply_separates_a_night_only_gap(tmp_path):
     assert "(night) captured" in line
 
 
+def test_supply_band_night_hours_are_the_printed_ones():
+    # The line prints the band as night 22-09Z; the split must agree with it at both edges,
+    # and it is deliberately not the map's night prior window (21-05Z).
+    assert mt.CAMERA_SUPPLY_NIGHT == (22, 9)
+    for hour, want in (("22", "night"), ("23", "night"), ("00", "night"), ("08", "night"),
+                       ("09", "day"), ("12", "day"), ("21", "day")):
+        assert mt._supply_band("2026-11-13T%s:00Z" % hour, None) == want
+    assert mt.NIGHT_WINDOW != mt.CAMERA_SUPPLY_NIGHT
+
+
 def test_camera_supply_recent_line_shows_a_short_term_gap_separately(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
     line = mt.camera_supply_recent_line(site, NOW)
-    assert line.startswith("camera supply 24h:")
+    assert line.startswith("camera supply 24h (night 22-09Z):")
     assert "bedroom (day) captured" in line
     assert "bedroom (night) captured" in line
     assert "living room (day) 100%" in line
