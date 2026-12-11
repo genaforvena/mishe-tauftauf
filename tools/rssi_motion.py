@@ -314,11 +314,15 @@ def summary(res):
 
 
 def aggregate_line(results):
-    """The one line the duty prints: the phone vantage, and the router-station verdict when it is the only current read."""
+    """The one line the duty prints: the phone vantage, and the router-station verdict when it is the only current read.
+
+    The router-station clause carries its own numbers: the signal keeps only this line as the
+    UNKNOWN cause, so without them a reader (or a disposition) sees a verdict with no evidence.
+    """
     phone, router = results["redmi10"], results["router-station"]
     line = summary(phone)
     if phone["state"] == "UNKNOWN" and router["state"] != "UNKNOWN":
-        line += f" | router-station vantage is current: {router['state']} (its line follows)"
+        line += f" | router-station vantage is current: {summary(router)} (its line follows)"
     return line
 
 

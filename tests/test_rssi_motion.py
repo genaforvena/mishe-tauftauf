@@ -219,15 +219,22 @@ def test_router_archive_keeps_each_poll_once_and_only_the_named_client(tmp_path)
     assert newest == T0 + 900
 
 
-def test_aggregate_line_names_the_current_router_verdict_when_phone_is_unknown():
+def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_phone_is_unknown():
     m = rm
     phone = {"state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
-    router = {"state": "SIGNAL", "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.6, "level_dev": 0.5},
+    router = {"state": "SIGNAL", "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.64, "level_dev": 0.5},
                                            "p_shift_null": {"std": 0.04}, "best_variance_feature": "std",
                                            "joined": 80, "active": 9}}
     line = m.aggregate_line({"redmi10": phone, "router-station": router})
     assert line.startswith("rssi-motion: UNKNOWN newest RSSI row is 999 s old")
-    assert "router-station vantage is current: SIGNAL" in line
+    # The signal keeps only this line as the UNKNOWN cause, so the router verdict must carry its
+    # evidence (auc, p, buckets), not just the word SIGNAL.
+    assert ("| router-station vantage is current: rssi-motion: SIGNAL house auc step 0.6 std 0.64 "
+            "level 0.5, p 0.04 vs day-shift null, 80 buckets, 9 active (its line follows)") in line
+    # A router summary with no usable auc is named as UNKNOWN with its own reason, never as a verdict.
+    thin = {"state": "SIGNAL", "house": {"reason": "too few joined buckets"}}
+    assert "router-station vantage is current: rssi-motion: UNKNOWN too few joined buckets" in \
+        m.aggregate_line({"redmi10": phone, "router-station": thin})
     # when the phone vantage is current, the line is only its own summary
     fresh = dict(router, state="NO_SIGNAL")
     phone_ok = {"state": "NO_SIGNAL", "house": router["house"]}
