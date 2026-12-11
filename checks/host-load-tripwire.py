@@ -41,29 +41,64 @@ def read_available_kb(proc: str) -> int | None:
     return None
 
 
-def read_some_avg10(proc: str, resource: str) -> float | None:
-    """`some avg10` of /proc/pressure/<resource>, or None when it cannot be read."""
+
+def read_some(proc: str, resource: str) -> tuple[float, float] | None:
+    """(`some avg10`, `some avg60`) of /proc/pressure/<resource>, or None when unreadable.
+
+    avg10 is a 10 s half-life average, so it holds a trip for tens of seconds after the
+    load stops and misses a 2 s spike entirely. avg60 moves far slower: avg60 well below
+    avg10 means a burst that is already fading, avg60 at or above avg10 means pressure
+    that is still rising or holding. Only avg10 decides the verdict.
+    """
+    values: dict[str, float] = {}
     try:
         with open(os.path.join(proc, "pressure", resource), encoding="utf-8") as handle:
             for line in handle:
                 if line.startswith("some "):
                     for field in line.split():
-                        if field.startswith("avg10="):
-                            return float(field.split("=", 1)[1])
+                        key, _, value = field.partition("=")
+                        if key in ("avg10", "avg60"):
+                            values[key] = float(value)
     except (OSError, ValueError):
         return None
-    return None
+    if "avg10" not in values:
+        return None
+    return values["avg10"], values.get("avg60", float("nan"))
+
+
+def _psi(value: float | None, avg60: float, label: str) -> str | None:
+    """`IO PSI some avg10 5.5 avg60 3.9`, or None when avg10 is unreadable."""
+    if value is None:
+        return None
+    trend = "" if avg60 != avg60 else f" avg60 {avg60:g}"
+    return f"{label} avg10 {value:g}{trend}"
 
 
 def verdict(proc: str) -> tuple[int, str]:
     available = read_available_kb(proc)
-    io_avg10 = read_some_avg10(proc, "io")
-    mem_avg10 = read_some_avg10(proc, "memory")
-    return judge(available, io_avg10, mem_avg10)
+    io = read_some(proc, "io")
+    mem = read_some(proc, "memory")
+    return _judge(available, io, mem)
+
 
 
 def judge(available: int | None, io_avg10: float | None, mem_avg10: float | None) -> tuple[int, str]:
-    """The verdict for readings taken at one moment; `verdict` reads them from `proc`."""
+    """The verdict for readings taken at one moment, avg10 only; `verdict` reads `proc`."""
+    return _judge(available, None if io_avg10 is None else (io_avg10, float("nan")),
+                  None if mem_avg10 is None else (mem_avg10, float("nan")))
+
+
+def _judge(available: int | None, io: tuple[float, float] | None,
+           mem: tuple[float, float] | None) -> tuple[int, str]:
+    """The verdict for (avg10, avg60) pressure readings; only avg10 decides a limit.
+
+    avg10 is the number the person needs, but it is a 10 s half-life average: it holds a
+    trip for tens of seconds after the load stops and misses a 2 s spike. avg60 is printed
+    beside it so a reader can tell a fading burst (avg60 far below avg10) from pressure
+    still holding or rising (avg60 near or above avg10). It never changes the verdict.
+    """
+    io_avg10, io_avg60 = io if io is not None else (None, float("nan"))
+    mem_avg10, mem_avg60 = mem if mem is not None else (None, float("nan"))
     reasons = []
     if available is not None and available < MIN_AVAILABLE_KB:
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
@@ -84,8 +119,8 @@ def judge(available: int | None, io_avg10: float | None, mem_avg10: float | None
         item
         for item in (
             f"MemAvailable {available / 1048576:.1f} GB" if available is not None else None,
-            f"IO PSI some avg10 {io_avg10:g}" if io_avg10 is not None else None,
-            f"memory PSI some avg10 {mem_avg10:g}" if mem_avg10 is not None else None,
+            _psi(io_avg10, io_avg60, "IO PSI some"),
+            _psi(mem_avg10, mem_avg60, "memory PSI some"),
         )
         if item is not None
     )
@@ -206,10 +241,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="seconds between the two I/O counters (0 disables attribution)")
     args = parser.parse_args(argv)
     available = read_available_kb(args.proc)
-    mem_avg10 = read_some_avg10(args.proc, "memory")
-    io_avg10 = read_some_avg10(args.proc, "io")
+    io = read_some(args.proc, "io")
+    mem = read_some(args.proc, "memory")
     attribution = ""
-    code, line = judge(available, io_avg10, mem_avg10)
+    code, line = _judge(available, io, mem)
     if code == RED and args.sample > 0:
         # Sample first, then re-read the pressure: a reading taken before the window
         # describes a moment the named reader may not have been running (the 2026-12-10
@@ -218,8 +253,8 @@ def main(argv: list[str] | None = None) -> int:
         if before:
             time.sleep(args.sample)
             after = process_io(args.proc)
-            io_avg10 = read_some_avg10(args.proc, "io")
-            code, line = judge(read_available_kb(args.proc), io_avg10, read_some_avg10(args.proc, "memory"))
+            io = read_some(args.proc, "io")
+            code, line = _judge(read_available_kb(args.proc), io, read_some(args.proc, "memory"))
             attribution = top_io(args.proc, before, after, args.sample)
     print(f"host-load-tripwire: {line}{attribution}")
     return code

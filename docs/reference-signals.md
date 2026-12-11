@@ -55,7 +55,11 @@ This plant also declares two site-specific readings for load headroom:
 swapping) is below 6 GB, IO PSI `some avg10` is above 15 (the percentage of
 the last ten seconds when at least one task was stalled waiting for I/O), or memory PSI
 `some avg10` is at or above 10 (stalled on memory reclaim; added 2026-12-11 after a
-Qwen4 load reached 10.05 with 3.9 GB available). A reading it cannot take is
+Qwen4 load reached 10.05 with 3.9 GB available). The line prints `avg60`
+beside each PSI `avg10` but only `avg10` decides the verdict: `avg10` is a
+ten-second half-life average, so it lingers after the load stops and misses a
+two-second spike, while `avg60` far below it means a fading burst and `avg60`
+near or above it means pressure still holding or rising. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
 unreadable one. When the initial reading is RED and a process sample is
 available, it samples per-process block I/O from `/proc/<pid>/io` for a few

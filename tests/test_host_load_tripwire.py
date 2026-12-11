@@ -8,14 +8,35 @@ tw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tw)
 
 
-def fake_proc(tmp_path, available_kb, io_avg10, mem_avg10=0.07):
-    (tmp_path / "pressure").mkdir(exist_ok=True)
+def fake_proc(tmp_path, available_kb, io_avg10, mem_avg10=0.07, io_avg60=1.00, mem_avg60=0.00):
+    (tmp_path / "pressure").mkdir(parents=True, exist_ok=True)
     (tmp_path / "meminfo").write_text(f"MemTotal:  32787668 kB\nMemAvailable:  {available_kb} kB\n")
     (tmp_path / "pressure" / "io").write_text(
-        f"some avg10={io_avg10:.2f} avg60=1.00 avg300=1.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+        f"some avg10={io_avg10:.2f} avg60={io_avg60:.2f} avg300=1.00 total=1\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
     (tmp_path / "pressure" / "memory").write_text(
-        f"some avg10={mem_avg10:.2f} avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+        f"some avg10={mem_avg10:.2f} avg60={mem_avg60:.2f} avg300=0.00 total=1\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
     return str(tmp_path)
+
+
+def test_summary_prints_avg60_beside_avg10_without_changing_the_verdict(tmp_path):
+    # avg10 is a 10 s half-life average: a fading burst shows avg60 far below avg10, a
+    # holding one shows avg60 near it. Either way only avg10 decides the verdict.
+    fading = fake_proc(tmp_path / "fading", 24 * 1024 * 1024, 12.0, io_avg60=2.0)
+    holding = fake_proc(tmp_path / "holding", 24 * 1024 * 1024, 12.0, io_avg60=11.5)
+    for proc in (fading, holding):
+        code, line = tw.verdict(proc)
+        assert code == tw.GREEN
+    assert "IO PSI some avg10 12 avg60 2" in tw.verdict(fading)[1]
+    assert "IO PSI some avg10 12 avg60 11.5" in tw.verdict(holding)[1]
+
+
+def test_avg60_alone_never_trips(tmp_path):
+    # A long 60 s average above the limit with a quiet 10 s window is a past, not current, stall.
+    code, line = tw.verdict(fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, io_avg60=30.0, mem_avg60=20.0))
+    assert code == tw.GREEN
+    assert "avg60 30" in line
 
 
 def test_quiet_host_is_green(tmp_path):
