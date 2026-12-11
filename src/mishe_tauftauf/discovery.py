@@ -4996,18 +4996,27 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     wall_by_role: dict[str, list[datetime]] = {}
     for ots, orole in outcomes:
         wall_by_role.setdefault(orole, []).append(ots)
+    # Each reply credits at most one DM: two requests between the same pair
+    # must be answered twice, or the second reads open. dms is in tape order,
+    # so a per-pair cursor consumes replies oldest-first.
+    reply_cursor: dict[tuple[str, str], int] = {}
     reply_n = seq_n = credit_only_n = wall_only_n = wall_cited_n = dispositioned = stall_n = 0
     ages: list[float] = []
     open_ages: list[tuple[float, str]] = []
     for ts, sender, target, seq in dms:
         disp_time = None
         has_reply = has_seq = has_wall = False
-        times = pair_dms.get((target, sender))
+        pair = (target, sender)
+        times = pair_dms.get(pair)
         if times:
-            idx = bisect.bisect_right(times, ts)
-            if idx < len(times):
+            i = reply_cursor.get(pair, 0)
+            while i < len(times) and times[i] <= ts:
+                i += 1
+            if i < len(times):
                 has_reply = True
-                disp_time = times[idx]
+                disp_time = times[i]
+                i += 1
+            reply_cursor[pair] = i
         seq_re = re.compile(rf"(?<!\d){seq}(?!\d)")
         role_times, role_bodies = seq_by_role.get(target, ([], []))
         if role_times:

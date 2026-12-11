@@ -2495,6 +2495,37 @@ def test_dm_disposition_age_reply_to_third_party_does_not_disposition(tmp_path):
     assert result["stall"] == 2
     assert result["oldest_open"] == "genome:5h30m"
 
+def test_dm_disposition_age_one_reply_credits_one_dm(tmp_path):
+    """Two requests between the same pair need two replies to both close.
+
+    A single reply used to be credited to every earlier DM of the pair, so a
+    second unanswered request read dispositioned and the stall hid it.
+    """
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    entries = [
+        (1, "2026-10-06T12:30:00Z", "health", "[dm] to=genome\n# first ask\n"),
+        (2, "2026-10-06T12:45:00Z", "health", "[dm] to=genome\n# second ask\n"),
+        (3, "2026-10-06T13:00:00Z", "genome", "[dm] to=health\n# one answer\n"),
+    ]
+    (home / "chat.log").write_bytes(
+        b"".join(_tape_entry(seq, ts, src, body) for seq, ts, src, body in entries))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    # Three addressed DMs: the two asks and genome's answer to health.
+    assert result["dms"] == 3
+    assert result["reply_edge"] == 1
+    # Only the first ask is answered; the second ask and genome's own DM to
+    # health stay open. Before the fix the single answer also closed the
+    # second ask (reply_edge=2).
+    assert result["dispositioned"] == 1
+    assert result["open"] == 2
+    assert result["stall"] == 2
+    assert result["oldest_open"] == "genome:5h15m"
+
+
 
 def test_dm_disposition_age_missing_tape(tmp_path):
     result = discovery._coord_dm_disposition_age(tmp_path / "site", now=_dm_now())
