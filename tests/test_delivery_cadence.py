@@ -86,15 +86,22 @@ def test_check_failed_promotion_of_head_authorizes_a_retry_only_after_the_bound(
 def test_check_failed_retry_stops_after_the_attempt_budget(tmp_path):
     releases = tmp_path / "work" / "releases"
     releases.mkdir(parents=True)
-    for index, created in enumerate((9800.0, 9900.0), start=1):
-        (releases / f"{HEAD}-{index}.json").write_text(
-            json.dumps({"sha": HEAD, "phase": "check-failed", "created_at": created}))
-    # One failure: a retry is authorized once it is old enough.
+    first = releases / f"{HEAD}-1.json"
+    first.write_text(json.dumps({"sha": HEAD, "phase": "check-failed", "created_at": 9800.0}))
+    # The default budget allows one re-check after the failure is old enough.
+    assert cadence.CHECK_FAILED_ATTEMPTS == 1
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9700.0, 10100.0,
+                                                  retry=100) is True
+
+    # A second failed check is deterministic, so the default budget leaves it.
+    second = releases / f"{HEAD}-2.json"
+    second.write_text(json.dumps({"sha": HEAD, "phase": "check-failed", "created_at": 9900.0}))
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9700.0, 10100.0,
+                                                  retry=100) is False
+
+    # A deliberately larger budget still has the documented count semantics.
     assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9700.0, 10100.0,
                                                   retry=100, attempts=2) is True
-    # Two failures of the same sha: deterministic, so the cadence leaves it.
-    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9700.0, 10100.0,
-                                                  retry=100, attempts=1) is False
 
 
 def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, capsys):

@@ -82,7 +82,7 @@ that whole time with nothing re-checking the failed sha.
 """
 
 
-CHECK_FAILED_ATTEMPTS = 2
+CHECK_FAILED_ATTEMPTS = 1
 """How many check-failed promotions of one sha the cadence retries before leaving it.
 
 A defect fixed minutes later (2026-12-11: ``eac833aa`` failed on a parsing
@@ -103,9 +103,11 @@ def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, n
     (measured 2026-12-11: ``eac833aa`` failed at 13:58Z on a parsing boundary moved
     out at 13:59Z; nothing re-checked that sha and pin-delivery stayed RED until
     the next promotion). The retry is bounded twice: by ``retry`` seconds since the
-    failure and by ``attempts`` check-failed records for HEAD, so a deterministic
-    failure stops after one re-check. Only the newest record for HEAD counts, so a
-    later attempt supersedes an older failure.
+    failure and by ``attempts`` check-failed records for HEAD. Since the current
+    failed record is included in that count, a budget of one allows exactly one
+    re-check and then stops on a second failure. Only the newest record for HEAD
+    determines whether a retry is eligible, so a later successful attempt
+    supersedes an older failure.
     """
     directory = home / "work" / "releases"
     try:
