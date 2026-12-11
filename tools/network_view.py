@@ -2420,8 +2420,10 @@ def endpoint_rtt_rows(path=None):
     return out
 
 
-def endpoint_rtt_line(rtt_rows, now=None):
-    """PAPERVPN ENDPOINT in plain words: the newest round trip per endpoint with its age; UNKNOWN when stale or absent."""
+def endpoint_rtt_line(rtt_rows, now=None, guard_holding=False):
+    """PAPERVPN ENDPOINT in plain words: the newest round trip per endpoint with its age; UNKNOWN when stale or absent.
+
+    A stale reading while the host guard holds the router units back is named as such, not as a network fault."""
     import calendar
     now = time.time() if now is None else now
     latest = {}
@@ -2438,7 +2440,8 @@ def endpoint_rtt_line(rtt_rows, now=None):
     for target, (ts, row) in sorted(latest.items(), key=lambda kv: str(kv[0])):
         age_s = now - ts
         if age_s > ENDPOINT_RTT_MAX_AGE_S:
-            parts.append(f"{target} UNKNOWN (last reading {age_s / 3600:.0f} h old)")
+            held = "held back by the host guard; " if guard_holding else ""
+            parts.append(f"{target} UNKNOWN ({held}last reading {age_s / 3600:.0f} h old)")
             continue
         avg = row.get("avg_ms")
         loss = row.get("loss")
@@ -2618,7 +2621,10 @@ def draw():
     out.append("")
     out.append("  SPEED         " + speed_line(nb_speed_rows()))
     out.append("  UPLOAD        " + speed_up_line(nb_speed_up_rows()))
-    out.append("  PAPERVPN END  " + endpoint_rtt_line(endpoint_rtt_rows()) + "   (router eth0 ping, read-only)")
+    guard_now = guard_line()
+    guard_holding = guard_now.startswith(("TRIPPED", "TRIP RECORD"))
+    out.append("  PAPERVPN END  " + endpoint_rtt_line(endpoint_rtt_rows(), guard_holding=guard_holding)
+               + "   (router eth0 ping, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
     out.extend(outage_lines(data, containment_pause))

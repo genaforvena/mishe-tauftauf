@@ -53,3 +53,13 @@ def test_bad_rows_are_skipped_and_missing_file_is_empty(tmp_path):
     p = tmp_path / "rtt.jsonl"
     p.write_text('not json\n{"at": "bad", "target": "x"}\n')
     assert view.endpoint_rtt_line(view.endpoint_rtt_rows(p), NOW).startswith("UNKNOWN (no endpoint")
+
+
+def test_stale_reading_under_guard_trip_is_named_as_guard_hold():
+    rows = [{"at": "2026-12-11T09:23Z", "avg_ms": 26.8, "loss": 0.0, "target": "144.225.67.208"}]
+    now = calendar.timegm(time.strptime("2026-12-11T13:00Z", "%Y-%m-%dT%H:%MZ"))
+    line = view.endpoint_rtt_line(rows, now, guard_holding=True)
+    assert "held back by the host guard" in line
+    assert "UNKNOWN" in line
+    plain = view.endpoint_rtt_line(rows, now, guard_holding=False)
+    assert "held back" not in plain and "last reading" in plain
