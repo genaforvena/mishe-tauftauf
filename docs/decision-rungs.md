@@ -168,6 +168,14 @@ across the paired rows (exact permutation null, with its one-sided p). The basel
 label, so raw agreement flatters the offer. A handful of pairings by a few minds is a small sample to keep growing, not calibration, and a low p
 value is a reason to gather more pairings, not to move the threshold on its own.
 
+On 2026-12-11 a mind paired every post-cutoff escalation (75 rows): 56 agree with the offer, 36.2 expected by chance (exact p 3.7e-06). The
+agreement is not uniform across the offer. Offered `ordinary`, 43 of 44 agree; offered `dispatch-path`, 9 of 11. Offered `routine`, 2 of 12
+agree, and offered `delivery-path`, 1 of 7: minds answered `ordinary` instead (9 of the 12 `routine` offers, 4 of the 7 `delivery-path` offers).
+So the offer carries signal where it names product code or dispatch, and the residual's weak spot is over-calling a commit `routine` or
+`delivery-path`. That is a problem with the criteria text or the model's reading of it, not evidence to lower the threshold: every one of
+those offers sat below 0.7, so they escalated and a mind decided them, which is the designed path. A threshold change would need disagreements
+at high offered confidence, and there are none yet.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.
@@ -196,10 +204,10 @@ scored rows had a later fix or revert on the same paths, how many are still resi
 many of the rows a mind paired with a final label agree with the model's offer. This
 is the rule rung's delayed saving, which the candidate pass cannot see because escalation rows
 carry no model label, plus the same paired-agreement count the evidence check reports. On
-2026-12-11: 159 settled, 24 of 152 scored followed (0.16), 228 residual, 17 of 21 paired rows
-agreeing; the whole-ledger followed rate of settled `system1` rows was 0.16 and of
-`system0` rows 0.14. A rule does not only take the easy commits, so the line is evidence for
-review, not a reason to add one.
+2026-12-11 after pairing every escalation: 159 settled, 24 of 152 scored followed (0.16), 228
+residual, 56 of 75 paired rows agreeing; the whole-ledger followed rate of settled `system1` rows
+was 0.16 and of `system0` rows 0.14. A rule does not only take the easy commits, so the line is
+evidence for review, not a reason to add one.
 
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
