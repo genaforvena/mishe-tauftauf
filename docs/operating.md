@@ -208,11 +208,12 @@ boot-guard hold survive both and resume only through `hold off`.
   that dirtied it has moved on. It also names the live units that hold the
   slice's reclaim, and a leaf at 80% of its high whose reclaim has fired, with
   its share, remaining headroom and its anon/file split from `memory.stat`, so
-  a unit pinned at its cap is told apart from one merely large, and a unit
-  pinned by reclaimable page cache from one whose working set really exceeds
-  its cap (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon
-  481MiB and file 1083MiB, reclaim climbing ~170/s). It is stateless — each
-  run decides from the window. Exit 0 is not
+  the share and reclaim event distinguish a pressured leaf from one merely
+  large. The split shows its memory composition, but does not by itself say
+  whether the file memory is reclaimable or the working set exceeds the cap
+  (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon 481MiB and
+  file 1083MiB, reclaim climbing ~170/s). It is stateless — each run decides
+  from the window. Exit 0 is not
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
