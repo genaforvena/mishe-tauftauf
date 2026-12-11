@@ -177,6 +177,16 @@ the attribute chain is followed to its root, the name the import binds, and a ne
 definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
 imports and docstring).
 
+One excerpt is capped at `CONTEXT_EXCERPT_BYTES` (256 000, raised from 64 000):
+an oversized entry is reduced to its imports, header and the statements that
+define or name a wanted name, and only a reduction still above the cap is
+hard-cut and named in `truncated`. At 64 000 a 415 KB submodule the patch
+imported was cut to 64 KB and its review came back `unknown` naming the
+definitions it could not see (716afa9d, 2026-12-11), while the request used
+877 737 of 1 750 000 bytes; at 256 000 the same request is 1 076 388 bytes with
+nothing truncated. `CONTEXT_TOTAL_BYTES` (640 000) stays the backstop when
+many entries are large.
+
 Each changed name's call sites are sent as bounded windows (two lines either
 side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). Across all
 changed names at most `CALLER_TOTAL_SITES` (600) windows are kept: the total is

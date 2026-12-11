@@ -349,7 +349,7 @@ def prepare(home, identity, paths, base=None):
 # a reviewer that cannot see a caller answers unknown. So each name the patch
 # imports from the package is sent as its definition, and each changed
 # definition is sent as bounded windows around its call sites.
-CONTEXT_EXCERPT_BYTES = 64_000  # at 12 000 twelve call-path modules were cut; at 48 000 wall.py still was
+CONTEXT_EXCERPT_BYTES = 256_000  # at 12 000 twelve call-path modules were cut; at 48 000 wall.py still was; at 64 000 the 415 KB discovery.py was hard-cut and 716afa9d came back unknown; 256 000 fits it reduced (255,250 bytes, request 1,076,388 of 1,750,000)
 CONTEXT_TOTAL_BYTES = 640_000  # 7b705c2e's full context measured 565 KB with every entry whole
 MAX_REVIEW_REQUEST_BYTES = 1_750_000
 # Changed files at or below this size also carry their after-text next to the diff.

@@ -1641,7 +1641,8 @@ def test_oversized_module_docstring_is_named_not_filling_the_excerpt(tmp_path):
     pkg = root / "src" / "mishe_tauftauf"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("")
-    doc = '"""Scans.\n\n' + "\n".join("doc line %d %s" % (i, "x" * 200) for i in range(400)) + '\n"""\n'
+    lines = wall_patch.CONTEXT_EXCERPT_BYTES // 200 + 100  # comfortably over the cap, whatever it is
+    doc = '"""Scans.\n\n' + "\n".join("doc line %d %s" % (i, "x" * 200) for i in range(lines)) + '\n"""\n'
     (pkg / "discovery.py").write_text(doc + "def scan(home):\n    return home\n")
     patched = "from . import discovery\nX = discovery.scan('/tmp')\n"
     (pkg / "patched.py").write_text(patched)
