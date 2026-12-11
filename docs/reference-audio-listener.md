@@ -45,6 +45,14 @@ behind the oldest queued segment is dropped and counted. Dropped audio is not co
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
 not GREEN, when its heartbeat is missing, stale or stopped.
 
+The status file names the capture `device` and, while capture keeps failing, the last
+`capture_error` line from arecord. A RESTARTING state with a rising restart count and
+`captured_s` 0 is a deaf listener, not a busy one: on 2026-12-11 the unit asked for
+`plughw:0,0`, no card 0 existed, and the suppressed arecord stderr hid the open error for
+hours. The default device is the stable card name `plughw:CARD=Camera,DEV=0` (the USB
+camera that is the living-room microphone); a card *number* moves when another sound card
+appears.
+
 Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
 stopped listener is never counted as listening. The status file reports the suspended seconds
 separately. For fresh listening status, the household line includes how many minutes a stop held
