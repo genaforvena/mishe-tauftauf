@@ -135,7 +135,7 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
 
 from . import arm as _arm, wake as _wake
 
-UNIT_START_SLACK_S = 10 + 4 + 16 + _wake.LEDGER_LOCK_WAIT_SECONDS + _arm.LOCK_WAIT_SECONDS
+UNIT_START_SLACK_S = int(10 + 4 + 16 + _wake.LEDGER_LOCK_WAIT_SECONDS + _arm.LOCK_WAIT_SECONDS)
 """Seconds systemd gets beyond a producer's check budget: 10 s for a ``systemctl show``/cgroup
 write, 4 s for the floor guard's join (two 2 s poll intervals), 16 s for a slow interpreter and
 package import under load (0.7-1.6 s measured quiet), plus the two bounded lock waits the arm path
