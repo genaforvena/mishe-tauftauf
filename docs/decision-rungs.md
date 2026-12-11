@@ -370,18 +370,23 @@ It reads the whole ledger, not the window, because an outcome is only filled aft
 has elapsed. The source is part of the key because a label is not one rung: `dispatch-path` is
 offered by a path rule and by the model, and a pooled group would mix two rungs' answers. An
 escalation has no label of its own, so its group names the label a mind settled it with, or
-`escalate:unsettled` while none has; the settled groups are small (2026-12-11: `dispatch-path` 2 of 6
-followed, `ordinary` 3 of 27, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 310 unsettled,
-so they are read as a growing sample, never as the rung's rate. Read
-2026-12-11 over the scored rows, the rungs are close: `system0` 0.133 (215 of 1,622), `system1`
-0.154 (64 of 416) and `escalate` 0.099 (34 of 345), with `system1` against `system0` at z 1.1, so no
-rung's answer is measurably better than another's on this proxy yet. These groups are descriptive,
-not confidence calibration: they do not split rows by confidence. The separate confidence-band
-comparison below asks whether follow-up rates rise with confidence. Read 2026-12-11 over 415 aged
-decided rows, the decided rows below 0.85 confidence had a follow-up rate of 0.11 and those at or
-above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37) and `delivery-path` not
-at all (0.22 vs 0.18); the exact-confidence buckets hold 6 to 48 rows each, so that gap is a weak
-signal and the 0.7 threshold stays as it is.
+`escalate:unsettled` while none has; the settled groups remain small (2026-12-11: `dispatch-path` 2 of 6
+followed, `ordinary` 3 of 29, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 312 unsettled,
+so they are read as a growing sample, never as the rung's rate. Read 2026-12-11 over scored rows,
+`system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349);
+the label-stratified `system1` versus `system0` score is still near zero (z about -1.4), so this weak
+fix-or-revert proxy does not show one rung's answer is better. These groups are descriptive, not
+confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
+commits gives the same caution: excluding commits attributed to `senses`, System 0 versus System 1
+has z 0.53 across the one-, two-, and three-or-more-path strata (followed/rows: 0/17, 6/52, 12/46
+versus 0/9, 3/73, 13/103). With all roles included the adjusted z is -3.44, showing how strongly
+the aggregate is affected by role mix; 41 scored ordinary rows have no `Mishe-Role` trailer and
+remain in the unattributed group. No rung change is supported by this comparison. The separate
+confidence-band comparison below asks whether follow-up rates rise with confidence. Read 2026-12-11
+over 415 aged decided rows, the decided rows below 0.85 confidence had a follow-up rate of 0.11 and
+those at or above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37) and
+`delivery-path` not at all (0.22 vs 0.18); the exact-confidence buckets hold 6 to 48 rows each, so
+that gap is a weak signal and the 0.7 threshold stays as it is.
 
 Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
 1,094 rows) is 942 `system0`, 88 `system1` and 64 `escalate`:
