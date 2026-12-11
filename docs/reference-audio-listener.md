@@ -28,6 +28,18 @@ the text, or send with `--send`) and `purge` for a manual run. The delivery
 signal `text-around-us-delivery` is OK only when the day was delivered,
 UNKNOWN otherwise, so it never reads GREEN without delivery.
 
+The listener only hears; the answering is separate. `tools/household_call_watcher.py`
+answers a spoken call to Mishe and nothing else: it reads the recent `HINT` rows, strips the
+hint word, and answers only a short one-clause request it can (time, where people are, a
+greeting, small talk). A stop word sets the quiet flag for the whole room. Ordinary
+conversation and media are marked handled and left alone, and the responder's own gates
+(quiet flag, the speaking lock, playback on the Note3) still decide whether a reply is
+spoken. Its `replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as
+a fresh call by the same rules, with the last window of the real transcript appended as
+context and no sound; it never writes the handled state, so a replayed row cannot retire a
+live call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
+which crosses midnight and leaves out a row it cannot place rather than guessing its time.
+
 Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
