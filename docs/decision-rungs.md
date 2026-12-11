@@ -485,8 +485,10 @@ paths (`system1_verdict`, `checks_or_tests_only`); docs, tests and detector-only
 commits do not wake it (2026-11-21: 24 raw wakes in 4 h, all docs-only, all
 verified 'no rung impact'; 2026-12-08: 83 of 513 commits in 7 days were
 checks/tests-only, and `checks/` counts as the `tools` area, so area alone woke
-system1 for every detector edit). A commit without a path list is judged by area
-alone.
+system1 for every detector edit). Re-read 2026-12-11 over the commits after
+that exclusion landed: 124 of 375 were still checks/tests-only, so the rule
+removed a real share, not a vanished one. A commit without a path list is
+judged by area alone.
 
 The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the
 current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader
