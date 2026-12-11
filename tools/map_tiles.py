@@ -1612,10 +1612,14 @@ def learned_prior_line(site, now):
         else:
             verdict = ("%dh clear the hour gates, but the aggregate's adoption is UNKNOWN: none in use"
                        % clears)
-    if adopted is False and aggregate_days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS:
-        # The day count is met here; the night gate is held back by its Brier,
-        # so "need 20d" would name a gate the night already passes.
-        gate_text = "days met, Brier not beaten"
+    if aggregate_days >= LEARNED_PRIOR_MIN_HELDOUT_DAYS:
+        # The day count is met here, so "need 20d" would name a gate the night
+        # already passes whatever the adoption verdict: an adopted room can still
+        # be short of held-out hours (the hour gates need both counts), and a
+        # refused one is held back by its Brier, not its days.
+        gate_text = ("days met, Brier not beaten" if adopted is False
+                     else "days met, hour count short" if aggregate < LEARNED_PRIOR_MIN_HELDOUT
+                     else "days met")
         # A met day count is not a met data supply: a date counts once the room's
         # camera produced any usable night hour, so a room unreachable most of
         # the night can still carry 20 dates. Read beside "days met" that looks

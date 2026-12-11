@@ -1109,7 +1109,7 @@ def test_learned_prior_line_says_when_a_cell_can_clear_both_gates(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=30)
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior (bedroom): adopted; best 25h/20 25d/20, night 30h/25d "
-        "(need 20d) — 1h usable, rest hand-set")
+        "(days met) — 1h usable, rest hand-set")
     doc = json.loads(path.read_text())
     doc["rooms"]["bedroom"]["by_hour_utc"]["23"]["beats_hand_set"] = False
     path.write_text(json.dumps(doc))
@@ -1171,7 +1171,7 @@ def test_learned_prior_line_counts_only_cells_clearing_gates_and_brier(tmp_path)
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior (bedroom): adopted; best 40h/20 10d/20, night 80h/25d "
-        "(need 20d) — 2h usable, rest hand-set")
+        "(days met) — 2h usable, rest hand-set")
 
 def test_learned_prior_line_counts_only_cells_the_renderer_can_score(tmp_path):
     """A cell without a numeric p_active is not one the renderer consumes.
@@ -1207,7 +1207,7 @@ def test_learned_prior_line_counts_only_hours_the_renderer_scores_at_night(tmp_p
     path.write_text(json.dumps(doc))
     assert mt.learned_prior_line(site, NOW) == (
         "learned night prior (bedroom): adopted; best 20h/20 20d/20, night 81h/20d "
-        "(need 20d) — 1h usable, rest hand-set")
+        "(days met) — 1h usable, rest hand-set")
 
 
 def test_learned_prior_line_does_not_read_gate_clearing_hours_as_in_use(tmp_path):
