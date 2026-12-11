@@ -82,8 +82,19 @@ that whole time with nothing re-checking the failed sha.
 """
 
 
+CHECK_FAILED_ATTEMPTS = 2
+"""How many check-failed promotions of one sha the cadence retries before leaving it.
+
+A defect fixed minutes later (2026-12-11: ``eac833aa`` failed on a parsing
+boundary moved out 60 s after its check started) earns a re-check; a failure that
+repeats is deterministic for that sha, and retrying it forever would run the whole
+suite every half hour. A later HEAD moves the cadence on anyway.
+"""
+
+
 def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, now: float,
-                                   retry: float = CHECK_FAILED_RETRY_S) -> bool:
+                                   retry: float = CHECK_FAILED_RETRY_S,
+                                   attempts: int = CHECK_FAILED_ATTEMPTS) -> bool:
     """True when HEAD's newest promotion failed its check and is old enough to re-try.
 
     A failed check is terminal for that sha (``_promote`` saves the record and
@@ -91,24 +102,29 @@ def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, n
     waits the whole bound on a failure a later fix may already have resolved
     (measured 2026-12-11: ``eac833aa`` failed at 13:58Z on a parsing boundary moved
     out at 13:59Z; nothing re-checked that sha and pin-delivery stayed RED until
-    the next promotion). The bound still applies: a deterministic failure must not
-    re-run the whole suite every tick. Only the newest record for HEAD counts, so a
+    the next promotion). The retry is bounded twice: by ``retry`` seconds since the
+    failure and by ``attempts`` check-failed records for HEAD, so a deterministic
+    failure stops after one re-check. Only the newest record for HEAD counts, so a
     later attempt supersedes an older failure.
     """
     directory = home / "work" / "releases"
     try:
-        newest = max(directory.glob(f"{head}-*.json"), key=lambda path: path.stat().st_mtime, default=None)
-        if newest is None:
-            return False
-        record = json.loads(newest.read_text(encoding="utf-8"))
+        records = []
+        for path in directory.glob(f"{head}-*.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(record, dict) and record.get("sha") == head:
+                records.append((path.stat().st_mtime, record))
     except (OSError, ValueError):
         return False
-    if not isinstance(record, dict):
+    if not records:
         return False
-    created_at = record.get("created_at")
-    return (record.get("sha") == head and record.get("phase") == CHECK_FAILED
+    _, newest = max(records, key=lambda item: item[0])
+    created_at = newest.get("created_at")
+    failed = sum(1 for _, record in records if record.get("phase") == CHECK_FAILED)
+    return (newest.get("phase") == CHECK_FAILED
             and isinstance(created_at, (int, float))
-            and attempted_at <= created_at and now - created_at >= retry)
+            and attempted_at <= created_at and now - created_at >= retry
+            and failed <= attempts)
 
 
 RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*")
