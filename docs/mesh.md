@@ -116,7 +116,9 @@ plant slice's (`mishe-plants.slice`, the systemd group that holds the plant's pr
 `memory.events` `oom_kill` counter: a rise records OOM kills among
 processes in the slice during the observation window. The hierarchical counter
 includes any kind of OOM killer; it does not identify a victim, prove a particular
-restart was caused by OOM, or say whether the OOM was memcg-local. If the counter
+restart was caused by OOM, or say whether the OOM was charged to a process's own
+memory cgroup (`memcg`, the kernel group a service's memory is accounted and capped
+in) rather than elsewhere. If the counter
 cannot be read, the check leaves the source unknown rather than treating it as a pass.
 
 A signal can declare a *reoffer*: if its problem remains, the subscriber is
