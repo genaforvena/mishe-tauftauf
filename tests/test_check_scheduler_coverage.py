@@ -38,6 +38,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -181,13 +182,18 @@ def make_repo(path: Path, checks: dict[str, str]) -> Path:
 def make_home(path: Path, runner: str = RUNNER_SOURCE,
               entries: list[dict] | None = None,
               not_scheduled: list[dict] | None = None,
-              review_runner: bool = True) -> Path:
+              review_runner: bool = True,
+              checked_at: str | None = None) -> Path:
     """A site home with the runner's source and its published state.
 
     By default the runner's bytes are also committed into the repository, so
     the schedule is reviewable — the state a healthy plant is in. A fixture
     that must exercise an unreviewable schedule passes
     ``review_runner=False``.
+
+    The state is stamped now unless ``checked_at`` says otherwise: a state
+    older than the check's age limit is not the runner's current tables, and
+    a fixture that must exercise that passes an explicit old stamp.
     """
     directory = path / "checks-runner"
     directory.mkdir(parents=True, exist_ok=True)
@@ -195,7 +201,7 @@ def make_home(path: Path, runner: str = RUNNER_SOURCE,
     state = path / "checks"
     state.mkdir(parents=True, exist_ok=True)
     payload = {
-        "checked_at": "2026-10-23T00:00:00+00:00",
+        "checked_at": checked_at or datetime.now(timezone.utc).isoformat(),
         "entries": entries if entries is not None else [
             {"id": "scheduled-check:body-research", "exit": 0, "state": "OK",
              "verdict": "PASS"}],
@@ -315,6 +321,43 @@ def test_a_missing_published_state_is_unknown_not_green(tmp_path):
     assert result.returncode == 3, result.stdout
     assert "UNKNOWN" in result.stdout, result.stdout
 
+
+
+def test_a_stale_published_state_is_unknown_not_a_schedule(tmp_path):
+    """A stopped runner leaves its last tables behind; they are not current evidence."""
+    repo = make_repo(tmp_path / "repo", {"scheduled-check.py": PASSING_CHECK})
+    home = make_home(tmp_path / "home", checked_at="2026-10-23T00:00:00+00:00")
+    result = run_check(home, repo)
+    assert result.returncode == 3, result.stdout
+    assert "STALE" in result.stdout, result.stdout
+
+
+def test_a_state_within_the_age_limit_is_read_as_current(tmp_path):
+    repo = make_repo(tmp_path / "repo", {"scheduled-check.py": PASSING_CHECK})
+    home = make_home(tmp_path / "home")
+    result = run_check(home, repo)
+    assert result.returncode == 0, result.stdout
+    assert "STALE" not in result.stdout, result.stdout
+
+
+def test_an_explicit_age_limit_can_admit_an_older_state(tmp_path):
+    """The limit is an argument, so a reader can ask about a known-slow runner."""
+    repo = make_repo(tmp_path / "repo", {"scheduled-check.py": PASSING_CHECK})
+    home = make_home(tmp_path / "home", checked_at="2026-10-23T00:00:00+00:00")
+    result = run_check(home, repo, "--report-max-age", "1e12")
+    assert result.returncode == 0, result.stdout
+
+
+def test_a_state_with_no_readable_stamp_is_unknown_not_green(tmp_path):
+    repo = make_repo(tmp_path / "repo", {"scheduled-check.py": PASSING_CHECK})
+    home = make_home(tmp_path / "home")
+    state = home / "checks" / "observer-checks.json"
+    payload = json.loads(state.read_text(encoding="utf-8"))
+    payload["checked_at"] = "not a timestamp"
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    result = run_check(home, repo)
+    assert result.returncode == 3, result.stdout
+    assert "UNKNOWN" in result.stdout, result.stdout
 
 def test_a_runner_with_no_inventory_is_unknown_not_green(tmp_path):
     repo = make_repo(tmp_path / "repo", {"scheduled-check.py": PASSING_CHECK})

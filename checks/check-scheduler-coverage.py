@@ -42,6 +42,12 @@ that are neither run nor declared, and for each one it reports whether the
 check would currently fail — so a reader can tell an unscheduled check that is
 quiet from one that is failing right now, unheard.
 
+A published state is evidence only while it is the runner's *current* tables:
+the file keeps its last cycle's bytes when the runner stops, so an old copy
+would be read as a current exclusion set. A state whose ``checked_at`` is
+older than ``--report-max-age`` (default 2 h, three 40-minute cycles) is
+reported STALE and treated as missing (UNKNOWN), never as a fresh schedule.
+
 This is not hypothetical. Measured on this plant (2026-10-23):
 
 * the reviewed tree carries **26** check scripts;
@@ -93,9 +99,11 @@ Exit status:
      producing; or the runner's own bytes are carried by no reviewed commit,
      so the table that decides what the plant reads is not reviewable
   3  the question cannot be decided: the repository, the runner source or the
-     published state cannot be read, the runner's tables cannot be decoded, or
-     the plant's systemd units cannot be read — a scheduler this check cannot
-     see is a scheduler whose checks it must not call unobserved
+     published state cannot be read, the published state is older than
+     ``--report-max-age`` (the runner stopped, so its tables are not current
+     evidence), the runner's tables cannot be decoded, or the plant's systemd
+     units cannot be read — a scheduler this check cannot see is a scheduler
+     whose checks it must not call unobserved
 """
 from __future__ import annotations
 
@@ -106,6 +114,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 #: The reviewed tree's detector scripts.
@@ -124,6 +134,12 @@ RUNNER_SOURCE = "checks-runner/observer-checks.py"
 
 #: The runner's published state, relative to the site home.
 RUNNER_STATE = "checks/observer-checks.json"
+
+#: How old the runner's published state may be and still count as its current
+#: tables. The runner cycles every 40 min, so 2 h is three missed cycles: long
+#: enough not to flag a slow cycle, short enough that a stopped runner's last
+#: tables are not read as the plant's current schedule.
+DEFAULT_REPORT_MAX_AGE = 7200.0
 
 #: The runner's table of checks it runs.
 INVENTORY_NAME = "INVENTORY"
@@ -259,6 +275,27 @@ def published_tables(state: dict) -> tuple[set[str], set[str]]:
         if isinstance(item, dict) and isinstance(item.get("id"), str):
             declared.add(_check_name(item["id"]))
     return scheduled, declared
+
+
+def published_state_age(state: dict, now: float) -> float:
+    """How old the runner's published state is, in seconds, from its own stamp.
+
+    ``checked_at`` is written by the runner at the end of the cycle it
+    describes, so it dates the tables themselves and not the file's mtime
+    (a copy or a restore moves the mtime without refreshing the tables). A
+    state with no readable stamp cannot be dated, and an undatable schedule
+    is not evidence: that is undecidable, not zero seconds old.
+    """
+    stamp = state.get("checked_at")
+    if not isinstance(stamp, str):
+        raise Undecidable("published state carries no checked_at")
+    try:
+        checked = datetime.fromisoformat(stamp)
+    except ValueError as exc:
+        raise Undecidable("published state has an unreadable checked_at: " + str(exc)) from exc
+    if checked.tzinfo is None:
+        checked = checked.replace(tzinfo=timezone.utc)
+    return now - checked.timestamp()
 
 
 def _systemctl(arguments: list[str]) -> subprocess.CompletedProcess:
@@ -576,6 +613,9 @@ def main() -> int:
                         help="reviewed repository (default: the checkout holding the home)")
     parser.add_argument("--list", action="store_true",
                         help="list every unobserved check and whether it currently fails")
+    parser.add_argument("--report-max-age", type=float, default=DEFAULT_REPORT_MAX_AGE,
+                        help="seconds the runner's published state stays current evidence "
+                             "(default: %(default)s)")
     args = parser.parse_args()
     home = args.home.resolve()
     repo = (args.repo or home.parent).resolve()
@@ -589,6 +629,15 @@ def main() -> int:
         if not isinstance(state, dict):
             raise Undecidable("published state is not a JSON object")
         published_scheduled, published_declared = published_tables(state)
+        state_age = published_state_age(state, time.time())
+        if state_age > args.report_max_age:
+            # The runner stopped or its state was not rewritten: these are the
+            # tables of some past cycle, not the plant's current schedule. A
+            # schedule this check cannot date is one whose checks it must not
+            # call unobserved, so this is undecidable, not a verdict.
+            raise Undecidable(
+                "published state is STALE: %ds old (limit %ds); the runner may have stopped"
+                % (state_age, args.report_max_age))
         # A scheduler other than the observer-check runner also makes a check
         # observed. A systemd unit that runs the check, and a CI job that runs
         # it, both publish its verdict to the plant. Reading only the
@@ -620,6 +669,7 @@ def main() -> int:
         print("other schedule : %d" % len(observed_elsewhere))
         print("unobserved     : %d" % len(unobserved))
         print("runner bytes   : %s (%s)" % (provenance, object_id))
+        print("state age      : %ds (limit %ds)" % (state_age, args.report_max_age))
         print("systemd units  : %s" % systemd_note)
         for name in observed_elsewhere:
             where = []
