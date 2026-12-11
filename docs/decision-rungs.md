@@ -137,7 +137,8 @@ The label effect is mostly the changed-path count, not the label. The fix/revert
 same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,226 aged
 ledger rows one path is followed 0.112, two 0.096, three or more 0.218, while the any-touch control stays 0.92 in
 every band. `dispatch-path` rows are followed 0.305 (128 rows) overall, but within the three-or-more-path stratum
-0.36 against 0.20 for the rest (z 3.2), and within the two-path stratum 0.20 against 0.09 (z 2.3), below the
+0.36 against 0.20 for the rest (z-score 3.2, the rate difference in standard-error units),
+and within the two-path stratum 0.20 against 0.09 (z-score 2.3), below the
 5.9 overall (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity

@@ -276,12 +276,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   handshake in ~0.83 s itself, so the tunnel figure is about that plus the
   direct one; ping to it loses nothing, and twenty endpoint handshakes
   retransmitted one segment of about 2600 (2026-12-10), so loss is not the cause.
-  Path RTT to the endpoint is not small: ping from the router on eth0 averages
-  ~199 ms (10 packets, 0% loss, 2026-12-10 22:52Z), so a plain connect there takes
-  ~0.20 s and one TLS round trip of the endpoint's answer ~0.20 s too. Through the
-  tunnel the connect still returns in 2 ms because sing-box answers the SYN
-  locally, and ping via tun0 (~1 ms) measures sing-box, not the path, so neither
-  short figure says the path is short. That points at the endpoint's TLS
+  Path round-trip time (RTT; how long a packet takes to go to the endpoint and
+  back) is not small: ping from the router on eth0 averages ~199 ms (10 packets,
+  0% loss, 2026-12-10 22:52Z), so a plain connect there takes ~0.20 s and one
+  TLS round trip of the endpoint's answer ~0.20 s too. Through the tunnel the
+  connect still returns in 2 ms because sing-box answers the first TCP
+  connection packet (the SYN) locally, and ping via tun0 (~1 ms) measures
+  sing-box, not the path, so neither short figure says the path is short. That points at the endpoint's TLS
   answer, not at a per-packet tunnel penalty. The outer
   connections churn rather than pool: the vless outbound sets no multiplexing
   (router config, read 2026-12-10), so each inner connection needs its own outer

@@ -541,7 +541,8 @@ collector-row age calculation; it is separate from the household senses reader's
 stream-timestamp correction rules above.
 
 The same `phone Redmi10` line adds one clause about why the phone is silent,
-from the `peer-delivery` reading in `discovery/latest.json`: `peer online, no
+from the `peer-delivery` reading in `discovery/latest.json`; a *tailnet* is the
+private network of devices linked through Tailscale. It may say `peer online, no
 delivery for N: present but not sending (broken path and silent app both fit)`,
 `peer offline: not on the tailnet, or not reachable from here`, or `peer online
 and delivering (N ago)`. It crosses the tailnet peer's control-plane presence
