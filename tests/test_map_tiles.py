@@ -1872,6 +1872,17 @@ def test_audio_line_fails_closed(tmp_path):
     bad = [{"t": "yesterday", "room": "livingroom", "status": "NO_HINT"}]
     assert "UNKNOWN" in mt.audio_room_line(_audio_site(tmp_path, bad), NOW)
 
+def test_audio_line_no_speech_age_is_bounded_by_the_tail(tmp_path):
+    # The tail is 200 KB, about 70 min, so "no speech in last X" can only be
+    # asserted for X. The living-room log holds speech thousands of seconds back
+    # outside the tail: the line must not claim none in 51 h from a 70-min tail.
+    t = NOW.timestamp()
+    rows = [{"t": t - 300, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "no speech in last 5 min" in line
+    assert "no speech in last 51 h" not in line
+
 def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
     t = NOW.timestamp()
     site = _audio_site(tmp_path, [{"t": t - 900, "room": "livingroom", "status": "NO_SPEECH"}])
