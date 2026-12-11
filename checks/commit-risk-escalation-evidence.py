@@ -75,7 +75,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 selected.append((row, at))
     except (OSError, ValueError) as exc:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
-    calibrated = 0
+    calibrated = agree = 0
+    disagreements: list[float] = []
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -96,10 +97,25 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             if not isinstance(final_label, str) or not final_label.strip():
                 return FAIL, f"{sha}: final_label is not a label string; calibration loses this outcome"
             calibrated += 1
+            if final_label == proposed:
+                agree += 1
+            else:
+                # A disagreement at high offered confidence is what would move the
+                # threshold up; at low confidence it argues the band is already
+                # escalated correctly. The numbers, not a verdict, are the output.
+                confidence = row.get("confidence")
+                if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+                    disagreements.append(float(confidence))
 
     newest = max(at for _, at in selected)
-    return OK, (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
-                f"and probabilities; {calibrated} paired with a mind's final label; newest {newest:.3f}")
+    detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
+              f"and probabilities; {calibrated} paired with a mind's final label")
+    if calibrated:
+        detail += f" ({agree} agree with the offer, {calibrated - agree} disagree"
+        if disagreements:
+            detail += f" at offered confidence {', '.join(f'{c:.2f}' for c in sorted(disagreements))}"
+        detail += ")"
+    return OK, f"{detail}; newest {newest:.3f}"
 
 
 def main(argv: list[str] | None = None) -> int:
