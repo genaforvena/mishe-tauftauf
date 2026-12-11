@@ -223,3 +223,48 @@ def test_interval_coverage_merges_overlap_and_clips_to_the_measured_span():
     assert view.interval_coverage(intervals, 210.0, 310.0) == 0.5
     assert view.interval_coverage([], 0.0, 10.0) == 0.0
     assert view.interval_coverage(intervals, 300.0, 300.0) is None
+
+
+def capped(event, at, wake, ceiling=None, outcome="yielded", reason=""):
+    row = ev(event, at, wake, outcome=outcome, reason=reason)
+    row["ceiling_s"] = ceiling
+    return row
+
+
+def test_an_attempt_past_its_recorded_ceiling_is_counted_and_one_inside_is_not():
+    events = [
+        capped("select", NOW - 2200, "over"),
+        capped("outcome", NOW, "over", ceiling=2100, outcome="timeout", reason="exceeded 2100s (hard cap)"),
+        capped("select", NOW - 1800, "inside"),
+        capped("outcome", NOW, "inside", ceiling=2100),
+        # Five seconds of recording slack is not an overrun; six is.
+        capped("select", NOW - 2105, "slack"),
+        capped("outcome", NOW, "slack", ceiling=2100),
+        capped("select", NOW - 2106, "just-over"),
+        capped("outcome", NOW, "just-over", ceiling=2100),
+    ]
+    d = view.evaluate(events, NOW, 86400)["durations"]
+    assert d["cap_known"] == 4
+    assert d["cap_overrun"] == 2
+    assert d["ceiling_unknown"] == 0
+
+
+def test_an_attempt_without_a_ceiling_is_unknown_not_an_overrun():
+    # A row the ledger recorded without ceiling_s cannot be judged; counting it
+    # as either clean or overrun would invent evidence.
+    events = [capped("select", NOW - 4000, "h"), capped("outcome", NOW, "h", ceiling=None)]
+    d = view.evaluate(events, NOW, 86400)["durations"]
+    assert d["cap_overrun"] == 0
+    assert d["cap_known"] == 0
+    assert d["ceiling_unknown"] == 1
+    text = view.render(Path("/nope"), 86400, NOW, events, view.evaluate(events, NOW, 86400))
+    assert "past own ceiling (+5s): 0 of 0 with a recorded ceiling; UNKNOWN 1" in text
+
+
+def test_a_ledger_without_ceilings_never_renders_a_clean_zero_overrun():
+    # Silence would read as "no overruns"; the honest line says no ceiling was
+    # recorded, so the overrun count stays UNKNOWN rather than a clean zero.
+    events = [ev("select", NOW - 600), ev("outcome", NOW, outcome="yielded")]
+    text = view.render(Path("/nope"), 86400, NOW, events, view.evaluate(events, NOW, 86400))
+    line = next(ln for ln in text.splitlines() if "past own ceiling" in ln)
+    assert "0 of 0 with a recorded ceiling; UNKNOWN 1" in line

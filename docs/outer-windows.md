@@ -96,6 +96,11 @@ recorded timeout reasons across cap settings. For a recent comparison, run
 `python3 tools/wake_view.py --window 86400`. For a specific outlier,
 read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
 site home. The router records the hard cap when it applies and the fixed deadline otherwise.
+The `past own ceiling` line under the duration summary counts finished attempts that ran more
+than five seconds past the `ceiling_s` recorded on their own outcome row, and how many attempts
+had no ceiling to judge (UNKNOWN, never counted as clean). The ceiling belongs to one attempt,
+while the duration runs from the wake's first select, so a fall-through can legitimately outrun
+one attempt's ceiling; treat a non-zero count as overruns to explain, not a verdict by itself.
 For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's
 paired duration. The monotonic `engine_seconds` in `wakes/<wake>.work.json` covers the whole
 router call, including any retries and cleanup.

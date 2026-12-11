@@ -15,6 +15,14 @@ missing evidence stays missing. Outcome classes match ``checks/wake-waste.py``
 
 Output is plain text; ``--json`` emits the aggregate. UNKNOWN is printed when
 the ledger is absent or the window holds no outcomes.
+
+When the ledger rows carry ``ceiling_s`` (the router records the hard cap when
+it applies and the fixed deadline otherwise), the duration line also counts
+attempts that ran more than five seconds past their own recorded ceiling, and
+how many attempts had no ceiling to judge. The ceiling belongs to the attempt,
+while the duration runs from the wake's first select, so a fall-through can
+legitimately outrun one attempt's ceiling; read the count as evidence of
+overruns to explain, never a verdict on its own.
 """
 from __future__ import annotations
 
@@ -31,6 +39,8 @@ from pathlib import Path
 DEFAULT_HOME = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME")
                     or ".mishe-tauftauf")
 DEFAULT_WINDOW_S = 7 * 86400.0
+#: Recording slack allowed over a recorded ceiling before an attempt is an overrun.
+CAP_SLACK_S = 5.0
 LEDGER_TAIL_LINES = 40000
 LEDGER_READ_BLOCK = 64 * 1024
 
@@ -141,15 +151,27 @@ def classify(outcome: str, reason: str) -> str:
     return "yielded" if outcome == "yielded" else "no yield"
 
 
-def summarize(values: list[float]) -> dict[str, float | int]:
-    """Mean / nearest-rank p50,p90 / max over measured seconds; empty for no sample."""
+def summarize(values: list[float], ceilings: list[float | None] | None = None) -> dict[str, float | int]:
+    """Mean / nearest-rank p50,p90 / max over measured seconds; empty for no sample.
+
+    With ``ceilings`` (one per value, None where the ledger has no ceiling_s) it
+    also counts the attempts that ran past their own recorded ceiling plus five
+    seconds of recording slack. An attempt without a ceiling is UNKNOWN and is
+    never counted as an overrun: ceiling_unknown says how many those were.
+    """
     if not values:
         return {}
     ordered = sorted(values)
     n = len(ordered)
     rank = lambda q: ordered[min(n - 1, math.ceil(n * q) - 1)]
-    return {"n": n, "mean": sum(ordered) / n, "p50": rank(0.5), "p90": rank(0.9),
-            "max": ordered[-1]}
+    s = {"n": n, "mean": sum(ordered) / n, "p50": rank(0.5), "p90": rank(0.9),
+         "max": ordered[-1]}
+    if ceilings is not None:
+        paired = [(v, c) for v, c in zip(values, ceilings) if c is not None]
+        s["cap_overrun"] = sum(1 for v, c in paired if v > c + CAP_SLACK_S)
+        s["cap_known"] = len(paired)
+        s["ceiling_unknown"] = n - len(paired)
+    return s
 
 
 def evaluate(events: list[dict], now: float, window_s: float) -> dict:
@@ -167,8 +189,9 @@ def evaluate(events: list[dict], now: float, window_s: float) -> dict:
         duration = None if start is None or start > ev["at"] else ev["at"] - start
         rows.append({"wake": ev["wake"], "role": ev["role"], "key": ev["key"],
                      "at": ev["at"], "outcome": ev["outcome"], "reason": ev["reason"],
-                     "class": classify(ev["outcome"], ev["reason"]), "duration_s": duration})
-    measured = [r["duration_s"] for r in rows if r["duration_s"] is not None]
+                     "class": classify(ev["outcome"], ev["reason"]), "duration_s": duration,
+                     "ceiling_s": ev.get("ceiling_s")})
+    measured = [(r["duration_s"], r["ceiling_s"]) for r in rows if r["duration_s"] is not None]
     by_role: dict[str, list[float]] = defaultdict(list)
     by_key: dict[str, list[float]] = defaultdict(list)
     by_class: dict[str, list[float]] = defaultdict(list)
@@ -180,7 +203,8 @@ def evaluate(events: list[dict], now: float, window_s: float) -> dict:
     finished = {ev["wake"] for ev in events if ev["event"] == "outcome"}
     in_flight = len({w for w, at in starts.items()
                      if w not in finished and now - window_s <= at <= now + 5})
-    return {"outcomes": len(rows), "durations": summarize(measured),
+    return {"outcomes": len(rows),
+            "durations": summarize([m[0] for m in measured], [m[1] for m in measured]),
             "unpaired": len(rows) - len(measured), "in_flight": in_flight,
             "by_role": {k: summarize(v) for k, v in by_role.items()},
             "by_key": {k: summarize(v) for k, v in by_key.items()},
@@ -232,6 +256,9 @@ def render(home: Path, window_s: float, now: float,
     if d:
         lines.append(f"  wake duration  mean {fmt_s(d['mean'])}  p50 {fmt_s(d['p50'])}  "
                      f"p90 {fmt_s(d['p90'])}  max {fmt_s(d['max'])}  (n={d['n']})")
+        if "cap_known" in d:
+            lines.append(f"  past own ceiling (+{int(CAP_SLACK_S)}s): {d['cap_overrun']} of {d['cap_known']} "
+                         f"with a recorded ceiling; UNKNOWN {d['ceiling_unknown']}")
     else:
         lines.append("  wake duration  UNKNOWN (no paired select/outcome in the retained ledger)")
     total_s = sum(v["mean"] * v["n"] for v in s["by_class"].values())
