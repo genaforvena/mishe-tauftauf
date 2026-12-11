@@ -22,19 +22,38 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import time
 
 GATE_MIB = 10 * 1024
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 
 
+RETRY_S = 2.0
+"""Seconds to keep asking after an nvidia-smi query fails transiently.
+
+Measured 2026-12-11: three consecutive delivery suites (11:07, 11:18, 11:28Z) failed
+``test_real_nvidia_smi_answers_on_this_host`` while the card and driver were fine, and
+the same query answers outside the suite every time (8/8 direct runs, ~1.9 s each). Under
+the four-worker suite the driver can miss one query; one miss must not fail a promotion,
+while a driver that is really gone still ends UNKNOWN after the bounded window. A query
+that runs and prints nothing is a real answer (no compute apps) and is not retried.
+"""
+
+
 def smi(path: str, *args: str) -> str | None:
-    """One nvidia-smi query, or None when it cannot run or fails."""
-    try:
-        run = subprocess.run([path, *args], capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return run.stdout if run.returncode == 0 else None
+    """One nvidia-smi query, or None when it cannot run or keeps failing for the retry window."""
+    deadline = time.monotonic() + RETRY_S
+    while True:
+        try:
+            run = subprocess.run([path, *args], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            run = None
+        if run is not None and run.returncode == 0:
+            return run.stdout
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.25)
 
 
 def free_mib(path: str) -> int | None:

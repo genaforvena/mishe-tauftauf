@@ -41,6 +41,33 @@ def test_failing_nvidia_smi_is_unknown(tmp_path, capsys):
     assert gpu.main(["--smi", smi]) == gpu.UNKNOWN
     assert "UNKNOWN" in capsys.readouterr().out
 
+def test_a_single_failed_query_is_retried_within_the_bounded_window(tmp_path, monkeypatch):
+    # Measured 2026-12-11: three delivery suites failed the real nvidia-smi assertion while
+    # the card answered every direct query. One transient miss must not fail a promotion.
+    counter = tmp_path / "calls"
+    smi = fake_smi(tmp_path, f'n=$(cat {counter} 2>/dev/null || echo 0); echo $((n+1)) > {counter}; '
+                            '[ "$n" -ge 1 ] && echo 11912')
+    monkeypatch.setattr(gpu, "RETRY_S", 0.5)
+    assert gpu.free_mib(smi) == 11912
+    assert counter.read_text().strip() == "2"
+
+
+def test_a_card_that_never_answers_stays_unknown_after_the_window(tmp_path, monkeypatch, capsys):
+    smi = fake_smi(tmp_path, 'exit 9')
+    monkeypatch.setattr(gpu, "RETRY_S", 0.3)
+    assert gpu.free_mib(smi) is None
+    assert gpu.main(["--smi", smi]) == gpu.UNKNOWN
+    assert "UNKNOWN" in capsys.readouterr().out
+
+
+def test_a_successful_empty_answer_is_not_retried(tmp_path, monkeypatch):
+    # No compute apps is a real answer: retrying it would only slow the RED path.
+    counter = tmp_path / "calls"
+    smi = fake_smi(tmp_path, f'echo x >> {counter}; true')
+    monkeypatch.setattr(gpu, "RETRY_S", 0.5)
+    assert gpu.top_holder(smi) == ""
+    assert len(counter.read_text().splitlines()) == 1
+
 
 def test_missing_nvidia_smi_is_unknown(tmp_path, capsys):
     assert gpu.main(["--smi", str(tmp_path / "absent")]) == gpu.UNKNOWN
