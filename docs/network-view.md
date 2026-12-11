@@ -282,7 +282,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   TLS round trip of the endpoint's answer ~0.20 s too. Through the tunnel the
   connect still returns in 2 ms because sing-box answers the first TCP
   connection packet (the SYN) locally, and ping via tun0 (~1 ms) measures
-  sing-box, not the path, so neither short figure says the path is short. That points at the endpoint's TLS
+  sing-box, not the path, so neither short figure says the path is short.
+  A control shows the same thing: ping via tun0 to 198.51.100.7 (a TEST-NET
+  address that cannot be on the internet) also loses nothing at ~0.8 ms, while
+  the same ping bound to eth0 loses everything. After the PaperVPN switch to
+  144.225.67.208 (2026-12-10 23:58Z), the real eth0 RTT did not change: 202 ms
+  (8 pings, 0% loss, 2026-12-11 00:44Z) against 199 ms for the old 144.225.67.36.
+  The "~1 ms ping" to the new endpoint is the tun0 figure, not the path. That points at the endpoint's TLS
   answer, not at a per-packet tunnel penalty. The outer
   connections churn rather than pool: the vless outbound sets no multiplexing
   (router config, read 2026-12-10), so each inner connection needs its own outer
