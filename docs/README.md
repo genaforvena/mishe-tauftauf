@@ -10,6 +10,8 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Read the exact rules: signals, audio listener, hold and revive, turns | [Signal reference](reference-signals.md), [Audio listener reference](reference-audio-listener.md), [Hold, guard and revive reference](reference-hold-guard-revive.md), [Turn reference](reference-turns.md) |
 | Read what Mishe thinks a sense is | [New senses](new-senses.md) |
 | See how a wake, a signal and a yield fit together | [Working as a durable mind](wall-coordination.md) |
+| See the runtime behind a wake: durable state, triggers and the timeout bounds | [How it works](how-it-works.md) |
+| Recover a wake that ended without a yield, or a stuck unit | [Recovery](recovery.md) |
 | Follow one mind's choice from dossier to yield | [How a mind chooses what to do](how-a-mind-chooses.md) |
 | See which rung carries each recurring decision | [Decision rungs](decision-rungs.md) |
 | See which roles exist and what each owns | [Roles](roles.md) |
