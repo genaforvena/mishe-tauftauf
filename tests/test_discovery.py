@@ -6007,19 +6007,42 @@ def test_treadmill_sample_renders_pending_and_idle(monkeypatch, tmp_path):
 
 def test_treadmill_git_log_entries_groups_subjects_and_files():
     from mishe_tauftauf import proc_table
-    raw = ("SUBJECT:inference-research wake 1: record abc CI success\n"
+    raw = ("SUBJECT:maintenance update\n"
+           "ROLE:inference-research\n"
            "\n"
            "research/inference-continuity/progress.md\n"
            "\n"
-           "SUBJECT:body-research wake 2: framing\n"
+           "SUBJECT:framing change\n"
+           "ROLE:body-research\n"
            "\n"
            "research/portable-body/conformance-check-20261010.py\n")
     assert proc_table.git_log_entries(raw) == [
-        {"subject": "inference-research wake 1: record abc CI success",
+        {"subject": "maintenance update", "role": "inference-research",
          "files": ["research/inference-continuity/progress.md"]},
-        {"subject": "body-research wake 2: framing",
+        {"subject": "framing change", "role": "body-research",
          "files": ["research/portable-body/conformance-check-20261010.py"]},
     ]
+
+
+def test_treadmill_filters_by_role_trailer_not_subject(monkeypatch, tmp_path):
+    class Log:
+        returncode = 0
+        stdout = ("SUBJECT:docs wake prose in subject\nROLE:genome\n"
+                  "src/genome.py\n"
+                  "SUBJECT:unrelated subject\nROLE:docs\n"
+                  "docs/mesh.md\n")
+
+    commands = []
+    def run(command, **kwargs):
+        commands.append(command)
+        return Log()
+
+    monkeypatch.setattr(discovery.subprocess, "run", run)
+    assert discovery._treadmill_commits(tmp_path, "docs") == [
+        {"subject": "unrelated subject", "role": "docs",
+         "files": ["docs/mesh.md"]},
+    ]
+    assert "%(trailers:key=Mishe-Role,valueonly)" in commands[0][2]
 
 
 def test_treadmill_git_failure_is_unknown(monkeypatch, tmp_path):

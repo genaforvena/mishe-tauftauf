@@ -159,25 +159,30 @@ def mind_pane_records(raw: str) -> list[tuple[str, str, int]]:
 
 
 def git_log_entries(raw: str) -> list[dict]:
-    """Newest-first ``{subject, files}`` entries from ``--name-only`` log output.
+    """Newest-first ``{subject, role, files}`` entries from treadmill log output.
 
-    The sixth dialect groups each ``SUBJECT:``-prefixed subject line with
-    the non-blank file names that follow it until the next subject. Junk
-    lines yield no entry rather than a guess; a subject with no files still
+    ``SUBJECT:`` and ``ROLE:`` lines delimit metadata from the non-blank file
+    names that follow. ``ROLE`` is the value of the ``Mishe-Role`` git trailer.
+    Junk lines yield no entry rather than a guess; a subject with no files still
     records its empty file list so the caller can classify it.
     """
     entries: list[dict] = []
     subject: str | None = None
+    role: str | None = None
     files: list[str] = []
 
     def flush() -> None:
         if subject is not None:
-            entries.append({"subject": subject, "files": list(files)})
+            entries.append({"subject": subject, "role": role, "files": list(files)})
 
     for line in raw.splitlines():
         if line.startswith("SUBJECT:"):
             flush()
             subject = line[len("SUBJECT:"):]
+            role = None
+            files = []
+        elif line.startswith("ROLE:") and subject is not None:
+            role = line[len("ROLE:"):].strip() or None
             files = []
         elif line.strip():
             files.append(line.strip())

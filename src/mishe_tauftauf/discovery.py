@@ -866,12 +866,12 @@ def _treadmill_fold(commits: list[dict]) -> dict:
 
 def _treadmill_commits(checkout: Path, role: str, limit: int = TREADMILL_WINDOW_COMMITS,
                        since: datetime | None = None) -> list[dict] | None:
-    """Newest-first ``{subject, files}`` commits for one role, or None.
+    """Newest-first ``{subject, role, files}`` commits for one role, or None.
 
-    Role owns the commits its wake message names: the subject carries
-    ``<role> wake``. The log dialect is decoded once in the ``proc_table``
-    boundary adapter; this function only slices that decoded stream to the
-    role and bounds the subprocess read. ``None`` means the stream is
+    ``Mishe-Role`` is the commit attribution source. The log dialect is decoded
+    once in the ``proc_table`` boundary adapter; this function only slices
+    that decoded stream to the exact role and bounds the subprocess read.
+    ``None`` means the stream is
     unreadable (no git, a non-work-tree checkout, a git failure): the
     caller holds UNKNOWN rather than reading an unreadable stream as clean.
 
@@ -880,7 +880,9 @@ def _treadmill_commits(checkout: Path, role: str, limit: int = TREADMILL_WINDOW_
     (a role's recent wake window) instead of anywhere in the ``limit``
     window. ``since=None`` keeps the whole window.
     """
-    command = ["git", "log", "--format=SUBJECT:%s", "--name-only", f"-{limit}"]
+    command = ["git", "log",
+               "--format=SUBJECT:%s%nROLE:%(trailers:key=Mishe-Role,valueonly)",
+               "--name-only", f"-{limit}"]
     if since is not None:
         command.append(f"--since={since.isoformat()}")
     try:
@@ -891,7 +893,7 @@ def _treadmill_commits(checkout: Path, role: str, limit: int = TREADMILL_WINDOW_
     if result.returncode != 0:
         return None
     entries = proc_table.git_log_entries(result.stdout)
-    return [entry for entry in entries if role in entry["subject"]]
+    return [entry for entry in entries if entry.get("role") == role]
 
 def _treadmill_handoff_digest(home: Path, role: str) -> str | None:
     """Short digest of a role's live handoff bytes, or None when absent.
