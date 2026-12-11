@@ -17,6 +17,12 @@ hash and yielded ``verified`` (nothing changed).
 ``decision`` is always null. The System One per-start answer was retired (measured 2026-11-16:
 owed-work precision 43% against a 41% base rate), so the wake path makes no provider call.
 The field stays so older and newer rows share one schema.
+
+``signal_readings`` snapshots the stored reading (revision, value, event) of each signal the
+role subscribes to, read so that a producer publishing mid-read leaves the name ``unsettled``
+instead of recording a mismatched value. A report can then attribute a wake to the exact
+commit its signal carried. Rows written before this field have none: a consumer must read
+them as UNKNOWN, not as the then-newest commit.
 """
 from __future__ import annotations
 
@@ -27,7 +33,32 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import state_files, yielding
+from . import signal_store, state_files, yielding
+
+
+def _signal_readings(home, names) -> dict:
+    """Each named signal's exact stored reading at wake start, or UNKNOWN when it cannot be trusted.
+
+    ``readings`` maps a name to ``{"rev", "value", "event"}`` only when one consistent reading was
+    read: the file's revision before and after the read must match, so a producer that published
+    between them is not recorded as a different value under this revision. A name whose reading is
+    absent, unreadable or raced is left out of ``readings`` and listed in ``unsettled``; a consumer
+    must count it UNKNOWN, never attribute the wake to a newer or older value.
+    """
+    readings, unsettled = {}, []
+    for name in sorted(names):
+        try:
+            before = signal_store.rev(home, name)
+            data = signal_store.recorded(home, name)
+            after = signal_store.rev(home, name)
+        except (OSError, ValueError):
+            data, before, after = None, None, None
+        if data is None or before != after or data.get("rev") != after:
+            unsettled.append(name)
+            continue
+        readings[name] = {"rev": after, "value": data.get("value"), "event": data.get("event")}
+    return {"readings": readings, "unsettled": unsettled}
+
 
 LOG_NAME = "wake-gate.jsonl"
 
@@ -130,7 +161,14 @@ def observe_mail_read(home, role: str, key: str, *, fold, feed_source: str):
 
 
 def record_start(home, role: str, key: str, *, snap, mail, now: float) -> None:
-    """Append the start row. Never raises: this is shadow data only."""
+    """Append the start row. Never raises: this is shadow data only.
+
+    ``signal_readings`` is a consistent snapshot of every signal this role subscribes to
+    (``snap.signal_revs``), so a later report can attribute the wake to the exact value it saw --
+    the repo-change SHA for a repo-change wake -- instead of inferring the newest commit at wake
+    start, which overlaps with a peer wake's interval. A reading that raced a producer or is
+    absent is listed in ``unsettled`` and stays UNKNOWN for the report; this row never guesses it.
+    """
     try:
         inputs = dossier_inputs(snap, mail)
         digest = dossier_hash(inputs)
@@ -142,6 +180,7 @@ def record_start(home, role: str, key: str, *, snap, mail, now: float) -> None:
             "reasons": inputs["reasons"], "dossier_hash": digest,
             "same_dossier_as_last": same_dossier_verdict(rows, role, digest),
             "decision": None,
+            "signal_readings": _signal_readings(home, inputs["signal_revs"]),
         })
     except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
         return

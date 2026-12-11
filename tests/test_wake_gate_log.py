@@ -49,6 +49,41 @@ def test_changed_last_wake_does_not_mark_same_dossier(tmp_path):
     assert [r for r in _rows(tmp_path) if r["kind"] == "start"][-1]["same_dossier_as_last"] is False
 
 
+def test_start_snapshots_each_owed_signal_reading(tmp_path):
+    # A wake owes on "signal:x": its start row records the exact stored reading (rev, value,
+    # event) it saw, so a later report attributes the wake to that value, not the newest one.
+    from mishe_tauftauf import signal_store
+
+    signal_store.register(tmp_path, "x", max_age=900)
+    signal_store.observe(tmp_path, "x", "RED", now=5.0, source="t", event="sha-1")
+    wake_gate_log.record_start(tmp_path, "system1", "k1", snap=_snap(["signal:x"], {"x": 1}), mail=[], now=6.0)
+    row = _rows(tmp_path)[-1]
+    assert row["signal_readings"]["unsettled"] == []
+    assert row["signal_readings"]["readings"]["x"] == {"rev": 1, "value": "RED", "event": "sha-1"}
+
+
+def test_a_signal_reread_between_its_two_reads_is_unsettled(tmp_path, monkeypatch):
+    # A producer publishing mid-read would otherwise be recorded under the revision read before
+    # it: the row would claim a value the revision never carried. Re-read mismatch -> unsettled.
+    from mishe_tauftauf import signal_store
+
+    signal_store.register(tmp_path, "x", max_age=900)
+    signal_store.observe(tmp_path, "x", "RED", now=5.0, source="t", event="sha-1")
+    real_rev = signal_store.rev
+    calls = {"n": 0}
+
+    def racing_rev(home, name):
+        calls["n"] += 1
+        value = real_rev(home, name)
+        return value + 1 if calls["n"] == 2 else value
+
+    monkeypatch.setattr(signal_store, "rev", racing_rev)
+    wake_gate_log.record_start(tmp_path, "system1", "k1", snap=_snap(["signal:x"], {"x": 1}), mail=[], now=6.0)
+    row = _rows(tmp_path)[-1]
+    assert row["signal_readings"] == {"readings": {}, "unsettled": ["x"]}
+
+
+
 def test_end_row_without_receipt_records_unknown_result(tmp_path):
     wake_gate_log.record_end(tmp_path, "system1", "k9", state="unknown", detail="engine timed out")
     row = _rows(tmp_path)[-1]
@@ -186,3 +221,46 @@ def test_start_makes_no_provider_call_and_writes_decision_null(tmp_path, monkeyp
     row = _rows(tmp_path)[-1]
     assert row["kind"] == "start" and row["key"] == "k2" and row["decision"] is None
     assert row["trigger"] == "signal:initiatives-system1"
+
+
+def _observe(home, name, value, *, event=None, now=1000.0):
+    from mishe_tauftauf import signal_store
+    if name not in signal_store.registry(home):
+        signal_store.register(home, name, max_age=600, subscribers=("system1",), now=now)
+    signal_store.observe(home, name, value, now=now, source="test", event=event)
+
+
+def test_start_records_the_exact_reading_of_each_owed_signal(tmp_path):
+    _observe(tmp_path, "repo-change-system1", "abc123", event="a" * 40)
+    snap = _snap(["signal:repo-change-system1"], {"repo-change-system1": 1})
+    wake_gate_log.record_start(tmp_path, "system1", "k1", snap=snap, mail=[], now=2.0)
+    readings = _rows(tmp_path)[-1]["signal_readings"]
+    assert readings == {"readings": {"repo-change-system1": {
+        "rev": 1, "value": "abc123", "event": "a" * 40}}, "unsettled": []}
+
+
+def test_start_leaves_a_signal_without_a_reading_unsettled(tmp_path):
+    # An owed signal whose stored reading is absent must be UNKNOWN, never filled from elsewhere.
+    snap = _snap(["signal:never-observed"], {"never-observed": 0})
+    wake_gate_log.record_start(tmp_path, "system1", "k1", snap=snap, mail=[], now=2.0)
+    readings = _rows(tmp_path)[-1]["signal_readings"]
+    assert readings == {"readings": {}, "unsettled": ["never-observed"]}
+
+
+def test_start_reports_a_reading_that_raced_a_producer_as_unsettled(tmp_path, monkeypatch):
+    # A producer publishing between the two revision reads makes the value belong to neither
+    # revision, so the name is left unsettled instead of recorded as a mismatched pair.
+    from mishe_tauftauf import signal_store
+
+    _observe(tmp_path, "repo-change-system1", "abc123", event="a" * 40)
+    real_recorded = signal_store.recorded
+
+    def racing_recorded(home, name):
+        _observe(home, name, "def456", event="b" * 40, now=1001.0)
+        return real_recorded(home, name)
+
+    monkeypatch.setattr(signal_store, "recorded", racing_recorded)
+    snap = _snap(["signal:repo-change-system1"], {"repo-change-system1": 1})
+    wake_gate_log.record_start(tmp_path, "system1", "k1", snap=snap, mail=[], now=2.0)
+    readings = _rows(tmp_path)[-1]["signal_readings"]
+    assert readings == {"readings": {}, "unsettled": ["repo-change-system1"]}

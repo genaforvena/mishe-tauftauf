@@ -28,6 +28,13 @@ their purpose, not waste.
 For clean yields whose only reason was one signal, the report also counts recorded artifacts
 and attributed commits from the corresponding work receipts. Unknown receipts stay visible.
 
+``repo_change_classes`` splits settled repo-change wakes by the path class (code, docs, other) of
+the exact commit each start recorded in its ``signal_readings`` snapshot, so a wake is attributed
+to the commit it saw rather than the newest commit at wake-start time (wake intervals overlap).
+A start without that field, an unsettled reading, or a commit git cannot read counts once under
+``unattributed`` with its end result: UNKNOWN is shown, never guessed. With ``--repo`` omitted
+every repo-change wake is unattributed.
+
 It also measures what the deterministic rung already took off the model and the mind: the
 trailing-window count of commit-risk rows decided by a path or subject rule, against model
 answers and escalations. A missing commit-risk ledger reports null counts, not a zero saving.
@@ -37,12 +44,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
+import subprocess
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from . import state_files, yielding
+from . import repo_change_signal as rcs, state_files, yielding
 
 GREEN, UNKNOWN = 0, 3
 WINDOW_S = 24 * 3600
@@ -74,6 +83,83 @@ def _signal_names(start) -> set[str]:
                 if name:
                     names.add(name)
     return names
+
+
+def _path_class(paths) -> str | None:
+    """Which kind of wake a commit's paths could justify: code, docs-only, or neither class.
+
+    ``code`` is a commit that touches a path a rung or risk decision can depend on (the
+    repo-change producer's own ``CODE_AREAS``, minus the docs/tests/checks-only rule it also
+    applies), ``docs`` a commit whose paths are all docs, tests or checks, and ``other``
+    anything else. None when there is no usable path list, so a missing commit stays UNKNOWN
+    rather than counting as ``other``.
+    """
+    if not isinstance(paths, list) or not paths:
+        return None
+    if any(not isinstance(p, str) or not p for p in paths):
+        return None
+    commit = {"paths": paths, "areas": rcs.area_for(paths)}
+    if rcs.CODE_AREAS & set(commit["areas"]) and not rcs.detector_docs_or_tests_only(commit):
+        return "code"
+    if all(p.startswith(("docs/", "tests/", "checks/")) for p in paths):
+        return "docs"
+    return "other"
+
+
+REPO_CHANGE_SIGNALS = ("repo-change", "repo-change-pub", "repo-change-system1")
+
+
+def _repo_change_classes(ended, *, repo: Path | None) -> dict:
+    """Settled repo-change wakes split by the path class of the exact commit their start recorded.
+
+    Each start's ``signal_readings`` holds the repo-change signal's value (event = full SHA) as it
+    was at wake start, so the class is read from that commit, not from the newest commit at the
+    time -- wake intervals overlap and that inference is not deterministic attribution. A start
+    without the field (older rows), with an unsettled reading, without an event SHA or whose
+    commit cannot be read is counted once under ``unattributed`` with its end result, never
+    guessed. ``changed_rate`` is per class over settled ends only.
+    """
+    counts: dict[str, Counter] = defaultdict(Counter)
+    classes: dict[str, str | None] = {}
+    for start, end in ended:
+        name = next(iter(_signal_names(start) & set(REPO_CHANGE_SIGNALS)), None)
+        if name is None:
+            continue
+        result = end.get("result")
+        settled = end.get("state") == "yielded" and result in yielding.RESULTS
+        readings = start.get("signal_readings")
+        readings = readings.get("readings") if isinstance(readings, dict) else None
+        reading = readings.get(name) if isinstance(readings, dict) else None
+        sha = reading.get("event") if isinstance(reading, dict) else None
+        klass = None
+        if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) and repo is not None:
+            if sha not in classes:
+                classes[sha] = _path_class(_commit_paths(repo, sha))
+            klass = classes[sha]
+        counts[klass or "unattributed"]["ended"] += 1
+        if settled:
+            counts[klass or "unattributed"][result] += 1
+    out = {}
+    for klass in ("code", "docs", "other", "unattributed"):
+        c = counts[klass]
+        settled = sum(c[r] for r in yielding.RESULTS)
+        out[klass] = {"ended": c["ended"], "settled": settled, "changed": c["changed"],
+                      "changed_rate": _rate(c["changed"], settled)}
+    return out
+
+
+def _commit_paths(repo: Path, sha: str) -> list | None:
+    """The paths one commit touched, or None when git cannot answer (missing, shallow, not a commit)."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "--no-pager", "show", "--format=", "--name-only", sha],
+            capture_output=True, text=True, check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return [line.strip() for line in out.stdout.splitlines() if line.strip()]
+
 
 def _cofired(start, name) -> bool:
     """True when a start carries another wake reason that would wake the role on its own.
@@ -262,12 +348,14 @@ def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] |
     return bool(commits), bool(artifacts)
 
 
-def measure(home, *, now: float, window_s: float = WINDOW_S) -> dict:
+def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None = None) -> dict:
     """The savings numbers for the trailing ``window_s``. Raises ValueError when a ledger is unusable.
 
     The default is the 24 h report; a caller re-reads the same ledger over a longer trailing
     window (``window_h`` in the output names it) to see whether a rate is stable or a small
     sample's swing, without editing the module constant.
+    ``repo`` is the checkout the repo-change commits are read from; without it
+    ``repo_change_classes`` counts every repo-change wake as unattributed.
     """
     home = Path(home)
     wake_path = home / WAKE_LOG
@@ -459,6 +547,7 @@ def measure(home, *, now: float, window_s: float = WINDOW_S) -> dict:
             if e.get("state") != "yielded" or e.get("result") not in yielding.RESULTS
         ),
         "unchanged_runs": _unchanged_runs(history, now=now),
+        "repo_change_classes": _repo_change_classes(ended, repo=repo),
         "rules": _rules(home, now, window_s),
         "decision": budget,
     }
@@ -592,11 +681,12 @@ def _budget(home: Path, now: float) -> dict:
     }
 
 
-def duty(home, *, now: float | None = None, window_s: float = WINDOW_S) -> tuple[int, str]:
+def duty(home, *, now: float | None = None, window_s: float = WINDOW_S,
+         repo: Path | None = None) -> tuple[int, str]:
     """The duty verdict: exit code and one line. Never raises."""
     now = time.time() if now is None else now
     try:
-        numbers = measure(home, now=now, window_s=window_s)
+        numbers = measure(home, now=now, window_s=window_s, repo=repo)
     except (ValueError, OSError) as exc:
         return UNKNOWN, f"UNKNOWN: {exc}"
     return GREEN, "GREEN: " + json.dumps(numbers, sort_keys=True)
@@ -605,7 +695,9 @@ def duty(home, *, now: float | None = None, window_s: float = WINDOW_S) -> tuple
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--home", required=True)
-    parser.add_argument("--repo", default=None, help="accepted for the duty command shape; unused")
+    parser.add_argument("--repo", default=None,
+                        help="checkout the repo-change commits are read from; without it every "
+                             "repo-change wake is reported unattributed")
     parser.add_argument(
         "--window-s", type=int, default=WINDOW_S,
         help="trailing window in seconds (default the 24 h report); a longer one "
@@ -613,7 +705,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.window_s <= 0:
         parser.error("--window-s must be positive")
-    code, line = duty(args.home, window_s=args.window_s)
+    code, line = duty(args.home, window_s=args.window_s,
+                      repo=Path(args.repo) if args.repo else None)
     print(f"mishe: system1-savings: {line}")
     return code
 

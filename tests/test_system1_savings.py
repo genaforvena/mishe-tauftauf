@@ -676,3 +676,83 @@ def test_rules_count_a_torn_commit_line_as_malformed(tmp_path):
     path.write_text(path.read_text(encoding="utf-8") + '{"at": 1796', encoding="utf-8")
     rules = s.measure(tmp_path, now=NOW)["rules"]
     assert rules["system0"] == 1 and rules["malformed"] == 1
+
+
+def _git_repo(tmp_path, commits):
+    """A throwaway repo with one commit per ``(path, subject)``; returns the root and their SHAs."""
+    import subprocess
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "-C", str(root), "init", "-q", "-b", "main"], check=True)
+    shas = []
+    for path, subject in commits:
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(subject + "\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", path], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t",
+                        "-c", "user.email=t@example.invalid", "commit", "-q", "-m", subject], check=True)
+        shas.append(subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                                   capture_output=True, text=True, check=True).stdout.strip())
+    return root, shas
+
+
+def _repo_change_wake(key, sha, result, *, reading=True):
+    start = {"kind": "start", "key": key, "role": "x", "ts": NOW - 100,
+             "trigger": "signal:repo-change-system1", "reasons": ["signal:repo-change-system1"],
+             "same_dossier_as_last": False}
+    if reading:
+        start["signal_readings"] = {"readings": {"repo-change-system1": {
+            "rev": 1, "value": sha[:12], "event": sha}}, "unsettled": []}
+    else:
+        start["signal_readings"] = {"readings": {}, "unsettled": ["repo-change-system1"]}
+    end = {"kind": "end", "key": key, "role": "x", "ts": NOW - 90, "state": "yielded", "result": result}
+    return [start, end]
+
+
+def test_repo_change_classes_read_the_exact_recorded_commit(tmp_path):
+    # The class comes from the SHA each start recorded, not from the newest commit at wake time:
+    # two wakes that overlap and see different commits are each attributed to their own.
+    repo, (code_sha, docs_sha) = _git_repo(tmp_path, [
+        ("src/mishe_tauftauf/x.py", "code"), ("docs/page.md", "docs")])
+    rows = (_repo_change_wake("code-1", code_sha, "changed")
+            + _repo_change_wake("code-2", code_sha, "verified")
+            + _repo_change_wake("docs-1", docs_sha, "verified"))
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    classes = s.measure(tmp_path, now=NOW, repo=repo)["repo_change_classes"]
+    assert classes["code"] == {"ended": 2, "settled": 2, "changed": 1, "changed_rate": 0.5}
+    assert classes["docs"] == {"ended": 1, "settled": 1, "changed": 0, "changed_rate": 0.0}
+    assert classes["unattributed"]["ended"] == 0
+
+
+def test_repo_change_classes_count_missing_readings_and_commits_as_unattributed(tmp_path):
+    # An unsettled reading, a SHA the repo does not have and a start written before the field
+    # existed are all UNKNOWN attribution: they are counted with their result, never guessed.
+    repo, (code_sha,) = _git_repo(tmp_path, [("src/mishe_tauftauf/x.py", "code")])
+    old = _repo_change_wake("old-row", code_sha, "blocked")
+    del old[0]["signal_readings"]  # a start row from before the field existed
+    rows = (_repo_change_wake("unsettled", code_sha, "changed", reading=False)
+            + _repo_change_wake("absent-commit", "f" * 40, "verified") + old)
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    classes = s.measure(tmp_path, now=NOW, repo=repo)["repo_change_classes"]
+    assert classes["unattributed"] == {"ended": 3, "settled": 3, "changed": 1, "changed_rate": 0.3333}
+    assert classes["code"]["ended"] == 0
+
+
+def test_repo_change_classes_without_a_repo_stay_unattributed(tmp_path):
+    repo, (code_sha,) = _git_repo(tmp_path, [("src/mishe_tauftauf/x.py", "code")])
+    _write_rows(tmp_path, _repo_change_wake("code-1", code_sha, "changed"))
+    _budget(tmp_path)
+    classes = s.measure(tmp_path, now=NOW)["repo_change_classes"]
+    assert classes["unattributed"]["ended"] == 1 and classes["code"]["ended"] == 0
+
+
+def test_path_class_separates_code_from_detector_and_docs_only():
+    assert s._path_class(["src/mishe_tauftauf/x.py"]) == "code"
+    assert s._path_class(["checks/pub-index-refresh.py", "tests/test_pub_index_refresh.py"]) == "docs"
+    assert s._path_class(["docs/page.md"]) == "docs"
+    assert s._path_class(["rust/mishe-records/src/lib.rs"]) == "other"
+    assert s._path_class([]) is None and s._path_class(None) is None
+    assert s._path_class(["src/x.py", "", None]) is None
