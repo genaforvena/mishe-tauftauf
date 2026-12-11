@@ -60,10 +60,15 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   reboot. Persisting it needs an fstab line, which is a separate decision.
 - Separately, `mishe-plants.slice` carries `MemorySwapMax=256M` from the host-containment
   drop-in, so plant swap is capped regardless of which file holds it.
-- Not yet measured: whether new swapout goes to the scratch file again. Memory pressure
-  fell to near zero minutes after the enable, so no swapout was observed; the
-  priority-0 routing was confirmed on 2026-11-17 and is expected to repeat, but this
-  wake did not observe it.
+- **Routing re-observed 2026-12-11 15:36Z** (witness, probe `swap` rows): `pswpout`
+  rose ~9,000 pages while `/mnt/mishe-scratch/swap.img` used grew 768 -> 34,560 KiB
+  and `/swap.img` stayed flat at 65,792 KiB. New swapout goes to the fast drive again.
+- **Persisted:** `/etc/systemd/system/swap-scratch.service` (`RequiresMountsFor=/mnt/mishe-scratch`,
+  oneshot, enable-if-absent `swapon -p 0`, `swapoff` on stop, `WantedBy=multi-user.target`)
+  is enabled, so the next reboot re-enables the file. Exercised 15:43Z: `systemctl stop`
+  removed it from `/proc/swaps` and `start` re-enabled it at priority 0. This uses a unit
+  rather than an fstab line because `/mnt/mishe-scratch` itself is an fstab `nofail` mount,
+  so the unit's `RequiresMountsFor` dependency is explicit.
 
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
