@@ -552,6 +552,29 @@ def test_binary_provenance_flags_crate_source_newer_than_the_installed_bytes(tmp
     assert facts["broken"] == []
 
 
+def test_binary_provenance_covers_the_role_view_the_verified_read_execs(tmp_path):
+    # Plan 10.141: the role-view fold is most of a verified role read, and it
+    # was missing from the provenance map, so a drifted or broken role-view
+    # install would not have been reported at all.
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    (repo / "rust" / "mishe-role-view" / "src").mkdir(parents=True)
+    (repo / "rust" / "mishe-role-view" / "src" / "main.rs").write_text("fn main() {}\n")
+    _commit(repo, "role-view crate")
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    facts = mod.binary_provenance(home, repo)
+    assert "mishe-role-view" in facts["digests"]
+    assert facts["drift"] == [] and facts["broken"] == []
+    record_path = home / "bin" / "mishe-role-view.install.json"
+    record = json.loads(record_path.read_text())
+    record["source_commit"] = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD~1"], text=True).strip()
+    record_path.write_text(json.dumps(record))
+    facts = mod.binary_provenance(home, repo)
+    assert len(facts["drift"]) == 1 and "mishe-role-view" in facts["drift"][0]
+
+
 def test_binary_provenance_built_ahead_of_release_is_not_drift(tmp_path):
     # 2026-11-25: the network mind installed 0.2.0 from 79c137c4, which is newer than the
     # served release 1257eb25. The release carries nothing those bytes lack, so it is named,

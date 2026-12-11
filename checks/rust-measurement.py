@@ -101,6 +101,7 @@ CRATES = {
     "mishe-records": "mishe-records",
     "mishe-signal-sample": "mishe-signal-samples",
     "mishe-systemd-show": "mishe-systemd-show",
+    "mishe-role-view": "mishe-role-view",
     "mishe-tape": "mishe-tape",
     "mishe-unit-paths": "mishe-unit-paths",
 }
