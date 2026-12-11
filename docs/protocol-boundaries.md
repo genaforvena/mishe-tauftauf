@@ -147,7 +147,15 @@ byte pressure those added entries are pruned first, in reverse order, before
 symbol excerpts; each omission is named in `omitted_over_limit` and makes
 `context_complete` false, so the review stays inconclusive rather than claiming
 complete evidence. The
-reviewer is an external model, so an added file must stay inside the release
+`wall_patch.recovery_context` adds a third source to the same request: the
+modules a release's retained `observe_argv` and `revert_argv` run (`-m NAME`,
+or the `mishe_tauftauf` imports of `-c CODE`), whole rather than windowed, at
+most four of them. The recovery evidence names those commands, and a reviewer
+cannot check a recovery claim about code it is never shown: of 178 retained
+`unknown` verdicts, 81 said the recovery path could not be verified. A module
+the reviewed tree lacks is named `recovery:<module>` in `unresolved`, never
+dropped silently; a module the patch itself changes is already supplied.
+The reviewer is an external model, so an added file must stay inside the release
 tree: a token that resolves outside it (a
 spelled `..` segment, which the adapter permits) or that does not resolve to a
 regular file in it is dropped, never read or handed over, never guessed. A file

@@ -1472,6 +1472,61 @@ def test_generic_name_callers_count_only_real_references(tmp_path):
     assert context["truncated"] == []
 
 
+
+def test_recovery_argv_modules_reach_the_review_context(tmp_path):
+    # 158 of 159 owed releases observed with `python -m mishe_tauftauf.pin_observation`,
+    # and 81 retained unknown verdicts say the recovery path cannot be verified from the
+    # request: the argv was supplied but the code it runs never was.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    probe = tmp_path / "src/mishe_tauftauf/pin_observation.py"
+    probe.write_text("def observe(home):\n    return drain(home)\n")
+    source.write_text("value = 1\n")
+    record = {"runtime": str(tmp_path / "runtime"),
+              "observe_argv": [sys.executable, "-m", "mishe_tauftauf.pin_observation"],
+              "revert_argv": [sys.executable, "-m", "mishe_tauftauf.absent_module"],
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": None,
+                  "after": {"bytes": base64.b64encode(source.read_bytes()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    entry = context["modules"]["recovery:mishe_tauftauf.pin_observation"]
+    assert entry["path"] == "src/mishe_tauftauf/pin_observation.py"
+    assert "def observe" in entry["text"]
+    assert "recovery:mishe_tauftauf.absent_module" in context["unresolved"]
+
+
+def test_recovery_inline_code_names_its_imports(tmp_path):
+    # One owed release observed with `python -c` reading the scan series: the inline
+    # source names its imports, and those modules are the code the claim runs.
+    import base64
+    home, source, deployed = layout(tmp_path)
+    (tmp_path / "src/mishe_tauftauf/feed.py").write_text("def read_scan_series():\n    return []\n")
+    source.write_text("value = 1\n")
+    record = {"runtime": str(tmp_path / "runtime"),
+              "observe_argv": [sys.executable, "-c",
+                               "from mishe_tauftauf.feed import read_scan_series\nprint(read_scan_series())"],
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": None,
+                  "after": {"bytes": base64.b64encode(source.read_bytes()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "recovery:mishe_tauftauf.feed" in context["modules"]
+
+
+def test_patched_recovery_module_is_not_repeated(tmp_path):
+    import base64
+    home, source, deployed = layout(tmp_path)
+    probe = tmp_path / "src/mishe_tauftauf/pin_observation.py"
+    probe.write_text("def observe(home):\n    return 1\n")
+    source.write_text("value = 1\n")
+    record = {"runtime": str(tmp_path / "runtime"),
+              "observe_argv": [sys.executable, "-m", "mishe_tauftauf.pin_observation"],
+              "files": {"src/mishe_tauftauf/pin_observation.py": {
+                  "before": None,
+                  "after": {"bytes": base64.b64encode(probe.read_bytes()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert not any(label.startswith("recovery:") for label in context["modules"])
+
+
 def test_broken_dependency_module_is_named_unresolved_not_raised(tmp_path):
     # A syntactically broken module in the import closure must not escape
     # symbol_context as a traceback: the missing excerpt is named instead.

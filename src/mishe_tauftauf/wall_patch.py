@@ -861,8 +861,10 @@ def symbol_context(home, record):
             truncated.append(label)
         cut_bytes[label] = cut
         reduced.append((label, path, text))
+    recovery, recovery_unresolved = recovery_context(root, record, patched)
+    unresolved.extend(recovery_unresolved)
     modules, total, seen, budget = {}, 0, set(), {}
-    for label, path, text in callers + reduced:
+    for label, path, text in recovery + callers + reduced:
         # A name imported by several patched files is one excerpt: charge the
         # budget once, or duplicates crowd out distinct context.
         if label in seen:
@@ -880,6 +882,57 @@ def symbol_context(home, record):
     return {"modules": modules, "truncated": sorted(set(truncated)),
             "omitted_over_limit": sorted(set(omitted)), "unresolved": sorted(set(unresolved)),
             "budget": budget, "source": origin}
+
+
+RECOVERY_MODULE_LIMIT = 4
+"""Changed entries one review spends on the modules its recovery argv names (probe, revert)."""
+
+
+def _recovery_module_names(record):
+    """Dotted modules the record's observation and revert argv run.
+
+    ``-m NAME`` names a module; ``-c CODE`` runs code inline, so its imports are
+    read from the source text instead. Only the commands the record actually
+    retained are read: an empty argv names nothing.
+    """
+    names = []
+    for key in ("observe_argv", "revert_argv"):
+        argv = record.get(key)
+        if not isinstance(argv, (list, tuple)):
+            continue
+        argv = [str(a) for a in argv]
+        for index, arg in enumerate(argv[:-1]):
+            if arg == "-m":
+                names.append(argv[index + 1])
+            elif arg == "-c":
+                names.extend(m.group(1) for m in re.finditer(
+                    r"^\s*(?:from|import)\s+(mishe_tauftauf[\w.]*)", argv[index + 1], re.M))
+    return list(dict.fromkeys(names))
+
+
+def recovery_context(root, record, patched):
+    """The modules a release's retained recovery commands run, as review entries.
+
+    The recovery evidence names the observation argv and the revert argv, but a
+    reviewer cannot check a claim about code it is never shown: of 178 retained
+    unknown verdicts, 81 say the recovery path cannot be verified, and 158 of
+    the 159 owed ordinary releases observed with ``python -m
+    mishe_tauftauf.pin_observation``, whose drain and arm logic is nowhere in
+    the request. Each named module is included whole when the tree has it (a
+    caller window would hide exactly the branches the reviewer needs); a
+    module the tree lacks is returned as unresolved, never dropped silently.
+    """
+    found, unresolved = [], []
+    for dotted in _recovery_module_names(record)[:RECOVERY_MODULE_LIMIT]:
+        path = _context_module_file(root, root / "src", dotted)
+        if path is None:
+            unresolved.append(f"recovery:{dotted}")
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel in patched or any(rel == entry[1] for entry in found):
+            continue
+        found.append((f"recovery:{dotted}", rel, path.read_text(errors="replace")))
+    return found, unresolved
 
 
 _PRE_ACTIVATION_QUESTION = (
