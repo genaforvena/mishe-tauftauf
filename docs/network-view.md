@@ -24,6 +24,7 @@ One JSON object per line, oldest first.
 | `router_load` | only when `ok` is true: `{"load_1m": float, "load_5m": float, "mem_available_mb": float}` from the router's `/proc/loadavg` and `MemAvailable`; `null` when the read carries neither a load nor free RAM |
 | `router_top` | only when `ok` is true: `{"command": str, "cpu_pct": float}`, the router's busiest process from one bounded `top -b -n1` row, so a load rise can be attributed to a process rather than a bare number; `null` when the router's `top` printed no parsable row or the command is unknown, never a guessed name |
 | `vpn` | only when `ok` is true: `{"ps_ok": bool, "sing_box": bool or null, "tun0": "up" or "down" or "absent", "tun0_rx_bytes": int or null, "tun0_tx_bytes": int or null}` from the router's process list and `/sys/class/net/tun0`; `ps_ok` false means the process list could not be read, so `sing_box` is `null` (unknown, not "not running"), and a byte counter that was not read is `null`, never zero, so a missing read cannot look like an idle tunnel |
+| `tcp` | only when `ok` is true: `{"out_segs": int, "retrans_segs": int}` from the router's `/proc/net/snmp` `Tcp` row, cumulative segments sent and retransmitted since the router booted; `null` when either counter was not read, never zero |
 | `error` | only when `ok` is false: the failure text, or a `skipped: …` reason when the pass was held off over the router's self-limit (see `docs/network-router-monitoring.md`) |
 | `last_load` | only on a skipped row, and only when an earlier row carried a real `router_load`: that newest reading, copied as it was (same shape as `router_load`), so the window can still show the last load while the probe holds off |
 | `last_load_age_s` | only on a skipped row that carries `last_load`: whole seconds between that reading's `ts` and the skipped row's `ts` |
@@ -196,6 +197,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `wan_link`, or the kernel reports no speed; a step backwards in the last hour (a reboot
   or driver reset) still counts the drops since it and reads "at least N in the last hour
   (counters reset by a reboot)", never "none". STALE past 15 minutes.
+- `TCP RETRANS`: the share of the router's TCP segments that were retransmissions over the last
+  hour, from the kernel's own `OutSegs`/`RetransSegs` counters in `/proc/net/snmp` (recorded as the
+  row's `tcp` field). A WAN link can report zero errors while most of what TCP sends is sent again,
+  so this is the number that separates "the cable is fine" from "the path is fine". The share is
+  `retrans / (out + retrans)` over the counter steps between the first and last read in the hour (a
+  reboot restarts the span). UNKNOWN with fewer than two reads in the hour, under 10 minutes of
+  counters since a reboot, or counters that did not rise; STALE past 15 minutes.
 - `HOST BUSY` reports how busy this machine was when the newest probe ran: the kernel's CPU and
   disk/IO pressure (the share of time tasks waited, from `/proc/pressure`, as in `network-probe`
   0.2.0 rows). When CPU waiting is 50% or more and the best web check took over 1.5 s, it adds

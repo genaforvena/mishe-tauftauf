@@ -1645,6 +1645,40 @@ def uplink_rate_line(now=None):
             f"{boot_txt}; read {ago:.0f} s ago{stale}")
 
 
+def tcp_retrans_line(now=None):
+    """Share of the router's TCP segments that were retransmissions in the last hour, from recorded counters.
+
+    A link can report zero errors while most of what TCP sends is sent again; this is the number that
+    separates "the cable is fine" from "the path is fine". Both counters are since-boot kernel values,
+    so the share is taken over their steps between the first and last read in the hour; a reboot
+    restarts the span. Under 10 min of counters, or a read without the TCP section, is UNKNOWN, never
+    a quiet 0%.
+    """
+    now = time.time() if now is None else now
+    reads = [r for r in router_rows()
+             if r.get("ok") and isinstance(r.get("tcp"), dict) and r.get("uptime_s") is not None]
+    sel = [r for r in reads if now - r["ts"] <= 3600]
+    if len(sel) < 2:
+        return "UNKNOWN (fewer than two TCP counter reads in the last hour)"
+    start = sel[0]
+    for prev, cur in zip(sel, sel[1:]):
+        if cur["uptime_s"] < prev["uptime_s"]:  # the router rebooted: counters restarted from zero
+            start = cur
+    end = sel[-1]
+    span = end["ts"] - start["ts"]
+    if span < 600:
+        return "UNKNOWN (under 10 min of TCP counters since the last router boot)"
+    outs = end["tcp"]["out_segs"] - start["tcp"]["out_segs"]
+    retrans = end["tcp"]["retrans_segs"] - start["tcp"]["retrans_segs"]
+    if outs <= 0 or retrans < 0:
+        return "UNKNOWN (the TCP counters did not rise over the hour)"
+    share = 100.0 * retrans / (outs + retrans)
+    ago = now - end["ts"]
+    stale = "  STALE" if ago > STALE_ROUTER_S else ""
+    return (f"{share:.0f}% of TCP segments sent in the last {span / 60:.0f} min were retransmissions "
+            f"({retrans} of {outs + retrans}); read {ago:.0f} s ago{stale}")
+
+
 def gateway_line(data):
     cur = (data[-1].get("gateway") if data else None) or {}
     vals = [((r.get("gateway") or {}).get("avg_ms")) for r in data]
@@ -2789,6 +2823,7 @@ def draw():
     out.append("  UPLINK        " + uplink_line() + "   (read-only)")
     out.append("  WAN LINK      " + wan_link_line() + "   (read-only, speed and carrier drops)")
     out.append("  UPLINK RATE   " + uplink_rate_line())
+    out.append("  TCP RETRANS   " + tcp_retrans_line() + "   (read-only, the router's own TCP counters)")
     out.append("  ROUTER LOAD   " + router_health_line() + "   (read-only, one read per 5 min)")
     out.append("  DEVICE PING   " + devices_line() + "   (named household devices, read-only pings)")
     out.append("  VPN           " + vpn_line() + "   (read-only, router process list and tun0)")

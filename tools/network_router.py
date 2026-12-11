@@ -43,6 +43,10 @@ REMOTE = (
     # The tunnel's own byte counters: "up" alone cannot tell a carrying tunnel from one that routes
     # nothing. Kernel counters, read-only; absent when tun0 does not exist, and then the row says None.
     'for f in rx_bytes tx_bytes; do echo "TUN0_STAT $f $(cat /sys/class/net/tun0/statistics/$f 2>/dev/null)"; done; '
+    # TCP segments out and retransmitted: a link can show zero errors while TCP over the tunnel
+    # spends most of its segments repeating them. Since-boot kernel counters, read-only; the view
+    # differences two reads.
+    'echo TCP; awk "NR==1{next} \\$0 ~ /^Tcp:/{getline; print \\"out_segs \\" \\$11; print \\"retrans_segs \\" \\$12}" /proc/net/snmp 2>/dev/null; '
     'echo PHY; dev=$(ip route show default | sed -n "s/.* dev \\([^ ]*\\).*/\\1/p" | head -1); '
     'echo "device $dev"; for f in speed duplex carrier_up_count carrier_down_count; do '
     'echo "$f $(cat /sys/class/net/$dev/$f 2>/dev/null)"; done'

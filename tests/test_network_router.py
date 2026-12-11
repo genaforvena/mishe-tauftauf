@@ -120,6 +120,18 @@ def test_uplink_unknown_without_links_section():
     assert nr.parse(text)["uplink"] is None
 
 
+
+def test_tcp_counters_are_read_as_numbers():
+    body = nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs 117973551\nretrans_segs 95654649\nPHY\n"))
+    assert body["tcp"] == {"out_segs": 117973551, "retrans_segs": 95654649}
+
+
+def test_tcp_unknown_not_zero_when_a_counter_is_missing():
+    assert nr.parse(SAMPLE)["tcp"] is None
+    assert nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs 100\nPHY\n"))["tcp"] is None
+    assert nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs x\nretrans_segs 5\nPHY\n"))["tcp"] is None
+
+
 def test_router_load_and_free_ram_are_read_from_the_same_pass():
     text = SAMPLE.replace("LINKS\n", "LOAD\n0.42 0.30 0.25 1/200 999\nMemTotal:  235000 kB\nMemAvailable:  180224 kB\nLINKS\n")
     assert nr.parse(text)["router_load"] == {"load_1m": 0.42, "load_5m": 0.30, "mem_available_mb": 176.0}

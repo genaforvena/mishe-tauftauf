@@ -649,6 +649,49 @@ def test_uplink_rate_unknown_with_one_read(tmp_path, monkeypatch):
     assert view.uplink_rate_line(now).startswith("UNKNOWN")
 
 
+def _tcp_read(ts, uptime, out_segs, retrans_segs):
+    row = _uplink_read(ts, uptime, 100)
+    row["tcp"] = {"out_segs": out_segs, "retrans_segs": retrans_segs}
+    return row
+
+
+def test_tcp_retrans_names_the_share_over_the_hour(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 1800, 100000, 10000, 40000),
+                                         _tcp_read(now, 101800, 11000, 41000)])
+    line = view.tcp_retrans_line(now)
+    # 1000 new segments and 1000 retransmissions in the span: half of what TCP sent was sent again
+    assert "50% of TCP segments sent in the last 30 min were retransmissions (1000 of 2000)" in line
+    assert "read 0 s ago" in line and "STALE" not in line
+
+
+def test_tcp_retrans_restarts_after_a_reboot(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 90000, 5000, 9000),
+                                         _tcp_read(now - 2000, 900, 200, 300),
+                                         _tcp_read(now, 1800, 400, 700)])
+    # after the reboot: 200 out, 400 retransmissions -> 2 of 3 segments were repeats; the
+    # pre-reboot counters are not subtracted
+    assert "67% of TCP segments sent" in view.tcp_retrans_line(now)
+
+
+def test_tcp_retrans_is_unknown_without_the_counters(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_uplink_read(now - 1800, 100000, 1000),
+                                         _uplink_read(now, 101800, 1300)])
+    assert view.tcp_retrans_line(now).startswith("UNKNOWN (fewer than two TCP counter reads")
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 300, 100000, 10000, 40000),
+                                         _tcp_read(now, 100300, 11000, 41000)])
+    assert view.tcp_retrans_line(now).startswith("UNKNOWN (under 10 min of TCP counters")
+
+
+def test_tcp_retrans_marks_a_dead_producer_as_stale(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 100000, 10000, 40000),
+                                         _tcp_read(now - 1200, 101800, 11000, 41000)])
+    assert "read 1200 s ago  STALE" in view.tcp_retrans_line(now)
+
+
 def test_router_health_flags_the_self_limit(tmp_path, monkeypatch):
     now = 1_000_000.0
     row = {"ts": now, "ok": True, "clients": [], "router_load": {"load_1m": 1.4, "mem_available_mb": 300.0}}

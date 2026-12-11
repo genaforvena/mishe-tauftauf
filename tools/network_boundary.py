@@ -301,7 +301,7 @@ def decode_router_output(stdout, bands, client_id):
         if line.startswith("UPTIME "):
             uptime_line = line.split(None, 1)[1]
             current = None
-        elif line in ("LEASES", "WAN", "LOAD", "TOP", "LINKS", "VPN", "PHY") or line.startswith("RADIO "):
+        elif line in ("LEASES", "WAN", "LOAD", "TOP", "LINKS", "VPN", "TCP", "PHY") or line.startswith("RADIO "):
             current = line
             sections.setdefault(current, [])
         elif current is not None:
@@ -360,7 +360,26 @@ def decode_router_output(stdout, bands, client_id):
             "router_load": decode_router_load(sections.get("LOAD", [])),
             "router_top": decode_router_top(sections.get("TOP", [])),
             "vpn": decode_router_vpn(sections.get("VPN", [])),
+            "tcp": decode_router_tcp(sections.get("TCP", [])),
             "wan_link": decode_wan_link(sections.get("PHY", []))}
+
+
+def decode_router_tcp(lines):
+    """TCP segments sent and retransmitted from the router's ``/proc/net/snmp`` read: {"out_segs",
+    "retrans_segs"}, or None when absent.
+
+    Both are the kernel's cumulative counters since the router booted; a missing or unparsable
+    counter stays None, never zero, so an unread section cannot look like a lossless link.
+    """
+    fields = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            fields[parts[0]] = int(parts[1])
+    out, retrans = fields.get("out_segs"), fields.get("retrans_segs")
+    if out is None or retrans is None:
+        return None
+    return {"out_segs": out, "retrans_segs": retrans}
 
 
 def decode_wan_link(lines):
