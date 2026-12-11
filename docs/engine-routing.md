@@ -22,7 +22,7 @@ yield resets the repeat count. It also clears the candidate's cool-off, but only
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an
 older wake on it yields afterwards. Roles absent from that file keep using
-`engines/ROLE.json`.
+`SITE_HOME/engines/ROLE.json`.
 Within a tier, the router uses the previous seven days of outcomes to rank
 candidates: it favors candidates that yield, and hard-cap cuts without a yield
 lower a candidate's score further. A new candidate starts neutral; roster order

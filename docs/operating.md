@@ -83,7 +83,7 @@ boot-guard hold survive both and resume only through `hold off`.
 
 ## Changing the plant
 
-- **A role:** add `charters/ROLE.md`, then `mishe sync` (path unit, drop-in) and
+- **A role:** add `SITE_HOME/charters/ROLE.md`, then `mishe sync` (path unit, drop-in) and
   `mishe doctor`. Removing the charter and syncing removes its units.
 - **An engine or model:** edit `SITE_HOME/engines/ROLE.json`. For example, a Claude config can be:
 
@@ -315,7 +315,7 @@ behind it. The hold applies unless the signal is a fresh `GREEN`
 (state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
 fresh admitted free route (a model that costs no paid inference, `yielding.fresh_free_route`): a free route has no account
 window for the Claude budget signal to describe. A role may name a different budget
-signal with `budget_signal` in `engines/ROLE.json`. A message, a signal edge or a due
+signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. A message, a signal edge or a due
 follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`).
 
 ## Source and local state

@@ -92,7 +92,7 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 `SITE_HOME/engine/routes.json`. The router then picks the first eligible candidate for each wake. The rules
 (cool-offs, outcome ranking, atomic edits, parallel caps, retired candidates) are in
 [engine-routing.md](engine-routing.md). Roles absent from that file keep using
-`engines/ROLE.json`.
+`SITE_HOME/engines/ROLE.json`.
 
 ## 4. Install the triggers — held
 

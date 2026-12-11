@@ -35,5 +35,5 @@ this never suspends other authorised research.
 
 Planting installs its core charter and preserves local additions.
 An existing plant receives it through a checked runtime refresh. The project and
-its engine and model preferences (`engines/research-methods.json`) remain local; the role does not acquire
+its engine and model preferences (`SITE_HOME/engines/research-methods.json`) remain local; the role does not acquire
 authority over another plant by sharing a name or runtime.
