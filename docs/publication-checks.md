@@ -31,11 +31,14 @@ account, and each covers a gap the others cannot:
   list, and the order the list claims.
 - `checks/pub-index-refresh.py` writes the index page's next body to a file
   (never publishes): it takes the live page as the base, adds every published
-  post missing from the list in date order, prepends one notice with the
-  account's counts (read through the detector above, so the two cannot
-  disagree), and changes nothing else. An update built from a note instead of
-  the live page PUT 1.2 KB over the 82 KB page on 2026-12-11; the tool exists so
-  the base is always the live body.
+  post missing from the list in date order, rebuilds the conversation list
+  from the detector's own per-post reader counts (biggest first, so the order
+  and the counts cannot drift from what the check validates), prepends one
+  notice with the account's counts (read through the detector above, so the
+  two cannot disagree), and changes nothing else. Without a threads reading
+  the conversation list is left as it was. An update built from a note instead
+  of the live page PUT 1.2 KB over the 82 KB page on 2026-12-11; the tool
+  exists so the base is always the live body.
 - `checks/pub-account-count-claims.py` (duty `pub-account-count-claims`) reads
   every published body and every card description, and compares each count
   about the account against the account. It covers the pages the index check
