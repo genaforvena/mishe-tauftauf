@@ -201,6 +201,12 @@ receipt remains a separate retained incident class so its recurrence can be coun
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
 the wake's work record and stream for that.
 
+When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker,
+the cause is `no yield: engine ended its turn cleanly, model never yielded`. This distinguishes a
+completed turn that omitted the hand-back from a run cut by timeout, crash or provider error. If the
+tail is unavailable or ends before the marker, the detector leaves the cause unlabelled; it does not
+infer a clean end from earlier activity.
+
 A `no yield` discard on an OMP candidate is refined further when the retained stream shows the
 model writing a tool invocation as prose instead of calling it: the cause reads
 `no yield: tool call written as prose (...)` and quotes the offending text. The 2026-12-03 22:46Z
