@@ -148,6 +148,10 @@ def test_declared_command_runs_through_the_signal_run_adapter(home):
     # The slack is the worst case of each overhead part, not a round number: a budget that covers
     # them only on a quiet host is what the timeout kill above proved inadequate.
     assert producers.UNIT_START_SLACK_S >= 10 + 4 + 16
+    # The arm path after the check can wait for the start-ledger lock and the timer-replacement
+    # lock; the unit budget must cover those bounded waits or systemd cuts them (2026-12-11 burst:
+    # 94 of 108 killed units had logged done total, stacks in wake._ledger_start / _ledger_update).
+    assert producers.UNIT_START_SLACK_S >= producers._wake.LEDGER_LOCK_WAIT_SECONDS + producers._arm.LOCK_WAIT_SECONDS
 
 
 def test_a_crash_or_unknown_exit_is_a_failed_observation_not_red(home):

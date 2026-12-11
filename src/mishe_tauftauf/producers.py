@@ -133,10 +133,14 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
         print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
 
-UNIT_START_SLACK_S = 10 + 4 + 16
+from . import arm as _arm, wake as _wake
+
+UNIT_START_SLACK_S = 10 + 4 + 16 + _wake.LEDGER_LOCK_WAIT_SECONDS + _arm.LOCK_WAIT_SECONDS
 """Seconds systemd gets beyond a producer's check budget: 10 s for a ``systemctl show``/cgroup
 write, 4 s for the floor guard's join (two 2 s poll intervals), 16 s for a slow interpreter and
-package import under load (0.7-1.6 s measured quiet). The sum of each part's worst case, not a
+package import under load (0.7-1.6 s measured quiet), plus the two bounded lock waits the arm path
+after the check can enter: the shared start ledger (``wake.LEDGER_LOCK_WAIT_SECONDS``) and the
+next-due timer replacement (``arm.LOCK_WAIT_SECONDS``). The sum of each part's worst case, not a
 round number that happens to cover them on a quiet host (see :func:`unit_start_timeout`)."""
 
 
@@ -146,13 +150,19 @@ def unit_start_timeout(timeout: float) -> float:
     The check budget bounds only the check. Before it, the process starts (interpreter and
     package import) and writes its memory floor (a cgroup write and a ``systemctl show``);
     after it, the tail writes the signal, the journal and stops the floor guard, which joins
-    its thread for up to two poll intervals. On 2026-12-11 06:45-06:52Z under host load,
-    plant-cpu-throttle was killed at 30 s having logged ``done total=26.0s``/``34.1s`` with a
-    0.2-3.4 s check, and audio-listener-coverage at 15 s having logged ``done total=15.3s``
-    with a 0.3 s check: the overhead had spent the check's seconds and both were recorded as
-    unit timeouts. The slack is the worst case of that overhead (``UNIT_START_SLACK_S``); it
-    still does not let the check itself overrun, because the in-process ``run_bounded``
-    timeout kills it first and records a failed observation rather than a RED.
+    its thread for up to two poll intervals, and then ``signal run`` arms the next-due timer
+    (``runtime_cli``), which can wait for the start-ledger lock and the timer-replacement lock.
+    On 2026-12-11 06:45-06:52Z under host load, plant-cpu-throttle was killed at 30 s having
+    logged ``done total=26.0s``/``34.1s`` with a 0.2-3.4 s check, and audio-listener-coverage
+    at 15 s having logged ``done total=15.3s`` with a 0.3 s check: the overhead had spent the
+    check's seconds and both were recorded as unit timeouts. In the 06:40-06:59Z burst 94 of
+    108 killed units had already logged ``done total``, and their stacks were in the arm path
+    (``engine_router.admission`` from ``wake._ledger_start``, and ``wake._ledger_update`` waiting
+    on the ledger lock). A controlled run with the ledger lock held spent 30 s after its check
+    and printed ``start ledger lock ... held after 30.0s``. The slack is the worst case of that
+    overhead (``UNIT_START_SLACK_S``); it still does not let the check itself overrun, because
+    the in-process ``run_bounded`` timeout kills it first and records a failed observation
+    rather than a RED.
     """
     return timeout + UNIT_START_SLACK_S
 
