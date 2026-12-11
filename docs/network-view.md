@@ -492,7 +492,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 - sing-box LOG: the error lines the router's sing-box logged in the last hour, counted from the
   collector's stored lines (`analysis/router-singbox-stream.log`, duty `network-singbox-stream`),
   with the total stored since the log began, the collector's last successful read and a
-  per-minute spark once 40 minutes of the hour carry lines. The span named is only the time the
+  per-minute spark once 40 minutes of the hour carry lines. When one error kind or one
+  destination is at least half the hour's lines it is named after the count
+  (`mostly dial timeout (1,144 of 1,327) to 45.15.184.29:443`), so a flood says what it is,
+  not only how many lines it made; a spread-out hour names neither. The span named is only the time the
   newest stored line reaches, so an hour with no stored line says `over the last 0 s`, not a calm
   hour. `STALE` when the collector has not succeeded for 15 minutes, `UNKNOWN` when no log exists
   yet. The VPN line says the tunnel process and link are up and whether they carried bytes; this
