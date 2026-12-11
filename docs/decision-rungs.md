@@ -421,6 +421,16 @@ rate below 15%: a flag for review, never an auto-skip. For each flagged name,
 wake reason, and `changed_all_cofired: true` means the signal added no changed
 wake on its own. A candidate with zero changed wakes needs the same judgment,
 not a vacuous pass. A ledger with no readable start reports UNKNOWN.
+`repo_change_classes` splits settled repo-change wakes by the path class of the commit each
+wake's start row recorded, not by the newest commit when the wake began: wake intervals overlap,
+so the newest commit is not deterministic attribution. `code` is a commit touching a path a rung
+or risk decision can depend on (the producer's code areas, minus its docs/tests/checks-only rule),
+`docs` a commit of only `docs/`, `tests/` and `checks/` paths, `other` anything else. A start row
+without the recorded reading (rows written before 2026-12-11), an unsettled reading, or a commit
+git cannot read is counted once under `unattributed` with its end result, never guessed; with
+`--repo` omitted every repo-change wake is unattributed. The live ledger has no rows with the
+field yet, so the classes stay empty until new wakes are recorded: read them as UNKNOWN, not as
+a zero rate.
 
 `projected_skip` counts every ended same-dossier wake in the window, but a gate is
 not allowed to skip all of them: the escapes required above force a wake when a
