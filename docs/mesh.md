@@ -102,9 +102,10 @@ open in any editor. A
 signal that drifts on every sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one
-GREEN or RED reading over the units, the pin, the duties' resolvers and the
-chat tape's records (the append-only message log, see below), and is the first command to run when a signal is `UNKNOWN`
-(see [Operating](operating.md)).
+GREEN, RED or UNKNOWN reading over the installed units, the pin and wrapper, release
+promotion, each duty's resolver, the chat tape's records (the append-only message log, see
+below) and whether the site is kept out of Git. It is the first command to run when a
+signal is `UNKNOWN` (see [Operating](operating.md)).
 
 A signal's verdict is `GREEN` when its reading passes, `RED` when it fails, or
 `UNKNOWN` when there is no current reading, its source cannot be read, or a
