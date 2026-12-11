@@ -175,7 +175,11 @@ def test_settled_window_rates_drop_unsettled_ends_from_the_denominator(tmp_path)
     out = s.measure(tmp_path, now=NOW)
     # The raw rate counts the unsettled end against 3 eligible wakes: 1 changed of 3.
     assert out["changed_rate_skip_eligible"] == round(1 / 3, 4)
-    # Over settled ends only it is 1 changed of the 2 that settled.
+    # Over settled ends only it is 1 changed of the 2 that settled. The window counts
+    # 3 eligible wakes, so the settled denominator must be reported beside the rate:
+    # pairing the rate with the raw count would divide by the unsettled end too.
+    assert out["skip_eligible_in_window"] == 3
+    assert out["skip_eligible_settled_in_window"] == 2
     assert out["settled_changed_rate_skip_eligible_in_window"] == 0.5
     assert out["settled_lost_rate_skip_eligible_in_window"] == 0.5
 

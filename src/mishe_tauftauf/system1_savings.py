@@ -420,6 +420,10 @@ def measure(home, *, now: float, window_s: float = WINDOW_S) -> dict:
         # understates them: no unsettled wake could have done work. These re-read the same
         # rates over settled ends only, and are None when a window has no settled eligible
         # wake, so an empty sample stays visibly empty instead of reading as a zero rate.
+        # The denominator is reported beside them: skip_eligible_in_window counts the
+        # unsettled ends too, so a reader pairing a settled rate with it would divide by
+        # the wrong sample.
+        "skip_eligible_settled_in_window": len(settled_eligible_in_window),
         "settled_changed_rate_skip_eligible_in_window": _rate(
             sum(1 for s, e in settled_eligible_in_window if e.get("result") == "changed"),
             len(settled_eligible_in_window),
