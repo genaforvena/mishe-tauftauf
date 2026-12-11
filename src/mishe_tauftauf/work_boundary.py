@@ -337,8 +337,24 @@ def changed_paths(repo, before, after):
 
 
 def commits_after(repo, before, after=None):
-    """Commit SHAs after ``before`` up to ``after`` (default HEAD), oldest first."""
-    return [c for c in git(repo, "rev-list", "--reverse", f"{before}..{after or 'HEAD'}").splitlines() if c]
+    """Commit SHAs after ``before`` up to ``after`` (default HEAD), oldest first.
+
+    A shallow clone whose boundary is newer than ``before`` cannot walk
+    ``before..after`` even though ``before`` may be an ancestor: git answers
+    "Invalid revision range". Name that cause instead of a bare git error.
+    """
+    after = after or "HEAD"
+    try:
+        return [c for c in git(repo, "rev-list", "--reverse", f"{before}..{after}").splitlines() if c]
+    except ValueError as exc:
+        if "Invalid revision range" not in str(exc):
+            raise
+        shallow = Path(repo) / ".git" / "shallow"
+        if shallow.is_file():
+            raise ValueError(
+                f"git history is shallow: {before[:7]}..{after} cannot be walked because "
+                f"{shallow} cuts the history; deepen it (git -C {repo} fetch --deepen=…)") from exc
+        raise
 
 
 def argv_file(path):

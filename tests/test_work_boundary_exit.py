@@ -33,3 +33,26 @@ def test_latest_journal_exit_being_a_failure_stays_unclean(monkeypatch):
 def test_no_exit_event_in_journal_stays_unknown(monkeypatch):
     _patch(monkeypatch, "")
     assert work_boundary.unit_last_exit(UNIT, BLANK_EXIT) is None
+
+
+def _git_shallow_boundary(tmp_path):
+    # A shallow clone whose boundary is newer than the pin: `pin..HEAD` cannot be walked
+    # even though the pin is an ancestor, and git says "Invalid revision range".
+    upstream = tmp_path / "upstream"; upstream.mkdir()
+    def run(*args):
+        return subprocess.check_output(["git", "-C", str(upstream), *args], text=True).strip()
+    run("init", "-q"); run("config", "user.name", "t"); run("config", "user.email", "t@e.org")
+    (upstream / "a").write_text("a"); run("add", "."); run("commit", "-qm", "one"); pin = run("rev-parse", "HEAD")
+    (upstream / "a").write_text("b"); run("add", "."); run("commit", "-qm", "two")
+    (upstream / "a").write_text("c"); run("add", "."); run("commit", "-qm", "three")
+    clone = tmp_path / "clone"
+    subprocess.check_output(["git", "clone", "-q", "--depth", "1", f"file://{upstream}", str(clone)], text=True,
+                            stderr=subprocess.STDOUT)
+    return clone, pin
+
+
+def test_commits_after_names_a_shallow_boundary_instead_of_a_bare_git_error(tmp_path):
+    clone, pin = _git_shallow_boundary(tmp_path)
+    with __import__("pytest").raises(ValueError) as exc:
+        work_boundary.commits_after(clone, pin)
+    assert "shallow" in str(exc.value) and pin[:7] in str(exc.value) and "--deepen" in str(exc.value)
