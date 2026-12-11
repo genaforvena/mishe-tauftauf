@@ -92,6 +92,25 @@ def test_review_result_time_uses_only_a_merged_result_after_delivery(tmp_path):
     assert view.review_result_spans(tmp_path, [row]) == []
 
 
+def test_merged_error_result_counts_as_paired_without_the_record_error_key(tmp_path):
+    """The merge keeps an unavailable reviewer in the result file, not always the record.
+
+    A merged error is written to work/reviews, and the record gets ``review_error``
+    only on the merge path that reaches it; re-running an inconclusive review
+    archives the failed attempt and the record keeps no error key (8 delivered
+    rows on 2026-12-10). The report pairs on the merged result file itself, so a
+    failure that did happen never reads as a confident UNKNOWN.
+    """
+    row = record(delivered_at=2700.0, reviewed_at=None)
+    results = tmp_path / "work" / "reviews"
+    results.mkdir(parents=True)
+    path = results / "release-1.result.json"
+    path.write_text(json.dumps({"id": "release-1", "merged": True,
+                               "result": {"review_error": "reviewer unavailable"}}))
+    os.utime(path, (2730.0, 2730.0))
+    assert view.review_result_spans(tmp_path, [row]) == [(30.0, "error")]
+
+
 def test_missing_timestamps_never_become_zeros_in_the_summary():
     rows = [record(), record(waiting_since=None)]
     out = view.summarize(rows)
