@@ -28,6 +28,7 @@ import math
 import os
 import re
 import socket
+import subprocess
 import statistics
 import sys
 import textwrap
@@ -616,6 +617,32 @@ def _camera_host_wifi(site, row, now):
     return False, age
 
 
+def _arp_answer(ip, timeout_s=1.0):
+    """True/False when the local ARP/neighbour table settles for ip, None when it does not.
+
+    The router's client list is an association: a host can stay listed while it is
+    asleep and drops every packet. The neighbour table says whether the host actually
+    answered at layer 2 recently (REACHABLE/DELAY/PROBE/STALE entry) or not
+    (FAILED/INCOMPLETE). An absent or unsettled entry is UNKNOWN (None), never "no".
+    """
+    try:
+        run = subprocess.run(["ip", "neigh", "show", ip], capture_output=True,
+                             text=True, timeout=timeout_s)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if run.returncode != 0:
+        return None
+    words = (run.stdout or "").split()
+    if not words:
+        return None
+    state = words[-1].upper()
+    if state in ("FAILED", "INCOMPLETE"):
+        return False
+    if state in ("REACHABLE", "STALE", "DELAY", "PROBE"):
+        return True
+    return None
+
+
 def camera_attempt_line(site, now):
     """Show the latest bedroom attempt separately from the last usable frame age.
 
@@ -699,7 +726,15 @@ def camera_attempt_line(site, now):
             # The listing is the router's view of the host's Wi-Fi link, not a reachability
             # test: measured 2026-12-11, the Mac stayed listed while every capture attempt
             # failed and ping/ssh to its address got no ARP answer, so claim only what is known.
-            result += "; host listed on Wi-Fi %s ago, but that listing does not prove it answers" % _age_text(wifi_age)
+            result += "; host listed on Wi-Fi %s ago" % _age_text(wifi_age)
+            match = HOST_IP_RE.search(str(row.get("reason") or ""))
+            arp = _arp_answer(match.group(1)) if match else None
+            if arp is True:
+                result += ", and answered a network probe (it is reachable, so why the capture fails is UNKNOWN)"
+            elif arp is False:
+                result += ", but it did not answer a network probe (asleep, off or off the network all fit)"
+            else:
+                result += ", but that listing does not prove it answers"
         else:
             result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)

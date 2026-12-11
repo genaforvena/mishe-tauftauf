@@ -363,6 +363,8 @@ def test_camera_attempt_line_does_not_infer_a_cause_from_wifi_presence(tmp_path,
     # Reverse DNS for the camera address exists on the dev host only; pin it so CI agrees.
     monkeypatch.setattr(mt.socket, "gethostbyaddr",
                         lambda ip: ("iMac-Rozalia.local", [], [ip]))
+    # The neighbour table is host state: pin it UNKNOWN so the test reads only the listing.
+    monkeypatch.setattr(mt, "_arp_answer", lambda ip: None)
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
     router = {"ts": now.timestamp() - 45, "ok": True,
               "clients": [{"name": "iMac-Rozalia", "dbm": -29}]}
@@ -373,6 +375,37 @@ def test_camera_attempt_line_does_not_infer_a_cause_from_wifi_presence(tmp_path,
     router["clients"] = [{"name": "iPhone", "dbm": -40}]
     line = mt.camera_attempt_line(_attempt_site(tmp_path, now, router), now)
     assert "host not in the Wi-Fi client list 45 s ago" in line
+
+
+def test_camera_attempt_line_reports_a_measured_arp_answer(tmp_path, monkeypatch):
+    """Listed on Wi-Fi plus a settled neighbour entry splits "reachable" from "not answering"."""
+    monkeypatch.setattr(mt.socket, "gethostbyaddr",
+                        lambda ip: ("iMac-Rozalia.local", [], [ip]))
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    router = {"ts": now.timestamp() - 45, "ok": True, "clients": [{"name": "iMac-Rozalia"}]}
+    site = _attempt_site(tmp_path, now, router)
+    for answer, expected in ((False, "but it did not answer a network probe"),
+                             (True, "and answered a network probe")):
+        monkeypatch.setattr(mt, "_arp_answer", lambda ip, a=answer: a)
+        line = mt.camera_attempt_line(site, now)
+        assert "host listed on Wi-Fi 45 s ago" in line and expected in line
+
+
+def test_arp_answer_reads_the_neighbour_state_not_the_client_list(monkeypatch):
+    """FAILED/INCOMPLETE is a measured no; a missing entry is UNKNOWN; other states are a yes."""
+    import subprocess
+
+    def fake(stdout, rc=0):
+        monkeypatch.setattr(mt.subprocess, "run",
+                            lambda cmd, **kw: subprocess.CompletedProcess(cmd, rc, stdout, ""))
+    fake("192.168.8.214 dev enp42s0 FAILED\n")
+    assert mt._arp_answer("192.168.8.214") is False
+    fake("192.168.8.214 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n")
+    assert mt._arp_answer("192.168.8.214") is True
+    fake("")
+    assert mt._arp_answer("192.168.8.214") is None
+    fake("", rc=2)
+    assert mt._arp_answer("192.168.8.214") is None
 
 
 def test_camera_attempt_line_keeps_a_stale_or_failed_router_read_unknown(tmp_path):
@@ -391,6 +424,7 @@ def test_camera_attempt_line_reads_the_newest_successful_router_poll(tmp_path, m
     """A skipped poll (router over its load limit) must not hide the fresh listing before it."""
     monkeypatch.setattr(mt.socket, "gethostbyaddr",
                         lambda ip: ("iMac-Rozalia.local", [], [ip]))
+    monkeypatch.setattr(mt, "_arp_answer", lambda ip: None)
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
     site = _attempt_site(tmp_path, now, {"ts": 0})
     (tmp_path / "network").mkdir(exist_ok=True)
