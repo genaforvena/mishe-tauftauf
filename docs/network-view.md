@@ -134,6 +134,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   over 6 earlier nights (28.1 to 41.1)` or `faster than usual` tells a reader whether the number is
   a bad night. One or two earlier nights are named instead of being called typical, and with none
   the line says `first night measured, no usual yet` rather than inventing a baseline.
+- `PAPERVPN END`: the newest round-trip time from the router to the PaperVPN endpoint, per
+  endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
+  `from`, `avg_ms`, `loss`, `packets`). Each address shows its average, loss and age; an address
+  that did not answer, a reading older than 3 h, or no reading at all is UNKNOWN, never a calm
+  number. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box
+  answering the SYN, not this figure (see `WHERE TIME GOES` above).
 - `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age. A
   client that is not GREEN gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is

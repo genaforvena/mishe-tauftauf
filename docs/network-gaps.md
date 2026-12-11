@@ -7,7 +7,8 @@ duty's verdict, the live Wi-Fi line's device naming and the driver's error-rate 
 2026-11-18; the day-trend label and its empty-bucket gap rechecked 2026-11-19; the "Worse than
 usual?" busy-hour baseline rechecked 2026-11-20; the per-device reach row (the DEVICE PING
 freshness, future-timestamp and reply rules, and the `network-device-reach` duty) rechecked 2026-11-21;
-the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026-11-24.
+the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026-11-24; the
+PAPERVPN END line (the endpoint round trip, its 3 h UNKNOWN) rechecked 2026-12-11.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).
