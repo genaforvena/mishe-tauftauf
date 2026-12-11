@@ -261,9 +261,25 @@ def leaves_near_high(slice_dir: Path, warn: float = HEADROOM_WARN_SHARE) -> list
         except (OSError, ValueError, StopIteration):
             continue
         if high > 0 and local > 0 and current >= warn * high:
+            stats = _cgroup_kib(leaf / "memory.stat", ("anon", "file"))
             rows.append({"unit": leaf.name, "share": current / high, "current": current,
-                         "high": high, "local": local})
+                         "high": high, "local": local,
+                         "anon": stats.get("anon"), "file": stats.get("file")})
     return sorted(rows, key=lambda r: r["share"], reverse=True)
+
+
+def memory_split(row: dict) -> str:
+    """The near-high leaf's anonymous and file bytes, when its ``memory.stat`` was readable.
+
+    A unit pinned at its ``memory.high`` by file cache is throttled for reclaimable bytes the
+    kernel would rather keep than drop (2026-12-11 02:41Z: mishe-wake@pub.service at 1536MiB
+    of 1536MiB with anon 481MiB and file 1083MiB, local high climbing ~170/s while every
+    other leaf read 0). A unit pinned by anon is a working set above its cap. Same number,
+    different decision, so the line says which. Missing keys print nothing, never zero.
+    """
+    parts = [f"{label} {row[key] / 2**20:.0f}MiB" for key, label in (("anon", "anon"), ("file", "file"))
+             if isinstance(row.get(key), int)]
+    return ", " + " + ".join(parts) if parts else ""
 
 
 def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE_WARN_SHARE) -> str:
@@ -289,7 +305,8 @@ def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE
     if near:
         headroom = "; near high: " + ", ".join(
             f"{r['unit']} {r['current'] / 2**20:.0f}MiB of {r['high'] / 2**20:.0f}MiB "
-            f"({r['share']:.0%}, local high {r['local']}, headroom {(r['high'] - r['current']) / 2**20:.0f}MiB)"
+            f"({r['share']:.0%}, local high {r['local']}, headroom {(r['high'] - r['current']) / 2**20:.0f}MiB"
+            f"{memory_split(r)})"
             for r in near[:3])
     if not rows:
         return f"; throttled under slice: none at {warn:.0%} of high{headroom}"

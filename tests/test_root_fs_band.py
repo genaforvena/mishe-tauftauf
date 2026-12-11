@@ -285,6 +285,27 @@ def test_a_leaf_near_its_high_names_its_headroom(tmp_path):
     assert "near high: mishe-wake@health.service 1524MiB of 1536MiB (99%, local high 15194, headroom 12MiB)" in detail
 
 
+def test_a_leaf_near_its_high_says_anon_and_file(tmp_path):
+    # 2026-12-11 02:41Z: mishe-wake@pub.service at 1536MiB of 1536MiB high, local high
+    # climbing ~170/s, with memory.stat anon 481MiB and file 1083MiB: pinned by page
+    # cache, not by its working set. The line must say which, because only the anon case
+    # argues for a bigger cap.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    leaf = slice_leaf(slice_dir, "mishe-wake@pub.service", 1610612736, 1610436608, 11643)
+    (leaf / "memory.stat").write_text("anon 504800000\nfile 1105596608\n", encoding="utf-8")
+    detail = mod.throttled_units_detail(slice_dir)
+    assert "headroom 0MiB, anon 481MiB + file 1054MiB)" in detail
+
+
+def test_a_near_leaf_without_memory_stat_names_no_split(tmp_path):
+    # An unreadable memory.stat is missing evidence, not zero bytes.
+    slice_dir = tmp_path / "mishe-plants.slice"
+    slice_leaf(slice_dir, "mishe-wake@health.service", 1610612736, 1598029824, 15194)
+    detail = mod.throttled_units_detail(slice_dir)
+    assert "headroom 12MiB)" in detail
+    assert "anon" not in detail
+
+
 def test_a_leaf_near_but_unthrottled_is_not_named_as_near(tmp_path):
     # At 80% of high with local high 0 nothing was reclaimed: large is not about to be throttled.
     slice_dir = tmp_path / "mishe-plants.slice"
