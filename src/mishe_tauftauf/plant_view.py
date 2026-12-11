@@ -18,7 +18,7 @@ from .core.dispatch_record import read_record_fields, valid_role
 from .engines import DEFAULT_CLAUDE_MODEL, DEFAULT_QWEN_MODEL
 from .feed import Feed
 from .plant_view_boundary import (arguments, brief, cut, file_tail_lines, last_lines, output_view, readable_detail, routed_models, safe, uncommitted, wake_commits,
-                                  wake_key, wall_lines, would_cut)
+                                  wake_key, wake_outputs, wall_lines, would_cut)
 from .state_files import read_json, write_json
 from .wall import addressed
 
@@ -403,8 +403,7 @@ def render_output(home, role: str, *, now: float) -> str:
     configured = _configured(home, role)
     dispatch_lines, key, running = _dispatch(home, role, now)
     # Exact role prefix; older records retained on disk and visible across wakes.
-    paths = sorted((home / 'wakes').glob(f'wake-{role}-*.prompt.out.*'),
-                   key=lambda p: p.stat().st_mtime_ns)[-3:]
+    paths = [path for _, path in _wake_outputs(home, role)[-3:]]
     views = []
     for path in paths:
         try:
@@ -447,8 +446,14 @@ def _wake_block(home, role, path, now, configured, *, running):
     return '\n'.join([cut(head, 2 * LINE), text, *_changes_detail(commits), ''])
 
 
-def _outputs(home, role):
-    return sorted((home / 'wakes').glob(f'wake-{role}-*.prompt.out.*'), key=lambda p: p.stat().st_mtime_ns)
+def _wake_outputs(home, role):
+    """(mtime_ns, path) of the role's retained wake outputs, oldest first."""
+    try:
+        rows = [(stat.st_mtime_ns, path) for stat, path in wake_outputs(Path(home) / 'wakes', role)]
+    except OSError:     # a missing directory is empty; a vanished entry is not evidence any more
+        return []
+    rows.sort()
+    return rows
 
 
 def log_step(home, role: str, now: float, *, replay: bool = False) -> list[str]:
@@ -483,17 +488,14 @@ def log_step(home, role: str, now: float, *, replay: bool = False) -> list[str]:
     new = []
     last_error = None if fresh else state.get('error')
     error = None
-    try:
-        paths = _outputs(home, role)
-    except OSError as exc:
-        paths, error = [], f'Output UNKNOWN: {safe(exc)}'
-        if error != last_error:      # a persistent fault is reported when it appears, not every poll
-            new.append(error)
+    rows = _wake_outputs(home, role)
+    paths = [path for _, path in rows]
+    stamps = {wake_key(path): stamp for stamp, path in rows}
     if fresh:
         paths_to_print = paths[-LOG_RECENT_WAKES:]
         printed |= {wake_key(p) for p in paths[:-LOG_RECENT_WAKES]}     # older ones are on disk, not replayed
     else:
-        paths_to_print = [p for p in paths if wake_key(p) not in printed and p.stat().st_mtime_ns > floor]
+        paths_to_print = [p for p in paths if wake_key(p) not in printed and stamps[wake_key(p)] > floor]
     for path in paths_to_print:
         file_key = wake_key(path)
         if running and file_key == key:

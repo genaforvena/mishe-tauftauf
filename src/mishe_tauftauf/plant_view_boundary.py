@@ -326,6 +326,25 @@ def wake_key(path: Path) -> str:
     return path.name.partition('.')[0]
 
 
+def wake_outputs(directory, role: str):
+    """(stat, path) of the role's retained wake outputs, matched by file name.
+
+    ``Path.glob`` matches its pattern from the root down, so it re-stat and re-match every
+    file in the directory for every pane, every poll: 37k retained wakes and 70 panes made
+    that the largest idle CPU user on the plant (plant-cpu-throttle, 2026-12-11 23:38Z:
+    view-host 1.4 cpu). Deciding what a retained file name means is a boundary rule, so the
+    match lives here; the caller only sorts and reads the mtimes.
+    """
+    directory = Path(directory)
+    prefix = f'wake-{role}-'
+    try:
+        with os.scandir(directory) as entries:
+            return [(entry.stat(), directory / entry.name) for entry in entries
+                    if entry.name.startswith(prefix) and '.prompt.out.' in entry.name]
+    except OSError:
+        return []
+
+
 #: The retained record names the wakes pane reads, and the kind each one is.
 #: A record's name is a machine-written file name, so deciding what a name
 #: means is an interpretation of external text and belongs at this boundary.
@@ -668,8 +687,25 @@ def arguments():
     return parser.parse_args()
 
 
+_ROUTED_CACHE = {}
+
+
 def routed_models(path) -> tuple[dict, dict]:
-    """({wake key: model}, {role: model of its latest select}) from the router's ledger: the engine a wake REALLY ran on."""
+    """({wake key: model}, {role: model of its latest select}) from the router's ledger: the engine a wake REALLY ran on.
+
+    Cached by the ledger's identity. A pane calls this once per rendered wake and once more for
+    the header, every poll, and the append-only ledger is 9.8 MB with 34k lines: re-reading and
+    re-parsing it 4 times per poll was ~0.8 s of idle CPU in every pane. The key includes the
+    file's inode, size and mtime, so an appended line is a new key, never a stale answer.
+    """
+    try:
+        stat = os.stat(Path(path))
+        signature = (str(Path(path)), stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return {}, {}
+    cached = _ROUTED_CACHE.get(signature)
+    if cached is not None:
+        return cached
     by_wake, by_role = {}, {}
     try:
         lines = Path(path).read_text(encoding='utf-8', errors='replace').splitlines()[-1500:]
@@ -687,6 +723,9 @@ def routed_models(path) -> tuple[dict, dict]:
             by_role[ev['role']] = model
         if ev.get('event') in ('select', 'outcome') and isinstance(ev.get('wake'), str):
             by_wake[ev['wake']] = model
+    if len(_ROUTED_CACHE) >= 8:
+        _ROUTED_CACHE.clear()
+    _ROUTED_CACHE[signature] = (by_wake, by_role)
     return by_wake, by_role
 
 

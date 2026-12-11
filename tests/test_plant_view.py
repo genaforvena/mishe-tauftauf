@@ -1094,3 +1094,26 @@ def test_structured_wake_failure_points_to_the_retained_dispatch_record(tmp_path
     assert 'dispatch/genome.json' in line, line
     assert machine_syntax(top) == [], top
     assert record.read_bytes() == original
+
+
+def test_routing_ledger_is_reparsed_only_when_it_changes(tmp_path, monkeypatch):
+    # Every pane re-read the 9.8 MB append-only ledger once per wake and once for its header, every
+    # poll. A cached answer must still follow an appended line, or a pane shows a stale model.
+    from mishe_tauftauf import plant_view_boundary as boundary
+    ledger = tmp_path / 'routing-ledger.jsonl'
+    body = ''
+    def append(wake, model):
+        nonlocal body
+        body += json.dumps({'key': f'wake:{model}:1', 'event': 'outcome', 'wake': wake}) + '\n'
+        ledger.write_text(body)
+    append('wake-genome-1', 'model-a')
+    reads = []
+    original = type(ledger).read_text
+    monkeypatch.setattr(type(ledger), 'read_text',
+                        lambda self, *a, **k: reads.append(self) or original(self, *a, **k))
+    assert boundary.routed_models(ledger)[0]['wake-genome-1'] == 'model-a'
+    assert boundary.routed_models(ledger)[0]['wake-genome-1'] == 'model-a'
+    assert len(reads) == 1                                    # second call served from the cache
+    append('wake-genome-2', 'model-b')                       # a new identity is a new parse
+    by_wake, _ = boundary.routed_models(ledger)
+    assert by_wake['wake-genome-2'] == 'model-b' and len(reads) == 2
