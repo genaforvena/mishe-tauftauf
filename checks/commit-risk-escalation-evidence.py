@@ -19,6 +19,7 @@ Exit status:
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 import sys
@@ -62,6 +63,41 @@ def _time(row, path):
     return at
 
 
+def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, float]:
+    """(expected agreements, one-sided p) if ``finals`` were shuffled across rows.
+
+    Exact permutation null: every assignment of the final-label multiset to the
+    paired rows is equally likely. The DP walks the rows carrying the remaining
+    label counts and, per state, the number of assignments by agreement count.
+    The p-value is P(agreements >= observed), so a small value is what would
+    argue the model's offer separates from the paired minds' labels. Nothing
+    decides from these numbers; they are the calibration evidence.
+    """
+    observed = sum(1 for p, f in zip(proposed, finals) if p == f)
+    remaining = collections.Counter(finals)
+    labels = sorted(remaining)
+    # state -> polynomial: index k is the number of assignments with k agreements
+    states: dict[tuple[int, ...], list[int]] = {tuple(remaining[l] for l in labels): [1]}
+    for offer in proposed:
+        nxt: dict[tuple[int, ...], list[int]] = {}
+        for counts, ways in states.items():
+            for i, label in enumerate(labels):
+                if not counts[i]:
+                    continue
+                hit = 1 if label == offer else 0
+                left = list(counts)
+                left[i] -= 1
+                key = tuple(left)
+                target = nxt.setdefault(key, [0] * (len(ways) + 1))
+                for k, w in enumerate(ways):
+                    target[k + hit] += w
+        states = nxt
+    ways = next(iter(states.values()))
+    total = sum(ways)
+    expected = sum(k * w for k, w in enumerate(ways)) / total
+    tail = sum(w for k, w in enumerate(ways) if k >= observed)
+    return expected, tail / total
+
 def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     """(code, verdict) for the logging contract, without raising."""
     path = home / LEDGER
@@ -77,6 +113,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
     calibrated = agree = 0
     disagreements: list[float] = []
+    proposed_labels: list[str] = []
+    final_labels: list[str] = []
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -97,6 +135,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             if not isinstance(final_label, str) or not final_label.strip():
                 return FAIL, f"{sha}: final_label is not a label string; calibration loses this outcome"
             calibrated += 1
+            proposed_labels.append(proposed)
+            final_labels.append(final_label)
             if final_label == proposed:
                 agree += 1
             else:
@@ -111,9 +151,12 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
               f"and probabilities; {calibrated} paired with a mind's final label")
     if calibrated:
-        detail += f" ({agree} agree with the offer, {calibrated - agree} disagree"
+        expected, p_value = _chance_agreement(proposed_labels, final_labels)
+        shown = "p<0.01" if p_value < 0.01 else f"p={p_value:.2f}"
+        detail += (f" ({agree} agree with the offer, {calibrated - agree} disagree, "
+                   f"{expected:.1f} expected by chance, one-sided {shown}")
         if disagreements:
-            detail += f" at offered confidence {', '.join(f'{c:.2f}' for c in sorted(disagreements))}"
+            detail += f"; disagree at offered confidence {', '.join(f'{c:.2f}' for c in sorted(disagreements))}"
         detail += ")"
     return OK, f"{detail}; newest {newest:.3f}"
 

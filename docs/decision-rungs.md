@@ -163,8 +163,10 @@ uncalibrated, and a row without the proposal cannot be paired.
 
 Mind-settled escalations are still few. The live count is the
 `checks/commit-risk-escalation-evidence.py` line, which reads the ledger rather than repeating a copy here: how many paired rows matched the
-offered answer, how many did not, and at which offered confidences the disagreements sat. A handful of pairings by a few minds is a small sample
-to keep growing, not calibration.
+offered answer, how many did not, at which offered confidences the disagreements sat, and the agreement expected if the final labels were shuffled
+across the paired rows (exact permutation null, with its one-sided p). The baseline matters because the minds' final labels are themselves mostly one
+label, so raw agreement flatters the offer. A handful of pairings by a few minds is a small sample to keep growing, not calibration, and a low p
+value is a reason to gather more pairings, not to move the threshold on its own.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not

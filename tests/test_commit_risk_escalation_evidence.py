@@ -51,6 +51,26 @@ def test_final_label_is_counted_and_bad_final_label_fails(tmp_path):
     code, detail = check.evaluate(_home(tmp_path, _escalation(final_label="  ")))
     assert code == 2 and "final_label" in detail
 
+
+def test_chance_agreement_is_exact_under_the_permutation_null():
+    # One repeated final: two offers match it and one cannot, whatever the order.
+    assert check._chance_agreement(["a", "a", "b"], ["a", "a", "a"]) == (2.0, 1.0)
+    # Two distinct finals against two matching offers: 2 of the 2 assignments agree
+    # fully, so the expected count is 1 and the one-sided p is 1/2.
+    expected, p_value = check._chance_agreement(["a", "b"], ["a", "b"])
+    assert (expected, p_value) == (1.0, 0.5)
+    # Four finals, four matching offers: 4! = 24 assignments, only one agrees fully.
+    expected, p_value = check._chance_agreement(["a", "b", "c", "d"], ["a", "b", "c", "d"])
+    assert expected == 1.0 and p_value == 1 / 24
+
+
+def test_paired_detail_reports_the_chance_baseline(tmp_path):
+    home = _home(tmp_path, _escalation(final_label="routine"))
+    code, detail = check.evaluate(home)
+    assert code == 0
+    assert "0 agree with the offer, 1 disagree" in detail
+    assert "0.0 expected by chance, one-sided p=1.00" in detail
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})
