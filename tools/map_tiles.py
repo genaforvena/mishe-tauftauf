@@ -231,6 +231,33 @@ def peer_delivery_clause(obs):
     return ""
 
 
+def spool_overflow_clause(obs):
+    """The phone's own dropped-rows record as one clause, or "" when absent.
+
+    ``spool overflow dropped=N policy=oldest`` is the app's record that its
+    bounded buffer filled and it discarded the oldest N observations. It is the
+    only phone-side loss evidence: the host can only count loss after
+    numbering, and a frozen cursor never shows the rows that were never sent.
+    The record is from one moment, not a rate, so the clause names when it was
+    collected and never says the loss is still growing. It also does not say
+    the overflow caused the silence: a filled spool and a frozen cursor are
+    separate observations. Malformed or absent evidence is no clause.
+    """
+    if not isinstance(obs, dict) or obs.get("state") != "verified":
+        return ""
+    record = obs.get("spool_overflow")
+    if not isinstance(record, dict):
+        return ""
+    dropped = record.get("dropped_rows")
+    collected = record.get("collected_epoch_s")
+    if not _num(dropped) or dropped <= 0 or not _num(collected):
+        return ""
+    when = datetime.datetime.fromtimestamp(
+        collected, datetime.timezone.utc).strftime("%m-%d %H:%MZ")
+    return ("; phone spool overflowed at %s: %d rows dropped oldest-first "
+            "(phone-side loss; not the cause of the silence)" % (when, dropped))
+
+
 def read_phone_history(path):
     """All collector rows, newest last, or None when missing or malformed."""
     try:
@@ -922,9 +949,10 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             timing = "host-corrected; phone stamp %.0f s behind host; " % lag
         else:
             timing = ""
-        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)%s" % (
+        m["status"].append("phone Redmi10 [%s] newest row %s (%sstatus %s)%s%s" % (
             _bar(frac), _age_text(age), timing, phone_status,
-            peer_delivery_clause(phone.get("peer_delivery"))))
+            peer_delivery_clause(phone.get("peer_delivery")),
+            spool_overflow_clause(phone.get("peer_delivery"))))
     if stability is None:
         m["status"].append("phone history UNKNOWN (no usable collector rows; bar is newest-row age only)")
     else:

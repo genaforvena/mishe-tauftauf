@@ -582,6 +582,16 @@ devices are online), not proof this host can reach the phone's data path, so
 `present but not sending` leaves both a broken path and a silent app possible. A
 missing, unknown or unreadable reading adds no clause rather than guessing presence.
 
+The same line may add `phone spool overflowed at MM-DD HH:MMZ: N rows dropped
+oldest-first (phone-side loss; not the cause of the silence)`. The phone app
+buffers observations in a bounded spool; when it fills, it discards the oldest
+rows and records how many. That record is the only evidence of loss on the
+phone's side: the host can count loss only after the phone numbers a row, and a
+frozen delivery cursor never shows rows that were never sent. The clause names
+when the record was collected because it is one moment, not a rate, and it does
+not claim the overflow caused the silence: a filled spool and a frozen cursor
+are separate observations. A missing or malformed record adds no clause.
+
 `map confidence` is a geometry verdict only: LOW until one drawn room has both its width and
 depth marked `measured` in `floorplan.json`, then MEDIUM. A fresh person label or a known door
 position is reported beside it but does not change the level. While LOW, the last hint names

@@ -775,6 +775,42 @@ def test_peer_delivery_is_unknown_without_a_readable_peer_state(
     assert absent["reason"] == "peer-absent-from-tailnet"
 
 
+def test_peer_delivery_carries_the_phone_spool_overflow_record(
+        tmp_path: Path) -> None:
+    """The app's dropped-rows record is the only phone-side loss evidence; it
+    rides the peer reading so the map can show it, with its own time."""
+    now = 1_800_000_000.0
+    core, state_path, state = _linked_state(tmp_path, now)
+    _with_cursor_advance(state, now - 3600)
+    state["latest"]["spool"] = {
+        "kind": "spool", "sequence": 9, "collected": now - 4000, "received": now - 3900,
+        "fields": {"dropped": "777032", "policy": "oldest"},
+    }
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    row = body_perception.read_redmi10_peer_delivery(core, now, peer=_peer_report())
+
+    assert row["spool_overflow"] == {"dropped_rows": 777032,
+                                     "collected_epoch_s": now - 4000,
+                                     "policy": "oldest"}
+
+
+def test_peer_delivery_has_no_spool_record_when_absent_or_malformed(
+        tmp_path: Path) -> None:
+    """No record is None, never a zero: a zero would read as "no loss"."""
+    now = 1_800_000_000.0
+    core, state_path, state = _linked_state(tmp_path, now)
+    _with_cursor_advance(state, now - 5)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert body_perception.read_redmi10_peer_delivery(
+        core, now, peer=_peer_report())["spool_overflow"] is None
+
+    state["latest"]["spool"] = {"fields": {"dropped": "not-a-number"}, "collected": now}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert body_perception.read_redmi10_peer_delivery(
+        core, now, peer=_peer_report())["spool_overflow"] is None
+
+
 def test_peer_delivery_is_unknown_without_a_cursor_advance_time(
         tmp_path: Path) -> None:
     """A consumer state that has never seen a cursor advance cannot say how

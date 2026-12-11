@@ -2387,6 +2387,31 @@ def _peer_unknown(reason: str) -> dict[str, object]:
                       f"source=tailnet peer state + linked Android Body consumer"}
 
 
+def spool_overflow(latest: object) -> dict[str, object] | None:
+    """The phone's newest spool-overflow record, or None when it published none.
+
+    The app buffers observations in a bounded spool and, when it fills, drops
+    the oldest rows and records how many (``spool overflow dropped=N
+    policy=oldest``). That record is the only evidence of *phone-side* loss:
+    the host-side sequence span can only see loss after numbering, and a
+    frozen cursor hides the rows that were never numbered. It says nothing
+    about why the spool filled, and it is a single record from one moment, so
+    the caller reports when it was collected. A malformed or absent record is
+    None, never a zero.
+    """
+    row = latest.get("spool") if isinstance(latest, dict) else None
+    if not isinstance(row, dict):
+        return None
+    fields = row.get("fields")
+    dropped = _finite_number(fields.get("dropped")) if isinstance(fields, dict) else None
+    collected = _finite_number(row.get("collected"))
+    if dropped is None or dropped < 0 or collected is None:
+        return None
+    return {"dropped_rows": int(dropped), "collected_epoch_s": collected,
+            "policy": (fields.get("policy") if isinstance(fields.get("policy"), str)
+                       else None)}
+
+
 def read_redmi10_peer_delivery(home: Path, now: float | None = None,
                                 peer: dict | None = None) -> dict[str, object]:
     """Cross the tailnet peer's control-plane presence with the delivery cursor.
@@ -2532,6 +2557,7 @@ def read_redmi10_peer_delivery(home: Path, now: float | None = None,
             "cursor": cursor, "delivery_age_seconds": delivery_age,
             "cursor_advance_epoch_s": advance_at,
             "consumer_error": consumer_error,
+            "spool_overflow": spool_overflow(state.get("latest")),
             "details": details}
 
 

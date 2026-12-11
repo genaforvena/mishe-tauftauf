@@ -636,6 +636,33 @@ def test_phone_line_has_no_peer_clause_without_a_reading(tmp_path):
     assert "peer" not in line
 
 
+def test_spool_overflow_clause_names_phone_side_loss_with_its_time():
+    obs = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "present-not-sending",
+           "peer_online": True, "delivery_age_seconds": 92019,
+           "spool_overflow": {"dropped_rows": 777032, "collected_epoch_s": 1796826942,
+                              "policy": "oldest"}}
+    clause = mt.spool_overflow_clause(obs)
+    # The record is one moment, not a rate: it names when, and does not claim
+    # the overflow caused the silence.
+    assert "phone spool overflowed at 12-09 14:35Z" in clause
+    assert "777032 rows dropped oldest-first" in clause
+    assert "not the cause of the silence" in clause
+
+
+def test_spool_overflow_clause_is_silent_without_a_usable_record():
+    base = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "present-not-sending",
+            "peer_online": True, "delivery_age_seconds": 60}
+    assert mt.spool_overflow_clause(base) == ""
+    assert mt.spool_overflow_clause(None) == ""
+    assert mt.spool_overflow_clause(dict(base, state="unknown", spool_overflow={
+        "dropped_rows": 5, "collected_epoch_s": 1})) == ""
+    # A zero or malformed count is no evidence of loss, never "0 rows lost".
+    assert mt.spool_overflow_clause(dict(base, spool_overflow={
+        "dropped_rows": 0, "collected_epoch_s": 1})) == ""
+    assert mt.spool_overflow_clause(dict(base, spool_overflow={
+        "dropped_rows": True, "collected_epoch_s": 1})) == ""
+
+
 def test_phone_stability_counts_drops_and_fresh_rows():
     t = NOW.timestamp()
     rows = [{"t": t - 600 + i * 100, "redmi10": {"status": s}}
