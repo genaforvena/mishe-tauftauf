@@ -787,7 +787,11 @@ The `learned night prior (bedroom)` line reads the bedroom gate — the room who
 renderer scores — and separates the best per-hour cell from that room's night aggregate:
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
 counts the aggregate across the assumed night. Once the day count is met but the aggregate is not adopted on held-out Brier score, the parenthesis
-reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed. Both the renderer's 20-hour/20-day gates and
+reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed; it
+then also names the share of camera-night hours with no usable frame
+(`61% of camera-night hours unavailable`) when `room_hours.<key>` carries the `night` and
+`night_unavailable` counts, because one usable night hour per date satisfies the day count while
+most of the night may go unobserved. Both the renderer's 20-hour/20-day gates and
 the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
 aggregate look adopted. Only an adopted aggregate and a night hour with at least 20 held-out
 hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set

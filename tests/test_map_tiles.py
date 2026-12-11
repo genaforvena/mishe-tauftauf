@@ -1222,6 +1222,30 @@ def test_learned_brier_line_names_the_accuracy_gate_behind_the_day_gate(tmp_path
     assert line == "learned Brier (bedroom): 0.287 vs hand-set 0.244 — learned less accurate, hand-set kept"
 
 
+def test_learned_prior_line_names_unavailable_camera_nights_when_days_are_met(tmp_path):
+    """A met day count can hide a mostly unobserved night and must say so.
+
+    Live shape (2026-12-11): 29 night dates and 109 held-out hours met the day
+    gate while the bedroom camera was unreachable most nights (164 of 276 night
+    hours all-unavailable). "days met, Brier not beaten" alone reads as a fit
+    problem, so the same clause names the share of night hours with no frame.
+    """
+    site, path = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=64)
+    doc = json.loads(path.read_text())
+    doc["room_hours"]["bedroom"].update(night=276, night_unavailable=164)
+    path.write_text(json.dumps(doc))
+    assert "(days met, Brier not beaten, 59% of camera-night hours unavailable)" in (
+        mt.learned_prior_line(site, NOW))
+
+
+def test_learned_prior_line_stays_silent_without_night_supply_counts(tmp_path):
+    """An artifact without the night counts cannot be turned into a supply claim."""
+    site, _ = _priors_site(tmp_path, largest=20, days=20, adopted=False, aggregate=64)
+    line = mt.learned_prior_line(site, NOW)
+    assert "days met, Brier not beaten)" in line
+    assert "unavailable" not in line
+
+
 def test_learned_brier_line_says_when_learned_beats_hand_set(tmp_path):
     site, path = _priors_site(tmp_path, largest=25, days=25, adopted=True, aggregate=80)
     doc = json.loads(path.read_text())

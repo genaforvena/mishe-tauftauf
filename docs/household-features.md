@@ -57,6 +57,10 @@ clear; the map's `learned night prior (bedroom)` line names that ceiling (`camer
 the artifact has fewer such dates than the gate, reading the scored room's own count. Whole
 unreachable nights — the mac's scp failing overnight — are the usual reason, and more data
 alone does not close them.
+`room_hours.<key>` also carries `night` and `night_unavailable`: the camera rows in the assumed
+night window (21-05Z) and how many of them had no usable frame. One usable night hour per date
+satisfies the day count, so the date count alone hides a mostly unobserved night; the map's line
+names that share when the day gate is met.
 
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.

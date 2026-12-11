@@ -1553,6 +1553,13 @@ def learned_prior_line(site, now):
         # The day count is met here; the night gate is held back by its Brier,
         # so "need 20d" would name a gate the night already passes.
         gate_text = "days met, Brier not beaten"
+        # A met day count is not a met data supply: a date counts once the room's
+        # camera produced any usable night hour, so a room unreachable most of
+        # the night can still carry 20 dates. Read beside "days met" that looks
+        # like a fit problem alone, so name how much of the night was unavailable.
+        unavail = _night_unavailable_share(doc)
+        if unavail:
+            gate_text += unavail
     else:
         gate_text = "need %dd" % LEARNED_PRIOR_MIN_HELDOUT_DAYS
     ceiling = _supply_ceiling(doc, aggregate_days)
@@ -1589,6 +1596,23 @@ def _supply_ceiling(doc, aggregate_days):
             or night_dates >= LEARNED_PRIOR_MIN_HELDOUT_DAYS):
         return ""
     return ", camera %dd" % night_dates
+
+
+def _night_unavailable_share(doc):
+    """Share of the scored room's night hours that had no usable camera frame, or "".
+
+    ``room_hours.<key>`` carries ``night`` and ``night_unavailable`` counts (written by
+    tools/map_priors.py). A date enters the day gate from one usable night hour, so the
+    day count alone cannot show how much of the night went unobserved; this clause can.
+    Silent when the counts are absent or malformed, or when nothing was unavailable.
+    """
+    hours = doc.get("room_hours") if isinstance(doc, dict) else None
+    bedroom = hours.get("bedroom") if isinstance(hours, dict) else None
+    total = bedroom.get("night") if isinstance(bedroom, dict) else None
+    lost = bedroom.get("night_unavailable") if isinstance(bedroom, dict) else None
+    if not (_num(total) and _num(lost)) or total <= 0 or lost <= 0 or lost > total:
+        return ""
+    return ", %d%% of camera-night hours unavailable" % round(100 * lost / total)
 
 
 def learned_prior_brier_line(site, now):

@@ -58,6 +58,19 @@ def test_unavailable_hours_are_excluded_from_the_series(tmp_path):
     assert cell["n"] == 4 and cell["heldout_n"] == 4 and cell["heldout_days"] == 4
 
 
+def test_night_supply_counts_unavailable_night_hours(tmp_path):
+    # Day rows are usable; every night-window hour (21-05 UTC) on the newest date is
+    # all-unavailable while the older date is usable. The day count can be met from one
+    # usable night hour per date, so the separate night counts must show the gap.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [_row(0, h, 0.9, unavailable=14) for h in (21, 22, 23, 0, 1, 2, 3, 4)]
+    rows += [_row(1, h, 0.9) for h in range(24)]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
+    # Night window is 21-05 UTC: 8 hours per date, 16 rows over two dates, of which
+    # the newest date's 8 are all-unavailable.
+    assert cell["night"] == 16 and cell["night_unavailable"] == 8
+
+
 def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     rows = [_row(10, h, 0.9, unavailable=14) for h in range(24)]
     out = _build(tmp_path, rows)

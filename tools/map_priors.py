@@ -81,18 +81,37 @@ def load_rows(path):
 def _room_series(rows, camera_room):
     """Camera-available (time, motion) series for one camera room, sorted by time.
 
-    Returns (series, hours_total, hours_usable, camera_night_dates): the series of
-    camera-available hours; the total hours the store carries for this room and how
-    many were usable; and the count of distinct dates that contributed at least one
-    usable night hour, which ceilings the night gate's independent-day count.
+    Returns (series, counts): the series of camera-available hours and a counts dict
+    with the total hours the store carries for this room (``total``), how many were
+    usable (``camera_available``), the distinct dates that contributed at least one
+    usable night hour (``camera_night_dates``, which ceilings the night gate's
+    independent-day count), and the night hours seen and how many of them were
+    unusable (``night``, ``night_unavailable``): a date counts from one usable night
+    hour, so the date count alone hides how much of the night went unobserved.
     """
     series = []
     hours_total = hours_usable = 0
+    night_hours = night_unavailable = 0
     for r in rows:
         cam = r.get("camera", {}).get(camera_room, {})
-        if not isinstance(cam, dict):
+        if not isinstance(cam, dict) or not isinstance(r.get("t"), (int, float)):
             continue
+        t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
+        # A row without a motion number is still a night hour the camera
+        # attempted: an hour with no ok-frame pair carries no motion, and
+        # counting only motion-bearing rows made the live night counts read
+        # zero unavailable (109 of 109) while 164 of 276 night rows had every
+        # frame unavailable. So the night supply counts every camera row, and
+        # only the usable-evidence series needs a motion number.
+        n_frames = cam.get("n") or 0
+        usable = (isinstance(cam.get("motion"), (int, float))
+                  and (cam.get("unavailable", 0) < n_frames or n_frames == 0))
+        if in_night(t.hour):
+            night_hours += 1
+            night_unavailable += 0 if usable else 1
         if isinstance(cam.get("motion"), (int, float)):
+            # The total counts hours the store carries a motion number for, as
+            # before; availability decides which of them are usable evidence.
             hours_total += 1
             # An hour whose frames were all unavailable carries no motion reading; the
             # producer still writes a number there, so availability — not the number's
@@ -100,10 +119,8 @@ def _room_series(rows, camera_room):
             # available hour is usable: its motion is the mean over its ok-frame pairs
             # (tools/household_features.camera_features), and dropping it discarded 72
             # of 446 bedroom and 21 of 780 living-room hours.
-            n_frames = cam.get("n") or 0
-            if cam.get("unavailable", 0) < n_frames or n_frames == 0:
+            if usable:
                 hours_usable += 1
-                t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
                 series.append((t, float(cam["motion"])))
     series.sort()
     # The night gate's independent-date ceiling: a date can only contribute a
@@ -111,8 +128,10 @@ def _room_series(rows, camera_room):
     # hour. Whole unreachable nights (the mac's scp failing overnight) cap the
     # gate at this date count, which is why more data alone cannot close the
     # remaining day shortfall.
-    night_dates = len({t.date() for t, _ in series if in_night(t.hour)})
-    return series, hours_total, hours_usable, night_dates
+    counts = {"total": hours_total, "camera_available": hours_usable,
+              "camera_night_dates": len({t.date() for t, _ in series if in_night(t.hour)}),
+              "night": night_hours, "night_unavailable": night_unavailable}
+    return series, counts
 
 
 def _learn_room(series, now):
@@ -247,14 +266,14 @@ def build(site, now):
         return out
     hours = {}
     for camera_room, key in ROOM_KEYS.items():
-        series, hours_total, hours_usable, night_dates = _room_series(rows, camera_room)
-        cell_h = {"total": hours_total, "camera_available": hours_usable}
+        series, counts = _room_series(rows, camera_room)
+        cell_h = dict(counts)
         if len(series) < 2:
-            cell_h["note"] = "too few camera-available hours (%d of %d): UNKNOWN" % (len(series), hours_total)
+            cell_h["note"] = "too few camera-available hours (%d of %d): UNKNOWN" % (
+                len(series), counts["total"])
             hours[key] = cell_h
             continue
         room, night_doc, stats = _learn_room(series, now)
-        stats["camera_night_dates"] = night_dates
         cell_h.update(stats)
         if room is None:
             cell_h["note"] = night_doc
