@@ -40,6 +40,20 @@ def test_elapsed_time_and_day_annotations_are_accepted():
     assert row["seven_day"]["used_percentage"] == 87
 
 
+@pytest.mark.parametrize("session", ["1h of 5h", "1h 7m of 5h", "59m of 5h"])
+def test_session_elapsed_without_minutes_is_accepted(session):
+    # Exact native line observed 2026-12-11T01:17Z ("1h of 5h"), which the regex rejected:
+    # the producer then published budget-claude UNKNOWN for the whole hour.
+    from mishe_tauftauf.claude_quota_text import read_usage
+    r = report()
+    r["result"] = ("You are currently using your subscription to power your Claude Code usage\n\n"
+                   f"Current session: 48% used · {session} · resets Nov 6, 4:30pm (UTC)\n"
+                   "Current week (all models): 87% used · day 2 of 7 · resets Nov 11, 3am (UTC)\n")
+    row = read_usage(json.dumps(r), now=NOW)
+    assert row["state"] == "FRESH"
+    assert row["five_hour"]["used_percentage"] == 48
+
+
 @pytest.mark.parametrize("change", [dict(local_command="other"), dict(num_turns=1),
     dict(duration_api_ms=1), dict(modelUsage={"haiku": {}}), dict(total_cost_usd=.01),
     dict(is_error=True), dict(usage={}), dict(usage=dict(input_tokens=1)),
