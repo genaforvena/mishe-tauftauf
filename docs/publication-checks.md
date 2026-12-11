@@ -126,9 +126,14 @@ outside the rule. These R3 matches flag candidate text for review; they are
 structural checks, not a complete semantic detector for every way to describe
 a household reading or outage.
 
-The foreground run measures about 4.5 minutes (108 items, paced reads), so the
-duty's timeout is 540 s and its `max_age` is 7200 s. The scan is a public-API
-read; it never writes to DEV.to.
+The foreground run measures about 3.8 minutes on the full account (290 items,
+297 paced requests at a 0.77 s mean, instrumented 2026-12-11), but the same
+run measured 227 s and 540 s on other days because DEV's answer time varies.
+The duty's timeout is 900 s and its `max_age` is 7200 s: 540 s was the old
+ceiling and a slow run crossed it (2026-12-10, 22:38Z and 23:57Z), so the
+timeout now leaves the measured run more than twice its duration of headroom
+while `max_age` still expires a report between two hourly periods. The scan is
+a public-API read; it never writes to DEV.to.
 
 The scan reads every place a published text can carry a term: the whole comment
 tree and the tail the list endpoint withholds (below), the **card description**

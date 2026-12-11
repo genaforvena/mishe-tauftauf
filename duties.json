@@ -354,7 +354,7 @@
         3
       ],
       "every": 3600,
-      "timeout": 540,
+      "timeout": 900,
       "max_age": 7200,
       "resolver": "pub",
       "replaces": [],

@@ -286,9 +286,11 @@ def test_privacy_scan_runs_on_a_timer_with_the_site_credentials():
     assert f"{{home}}/pub/privacy-terms.json" in item["command"]
     assert f"{{home}}/pub/privacy-scan.json" in item["command"]
     assert f"{{home}}/bin/mishe" in item["command"]
-    # The scan paces its reads: a foreground run measures about 4.5 minutes, so the
-    # duty's timeout must outlast it and its max_age must outlast one whole period.
-    assert item["timeout"] >= 540 and item["every"] == 3600 and item["max_age"] == 7200
+    # The scan paces its reads: an instrumented full run measured 229 s
+    # (297 requests, 2026-12-11) but DEV's answer time varies and a run has
+    # crossed 540 s, so the timeout keeps headroom over the measured run and
+    # max_age still outlasts one whole period.
+    assert item["timeout"] >= 900 and item["every"] == 3600 and item["max_age"] == 7200
 
 
 def test_privacy_scan_duty_runs_the_committed_check_not_a_site_local_copy():
