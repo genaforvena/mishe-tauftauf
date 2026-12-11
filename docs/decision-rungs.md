@@ -304,9 +304,16 @@ rate that does not fall as the run grows, and that rate is far from near-zero, w
 judged against it.
 
 The rate must be read over settled wakes only. Unsettled deep repeats (end row missing, or engine never settled) count as losses although no
-settled wake could have done work. Over settled wakes the deep band is much higher than the pooled figure, and most settled repeats are `again`
-timer wakes, not signal or inbox wakes: a deep run is not a near-zero-loss population. The report keeps `bands` and a `settled_runs` split
-by trigger, so a later rule is judged on settled wakes and on one trigger class, never on a pooled count that mixes unsettled ends into the loss.
+settled wake could have done work. Over settled wakes the deep band is much higher than the pooled figure: a deep run is not a near-zero-loss
+population. The report keeps `bands` and a `settled_runs` split by trigger class, by the intentions the wake carried (`by_reason`: `again_only`,
+`idle_only`, `both`, `other`) and by role, each with a `..._recent` twin over the last 7 days, so a later rule is judged on settled wakes and on
+one class, never on a pooled count that mixes unsettled ends into the loss.
+
+The reason split is the one that changes the question, not just the number. Read 2026-12-11 with the delivered code (`system1-savings`), the
+`run6+` band was `again_only` 7 of 24 changed (0.29), `idle_only` 4 of 23 (0.17), `both` 8 of 25 (0.32), `other` 0 of 2, and the 7-day window held
+only five settled deep wakes, all changed. A deep `again` repeat is a timer re-firing on work that was already owed; a deep idle repeat is a role
+with nothing owed waking itself. Neither class is near zero, so neither justifies a skip, and a split that pooled them could show a low rate from
+one class while the other was productive.
 
 The same split by role shows why the pool is misleading: a role whose plate is empty keeps re-waking on an unchanged dossier and yields
 `verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the lifetime per-role split and `by_role_recent` the

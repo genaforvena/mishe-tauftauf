@@ -149,21 +149,25 @@ def _unchanged_runs(history: list, *, now: float) -> dict:
     (``yielded`` with a recorded result), and ``settled`` counts the changed or blocked ones.
     A deep run is not evidence of a wasted wake when its end row is missing or the engine
     never settled: only a settled wake could have done work, so the rate is changed over
-    settled, and the unsettled count stays visible as ``unsettled``. The trigger split shows
-    where deep repeats come from; a signal-triggered deep run is a different question from an
-    ``again`` timer run and must not be pooled into one decision. ``by_role`` splits the same
-    settled deep wakes by role: the pooled rate hides a bimodal population, where a role whose
-    plate is empty keeps re-waking verified while a role with open work changes or blocks, so a
-    rule is judged per role, never on the pool. ``by_role_recent`` is the same split over only
-    the last ``RECENT_S``: a role's rate moves as its plate fills or empties, so an undated
-    per-role rate is a composition that may have changed, and a rule decision needs the recent
-    number, not the lifetime pool.
+    settled, and the unsettled count stays visible as ``unsettled``. ``by_trigger`` splits the
+    same settled wakes by trigger class, and ``by_reason`` by which intentions the wake carried
+    (``again_only``, ``idle_only``, ``both``, ``other``): a signal-triggered deep run, an
+    ``again`` timer run and an idle-initiative run are different questions and must not be
+    pooled into one decision. ``by_role`` splits the same settled deep wakes by role: the
+    pooled rate hides a bimodal population, where a role whose plate is empty keeps re-waking
+    verified while a role with open work changes or blocks, so a rule is judged per role, never
+    on the pool. ``by_role_recent`` and ``by_reason_recent`` are the same splits over only the
+    last ``RECENT_S``: a rate moves as a plate fills or empties, so an undated number is a
+    composition that may have changed, and a rule decision needs the recent one, not the
+    lifetime pool.
     """
     state: dict[str, dict[str, Any]] = {}
     bands: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     settled: list[Any] = [0, 0, Counter()]
     by_role: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     recent: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
+    by_reason: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
+    reason_recent: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = state.get(role)
@@ -178,15 +182,20 @@ def _unchanged_runs(history: list, *, now: float) -> dict:
         if (previous is not None and run >= DEEP_RUN
                 and start["ts"] - previous["ts"] <= ROLE_IDLE_S):
             if end is not None and end.get("state") == "yielded" and end.get("result") in yielding.RESULTS:
+                lost = end.get("result") in ("changed", "blocked")
                 settled[0] += 1
-                settled[1] += end.get("result") in ("changed", "blocked")
-                trigger = start.get("trigger")
-                settled[2][_trigger_class(trigger)] += 1
+                settled[1] += lost
+                settled[2][_trigger_class(start.get("trigger"))] += 1
+                reason = _reason_class(start)
                 by_role[str(role)][0] += 1
-                by_role[str(role)][1] += end.get("result") in ("changed", "blocked")
+                by_role[str(role)][1] += lost
+                by_reason[reason][0] += 1
+                by_reason[reason][1] += lost
                 if start["ts"] >= now - RECENT_S:
                     recent[str(role)][0] += 1
-                    recent[str(role)][1] += end.get("result") in ("changed", "blocked")
+                    recent[str(role)][1] += lost
+                    reason_recent[reason][0] += 1
+                    reason_recent[reason][1] += lost
             else:
                 settled[2]["unsettled"] += 1
         state[role] = {"ts": start["ts"], "hash": start.get("dossier_hash"), "run": run}
@@ -202,14 +211,24 @@ def _unchanged_runs(history: list, *, now: float) -> dict:
                 "by_trigger": dict(sorted((k, v) for k, v in settled[2].items() if k != "unsettled")),
                 "by_role": _rates(by_role),
                 "by_role_recent": _rates(recent),
+                "by_reason": _rates(by_reason),
+                "by_reason_recent": _rates(reason_recent),
             },
         },
     }
 
 
+def _reason_class(start) -> str:
+    """Which intentions a wake carried: the ``again`` timer, idle initiative, both, or neither."""
+    reasons = set(start.get("reasons") or [])
+    again = "intention:again" in reasons
+    idle = "intention:idle-initiative" in reasons
+    return "both" if again and idle else "again_only" if again else "idle_only" if idle else "other"
+
+
 def _rates(counts: dict) -> dict:
-    return {role: {"settled": n, "changed": c, "changed_rate": _rate(c, n)}
-            for role, (n, c) in sorted(counts.items())}
+    return {name: {"settled": n, "changed": c, "changed_rate": _rate(c, n)}
+            for name, (n, c) in sorted(counts.items())}
 
 
 def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] | None:

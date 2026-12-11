@@ -116,7 +116,7 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
     }
     assert out["unchanged_runs"]["settled_runs"]["run6+"] == {
         "settled": 0, "changed": 0, "changed_rate": None, "unsettled": 0, "by_trigger": {},
-        "by_role": {}, "by_role_recent": {}}
+        "by_role": {}, "by_role_recent": {}, "by_reason": {}, "by_reason_recent": {}}
 
 
 def test_a_longer_window_reads_the_same_ledger_without_moving_the_lifetime_counts(tmp_path):
@@ -294,6 +294,36 @@ def test_deep_run_recent_role_split_drops_rows_older_than_the_window(tmp_path):
     assert deep["by_role"]["old"] == {"settled": 2, "changed": 0, "changed_rate": 0.0}
     assert deep["by_role"]["new"] == {"settled": 2, "changed": 2, "changed_rate": 1.0}
     assert deep["by_role_recent"] == {"new": {"settled": 2, "changed": 2, "changed_rate": 1.0}}
+
+def test_deep_run_reason_split_separates_again_from_idle_initiative(tmp_path):
+    # Seven identical-dossier wakes: runs 2..7. Runs 6 and 7 are deep and carry the same
+    # dossier, but run 6 was an ``again`` timer and run 7 idle initiative. The pooled deep
+    # rate is 1 of 2; the split must show which intention the changed wake came from.
+    rows = []
+    for i in range(5):
+        rows += [
+            {"kind": "start", "key": f"r{i}", "role": "x", "ts": NOW - 900 + 10 * i,
+             "trigger": "intention:again", "reasons": ["intention:again"],
+             "same_dossier_as_last": True, "dossier_hash": "same"},
+            {"kind": "end", "key": f"r{i}", "role": "x", "ts": NOW - 895 + 10 * i,
+             "state": "yielded", "result": "verified"},
+        ]
+    for i, (reasons, result) in enumerate(((["intention:again"], "changed"),
+                                           (["intention:idle-initiative"], "verified")), start=5):
+        rows += [
+            {"kind": "start", "key": f"r{i}", "role": "x", "ts": NOW - 900 + 10 * i,
+             "trigger": reasons[0], "reasons": reasons,
+             "same_dossier_as_last": True, "dossier_hash": "same"},
+            {"kind": "end", "key": f"r{i}", "role": "x", "ts": NOW - 895 + 10 * i,
+             "state": "yielded", "result": result},
+        ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    deep = s.measure(tmp_path, now=NOW)["unchanged_runs"]["settled_runs"]["run6+"]
+    assert deep["settled"] == 2 and deep["changed"] == 1
+    assert deep["by_reason"] == {"again_only": {"settled": 1, "changed": 1, "changed_rate": 1.0},
+                                 "idle_only": {"settled": 1, "changed": 0, "changed_rate": 0.0}}
+    assert deep["by_reason_recent"] == deep["by_reason"]
 
 
 def test_trigger_rates_use_clean_yields_and_retain_failed_end_counts(tmp_path):
