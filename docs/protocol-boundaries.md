@@ -183,8 +183,9 @@ define or name a wanted name, and only a reduction still above the cap is
 hard-cut and named in `truncated`. At 64 000 a 415 KB submodule the patch
 imported was cut to 64 KB and its review came back `unknown` naming the
 definitions it could not see (716afa9d, 2026-12-11), while the request used
-877 737 of 1 750 000 bytes; at 256 000 the same request is 1 076 388 bytes with
-nothing truncated. `CONTEXT_TOTAL_BYTES` (640 000) stays the backstop when
+877 737 of 1 750 000 bytes; at 256 000 the same request is 1 076 388 bytes, with
+the reduced excerpt at 255 250 bytes and nothing truncated. `CONTEXT_TOTAL_BYTES`
+(640 000) stays the backstop when
 many entries are large.
 
 Each changed name's call sites are sent as bounded windows (two lines either
