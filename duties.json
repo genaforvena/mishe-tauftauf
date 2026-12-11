@@ -2627,7 +2627,7 @@
         "{repo}/checks/gpu-free.py"
       ],
       "every": 120,
-      "timeout": 30,
+      "timeout": 60,
       "max_age": 300,
       "red_codes": [
         2
