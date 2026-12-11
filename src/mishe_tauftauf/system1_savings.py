@@ -243,14 +243,19 @@ def _receipt_output(home: Path, start: dict, result: str) -> tuple[bool, bool] |
     return bool(commits), bool(artifacts)
 
 
-def measure(home, *, now: float) -> dict:
-    """The savings numbers for the trailing window. Raises ValueError when a ledger is unusable."""
+def measure(home, *, now: float, window_s: float = WINDOW_S) -> dict:
+    """The savings numbers for the trailing ``window_s``. Raises ValueError when a ledger is unusable.
+
+    The default is the 24 h report; a caller re-reads the same ledger over a longer trailing
+    window (``window_h`` in the output names it) to see whether a rate is stable or a small
+    sample's swing, without editing the module constant.
+    """
     home = Path(home)
     wake_path = home / WAKE_LOG
     if not wake_path.exists():
         raise ValueError("wake-gate ledger missing: nothing measured yet")
     rows = state_files.read_json_lines(wake_path)
-    since = now - WINDOW_S
+    since = now - window_s
     starts = {}
     ends = {}
     history = {}
@@ -385,7 +390,7 @@ def measure(home, *, now: float) -> dict:
 
     budget = _budget(home, now)
     return {
-        "window_h": WINDOW_S // 3600,
+        "window_h": window_s // 3600,
         "starts": len(starts),
         "starts_by_trigger": dict(sorted(by_trigger.items())),
         "ended": len(ended),
@@ -431,7 +436,7 @@ def measure(home, *, now: float) -> dict:
             if e.get("state") != "yielded" or e.get("result") not in yielding.RESULTS
         ),
         "unchanged_runs": _unchanged_runs(history, now=now),
-        "rules": _rules(home, now),
+        "rules": _rules(home, now, window_s),
         "decision": budget,
     }
 
@@ -459,7 +464,7 @@ def _json_lines_with_torn(path: Path) -> list:
 
 
 
-def _rules(home: Path, now: float) -> dict:
+def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     """Decisions the deterministic rung took in the trailing window, from the advisory ledger.
 
     A missing ledger is UNKNOWN (null counts), never an empty success: a saving cannot be
@@ -487,7 +492,7 @@ def _rules(home: Path, now: float) -> dict:
     counts = Counter()
     outcomes: dict[str, dict[str, int]] = {}
     malformed = 0
-    since = now - WINDOW_S
+    since = now - window_s
     for row in _json_lines_with_torn(path):
         if row is _TORN:
             malformed += 1
@@ -564,11 +569,11 @@ def _budget(home: Path, now: float) -> dict:
     }
 
 
-def duty(home, *, now: float | None = None) -> tuple[int, str]:
+def duty(home, *, now: float | None = None, window_s: float = WINDOW_S) -> tuple[int, str]:
     """The duty verdict: exit code and one line. Never raises."""
     now = time.time() if now is None else now
     try:
-        numbers = measure(home, now=now)
+        numbers = measure(home, now=now, window_s=window_s)
     except (ValueError, OSError) as exc:
         return UNKNOWN, f"UNKNOWN: {exc}"
     return GREEN, "GREEN: " + json.dumps(numbers, sort_keys=True)
@@ -578,8 +583,14 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--home", required=True)
     parser.add_argument("--repo", default=None, help="accepted for the duty command shape; unused")
+    parser.add_argument(
+        "--window-s", type=int, default=WINDOW_S,
+        help="trailing window in seconds (default the 24 h report); a longer one "
+             "re-reads the same ledger to tell a stable rate from a small sample's swing")
     args = parser.parse_args(argv)
-    code, line = duty(args.home)
+    if args.window_s <= 0:
+        parser.error("--window-s must be positive")
+    code, line = duty(args.home, window_s=args.window_s)
     print(f"mishe: system1-savings: {line}")
     return code
 

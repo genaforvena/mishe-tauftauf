@@ -119,6 +119,26 @@ def test_repeated_same_dossier_wakes_within_three_hours_stay_projected_skips(tmp
         "by_role": {}, "by_role_recent": {}}
 
 
+def test_a_longer_window_reads_the_same_ledger_without_moving_the_lifetime_counts(tmp_path):
+    rows = _wake("old", NOW - 3 * 86400, "intention:again", False, "verified")
+    rows += _wake("base", NOW - 300, "intention:again", False, "verified")
+    rows += _wake("repeat", NOW - 200, "intention:again", True, "verified")
+    rows += _wake("repeat2", NOW - 100, "intention:again", True, "changed")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    day = s.measure(tmp_path, now=NOW)
+    week = s.measure(tmp_path, now=NOW, window_s=7 * 86400)
+    # The window decides which starts count: "old" is outside 24 h and inside 7 days.
+    assert day["window_h"] == 24 and week["window_h"] == 168
+    assert week["starts"] == 4 and day["starts"] == 3
+    # Lifetime projections read the whole ledger, so they do not move with the window.
+    assert day["skip_eligible"] == week["skip_eligible"] == 2
+    # The all-wakes rate is windowed like every other count: one changed of three ended
+    # wakes in 24 h, one of four over the week.
+    assert day["changed_rate_all"] == round(1 / 3, 4)
+    assert week["changed_rate_all"] == 0.25
+
+
 def test_skip_eligible_unsettled_counts_end_rows_that_never_settled(tmp_path):
     rows = _wake("first", NOW - 500, "intention:again", False, "verified")
     rows += _wake("second", NOW - 400, "intention:again", True, "verified")

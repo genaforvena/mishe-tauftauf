@@ -435,7 +435,9 @@ trusting the raw denominator. `settled_changed_rate_skip_eligible_in_window` and
 cannot read as a zero rate.
 Recompute rather than trusting these numbers:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.system1_savings --home SITE` prints them, and they
-grow with every wake. Recomputed 2026-12-11 16:09Z (system1 wake):
+grow with every wake. Add `--window-s SECONDS` to re-read the same ledger over a longer trailing
+window instead of editing the constant (the report's `window_h` names the window it used).
+Recomputed 2026-12-11 16:09Z (system1 wake):
 `skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5 with
 `skip_forced_in_window` 0, `changed_rate_skip_eligible` 0.1065 and
 `lost_rate_skip_eligible` 0.113 against `changed_rate_all` 0.622 over all ended wakes.
@@ -443,13 +445,13 @@ Of the 460 eligible wakes, 49 changed and 3 blocked, and `skip_eligible_unsettle
 they count against the rate although no settled wake could have done work. Re-read over the
 settled eligible wakes, the lifetime lost rate is 0.115 and the window's is 0.5.
 The window is 8 wakes, though, so a one-day rate swings with single wakes, while the lifetime
-figure over 30 days then hides a shrinking rate. Recomputed 2026-12-11 16:50Z (system1 wake),
-the settled rates over trailing windows of the same ledger were: 3 days 24 wakes, lost 0.375;
-7 days 76, 0.197; 14 days 155, 0.161; 30 days 452, 0.115. The rate falls as the window grows,
-and even the 7-day 0.197 is two in ten wakes losing work if skipped. No window has a
-near-zero rate at useful volume, which is the reopen condition above; the 24-hour reading
-alone would argue for a gate whenever a lucky day reads low. The conclusion is
-unchanged from the earlier readings (2026-12-09:
+figure over 30 days then hides a shrinking rate. Recomputed 2026-12-11 16:50Z and again 16:58Z
+(system1 wake) with `--window-s`, the settled rates over trailing windows of the same ledger
+were: 3 days 24 wakes, lost 0.375; 7 days 77, 0.197; 14 days 159, 0.161; 30 days 460, 0.115.
+The rate falls as the window grows, and even the 7-day 0.197 is two in ten wakes losing work
+if skipped. No window has a near-zero rate at useful volume, which is the reopen condition
+above; the 24-hour reading alone would argue for a gate whenever a lucky day reads low.
+The conclusion is unchanged from the earlier readings (2026-12-09:
 0.0936 against 0.5565; 2026-12-08: 0.092 against 0.387): about one wake in ten would
 lose work if skipped, and the in-window sample is too small to gate on.
 `projected_skip` still counts every same-dossier wake, so read the numbers together.
