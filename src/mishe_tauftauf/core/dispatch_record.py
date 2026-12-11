@@ -179,6 +179,25 @@ def decode_tick_receipt(receipt: Any, role: str) -> tuple[str, int | None]:
     return "unknown", None
 
 
+#: A wake key carries its creation time in nanoseconds: ``wake-<role>-<ns>``.
+WAKE_KEY_RE = re.compile(r"wake-[a-z0-9-]+-([0-9]{10,})\Z")
+
+
+def wake_key_opened_at(key: Any) -> float | None:
+    """When a wake key was minted, in epoch seconds, or ``None`` if it carries no time.
+
+    The key is durable: reconciliation rewrites a record's mtime and detail,
+    never its key, so the key dates an open dispatch's *episode* (the first
+    wake that went unreconciled) where the file mtime only dates the last
+    rewrite. Legacy keys (``legacy-wake-...``) and other key shapes do not
+    match, and the caller falls back to the mtime.
+    """
+    match = WAKE_KEY_RE.fullmatch(key) if isinstance(key, str) else None
+    if not match:
+        return None
+    return int(match.group(1)) / 1e9
+
+
 def build_parser(description: str, cmd_status, cmd_dispatch, cmd_reconcile,
                  cmd_supervise=None):
     """The core's own argument grammar.

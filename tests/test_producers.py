@@ -68,14 +68,32 @@ def test_dispatch_producer_red_when_a_dispatch_is_open_too_long(tmp_path):
     from mishe_tauftauf.core.interfaces import UNKNOWN
     from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
     store.register(tmp_path, "dispatch", max_age=900, subscribers=["genome"])
-    assert producers.dispatch(tmp_path, now=NOW, max_open=600) == "GREEN"
+    assert producers.dispatch(tmp_path, now=NOW, max_open=600) == ("GREEN", "")
     DispatchStore(tmp_path / "dispatch").write(
-        DispatchRecord(role="docs", key="k", state=UNKNOWN, detail="d"))
+        DispatchRecord(role="docs", key="legacy-wake-docs-291776", state=UNKNOWN, detail="d"))
     path = tmp_path / "dispatch" / "docs.json"
     import os
     os.utime(path, (NOW - 1000, NOW - 1000))
-    assert producers.dispatch(tmp_path, now=NOW, max_open=600) == "RED"
-    assert producers.dispatch(tmp_path, now=NOW - 900 + 1, max_open=600) == "GREEN"
+    assert producers.dispatch(tmp_path, now=NOW, max_open=600)[0] == "RED"
+    assert producers.dispatch(tmp_path, now=NOW - 900 + 1, max_open=600) == ("GREEN", "")
+
+
+def test_dispatch_age_survives_a_reconcile_rewrite(tmp_path):
+    # A reconcile rewrites the record (new detail, new mtime) but keeps the key, whose
+    # timestamp dates the episode. Aging by mtime would read GREEN after every rewrite.
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    import os
+    opened_ns = int((NOW - 5000) * 1e9)
+    key = f"wake-trainer-{opened_ns}"
+    store_ = DispatchStore(tmp_path / "dispatch")
+    store_.write(DispatchRecord(role="trainer", key=key, state=UNKNOWN, detail="first"))
+    path = tmp_path / "dispatch" / "trainer.json"
+    os.utime(path, (NOW, NOW))                       # a reconcile just rewrote it
+    value, reason = producers.dispatch(tmp_path, now=NOW, max_open=600)
+    assert value == "RED"
+    assert key in reason and "5000s" in reason       # the cause names the episode, not the rewrite
+
 
 
 def test_dispatch_default_bound_is_the_engine_hard_cap_not_the_soft_timeout(tmp_path):
@@ -89,10 +107,10 @@ def test_dispatch_default_bound_is_the_engine_hard_cap_not_the_soft_timeout(tmp_
     path = tmp_path / "dispatch" / "docs.json"
     # a productive wake open past its 1800 s soft timeout, inside the hard cap: not stuck
     os.utime(path, (NOW - 1900, NOW - 1900))
-    assert producers.dispatch(tmp_path, now=NOW) == "GREEN"
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "GREEN"
     # open past the hard cap plus grace: the engine bound failed, so it is stuck
     os.utime(path, (NOW - DEFAULT_HARD_TIMEOUT_S - producers.DISPATCH_OPEN_GRACE_S - 1,) * 2)
-    assert producers.dispatch(tmp_path, now=NOW) == "RED"
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "RED"
 
 
 def test_dispatch_bound_is_the_soft_deadline_when_the_route_cap_is_below_it(tmp_path):
@@ -110,9 +128,9 @@ def test_dispatch_bound_is_the_soft_deadline_when_the_route_cap_is_below_it(tmp_
         DispatchRecord(role="docs", key="k", state=UNKNOWN, detail="d"))
     path = tmp_path / "dispatch" / "docs.json"
     os.utime(path, (NOW - 2000, NOW - 2000))
-    assert producers.dispatch(tmp_path, now=NOW) == "GREEN"
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "GREEN"
     os.utime(path, (NOW - bound - 1, NOW - bound - 1))
-    assert producers.dispatch(tmp_path, now=NOW) == "RED"
+    assert producers.dispatch(tmp_path, now=NOW)[0] == "RED"
 
 
 def test_load_registers_declared_signals_and_returns_units_producers(home):

@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from . import coverage_event, signal_store, units, wake_memory
+from .core.dispatch_record import wake_key_opened_at
 from .core.state import DispatchStore
 from .engine_process import run_bounded
 from .state_files import detail_brief, read_json, write_json
@@ -272,16 +273,29 @@ def dispatch_open_bound(home) -> float:
     return max(hard, float(units.WAKE_TIMEOUT)) + DISPATCH_OPEN_GRACE_S
 
 
-def dispatch(home, *, now: float, max_open: float | None = None) -> str:
-    """RED when any dispatch has stayed open longer than ``max_open`` seconds (default: the hard-cap bound)."""
+def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, str]:
+    """RED when any dispatch has stayed open longer than ``max_open`` seconds (default: the hard-cap bound).
+
+    An open dispatch is aged from when its episode began, not from the record
+    file's mtime: every reconcile rewrites the record (a new UNKNOWN detail, a
+    fresh mtime) while the same unreconciled effect stays open, so an mtime age
+    resets on each attempt and can hide a record open for days (finest-tunes
+    trainer, 2026-12-11: open since Dec 9, rewritten every few minutes, signal
+    GREEN). The wake key's timestamp is durable across those rewrites; a key
+    that carries no time (a legacy key) still falls back to the mtime.
+    """
     if max_open is None:
         max_open = dispatch_open_bound(home)
     store = DispatchStore(Path(home) / "dispatch")
     for record in store.open_records():
-        age = now - store.path_for(record.role).stat().st_mtime
+        path = store.path_for(record.role)
+        opened = wake_key_opened_at(record.key)
+        if opened is None:
+            opened = path.stat().st_mtime
+        age = now - opened
         if age > max_open:
-            return "RED"
-    return "GREEN"
+            return "RED", f"{record.role} dispatch {record.key} {record.state.name} for {age:.0f}s (bound {max_open:.0f}s)"
+    return "GREEN", ""
 
 
 class ObservationFailed(RuntimeError):
