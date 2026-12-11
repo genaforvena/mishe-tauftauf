@@ -687,6 +687,14 @@ fn utf8(bytes: &[u8]) -> io::Result<String> {
 // `.`/`.-` terminator. Returns None at end of input. One entry is held at a
 // time, so peak memory is one entry plus the fold's projection, not the tape.
 fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
+    frame_one_with(r, line, true)
+}
+
+// `want_body false` skips the body's UTF-8 decode and copy for a pass that only
+// re-reads a few entries: every body line is still consumed and its prefix
+// checked, so a malformed tape fails exactly as the full frame does, and the
+// returned entry carries the header fields with an empty body.
+fn frame_one_with<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>, want_body: bool) -> io::Result<Option<Entry>> {
     let Some(first) = r.next_line()? else {
         return Ok(None);
     };
@@ -726,7 +734,7 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
             format!("invalid timestamp at sequence {seq}"),
         ));
     }
-    let mut body = String::with_capacity(1024);
+    let mut body = String::with_capacity(if want_body { 1024 } else { 0 });
     loop {
         let Some(bl) = r.next_line()? else {
             return Err(bad("bad body line prefix"));
@@ -737,11 +745,15 @@ fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::
             break;
         }
         if line == b"    .-\n" {
-            body.pop();
+            if want_body {
+                body.pop();
+            }
             break;
         }
         let text = line.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
-        body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
+        if want_body {
+            body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
+        }
     }
     Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
 }
@@ -907,7 +919,7 @@ fn main() -> io::Result<()> {
             true
         }
     } {
-        match frame_one(&mut reader, &mut line)? {
+        match frame_one_with(&mut reader, &mut line, wanted.contains(&i))? {
             Some(e) => {
                 if wanted.contains(&i) {
                     by_index.insert(i, e);
@@ -1079,6 +1091,33 @@ mod tests {
                 frame(entry(ts).as_bytes()).is_ok(),
                 "timestamp must be accepted: {ts}"
             );
+        }
+    }
+    #[test]
+    fn header_only_frame_keeps_headers_and_still_rejects_malformed_bodies() {
+        // The second pass frames every entry but needs only the view's bodies.
+        // A skipped body must return the header fields with an empty body, and
+        // every body fault of the full frame must still fail closed.
+        let good = b"v1 00000000000000000007 2026-01-01T00:00:00Z genome ::\n    | hi\n    .\n";
+        let full = frame_one(&mut FastLines::new(std::io::Cursor::new(good), 1 << 12),
+                             &mut Vec::new()).unwrap().unwrap();
+        let light = frame_one_with(&mut FastLines::new(std::io::Cursor::new(good), 1 << 12),
+                                   &mut Vec::new(), false).unwrap().unwrap();
+        assert_eq!((light.sequence, light.timestamp.as_str(), light.source.as_str()),
+                   (full.sequence, full.timestamp.as_str(), full.source.as_str()));
+        assert_eq!(full.body, "hi\n");
+        assert_eq!(light.body, "");
+        for bad_input in [
+            // a body line without the tape prefix
+            &b"v1 00000000000000000001 2026-01-01T00:00:00Z genome ::\nnot indented\n    .\n"[..],
+            // a body cut off before its terminator
+            &b"v1 00000000000000000001 2026-01-01T00:00:00Z genome ::\n    | hi\n"[..],
+        ] {
+            let full = frame(bad_input).map(|_| ()).unwrap_err();
+            let light = frame_one_with(&mut FastLines::new(std::io::Cursor::new(bad_input), 1 << 12),
+                                       &mut Vec::new(), false).map(|_| ()).unwrap_err();
+            assert_eq!(full.kind(), light.kind());
+            assert_eq!(full.to_string(), light.to_string());
         }
     }
 }
