@@ -514,14 +514,18 @@ so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Withi
 success, `frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
 as `Mac connection unavailable` for a failure; raw log text like addresses or paths never
 reaches the pane. For `Mac connection unavailable`, a fresh successful router client list
-(at most 15 minutes old) adds whether the target host is still listed on Wi-Fi or is absent;
-when it is still listed, the line says that the listing does not prove the host answers.
-The listing is the router's view of the host's Wi-Fi association, not a reachability test:
-measured 2026-12-11, the Mac stayed listed in every fresh router read while every capture
-attempt failed and ping/ssh to its address got no ARP answer. This clue appears only when the
-attempt address resolves to a host name and the router sample is current and readable. A
-missing, stale or failed router sample, a malformed router row, or an unresolved address
-adds no Wi-Fi claim. An attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
+(at most 15 minutes old) adds whether the target host is still listed on Wi-Fi or is absent.
+When it is still listed, the line also reads the local neighbour table for the attempt's own
+address and says which it is: `answered a network probe (it is reachable, so why the capture
+fails is UNKNOWN)` when the entry is REACHABLE/STALE/DELAY/PROBE, `did not answer a network
+probe (asleep, off or off the network all fit)` when it is FAILED/INCOMPLETE, and otherwise
+`that listing does not prove it answers` for an absent or unsettled entry. The listing is
+the router's view of the host's Wi-Fi association, not a reachability test: measured
+2026-12-11, the Mac stayed listed in every fresh router read while every capture attempt
+failed and ping/ssh to its address got no ARP answer. This clue appears only when the attempt
+address resolves to a host name and the router sample is current and readable. A missing,
+stale or failed router sample, a malformed router row, or an unresolved address adds no Wi-Fi
+claim. An attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 
 The `camera supply 7d` line answers a different question from both of those: how many frames each
