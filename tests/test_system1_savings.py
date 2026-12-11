@@ -141,6 +141,52 @@ def test_skip_eligible_unsettled_counts_end_rows_that_never_settled(tmp_path):
     # The lost rate keeps the unsettled ends in its denominator: 1 changed of 4.
     assert out["lost_rate_skip_eligible"] == round(1 / 4, 4)
 
+def test_settled_window_rates_drop_unsettled_ends_from_the_denominator(tmp_path):
+    rows = _wake("first", NOW - 500, "intention:again", False, "verified")
+    rows += _wake("second", NOW - 400, "intention:again", True, "changed")
+    rows += _wake("third", NOW - 300, "intention:again", True, "verified")
+    rows += [
+        {"kind": "start", "key": "torn", "role": "x", "ts": NOW - 200,
+         "trigger": "intention:again", "same_dossier_as_last": True},
+        {"kind": "end", "key": "torn", "role": "x", "ts": NOW - 195, "state": "unknown"},
+    ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # The raw rate counts the unsettled end against 3 eligible wakes: 1 changed of 3.
+    assert out["changed_rate_skip_eligible"] == round(1 / 3, 4)
+    # Over settled ends only it is 1 changed of the 2 that settled.
+    assert out["settled_changed_rate_skip_eligible_in_window"] == 0.5
+    assert out["settled_lost_rate_skip_eligible_in_window"] == 0.5
+
+
+def test_settled_window_rate_is_none_without_a_settled_eligible_wake(tmp_path):
+    rows = _wake("first", NOW - 500, "intention:again", False, "verified")
+    rows += [
+        {"kind": "start", "key": "torn", "role": "x", "ts": NOW - 200,
+         "trigger": "intention:again", "same_dossier_as_last": True},
+        {"kind": "end", "key": "torn", "role": "x", "ts": NOW - 195, "state": "failed"},
+    ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # An empty settled sample must read as None, not a vacuous zero rate.
+    assert out["settled_changed_rate_skip_eligible_in_window"] is None
+    assert out["settled_lost_rate_skip_eligible_in_window"] is None
+
+
+def test_forced_in_window_counts_only_forced_wakes_inside_the_window(tmp_path):
+    rows = _wake("old", NOW - 2 * 86400 - 20000, "intention:again", False, "verified")
+    rows += _wake("old-repeat", NOW - 2 * 86400, "intention:again", True, "verified")
+    rows += _wake("recent", NOW - 200, "intention:again", True, "verified")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # Both forced wakes are lifetime (the old repeat is 17 h idle from its role's previous
+    # start), but the report is trailing-window: only the recent repeat is inside it.
+    assert out["skip_forced"] == 2
+    assert out["skip_forced_in_window"] == 1
+
 def test_a_differing_dossier_restarts_the_run_band(tmp_path):
     rows = _wake("z", NOW - 500, "intention:again", False, "verified")
     rows += _wake("a", NOW - 400, "intention:again", False, "verified")

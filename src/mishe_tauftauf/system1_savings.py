@@ -105,7 +105,7 @@ ROLE_IDLE_S = 3 * 3600
 RECENT_S = 7 * 86400   # a per-role deep-run rate is dated: this is the recent split
 
 
-def _projected_skip(history: list) -> tuple[list, int]:
+def _projected_skip(history: list, *, since: float) -> tuple[list, int, int]:
     """Same-dossier ended wakes a gate with the documented escapes would skip, and those forced.
 
     ``docs/decision-rungs.md`` requires a future gate to force a wake when a role has had
@@ -114,21 +114,22 @@ def _projected_skip(history: list) -> tuple[list, int]:
     ledger order with its end, not only the ones in the window, so a role's idle time is
     measured from its real previous wake. The returned list is therefore over the whole
     ledger, not the trailing window: a caller that reports a windowed saving filters it by
-    the start timestamp (``skip_eligible_in_window``). This is a projection over recorded
-    starts, not a gate: nothing here skips a wake.
+    the start timestamp (``skip_eligible_in_window``) and the forced count by
+    ``forced_in_window``. This is a projection over recorded starts, not a gate: nothing
+    here skips a wake.
     """
     last_by_role: dict[str, Any] = {}
-    eligible, forced = [], 0
+    eligible, forced = [], []
     for start, end in sorted(history, key=lambda pair: pair[0].get("ts", 0)):
         role = start.get("role")
         previous = last_by_role.get(role)
         if start.get("same_dossier_as_last") is True and end is not None:
             if previous is None or start["ts"] - previous > ROLE_IDLE_S:
-                forced += 1
+                forced.append(start)
             else:
                 eligible.append((start, end))
         last_by_role[role] = start["ts"]
-    return eligible, forced
+    return eligible, len(forced), sum(1 for s in forced if s.get("ts", 0) >= since)
 
 
 DEEP_RUN = 6   # repeat band where a wake's dossier has been identical for the 6th+ time
@@ -365,13 +366,17 @@ def measure(home, *, now: float) -> dict:
     }
     results = Counter(e.get("result") or "none" for _, e in ended)
     same = [(s, e) for s, e in ended if s.get("same_dossier_as_last") is True]
-    skip_eligible, skip_forced = _projected_skip(history)
+    skip_eligible, skip_forced, skip_forced_in_window = _projected_skip(history, since=since)
     changed_all = sum(1 for _, e in ended if e.get("result") == "changed")
     changed_same = sum(1 for _, e in same if e.get("result") == "changed")
     changed_eligible = sum(1 for _, e in skip_eligible if e.get("result") == "changed")
     # A skipped wake that would have blocked also loses work: blocked is a yielded result
     # with real evidence behind it, and a gate that reads only changed would skip it.
     lost_eligible = sum(1 for _, e in skip_eligible if e.get("result") in ("changed", "blocked"))
+    settled_eligible_in_window = [
+        (s, e) for s, e in skip_eligible
+        if s.get("ts", 0) >= since and e.get("state") == "yielded" and e.get("result") in yielding.RESULTS
+    ]
 
     live_path = home / LIVE_LOG
     live_rows = state_files.read_json_lines(live_path) if live_path.exists() else []
@@ -403,8 +408,21 @@ def measure(home, *, now: float) -> dict:
         "skip_eligible": len(skip_eligible),
         "skip_eligible_in_window": sum(1 for s, _ in skip_eligible if s.get("ts", 0) >= since),
         "skip_forced": skip_forced,
+        "skip_forced_in_window": skip_forced_in_window,
         "changed_rate_skip_eligible": _rate(changed_eligible, len(skip_eligible)),
         "lost_rate_skip_eligible": _rate(lost_eligible, len(skip_eligible)),
+        # The rates above keep an end row that never settled in their denominator, which
+        # understates them: no unsettled wake could have done work. These re-read the same
+        # rates over settled ends only, and are None when a window has no settled eligible
+        # wake, so an empty sample stays visibly empty instead of reading as a zero rate.
+        "settled_changed_rate_skip_eligible_in_window": _rate(
+            sum(1 for s, e in settled_eligible_in_window if e.get("result") == "changed"),
+            len(settled_eligible_in_window),
+        ),
+        "settled_lost_rate_skip_eligible_in_window": _rate(
+            sum(1 for _, e in settled_eligible_in_window if e.get("result") in ("changed", "blocked")),
+            len(settled_eligible_in_window),
+        ),
         # An end row that never settled (state not yielded, or no known result) counts against
         # the rates above, although no settled wake could have done work: expose it so a rate
         # can be re-read over settled wakes without trusting the raw denominator.

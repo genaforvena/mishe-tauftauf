@@ -424,17 +424,25 @@ ledger to know a role's real previous wake, so its eligible list spans all of it
 while the report is a trailing-24 h measurement: `skip_eligible_in_window` counts
 only those eligible starts inside the window, and that is the number to read
 against the window's other counts (`skip_eligible` is a lifetime figure and grows
-with the ledger). `skip_eligible_unsettled` counts the eligible wakes whose end row never
+with the ledger). `skip_forced` is likewise lifetime; `skip_forced_in_window` counts
+the forced wakes inside the window, so a window whose escapes are all old does not
+hide behind a large lifetime count. `skip_eligible_unsettled` counts the eligible wakes whose end row never
 settled (state not `yielded`, or no known result), so the rates can be re-read over settled
-wakes instead of trusting the raw denominator. Recompute rather than trusting these numbers:
+wakes instead of trusting the raw denominator: `settled_changed_rate_skip_eligible_in_window`
+and `settled_lost_rate_skip_eligible_in_window` do exactly that for the window, and are
+`None` (not `0.0`) when the window has no settled eligible wake, so an empty sample
+cannot read as a zero rate. Recompute rather than trusting these numbers:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.system1_savings --home SITE` prints them, and they
-grow with every wake. Recomputed 2026-12-11 (system1 wake 15:33Z):
-`skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5,
-`changed_rate_skip_eligible` 0.1065 and `lost_rate_skip_eligible` 0.113 against
-`changed_rate_all` 0.6221 over all ended wakes (it was 0.6209 when the commit was written). Of the 460 eligible wakes, 49 changed and 3
-blocked, and `skip_eligible_unsettled` is 8, so they count against the rate although no
-settled wake could have done work.
-The conclusion is unchanged from the earlier readings (2026-12-09:
+grow with every wake. Recomputed 2026-12-11 16:09Z (system1 wake):
+`skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5 with
+`skip_forced_in_window` 0, `changed_rate_skip_eligible` 0.1065 and
+`lost_rate_skip_eligible` 0.113 against `changed_rate_all` 0.622 over all ended wakes.
+Of the 460 eligible wakes, 49 changed and 3 blocked, and `skip_eligible_unsettled` is 8, so
+they count against the rate although no settled wake could have done work. Re-read over
+settled wakes, the 8 in-window eligible wakes are all settled and 4 were changed or
+blocked, so the in-window lost rate is 0.5, well above the lifetime 0.115: a
+24-hour sample of 8 is far too small to gate on, whatever it reads. The conclusion is
+unchanged from the earlier readings (2026-12-09:
 0.0936 against 0.5565; 2026-12-08: 0.092 against 0.387): about one wake in ten would
 lose work if skipped, and the in-window sample is too small to gate on.
 `projected_skip` still counts every same-dossier wake, so read the numbers together.
