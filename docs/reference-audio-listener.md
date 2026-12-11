@@ -66,8 +66,10 @@ every segment, before GigaAM; the current median has not been re-measured.
 
 A fresh silent segment is a live listener, not a stall. When the newest row is
 `SILENT_OR_DROPPED` and fresh, the hint reading says the listener is alive and the newest
-segment was dropped as silence: no analysed audio, so still UNKNOWN for a call, but not a
-stale-row reason. Only an analysed segment turns it GREEN. An old silent row reads as a
+segment was dropped, naming the gate's own measured level after the colon (for example
+`silence (RMS 280 < threshold 300)`), so a quiet room reads differently from a deaf
+microphone: no analysed audio, so still UNKNOWN for a call, but not a stale-row reason.
+Only an analysed segment turns it GREEN. An old silent row reads as a
 stall by its age, unless an active household stop takes precedence and reports the
 suspension. This matters in a quiet room, where the newest row is a drop often
 (2026-12-11 03:57Z: 65% of the last hour's segments were drops).
