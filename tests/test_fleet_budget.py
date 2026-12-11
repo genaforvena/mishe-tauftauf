@@ -1,5 +1,6 @@
 """The shared budget view reaches listed siblings, fails closed, and writes nothing else."""
 import json
+import sqlite3
 
 import pytest
 
@@ -144,3 +145,56 @@ def test_usage_without_a_registry_has_no_plant_names():
 def test_unreadable_usage_is_a_reason_not_an_idle_plant(tmp_path):
     usage = fleet_budget.plant_usage(NOW, db_path=tmp_path / "missing" / "stats.db")
     assert "by_plant" not in usage and usage.get("error")
+
+
+def _stats_db(tmp_path, rows):
+    """A stats DB with the columns the boundary reads, one row per (folder, timestamp, tokens)."""
+    db = tmp_path / "stats.db"
+    con = sqlite3.connect(db)
+    con.execute(
+        """CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_file TEXT NOT NULL, entry_id TEXT NOT NULL,
+            folder TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, api TEXT NOT NULL,
+            timestamp INTEGER NOT NULL, duration INTEGER, ttft INTEGER, stop_reason TEXT NOT NULL,
+            error_message TEXT, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL, cache_write_tokens INTEGER NOT NULL,
+            total_tokens INTEGER NOT NULL, premium_requests REAL NOT NULL, cost_input REAL NOT NULL,
+            cost_output REAL NOT NULL, cost_cache_read REAL NOT NULL, cost_cache_write REAL NOT NULL,
+            cost_total REAL NOT NULL, cost_no_cache_input REAL, cost_unpriced INTEGER NOT NULL DEFAULT 0,
+            agent_type TEXT NOT NULL DEFAULT 'main', UNIQUE(session_file, entry_id))""")
+    for n, (folder, stamp, tokens) in enumerate(rows):
+        con.execute(
+            "INSERT INTO messages (session_file, entry_id, folder, model, provider, api, timestamp,"
+            " stop_reason, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,"
+            " total_tokens, premium_requests, cost_input, cost_output, cost_cache_read,"
+            " cost_cache_write, cost_total) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (f"s{n}", f"e{n}", folder, "m", "p", "a", stamp, "stop", tokens, 0, 0, 0, tokens,
+             0, 0, 0, 0, 0, 0))
+    con.commit()
+    con.close()
+    return db
+
+
+def test_a_zero_window_carries_last_seen_so_it_is_not_read_as_idle(tmp_path):
+    # Spend recorded under a folder no label maps: the 24 h window is zero for the plant, but
+    # its newest row says it ran, so the zero is a mapping question, not an idle plant.
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    now = 1_800_000_000.0
+    db = _stats_db(tmp_path, [("-sib-elsewhere", int((now - 2 * 86400) * 1000), 7)])
+    usage = fleet_budget.plant_usage(now, db_path=db, unit_dir=units)
+    assert usage["by_plant"]["sib"] == {"tokens": 0, "requests": 0,
+                                       "last_seen_at": int((now - 2 * 86400) * 1000)}
+    assert usage["last_seen_scan_rows"] == 1
+
+
+def test_last_seen_is_absent_when_the_scan_cannot_read(tmp_path):
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    db = _stats_db(tmp_path, [])
+    usage = fleet_budget.plant_usage(1_800_000_000.0, db_path=db, unit_dir=units)
+    assert usage["by_plant"]["sib"] == {"tokens": 0, "requests": 0}

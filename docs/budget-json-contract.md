@@ -322,8 +322,14 @@ only that file and computes nothing itself.
   extra `-suffix` remains attributed to that plant because the stats row contains no path
   to distinguish a subdirectory from a sibling checkout. Other unmatched folders stay
   visible under `unassigned`. Every registered plant is listed, so a
-  sibling can see which plant burns a shared window; a zero is a real idle window. A failed
-  read is recorded as `error`, never as an idle plant with zero use.
+  sibling can see which plant burns a shared window; a zero window alone is not idleness.
+  `last_seen_at` (ms) is the plant's newest stats row in a bounded newest-first scan
+  (`last_seen_scan_rows`, capped at the boundary's output limit), so a plant that ran but
+  whose spend sits under a folder no label maps shows a zero window with a fresh
+  `last_seen_at`: that is a mapping finding, not an idle plant. A plant absent from the
+  scan has an UNKNOWN age (the scan is capped, an old row can fall out), never an implied
+  idle. A failed read is recorded as `error` (and `last_seen_error` for the scan), never as
+  an idle plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
 

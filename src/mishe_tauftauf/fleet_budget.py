@@ -25,7 +25,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import budget_producer, engine_router, plant_lock, signal_store, token_usage
+from . import budget_producer, engine_router, plant_lock, signal_store, stats_boundary, token_usage
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -96,30 +96,36 @@ def _under(folder: str, prefix: str) -> bool:
     return folder[:len(prefix)] == prefix and folder[len(prefix):len(prefix) + 1] in ("", "-")
 
 
-def _by_plant(rows: dict, plants: dict) -> dict:
+def _owner(folder: str, labels: dict) -> str | None:
+    """The plant a stats folder belongs to, or None when no label or two plants' labels match.
+
+    The longest matching label wins only when every matching label names the same plant:
+    ``-mishe`` and ``-mishe-tauftauf`` are both the main plant, while a folder matching two
+    plants' labels (``-gk-novice`` vs ``-gk`` and ``-gk-novice``) is charged to neither.
+    """
+    hits = [label for label in labels if _under(folder, label)]
+    if len({labels[h] for h in hits}) > 1:
+        return None
+    hit = max(hits, key=len, default=None)
+    return labels[hit] if hit else None
+
+
+def _bucket(rows: dict, plants: dict) -> dict:
     """Bucket stats folders by plant, so a row names the plant that burned a shared window.
 
     Every registered plant is listed (a zero is a real idle window), and a folder no plant
     label matches stays visible under ``unassigned`` instead of being dropped or guessed.
-
-    The longest matching label wins only when every matching label names the same plant:
-    ``-mishe`` and ``-mishe-tauftauf`` are both the main plant.  A folder matching labels
-    of two different plants (``-gk-novice`` matches ``-gk`` and a ``-gk-novice`` label of
-    another plant) is charged to neither and stays under ``unassigned``.  A folder that
-    only matches one plant's label with an extra ``-suffix`` (a sibling checkout named
-    ``<plant>-newtrial``) is still attributed to that plant: the folder string alone cannot
-    tell a subdirectory from a sibling directory, and the stats rows carry no path.
+    A folder that only matches one plant's label with an extra ``-suffix`` (a sibling
+    checkout named ``<plant>-newtrial``) is still attributed to that plant: the folder
+    string alone cannot tell a subdirectory from a sibling directory, and the stats rows
+    carry no path.  See ``_owner`` for the ambiguous case.
     """
     labels = _plant_prefixes(plants)
     out = {name: {"tokens": 0, "requests": 0} for name in plants}
-    unassigned = {}
+    unassigned: dict = {}
     for folder, row in rows.items():
-        hits = [label for label in labels if _under(folder, label)]
-        # Longest label wins, but only when every matching label names the same plant:
-        # -mishe and -mishe-tauftauf are both the main plant, while a folder matching two
-        # plants' labels (-gk-novice vs -gk and -gk-novice) is charged to neither.
-        hit = max(hits, key=len, default=None) if len({labels[h] for h in hits}) <= 1 else None
-        target = out[labels[hit]] if hit else unassigned.setdefault(folder, {"tokens": 0, "requests": 0})
+        plant = _owner(folder, labels)
+        target = out[plant] if plant else unassigned.setdefault(folder, {"tokens": 0, "requests": 0})
         target["tokens"] += row["tokens"]
         target["requests"] += row["requests"]
     if unassigned:
@@ -127,12 +133,49 @@ def _by_plant(rows: dict, plants: dict) -> dict:
     return out
 
 
+def _by_plant(rows: dict, plants: dict) -> dict:
+    """Per-plant totals of ``_bucket``."""
+    return _bucket(rows, plants)
+
+
+SCAN_ROWS = stats_boundary.OUTPUT_LIMIT
+
+
+def _last_seen(plants: dict, db_path=None) -> tuple[dict, int, str | None]:
+    """({plant: newest stats timestamp ms}, rows scanned, error) over a bounded newest-first read.
+
+    A plant whose 24 h window is zero is only *idle* if it has not run either; a plant with a
+    recent row and a zero window means its spend sits under a folder no label maps (or in
+    another stats home), which is a mapping finding, not an idle plant.  Ownership is decided
+    per folder by ``_owner``, not from the window rows, so an empty window still ages the
+    plants that ran.  Absence from the scan is UNKNOWN, never idle: the scan is capped, so an
+    old row can fall out of it.
+    """
+    labels = _plant_prefixes(plants)
+    try:
+        result = stats_boundary.read_messages(db_path=db_path, limit=SCAN_ROWS)
+    except Exception as exc:  # the stats database is an external file; any failure is UNKNOWN, not idle
+        return {}, 0, f"{type(exc).__name__}: {exc}"
+    if result.get("error"):
+        return {}, 0, str(result["error"])
+    rows = result.get("rows") or []
+    seen: dict = {}
+    for row in rows:
+        plant = _owner(row.get("folder") or "", labels)
+        stamp = row.get("timestamp")
+        if plant and isinstance(stamp, int) and stamp > seen.get(plant, 0):
+            seen[plant] = stamp
+    return seen, len(rows), None
+
+
 def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
     """Token use per plant over USAGE_WINDOW, so a plant that burns a shared window is named.
 
     Read from OMP's stats database by folder, then bucketed by plant through the plant
-    registry (see ``_by_plant``). A read failure is recorded as the reason instead of a zero,
-    so an unreadable total is never shown as an idle plant.
+    registry (see ``_bucket``). A read failure is recorded as the reason instead of a zero,
+    so an unreadable total is never shown as an idle plant.  ``last_seen_at`` (ms) is the
+    plant's newest row in the bounded scan, present only for plants the scan saw; a zero
+    window with a fresh ``last_seen_at`` is a mapping question, not idleness.
     """
     try:
         report = token_usage.report(None, window=USAGE_WINDOW, now_ms=int(now * 1000), db_path=db_path)
@@ -143,7 +186,16 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
     rows = {row["folder"]: {"tokens": row["tokens"], "requests": row["requests"]}
             for row in report.get("by_folder", [])}
     plants = plant_lock.registry(Path(unit_dir)) if unit_dir else {}
-    return {"window": USAGE_WINDOW, "observed_at": now, "by_plant": _by_plant(rows, plants)}
+    by_plant = _bucket(rows, plants)
+    last_seen, scanned, error = _last_seen(plants, db_path=db_path)
+    for name, stamp in last_seen.items():
+        if isinstance(by_plant.get(name), dict):
+            by_plant[name]["last_seen_at"] = stamp
+    usage = {"window": USAGE_WINDOW, "observed_at": now, "by_plant": by_plant,
+             "last_seen_scan_rows": scanned}
+    if error:
+        usage["last_seen_error"] = error[:200]
+    return usage
 
 
 def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str, max_age: float) -> None:
