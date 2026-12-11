@@ -19,7 +19,11 @@ journalctl --user -u mishe-producer-boot-admission.service -n 20 --no-pager
 - **RED with a clear latch and no admitted producers.** If the guard is
   READY/NORMAL, Health checks the user producer timers and failed services.
   `systemctl --user list-timers 'mishe-producer-*'` shows their schedule. A
-  successful oneshot can be inactive between runs.
+  successful oneshot can be inactive between runs. A producer unit's start
+  timeout covers startup and cleanup around the check too, so a unit timeout
+  does not by itself show that the check exceeded its own budget. Compare the
+  service journal with the producer's `done total` line to see whether it had
+  already finished its work before systemd timed it out.
 - **RED with a clear latch and admitted producers.** Read the system journal for
   the failed one-shot. If it says `authorization expired`, user producers have
   since resumed and unattended admission still needs a decision before another
