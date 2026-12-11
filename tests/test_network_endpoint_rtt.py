@@ -1,0 +1,55 @@
+"""Endpoint round-trip line: newest reading per endpoint with age; stale or absent is UNKNOWN, never a calm number."""
+import calendar
+import importlib.util
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+
+
+def _load_view():
+    spec = importlib.util.spec_from_file_location("network_view_endpoint_test", REPO / "tools" / "network_view.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+view = _load_view()
+NOW = calendar.timegm(time.strptime("2026-12-11T02:00Z", "%Y-%m-%dT%H:%MZ"))
+
+
+def test_no_rows_is_unknown():
+    assert view.endpoint_rtt_line([], NOW).startswith("UNKNOWN (no endpoint round-trip reading yet)")
+
+
+def test_newest_reading_per_endpoint_with_age():
+    rows = [
+        {"at": "2026-12-11T01:00Z", "target": "144.225.67.36", "avg_ms": 150.0, "loss": 0},
+        {"at": "2026-12-11T01:27Z", "target": "144.225.67.36", "avg_ms": 199.1, "loss": 0},
+        {"at": "2026-12-11T01:27Z", "target": "144.225.67.208", "avg_ms": 202.1, "loss": 0},
+    ]
+    line = view.endpoint_rtt_line(rows, NOW)
+    assert "144.225.67.36 199.1 ms, loss 0%, 33 min ago" in line
+    assert "144.225.67.208 202.1 ms, loss 0%, 33 min ago" in line
+    assert "150" not in line
+
+
+def test_stale_reading_is_unknown_not_calm():
+    rows = [{"at": "2026-12-10T22:52Z", "target": "144.225.67.36", "avg_ms": 1.26, "loss": 0}]
+    line = view.endpoint_rtt_line(rows, NOW)
+    assert "UNKNOWN (last reading" in line
+    assert "1.26 ms" not in line
+
+
+def test_no_answer_is_unknown():
+    rows = [{"at": "2026-12-11T01:59Z", "target": "144.225.67.36", "avg_ms": None, "loss": 100}]
+    assert "UNKNOWN (no answer" in view.endpoint_rtt_line(rows, NOW)
+
+
+def test_bad_rows_are_skipped_and_missing_file_is_empty(tmp_path):
+    assert view.endpoint_rtt_rows(tmp_path / "absent.jsonl") == []
+    p = tmp_path / "rtt.jsonl"
+    p.write_text('not json\n{"at": "bad", "target": "x"}\n')
+    assert view.endpoint_rtt_line(view.endpoint_rtt_rows(p), NOW).startswith("UNKNOWN (no endpoint")

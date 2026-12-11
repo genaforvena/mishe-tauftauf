@@ -2349,6 +2349,55 @@ def speed_line(speed_rows, now=None):
     return f"DOWN {best['down_mbps']:g} Mbps, measured {hours:.1f} h ago (5 MB download, night only){usual}"
 
 
+ENDPOINT_RTT_LOG = SITE / "network" / "endpoint-rtt.jsonl"
+ENDPOINT_RTT_MAX_AGE_S = 3 * 3600
+
+
+def endpoint_rtt_rows(path=None):
+    """Rows of the endpoint round-trip log; a missing or unreadable file is just no rows (UNKNOWN)."""
+    try:
+        lines = (path or ENDPOINT_RTT_LOG).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def endpoint_rtt_line(rtt_rows, now=None):
+    """PAPERVPN ENDPOINT in plain words: the newest round trip per endpoint with its age; UNKNOWN when stale or absent."""
+    import calendar
+    now = time.time() if now is None else now
+    latest = {}
+    for row in rtt_rows:
+        try:
+            ts = calendar.timegm(time.strptime(row["at"], "%Y-%m-%dT%H:%MZ"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if row.get("target") not in latest or ts > latest[row["target"]][0]:
+            latest[row.get("target")] = (ts, row)
+    if not latest:
+        return "UNKNOWN (no endpoint round-trip reading yet)"
+    parts = []
+    for target, (ts, row) in sorted(latest.items(), key=lambda kv: str(kv[0])):
+        age_s = now - ts
+        if age_s > ENDPOINT_RTT_MAX_AGE_S:
+            parts.append(f"{target} UNKNOWN (last reading {age_s / 3600:.0f} h old)")
+            continue
+        avg = row.get("avg_ms")
+        loss = row.get("loss")
+        if avg is None:
+            parts.append(f"{target} UNKNOWN (no answer, {int(age_s // 60)} min ago)")
+        else:
+            loss_text = f"{loss:g}%" if isinstance(loss, (int, float)) else "loss UNKNOWN"
+            parts.append(f"{target} {avg:g} ms, loss {loss_text}, {int(age_s // 60)} min ago")
+    return "; ".join(parts)
+
+
 def speed_up_line(up_rows, now=None):
     """UPLOAD in plain words: the last good upload with its age, or UNKNOWN (never a calm old number)."""
     now = time.time() if now is None else now
@@ -2517,6 +2566,7 @@ def draw():
     out.append("")
     out.append("  SPEED         " + speed_line(nb_speed_rows()))
     out.append("  UPLOAD        " + speed_up_line(nb_speed_up_rows()))
+    out.append("  PAPERVPN END  " + endpoint_rtt_line(endpoint_rtt_rows()) + "   (router eth0 ping, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
     out.extend(outage_lines(data, containment_pause))
