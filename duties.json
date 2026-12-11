@@ -1880,6 +1880,26 @@
       "replaces": []
     },
     {
+      "name": "silent-tool-loop",
+      "command": [
+        "{python}",
+        "{repo}/checks/silent-tool-loop.py",
+        "{home}"
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 900,
+      "red_codes": [
+        1
+      ],
+      "unknown_codes": [
+        2
+      ],
+      "resolver": "health",
+      "covers": "an in-flight wake whose trailing run of tool calls has no assistant prose: 60 calls since the last prose block and 600 s between the first and last of them, read from the bounded tail of the wake's engine stream, with a stream untouched for 5 min treated as ended. This is the early shape of a wake that burns its engine slot without yielding, which wake-waste and route-burn only see after the cut. RED names each wake with its call count and quiet seconds; GREEN when no in-flight stream has such a run; UNKNOWN when a stream cannot be read. Registered 2026-12-11: the check and its tests existed since 2026-12-09 but no duty ran it, so it could never fire.",
+      "replaces": []
+    },
+    {
       "name": "route-burn",
       "command": [
         "{python}",
