@@ -126,8 +126,12 @@ def escalation_replay(rows, commits):
     fix or revert on the same paths, so a reviewer can compare the settled rate with
     the residual escalations' rate instead of assuming rules only take easy commits.
     ``missing`` counts rows whose commit is unreadable, never dropped silently.
+    ``paired`` counts rows a mind settled with a final label, and ``agree`` how
+    many of those labels matched the model's offer: the same calibration the
+    evidence check reports, read here in one ledger pass.
     """
-    counts = {"settled": 0, "followed": 0, "scored": 0, "residual": 0, "missing": 0}
+    counts = {"settled": 0, "followed": 0, "scored": 0, "residual": 0, "missing": 0,
+              "paired": 0, "agree": 0}
     for row in rows:
         if not isinstance(row, dict) or row.get("source") != "escalate":
             continue
@@ -135,6 +139,10 @@ def escalation_replay(rows, commits):
         if entry is None:
             counts["missing"] += 1
             continue
+        final = row.get("final_label")
+        if isinstance(final, str):
+            counts["paired"] += 1
+            counts["agree"] += final == row.get("proposed_label")
         subject, paths = entry
         if decided_label(subject, paths) is None:
             counts["residual"] += 1
@@ -357,7 +365,8 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 return 2, f"git missing {settled['missing']} escalation row(s) in replay: {detail}"
             detail += (f"; escalations replayed: {settled['settled']} now settled by today's rules "
                        f"({settled['followed']} of {settled['scored']} scored followed), "
-                       f"{settled['residual']} still residual")
+                       f"{settled['residual']} still residual, "
+                       f"{settled['agree']} of {settled['paired']} mind-paired rows agree with the offer")
         return 0, detail
     except (OSError, ValueError, UnicodeError, subprocess.CalledProcessError) as exc:
         return 2, f"cannot replay: {exc}"

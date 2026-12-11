@@ -444,7 +444,19 @@ def test_escalation_replay_counts_settled_rows_and_their_outcomes():
             {"sha": "c", "source": "escalate", "label": None},
             {"sha": "a", "source": "system1", "label": "ordinary"}]
     counts = check.escalation_replay(rows, commits)
-    assert counts == {"settled": 2, "followed": 1, "scored": 2, "residual": 1, "missing": 0}
+    assert counts == {"settled": 2, "followed": 1, "scored": 2, "residual": 1, "missing": 0,
+                      "paired": 0, "agree": 0}
+
+
+def test_escalation_replay_counts_mind_paired_agreement():
+    commits = {"a": ("fixture", ["tools/unruled.py"]), "b": ("fixture", ["tools/unruled.py"])}
+    rows = [{"sha": "a", "source": "escalate", "label": None,
+             "proposed_label": "ordinary", "final_label": "ordinary"},
+            {"sha": "b", "source": "escalate", "label": None,
+             "proposed_label": "routine", "final_label": "dispatch-path"},
+            {"sha": "a", "source": "escalate", "label": None}]
+    counts = check.escalation_replay(rows, commits)
+    assert (counts["paired"], counts["agree"], counts["residual"]) == (2, 1, 3)
 
 
 def test_escalation_replay_counts_an_unreadable_commit_as_missing():
