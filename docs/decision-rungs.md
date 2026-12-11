@@ -364,10 +364,14 @@ the wake numbers remain measured.
 
 The same block also reports `outcomes`: the retained ledger's rows that already carry a later
 fix-or-revert outcome, grouped by deciding source and label (`system0:dispatch-path`,
-`system1:ordinary`, `escalate:unlabelled`) and counted as `rows` with how many were `followed`.
+`system1:ordinary`, `escalate:dispatch-path`) and counted as `rows` with how many were `followed`.
 It reads the whole ledger, not the window, because an outcome is only filled after its 72 h window
 has elapsed. The source is part of the key because a label is not one rung: `dispatch-path` is
-offered by a path rule and by the model, and a pooled group would mix two rungs' answers. Read
+offered by a path rule and by the model, and a pooled group would mix two rungs' answers. An
+escalation has no label of its own, so its group names the label a mind settled it with, or
+`escalate:unsettled` while none has; the settled groups are small (2026-12-11: `dispatch-path` 2 of 6
+followed, `ordinary` 3 of 27, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 310 unsettled,
+so they are read as a growing sample, never as the rung's rate. Read
 2026-12-11 over the scored rows, the rungs are close: `system0` 0.133 (215 of 1,622), `system1`
 0.154 (64 of 416) and `escalate` 0.099 (34 of 345), with `system1` against `system0` at z 1.1, so no
 rung's answer is measurably better than another's on this proxy yet. These groups are descriptive,

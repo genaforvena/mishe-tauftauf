@@ -451,9 +451,9 @@ def _commit_rows(tmp_path, rows):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def _commit(at, source, reason=None, *, label=None, outcome=None):
+def _commit(at, source, reason=None, *, label=None, outcome=None, final_label=None):
     return {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x",
-            "label": label, "outcome": outcome}
+            "label": label, "outcome": outcome, "final_label": final_label}
 
 
 def test_rules_measure_the_deterministic_share_in_window(tmp_path):
@@ -488,6 +488,9 @@ def test_rules_group_aged_outcomes_by_source_and_label(tmp_path):
         _commit(NOW - 85, "system0", "path rule", label="dispatch-path", outcome="clean"),
         _commit(NOW - 80, "system0", "path rule", label="routine", outcome="clean"),
         _commit(NOW - 70, "escalate", "confidence below threshold", outcome="clean"),
+        # An escalation carries no label of its own: its group is the label a mind settled it with.
+        _commit(NOW - 65, "escalate", "confidence below threshold", outcome="followed",
+                final_label="dispatch-path"),
         # 4 days old: outside the count window, still scored.
         _commit(NOW - 4 * 86400, "system1", "decided", label="ordinary", outcome="followed"),
         # Unscored rows stay out of every group; they are unknown, not clean.
@@ -495,12 +498,13 @@ def test_rules_group_aged_outcomes_by_source_and_label(tmp_path):
     ])
     rules = s.measure(tmp_path, now=NOW)["rules"]
     # Three system1 rows in the window: the unscored one still counts, it just has no group.
-    assert rules["system1"] == 3 and rules["system0"] == 2 and rules["escalate"] == 1
+    assert rules["system1"] == 3 and rules["system0"] == 2 and rules["escalate"] == 2
     assert rules["outcomes"] == {
         "system1:dispatch-path": {"rows": 2, "followed": 1},
         "system0:dispatch-path": {"rows": 1, "followed": 0},
         "system0:routine": {"rows": 1, "followed": 0},
-        "escalate:unlabelled": {"rows": 1, "followed": 0},
+        "escalate:unsettled": {"rows": 1, "followed": 0},
+        "escalate:dispatch-path": {"rows": 1, "followed": 1},
         "system1:ordinary": {"rows": 1, "followed": 1},
     }
 

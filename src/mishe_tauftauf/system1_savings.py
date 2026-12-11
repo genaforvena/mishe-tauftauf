@@ -448,8 +448,11 @@ def _rules(home: Path, now: float) -> dict:
     would almost always be empty. It groups scored rows by deciding source and label as
     ``source:label`` and counts how many were followed, so a rung's follow-up rate is
     readable beside its count: the same label is offered by a path rule and by the model,
-    and pooling them would hide which rung's answer the outcome tracks. An unscored row is
-    left out, never counted as clean.
+    and pooling them would hide which rung's answer the outcome tracks. An escalated row
+    has no label of its own, so its group names the label a mind settled it with, or
+    ``unsettled`` while none has: pairing a settled escalation with the bare
+    ``escalate:unlabelled`` pool would hide the consequence of the label a mind chose.
+    An unscored row is left out, never counted as clean.
     """
     path = home / COMMIT_LOG
     if not path.exists():
@@ -473,9 +476,12 @@ def _rules(home: Path, now: float) -> dict:
         # follow rate stays readable instead of being pooled with another's.
         outcome = row.get("outcome")
         if outcome in OUTCOMES:
-            label = row.get("label") or "unlabelled"
-            source = row.get("source")
-            group = outcomes.setdefault(f"{source or 'unknown-source'}:{label}",
+            source = row.get("source") or "unknown-source"
+            if source == "escalate":
+                label = row.get("final_label") or "unsettled"
+            else:
+                label = row.get("label") or "unlabelled"
+            group = outcomes.setdefault(f"{source}:{label}",
                                         {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
