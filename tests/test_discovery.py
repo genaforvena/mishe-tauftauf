@@ -2191,13 +2191,21 @@ def test_head_rewinds_unexamined_paths_without_drift_read_unknown(tmp_path, monk
     assert "unexamined-paths=1" in result["sample"]
 
 def _scan(home: Path, created: str, free_bytes: int) -> None:
-    """Write a minimal scan file with one verified disk.free observation."""
+    """Write a minimal scan file with one verified disk.free observation.
+
+    The name has the published receipt shape ``scan-<UTC stamp>-<32 hex>.json``:
+    a reader keeps only that shape as a receipt, so a differently named file is
+    (correctly) not part of the corpus. The scan id is derived from the stamp, so
+    one call per timestamp and no two calls share a receipt.
+    """
     discovery = home / "discovery"
     discovery.mkdir(exist_ok=True)
+    stamp = created.replace(":", "").replace("-", "")
+    scan_id = hashlib.sha256(created.encode("utf-8")).hexdigest()[:32]
     doc = {"created": created,
            "observations": [{"id": "sense.disk.free", "state": "verified",
                              "sample": free_bytes}]}
-    (discovery / f"scan-{created.replace(':', '')}.json").write_text(
+    (discovery / f"scan-{stamp}-{scan_id}.json").write_text(
         json.dumps(doc), encoding="utf-8")
 
 
