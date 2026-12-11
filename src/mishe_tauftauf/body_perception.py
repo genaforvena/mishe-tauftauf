@@ -2396,7 +2396,10 @@ def spool_overflow(latest: object) -> dict[str, object] | None:
     the host-side sequence span can only see loss after numbering, and a
     frozen cursor hides the rows that were never numbered. It says nothing
     about why the spool filled, and it is a single record from one moment, so
-    the caller reports when it was collected. A malformed or absent record is
+    the caller reports when it was collected. ``N`` is cumulative since the
+    spool was created, not a delta: the app reports its running dropped count
+    (``ObservationSpool`` "reports cumulative dropped observation lines"), so
+    successive records must not be summed. A malformed or absent record is
     None, never a zero.
     """
     row = latest.get("spool") if isinstance(latest, dict) else None

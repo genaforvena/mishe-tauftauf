@@ -590,7 +590,9 @@ phone's side: the host can count loss only after the phone numbers a row, and a
 frozen delivery cursor never shows rows that were never sent. The clause names
 when the record was collected because it is one moment, not a rate, and it does
 not claim the overflow caused the silence: a filled spool and a frozen cursor
-are separate observations. A missing or malformed record adds no clause.
+are separate observations. `N` is the app's cumulative dropped count since the
+spool was created, so successive records are not deltas to be summed. A
+missing or malformed record adds no clause.
 
 `map confidence` is a geometry verdict only: LOW until one drawn room has both its width and
 depth marked `measured` in `floorplan.json`, then MEDIUM. A fresh person label or a known door
