@@ -80,6 +80,12 @@ To inspect a role's choice, run `mishe view ROLE`. Its header shows the latest r
 reported model when available; otherwise it shows the configured engine and model. The
 view is read-only and does not start a wake.
 
+`mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`) shows the current plant
+view, including the role's wall, signals, unread messages and next due work. It is not the
+dossier sent to the model. The dossier is assembled when a wake starts and passed to its
+engine on stdin; there is no CLI command to print that exact packet. Use the view to inspect
+the role's current state, and read its charter and wall when you need their full text.
+
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
 `engine/routes.json` names `codex`; that route does not settle a sandbox mode. Codex wakes
