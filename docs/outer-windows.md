@@ -826,6 +826,10 @@ aggregate look adopted. Only an adopted aggregate and a night hour with at least
 hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set
 Brier can supply a learned value: a cell without `p_active` clears the counts in the line
 yet still keeps the hand-set prior in `room_prior`, so the line does not count it either.
+A bedroom hour counts as usable only when its `p_active` also exceeds the renderer's 0.4
+hand-set night prior; a value at or below 0.4 cannot raise the maximum over the fallback
+and does not drive a guess. This probability threshold is separate from the held-out Brier
+comparison, which decides whether the cell beats the hand-set rate in validation.
 A daytime bedroom hour is not counted either, and cannot supply the `best` clause: the
 renderer asks for the bedroom prior only in 21-05Z (it reads the living-room prior in
 the same window and keeps the higher), and uses the living-room prior by day, so a
