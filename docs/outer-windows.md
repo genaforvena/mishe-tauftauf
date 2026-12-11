@@ -101,7 +101,7 @@ than five seconds past the `ceiling_s` recorded on their own outcome row, and ho
 had no ceiling to judge (UNKNOWN, never counted as clean). The ceiling belongs to one attempt,
 while the duration runs from the wake's first select, so a fall-through can legitimately outrun
 one attempt's ceiling; treat a non-zero count as overruns to explain, not a verdict by itself.
-For older timeout rows, the outcome reason may carry the limit. Compare it with the attempt's
+For older timeout rows, the outcome reason may carry the limit. Compare it with the wake's
 paired duration. The monotonic `engine_seconds` in `wakes/<wake>.work.json` covers the whole
 router call, including any retries and cleanup.
 A `no yield` stream is read further: a turn that ended on a `Backgrounded as job`
