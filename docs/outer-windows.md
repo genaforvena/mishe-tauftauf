@@ -807,8 +807,11 @@ so a blocked camera in one room cannot make another room's gate look thin.
 The `learned night prior (bedroom)` line reads the bedroom gate — the room whose night prior the
 renderer scores — and separates the best per-hour cell from that room's night aggregate:
 `best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
-counts the aggregate across the assumed night. Once the day count is met but the aggregate is not adopted on held-out Brier score, the parenthesis
-reads `(days met, Brier not beaten)` rather than naming a day gate the night already passed; it
+counts the aggregate across the assumed night. Once the day count is met, the parenthesis
+never names a day gate the night already passed, and instead says which gate still holds it
+back: `(days met, Brier not beaten)` when the aggregate is refused on held-out Brier score,
+`(days met, hour count short)` when it is adopted but has fewer than 20 held-out hours, and
+`(days met)` when both are satisfied. It
 then also names the share of camera-night hours with no usable frame
 (`61% of camera-night hours unavailable`) when `room_hours.<key>` carries the `night` and
 `night_unavailable` counts, because one usable night hour per date satisfies the day count while
