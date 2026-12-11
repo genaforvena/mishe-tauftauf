@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, wake_gate_log, wake_memory, work_receipts, yielding
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -193,7 +193,7 @@ def _lock_holder(lock) -> str:
         lock.seek(position)
     except (OSError, ValueError):
         return ""
-    return text.replace("\n", " ")[:300].strip()
+    return lock_text.holder_line(text)
 
 
 def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:

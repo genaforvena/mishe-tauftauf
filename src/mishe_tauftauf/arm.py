@@ -17,7 +17,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from . import intentions, signal_store, units
+from . import intentions, lock_text, signal_store, units
 from .timestamp_text import decode_listed_next_instants
 
 TIMER_UNIT = "mishe-next-due"
@@ -109,7 +109,7 @@ def replacement_lock(lock: Path | None, *, timeout: float | None = None):
 def _lock_holder_record(lock: Path) -> str:
     """The holder line the current lock owner wrote, or '' when unreadable (diagnostic only)."""
     try:
-        return lock.read_text(errors="replace").replace("\n", " ")[:300]
+        return lock_text.holder_line(lock.read_text(errors="replace"))
     except OSError:
         return ""
 

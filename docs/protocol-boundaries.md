@@ -353,7 +353,10 @@ cases and consumers explicitly. Remove budgets as their consumers migrate.
 
 The runtime's small JSON state files — signals, intentions, cursors — are decoded
 through `state_files`, which returns `None` for an absent file and raises for a
-malformed one so the caller keeps the evidence. CLI arguments and external Git,
+malformed one so the caller keeps the evidence. The diagnostic holder record a
+lock owner writes (`pid=… since=… argv=…`) is decoded by `lock_text`, shared by
+the start-ledger lock in `wake` and the next-due lock in `arm`; it is evidence in
+a timeout message, never authority over liveness. CLI arguments and external Git,
 unit and shell protocols have explicit adapters such as `work_boundary`,
 `release_boundary` and `runtime_cli`. Decoding that has not yet moved into an
 adapter is listed in the policy's frozen legacy budget: the checker counts it as
