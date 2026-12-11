@@ -152,7 +152,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
               f"and probabilities; {calibrated} paired with a mind's final label")
     if calibrated:
         expected, p_value = _chance_agreement(proposed_labels, final_labels)
-        shown = "p<0.01" if p_value < 0.01 else f"p={p_value:.2f}"
+        shown = (f"p={p_value:.2f}" if p_value >= 0.01 else
+                 "p<0.001" if p_value < 0.001 else "p<0.01")
         detail += (f" ({agree} agree with the offer, {calibrated - agree} disagree, "
                    f"{expected:.1f} expected by chance, one-sided {shown}")
         if disagreements:

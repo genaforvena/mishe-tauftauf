@@ -71,6 +71,16 @@ def test_paired_detail_reports_the_chance_baseline(tmp_path):
     assert "0 agree with the offer, 1 disagree" in detail
     assert "0.0 expected by chance, one-sided p=1.00" in detail
 
+
+def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
+    labels = ["ordinary", "routine", "dispatch-path"]
+    rows = [_escalation(proposed_label=l, final_label=l) for l in labels] * 3
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    # Nine matching offers over three finals: 9!/(3!3!3!) = 1680 assignments, so the
+    # smallest non-zero tail is 1/1680 and the one-sided p here is below 0.001.
+    assert "one-sided p<0.001" in detail
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})
