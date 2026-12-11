@@ -313,12 +313,13 @@ The same split by role shows why the pool is misleading: a role whose plate is e
 same split over the last 7 days, so any future rule is judged per role and on recent rows, never on a pooled rate.
 
 The split is also unstable over time, so an old row is not a current rate. `by_role_recent` is that dated split, computed by the report itself
-instead of by hand. Recomputed 2026-12-10: the settled deep-run population older than 7 days was 69 wakes, 14 changed or blocked (0.203); the last
-7 days were 5 settled wakes, all changed or blocked (`witness` 4 of 4 and `rust-plan` 1 of 1, both roles with open work). The older population is
-mostly `operator` (28 settled, 0 changed) and `pub` (17 settled, 1 changed) re-waking `verified` on an unchanged dossier. A rule that read the
-pooled 0.26 or the older 0.20 as a stable skip rate would be reading a composition that has already changed, and a rule that read only the
-recent 1.0 would be reading four wakes. No rule: the recent deep population is too small, and the only near-zero per-role rates are old rows of
-roles whose recent wakes are all productive.
+instead of by hand. Read 2026-12-11 from the delivered code against the live ledger: the deep band (`run6+`) has 74 settled wakes, 19 changed or
+blocked (0.257), and 47 ended rows that never settled (44 `unknown`, 2 `failed`, one start with no end row), excluded from the rate. By role it is
+`witness` 4 of 4, `senses` 2 of 2 and `docs` 2 of 2, `rust-plan` 6 of 8, `network` 4 of 8, `pub` 1 of 17, and `operator` 0 of 28, `steward` 0 of 4,
+`system1` 0 of 1. Only `witness` and `rust-plan` have settled deep wakes in the last 7 days (all changed); `operator`'s 28 zero-change wakes are
+older. A rule that read the pooled 0.257, or a role's lifetime 0.0, as a stable skip rate would be reading a composition that has already changed,
+and a rule that read only the recent 1.0 would be reading five wakes. No rule: the recent deep population is too small, and the only near-zero
+per-role rates are old rows of roles whose recent wakes are all productive.
 
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
