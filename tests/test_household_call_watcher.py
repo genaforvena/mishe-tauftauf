@@ -13,6 +13,8 @@ wspec = importlib.util.spec_from_file_location("household_call_watcher", TOOLS /
 cw = importlib.util.module_from_spec(wspec)
 sys.modules["household_call_watcher"] = cw
 wspec.loader.exec_module(cw)
+sys.path.insert(0, str(TOOLS.parent / "src"))
+from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 NOW = 1794069300.0
 
@@ -161,3 +163,56 @@ def test_latin_transcriber_variants_are_hint_words():
     assert cw.is_hint_word("маша") is False
     assert cw.strip_hint("Маша, который час?") == ("Маша, который час?", False)
     assert cw.strip_hint("Миша, который час?") == ("который час?", True)
+
+
+def test_replay_judges_invented_text_without_state(tmp_path, monkeypatch):
+    # the replay path: invented text enters as a fresh call; the handled state is never written
+    site = _site(tmp_path)
+    spoke = []
+    monkeypatch.setattr(resp, "speak", lambda text, lang, s: spoke.append((text, lang)) or 0)
+    out = cw.replay_text(site, "Миша, который час?", now=NOW)
+    assert out[0]["action"] == "spoke" and spoke[0][1] == "ru" and "Сейчас" in spoke[0][0]
+    assert not (site / resp.WORK / cw.STATE).exists()
+    # a second replay is judged again: nothing was retired by the first
+    assert cw.replay_text(site, "Миша, который час?", now=NOW + 1)[0]["action"] == "spoke"
+    assert len(spoke) == 2
+
+
+def test_replay_dry_run_writes_and_speaks_nothing(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: (_ for _ in ()).throw(AssertionError("spoke")))
+    out = cw.replay_text(site, "Миша, который час?", now=NOW, dry_run=True)
+    assert out[0]["action"] == "dry-run" and "Сейчас" in out[0]["reply"]
+    assert not (site / resp.WORK / cw.STATE).exists()
+
+
+def test_replay_quiet_flag_refuses_like_a_live_call(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    (site / resp.WORK / "speech-quiet.json").write_text("{}\n")
+    called = []
+    monkeypatch.setattr(resp.subprocess, "run", lambda *a, **k: called.append(a))
+    out = cw.replay_text(site, "Миша, который час?", now=NOW)
+    assert called == [] and out[0]["action"] == "refused" and out[0]["rc"] == 3
+
+
+def test_replay_stop_word_sets_quiet_unless_dry_run(tmp_path):
+    site = _site(tmp_path)
+    out = cw.replay_text(site, "Миша, стоп.", now=NOW, dry_run=True)
+    assert out[0]["action"] == "quiet" and not (site / resp.WORK / "speech-quiet.json").exists()
+    cw.replay_text(site, "Миша, стоп.", now=NOW)
+    assert (site / resp.WORK / "speech-quiet.json").exists()
+
+
+def test_replay_skips_non_calls_and_counts_context(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    _write_rows(site, [_hint(NOW - 30, "обычный разговор")])
+    monkeypatch.setattr(resp, "speak", lambda *a, **k: (_ for _ in ()).throw(AssertionError("spoke")))
+    out = cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)
+    assert out[0]["action"] == "skip"
+    # the context is the real transcript inside the window, and it was not answered
+    assert out[0]["context_rows"] == 0  # audio.jsonl is not the transcript store
+    tau.ensure_private_dir(site)
+    tau._day_path(site, tau.day_of(NOW)).write_text(
+        json.dumps({"epoch": NOW - 20, "t": tau.hhmmss(NOW - 20), "text": "we were talking"}) + "\n",
+        encoding="utf-8")
+    assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["context_rows"] == 1

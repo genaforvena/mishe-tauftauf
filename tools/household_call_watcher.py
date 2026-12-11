@@ -14,11 +14,13 @@ playback. This watcher adds no bypass.
 Subcommands:
   once   [--site SITE] [--dry-run]     one pass over new rows
   loop   [--site SITE] [--interval 5]  repeat `once` (for a user service)
+  replay --text TEXT [--window-minutes 15] [--dry-run]
+                                       judge invented text as a fresh call, with the last
+                                       window of transcript as context; no state is written
 
 State: SITE/spatial/work/household/call-watcher.json holds the handled row
 times (bounded). A row is retried only while it is younger than CALL_MAX_AGE_S
 and only when the speaking lock was busy; otherwise it is marked handled.
-
 Every decision is printed as one JSON line on stdout.
 """
 from __future__ import annotations
@@ -41,6 +43,8 @@ else:
     sys.modules["household_responder"] = hr
     _spec.loader.exec_module(hr)
 ht = hr.ht
+sys.path.insert(0, str(_HERE.parent / "src"))
+from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
 WORK = hr.WORK
 AUDIO = "audio.jsonl"
@@ -236,6 +240,45 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     return decisions
 
 
+def replay_text(site: Path, text: str, now: float | None = None, window_s: float = 900.0,
+                dry_run: bool = False) -> list[dict]:
+    """Replay invented text as if it had just been heard, through the same call decisions, no sound.
+
+    The text enters as one transcript row at `now` and is judged by the same hint, stop, clause
+    and intent rules as a live call; the last `window_s` of the real transcript is appended as
+    context exactly as a mind would receive it, but it is never itself answered or marked
+    handled. With `dry_run` nothing is spoken or written; otherwise the responder's own gates
+    (quiet flags, speaking lock) decide whether a reply is spoken, and every decision is one
+    JSON line. The replay never writes the handled state: a replayed row cannot retire a live
+    call, and a live row cannot retire a replay.
+    """
+    now = time.time() if now is None else now
+    rest, had = strip_hint(text)
+    if had and is_stop(rest):
+        decisions = [{"t": now, "action": "quiet", "reason": "stop word"}]
+        if not dry_run:
+            (site / WORK / "speech-quiet.json").write_text(
+                json.dumps({"t": now, "by": "call-watcher stop word (replay)", "text": rest[:60]}) + "\n",
+                encoding="utf-8")
+    else:
+        kind = intent(rest) if had else None
+        if kind is None:
+            decisions = [{"t": now, "action": "skip", "reason": "not an answerable call"}]
+        else:
+            answer = hr.reply(rest, "ru", site, now)
+            if dry_run:
+                decisions = [{"t": now, "action": "dry-run", "intent": kind, "reply": answer}]
+            else:
+                rc = hr.speak(answer, "ru", site)
+                decisions = [{"t": now, "action": "spoke" if rc == 0 else "refused", "intent": kind,
+                              "reply": answer, "rc": rc}]
+    context = tau.recent(site, now, window_s)
+    for d in decisions:
+        d["context_rows"] = len(context)
+        print(json.dumps(d, ensure_ascii=False))
+    return decisions
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -244,10 +287,18 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--site")
         sp.add_argument("--dry-run", action="store_true")
         sp.add_argument("--interval", type=float, default=5.0)
+    rp = sub.add_parser("replay")
+    rp.add_argument("--site")
+    rp.add_argument("--text", required=True)
+    rp.add_argument("--window-minutes", type=float, default=15.0)
+    rp.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
     site = hr.site_root(a.site)
     if a.cmd == "once":
         once(site, dry_run=a.dry_run)
+        return 0
+    if a.cmd == "replay":
+        replay_text(site, a.text, window_s=a.window_minutes * 60, dry_run=a.dry_run)
         return 0
     while True:
         once(site, dry_run=a.dry_run)

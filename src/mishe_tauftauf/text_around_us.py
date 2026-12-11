@@ -189,6 +189,37 @@ def read_day(site: Path, day: str) -> list[dict]:
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
+def recent(site: Path, now: float, window_s: float) -> list[dict]:
+    """Rows heard in (now - window_s, now], oldest first, from the day files the window touches.
+
+    Each returned row carries an absolute `epoch`: stored rows already have one, and a legacy
+    row with only a clock time is placed on the day its file names. A row that cannot be
+    placed, or that falls outside the window, is left out rather than guessed at.
+    """
+    if window_s <= 0:
+        return []
+    out: list[dict] = []
+    first = day_of(now - window_s)
+    day, last = first, day_of(now)
+    while True:
+        for row in read_day(site, day):
+            try:
+                epoch = float(row["epoch"]) if "epoch" in row else None
+                if epoch is None and row.get("t"):
+                    epoch = dt.datetime.strptime(f"{day} {row['t']}", "%Y-%m-%d %H:%M:%S").replace(
+                        tzinfo=dt.timezone.utc).timestamp()
+            except (TypeError, ValueError):
+                continue
+            if epoch is None or not (now - float(window_s) < epoch <= now):
+                continue
+            out.append({**row, "epoch": round(epoch, 1)})
+        if day == last:
+            break
+        day = day_of(dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp() + DAY_S)
+    out.sort(key=lambda r: r["epoch"])
+    return out
+
+
 def coverage_pct(analysed_s: float, day_s: float = DAY_S) -> float:
     """Share of the day's seconds the listener analysed. Missing time is missing, not silence."""
     if day_s <= 0:
@@ -369,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--site")
     s = sub.add_parser("status")
     s.add_argument("--site")
+    r = sub.add_parser("recent")
+    r.add_argument("--minutes", type=float, default=15.0)
+    r.add_argument("--site")
     args = ap.parse_args(argv)
     site = site_home(args.site)
     now = dt.datetime.now(dt.timezone.utc).timestamp()
@@ -382,6 +416,9 @@ def main(argv: list[str] | None = None) -> int:
         ok = deliver(site, day, split_for_telegram(text), now, send_via_mesh_tg)
         print(json.dumps({"day": day, "rows": len(rows), "delivered": ok}))
         return 0 if ok else 2
+    if args.cmd == "recent":
+        print(json.dumps({"rows": len(recent(site, now, args.minutes * 60))}))
+        return 0
     if args.cmd == "purge":
         print(json.dumps(purge(site, now)))
         return 0

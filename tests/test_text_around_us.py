@@ -195,3 +195,46 @@ def test_record_labels_keeps_only_categories_and_the_hint_word(site):
 def test_record_labels_writes_nothing_without_a_label(site):
     assert tau.record_labels(site, NOW, "Привет, как дела?") == []
     assert not tau.label_store(site).exists()
+
+
+def _store(site, rows):
+    tau.ensure_private_dir(site)
+    by_day = {}
+    for r in rows:
+        by_day.setdefault(tau.day_of(r["epoch"]), []).append(r)
+    for day, rs in by_day.items():
+        p = tau._day_path(site, day)
+        with p.open("a", encoding="utf-8") as fh:
+            for r in rs:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def test_recent_keeps_only_the_window_oldest_first(site):
+    _store(site, [
+        {"epoch": NOW - 1200, "t": tau.hhmmss(NOW - 1200), "text": "too old"},
+        {"epoch": NOW - 900, "t": tau.hhmmss(NOW - 900), "text": "edge, excluded"},
+        {"epoch": NOW - 300, "t": tau.hhmmss(NOW - 300), "text": "heard"},
+        {"epoch": NOW - 10, "t": tau.hhmmss(NOW - 10), "text": "just heard"},
+        {"epoch": NOW + 40, "t": tau.hhmmss(NOW + 40), "text": "future"},
+    ])
+    rows = tau.recent(site, NOW, 900)
+    assert [r["text"] for r in rows] == ["heard", "just heard"]
+
+
+def test_recent_crosses_midnight_and_places_legacy_rows(site):
+    # 00:05 UTC: the 15-minute window opens on the previous day's file
+    import datetime as dt
+    now = dt.datetime(2026, 12, 10, 0, 5, tzinfo=dt.timezone.utc).timestamp()
+    _store(site, [{"epoch": now - 60, "t": tau.hhmmss(now - 60), "text": "after midnight"}])
+    prev = tau._day_path(site, tau.day_of(now - 600))
+    prev.write_text(json.dumps({"t": tau.hhmmss(now - 600), "text": "legacy row"}) + "\n", encoding="utf-8")
+    rows = tau.recent(site, now, 900)
+    assert [r["text"] for r in rows] == ["legacy row", "after midnight"]
+    assert rows[0]["epoch"] == now - 600
+
+
+def test_recent_skips_unplaceable_rows_and_empty_windows(site):
+    tau.ensure_private_dir(site)
+    tau._day_path(site, DAY).write_text(json.dumps({"text": "no time"}) + "\n", encoding="utf-8")
+    assert tau.recent(site, NOW, 900) == []
+    assert tau.recent(site, NOW, 0) == []
