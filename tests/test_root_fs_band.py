@@ -412,3 +412,36 @@ def test_reclaim_rate_skips_a_pair_too_far_apart_or_reset():
              {"event": "slow", "at": NOW - 90, "slice_mem_high": 10}]
     assert mod.reclaim_rates(far, NOW) == {}
     assert mod.reclaim_rates(reset, NOW) == {}
+
+
+def test_red_line_names_the_root_writers_across_the_probes():
+    # 2026-12-11 03:2xZ: all 12 probe-seconds of the episode named pub as the top root
+    # writer, so the band's count alone could not say whether a plant unit or a
+    # neighbour was writing.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r, (unit, b) in zip(recent, [("mishe-wake@pub.service", 20e6), ("mishe-wake@pub.service", 10e6),
+                                    ("mishe-wake@field-review.service", 5e6),
+                                    ("mishe-wake@pub.service", 1e6),
+                                    ("mishe-wake@pub.service", 1e6)]):
+        r["root_write_top"] = [[unit, b], ["mishe-producer-readings.service", 1e5]]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert ("root writers across probes: mishe-wake@pub.service 32.0MB, "
+            "mishe-wake@field-review.service 5.0MB, mishe-producer-readings.service 0.5MB") in lines[0]
+
+
+def test_root_writers_say_how_many_probes_carried_the_attribution():
+    # The field was added to the probe later, so a window can mix rows with and without
+    # it: the count keeps a partial reading from being read as the whole window.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    recent[0]["root_write_top"] = [["mishe-wake@pub.service", 4e6]]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "root writers across probes: mishe-wake@pub.service 4.0MB (from 1 of 5 probes)" in lines[0]
+
+
+def test_root_writers_are_unmeasured_without_any_attribution():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "root writers: unmeasured (no probe carried a write attribution)" in lines[0]

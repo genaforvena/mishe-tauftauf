@@ -11,6 +11,9 @@ verdict instead of leaving it on a quiet line. Earlier backtests that used the p
 `slow` summary counted probes >= 0.3 s, not >= 1 s, and understated the lead.
 Its line also names the worst 1 s+ fsync in the window with its age and the newest one's age, so a
 reader can tell whether the worst stall is old while the band still rises on later, smaller probes.
+The line also names the plant units that wrote the root device across those probes, from the
+probes' own write attribution, so a rising band can be read against who was writing: the
+2026-12-11 03:2xZ episode had mishe-wake@pub.service as the top writer on all 12 probe-seconds.
 The line also names swap-out and swap-in across the window from the probe's own swap
 samples, so a rising band during paging can be told from one on a dirty inode.
 The line also names the plant slice subtree's memory.high reclaim across the window, from the
@@ -71,6 +74,44 @@ def band_detail(seen: list[dict], now: float) -> str:
     return (f"; worst {worst['total']:.2f}s ({(now - worst['at']) / 60:.0f} min ago), "
             f"most recent {(now - last['at']) / 60:.0f} min ago{episodes}{full_note}")
 
+
+
+
+WRITER_TOP_N = 3
+
+
+def writer_detail(seen: list[dict], now: float) -> str:
+    """Which plant units wrote root device bytes across the 1 s+ probes in the window.
+
+    Each slow row carries ``root_write_top`` (unit, bytes added since the previous probe)
+    when the probe could read the slice's io.stat; rows written before that field
+    existed carry none.  The window's rows are summed because one probe interval is one
+    sample of a burst.  A named unit is a candidate, not proof: page cache can be
+    written back long after the process that dirtied it.  When some rows carry the
+    field and others do not, the attributed row count is printed with the total, so a
+    partial reading is not read as a complete one; no row carrying it is unmeasured,
+    not zero.
+    """
+    slow = [r for r in seen if r.get("event") == "slow"
+            and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
+            and now - r["at"] < stall.RATE_WINDOW_S]
+    totals: dict[str, float] = {}
+    carried = 0
+    for row in slow:
+        items = row.get("root_write_top")
+        if not isinstance(items, list):
+            continue
+        carried += 1
+        for item in items:
+            if (isinstance(item, list) and len(item) == 2
+                    and isinstance(item[0], str) and isinstance(item[1], (int, float))):
+                totals[item[0]] = totals.get(item[0], 0) + item[1]
+    top = sorted((kv for kv in totals.items() if kv[1] > 0), key=lambda kv: (-kv[1], kv[0]))[:WRITER_TOP_N]
+    if not top:
+        return "; root writers: unmeasured (no probe carried a write attribution)"
+    named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top)
+    partial = f" (from {carried} of {len(slow)} probes)" if carried < len(slow) else ""
+    return f"; root writers across probes: {named}{partial}"
 
 RISE_NEAR_S = 600.0
 """A full stall this close to the newest sub-threshold probe is named as nearby, nothing more."""
@@ -481,7 +522,8 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
         return 3, [f"root probe log is stale: newest record {now - newest:.0f}s old (limit {stall.STALE_S:.0f}s)"]
     recent, baseline, _ = stall.rate_counts(seen, now)
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
-            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + rise_side_detail(seen, now)
+            f"vs 6 h median {baseline:g}" + band_detail(seen, now) + writer_detail(seen, now)
+            + rise_side_detail(seen, now)
             + swap_detail(records, now)
             + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))

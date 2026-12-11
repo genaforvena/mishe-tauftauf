@@ -211,6 +211,12 @@ boot-guard hold survive both and resume only through `hold off`.
   full stall` with `(within the same window)` when N is under 10 min. It states
   the order and the gap, not a cause: a rise after an old cliff and a quiet
   decay carry the same numbers, and the verdict is unchanged.
+  The detail also names the plant units that wrote the root device across the
+  1 s+ probes in the window (`root writers across probes: ...`), summed over the
+  window because one probe interval is one sample of a burst, and says
+  `(from N of M probes)` when only some rows carry the attribution; rows from
+  before the probe recorded it print `root writers: unmeasured`, not zero. A
+  named unit is a candidate writer, not proof of the delay's cause.
   The detail also names per-unit root-device write
   deltas since the prior probe and host Dirty/Writeback memory; these identify
   candidate writers, because page-cache writeback may happen after the process
