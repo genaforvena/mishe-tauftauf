@@ -44,7 +44,9 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "src"))
 import map_tiles  # noqa: E402  (the terminal tile model; the text twin is drawn from it)
+from mishe_tauftauf.redmi10_stream import MAX_ROW_AGE_S  # noqa: E402  (the reader's per-row gate)
 
 SITE = ""          # site root, set by configure()
 HERE = ""          # output directory, set by configure()
@@ -275,7 +277,7 @@ MIN_HELDOUT = 20   # same held-out gate as tools/map_priors.py; per-hour cells m
 MIN_HELDOUT_DAYS = 20  # independent UTC dates; mirrors tools/map_priors.py
 PRIOR_STALE_HOURS = 48  # same source-freshness limit as tools/map_priors.py
 FLOOR = 0.15          # last known room never decays below this
-PHONE_MAX_AGE_S = 120
+PHONE_MAX_AGE_S = MAX_ROW_AGE_S  # the Redmi10 reader's per-row gate; never a second literal
 
 
 def in_night(hour):
