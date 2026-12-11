@@ -48,6 +48,23 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   the remedy; the remedy is the move. fstab persistence is a small separate step
   if the operator wants it to survive reboot.
 
+## Measured 2026-12-11 15:26Z: the fast swapfile had been inactive since the reboot
+
+- `/proc/swaps` listed only `/swap.img` (root drive, priority -2); the 8 GiB
+  `/mnt/mishe-scratch/swap.img` existed on disk but was not enabled, and `/etc/fstab`
+  has only the root file. So every swapout since the reboot went to nvme0, the drive
+  this plan exists to relieve. This is the state the paragraph above called "headroom
+  and containment" silently missing.
+- Health re-enabled it for this boot: `sudo swapon /mnt/mishe-scratch/swap.img -p 0`.
+  That is reversible with `swapoff /mnt/mishe-scratch/swap.img` and does not survive a
+  reboot. Persisting it needs an fstab line, which is a separate decision.
+- Separately, `mishe-plants.slice` carries `MemorySwapMax=256M` from the host-containment
+  drop-in, so plant swap is capped regardless of which file holds it.
+- Not yet measured: whether new swapout goes to the scratch file again. Memory pressure
+  fell to near zero minutes after the enable, so no swapout was observed; the
+  priority-0 routing was confirmed on 2026-11-17 and is expected to repeat, but this
+  wake did not observe it.
+
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
 - Six `nice-19 cargo build --release` jobs from release `16df940c` started at
