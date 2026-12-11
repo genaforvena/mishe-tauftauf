@@ -2215,3 +2215,38 @@ Evidence: `SITE_HOME/artifacts/rust-plan-20261107/store_probe*.py` and
 seam: the per-reference `newfstatat` (187,623 stats on `records/` for the same
 prefix), which needs a way to prove a record file unchanged without one stat
 per reference, or the second pass's re-framing.
+
+### 10.135 The role read on the live tape: 2.0 CPU-s total, and the store's random lookups are 4x one index scan (2026-12-11)
+
+Repeated the instrumentation-parity run on an immutable tape copy instead of the
+moving live tape. Copy:
+`SITE_HOME/artifacts/rust-plan-20261107/profile-20261211-0459/chat.log`,
+279,010,005 bytes, sha256 `fb577ebb8e5c4a13...`, unchanged across every run
+(`sha256sum -c` OK). Installed `mishe-role-view` (source commit `356b36a4a`,
+sha256 `196bc2e5...`), `--home $SITE_HOME --view --offset 0 --size 279010005
+--start 1`, capped by `systemd-run --user --scope -p CPUQuota=200% -p
+MemoryMax=4G`. Fold line every time: 311,848 entries, view 2,165,
+`view_digest=836a047bd0caa273`, `verified=198283 decisions=198283/0/113565`.
+
+- `--timings` vs plain stdout: byte-identical (sha256 `41310eb4...`), 3 repeats
+  each. Instrumentation parity HOLDS on a fixed input.
+- Full verified read, 3 repeats: 1.92-1.96 CPU-s (1.21-1.24 user + 0.67-0.72
+  sys), 1.91-1.93 s wall, RSS 9.6 MB. Timings split: verify 1.47-1.51 s of the
+  1.9 s, fold 0.095, second pass 0.155, digest 0.001.
+- Same fold without `--home`: 0.38-0.40 CPU-s, RSS 5.6 MB. Verification is
+  ~80% of the read.
+- `strace -c` of the verify run: 198,918 `newfstatat` on `records/`, 313,049
+  `pread64` of 4096 bytes each (1.28 GB) on `records.verified.sqlite3` (fd 4),
+  ~1.8 s of the syscall time.
+- In isolation on the same store copy (549 MB, 173,945 rows): 198,283 random
+  digest lookups 0.98-1.22 CPU-s; one `SELECT` of the whole table into a map
+  0.44-0.47; scan then map lookups 0.32-0.33 + 0.03-0.05. The index-only map is
+  18.3 MiB (tracemalloc) and 0.24-0.28 CPU-s. `PRAGMA mmap_size=1 GiB` on the
+  lookups: 0.75 (already covered by 10.134).
+
+So the lookups cost ~4x a single scan that answers the same 198,283 questions,
+and the map fits the role view's memory bound. This is a shape result, not a
+live cutover: the store is written by every read, so a scan map must check the
+live path on each flush exactly as `flush` does today, and the 18 MiB map needs
+its own bound in `CONTRACT.md`. Next seam, if taken: load the index columns
+once per pass in `store.rs` and keep `check_pass_directory` per flush.
