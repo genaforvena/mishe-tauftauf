@@ -12,7 +12,8 @@ the ``delivery-cadence`` signal ages to UNKNOWN if the cadence stops running.
 Starts one promotion when all hold:
   - no promotion, heal or patch gate is already running;
   - the pin trails HEAD and the newest commit is older than SETTLE_S (minds done);
-  - HEAD is outside the retry bound, or the latest launch has a no-effect refusal.
+  - HEAD is outside the retry bound, or the latest outcome for it authorizes a retry:
+    a delivery-busy launch (no effect) or a check-failed promotion older than the bound.
 
 Remote CI is not a condition: the promotion check runs the whole suite on the exact
 bytes in a clean worktree, so CI is only logged here. This script never edits the
@@ -59,6 +60,39 @@ def _newest_promotion_refused(home: Path, head: str, attempted_at: float, now: f
     created_at = record.get("created_at")
     return (record.get("sha") == head and record.get("phase") == "delivery-busy"
             and isinstance(created_at, (int, float)) and attempted_at <= created_at <= now)
+
+
+CHECK_FAILED = "check-failed"
+"""A promotion whose check stage ran and failed: a real verdict on that sha's bytes."""
+
+
+def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, now: float,
+                                   retry: float = RETRY_S) -> bool:
+    """True when HEAD's newest promotion failed its check and is old enough to re-try.
+
+    A failed check is terminal for that sha (``_promote`` saves the record and
+    returns) and the cadence's retry bound is keyed on HEAD, so without this the pin
+    waits the whole bound on a failure a later fix may already have resolved
+    (measured 2026-12-11: ``eac833aa`` failed at 13:58Z on a parsing boundary moved
+    out at 13:59Z; nothing re-checked that sha and pin-delivery stayed RED until
+    the next promotion). The bound still applies: a deterministic failure must not
+    re-run the whole suite every tick. Only the newest record for HEAD counts, so a
+    later attempt supersedes an older failure.
+    """
+    directory = home / "work" / "releases"
+    try:
+        newest = max(directory.glob(f"{head}-*.json"), key=lambda path: path.stat().st_mtime, default=None)
+        if newest is None:
+            return False
+        record = json.loads(newest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(record, dict):
+        return False
+    created_at = record.get("created_at")
+    return (record.get("sha") == head and record.get("phase") == CHECK_FAILED
+            and isinstance(created_at, (int, float))
+            and attempted_at <= created_at and now - created_at >= retry)
 
 
 RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*")
@@ -141,8 +175,9 @@ def should_start(pin: str, head: str, newest_at: float, last: tuple | None, now:
 
     ``pin``/``head`` are commit sha strings, ``newest_at`` the HEAD commit time, ``last`` the
     ``(sha, attempted_at)`` last written or None, and ``now`` the current epoch seconds.
-    ``refused`` marks a delivery-busy outcome for HEAD: that launch had no effect, so the
-    retry bound does not apply and the next tick may start a fresh promotion.
+    ``refused`` marks a latest outcome for HEAD that authorizes a retry before the bound:
+    a delivery-busy launch (no effect) or a check-failed promotion old enough to re-check
+    (the failure was a verdict on that sha's bytes, and a later fix may resolve it).
     """
     if not pin or not head:
         return False, "no pin or HEAD to compare"
@@ -212,9 +247,10 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
         head = pushed
     newest = _git(repo, "log", "-1", "--format=%ct", head).stdout.strip()
     last = _read_state(home)
-    refused = bool(last and last[0] == head and last[2] == "started"
-                   and _newest_promotion_refused(home, head, last[1], tick_at))
-    start, reason = should_start(pin, head, float(newest or 0), last, tick_at, refused=refused)
+    retry = bool(last and last[0] == head and last[2] == "started"
+                 and (_newest_promotion_refused(home, head, last[1], tick_at)
+                      or _newest_promotion_check_failed(home, head, last[1], tick_at)))
+    start, reason = should_start(pin, head, float(newest or 0), last, tick_at, refused=retry)
     if not start:
         _log(reason)
         if pin != head and last and last[0] == head and last[2] == "unknown":

@@ -65,6 +65,51 @@ def test_newest_promotion_refused_reads_only_the_newest_record(tmp_path):
     assert cadence._newest_promotion_refused(tmp_path, HEAD, 9900.0, 10000.0) is False
 
 
+def test_check_failed_promotion_of_head_authorizes_a_retry_only_after_the_bound(tmp_path):
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    record = releases / f"{HEAD}-1.json"
+    record.write_text(json.dumps({"sha": HEAD, "phase": "check-failed", "created_at": 9900.0}))
+    # Inside the retry bound the whole suite is not re-run every tick.
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9800.0, 9999.0, retry=300) is False
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9800.0, 10000.0, retry=100) is True
+    # A different sha's failure, or a failure predating the attempt, is not this launch's.
+    assert cadence._newest_promotion_check_failed(tmp_path, "c" * 40, 9800.0, 20000.0, retry=300) is False
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9901.0, 20000.0, retry=300) is False
+    # A later attempt supersedes the failure.
+    later = releases / f"{HEAD}-2.json"
+    later.write_text(json.dumps({"sha": HEAD, "phase": "delivered", "created_at": 10001.0}))
+    os.utime(later, (2_000_000_000, 2_000_000_000))
+    assert cadence._newest_promotion_check_failed(tmp_path, HEAD, 9800.0, 20000.0, retry=300) is False
+
+
+def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    def fake_git(repo, *args):
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / f"{HEAD}-1.json").write_text(json.dumps({
+        "sha": HEAD, "phase": "check-failed", "created_at": 9900.0,
+    }))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 9800 started\n")
+    # Inside the bound: the failed sha is not retried.
+    assert cadence.run(tmp_path, tmp_path, now=9900 + 60) == 0
+    assert launched == []
+    assert "wait for HEAD to move" in capsys.readouterr().out
+    # Past the bound: one fresh promotion of the same sha.
+    assert cadence.run(tmp_path, tmp_path, now=9900 + cadence.RETRY_S) == 0
+    assert len(launched) == 1
+
+
 def test_run_skips_inside_a_wake_without_anything(monkeypatch):
     called = []
     monkeypatch.setenv("MISHE_WAKE_KEY", "wake-1")
