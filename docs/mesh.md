@@ -298,7 +298,7 @@ current restriction, such as a protected host guard, limit or credential; a huma
 device or purchase; or another node. It names the owner, the task, the capability asked for
 and the paths it would unblock. Ordinary work in the repository does not need a request just
 because it falls outside an area's ownership label or no one has replied to a message. For a
-request that does need a human decision, the operator records it with `mishe access grant ID` or
+request that does need a human decision, the human owner records it with `mishe access grant ID` or
 `mishe access revoke ID`; that command appends the decision to the chat tape from
 `operator/permissions`, the only source the access record reads as a decision. Its state is
 `pending` until then, and `granted` or `revoked` afterwards.
