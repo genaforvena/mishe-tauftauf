@@ -154,6 +154,57 @@ def rise_side_detail(seen: list[dict], now: float) -> str:
     return f"; newest sub-threshold probe {age:.0f} min after the last full stall{near}"
 
 
+VMSTAT_KEYS = ("pgscan_direct", "pgsteal_direct", "pgscan_kswapd", "pgsteal_kswapd",
+               "pgmajfault", "workingset_refault_anon", "workingset_refault_file")
+"""Whole-machine reclaim counters read from the probe's swap samples. A missing key is UNKNOWN."""
+
+
+def _vmstat_delta(a: dict, b: dict) -> dict:
+    """Per-key b - a over the keys both samples carry; a key either lacks or that went backwards is left out."""
+    out = {}
+    for key in VMSTAT_KEYS:
+        x, y = a.get(key), b.get(key)
+        if isinstance(x, int) and isinstance(y, int) and y >= x:
+            out[key] = y - x
+    return out
+
+
+def reclaim_swap_detail(records: list[dict], now: float) -> str:
+    """Whole-machine reclaim and refault counters across the band window, from the swap samples.
+
+    2026-12-11: over 24 h the 233 root stalls >= 5 s carried a median 3.6 pages/s of swap-in
+    in the 30 s before them, so swap volume alone could not explain the band. The kernel's
+    pgscan/pgsteal (direct and kswapd), pgmajfault and workingset_refault counters separate
+    reclaim thrashing from a dirty inode without a new probe field: the swap sample already
+    runs every 10 s. Direct reclaim is the one that blocks on a dirty page; kswapd is
+    background. Refaults say the reclaimed pages were needed again, which is thrashing.
+    Uses the same 20 s bracket as the swap delta, and prints the span: a long one is coarse.
+    Unmeasured when no sample brackets the window, or when the samples carry no counter
+    (older probe rows): a missing reading is never zero.
+    """
+    swaps = sorted((r for r in records if r.get("event") == "swap"
+                    and isinstance(r.get("at"), (int, float))), key=lambda r: r["at"])
+    lo, hi = now - stall.RATE_WINDOW_S, now
+    left = [r for r in swaps if r["at"] <= lo]
+    right = [r for r in swaps if r["at"] <= hi]
+    newest = right[-1] if right else None
+    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+            or now - newest["at"] > stall.SWAP_BRACKET_S:
+        return "; reclaim across band: unmeasured (no bracketing samples)"
+    if not any(k in left[-1] or k in newest for k in VMSTAT_KEYS):
+        return "; reclaim across band: unmeasured (samples carry no vmstat counters)"
+    d = _vmstat_delta(left[-1], newest)
+    if not d:
+        return "; reclaim across band: unmeasured (counter reset)"
+    span = newest["at"] - left[-1]["at"]
+    labels = (("pgscan_direct", "direct scan"), ("pgsteal_direct", "direct steal"),
+              ("pgscan_kswapd", "kswapd scan"), ("pgsteal_kswapd", "kswapd steal"),
+              ("workingset_refault_anon", "refault anon"), ("workingset_refault_file", "refault file"),
+              ("pgmajfault", "major faults"))
+    parts = [f"{label} {d[key]}" for key, label in labels if key in d]
+    missing = [k for k in VMSTAT_KEYS if k not in d]
+    tail = f", {len(missing)} counter(s) unknown" if missing else ""
+    return f"; reclaim across {span:.0f}s (pages): " + ", ".join(parts) + tail
 def swap_detail(records: list[dict], now: float) -> str:
     """Swap-out and swap-in the probes saw across the band window, bracketed by samples.
 
@@ -524,7 +575,7 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
     line = (f"probes >= {stall.RATE_MIN_S:g} s: {recent} in the last {stall.RATE_WINDOW_S / 60:.0f} min "
             f"vs 6 h median {baseline:g}" + band_detail(seen, now) + writer_detail(seen, now)
             + rise_side_detail(seen, now)
-            + swap_detail(records, now)
+            + swap_detail(records, now) + reclaim_swap_detail(records, now)
             + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))
     if stall.is_rising(recent, baseline):

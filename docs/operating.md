@@ -245,6 +245,15 @@ boot-guard hold survive both and resume only through `hold off`.
   each run decides from the window. Exit 0 is not
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
+  The swap sample the probe writes every 10 s also carries the kernel's
+  reclaim counters (`pgscan`/`pgsteal` for direct and kswapd, `pgmajfault`,
+  `workingset_refault_anon` and `_file`) beside `pswpin`/`pswpout`, so a stall
+  can be read against reclaim thrashing and refaults, not only against swap
+  volume. They are whole-machine cumulative values: difference two samples, and
+  treat a key the kernel does not export as UNKNOWN for that interval, never 0.
+  Added 2026-12-11 after the 233 stalls >= 5 s in 24 h showed a median
+  3.6 pages/s of swap-in in the 30 s before each, too little for swap volume
+  alone to explain them.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
   `mishe signal observe NAME VALUE` records a reading; `mishe signal run NAME -- CMD`
   runs a check in `SITE_HOME` and records its exit-code verdict (see the duty example

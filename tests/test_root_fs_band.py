@@ -179,6 +179,55 @@ def test_red_line_names_swap_out_across_the_band_with_its_share_of_swap_in():
     assert "swap across band: 1484 pages out, 384 in over 1805s" in lines[0]
 
 
+def _swap(at, **counters):
+    return dict({"event": "swap", "at": at, "pswpin": 1000, "pswpout": 5000}, **counters)
+
+
+def test_reclaim_across_the_band_names_direct_and_kswapd_and_refaults():
+    # 2026-12-11: swap-in alone did not explain the stalls, so the kernel's reclaim
+    # counters are read from the same swap sample: direct reclaim blocks, refaults thrash.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100, pgsteal_direct=80, pgscan_kswapd=900,
+                   pgsteal_kswapd=700, workingset_refault_anon=5, workingset_refault_file=6,
+                   pgmajfault=7),
+             _swap(NOW - 5, pgscan_direct=160, pgsteal_direct=120, pgscan_kswapd=1100,
+                   pgsteal_kswapd=860, workingset_refault_anon=15, workingset_refault_file=26,
+                   pgmajfault=19)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert ("reclaim across 1805s (pages): direct scan 60, direct steal 40, kswapd scan 200, "
+            "kswapd steal 160, refault anon 10, refault file 20, major faults 12") in lines[0]
+
+
+def test_reclaim_missing_counter_is_unknown_not_zero():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100), _swap(NOW - 5, pgscan_direct=130)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across 1805s (pages): direct scan 30" in lines[0]
+    assert "6 counter(s) unknown" in lines[0]
+
+
+def test_reclaim_without_vmstat_counters_says_the_samples_carry_none():
+    # Older probe rows have only pswpin/pswpout: that is a writer gap, not a quiet host.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10), _swap(NOW - 5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across band: unmeasured (samples carry no vmstat counters)" in lines[0]
+
+
+def test_reclaim_without_a_bracketing_sample_is_unmeasured():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert "reclaim across band: unmeasured (no bracketing samples)" in lines[0]
+
+
+def test_reclaim_vmstat_counter_reset_is_unmeasured_not_negative():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=500), _swap(NOW - 5, pgscan_direct=100)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across band: unmeasured (counter reset)" in lines[0]
+
+
 def test_red_line_names_plant_slice_reclaim_across_the_band():
     # 2026-12-09 21:52Z: the band rose with mem_psi ~26-33 on every slow probe while the plant
     # slice's memory.high counter did not move (memory.current 11.5 of 16 GiB). The line must
