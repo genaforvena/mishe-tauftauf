@@ -2292,3 +2292,38 @@ flush 0.003 ms, digest 0.7 ms.
   (read-only pass, alternating, same tape copy), or add a records-fd option to
   `mishe-role-view` as `mishe-records` already has, and pass one live
   descriptor to both arms.
+
+### 10.137 The covering-index A/B is answered: no measurable win inside the run spread (2026-12-11)
+
+Collected the A/B 10.136 left UNKNOWN, on the installed `mishe-role-view`
+(sha256 `502f8645...`, source `0af23233a`) over the immutable tape copy
+(`fb577ebb...`), in a 2-CPU / 4 GB scope, 3 paired repeats, each arm holding
+its own hardlinked records snapshot (same inodes as the live files, so
+`--records-fd` passes `check_pass_directory`) and the store copy from the same
+`sqlite3` backup: armA plain, armB with `CREATE INDEX verified_cover ON
+verified (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind)` on
+173,977 rows.
+
+- Both arms converge to the same decisions on warm repeats
+  (`198283/0/113565`) and the same `view_digest=836a047bd0caa273`; the first
+  repeat of each arm is cold (`24338/173945/113565`) and is excluded from the
+  CPU comparison.
+- Warm `verify_ns`: armA 945 and 1181 ms; armB 946 and 992 ms. That is
+  overlapping, and the run-to-run spread inside one arm is as large as the
+  difference between arms. The store scan is no longer the dominant term
+  (10.136 measured it at 0.77-0.83 CPU-s of ~1.9 total), so a scan win of
+  ~1.6 CPU-s predicted on the store copy alone does not show up in the whole
+  read.
+- Conclusion: do not add a covering index. It costs a 549 MB store's worth of
+  index writes on every insert and its benefit is inside noise. The remaining
+  verified read is the per-reference `fstatat` plus `pread` (10.136's
+  `strace`), which the index cannot remove.
+
+Side observation, recorded because it misled the first check of this wake:
+`--records-fd` is silently ignored by the *installed* binary, because it was
+built from `0af23233a`, which predates `18cde64da`. Unknown arguments fall
+through `_ => {}` in the parser, so `--records-fd 999` exits 0 on that binary.
+The newer build (`/var/tmp/rust-plan-target/release/mishe-role-view`, source at
+least `18cde64da`) exits 1 with `Bad file descriptor` on the same input, which
+is the intended contract. Any future fd test must first check the binary's
+source commit against the install record.
