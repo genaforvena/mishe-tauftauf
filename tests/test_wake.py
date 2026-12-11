@@ -939,6 +939,8 @@ def test_ledger_lock_wait_is_bounded_and_starter_runs_outside_it(home):
     def holder():
         with lock.open("a+") as handle:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            handle.write("pid=4242 since=2026-12-11T09:02:00Z argv=holder --arg\n")
+            handle.flush()
             held.set()
             release.wait(10)
 
@@ -947,12 +949,18 @@ def test_ledger_lock_wait_is_bounded_and_starter_runs_outside_it(home):
     held.wait(5)
     started = time.monotonic()
     try:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError) as caught:
             wake._ledger_update(home, lambda _ledger: None, timeout=0.3)
     finally:
         release.set()
         thread.join(5)
     assert time.monotonic() - started < 5
+    # A timeout names the holder: 2026-12-11 06:49-06:58Z producer starts were killed after
+    # "held after 30.0s" with no way to tell a long section from a stalled writeback.
+    assert "pid=4242" in str(caught.value) and "argv=holder --arg" in str(caught.value)
+    # The next holder overwrites the record instead of appending to it.
+    wake._ledger_update(home, lambda ledger: ledger.update(peer=1))
+    assert "pid=4242" not in lock.read_text()
 
     # The starter runs after the ledger is released, so a peer can update the ledger meanwhile.
     peer_done = threading.Event()

@@ -184,6 +184,18 @@ def next_role(home, roles, *, now: float, exclude: str | None = None) -> str | N
     return None
 
 
+def _lock_holder(lock) -> str:
+    """The holder line the current lock owner wrote, or '' when unreadable (diagnostic only)."""
+    try:
+        position = lock.tell()
+        lock.seek(0)
+        text = lock.read()
+        lock.seek(position)
+    except (OSError, ValueError):
+        return ""
+    return text.replace("\n", " ")[:300].strip()
+
+
 def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
     """Read, optionally change, and write the shared start ledger under one lock.
 
@@ -195,6 +207,12 @@ def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
     burst, and a start request no longer runs inside it (see _settle_start). A caller that cannot
     take the lock in time raises TimeoutError instead of being SIGTERMed by its unit with no trace
     (2026-12-08 burst); the role stays owed.
+
+    The holder writes ``pid/since/argv`` on acquisition, as ``arm.replacement_lock`` does for the
+    next-due lock, so a timeout says WHO held the ledger and for how long, not just that it was
+    held: on 2026-12-11 06:49-06:58Z and 09:02Z producer starts were killed at ``TimeoutStartSec``
+    after ``start ledger lock ... held after 30.0s``, and there was no way to tell a long section
+    from a stalled writeback. The record is diagnostic only; every waiter overwrites it.
     """
     import fcntl
     path = Path(home) / START_LEDGER
@@ -207,9 +225,16 @@ def _ledger_update(home, change=None, *, timeout: float | None = None) -> dict:
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"start ledger lock {lock} held after {wait:.1f}s")
+                    holder = _lock_holder(lock)
+                    raise TimeoutError(f"start ledger lock {lock} held after {wait:.1f}s"
+                                       + (f" (holder {holder})" if holder else ""))
                 time.sleep(0.05)
         try:
+            lock.seek(0)
+            lock.truncate()
+            lock.write(f"pid={os.getpid()} since={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
+                       f"argv={' '.join(sys.argv)[:200]}\n")
+            lock.flush()
             ledger = read_json(path) or {}
             if change is not None:
                 # Persist even when the change raises: a start accepted before the failure is real
