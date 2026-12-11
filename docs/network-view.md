@@ -138,7 +138,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
   `from`, `avg_ms`, `loss`, `packets`). Each address shows its average, loss and age; an address
   that did not answer, a reading older than 3 h, or no reading at all is UNKNOWN, never a calm
-  number. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box
+  number. If a reading is older than 3 h while the host guard reports a trip, the UNKNOWN line
+  says the reading was held back by the host guard; it remains UNKNOWN rather than implying a
+  current endpoint failure. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box
   answering the SYN, not this figure (see `WHERE TIME GOES` above). The `network-endpoint-rtt`
   producer (`tools/network_endpoint_rtt.py`) writes it: every 2 h it reads the sing-box
   outbound server addresses from the router's own config and pings each one via eth0, so an

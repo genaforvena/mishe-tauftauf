@@ -8,7 +8,8 @@ duty's verdict, the live Wi-Fi line's device naming and the driver's error-rate 
 usual?" busy-hour baseline rechecked 2026-11-20; the per-device reach row (the DEVICE PING
 freshness, future-timestamp and reply rules, and the `network-device-reach` duty) rechecked 2026-11-21;
 the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026-11-24; the
-PAPERVPN END line (the endpoint round trip, its 3 h UNKNOWN) rechecked 2026-12-11.
+PAPERVPN END line (the endpoint round trip, its 3 h UNKNOWN and the host-guard wording on a stale
+reading) rechecked 2026-12-11.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).
@@ -46,6 +47,7 @@ Terms used below:
 | Per-device reach (each named household device) | BUILT | The [DEVICE PING line](network-view.md) shows each device's average ping, loss and the reading's age. Failed replies, unreadable results and invalid or expired readings show UNKNOWN. Its detector is `network-device-reach` in `duties.json` |
 | DNS lookup time | BUILT | `dns_ms` line with sparkline |
 | HTTPS time to stable sites | PARTLY | two sites (gstatic.com, cloudflare.com), full time and "failed in last 40" |
+| PaperVPN endpoint round-trip | BUILT | `endpoint_rtt_line()` shows each endpoint's newest average, loss and age. No answer, no reading or a reading older than 3 h is UNKNOWN; when a stale reading coincides with a host-guard trip holding router units back, the line names that hold while remaining UNKNOWN |
 
 ## Speed
 
