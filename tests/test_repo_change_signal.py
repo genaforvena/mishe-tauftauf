@@ -267,7 +267,10 @@ def test_system1_verdict_skips_a_detector_or_test_only_commit():
     mixed = {"sha": "f" * 40, "areas": ["tools"], "internal_only": False,
              "paths": ["checks/inotify-headroom.py", "tools/house_view.py"]}
     no_paths = {"sha": "g" * 40, "areas": ["tools"], "internal_only": False}
+    documented = {"sha": "h" * 40, "areas": ["tools", "docs", "tests"], "internal_only": False,
+                  "paths": ["checks/system1-rung-candidates.py", "tests/test_rung.py", "docs/decision-rungs.md"]}
     assert rcs.system1_verdict({"commits": [detector]}) is None
+    assert rcs.system1_verdict({"commits": [documented]}) is None
     assert rcs.system1_verdict({"commits": [detector, mixed]}) == "f" * 40
     assert rcs.system1_verdict({"commits": [no_paths]}) == "g" * 40
 

@@ -290,14 +290,18 @@ def observe_pub(home, report: dict, *, now: float) -> None:
                                               "pub_meaningful": verdict is not None})
 
 
-def checks_or_tests_only(commit: dict) -> bool:
-    """True when every path is a detector or a test: those cannot move a rung or risk decision.
+def detector_docs_or_tests_only(commit: dict) -> bool:
+    """True when every path is a detector, a test or docs: none can move a rung or risk decision.
 
     ``checks/`` maps to the ``tools`` area, so a detector-only commit used to wake system1
-    (83 of 513 commits in the 7 days to 2026-12-08). Without a path list nothing is excluded.
+    (83 of 513 commits in the 7 days to 2026-12-08). ``docs/`` joined the rule on 2026-12-11:
+    over the 696 commits since 2026-12-08, 23 woke system1 on a path set that was only
+    ``checks/``, ``tests/`` and ``docs/`` (e.g. "rung-candidates: a non-additive vote diff
+    excludes a path rule"), and a docs page beside a detector cannot move a rung either:
+    the rule authority is the source table, never prose. Without a path list nothing is excluded.
     """
     paths = commit.get("paths")
-    return bool(paths) and all(str(path).startswith(("checks/", "tests/")) for path in paths)
+    return bool(paths) and all(str(path).startswith(("checks/", "tests/", "docs/")) for path in paths)
 
 
 def system1_verdict(report: dict) -> str | None:
@@ -309,7 +313,7 @@ def system1_verdict(report: dict) -> str | None:
     oldest-first, so the last match is the newest."""
     code = [c["sha"] for c in report["commits"]
             if not c["internal_only"] and CODE_AREAS & set(c.get("areas", []))
-            and not checks_or_tests_only(c)]
+            and not detector_docs_or_tests_only(c)]
     return code[-1] if code else None
 
 
