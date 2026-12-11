@@ -445,8 +445,10 @@ def _rules(home: Path, now: float) -> dict:
 
     ``outcomes`` is grouped over the whole retained ledger, not the window, because the
     fix-or-revert outcome is only filled once its 72 h window has elapsed, so a 24 h window
-    would almost always be empty. It groups scored rows by label and counts how many were
-    followed, so a label's follow-up rate is readable beside its count; an unscored row is
+    would almost always be empty. It groups scored rows by deciding source and label as
+    ``source:label`` and counts how many were followed, so a rung's follow-up rate is
+    readable beside its count: the same label is offered by a path rule and by the model,
+    and pooling them would hide which rung's answer the outcome tracks. An unscored row is
     left out, never counted as clean.
     """
     path = home / COMMIT_LOG
@@ -466,10 +468,15 @@ def _rules(home: Path, now: float) -> dict:
             malformed += 1
             continue
         # Outcomes age in after the window, so group them before the window cut.
+        # A label is not one rung: `dispatch-path` comes from a path rule and from the
+        # model, so the group is keyed by the deciding source too and a rung's own
+        # follow rate stays readable instead of being pooled with another's.
         outcome = row.get("outcome")
         if outcome in OUTCOMES:
             label = row.get("label") or "unlabelled"
-            group = outcomes.setdefault(label, {"rows": 0, "followed": 0})
+            source = row.get("source")
+            group = outcomes.setdefault(f"{source or 'unknown-source'}:{label}",
+                                        {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
         at = row.get("at")

@@ -476,7 +476,7 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
                        "malformed": 1}
 
 
-def test_rules_group_aged_outcomes_by_label_outside_the_window(tmp_path):
+def test_rules_group_aged_outcomes_by_source_and_label(tmp_path):
     # The fix-or-revert outcome is filled only after its 72 h window, so a row older than
     # the 24 h window still carries the only outcome evidence there is.
     _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
@@ -484,6 +484,8 @@ def test_rules_group_aged_outcomes_by_label_outside_the_window(tmp_path):
     _commit_rows(tmp_path, [
         _commit(NOW - 100, "system1", "decided", label="dispatch-path", outcome="followed"),
         _commit(NOW - 90, "system1", "decided", label="dispatch-path", outcome="clean"),
+        # The same label from the other rung: a separate group, never pooled.
+        _commit(NOW - 85, "system0", "path rule", label="dispatch-path", outcome="clean"),
         _commit(NOW - 80, "system0", "path rule", label="routine", outcome="clean"),
         _commit(NOW - 70, "escalate", "confidence below threshold", outcome="clean"),
         # 4 days old: outside the count window, still scored.
@@ -493,12 +495,13 @@ def test_rules_group_aged_outcomes_by_label_outside_the_window(tmp_path):
     ])
     rules = s.measure(tmp_path, now=NOW)["rules"]
     # Three system1 rows in the window: the unscored one still counts, it just has no group.
-    assert rules["system1"] == 3 and rules["system0"] == 1 and rules["escalate"] == 1
+    assert rules["system1"] == 3 and rules["system0"] == 2 and rules["escalate"] == 1
     assert rules["outcomes"] == {
-        "dispatch-path": {"rows": 2, "followed": 1},
-        "routine": {"rows": 1, "followed": 0},
-        "unlabelled": {"rows": 1, "followed": 0},
-        "ordinary": {"rows": 1, "followed": 1},
+        "system1:dispatch-path": {"rows": 2, "followed": 1},
+        "system0:dispatch-path": {"rows": 1, "followed": 0},
+        "system0:routine": {"rows": 1, "followed": 0},
+        "escalate:unlabelled": {"rows": 1, "followed": 0},
+        "system1:ordinary": {"rows": 1, "followed": 1},
     }
 
 
