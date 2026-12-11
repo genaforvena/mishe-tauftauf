@@ -324,6 +324,53 @@ def test_the_report_records_the_verdict_and_never_the_matched_text(tmp_path):
     assert "probe@example.com" not in report.read_text(encoding="utf-8")
 
 
+def test_the_unknown_detail_names_the_cause_not_only_the_counts(tmp_path):
+    """Measured 2026-12-11: the bus said UNKNOWN with two items and no cause.
+
+    The counts alone ("2 UNKNOWN") cannot tell an unreadable draft thread from
+    a failed read, and the report that holds the per-item reason is site-local
+    and not what a steward reads first. The published detail must carry the
+    reason keys with how many items each covers, and never an item id.
+    """
+    scan = load_scan()
+    runner = FakeRun()
+    scan.subprocess = fake_subprocess(runner)
+    scan.load_terms = lambda terms_file=None: NO_TERMS
+    scan.read_account = lambda key: {"username": "ilya_mozerov_867dbdd91feb", "profile": {}}
+    scan.collect = lambda key: [{"id": 4615648, "state": "draft"}, {"id": 4615649, "state": "draft"}]
+    scan.read_item = lambda item, key, owner="": {
+        "title": "A note", "body": "A sentence.", "tags": "", "replies": [],
+        "_reply_unreadable_draft": 2}
+    assert scan.run_all("key", report=tmp_path / "report.json", cli=fake_cli(tmp_path)) == 3
+    cmd = runner.calls[0]
+    reason = cmd[cmd.index("--reason") + 1]
+    assert "reply_unreadable_draft on 2 items" in reason
+    assert "4615648" not in reason and "4615649" not in reason
+
+
+def test_a_read_error_and_a_draft_cause_are_both_named():
+    scan = load_scan()
+    rows = [
+        {"verdict": "UNKNOWN", "unknown_reasons": ["_read_error=HTTPError"]},
+        {"verdict": "UNKNOWN", "unknown_reasons": ["_reply_unreadable_draft=2"]},
+        {"verdict": "GREEN", "violations": []},
+    ]
+    assert scan.unknown_causes(rows) == "read_error on 1 item, reply_unreadable_draft on 1 item"
+
+
+def test_a_clean_scan_adds_no_cause_to_its_detail(tmp_path):
+    """A GREEN detail stays the counts: there is no cause to name."""
+    scan = load_scan()
+    runner = FakeRun()
+    scan.subprocess = fake_subprocess(runner)
+    scan.load_terms = lambda terms_file=None: NO_TERMS
+    scan.read_account = lambda key: {"username": "ilya_mozerov_867dbdd91feb", "profile": {}}
+    scan.collect = lambda key: [{"id": 1, "state": "live"}]
+    scan.read_item = lambda item, key, owner="": {"title": "A note", "body": "A sentence.", "tags": "", "replies": []}
+    assert scan.run_all("key", report=tmp_path / "report.json", cli=fake_cli(tmp_path)) == 0
+    assert runner.calls[0][4] == "GREEN"
+
+
 def test_the_self_test_passes_against_the_site_terms():
     """The check's own controlled failure must pass, or every scan is untrustworthy.
 

@@ -938,6 +938,26 @@ def self_test(terms_file: Path | None = None) -> int:
     return 0 if ok else 3
 
 
+def unknown_causes(results: list) -> str:
+    """The causes of the UNKNOWN verdicts, counted by item, for the bus detail.
+
+    The published detail is clipped to 200 characters, so it names the reason
+    keys and how many items carry each: never an item id and never article
+    text.  The names are the report's own ``unknown_reasons`` keys without the
+    leading underscore, so a reader of the signal and a reader of the report
+    see one vocabulary.
+    """
+    counts: dict[str, int] = {}
+    for row in results:
+        if row["verdict"] != UNKNOWN:
+            continue
+        for reason in row.get("unknown_reasons") or ["unrecorded"]:
+            name = reason.split("=", 1)[0].lstrip("_")
+            counts[name] = counts.get(name, 0) + 1
+    return ", ".join(f"{name} on {n} item{'s' if n != 1 else ''}"
+                     for name, n in sorted(counts.items()))
+
+
 def run_all(key: str, *, terms_file: Path | None = None, report: Path | None = None,
             cli: Path | None = None) -> int:
     loaded = load_terms(terms_file)
@@ -997,7 +1017,13 @@ def run_all(key: str, *, terms_file: Path | None = None, report: Path | None = N
     # itself; reporting UNKNOWN instead would mask a real violation behind a
     # transport failure and let the lane read as "nothing known" rather than
     # "something wrong".
-    if not publish_verdict(overall, f"scan {overall}: {counts}", cli=cli):
+    detail = f"scan {overall}: {counts}"
+    causes = unknown_causes(results)
+    if causes:
+        # The counts alone say "2 UNKNOWN" but not why: the reason keys are the
+        # only thing that tells an unreadable draft thread from a failed read.
+        detail = f"{detail}; {causes}"
+    if not publish_verdict(overall, detail, cli=cli):
         return 2 if overall == RED else 3
     return {GREEN: 0, RED: 2, UNKNOWN: 3}[overall]
 
