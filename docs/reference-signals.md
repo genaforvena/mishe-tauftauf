@@ -34,8 +34,15 @@ The eight built-in signals are easy to misread from their names alone:
 These eight are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
 `OnFailure` report writes. Health clears a failed-unit state only after repairing the cause and
-observing the check recover; an enabled unit alone does not establish that its work succeeds. A
-reading signal's value drifts with every sample, so its role is woken on an actionable reading
+observing the check recover; an enabled unit alone does not establish that its work succeeds. The
+sweep that observes recovery follows the unit, not its name: a RED `failed-UNIT` turns GREEN on a
+clean exit after the RED reading, while a unit that stays active clears only when `Type=simple` (a
+long-running service that never exits) has been up for ten stable minutes. A oneshot unit is never
+cleared for staying active, whatever its name: a wake or a producer run is oneshot and proves
+success only by exiting cleanly, so another plant's `tgft-wake@trainer.service` cannot be read as a
+healthy service while it keeps failing (2026-12-11).
+
+A reading signal's value drifts with every sample, so its role is woken on an actionable reading
 rather than on every change; a state signal wakes on any change. The
 `wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
 
@@ -84,10 +91,6 @@ below the same three trip thresholds. A gap, a torn line, an unreadable reading
 or a missing or stale file is UNKNOWN, never GREEN; one sample at a threshold
 is RED. So a fresh GREEN `host-load-headroom` with an UNKNOWN interval means the
 moment is quiet but the quiet stretch is not proven. Health resolves it too.
-declaration in `duties.json` sets a two-minute
-period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
-explains those fields. A stopped producer therefore reads UNKNOWN rather than
-passing, and Health is its resolver.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
