@@ -95,6 +95,26 @@ def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     # smallest non-zero tail is 1/1680 and the one-sided p here is below 0.001.
     assert "one-sided p<0.001" in detail
 
+
+def test_bands_split_agreements_at_the_cut_with_the_exact_null():
+    # Four pairs: the two low offers both miss, the two high offers both hit.
+    # Given 2 agreements among 4 pairs and 2 high rows, P(both high agree) = 1/6.
+    pairs = [(0.2, False), (0.4, False), (0.6, True), (0.8, True)]
+    low_n, low_hit, high_n, high_hit, p_value = check._bands(pairs)
+    assert (low_n, low_hit, high_n, high_hit) == (2, 0, 2, 2)
+    assert p_value == 1 / 6
+    # No high row: the tail is the whole space, so the p is 1, never a division by zero.
+    assert check._bands([(0.1, False)]) == (1, 0, 0, 0, 1.0)
+
+
+def test_paired_detail_reports_the_band_split(tmp_path):
+    rows = [_escalation(confidence=0.2, final_label="ordinary"),
+            _escalation(confidence=0.8, final_label="dispatch-path")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "at the 0.5 cut 0 of 1 below agree and 1 of 1 at or above" in detail
+
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})

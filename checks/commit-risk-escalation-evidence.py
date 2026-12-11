@@ -30,6 +30,9 @@ LEDGER = "decision-log/commit-risk.jsonl"
 # first running bytes with proposed-label logging. Fixed because symlink mtime
 # moves at every later pin; source: SITE/work/releases/8078708e-...json.
 SINCE = 1796009650.3255117
+# The lowest cut where the paired offers still show an ordering; above it the
+# bands are too thin to read. Reported as evidence, never used to move THRESHOLD.
+BAND_CUT = 0.5
 OK, FAIL, UNKNOWN = 0, 2, 3
 
 
@@ -61,6 +64,22 @@ def _time(row, path):
     if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
         raise ValueError(f"{path}: escalation row has no finite 'at': {row.get('sha')!r}")
     return at
+
+def _bands(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int, int, int, int, float]:
+    """(low rows, low agreements, high rows, high agreements, one-sided p) at ``cut``.
+
+    The p is exact under the same shuffle null as ``_chance_agreement``: given the
+    total agreements, how often the high band agrees at least this much when the
+    final labels are dealt at random. It says the ordering is not noise, not that
+    a band is calibrated; a tiny sample stays tiny whatever the p.
+    """
+    low = [(conf, hit) for conf, hit in pairs if conf < cut]
+    high = [(conf, hit) for conf, hit in pairs if conf >= cut]
+    total, agreed, n, k = len(pairs), sum(hit for _, hit in pairs), len(high), sum(hit for _, hit in high)
+    total_ways = math.comb(total, n)
+    tail = sum(math.comb(agreed, i) * math.comb(total - agreed, n - i)
+               for i in range(k, min(agreed, n) + 1))
+    return len(low), sum(hit for _, hit in low), n, k, tail / total_ways
 
 
 def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, float]:
@@ -113,6 +132,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         return UNKNOWN, f"{exc}; cannot decide the escalation-evidence contract"
     calibrated = agree = 0
     disagreements: list[float] = []
+    bands: list[tuple[float, bool]] = []
     proposed_labels: list[str] = []
     final_labels: list[str] = []
 
@@ -137,15 +157,18 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             calibrated += 1
             proposed_labels.append(proposed)
             final_labels.append(final_label)
-            if final_label == proposed:
+            hit = final_label == proposed
+            confidence = row.get("confidence")
+            known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
+            if known:
+                bands.append((float(confidence), hit))
+            if hit:
                 agree += 1
-            else:
+            elif known:
                 # A disagreement at high offered confidence is what would move the
                 # threshold up; at low confidence it argues the band is already
                 # escalated correctly. The numbers, not a verdict, are the output.
-                confidence = row.get("confidence")
-                if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
-                    disagreements.append(float(confidence))
+                disagreements.append(float(confidence))
 
     newest = max(at for _, at in selected)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
@@ -167,6 +190,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         majority_label, majority_hits = counts.most_common(1)[0]
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
+        if bands:
+            low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
+            detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
     return OK, f"{detail}; newest {newest:.3f}"
 
 

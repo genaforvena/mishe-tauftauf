@@ -181,6 +181,17 @@ always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), m
 final labels are themselves mostly `ordinary`. The evidence check now prints that constant-answer baseline beside the
 permutation null, so a small p is read as "not noise", never as "skill".
 
+Confidence orders agreement weakly, and only at a low cut. On the 75 paired offers, the 34 below 0.5 agreed 21 times and the 41 at 0.5 or
+above agreed 35 times (exact one-sided hypergeometric p 0.019); at a 0.6 cut it is 37 of 52 against 19 of 23 (p 0.23), and above 0.7 there
+is one paired row. So the ordering is visible at the bottom of the range and disappears higher up, and no cut can move the threshold: every
+model answer is an escalation, so every band is below 0.7 by construction. A caution on reading the number as calibration: the service's
+`confidence` is not the chosen option's probability on any of the 78 rows that carry probabilities (a row offers `dispatch-path` 0.73 at
+confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score. The later fix-or-revert outcome
+does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
+label instead: of the 345 scored escalation rows, a mind-settled `dispatch-path` was followed 2 of 6, `ordinary` 3 of 27, and unsettled rows
+28 of 310. A threshold calibrated on mind agreement would calibrate the offer against a mind, not against a measured consequence; the
+outcome table is in `system1_savings`' `rules.outcomes` block by label.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.
