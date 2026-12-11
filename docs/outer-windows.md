@@ -379,10 +379,12 @@ the outage-streak age is a lower bound, not a measured outage start. Otherwise t
 the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable
 row ends the streak, so a fresh camera or another failure reason does not inherit the age.
 
-Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. A sleeping Mac stays
-associated with the router while it stops answering ssh, so an overnight `UNKNOWN` is the Mac's sleep, not necessarily a fault; the hint appears only
-from a fresh, successful router read (the same staleness rule as the network view), and its absence means the router did not see the Mac or has no
-fresh listing, not that the Mac is off.
+Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. The
+router lists a host that is associated with its Wi-Fi, which is not proof it answers: measured 2026-12-11, the Mac stayed listed
+in every fresh router read while ping and ssh to its address got no ARP answer. So the hint says the Mac may be asleep, not that
+an overnight `UNKNOWN` is sleep rather than a fault; it appears only from a fresh, successful router read (the same staleness rule
+as the network view), and its absence means the router did not list the Mac, has no fresh readable listing, or the address did not
+resolve to a name, not that the Mac is off.
 
 The senses window also carries two `budget-<account> 7d` forecast lines drawn from the live
 budget view. When no burn forecast can be drawn, the line reads `UNKNOWN` followed by the
