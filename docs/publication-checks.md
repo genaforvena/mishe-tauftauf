@@ -84,6 +84,21 @@ sat live unflagged. The title read pages through the whole published list
 UNKNOWN rather than a verdict on a partial list. Both detectors ship with a
 controlled-failure self-test.
 
+## The reply detector
+
+`checks/pub-reply-duplication.py` reads the retained `comments.json` report
+from `devto-watch` and flattens each thread with all its descendants: the same
+author repeating the same text (HTML stripped, whitespace and case folded) of
+at least 40 characters inside one thread reads RED. Two different people
+saying the same courtesy is not a finding, and neither is the same sentence in
+two different threads, because a reader of one thread never sees both. It
+found the 2026-12-11 pair under article 5229951, where our reply was posted
+twice, once top-level and once nested: the article detectors compare posts
+and `devto-watch` counted comments, but nothing compared our replies with each
+other. It ships with a controlled-failure self-test and reads an unreadable
+report as UNKNOWN. It is not yet registered as a duty; the retained report
+ages like the comment observation it comes from.
+
 ## The privacy scan's own duty
 
 `checks/pub-privacy-scan.py --all` is the check that reads every live and draft
