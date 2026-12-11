@@ -53,6 +53,14 @@ mkdir -p "$cache"
 commit="$(git -C "$repo" rev-parse HEAD)"
 bin_dir="$site/bin"
 mkdir -p "$bin_dir"
+# A component-managed name is served from components/NAME/current, and only the
+# component promotion path writes that pointer (docs/component-deploy.md rule 1).
+# Installing HEAD's build over $SITE/bin/NAME would make the site run bytes no
+# ledger promoted: on 2026-12-11 11:15Z this script overwrote the checked
+# mishe-records and mishe-tape installs with a HEAD build, and the components duty
+# went RED on the digest drift. Skip such a name and leave its install record to
+# the component promotion; the rest are bootstrap installs this script owns.
+component_managed() { [ -e "$site/components/$1/current" ] || [ -L "$site/components/$1/current" ]; }
 
 # Build caps from docs/rust-runtime-migration-plan.md §6.2: two jobs, nice 19 and a
 # transient cgroup memory cap. Cargo's default -j is one job per online CPU. The
@@ -80,6 +88,10 @@ while IFS=: read -r crate binary; do
   if [ ! -x "$built" ]; then
     echo "install-rust-binaries: build produced no $built" >&2
     exit 1
+  fi
+  if component_managed "$binary"; then
+    echo "skip $binary: served from components/$binary/current; promote a release instead"
+    continue
   fi
   tmp="$bin_dir/.$binary.tmp.$$"
   cp "$built" "$tmp"

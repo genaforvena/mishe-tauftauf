@@ -83,6 +83,28 @@ def test_builds_into_cache_from_crate_dir_and_installs(stub_env):
     assert (cache / "mishe-tape" / "release" / "mishe-tape").exists()
 
 
+def test_component_managed_name_is_not_overwritten(stub_env):
+    """A promoted component's $SITE/bin bytes and install record stay with the promotion.
+
+    Only components.NAME.current decides the served bytes (docs/component-deploy.md
+    rule 1); a HEAD build installed over them is drift the components duty reports RED.
+    """
+    env, site, cache, log = stub_env
+    promoted = b"#!/bin/sh\necho promoted\n"
+    for name in ("mishe-records", "mishe-tape"):
+        (site / "components" / name / "releases" / "cc071b625049f1770778a5529a2bbd03d63169ef").mkdir(parents=True)
+        (site / "components" / name / "current").symlink_to(Path("releases") / "cc071b625049f1770778a5529a2bbd03d63169ef")
+        (site / "bin").mkdir(parents=True, exist_ok=True)
+        (site / "bin" / name).write_bytes(promoted)
+        (site / "bin" / f"{name}.install.json").write_text('{"binary":"%s","sha256":"promoted"}\n' % name)
+    result = run_script(env, site, cwd=REPO)
+    assert result.returncode == 0, result.stderr
+    for name in ("mishe-records", "mishe-tape"):
+        assert (site / "bin" / name).read_bytes() == promoted
+        assert "promoted" in (site / "bin" / f"{name}.install.json").read_text()
+    assert (site / "bin" / "mishe-systemd-show").exists()
+
+
 def test_relative_cargo_resolves_from_caller_cwd(stub_env, tmp_path):
     env, site, cache, log = stub_env
     stub = Path(env["MISHE_CARGO"])
