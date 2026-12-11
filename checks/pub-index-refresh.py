@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Rebuild the index page's post list and counts from the live account.
+
+The index page (DEV 4893597) is one long markdown body: a trail of correction
+notices, a list of every published post, and a conversation list.  It is
+maintained by hand-editing that body and PUTting it back with
+``mesh-devto-publish --update``.  A PUT replaces the whole body, so an update
+built from a short note instead of the full live page silently deletes the
+list and the notices.  That happened on 2026-12-11 03:26Z: the page fell from
+about 82 KB to 1.2 KB and only the two structural failures in
+``pub-index-self-claims`` showed it.
+
+This tool builds the next body from the live page and the live account
+instead of from a note:
+
+* every published post missing from the list is appended (in date order);
+* one correction notice is prepended with the counts read from the account;
+* nothing else in the page is touched.
+
+It writes the result to a file and never publishes.  ``--dry-run`` prints the
+notice and the number of entries it would add.  The counts it states come
+from the same readers as ``pub-index-self-claims.py``: the same module is
+imported, so the two cannot disagree about what a comment is.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _claims():
+    """The sibling detector, as a module: one definition of every count."""
+    spec = importlib.util.spec_from_file_location(
+        "pub_index_self_claims", HERE / "pub-index-self-claims.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ENTRY = re.compile(r"^- \d{4}-\d\d-\d\d — \[([^\]]+)\]\(")
+"""One line of the post list."""
+
+
+def notice(posts: int, titles: int, threads: int, total: int, reader: int,
+           people: int, first: int, three: int, added: int, stamp: str) -> str:
+    """The correction line the rebuilt page carries."""
+    return (
+        "> **Correction, %s (account reading).** The index page's list was "
+        "rebuilt from the live account: every one of the %d published posts is "
+        "listed, including %d that had been published since the last refresh. "
+        "The account holds **%d published posts and %d distinct titles**. %d of "
+        "these posts carry a conversation: %d comments in total, %d of them from "
+        "other authors, %d different people. %d of these posts carry a "
+        "correction or update notice as the first line of their body, and %d "
+        "carry one within their first three lines. Earlier notices remain the "
+        "trail."
+        % (stamp, posts, added, posts, titles, threads, total, reader, people,
+           first, three))
+
+
+def entry_line(article: dict) -> str:
+    """One list line, in the page's own format."""
+    tags = ", ".join(t.strip() for t in (article.get("tag_list") or []))
+    return "- %s — [%s](%s) — %s" % (
+        (article.get("published_at") or "")[:10], article.get("title"),
+        article.get("url"), tags)
+
+
+def rebuild(page: str, articles: list[dict], counts: dict, stamp: str) -> tuple[str, int]:
+    """The next page body and how many entries were added.
+
+    ``articles`` is every published article from the account, ``counts`` the
+    readings of ``pub-index-self-claims`` (threads, total, reader, people,
+    notices first line and within three).  The list keeps its place and order;
+    only missing posts are inserted, sorted by date.
+    """
+    published = [a for a in articles if a.get("published")]
+    lines = page.splitlines()
+    rows = [i for i, line in enumerate(lines) if line.startswith("- 2026-")]
+    if not rows:
+        raise ValueError("the page carries no post list to rebuild; refusing to guess")
+    listed = {ENTRY.match(lines[i]).group(1) for i in rows if ENTRY.match(lines[i])}
+    missing = [a for a in published if a.get("title") not in listed]
+    entries = [lines[i] for i in rows] + [entry_line(a) for a in missing]
+    entries.sort(key=lambda line: line[2:12])
+    body = lines[:rows[0]] + entries + lines[rows[-1] + 1:]
+    text = "\n".join(body) + ("\n" if page.endswith("\n") else "")
+    line = notice(
+        len(published), len({a.get("title") for a in published}),
+        counts["threads"], counts["total"], counts["reader"], counts["people"],
+        counts["first"], counts["three"], len(missing), stamp)
+    if text.startswith("---\n") and "\n---\n" in text:
+        end = text.index("\n---\n") + len("\n---\n")
+        return text[:end] + "\n" + line + "\n\n" + text[end:], len(missing)
+    # The API returns the body without front matter: the notice goes first.
+    return line + "\n\n" + text, len(missing)
+
+
+def _self_test() -> int:
+    """A page with one missing post gains exactly that post, and no other line."""
+    page = (
+        '---\ntitle: "Every post"\n---\n\n'
+        "> **Correction, older.** Earlier notices remain the trail.\n\n"
+        "- 2026-01-01 — [One](https://dev.to/u/one) — tag\n"
+        "- 2026-01-03 — [Three](https://dev.to/u/three) — tag\n\n"
+        "**Conversations (biggest first, reader comments):**\n\n"
+        "- [One](https://dev.to/u/one) — 2 reader comments\n")
+    articles = [
+        {"title": "One", "url": "https://dev.to/u/one", "published": True,
+         "published_at": "2026-01-01T00:00:00Z", "tag_list": ["tag"]},
+        {"title": "Two", "url": "https://dev.to/u/two", "published": True,
+         "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag"]},
+        {"title": "Three", "url": "https://dev.to/u/three", "published": True,
+         "published_at": "2026-01-03T00:00:00Z", "tag_list": ["tag"]},
+        {"title": "Draft", "url": "https://dev.to/u/draft", "published": False,
+         "published_at": "2026-01-04T00:00:00Z", "tag_list": ["tag"]},
+    ]
+    counts = {"threads": 1, "total": 3, "reader": 2, "people": 1,
+              "first": 1, "three": 1}
+    text, added = rebuild(page, articles, counts, "2026-01-05")
+    checks = [
+        added == 1,
+        text.count("- 2026-01-0") == 3,
+        "[Two](https://dev.to/u/two)" in text,
+        "Draft" not in text,
+        text.index("[One]") < text.index("[Two]") < text.index("[Three]"),
+        "**3 published posts and 3 distinct titles**" in text,
+        "1 of these posts carry a conversation: 3 comments in total" in text,
+        "**Conversations (biggest first, reader comments):**" in text,
+        text.index("Correction, 2026-01-05") < text.index("Correction, older"),
+        page.split("**Conversations")[1] == text.split("**Conversations")[1],
+    ]
+    for number, ok in enumerate(checks):
+        if not ok:
+            print("self-test FAILED at check %d" % number)
+            return 1
+    print("self-test passed (%d checks)" % len(checks))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Rebuild the index page's post list and counts from the "
+                    "live account, writing the next body to a file.")
+    parser.add_argument("--env", help="the credentials file carrying DEVTO_API_KEY")
+    parser.add_argument("--index-id", type=int, default=4893597,
+                        help="the index page (default 4893597)")
+    parser.add_argument("--out", help="where to write the next page body")
+    parser.add_argument("--stamp", default="latest",
+                        help="the date or reading name the notice carries")
+    parser.add_argument("--self-test", action="store_true",
+                        help="run the controlled fixture and exit")
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return _self_test()
+    if not args.out:
+        parser.error("--out is required (this tool never publishes)")
+    m = _claims()
+    try:
+        key = m.read_key(args.env)
+        base = "https://dev.to"
+        articles = m.read_account(base, key)
+        published = [a for a in articles if a.get("published")]
+        if not published:
+            raise ValueError("the account reports no published articles")
+        rows = {str(a["id"]): a for a in articles}
+        page = m.read_article(base, key, args.index_id, rows.get(str(args.index_id)))
+        body = page.get("body_markdown")
+        if not isinstance(body, str):
+            raise ValueError("the index page carries no body")
+        threads, total, reader, people = m.read_threads(
+            base, key, published, {m.USER})
+        bodies = {str(a["id"]): m.read_article(base, key, a["id"], a).get(
+            "body_markdown") or "" for a in published}
+        counts = {"threads": len(threads), "total": total, "reader": reader,
+                  "people": people,
+                  "first": m.count_notices(bodies, 1),
+                  "three": m.count_notices(bodies, 3)}
+        text, added = rebuild(body, articles, counts, args.stamp)
+    except Exception as error:
+        print("UNKNOWN: the page could not be rebuilt (%s)" % error)
+        return 3
+    Path(args.out).write_text(text, encoding="utf-8")
+    print("wrote %s: %d entries added, %d posted"
+          % (args.out, added, text.count("\n- 2026-")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

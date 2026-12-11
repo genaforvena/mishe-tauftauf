@@ -1,0 +1,112 @@
+"""Tests for the index page refresh tool.
+
+The tool answers one question: what should the index page's body be, given the
+live page and the live account?  It exists because a hand-written note was PUT
+over the page on 2026-12-11 and the whole post list and notice trail was
+replaced by 1.2 KB.  The invariant under test is that a rebuild changes only
+the post list (by adding missing posts) and prepends exactly one notice.
+
+Every test names the mutation to the tool that would make it fail.
+"""
+from __future__ import annotations
+
+import importlib.util
+import sys
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+refresh = _load("pub_index_refresh", "checks/pub-index-refresh.py")
+
+PAGE = (
+    "\n> **Correction, older.** Earlier notices remain the trail.\n\n"
+    "- 2026-01-01 — [One](https://dev.to/u/one) — tag\n"
+    "- 2026-01-03 — [Three](https://dev.to/u/three) — tag\n\n"
+    "**Conversations (biggest first, reader comments):**\n\n"
+    "- [One](https://dev.to/u/one) — 2 reader comments\n")
+
+ARTICLES = [
+    {"title": "One", "url": "https://dev.to/u/one", "published": True,
+     "published_at": "2026-01-01T00:00:00Z", "tag_list": ["tag"]},
+    {"title": "Two", "url": "https://dev.to/u/two", "published": True,
+     "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag", "other"]},
+    {"title": "Three", "url": "https://dev.to/u/three", "published": True,
+     "published_at": "2026-01-03T00:00:00Z", "tag_list": ["tag"]},
+    {"title": "Draft", "url": "https://dev.to/u/draft", "published": False,
+     "published_at": "2026-01-04T00:00:00Z", "tag_list": ["tag"]},
+]
+
+COUNTS = {"threads": 1, "total": 3, "reader": 2, "people": 1,
+          "first": 1, "three": 1}
+
+
+def test_missing_post_is_added_in_date_order():
+    # Mutation: append instead of sort -> Two lands after Three.
+    text, added = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    assert added == 1
+    assert text.index("[One]") < text.index("[Two]") < text.index("[Three]")
+
+
+def test_unpublished_article_is_not_listed():
+    # Mutation: drop the published filter -> Draft appears in the list.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    assert "Draft" not in text
+
+
+def test_listed_posts_are_not_duplicated():
+    # Mutation: re-append every post instead of only the missing ones.
+    text, added = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    assert added == 1
+    assert text.count("[One](https://dev.to/u/one)") == 2  # list line and conversation line
+
+
+def test_conversation_section_is_unchanged():
+    # Mutation: rebuild the whole body from data -> the conversation list is lost.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    assert (PAGE.split("**Conversations")[1]
+            == text.split("**Conversations")[1])
+
+
+def test_notice_is_prepended_with_account_counts():
+    # Mutation: state the counts from the page instead of the account.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    head = text.split("Correction, older")[0]
+    assert "**3 published posts and 3 distinct titles**" in head
+    assert "1 of these posts carry a conversation: 3 comments in total, 2 of them from other authors, 1 different people" in head
+
+
+def test_older_notice_trail_is_kept():
+    # Mutation: replace the notice block instead of prepending.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05")
+    assert "Correction, older" in text
+
+
+def test_page_without_list_is_refused():
+    # Mutation: fall back to appending at the end -> the page is silently reshaped.
+    try:
+        refresh.rebuild("no list here\n", ARTICLES, COUNTS, "2026-01-05")
+    except ValueError:
+        return
+    raise AssertionError("a page with no post list must be refused")
+
+
+def test_front_matter_page_keeps_its_front_matter_first():
+    # Mutation: always prepend the notice -> it lands above the title.
+    page = '---\ntitle: "Every post"\n---\n\n- 2026-01-01 — [One](https://dev.to/u/one) — tag\n'
+    text, _ = refresh.rebuild(page, ARTICLES, COUNTS, "2026-01-05")
+    assert text.startswith('---\ntitle: "Every post"\n---\n\n> **Correction')
+
+
+def test_self_test_fixture_passes():
+    # Mutation: break any check inside the tool's own fixture.
+    assert refresh._self_test() == 0
