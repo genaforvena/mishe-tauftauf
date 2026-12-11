@@ -34,7 +34,7 @@ WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 STREAM_SUFFIX = ".prompt.out.jsonl"
 MIN_OVERFLOWS = 2
-LONG_WAKE_S = 25 * 60  # ten minutes before the common 35-minute engine hard cap
+LONG_WAKE_S = 25 * 60  # fixed early warning; routed candidates have different hard caps
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
