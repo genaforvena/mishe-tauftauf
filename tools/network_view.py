@@ -1664,14 +1664,16 @@ def tcp_retrans_line(now=None):
     for prev, cur in zip(sel, sel[1:]):
         if cur["uptime_s"] < prev["uptime_s"]:  # the router rebooted: counters restarted from zero
             start = cur
+        elif cur["tcp"]["out_segs"] < prev["tcp"]["out_segs"]:  # a counter went backwards: not a step
+            start = cur
     end = sel[-1]
     span = end["ts"] - start["ts"]
     if span < 600:
-        return "UNKNOWN (under 10 min of TCP counters since the last router boot)"
+        return "UNKNOWN (under 10 min of TCP counters since the last router boot or counter reset)"
     outs = end["tcp"]["out_segs"] - start["tcp"]["out_segs"]
     retrans = end["tcp"]["retrans_segs"] - start["tcp"]["retrans_segs"]
     if outs <= 0 or retrans < 0:
-        return "UNKNOWN (the TCP counters did not rise over the hour)"
+        return "UNKNOWN (the TCP counters did not rise over the last hour)"
     share = 100.0 * retrans / (outs + retrans)
     ago = now - end["ts"]
     stale = "  STALE" if ago > STALE_ROUTER_S else ""

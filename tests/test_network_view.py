@@ -675,6 +675,18 @@ def test_tcp_retrans_restarts_after_a_reboot(tmp_path, monkeypatch):
     assert "67% of TCP segments sent" in view.tcp_retrans_line(now)
 
 
+def test_tcp_retrans_restarts_when_a_counter_goes_backwards(tmp_path, monkeypatch):
+    # The probe once recorded the wrong columns; a counter that falls without a reboot is a
+    # producer restart, and the span after it must not be differenced against the old scale.
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 100000, 118000000, 96000000),
+                                         _tcp_read(now - 1200, 100100, 96000000, 700000),
+                                         _tcp_read(now, 101300, 96600000, 700400)])
+    line = view.tcp_retrans_line(now)
+    # after the reset: 600000 out, 400 retransmissions
+    assert "0% of TCP segments sent in the last 20 min" in line
+
+
 def test_tcp_retrans_is_unknown_without_the_counters(tmp_path, monkeypatch):
     now = 1_000_000.0
     _write_reads(tmp_path, monkeypatch, [_uplink_read(now - 1800, 100000, 1000),

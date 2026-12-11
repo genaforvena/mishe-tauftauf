@@ -202,8 +202,11 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   row's `tcp` field). A WAN link can report zero errors while most of what TCP sends is sent again,
   so this is the number that separates "the cable is fine" from "the path is fine". The share is
   `retrans / (out + retrans)` over the counter steps between the first and last read in the hour (a
-  reboot restarts the span). UNKNOWN with fewer than two reads in the hour, under 10 minutes of
-  counters since a reboot, or counters that did not rise; STALE past 15 minutes.
+  reboot restarts the span, and so does any counter that goes backwards, e.g. after a probe change).
+  The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
+  positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
+  two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did
+  not rise; STALE past 15 minutes.
 - `HOST BUSY` reports how busy this machine was when the newest probe ran: the kernel's CPU and
   disk/IO pressure (the share of time tasks waited, from `/proc/pressure`, as in `network-probe`
   0.2.0 rows). When CPU waiting is 50% or more and the best web check took over 1.5 s, it adds
