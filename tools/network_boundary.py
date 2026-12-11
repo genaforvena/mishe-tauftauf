@@ -368,18 +368,20 @@ def decode_router_tcp(lines):
     """TCP segments sent and retransmitted from the router's ``/proc/net/snmp`` read: {"out_segs",
     "retrans_segs"}, or None when absent.
 
-    Both are the kernel's cumulative counters since the router booted; a missing or unparsable
-    counter stays None, never zero, so an unread section cannot look like a lossless link.
+    The probe sends the ``Tcp:`` header row and the value row as they are; columns are matched by
+    header name, never by position, because the header's own ``Tcp:`` field is column 1 and a
+    positional read silently shifts every counter by one. Both are the kernel's cumulative counters
+    since the router booted; a missing or unparsable counter stays None, never zero, so an unread
+    section cannot look like a lossless link.
     """
-    fields = {}
-    for line in lines:
-        parts = line.split()
-        if len(parts) == 2 and parts[1].isdigit():
-            fields[parts[0]] = int(parts[1])
-    out, retrans = fields.get("out_segs"), fields.get("retrans_segs")
-    if out is None or retrans is None:
+    rows = [line.split()[1:] for line in lines if line.split()[:1] == ["Tcp:"]]
+    if len(rows) != 2 or len(rows[0]) != len(rows[1]):
         return None
-    return {"out_segs": out, "retrans_segs": retrans}
+    fields = dict(zip(rows[0], rows[1]))
+    out, retrans = fields.get("OutSegs"), fields.get("RetransSegs")
+    if out is None or retrans is None or not out.isdigit() or not retrans.isdigit():
+        return None
+    return {"out_segs": int(out), "retrans_segs": int(retrans)}
 
 
 def decode_wan_link(lines):

@@ -121,15 +121,27 @@ def test_uplink_unknown_without_links_section():
 
 
 
-def test_tcp_counters_are_read_as_numbers():
-    body = nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs 117973551\nretrans_segs 95654649\nPHY\n"))
-    assert body["tcp"] == {"out_segs": 117973551, "retrans_segs": 95654649}
+TCP_HEADER = ("Tcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails "
+              "EstabResets CurrEstab InSegs OutSegs RetransSegs InErrs OutRsts InCsumErrors")
+
+
+def _tcp(header, values):
+    return SAMPLE.replace("PHY\n", f"TCP\n{header}\nTcp: {values}\nPHY\n")
+
+
+def test_tcp_counters_are_read_by_header_name():
+    # OutSegs is column 11 of the value row and RetransSegs column 12: a positional read shifted by
+    # the header's own "Tcp:" field recorded InSegs and OutSegs instead (the 2026-12-11 false 53-81%).
+    body = nr.parse(_tcp(TCP_HEADER, "1 200 120000 -1 1401058 32469 63220 14226 97 118858859 96676953 699001 734 2771563 261"))
+    assert body["tcp"] == {"out_segs": 96676953, "retrans_segs": 699001}
 
 
 def test_tcp_unknown_not_zero_when_a_counter_is_missing():
     assert nr.parse(SAMPLE)["tcp"] is None
-    assert nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs 100\nPHY\n"))["tcp"] is None
-    assert nr.parse(SAMPLE.replace("PHY\n", "TCP\nout_segs x\nretrans_segs 5\nPHY\n"))["tcp"] is None
+    assert nr.parse(_tcp(TCP_HEADER, "1 200"))["tcp"] is None
+    no_retrans = TCP_HEADER.replace(" RetransSegs", "")
+    assert nr.parse(_tcp(no_retrans, "1 200 120000 -1 1 2 3 4 5 6 7"))["tcp"] is None
+    assert nr.parse(_tcp(TCP_HEADER, "1 200 120000 -1 1 2 3 4 5 6 x 7"))["tcp"] is None
 
 
 def test_router_load_and_free_ram_are_read_from_the_same_pass():
