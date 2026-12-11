@@ -494,3 +494,13 @@ def test_root_writers_are_unmeasured_without_any_attribution():
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
     assert code == 2
     assert "root writers: unmeasured (no probe carried a write attribution)" in lines[0]
+
+
+def test_reclaim_bracket_without_counters_is_missing_baseline_not_reset():
+    # 2026-12-11: the probe gained vmstat counters mid-window; the old bracketing row has
+    # none, so the reading is a missing baseline, not a kernel counter going backwards.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10), _swap(NOW - 5, pgscan_direct=100)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across band: unmeasured (no vmstat baseline in the bracketing sample)" in lines[0]
+    assert "counter reset" not in lines[0]

@@ -195,6 +195,10 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
         return "; reclaim across band: unmeasured (samples carry no vmstat counters)"
     d = _vmstat_delta(left[-1], newest)
     if not d:
+        # 2026-12-11: right after the probe gained these counters, the bracketing sample is
+        # an older row with none; that is a missing baseline, not a kernel counter reset.
+        if not any(k in left[-1] for k in VMSTAT_KEYS):
+            return "; reclaim across band: unmeasured (no vmstat baseline in the bracketing sample)"
         return "; reclaim across band: unmeasured (counter reset)"
     span = newest["at"] - left[-1]["at"]
     labels = (("pgscan_direct", "direct scan"), ("pgsteal_direct", "direct steal"),
