@@ -774,6 +774,7 @@ fn main() -> io::Result<()> {
     let mut size: Option<u64> = None;
     let mut start: u64 = 1;
     let mut home: Option<String> = None;
+    let mut records_fd: Option<std::os::unix::io::RawFd> = None;
     // `--timings` prints opt-in phase timings to stderr (never stdout, which is
     // the contract): verification, fold, flush, the second pass and the digest.
     // Off by default so a live caller pays nothing for the clock reads.
@@ -797,15 +798,32 @@ fn main() -> io::Result<()> {
                 i += 1;
                 home = Some(args.get(i).expect("--home value").clone());
             }
+            "--records-fd" => {
+                i += 1;
+                let value = args.get(i).expect("--records-fd value");
+                records_fd = Some(value.parse().expect("--records-fd integer"));
+            }
             "--timings" => timings = true,
             _ => {}
         }
         i += 1;
     }
+    if records_fd.is_some() && home.is_none() {
+        eprintln!("--records-fd needs --home");
+        std::process::exit(2);
+    }
     // `--home SITE` turns on record verification: every entry, including the ones
     // the fold prunes, is verified in this one pass through the `mishe-records`
     // library. Without it the fold is the pure function of the framed entries.
-    let mut pass = home.as_deref().map(|home| mishe_records::Pass::open(home, false));
+    // `--records-fd N` hands the pass a records directory the caller already
+    // holds; the pass validates it (check_pass_directory) instead of re-opening.
+    let mut pass = home.as_deref().map(|home| {
+        let mut pass = mishe_records::Pass::open(home, false);
+        if let Some(fd) = records_fd {
+            pass.set_records_fd(fd);
+        }
+        pass
+    });
     // The decision split the caller used to read from the records child's
     // drain: V verified, N newly verified, S skipped (no record reference).
     let mut decisions = [0usize; 3];
