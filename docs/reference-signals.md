@@ -52,9 +52,10 @@ This plant also declares two site-specific readings for load headroom:
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
 `/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
 `MemAvailable` (the kernel's estimate of memory available to new work without
-swapping) is below 6 GB or IO PSI `some avg10` is above 15 (the percentage of
-the last ten seconds when at least one task was stalled waiting for I/O), with memory PSI
-reported beside them but not tripping on its own. A reading it cannot take is
+swapping) is below 6 GB, IO PSI `some avg10` is above 15 (the percentage of
+the last ten seconds when at least one task was stalled waiting for I/O), or memory PSI
+`some avg10` is at or above 10 (stalled on memory reclaim; added 2026-12-11 after a
+Qwen4 load reached 10.05 with 3.9 GB available). A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
 unreadable one. When the initial reading is RED and a process sample is
 available, it samples per-process block I/O from `/proc/<pid>/io` for a few

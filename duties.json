@@ -658,7 +658,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "host headroom for one more large load: MemAvailable below 6 GB or IO PSI some avg10 above 15 is RED, memory PSI is reported only, an unreadable /proc reading is UNKNOWN. Added 2026-12-10 after the Qwen trial tripped the host guard twice with memory PSI near 0; the trip signal was available memory and IO pressure from streaming experts off the SSD"
+      "covers": "host headroom for one more large load: MemAvailable below 6 GB, IO PSI some avg10 above 15 or memory PSI some avg10 at or above 10 is RED, an unreadable /proc reading is UNKNOWN. Added 2026-12-10 after the Qwen trial tripped the host guard twice with memory PSI near 0; the trip signal was available memory and IO pressure from streaming experts off the SSD. Memory PSI became a trip on 2026-12-11 after the bounded Qwen4 retry reached 10.05 with only 3.9 GB available"
     },
     {
       "name": "inotify-headroom",
