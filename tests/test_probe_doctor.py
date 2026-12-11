@@ -31,6 +31,16 @@ def test_inactive_probe_is_red(tmp_path):
     problems = rp.probe_problems(home, unit_dir, now=NOW, fields=_fields(unit_dir, state="failed"))
     assert any("ActiveState=failed" in p for p in problems)
 
+def test_condition_skipped_probe_names_the_cause(tmp_path):
+    # 2026-12-11: the containment condition held the peer probes at boot and systemd never retried them,
+    # so the bare ActiveState line left the real cause to be rediscovered from journals.
+    home, unit_dir = _site(tmp_path)
+    fields = {**_fields(unit_dir, state="inactive"), "ConditionResult": "no"}
+    problems = rp.probe_problems(home, unit_dir, now=NOW, fields=fields)
+    assert any("skipped by its condition and never restarted" in p for p in problems)
+    met = {**_fields(unit_dir, state="inactive"), "ConditionResult": "yes"}
+    assert not any("skipped by its condition" in p for p in rp.probe_problems(home, unit_dir, now=NOW, fields=met))
+
 
 def test_transient_fragment_is_red_when_installed_unit_exists(tmp_path):
     home, unit_dir = _site(tmp_path)

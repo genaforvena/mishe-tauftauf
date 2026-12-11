@@ -473,7 +473,8 @@ def dual_probe_unit(prefix="mishe"):
 
 def _probe_fields(timeout=30, prefix="mishe"):
     """Dual-probe show; the observer passes the budget left, so 30 s is only the standalone ceiling."""
-    out = subprocess.check_output(["systemctl", "--user", "show", dual_probe_unit(prefix), "-p", "FragmentPath", "-p", "ActiveState"],
+    out = subprocess.check_output(["systemctl", "--user", "show", dual_probe_unit(prefix),
+                                   "-p", "FragmentPath", "-p", "ActiveState", "-p", "ConditionResult"],
                                   text=True, timeout=timeout)
     return release_boundary.unit_fields(out)
 
@@ -535,6 +536,11 @@ def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None,
         return problems + [f"root-fs probe: systemctl unreadable ({type(exc).__name__})"]
     if fields.get("ActiveState") != "active":
         problems.append(f"root-fs probe: {unit} ActiveState={fields.get('ActiveState', 'UNKNOWN')}")
+    if fields.get("ConditionResult") == "no" and fields.get("ActiveState") in ("inactive", "failed"):
+        # systemd never retries a unit its condition skipped, even with Restart=always: the containment
+        # condition held it at boot and nothing restarted it after the latch cleared (2026-12-11: the tgft,
+        # rtail and nginx2root probes stayed dead from 10:43Z, so their doctors ran RED for hours).
+        problems.append(f"root-fs probe: {unit} skipped by its condition and never restarted")
     if durable.is_file() and fields.get("FragmentPath") != str(durable):
         problems.append(f"root-fs probe: loaded fragment {fields.get('FragmentPath', 'UNKNOWN')!r} is not the installed unit")
     now = time.time() if now is None else now
