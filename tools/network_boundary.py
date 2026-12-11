@@ -153,9 +153,14 @@ def decode_wifi_radio(lines):
 
 
 def utc_epoch(stamp):
-    """'2026-11-10T09:49:30Z' -> epoch seconds."""
+    """'2026-11-10T09:49:30Z' or '2026-11-10T09:49Z' -> epoch seconds."""
     import calendar
-    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%MZ"):
+        try:
+            return calendar.timegm(time.strptime(stamp, fmt))
+        except (TypeError, ValueError):
+            continue
+    raise ValueError(f"unreadable UTC stamp: {stamp!r}")
 
 
 def is_down(verdict_text):
@@ -694,6 +699,32 @@ def decode_ping(stdout, returncode):
         "avg_ms": float(rtt.group(2)),
         "max_ms": float(rtt.group(3)),
     }
+
+ENDPOINT_TARGET_LINE = re.compile(r"^@@TARGET (\S+)$", re.MULTILINE)
+
+
+def decode_endpoint_pings(stdout, packets):
+    """Endpoint round trips from the router's per-target eth0 ping blocks.
+
+    The producer's remote prints "@@TARGET <ip>" before each `ping -I eth0` summary.
+    Returns [{target, avg_ms, loss, packets}] with avg_ms None when a target did not
+    answer (100% loss or no round-trip line) — the shape the window's PAPERVPN END
+    line reads. ValueError when no target block is present at all.
+    """
+    marks = list(ENDPOINT_TARGET_LINE.finditer(stdout))
+    if not marks:
+        raise ValueError("no endpoint target blocks in router output")
+    out = []
+    for i, mark in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(stdout)
+        decoded = decode_ping(stdout[mark.end():end], 0)
+        out.append({
+            "target": mark.group(1),
+            "avg_ms": decoded.get("avg_ms"),
+            "loss": decoded.get("loss_pct"),
+            "packets": packets,
+        })
+    return out
 
 
 STEADY_FIELDS = ("steady_loss_pct", "steady_avg_ms", "steady_max_ms")

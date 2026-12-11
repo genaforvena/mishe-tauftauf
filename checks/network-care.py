@@ -9,6 +9,7 @@
   load      the router's own load/free-RAM self-limit is not breached for long
   devices   the named household devices answer their own pings (network/devices.jsonl)
   probe     the newest network-probe row is fresh and carries the 0.2.0 host block (cpu/io pressure)
+  endpoint the newest router eth0 round trip per PaperVPN endpoint (network/endpoint-rtt.jsonl) is fresh
 
 Exit: 0 GREEN, 2 RED (the window is missing/wrong, or the mind has gone quiet), 3 UNKNOWN
 (tmux or git cannot be read).  Nothing here holds a signal GREEN by hand.
@@ -664,9 +665,67 @@ def probe(home):
     return code
 
 
+ENDPOINT_MAX_AGE_S = 3 * 3600  # the window's own bound; the producer runs every 2 h
+
+
+def endpoint_state(rows, now):
+    """Judge the newest router eth0 round trip per PaperVPN endpoint.
+
+    Row shape: {"at", "target", "from", "avg_ms", "loss", "packets"}. Returns
+    (code, message): 0 GREEN when the newest batch (the latest stamp in the log)
+    is fresh (under ENDPOINT_MAX_AGE_S) and every target in it answered; 3
+    UNKNOWN when there is no readable row, the newest batch is stale, or a
+    target in it did not answer. Judging only the newest batch matters after
+    an endpoint rotation: the retired address stops being written, and holding
+    its last reading against us would keep this UNKNOWN forever. Rows whose
+    stamp cannot be read are skipped. Never RED: a lost endpoint is a
+    connectivity fact the window prints, not a detector fault.
+    """
+    timed = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            ts = nb.utc_epoch(row["at"])
+            target = row["target"]
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not isinstance(target, str) or not target:
+            continue
+        timed.append((ts, target, row))
+    if not timed:
+        return 3, "network-care: no endpoint round-trip reading yet (UNKNOWN)"
+    newest_ts = max(ts for ts, _, _ in timed)
+    aged = now - newest_ts
+    if aged > ENDPOINT_MAX_AGE_S or aged < -300:
+        return 3, f"network-care: endpoint UNKNOWN (newest reading {aged / 3600:.1f} h old)"
+    parts = []
+    problems = []
+    for ts, target, row in sorted((t for t in timed if t[0] == newest_ts), key=lambda t: t[1]):
+        avg = row.get("avg_ms")
+        if not isinstance(avg, (int, float)) or isinstance(avg, bool):
+            problems.append(f"{target} no answer")
+            continue
+        loss = row.get("loss")
+        loss_txt = f"{loss:g}% loss" if isinstance(loss, (int, float)) and not isinstance(loss, bool) else "loss UNKNOWN"
+        parts.append(f"{target} {avg:g} ms, {loss_txt}")
+    if problems:
+        return 3, "network-care: endpoint UNKNOWN (" + "; ".join(problems) + ")"
+    return 0, "network-care: endpoint GREEN (" + "; ".join(parts) + ")"
+
+
+def endpoint(home):
+    rows = router_readings(home, "endpoint-rtt.jsonl")
+    if rows is None:
+        return 3
+    code, message = endpoint_state(rows, time.time())
+    print(message, file=sys.stderr if code else sys.stdout)
+    return code
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("what", choices=("window", "progress", "uplink", "vpn", "wifi", "load", "devices", "probe"))
+    ap.add_argument("what", choices=("window", "progress", "uplink", "vpn", "wifi", "load", "devices", "probe", "endpoint"))
     ap.add_argument("--home", type=Path, required=True)
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--session", default="plants")
@@ -683,6 +742,8 @@ def main():
         return devices(a.home)
     if a.what == "probe":
         return probe(a.home)
+    if a.what == "endpoint":
+        return endpoint(a.home)
     return window(a.session, a.home, a.repo) if a.what == "window" else progress(a.home, a.repo)
 
 

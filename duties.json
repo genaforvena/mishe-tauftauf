@@ -1744,6 +1744,51 @@
       "replaces": []
     },
     {
+      "name": "network-endpoint-rtt",
+      "command": [
+        "{python}",
+        "{repo}/tools/network_endpoint_rtt.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 7200,
+      "timeout": 90,
+      "max_age": 12600,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "network",
+      "covers": "the PaperVPN endpoint round trip (rows in network/endpoint-rtt.jsonl): one read-only router eth0 ping pass every 2 h to each sing-box outbound server IP read from the router config; UNKNOWN when ssh fails or the output is unreadable, RED only when the duty itself cannot run",
+      "replaces": []
+    },
+    {
+      "name": "network-endpoint",
+      "command": [
+        "{python}",
+        "{repo}/checks/network-care.py",
+        "endpoint",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "network",
+      "covers": "the newest endpoint round-trip batch in network/endpoint-rtt.jsonl: GREEN when the newest stamp is under 3 h old and every target in that batch answered; UNKNOWN when there is no readable row, the newest batch is stale, or a target in it did not answer; never RED from this detector",
+      "replaces": []
+    },
+    {
       "name": "network-progress",
       "command": [
         "{python}",
