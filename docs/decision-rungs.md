@@ -162,9 +162,10 @@ later outcome. `checks/commit-risk-escalation-evidence.py` reports how many esca
 are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
 uncalibrated, and a row without the proposal cannot be paired.
 
-Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). On 2026-12-11, of 17 paired rows, 13
-matched the offered answer and four did not, at offered confidences 0.27, 0.16, 0.56 and 0.31. A handful of pairings by a few minds is a small
-sample to keep growing, not calibration.
+Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). The live count is the pairing line in
+`checks/commit-risk-escalation-evidence.py`, which reads the ledger rather than repeating a copy here: of 17 paired rows, 14 matched the offered
+answer and three did not, at offered confidences 0.16, 0.27 and 0.56. A handful of pairings by a few minds is a small sample to keep growing, not
+calibration.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
