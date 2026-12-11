@@ -285,7 +285,7 @@ def capacity_cause(row):
         return f"memory_full={memory:g}>=5"
     if io >= 40:
         return f"io_full={io:g}>=40"
-    return "sustained overload"
+    return "recovery hold: awaiting stable clear"
 
 
 

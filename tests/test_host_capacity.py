@@ -215,6 +215,15 @@ def test_capacity_cause_absent_on_normal_and_unknown():
     assert host.capacity_cause({"state": "UNKNOWN"}) is None
 
 
+def test_capacity_cause_names_hysteresis_hold_below_current_overload_cuts():
+    row = host.decide(None, sample(memory=30), now=100)
+    recovered = sample(memory=3)
+    recovered["io_full"] = 23
+    row = host.decide(row, recovered, now=110)
+    assert row["state"] == "LIMITED"
+    assert host.capacity_cause(row) == "recovery hold: awaiting stable clear"
+
+
 def test_guard_output_carries_the_capacity_cause(tmp_path):
     row = host.decide(None, sample(memory=48.7), now=100)
     recovery.save(tmp_path / "host-capacity.json", row)
