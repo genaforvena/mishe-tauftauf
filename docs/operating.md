@@ -251,6 +251,9 @@ boot-guard hold survive both and resume only through `hold off`.
   can be read against reclaim thrashing and refaults, not only against swap
   volume. They are whole-machine cumulative values: difference two samples, and
   treat a key the kernel does not export as UNKNOWN for that interval, never 0.
+  A bracketing sample from before a counter existed is a missing baseline,
+  printed `unmeasured (no vmstat baseline in the bracketing sample)`;
+  `counter reset` is kept for samples that carry counters at both ends.
   Added 2026-12-11 after the 233 stalls >= 5 s in 24 h showed a median
   3.6 pages/s of swap-in in the 30 s before each, too little for swap volume
   alone to explain them.
