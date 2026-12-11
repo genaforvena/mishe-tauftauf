@@ -1757,6 +1757,24 @@ def test_supply_band_night_hours_are_the_printed_ones():
         assert mt._supply_band("2026-11-13T%s:00Z" % hour, None) == want
     assert mt.NIGHT_WINDOW != mt.CAMERA_SUPPLY_NIGHT
 
+def test_camera_supply_names_a_short_day_band_beside_a_worse_night(tmp_path):
+    # 70% day is above the 50% gap threshold, but most of its frames were still lost; it
+    # must not read as healthy beside a 10% night band.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 3), living=(10, 0),
+                       bedroom_night=(10, 9))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (night) captured" in line       # below the threshold: the standing gap
+    assert "day bands short of 75%: bedroom (day) captured" in line
+
+
+def test_camera_supply_does_not_name_a_healthy_day_band(tmp_path):
+    # 80% day is above the day ceiling: nothing to add beside the night gap.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 2), living=(10, 0),
+                       bedroom_night=(10, 9))
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (day) 80%" in line
+    assert "day bands short of" not in line
+
 
 def test_camera_supply_recent_line_shows_a_short_term_gap_separately(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))

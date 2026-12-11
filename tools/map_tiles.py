@@ -69,6 +69,7 @@ CAMERA_SUPPLY_RECENT_WINDOW_S = 24 * 3600
 CAMERA_SUPPLY_RECENT_MIN_HOURS = 12  # at least half a day of rows before showing a 24h share
 CAMERA_SUPPLY_GAP_PCT = 50    # a room that delivered fewer than half its expected captures is named
 CAMERA_SUPPLY_NIGHT = (22, 9)  # the band split; not the map's night prior window (21-05Z)
+CAMERA_SUPPLY_DAY_GAP_PCT = 75  # a day-band share below this is named even though the night band is worse
 CAMERA_SUPPLY_TAIL_BYTES = 512 * 1024  # a week of rows is ~112 KiB; four times that, never the whole store
 AUDIO_SPEECH = frozenset(("HINT", "NO_HINT"))  # NO_HINT = speech heard, no hint word
 
@@ -1981,6 +1982,7 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
         coverage = "; %d hours read" % info
     parts = []
     gaps = []
+    short = []
     for key in sorted(supply, key=str):
         cap, exp, lost_un, lost_bl = supply[key]
         pct = 100 * cap // exp if exp else 0
@@ -1995,16 +1997,30 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
                 reasons.append("%d blind" % lost_bl)
             summary += " (%s)" % " + ".join(reasons)
         parts.append(summary)
-        if exp and pct < CAMERA_SUPPLY_GAP_PCT:
+        if not exp:
+            continue
+        if pct < CAMERA_SUPPLY_GAP_PCT:
             gaps.append((label, pct, cap, exp, lost_un, lost_bl))
+        elif band == "day" and pct < CAMERA_SUPPLY_DAY_GAP_PCT:
+            # A day band above the shared threshold is not the standing gap the night
+            # band is, but most of its frames were still lost; naming it keeps a
+            # 70% day share from reading as healthy beside a 15% night share.
+            short.append((label, pct, cap, exp, lost_un, lost_bl))
+    short_text = ""
+    if short:
+        short_text = "; day bands short of %d%%: %s" % (
+            CAMERA_SUPPLY_DAY_GAP_PCT,
+            "; ".join("%s captured %d of %d (%d%%)%s" % (
+                label, cap, exp, pct, _lost_text(lost_un, lost_bl))
+                for label, pct, cap, exp, lost_un, lost_bl in short))
     if not gaps:
-        return "%s: %s of expected frames; every room above the %d%% threshold%s" % (
-            prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, coverage)
+        return "%s: %s of expected frames; every room above the %d%% threshold%s%s" % (
+            prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, coverage, short_text)
     named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (
         label, cap, exp, pct, _lost_text(lost_un, lost_bl))
         for label, pct, cap, exp, lost_un, lost_bl in gaps)
-    return "%s: %s — a standing gap, not one failed attempt; %s%s" % (
-        prefix, named, ", ".join(parts), coverage)
+    return "%s: %s — a standing gap, not one failed attempt; %s%s%s" % (
+        prefix, named, ", ".join(parts), coverage, short_text)
 
 
 def camera_supply_line(site, now):
