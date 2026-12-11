@@ -104,6 +104,18 @@ def test_consecutive_duplicate_tool_output_fails_and_distinct_outputs_pass():
     assert check.lint(distinct) == []
 
 
+def test_two_silent_commands_are_not_a_repeated_result():
+    # wake-health-1797023380817860112: `cp -a` then `sed -i` both printed nothing, so both rendered
+    # as the empty-output placeholder. They are different calls with empty results; a real repeated
+    # result (with content) between tool-call lines still fails.
+    silent = ('[tool bash] cp -a /tmp/a /tmp/b\n[tool output] [no output]\n'
+              '[tool bash] sed -i /x/d /tmp/b/u.json\n[tool output] [no output]\n')
+    assert check.lint(silent) == []
+    assert any("consecutive duplicate tool output" in p for p in check.lint(
+        '[tool output] [no output]\n[tool read] path: /x\n[tool output] listing\nfile-a\n'
+        '[tool output] listing\nfile-a\n'))
+
+
 def test_identical_output_after_the_mind_spoke_is_not_a_renderer_repeat():
     # wake-genome-1794943237051468667: the mind read one file three times, so the pane printed the same
     # result again with the agent's own words between. The renderer collapsed only the adjacent repeats it

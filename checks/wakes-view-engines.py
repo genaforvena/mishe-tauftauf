@@ -54,6 +54,9 @@ KNOWN_KINDS = frozenset({
 })
 BOOKKEEPING = re.compile(r'^(UNKNOWN event |\[)?(turn_start|turn_end|message_start|session|tool_stream_update|thinking_level_changed)(?=$|[\s;}\]])')
 TOOL_LABELS = ('[tool output]', '[tool error]')
+# A command that prints nothing renders as this placeholder. Two silent commands in a row are
+# two different calls with empty results (cp, rm, sed -i), not one result printed twice.
+EMPTY_OUTPUT = ('[tool output] [no output]',)
 # A renderer label is a bracketed word ([assistant], [tool bash], [agent_end]); a JSON array opener such as "[" or "[1," is content.
 # Only these labels are emitted by the stream renderer. Tool output can contain
 # its own bracketed labels (for example browser output's [eval] and [act ok]);
@@ -274,6 +277,7 @@ def lint(text: str) -> list[str]:
     for (start_a, before), (start_b, after) in zip(blocks, blocks[1:]):
         between = lines[start_a + len(before):start_b]
         if ('\n'.join(after) == '\n'.join(before) and before[0].strip()
+                and tuple(before) != EMPTY_OUTPUT
                 and all(line.startswith('[tool ') and not line.startswith(TOOL_LABELS) for line in between)):
             problems.append('consecutive duplicate tool output: ' + before[0][:60])
     return problems
