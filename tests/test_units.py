@@ -294,6 +294,14 @@ def test_doctor_plain_missing_when_the_file_is_absent(cfg):
     assert "mishe-wake@.service: missing" in problems
     assert not any("foreign-generated" in p for p in problems)
 
+def test_doctor_start_limit_covers_the_pin_parse_not_just_a_quiet_run(cfg):
+    import re
+    # Measured 2026-12-11: a GREEN run used ~9 s CPU but took 106 s wall on a loaded host and was
+    # killed at 120 s; the pin parse alone is ~13 s. The limit must be minutes, not the old 120 s.
+    svc = units.render(cfg, ROLES)["mishe-doctor.service"]
+    limit = int(re.search(r"TimeoutStartSec=(\d+)", svc).group(1))
+    assert limit == units.DOCTOR_TIMEOUT and limit >= 300
+
 
 def test_a_failed_unit_write_leaves_the_installed_unit_intact(cfg, monkeypatch):
     calls = []

@@ -26,6 +26,13 @@ from .early_floor import FLOOR_BYTES
 MARKER = "# mishe-generated: observation runtime (edit nothing here; run `mishe sync`)"
 WAKE_TIMEOUT = 1800
 SLACK = 300
+# Doctor is a read-only comparison, but it parses the pin's whole package for import
+# problems (~13 s measured on the live 2636-file pin) and reads the unit dir and every
+# release under it. A 120 s start limit killed it mid-GREEN on a loaded host
+# (2026-12-11 06:46Z, 22 timeouts in 7 days while each run used ~9 s CPU), and the
+# kill is recorded as a failure; the deadline must leave room for that parse plus the
+# host's contention, not just the quiet-host 10 s.
+DOCTOR_TIMEOUT = 300
 # Roles whose path triggers are coalesced: a burst of signal writes waits this many seconds, then starts
 # the wake once. Keep the window such that window + wake runtime leaves at most StartLimitBurst-1 starts
 # per StartLimitIntervalUSec (the host drop-in allows 3 per 5 min). Senses is the measured offender;
@@ -309,7 +316,7 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         f"[Unit]\nDescription=Mishe doctor\n{failed}",
         # Unbuffered so a run killed by TimeoutStartSec keeps the lines it already printed in the journal.
         "[Service]\nType=oneshot\n" + _env(cfg) + "Environment=PYTHONUNBUFFERED=1\n"
-        + f"ExecStart={_cmd(cfg, 'doctor', *_self_args(cfg))}\nTimeoutStartSec=120\n")
+        + f"ExecStart={_cmd(cfg, 'doctor', *_self_args(cfg))}\nTimeoutStartSec={DOCTOR_TIMEOUT}\n")
     files[f"{p}-doctor.timer"] = _file(
         "[Unit]\nDescription=Run the Mishe doctor",
         f"[Timer]\nOnBootSec=60\nOnUnitActiveSec={cfg.doctor_every}\nAccuracySec=10s\nUnit={p}-doctor.service",
