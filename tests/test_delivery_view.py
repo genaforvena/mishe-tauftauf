@@ -52,6 +52,25 @@ def test_stages_is_none_where_the_record_does_not_permit_the_measure():
     assert s["checked_to_live_s"] == 1700.0
 
 
+def test_a_declared_non_promotion_record_is_skipped_not_unreadable(tmp_path):
+    """A reviewer's finding lives in work/releases with recorded_at and no created_at.
+
+    Counting it unreadable made the wrong-pin failure line read UNKNOWN (2026-12-11);
+    pin-delivery already skips a non-promotion ``kind``, so the view follows the same
+    declaration. A promotion record with no creation time stays unreadable.
+    """
+    home = home_with(tmp_path, [record()])
+    releases = home / "work" / "releases"
+    (releases / "observation.json").write_text(json.dumps(
+        {"kind": "review-observation", "reviewer_role": "docs", "recorded_at": 900.0}), encoding="utf-8")
+    records, unreadable = view.load_records(home)
+    assert len(records) == 1 and unreadable == 0
+    (releases / "torn-promotion.json").write_text(json.dumps({"kind": "promotion", "sha": "a" * 40}),
+                                                 encoding="utf-8")
+    records, unreadable = view.load_records(home)
+    assert len(records) == 1 and unreadable == 1
+
+
 def test_review_result_time_uses_only_a_merged_result_after_delivery(tmp_path):
     row = record(delivered_at=2700.0, reviewed_at=None)
     results = tmp_path / "work" / "reviews"

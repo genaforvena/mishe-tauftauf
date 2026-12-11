@@ -158,6 +158,15 @@ def git(repo: Path, *args: str, timeout: float = 30.0) -> tuple[int, str]:
 
 
 def load_records(home: Path) -> tuple[list[dict], int]:
+    """Orderable promotion records, and how many files could not be read as one.
+
+    ``work/releases`` also holds reviewer findings written as ``{"kind":
+    "review-observation", ...}`` with ``recorded_at`` and no ``created_at``. A record
+    that declares a non-promotion ``kind`` is skipped by what it says it is, the same
+    rule ``checks/pin-delivery.py`` follows: counting it unreadable made the wrong-pin
+    failure line read UNKNOWN for a healthy record set (2026-12-11). A promotion
+    record with no usable creation time stays unreadable.
+    """
     records = []
     unreadable = 0
     for path in sorted((home / "work" / "releases").glob("*.json")):
@@ -166,7 +175,13 @@ def load_records(home: Path) -> tuple[list[dict], int]:
         except (OSError, ValueError):
             unreadable += 1
             continue
-        created_at = record.get("created_at") if isinstance(record, dict) else None
+        if not isinstance(record, dict):
+            unreadable += 1
+            continue
+        kind = record.get("kind")
+        if isinstance(kind, str) and kind and kind != "promotion":
+            continue
+        created_at = record.get("created_at")
         if (type(created_at) not in (int, float)
                 or not -sys.float_info.max <= created_at <= sys.float_info.max):
             unreadable += 1
