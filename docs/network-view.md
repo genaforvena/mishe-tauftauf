@@ -160,7 +160,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   read that supplies the device names the live `WI-FI` line shows. When at least one client moved
   across the last six good reads but a named client's rx, tx and signal stayed identical for all six,
   the line adds `unchanged over the last 6 reads (rates and signal): <names>`. That is an observation
-  only: an idle or dead device looks the same, so it is not a fault verdict.
+  only: an idle or dead device looks the same, so it is not a fault verdict. When the newest row is a
+  self-limit skip it says `UNKNOWN (no new read N s ago: skipped: …; last good listing: <count>;
+  read M s ago)`, with STALE on that listing past 15 minutes, or `no successful client listing
+  recorded` when none exists; a real failed read says `last router read failed` and shows no listing.
 - `OUTAGES`: each run of DOWN probes with its start and end, plus a trailing span line saying how many
   probe rows were read and how much time they cover (`none over the last 1440 probes in 3.4 days
   (11-14 16:57Z to 11-18 02:06Z)`). A silence of more than 15 minutes between two probe rows (the probe
