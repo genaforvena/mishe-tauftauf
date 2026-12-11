@@ -71,6 +71,17 @@ def test_night_supply_counts_unavailable_night_hours(tmp_path):
     assert cell["night"] == 16 and cell["night_unavailable"] == 8
 
 
+def test_night_supply_counts_ok_frames_without_motion_as_observed(tmp_path):
+    # household_features writes motion only from consecutive ok-frame pairs within
+    # 300 s, so an hour with ok frames but no pair has no motion number yet was
+    # observed. Count it as night supply, not as unavailable: the loss share is
+    # about frames the camera could not read, not about pair gaps.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [_row(0, 21, None), _row(0, 22, 0.9, unavailable=14)]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
+    assert cell["night"] == 2 and cell["night_unavailable"] == 1
+
+
 def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     rows = [_row(10, h, 0.9, unavailable=14) for h in range(24)]
     out = _build(tmp_path, rows)

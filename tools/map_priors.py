@@ -97,18 +97,22 @@ def _room_series(rows, camera_room):
         if not isinstance(cam, dict) or not isinstance(r.get("t"), (int, float)):
             continue
         t = dt.datetime.fromtimestamp(r["t"], dt.timezone.utc)
-        # A row without a motion number is still a night hour the camera
-        # attempted: an hour with no ok-frame pair carries no motion, and
-        # counting only motion-bearing rows made the live night counts read
-        # zero unavailable (109 of 109) while 164 of 276 night rows had every
-        # frame unavailable. So the night supply counts every camera row, and
-        # only the usable-evidence series needs a motion number.
+        # The night supply counts every camera row the store carries, because an
+        # hour with no ok-frame pair carries no motion and counting only
+        # motion-bearing rows made the live night counts read zero unavailable
+        # (109 of 109) while 164 of 276 night rows had every frame unavailable.
+        # Unavailable means no usable frame, not merely no motion number: an
+        # hour with ok frames but no consecutive pair within 300 s is observed
+        # (household_features.camera_features writes motion only from pairs),
+        # and calling it unavailable would overstate the loss. Only the
+        # usable-evidence series needs a motion number.
         n_frames = cam.get("n") or 0
+        some_frame_ok = n_frames > 0 and cam.get("unavailable", 0) < n_frames
         usable = (isinstance(cam.get("motion"), (int, float))
                   and (cam.get("unavailable", 0) < n_frames or n_frames == 0))
         if in_night(t.hour):
             night_hours += 1
-            night_unavailable += 0 if usable else 1
+            night_unavailable += 0 if some_frame_ok else 1
         if isinstance(cam.get("motion"), (int, float)):
             # The total counts hours the store carries a motion number for, as
             # before; availability decides which of them are usable evidence.
