@@ -2525,6 +2525,35 @@ def test_dm_disposition_age_one_reply_credits_one_dm(tmp_path):
     assert result["stall"] == 2
     assert result["oldest_open"] == "genome:5h15m"
 
+def test_dm_disposition_age_one_outcome_credits_one_dm(tmp_path):
+    """One wall outcome settles one turn, not every earlier DM to the target.
+
+    wall_join used to credit a target's outcome to every earlier DM of that
+    target, so two unanswered requests read dispositioned after one wall write
+    and the stall hid them.
+    """
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    digest = _write_outcome(home, "genome")
+    entries = [
+        (1, "2026-10-06T12:30:00Z", "health", "[dm] to=genome\n# first ask\n"),
+        (2, "2026-10-06T12:45:00Z", "health", "[dm] to=genome\n# second ask\n"),
+        (3, "2026-10-06T13:00:00Z", "genome",
+         f"[record] records/{digest}.json sha256={digest}\n"),
+    ]
+    (home / "chat.log").write_bytes(
+        b"".join(_tape_entry(seq, ts, src, body) for seq, ts, src, body in entries))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["wall_only"] == 1
+    # The 13:00 outcome closes only the first ask; the second stays open.
+    assert result["dispositioned"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["oldest_open"] == "genome:5h15m"
+
 
 
 def test_dm_disposition_age_missing_tape(tmp_path):

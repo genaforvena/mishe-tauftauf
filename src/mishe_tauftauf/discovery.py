@@ -5000,8 +5000,11 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
         wall_by_role.setdefault(orole, []).append(ots)
     # Each reply credits at most one DM: two requests between the same pair
     # must be answered twice, or the second reads open. dms is in tape order,
-    # so a per-pair cursor consumes replies oldest-first.
+    # so a per-pair cursor consumes replies oldest-first. A wall outcome
+    # credits at most one DM the same way: one outcome is one settled turn,
+    # however many DMs that target had open.
     reply_cursor: dict[tuple[str, str], int] = {}
+    wall_cursor: dict[str, int] = {}
     reply_n = seq_n = credit_only_n = wall_only_n = wall_cited_n = dispositioned = stall_n = 0
     ages: list[float] = []
     open_ages: list[tuple[float, str]] = []
@@ -5031,11 +5034,15 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                     break
         wall_times = wall_by_role.get(target)
         if wall_times:
-            idx = bisect.bisect_right(wall_times, ts)
-            if idx < len(wall_times):
+            w = wall_cursor.get(target, 0)
+            while w < len(wall_times) and wall_times[w] <= ts:
+                w += 1
+            if w < len(wall_times):
                 has_wall = True
-                if disp_time is None or wall_times[idx] < disp_time:
-                    disp_time = wall_times[idx]
+                if disp_time is None or wall_times[w] < disp_time:
+                    disp_time = wall_times[w]
+                w += 1
+            wall_cursor[target] = w
         if has_reply:
             reply_n += 1
         if has_seq:
