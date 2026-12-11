@@ -853,7 +853,11 @@ def publish_verdict(verdict: str, detail: str, *, signal: str = SIGNAL_NAME, cli
         print(f"pub-privacy-scan: could not publish {verdict} to the signal: "
               f"exit {proc.returncode} {(proc.stderr or '').strip()[:200]}")
         return False
-    print(f"pub-privacy-scan: signal {signal} = {verdict} ({proc.stdout.strip()})")
+    # Nothing on success: the caller already printed the verdict and its counts, and the
+    # producer appends this whole stdout to the bus reason, so a second "signal NAME =
+    # VERDICT" line made one run read as two verdicts with the CLI's "(edge)" as a cause
+    # (2026-12-11).  A failure below/above still prints: that is the one thing the counts
+    # line does not say.
     return True
 
 

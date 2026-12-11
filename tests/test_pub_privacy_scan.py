@@ -151,6 +151,21 @@ def test_a_missing_cli_is_reported_and_never_claimed_as_success():
     assert scan.publish_verdict("GREEN", "controlled missing cli", cli=Path("/nonexistent/cli")) is False
 
 
+def test_a_published_verdict_is_not_printed_a_second_time(capsys):
+    """The producer stores this stdout as the bus reason, so it must hold one verdict.
+
+    Measured 2026-12-11: the reason read "pub-privacy-scan UNKNOWN items=321
+    {...} foreign=1 pub-privacy-scan: signal pub-privacy-scan = UNKNOWN
+    (edge)". The counts line was the run's verdict and the second line repeated
+    it with the CLI's own "edge" answer, which reads as a cause. The counts line
+    and the cause are the whole detail; a successful publish adds nothing.
+    """
+    scan = load_scan()
+    scan.subprocess = fake_subprocess(FakeRun(stdout="edge"))
+    assert scan.publish_verdict("UNKNOWN", "scan UNKNOWN: {}") is True
+    assert capsys.readouterr().out == ""
+
+
 def test_a_violation_is_red_and_an_unreadable_item_is_unknown():
     """A text that cannot be read is UNKNOWN, never a pass."""
     scan = load_scan()
