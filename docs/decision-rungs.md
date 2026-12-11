@@ -176,6 +176,11 @@ So the offer carries signal where it names product code or dispatch, and the res
 those offers sat below 0.7, so they escalated and a mind decided them, which is the designed path. A threshold change would need disagreements
 at high offered confidence, and there are none yet.
 
+The p-value answers only "does the offer know which row is which". It does not say the offer beats a constant: on 2026-12-11,
+always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), more than the offer's 56 (0.75), because the minds'
+final labels are themselves mostly `ordinary`. The evidence check now prints that constant-answer baseline beside the
+permutation null, so a small p is read as "not noise", never as "skill".
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.

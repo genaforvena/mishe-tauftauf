@@ -159,6 +159,14 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         if disagreements:
             detail += f"; disagree at offered confidence {', '.join(f'{c:.2f}' for c in sorted(disagreements))}"
         detail += ")"
+        # The permutation null asks whether the offer knows *which* row is which.
+        # A constant answer to the most common final label scores the same when the
+        # offer mostly repeats that label, so the majority baseline is reported
+        # beside it: agreement above chance is not evidence of skill above a constant.
+        counts = collections.Counter(final_labels)
+        majority_label, majority_hits = counts.most_common(1)[0]
+        detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
+                   f"({majority_hits / calibrated:.2f})")
     return OK, f"{detail}; newest {newest:.3f}"
 
 

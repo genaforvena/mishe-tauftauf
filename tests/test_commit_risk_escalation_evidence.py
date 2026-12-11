@@ -72,6 +72,20 @@ def test_paired_detail_reports_the_chance_baseline(tmp_path):
     assert "0.0 expected by chance, one-sided p=1.00" in detail
 
 
+def test_paired_detail_reports_the_constant_answer_baseline(tmp_path):
+    # The permutation null asks whether the offer knows which row is which. Here the
+    # offer is right on the two repeated rows and wrong on the third, which is exactly
+    # what always answering the majority final label would score, so the baseline line
+    # must show that a small p alone is not skill above a constant.
+    rows = [_escalation(proposed_label="ordinary", final_label="ordinary"),
+            _escalation(proposed_label="ordinary", final_label="ordinary"),
+            _escalation(proposed_label="ordinary", final_label="dispatch-path")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "2 agree with the offer, 1 disagree" in detail
+    assert "a constant 'ordinary' would agree 2 (0.67)" in detail
+
+
 def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     labels = ["ordinary", "routine", "dispatch-path"]
     rows = [_escalation(proposed_label=l, final_label=l) for l in labels] * 3
