@@ -209,6 +209,51 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     missing = [k for k in VMSTAT_KEYS if k not in d]
     tail = f", {len(missing)} counter(s) unknown" if missing else ""
     return f"; reclaim across {span:.0f}s (pages): " + ", ".join(parts) + tail
+
+RECLAIM_AT_PROBES_WIN_S = 30.0
+"""How far before a band probe the swap samples are read for its reclaim rate."""
+
+
+def reclaim_at_probes_detail(records: list[dict], now: float) -> str:
+    """Direct-reclaim rate at each 1 s+ probe: the pages/s the allocator was blocked reclaiming.
+
+    2026-12-11: the band line carried the reclaim total across the whole window, which cannot
+    say whether reclaim caused the probes or ran alongside them. Correlated by hand over 72 min
+    of new-schema log, 7 direct-reclaim bursts (up to 68k pages/s) had no probe >= 1 s within
+    30 s while every probe >= 1 s sat in a quiet reclaim window; that is one window, so the
+    check now prints the median and max at the probes and a reader compares probe and burst
+    counts instead of trusting a single correlation. Unmeasured when no probe is bracketed by
+    two swap samples carrying the counter: a missing reading is never zero.
+    """
+    swaps = sorted((r for r in records if r.get("event") == "swap"
+                    and isinstance(r.get("at"), (int, float))
+                    and isinstance(r.get("pgscan_direct"), int)), key=lambda r: r["at"])
+    probes = sorted((r for r in records if r.get("dir") == stall.TARGET
+                     and r.get("event") == "slow" and isinstance(r.get("at"), (int, float))
+                     and (r.get("total") or 0) >= stall.RATE_MIN_S
+                     and now - stall.RATE_WINDOW_S <= r["at"] <= now), key=lambda r: r["at"])
+    if not probes:
+        return "; reclaim at probes: no probe in the window"
+    if not swaps:
+        return "; reclaim at probes: unmeasured (no swap sample carries the direct-scan counter)"
+    rates = []
+    for probe in probes:
+        left = [r for r in swaps if r["at"] <= probe["at"]]
+        right = [r for r in swaps if r["at"] >= probe["at"]]
+        if not left or not right:
+            continue
+        a, b = left[-1], right[0]
+        if probe["at"] - a["at"] > RECLAIM_AT_PROBES_WIN_S or b["at"] - probe["at"] > RECLAIM_AT_PROBES_WIN_S \
+                or b["at"] <= a["at"] or b["pgscan_direct"] < a["pgscan_direct"]:
+            continue
+        rates.append((b["pgscan_direct"] - a["pgscan_direct"]) / (b["at"] - a["at"]))
+    if not rates:
+        return "; reclaim at probes: unmeasured (no probe is bracketed by two counted samples)"
+    rates.sort()
+    median = rates[len(rates) // 2]
+    return (f"; reclaim at probes (direct scan pages/s, n={len(rates)} of {len(probes)}): "
+            f"median {median:.0f}, max {rates[-1]:.0f}")
+
 def swap_detail(records: list[dict], now: float) -> str:
     """Swap-out and swap-in the probes saw across the band window, bracketed by samples.
 
@@ -580,6 +625,7 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
             f"vs 6 h median {baseline:g}" + band_detail(seen, now) + writer_detail(seen, now)
             + rise_side_detail(seen, now)
             + swap_detail(records, now) + reclaim_swap_detail(records, now)
+            + reclaim_at_probes_detail(records, now)
             + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))
     if stall.is_rising(recent, baseline):

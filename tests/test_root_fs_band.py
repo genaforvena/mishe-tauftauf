@@ -504,3 +504,29 @@ def test_reclaim_bracket_without_counters_is_missing_baseline_not_reset():
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
     assert "reclaim across band: unmeasured (no vmstat baseline in the bracketing sample)" in lines[0]
     assert "counter reset" not in lines[0]
+
+
+def test_reclaim_at_probes_prints_the_direct_scan_rate_bracketing_each_probe():
+    # 2026-12-11: the band's reclaim total could not say whether reclaim caused the probes.
+    # Each 1 s+ probe is now bracketed by its nearest counted swap samples.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - 85, pgscan_direct=1000), _swap(NOW - 55, pgscan_direct=1300),
+             _swap(NOW - 35, pgscan_direct=1300), _swap(NOW - 5, pgscan_direct=1600)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert "reclaim at probes (direct scan pages/s, n=3 of 5): median 10, max 10" in lines[0]
+
+
+def test_reclaim_at_probes_without_counted_samples_is_unmeasured_not_zero():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - 85), _swap(NOW - 5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim at probes: unmeasured (no swap sample carries the direct-scan counter)" in lines[0]
+
+
+def test_reclaim_at_probes_skips_a_probe_with_no_nearby_counted_sample():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - 85, pgscan_direct=100), _swap(NOW - 55, pgscan_direct=200),
+             _swap(NOW - 5, pgscan_direct=500)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim at probes (direct scan pages/s, n=3 of 5): median 3, max 3" in lines[0]
