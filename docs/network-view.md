@@ -134,6 +134,14 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   over 6 earlier nights (28.1 to 41.1)` or `faster than usual` tells a reader whether the number is
   a bad night. One or two earlier nights are named instead of being called typical, and with none
   the line says `first night measured, no usual yet` rather than inventing a baseline.
+- `TUNNEL TRANSFER`: one 1 MB download through the tunnel and the same request bound to the WAN
+  interface, read-only on the router, at most once per 15 min per view process: `tunnel 0.48 MB/s
+  vs direct 5.5 MB/s, tunnel 11x slower COLLAPSE`. It is the bulk counterpart of the handshake
+  figures: a slow handshake with a healthy transfer is setup cost, while both slow means the
+  tunnel carries little data. `COLLAPSE` appears when the tunnel is at least four times slower
+  than the direct path. A failed read is never a rate: a failed retry keeps the last number but
+  marks it `FAILED RETRY` with the age of the last good read, and a reading older than an hour is
+  `STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero.
 - `PAPERVPN END`: the newest round-trip time from the router to the PaperVPN endpoint, per
   endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
   `from`, `avg_ms`, `loss`, `packets`). Each address shows its average, loss and age; an address

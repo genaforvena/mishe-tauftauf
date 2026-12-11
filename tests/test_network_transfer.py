@@ -1,0 +1,103 @@
+"""Tunnel transfer line: a dead or short read is UNKNOWN, never a calm rate, and the cache bounds the reads."""
+import importlib.util
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _load_view():
+    spec = importlib.util.spec_from_file_location("network_view_transfer_test", REPO / "tools" / "network_view.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+view = _load_view()
+NOW = 1_800_000_000.0
+N = view.TRANSFER_BYTES
+
+
+def _read(tunnel=None, direct=None):
+    lines = []
+    if tunnel is not None:
+        lines.append(f"TUNNEL {tunnel} {N}")
+    if direct is not None:
+        lines.append(f"DIRECT {direct} {N}")
+    return "\n".join(lines) + "\n"
+
+
+def test_rates_from_one_read():
+    tunnel, direct = view.transfer_rates(_read(tunnel=500_000, direct=20_000_000))
+    assert tunnel == 0.5 and direct == 20.0
+
+
+def test_short_read_is_none_not_a_rate():
+    text = f"TUNNEL 900000 12000\nDIRECT 20000000 {N}\n"
+    tunnel, direct = view.transfer_rates(text)
+    assert tunnel is None and direct == 20.0
+
+
+def test_failed_request_line_is_ignored():
+    text = f"TUNNEL 0 0\nDIRECT 20000000 {N}\n"
+    assert view.transfer_rates(text) == (None, 20.0)
+
+
+def test_garbage_read_is_unknown():
+    assert view.transfer_rates("ash: curl: not found\n") == (None, None)
+    assert view.transfer_text(*view.transfer_rates("")).startswith("UNKNOWN")
+
+
+def test_collapse_is_named():
+    line = view.transfer_text(0.5, 20.0)
+    assert "COLLAPSE" in line and "40x slower" in line
+
+
+def test_ordinary_ratio_has_no_collapse():
+    line = view.transfer_text(5.0, 10.0)
+    assert "COLLAPSE" not in line and "2.0x slower" in line
+
+
+def test_one_missing_path_is_named():
+    assert view.transfer_text(None, 20.0) == "tunnel UNKNOWN, direct 20.0 MB/s"
+    assert view.transfer_text(0.5, None) == "tunnel 0.50 MB/s, direct UNKNOWN"
+
+
+def _reset():
+    view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None)
+
+
+def test_failed_read_is_cached_and_not_retried():
+    _reset()
+    calls = []
+
+    def boom(cmd):
+        calls.append(cmd)
+        raise OSError("ssh down")
+
+    first = view.transfer_line(NOW, text_fn=boom)
+    second = view.transfer_line(NOW + 60, text_fn=boom)
+    assert first.startswith("UNKNOWN") and second.startswith("UNKNOWN")
+    assert len(calls) == 1  # the failed read is cached too
+
+
+def test_failed_retry_keeps_the_number_but_marks_it():
+    _reset()
+    view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000))
+
+    def boom(cmd):
+        raise OSError("ssh down")
+
+    line = view.transfer_line(NOW + view.TRANSFER_EVERY_S + 1, text_fn=boom)
+    assert "COLLAPSE" in line and "FAILED RETRY" in line
+    assert f"({int(view.TRANSFER_EVERY_S + 1)} s ago)" in line  # the age is the last good read's
+
+
+def test_reading_goes_stale_after_the_max_age():
+    _reset()
+    view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000))
+
+    def boom(cmd):
+        raise OSError("ssh down")
+
+    line = view.transfer_line(NOW + view.TRANSFER_MAX_AGE_S + 1, text_fn=boom)
+    assert "STALE" in line and "FAILED RETRY" in line and "COLLAPSE" in line

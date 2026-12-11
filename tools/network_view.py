@@ -45,6 +45,11 @@ USUAL_BUCKETS = 40         # width of the trend sparkline
 PHASE_HISTORY_ROWS = 10000 # about 21 days at the current probe cadence; bounded history for handshake context
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
 _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
+_transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None}
+TRANSFER_EVERY_S = 900  # one bounded pair per quarter hour: two 1 MB downloads, never a loop
+TRANSFER_MAX_AGE_S = 3600  # a reading older than this is named with its age, never as "now"
+TRANSFER_BYTES = 1_000_000
+TRANSFER_COLLAPSE_RATIO = 4  # the tunnel this many times slower than the direct path is a collapse
 WEAK_WIFI_DBM = -75
 WEAK_WIFI_NAMES = 3      # at most this many weak devices are named on the WI-FI line
 REPO = Path(__file__).resolve().parent.parent
@@ -2492,6 +2497,85 @@ def speed_up_line(up_rows, now=None):
     usual = night_comparison(night_values(up_rows, "up_mbps"))
     return f"UP {best['up_mbps']:g} Mbps, measured {hours:.1f} h ago (2 MB upload, night only){usual}"
 
+
+def transfer_rates(text):
+    """(tunnel MB/s, direct MB/s) from one router read of `curl -w` lines, or (None, None).
+
+    The read prints one line per request: `TUNNEL <speed_download> <size_download>` for the normal
+    path and `DIRECT ...` for the same request bound to the WAN interface. A missing, failed or short
+    read is None for that path, never zero, so a dead probe cannot look like a stopped tunnel.
+    """
+    out = {"TUNNEL": None, "DIRECT": None}
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) != 3 or parts[0] not in out:
+            continue
+        try:
+            speed, size = float(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        if size >= TRANSFER_BYTES:
+            out[parts[0]] = speed / 1e6
+    return out["TUNNEL"], out["DIRECT"]
+
+
+TRANSFER_CMD = (
+    'for mode in TUNNEL DIRECT; do '
+    'iface=""; [ $mode = DIRECT ] && iface="--interface eth0"; '
+    'printf "%s " $mode; curl -s $iface --max-time 20 -o /dev/null '
+    '-w "%{speed_download} %{size_download}\\n" '
+    f'"https://speed.cloudflare.com/__down?bytes={TRANSFER_BYTES}"; done')
+
+
+def transfer_text(tunnel, direct):
+    """The TRANSFER line: both rates with the tunnel/direct ratio, or UNKNOWN per missing path."""
+    if tunnel is None and direct is None:
+        return "UNKNOWN (no transfer measured)"
+    if tunnel is None:
+        return f"tunnel UNKNOWN, direct {direct:.1f} MB/s"
+    if direct is None:
+        return f"tunnel {tunnel:.2f} MB/s, direct UNKNOWN"
+    ratio = direct / tunnel if tunnel > 0 else None
+    if ratio is None:
+        return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s"
+    verdict = " COLLAPSE" if ratio >= TRANSFER_COLLAPSE_RATIO else ""
+    shown = f"{ratio:.0f}" if ratio >= 10 else f"{ratio:.1f}"
+    return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown}x slower{verdict}"
+
+
+def transfer_line(now=None, text_fn=None):
+    """TUNNEL TRANSFER: one bounded 1 MB download each way, cached for TRANSFER_EVERY_S.
+
+    Read-only on the router. `text_fn` runs the ssh read (injected in tests). The age is that of
+    the last measured reading; a failed retry keeps the older number but marks it FAILED, so a dead
+    probe never looks like a fresh calm rate, and the cache keeps a failed read too so a dead ssh
+    path is not retried every redraw.
+    """
+    now = time.time() if now is None else now
+    if now - _transfer["at"] >= TRANSFER_EVERY_S:
+        _transfer["at"] = now
+        try:
+            if text_fn is None:
+                r = subprocess.run(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", TRANSFER_CMD],
+                    capture_output=True, text=True, timeout=60)
+                text = r.stdout
+            else:
+                text = text_fn(TRANSFER_CMD)
+            tunnel, direct = transfer_rates(text)
+        except (OSError, subprocess.SubprocessError):
+            tunnel, direct = None, None
+        if tunnel is None and direct is None:
+            _transfer["failed_at"] = now
+        else:
+            _transfer["text"], _transfer["read_at"], _transfer["failed_at"] = transfer_text(tunnel, direct), now, None
+    if _transfer["text"] is None:
+        return "UNKNOWN (no transfer measured)"
+    age_s = now - _transfer["read_at"]
+    failed = "  FAILED RETRY" if _transfer.get("failed_at") is not None else ""
+    stale = "  STALE" if age_s > TRANSFER_MAX_AGE_S else ""
+    return f"{_transfer['text']} ({int(age_s)} s ago){failed}{stale}"
+
 SINGBOX_LOG = SITE / "analysis" / "router-singbox-stream.log"
 SINGBOX_STATUS = SITE / "analysis" / "router-singbox-stream.status.json"
 SINGBOX_STALE_S = 15 * 60  # the collector runs every 2 min; fifteen minutes without a success is stale
@@ -2635,6 +2719,7 @@ def draw():
     out.append(dns_line(data))
     out.append(host_busy_line(data))
     out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
+    out.append("  TUNNEL TRANSFER  " + transfer_line() + "   (read-only; 1 MB each way)")
     # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
     slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
     out.append("  SLOW SINCE    " + slow_rows[0])

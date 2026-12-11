@@ -56,6 +56,7 @@ Terms used below:
 | Download speed | PARTLY | `speed_line()`: last good 5 MB download in `speed.jsonl`, age shown, one night-time try (02-05 local) |
 | Upload speed | BUILT | `speed_up_line()` reads `speed-up.jsonl`: last good 2 MB upload with age, written by the same night-time duty with its own 30-minute failed-retry; UNKNOWN when never measured, last try failed, or older than 36 h. The producing duty's verdict follows a failed or stale upload and no attempt once the 02-05 window is open (`upload_state()` in `tools/network_speed.py`), so a night of failing uploads is UNKNOWN, not GREEN |
 | Method and age shown | BUILT | both speed lines give the method and hours since the reading |
+| Tunnel transfer vs direct | BUILT | `transfer_line()`: one 1 MB download through sing-box and one bound to `eth0`, cached 15 min in the running view, with the ratio and `COLLAPSE` at 4x or worse. Read-only on the router; a failed retry keeps the last rate marked `FAILED RETRY`, an hour-old reading is `STALE`, and a missing path is UNKNOWN, never zero |
 
 ## Home Wi-Fi
 
