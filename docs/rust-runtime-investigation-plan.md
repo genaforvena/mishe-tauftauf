@@ -2262,3 +2262,33 @@ live cutover: the store is written by every read, so a scan map must check the
 live path on each flush exactly as `flush` does today, and the 18 MiB map needs
 its own bound in `CONTRACT.md`. Next seam, if taken: load the index columns
 once per pass in `store.rs` and keep `check_pass_directory` per flush.
+
+### 10.136 After the index scan, the remaining verified read is one stat per reference; the covering-index A/B is unresolved (2026-12-11)
+
+Profiled the *installed* `mishe-role-view` (sha256 `502f8645...`, source
+`0af23233a`) on the immutable tape copy (`profile-20261211-0459/chat.log`,
+sha256 `fb577ebb...`) against the live site home, in a 2-CPU / 4 GB scope, 3
+repeats: 1.81-1.92 CPU-s, 44 MB RSS, identical stdout each time
+(`41310eb4...`). `--timings`: verify 1.40 s, fold 0.12 s, second pass 0.20 s,
+flush 0.003 ms, digest 0.7 ms.
+
+- `strace -c` of that run: 198,918 `newfstatat` (0.69 s, 54%) and 130,233
+  `pread64` (0.52 s, 41%). The per-lookup SQL transactions are gone; what is
+  left is one stat per record reference plus the store scan's page reads.
+- `d_type` in `SITE/records` is already regular-file for all 193,452 entries
+  (readdir 0.147 CPU-s; readdir+stat 0.725) on 2026-12-11, so a listing can
+  answer existence and kind cheaply, but the identity the store validates is
+  only in a stat.
+- A covering index on the scanned columns (`digest, ino, size, ctime_ns,
+  mtime_ns, verified_at, kind`) made the one scan 0.233 CPU-s instead of 1.852
+  on a copy of the store (173,945 rows, unchanged RSS). This is a Python
+  probe of the store, not of the binary.
+- The whole-read A/B of that index is UNKNOWN: the arms need a records
+  directory identical in content and identity to the live one, and a
+  hardlinked copy raced the live directory (records added mid-copy, then
+  `File exists`), while a symlinked records directory is refused by the
+  binary's `O_NOFOLLOW` open with `Not a directory`. Safe trigger for
+  collecting it: run both arms against the live records directory in turn
+  (read-only pass, alternating, same tape copy), or add a records-fd option to
+  `mishe-role-view` as `mishe-records` already has, and pass one live
+  descriptor to both arms.
