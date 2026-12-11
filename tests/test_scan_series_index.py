@@ -124,6 +124,21 @@ def test_series_is_sorted_by_time_not_by_filename(tmp_path):
              created="2026-11-18T03:00:00Z")
 
     rows = _rows(tmp_path)
-
     assert [sample for _, sample in rows] == [3, 2]
     assert rows[1][0] == datetime(2026, 11, 18, 3, tzinfo=timezone.utc)
+
+
+def test_stray_scan_prefixed_file_does_not_defeat_the_index(tmp_path):
+    receipts = [_receipt(tmp_path, "2026-11-18T00:00:00Z", {"sense.disk.free": 10}, scan_id="a" * 32),
+                _receipt(tmp_path, "2026-11-18T01:00:00Z", {"sense.disk.free": 12}, scan_id="b" * 32)]
+    assert [sample for _, sample in _rows(tmp_path)] == [10, 12]
+
+    # An operator note whose name starts with scan-, not a receipt. Counting it
+    # as one made the index look short forever and every scan re-parsed the
+    # whole corpus (2026-12-11: two consecutive 600 s readings timeouts).
+    (tmp_path / "discovery" / "scan-pub-index-count-correction-20261205.json").write_text(
+        '{"summary": "not a receipt"}', encoding="utf-8")
+    for path in receipts:
+        path.write_text("not json", encoding="utf-8")
+
+    assert [sample for _, sample in _rows(tmp_path)] == [10, 12], "the stray file is not a receipt, so the index still answers"

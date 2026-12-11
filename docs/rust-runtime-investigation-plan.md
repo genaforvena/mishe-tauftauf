@@ -320,6 +320,18 @@ superseded by `90d0f135`. Its tree also carries other minds' in-flight commits,
 including the codex-engine change, so re-requesting it from this role would
 promote work outside this slice. Genome owns that disposition.
 
+**A stray `scan-*.json` defeats the fast path (2026-12-11).** The receipt
+listing matched `scan-*.json` by glob alone, and
+`discovery/scan-pub-index-count-correction-20261205.json` (an operator note, no
+receipt) matched it too. The index could never account for it, so every scan
+fell back to parsing all 4,951 receipts (~800 MB): the readings producer hit its
+600 s deadline twice in a row (05:56Z and 06:08Z), the kept stack dump naming
+`_disk_trend` → `read_scan_series` → `_scan_receipt_rows`. `_scan_receipts` now
+keeps only names matching the receipt shape `scan-<UTC stamp>-<32 hex>.json`
+(`SCAN_RECEIPT_RE`), with a regression test in
+`tests/test_scan_series_index.py`; on the live corpus the indexed read answers
+4,950 rows in under 2 s.
+
 
 ### 10.70 The live role read is not the rebuild (2026-11-23)
 

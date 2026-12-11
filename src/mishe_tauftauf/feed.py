@@ -2074,9 +2074,22 @@ def append_scan_index(home: Path, receipt: Path, snapshot: dict) -> None:
         os.close(fd)
 
 
+SCAN_RECEIPT_RE = re.compile(r"^scan-\d{8}T\d{6}Z-[0-9a-f]{32}$")
+"""A published scan receipt's stem: ``scan-<UTC stamp>-<scan id>`` from ``scan``.
+
+The discovery directory also holds operator notes whose names start with
+``scan-`` (e.g. ``scan-pub-index-count-correction-20261205.json``). Counting one
+as a receipt makes the derived index look short forever, so every scan falls
+back to parsing the whole receipt corpus -- 4951 files, ~800 MB -- and the
+readings producer times out at 600 s (2026-12-11: two consecutive EngineTimeout
+runs, stack in ``_disk_trend`` -> ``read_scan_series`` -> ``_scan_receipt_rows``).
+"""
+
+
 def _scan_receipts(discovery: Path) -> dict[str, Path]:
     """Receipt filename stem -> path, from the directory listing alone; no receipt is opened."""
-    return {name.stem: name for name in sorted(discovery.glob("scan-*.json"))}
+    return {name.stem: name for name in sorted(discovery.glob("scan-*.json"))
+            if SCAN_RECEIPT_RE.match(name.stem)}
 
 
 def _scan_index_rows(discovery: Path, receipts: dict[str, Path], sense_id: str):
