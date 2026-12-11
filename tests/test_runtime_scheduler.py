@@ -136,6 +136,26 @@ def test_debounced_start_checks_and_records_in_one_ledger_step(tmp_path):
     assert slept == [0, 149.0, 150.0]
 
 
+def test_debounced_start_gives_up_when_a_peer_renews_the_spacing_past_the_bound(tmp_path):
+    # 2026-12-11 06:50 and 11:20 pub debounces were killed at TimeoutStartSec=600 while the pub wake
+    # ran 20 min: another path kept recording the role, renewing the 150 s spacing each retry. The
+    # retry is bounded; past it the debounce defers to the next arm instead of failing the unit.
+    wake.record_wake_start(tmp_path, "genome", now=0.0)
+    clock = {"t": 1.0}
+    slept = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        clock["t"] += seconds
+        wake.record_wake_start(tmp_path, "genome", now=clock["t"])   # a peer renews it every arm
+
+    recorded = wake.debounced_start(tmp_path, "genome", 0, clock=lambda: clock["t"], sleep=sleep,
+                                    starter=lambda role: True)
+    assert recorded is None
+    assert sum(slept) <= wake.DEBOUNCE_SPACING_WAIT_SECONDS + wake.START_SPACING_SECONDS
+    assert len(slept) < 10                       # bounded, not an unbounded renew loop
+
+
 def test_debounced_start_records_no_earlier_than_the_request(tmp_path):
     # Review of 906a146e: a record taken before a slow starter let the real request land 148 s after the
     # recorded time. The record is read after systemd accepts, so it is never earlier than the request.

@@ -34,6 +34,10 @@ DEFAULT_TIMEOUT = 1800.0
 # Minimum gap between two starts of the same role from resume_owed. 150 s keeps two starts in any
 # 300 s window, under the protected host StartLimitBurst of 3, with one start of headroom for path units.
 START_SPACING_SECONDS = 150.0
+# Bound on the debounce's spacing retry (see debounced_start). The unit's TimeoutStartSec is 600 s and
+# the coalescing window is 120 s, so this leaves room for the window, the admission check and the
+# start request while still ending the wait well inside the timeout.
+DEBOUNCE_SPACING_WAIT_SECONDS = 300.0
 START_LEDGER = "wake-start-ledger.json"
 MODEL_WAIT_ID = "engine-wait"
 MODEL_WAIT_DETAIL = "no routed model available"
@@ -343,6 +347,13 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
     outside the lock. A refused start is NOT recorded, and this raises so the debounce unit fails
     visibly; the role stays owed and the next resume_owed or arm retries it. Returns the time
     recorded for the accepted start, or None.
+
+    The spacing retry is bounded by DEBOUNCE_SPACING_WAIT_SECONDS: another path that records this role
+    every arm while it stays owed (arm.due's timer, a resume) keeps renewing the 150 s spacing, and the
+    unbounded retry then slept past the unit's TimeoutStartSec (2026-12-11 06:50 and 11:20 pub were
+    killed at 600 s while the pub wake ran about 20 min). Past the bound it starts through
+    ``_ledger_start``: a start still inside the spacing is skipped and the role stays owed for the next
+    arm, and no admitted engine leaves it owed too, instead of failing the unit.
     """
     starter = systemd_starter if starter is None else starter
     sleep(window)
@@ -352,12 +363,16 @@ def debounced_start(home, role: str, window: float, *, clock=time.time, sleep=ti
                                  spontaneous_only=getattr(owed.check(home, role, now=clock()),
                                                           "spontaneous_only", False)) is not None:
         return None
+    deadline = clock() + DEBOUNCE_SPACING_WAIT_SECONDS
     while True:
         kind, value = _start(home, role, starter, clock)
         if kind == "start":
             return value
         if kind == "refused":
             raise RuntimeError(f"systemd refused the wake start for {role}; it stays owed for the next arm")
+        if clock() + value >= deadline:
+            _ledger_start(home, role, starter, clock=clock)
+            return None
         sleep(value)
 
 
