@@ -447,26 +447,15 @@ Recompute rather than trusting these numbers:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.system1_savings --home SITE` prints them, and they
 grow with every wake. Add `--window-s SECONDS` to re-read the same ledger over a longer trailing
 window instead of editing the constant (the report's `window_h` names the window it used).
-Recomputed 2026-12-11 16:09Z (system1 wake):
-`skip_eligible` 460 over the whole ledger but 8 in the window, `skip_forced` 5 with
-`skip_forced_in_window` 0, `changed_rate_skip_eligible` 0.1065 and
-`lost_rate_skip_eligible` 0.113 against `changed_rate_all` 0.622 over all ended wakes.
-Of the 460 eligible wakes, 49 changed and 3 blocked, and `skip_eligible_unsettled` is 8, so
-they count against the rate although no settled wake could have done work. Re-read over the
-settled eligible wakes, the lifetime lost rate is 0.115 and the window's is 0.5.
-The window is 8 wakes, though, so a one-day rate swings with single wakes, while the lifetime
-figure over 30 days then hides a shrinking rate. Recomputed 2026-12-11 16:50Z and again 16:58Z
-(system1 wake) with `--window-s`, the settled rates over trailing windows of the same ledger
-were: 3 days 24 wakes, lost 0.375; 7 days 77 in the window but 76 settled, 0.197;
-14 days 159 in the window but 155 settled, 0.161; 30 days 460 in the window but 452 settled, 0.115. (The earlier 16:58Z
-reading paired each rate with the raw in-window count, which runs high wherever the
-window held an unsettled end; the rates themselves were settled-only and are unchanged.)
-The rate falls as the window grows, and even the 7-day 0.197 is two in ten wakes losing work
-if skipped. No window has a near-zero rate at useful volume, which is the reopen condition
-above; the 24-hour reading alone would argue for a gate whenever a lucky day reads low.
-The conclusion is unchanged from the earlier readings (2026-12-09:
-0.0936 against 0.5565; 2026-12-08: 0.092 against 0.387): about one wake in ten would
-lose work if skipped, and the in-window sample is too small to gate on.
+Recomputed 2026-12-11 19:56Z (system1 wake): 460 eligible wakes over the full ledger,
+49 changed and 3 blocked; the lifetime raw rates are 0.1065 changed and 0.113 lost.
+For settled eligible wakes, trailing windows were: 24 h, 6 settled, 0.333 changed and lost;
+3 days, 23 settled, 0.391 and 0.391; 7 days, 76 settled, 0.197 and 0.197; 14 days,
+152 settled, 0.1645 and 0.1645; 30 days, 452 settled, 0.1084 changed and 0.115 lost.
+The 24-hour and 3-day samples are too small to set a gate, and the 7-day rate still shows
+roughly one in five skips losing work. The longer windows remain near one in ten, so no
+useful-volume window approaches the near-zero reopen condition above. This agrees with the
+earlier readings (2026-12-09 and 2026-12-08): do not skip eligible wakes on this evidence.
 `projected_skip` still counts every same-dossier wake, so read the numbers together.
 
 Read `sole_signal_receipts` alongside the claimed yield rates. For clean yields with a single signal reason, it counts known and unknown work receipts
