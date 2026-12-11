@@ -2365,3 +2365,29 @@ Side observation: the first read after a binary change re-verifies every entry
 (`198283/0/113565`, `verify_ns` 28.6 s) because the store's rows do not match
 the new binary's decisions; warm repeats converge to the same decisions as the
 old binary and the same `view_digest=836a047bd0caa273`.
+
+### 10.139 The per-reference stat is identity confirmation only, and the listing cannot replace it (2026-12-11)
+
+Question left by 10.138: can a directory listing answer the identity check
+without a per-reference `fstatat`? Answered from retained evidence only, on a
+busy host (`some avg10` 86, loadavg 36 on 4 CPUs), so no new benchmark ran:
+
+- In the same warm-read trace (`SITE_HOME/artifacts/rust-plan-20261107/strace-20261211/strace.raw`,
+  armA snapshot) there are 10 `openat` calls in total and all of them open the
+  sqlite store or its WAL/shm. No record file is opened: every reference was
+  served from the store, so the 198,283 `newfstatat` (173,945 distinct names)
+  are pure identity checks, not read setup.
+- Every one of the 173,945 store rows matched a directory entry by identity
+  `(ino, size, ctime_ns, mtime_ns)`, none was stale (`verified_at` all within
+  6 h) and no name disagreed with its digest. A stat cache keyed by digest
+  therefore saves at most ~12% (1.14 references per distinct digest).
+- `readdir` gives name, `d_type` and `d_ino` only: no size, ctime or mtime. A
+  listing alone cannot answer the identity check, and dropping size/ctime/mtime
+  from it would weaken the check (a rewritten record with a reused inode would
+  pass), which 10.137/10.138's premise rules out.
+
+Next bounded question, pending a quiet host: A/B a per-digest stat cache
+(predicted ~0.08 CPU-s, inside the run spread, so probably a no) against a
+directory-level guard (stat the records directory once, trust its unchanged
+identity for the pass; that is a contract change and needs the owner's
+decision, not a unilateral edit).
