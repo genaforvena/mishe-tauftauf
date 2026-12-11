@@ -368,7 +368,7 @@ fix-or-revert outcome, grouped by deciding source and label (`system0:dispatch-p
 It reads the whole ledger, not the window, because an outcome is only filled after its 72 h window
 has elapsed. The source is part of the key because a label is not one rung: `dispatch-path` is
 offered by a path rule and by the model, and a pooled group would mix two rungs' answers. Read
-2026-12-11 over the scored rows, the rungs are close: `system0` 0.133 (215 of 1,621), `system1`
+2026-12-11 over the scored rows, the rungs are close: `system0` 0.133 (215 of 1,622), `system1`
 0.154 (64 of 416) and `escalate` 0.099 (34 of 345), with `system1` against `system0` at z 1.1, so no
 rung's answer is measurably better than another's on this proxy yet. These groups are descriptive,
 not confidence calibration: they do not split rows by confidence. The separate confidence-band
