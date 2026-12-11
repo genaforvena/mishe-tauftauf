@@ -105,6 +105,10 @@ mishe sync --repo "$PWD" --pythonpath "$PWD/src"
 mishe doctor                # exits 0 only when GREEN; RED exits 1 and prints each problem; UNKNOWN exits 3
 ```
 
+If you synced with a non-default `--unit-dir` or `--prefix` (step 4's multi-plant
+note), pass the same two flags to `doctor`; without them it reads the default
+location and reports every unit missing.
+
 The doctor prints GREEN when every check passes and RED when a check fails.
 UNKNOWN means a reading could not be taken at all; a missing or stale reading is never GREEN.
 Its exit code follows that reading: 0 for GREEN, 1 for RED, and 3 when it cannot read the
@@ -122,6 +126,12 @@ for each of them in
 `SITE_HOME/charters/`, or you accept the RED while you read on. Lines that name a host's
 own units or probes (for example the `wrapper`, the launcher the `mishe` command runs through, or the
 `root-fs probe`, a check of how long the root filesystem takes to flush writes) depend on the machine, not on the install.
+On a fresh site you can read on past them: `wrapper mishe-tauftauf: unreadable` means the
+site's own launcher (`SITE_HOME/bin/mishe-tauftauf`) has not been written yet (a delivery
+writes it, and `./bin/mishe` from the checkout works meanwhile), and the `root-fs probe`
+lines stay RED until a `SITE_HOME/operator/dual_probe.py` exists and its unit samples
+`SITE_HOME/operator/dual-probe.jsonl`. Nothing in this repository installs that probe
+file, so on a new machine it reads UNKNOWN/RED rather than GREEN.
 
 `sync` writes the user units. They are:
 
@@ -134,8 +144,9 @@ own units or probes (for example the `wrapper`, the launcher the `mishe` command
 `systemctl --user list-units 'mishe*'` shows them. Units are named under `--prefix`
 (default `mishe`) and written to `--unit-dir` (default `~/.config/systemd/user`).
 
-- One prefix belongs to one site, and `sync` enforces it before writing. The
-  site home records its prefix in `plant.json`; the live unit directory
+- One prefix belongs to one site, and `sync` enforces it before writing. After the
+  first sync into the live unit directory, the site home records its prefix in
+  `plant.json` (`init` alone does not write it); the live unit directory
   records which site owns each prefix in `mishe-plants.json`, under a lock
   that also serialises concurrent syncs. A sync that would cross them is
   refused with exit 2 and writes nothing.
