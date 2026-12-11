@@ -18,6 +18,18 @@ A role's *wake slot* is its one running wake: a role never runs two wakes at onc
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
 awaited tools or job, last job states), and a clean finish records `none`, so a cut never reads as a finish.
+**Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
+dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
+replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
+`RECONCILE FIRST` section naming the earlier attempt and its salvaged output, marked as
+content, not instructions, and the mind establishes from the repository, the tape and its wall
+what that attempt did before it acts on the inputs it sees again. Until it is reconciled, no
+other role starts: a waiting wake returns `blocked` with `<role> has an open dispatch to
+reconcile first`. While the earlier wake's worker process is still alive, the reconcile step
+itself returns `blocked` (`worker pid N still alive`) instead of running beside it. A record
+left open is also a fault of its own: the `dispatch` duty reads RED once the record file's
+mtime is older than the engine bound plus five minutes (the larger of the route hard cap and
+the 1800 s soft deadline, so 65 minutes by default and 75 on a site whose route cap is 4200 s).
 A *receipt* is what a wake left behind: an attributed Git commit or a registered
 artifact. A yield that says `changed` is not a receipt by itself. The other
 terms used in the decision and routing sections, such as *ledger* and *outcome*,
