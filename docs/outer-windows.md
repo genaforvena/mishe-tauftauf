@@ -548,6 +548,12 @@ store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below
 `UNKNOWN (feature store tail does not reach a week back)` when the bounded tail cannot cover the
 window, rather than printing a percentage from partial data. The per-room `last usable ... frame`
 ages and the `activity` lines in the same pane are per-room camera health; this line is supply.
+The line's last clause is a coverage count, not a camera share: `168 hours read` when the store has
+a row for every hour of the window, or `8 hours have no hourly store row (160/168 hours read)` when
+whole hours are absent from the store file. An absent hour is missing evidence, so it lowers no
+room's percentage and is not attributed to a camera; it tells a reader that the shares rest on fewer
+hours than the window holds. A row that exists but carries no camera entry still counts as read, so
+the clause moves only when the hour itself is missing.
 
 The companion `camera supply 24h` line uses the same room bands and loss counts over the trailing
 day. It sits beside the week summary because a seven-day share can hide a recent drop or recovery.
