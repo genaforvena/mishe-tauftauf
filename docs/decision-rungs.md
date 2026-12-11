@@ -245,7 +245,8 @@ mind's judgment.
 
 Escalations contribute no votes. A merge is read with `-m`, the diff against each parent, and its path set is the union: each
 parent's diff is what that side of the merge introduced. The first-parent diff alone can be empty, so reading only it would leave
-a merge with no evidence. A missing commit from a decided model row makes the replay UNKNOWN. Replay counts from each pass are in
+a merge with no evidence. The outcome measure reads the same git log, so a merge's fix-or-revert outcome is paired on the same
+union rather than staying unscored. A missing commit from a decided model row makes the replay UNKNOWN. Replay counts from each pass are in
 `git log -- docs/decision-rungs.md`, not here. Candidate votes alone are not proof that a
 rule is safe: they read only decided model rows. When a candidate exists, the
 check also replays every ledger row with that proposed rule, using one git log
