@@ -27,6 +27,22 @@ def test_parse_git_log_reads_subject_and_paths():
     assert commits[1]["subject"] == "docs"
 
 
+def test_parse_git_log_unions_a_merge_seen_once_per_parent():
+    # `git log -m` repeats a merge's marker for each parent; the second marker must
+    # add to the first entry, not reset its paths or duplicate the commit.
+    text = (
+        "COMMIT\x00mmm\x00100\x00merge: x\n"
+        "src/first.py\n"
+        "COMMIT\x00mmm\x00100\x00merge: x\n"
+        "src/second.py\n"
+        "COMMIT\x00bbb\x00200\x00docs\n"
+        "README.md\n"
+    )
+    commits = crt.parse_git_log(text)
+    assert [c["sha"] for c in commits] == ["mmm", "bbb"]
+    assert commits[0]["paths"] == {"src/first.py", "src/second.py"}
+
+
 def test_row_without_commit_is_missing_not_clean():
     results = cro.follow_ups([{"sha": "zzz", "at": NOW}], [], NOW)
     assert results[0]["status"] == "missing"

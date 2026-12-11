@@ -317,14 +317,23 @@ def is_fix(subject: str) -> bool:
 
 
 def parse_git_log(text: str) -> list[dict]:
-    """Parse ``git log --name-only`` output written with the ``_MARK`` format."""
+    """Parse ``git log -m --name-only`` output written with the ``_MARK`` format.
+
+    ``-m`` repeats a merge's marker once per parent, so a repeated SHA keeps the
+    entry already seen and adds that parent's paths to it instead of starting a
+    second entry that would hide the first parent's diff.
+    """
     commits: list[dict] = []
+    by_sha: dict[str, dict] = {}
     current: dict | None = None
     for line in text.splitlines():
         if line.startswith(_MARK):
             _, sha, ct, subject = line.split("\x00", 3)
-            current = {"sha": sha, "ct": int(ct), "subject": subject, "paths": set()}
-            commits.append(current)
+            current = by_sha.get(sha)
+            if current is None:
+                current = {"sha": sha, "ct": int(ct), "subject": subject, "paths": set()}
+                by_sha[sha] = current
+                commits.append(current)
         elif line.strip() and current is not None:
             current["paths"].add(line.strip())
     return commits
@@ -338,9 +347,14 @@ def git_commits(repo: pathlib.Path) -> list[dict]:
     rows, after rollbacks and grafts rewound history). ``--reflog`` adds those
     entries where the reflog keeps them; a row still missing stays ``missing``
     in the outcome summary, never ``clean``.
+
+    ``-m`` shows a merge against each parent, as ``changed_paths`` does: without
+    it a merge has no diff against HEAD alone, so it read as pathless and its
+    ledger row stayed ``unscored`` forever (six aged rows on 2026-12-11, e.g.
+    91599159e whose paths live only in the second parent's diff).
     """
     out = subprocess.run(
-        ["git", "log", "--all", "--reflog", "--name-only",
+        ["git", "log", "-m", "--all", "--reflog", "--name-only",
          "--format=COMMIT%x00%H%x00%ct%x00%s"],
         cwd=repo, capture_output=True, text=True, check=True,
     ).stdout
