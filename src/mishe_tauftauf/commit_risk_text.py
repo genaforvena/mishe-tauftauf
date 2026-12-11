@@ -215,6 +215,16 @@ RULES = (
     # Exact file, not a family: a mixed path set with dispatch or delivery code
     # still escalates.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/wall_text\.py\Z")),
+    # Replayed 2026-12-11 from the 2,947-row ledger (candidate check plus an
+    # independent full-ledger replay): fleet_budget.py has 5 unanimous model answers
+    # `ordinary` (0.86-1.0) with 0 System 0 flips, 0 escalations settled and 0
+    # disagreements; the view mirrors signals into sibling sites but touches no
+    # router, guard, pin or wake. rust/mishe-role-view/src/main.rs has 5 unanimous
+    # `ordinary` (0.74-0.92), 0 flips, 7 escalations settled and 0 disagreements; it
+    # reads the chat tape and prints role views, and the binary's caller (feed.py)
+    # carries the dispatch rule. Exact files, not families.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/fleet_budget\.py\Z")),
+    ("ordinary", re.compile(r"^rust/mishe-role-view/src/main\.rs\Z")),
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )

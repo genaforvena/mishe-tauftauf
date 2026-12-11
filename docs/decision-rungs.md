@@ -184,7 +184,7 @@ The same run ends with an `escalations replayed` line: how many historical escal
 path rules would now settle (a rule added after the commit was escalated), how many of those
 scored rows had a later fix or revert on the same paths, and how many are still residual. This
 is the rule rung's delayed saving, which the candidate pass cannot see because escalation rows
-carry no model label. On 2026-12-10: 152 settled, 24 of 152 scored followed (0.16), 229
+carry no model label. On 2026-12-11: 159 settled, 24 of 152 scored followed (0.16), 226
 residual; the whole-ledger followed rate of settled `system1` rows was 0.16 and of
 `system0` rows 0.14. A rule does not only take the easy commits, so the line is evidence for
 review, not a reason to add one.
