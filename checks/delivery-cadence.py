@@ -65,9 +65,19 @@ def _newest_promotion_refused(home: Path, head: str, attempted_at: float, now: f
 CHECK_FAILED = "check-failed"
 """A promotion whose check stage ran and failed: a real verdict on that sha's bytes."""
 
+CHECK_FAILED_RETRY_S = 1800
+"""Wait after a failed check before the same sha is checked again.
+
+Shorter than RETRY_S because a failure is often a defect fixed minutes later
+(2026-12-11: the failing line was fixed 60 s after the check started), while the
+ordinary bound exists to keep a deterministic failure from re-running the suite
+every tick. One retry per half hour is cheap next to a stale RED latch, and the
+retry is still bounded by the ordinary bound when the sha keeps failing.
+"""
+
 
 def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, now: float,
-                                   retry: float = RETRY_S) -> bool:
+                                   retry: float = CHECK_FAILED_RETRY_S) -> bool:
     """True when HEAD's newest promotion failed its check and is old enough to re-try.
 
     A failed check is terminal for that sha (``_promote`` saves the record and

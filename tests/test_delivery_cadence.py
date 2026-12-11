@@ -101,12 +101,12 @@ def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, 
         "sha": HEAD, "phase": "check-failed", "created_at": 9900.0,
     }))
     (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 9800 started\n")
-    # Inside the bound: the failed sha is not retried.
+    # Inside the shorter check-failed bound: the failed sha is not retried.
     assert cadence.run(tmp_path, tmp_path, now=9900 + 60) == 0
     assert launched == []
     assert "wait for HEAD to move" in capsys.readouterr().out
-    # Past the bound: one fresh promotion of the same sha.
-    assert cadence.run(tmp_path, tmp_path, now=9900 + cadence.RETRY_S) == 0
+    # Past it: one fresh promotion of the same sha.
+    assert cadence.run(tmp_path, tmp_path, now=9900 + cadence.CHECK_FAILED_RETRY_S) == 0
     assert len(launched) == 1
 
 
