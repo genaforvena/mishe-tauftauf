@@ -2327,3 +2327,41 @@ The newer build (`/var/tmp/rust-plan-target/release/mishe-role-view`, source at
 least `18cde64da`) exits 1 with `Bad file descriptor` on the same input, which
 is the intended contract. Any future fd test must first check the binary's
 source commit against the install record.
+
+### 10.138 The store scan's over-read is measured and the covering index does cut it (2026-12-11)
+
+Measured the seam 10.137 left as "the per-reference `fstatat` plus `pread`",
+on the rebuilt `mishe-role-view` (HEAD `0c80bc578`, sha256 `897a18e3...`,
+installed this wake) over the same immutable tape copy and the `armA` hardlinked
+records snapshot:
+
+- Warm `strace -c` of one verified read: 198,922 `newfstatat` (0.639 s, 57%,
+  one per reference from `Pass::entry`) and 129,972 `pread64` (0.439 s, 39%).
+  All but two preads target `records.verified.sqlite3`; the sum of returned
+  bytes is 532 MB for a query that selects `digest, ino, size, ctime_ns,
+  mtime_ns, verified_at, kind` from 173,945 rows.
+- Cause: the table is `verified (digest PK, ino, size, ctime_ns, mtime_ns,
+  verified_at, payload BLOB NOT NULL, kind)`, and `EXPLAIN QUERY PLAN` says
+  `SCAN verified`. Each 4096-byte page loaded for the scan mostly carries
+  `payload` (381 MB of the 549 MB store), so the scan reads ~3x its useful bytes.
+  10.137's whole-run A/B could not see this because the noise floor (~±120 ms
+  `verify_ns`) is the same size as the effect it was looking for.
+- Adding `verified_cover (digest, ino, size, ctime_ns, mtime_ns, verified_at,
+  kind)` makes the plan `SCAN verified USING COVERING INDEX`; the same read then
+  does 5,284 preads (0.006 s) instead of 129,972 (0.439 s), and `newfstatat`
+  becomes 93% of syscall time. View output is byte-identical.
+- Whole-read check, 3 warm runs with the index: `verify_ns` 920/984/995 ms and
+  1.00-1.09 user, 0.39-0.52 sys against 945-1181 ms and 0.92 user, 0.48 sys
+  without it. Still overlapping, so the index alone is not worth its insert
+  cost (10.137 stands).
+- What this opens: once the scan is cheap, the remaining 0.64 s is one
+  `fstatat` per reference. The store already holds `(ino, size, ctime_ns,
+  mtime_ns)` per digest, so a probe that answers identity without a stat (for
+  example `readdir` of the records directory, whose entries carry d_type and
+  name but not size/ctime) is the next bounded question; it must not weaken the
+  identity check.
+
+Side observation: the first read after a binary change re-verifies every entry
+(`198283/0/113565`, `verify_ns` 28.6 s) because the store's rows do not match
+the new binary's decisions; warm repeats converge to the same decisions as the
+old binary and the same `view_digest=836a047bd0caa273`.
