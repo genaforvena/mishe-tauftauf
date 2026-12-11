@@ -203,6 +203,8 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   so this is the number that separates "the cable is fine" from "the path is fine". The share is
   `retrans / (out + retrans)` over the counter steps between the first and last read in the hour (a
   reboot restarts the span, and so does any counter that goes backwards, e.g. after a probe change).
+  The display rounds shares of 1% or more to a whole percent, but keeps two significant digits below
+  1% (for example, `0.7%` stays `0.7%` rather than rounding up to `1%`).
   The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
   positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
   two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did
