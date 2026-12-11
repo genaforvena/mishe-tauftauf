@@ -1,4 +1,4 @@
-# mishe-records contract (version 0.4, responsibility: record verification and the verified store)
+# mishe-records contract (version 0.5, responsibility: record verification and the verified store)
 
 Template: `rust/mishe-tape/CONTRACT.md`. The contract lives next to the code and
 is the thing a differential test checks. A caller depends on this file, not on
@@ -32,6 +32,13 @@ caller that ignores it keeps working, and `S` still carries only its sequence.
 An older store row has no kind and is treated as a miss — it is re-verified once
 and rewritten — so no kind is ever guessed. **Order matters at activation**: the
 caller's parser must accept the extra field before this program emits it.
+
+Version 0.5 (2026-12-11): a pass reads the store as one index scan into a map
+keyed by the digest's 32 raw bytes instead of one SQL query per reference
+(measured: 198,283 lookups 1.0-1.2 CPU-s versus 0.77-0.83 for the scan plus
+0.07-0.08 for the hits). The schema, the output format, the exit meanings and
+the fault texts are unchanged; the payload BLOB is read per digest only by a
+payload reader. See "How a pass reads the store".
 
 ## Scope
 
@@ -149,6 +156,25 @@ The structural faults and their texts (`feed.py`/`records.py`):
   is verified again, not served (`records.cached_payload`, the S0b rule).
 - A missing, unreadable or corrupt store disables the cache for the pass; it
   never substitutes a stale payload. The directory swap check still runs.
+
+### How a pass reads the store
+
+- The first lookup of a pass loads the index columns (`digest`, the four
+  identity fields, `verified_at`, `kind`) with one table scan into a map keyed
+  by the digest's 32 raw bytes; each later lookup is a map hit. Measured
+  (2026-12-11, live store copy, 173,945 rows): 198,283 random lookups 1.0-1.2
+  CPU-s versus one scan of the same columns 0.77-0.83, then map hits 0.07-0.08.
+- The map holds no payload. A `--payloads` reader reads that one row's blob on
+  demand, so a typed but corrupt blob is a miss there and a `V` in a verify-only
+  pass, exactly as above.
+- Bound: the map is 18.3 MiB of row data on that store and measured 44 MB RSS
+  for a full role read (versus 9 MB before), inside `mishe-role-view`'s
+  204,800 KB bound. A store that grows 10x grows it 10x; the role view's bound
+  is the limit that must be re-checked then.
+- A row a flush writes later in the pass is refreshed in the map after the
+  transaction commits, so a repeat reference is still served, never re-read.
+- A scan that fails part-way disables the cache for the pass (never a partial
+  map), as a missing or corrupt store does.
 
 ## Known differences from the Python path
 

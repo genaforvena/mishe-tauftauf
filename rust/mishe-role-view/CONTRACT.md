@@ -47,6 +47,12 @@ record-bearing entries. The Python full verified read of the same tape is
 7.76 user + 2.23 sys = 9.99 CPU-s, maxrss 90,884 KB, 14.56 s wall. The view is
 identical: 30,352 entries, digest `d375cacba6f5fe48`, every field equal.
 
+Measured 2026-12-11 on the immutable copy of the live tape (279,010,005 bytes,
+sha256 `fb577ebb...`, role `rust-plan`, live site home): with `--home` the
+installed binary is 2.43-2.56 CPU-s, maxrss 9.4 MB; with the store read as one
+index scan (see `mishe-records`' contract) 1.67-1.78 CPU-s, maxrss 44 MB. Both
+print the identical view: digest `836a047bd0caa273`, verified 198,283.
+
 ## Golden contract
 
 On the frozen tape of 2026-12-09 (`/tmp/snap-home/chat.log`, 310,777 entries,
