@@ -242,11 +242,6 @@ the check's report, not this page.
 
 ### DM triage
 
-`src/mishe_tauftauf/dm_triage.py` keeps a System 0 pass over machine-addressed mail: a bracketed record tag and the fixed OnFailure sentence
-`failure.report` writes decide `fyi` and `action`; prose is left to the mind. The two templates live in `wall_text`, shared by reporter and matcher.
-The log is `.mishe-tauftauf/decision-log/dm-triage.jsonl`, written at the wake mail seam (`wake.py` `_execute`), never raising, with no consumer in
-dispatch.
-
 The System 1 question `dm-triage-class` was removed on 2026-11-18 for three measured reasons:
 
 - No consumer. Nothing in `src/`, `tests/`, `tools/`, `checks/` or `docs/` read its answer.
@@ -254,8 +249,17 @@ The System 1 question `dm-triage-class` was removed on 2026-11-18 for three meas
   classes, because naming a path reports on it as often as it requests work. `outcome` stayed null, so 0.70 was never calibrated.
 - Cost without benefit: 80 provider calls in 24 h, one per residual DM, on the critical path before the wake engine started.
 
-Do not re-add the model without an outcome that separates "the recipient had to act" from "the recipient knew something", and a consumer of the
-answer.
+Its System 0 successor was retired too, on 2026-12-11. The pass classified machine-addressed mail (a bracketed record tag, the fixed OnFailure
+sentence `failure.report` writes) into `decision-log/dm-triage.jsonl` at the wake mail seam. Nothing read the rows for dispatch, and the 1,206
+System 0 rows written from 2026-11-18 to 2026-12-11 all say `action`: a class the mind already sees in the dossier's unread list, so the row added no
+decision. The historical rows stay in the site log as evidence; the code, its wake-seam call and its tests were deleted.
+
+Do not re-add the model or the pass without an outcome that separates "the recipient had to act" from "the recipient knew something", and a consumer
+of the answer.</think>
+
+<｜DSML｜ calls>
+<｜DSML｜ invoke name="read">
+<｜DSML｜ parameter name="path" string="true">/home/mesh-home/mishe-tauftauf/docs/decision-rungs.md:241-262
 
 ### Per-start wake-needed gate
 

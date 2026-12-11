@@ -109,60 +109,6 @@ def first_line(text: str) -> str:
     return text.splitlines()[0] if _OTHER_LINE_BREAK.search(candidate) else candidate
 
 
-_TAG_RE = re.compile(r"^\[([a-z0-9-]+)\]")
-
-
-def record_tag(text: str) -> str | None:
-    """The bracketed record tag of a message's first line (``[ci] ...`` -> ``ci``), or None.
-
-    This is the one form a classifier may read from a first line besides the DM
-    address forms; the rest of the line and body stay opaque prose.
-    """
-    first = first_line(text)
-    match = _TAG_RE.match(first)
-    return match.group(1) if match else None
-
-
-def message_subject(text: str) -> str:
-    """The first markdown heading after the first line, stripped of '#' and spaces; '' when none.
-
-    A bounded subject line is the one prose form a classifier may read from a body;
-    everything past it stays opaque.
-    """
-    lines = text.splitlines()
-    for line in lines[1:]:
-        if line.startswith("#"):
-            return line.lstrip("#").strip()
-    return ""
-
-_DM_ADDRESS_RE = re.compile(r"\[dm\] to=\S+")
-_REQUEST_RE = re.compile(
-    r"^\s*(?:please\b|request\s*:|could you\b|can you\b|i need (?:you|your)\b)"
-    r"|\breview request\b|\bneeds your call\b", re.IGNORECASE)
-
-
-def message_excerpt(text: str) -> str:
-    """The first explicit request line, else the first prose line; '' when none.
-
-    Live addressed DMs carry their content as plain prose after the ``[dm] to=ROLE``
-    line, not as a markdown heading, so ``message_subject`` sees nothing there.
-    This is the one bounded prose line the classifier may read instead; the
-    caller caps it at the same excerpt budget as ``first_line`` and ``subject``.
-    Some walls repeat the address line, so a second ``[dm] to=ROLE`` is not content.
-    A long DM often opens with a short lead-in ("Three results, one request.") and
-    states its ask in a later paragraph, so prefer a line with an explicit request
-    ("Please review", "Request:", "review request"); fall back to the first prose
-    line when there is none. Both selections skip address lines.
-    """
-    prose = [line.strip() for line in text.splitlines()[1:]]
-    for line in prose:
-        if line and not _DM_ADDRESS_RE.fullmatch(line) and _REQUEST_RE.search(line):
-            return line
-    for line in prose:
-        if line and not _DM_ADDRESS_RE.fullmatch(line):
-            return line
-    return ""
-
 def sender_role(source: str) -> str:
     """The sender's own role from a feed source, whether it signs as ROLE or mind/ROLE."""
     return source.removeprefix("mind/")
@@ -215,27 +161,6 @@ def dm_recipient(text: str, source: str, roles=()) -> str | None:
 FAILURE_NOTICE = ("{unit} failed. Signal {name} is RED. Find the cause "
                   "(journalctl --user -u {unit}), fix or disposition it, "
                   "then `mishe signal observe {name} GREEN`.")
-_DM_ADDRESS_LINE = re.compile(r"\[dm\] to=\S+[ \t]*\n")
-_FAILURE_NOTICE_RE = re.compile(
-    r"^(?P<unit>\S+) failed\. Signal (?P<signal>\S+) is RED\. Find the cause "
-    r"\(journalctl --user -u (?P=unit)\), fix or disposition it, then "
-    r"`mishe signal observe (?P=signal) GREEN`\.$")
-
-
-def failure_notice(text: str) -> tuple[str, str] | None:
-    """The (unit, signal) a machine failure notice names, or None.
-
-    ``failure.report`` writes exactly one sentence after an OnFailure, and
-    ``wall.message`` addresses it with ``[dm] to=ROLE`` on the line before, so the
-    class of such a message is a lookup, not a judgment: the DM classifier can
-    label it without a decision-model call.
-    """
-    body = text.strip()
-    addressed = _DM_ADDRESS_LINE.match(body)
-    if addressed:
-        body = body[addressed.end():]
-    match = _FAILURE_NOTICE_RE.match(body)
-    return (match.group("unit"), match.group("signal")) if match else None
 
 
 _DM_NEAR = re.compile(r"^(?:\[dm\]\s*(?:to[=\s]\s*)?|dm\s+to[=\s]\s*)(\S+)", re.IGNORECASE)

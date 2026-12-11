@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dm_triage, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, owed, wake_gate_log, wake_memory, work_receipts, yielding
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -437,9 +437,6 @@ def _execute(home, role, key, *, engine, now, snap, mail, reconcile_of, repo, ti
     run. It never raises and never changes the outcome returned here.
     """
     wake_gate_log.record_start(home, role, key, snap=snap, mail=mail, now=now)
-    # P3 shadow: System 0 triage of machine-addressed mail into decision-log/dm-triage.jsonl.
-    # Never raises, no dispatch effect, no provider call.
-    dm_triage.record_unread(home, role, mail, now=now)
     try:
         state, detail = _execute_engine(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
                                         reconcile_of=reconcile_of, repo=repo, timeout=timeout, on_start=on_start)
