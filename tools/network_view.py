@@ -1103,7 +1103,10 @@ def devices_line(now=None):
     history = [h for name in sorted(devices)
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]
     hist_txt = f"; {'; '.join(history)}" if history else ""
-    return status + "; ".join(parts) + hist_txt + f"; read {age / 60:.0f} min ago"
+    rhythm = [f"{name}: {line}" for name in sorted(devices)
+              if (line := device_hour_rhythm_text(rows, name, now))]
+    rhythm_txt = f"; {'; '.join(rhythm)}" if rhythm else ""
+    return status + "; ".join(parts) + hist_txt + rhythm_txt + f"; read {age / 60:.0f} min ago"
 
 
 def device_steady_trend(rows, name, now):
@@ -1216,6 +1219,42 @@ def device_day_trend_text(rows, name, now):
     return (f"day trend {sparkline} (typical {facts['base']:.0f} ms, "
             f"recent {facts['cur']:.0f} ms, {facts['compare']} over {facts['span']})"
             f"{facts['stale']}")
+
+DEVICE_HOUR_MIN_ROWS = 24  # fewer per-device rows than this in a day: no honest hour pattern yet
+
+
+def device_hour_rhythm_text(rows, name, now):
+    """When one device answers, by UTC hour over the last 24 hours, as a 24-character strip.
+
+    Each hour shows how many of its readings answered: a blank dot means no reading in that hour,
+    a low bar means it rarely answered, a full bar means it always did. This is what lets a sleeping
+    device read as "asleep at night" rather than as a flat failure. None when the log is too short.
+    """
+    horizon = DEVICE_DAY_TREND_S
+    answered = [0] * 24
+    total = [0] * 24
+    for row in rows:
+        if not isinstance(row, dict) or not nb._nonnegative_number(row.get("ts")):
+            continue
+        if row["ts"] > now or now - row["ts"] > horizon:
+            continue
+        result = (row.get("devices") or {}).get(name)
+        if not isinstance(result, dict):
+            continue  # the device was not in this row: no reading, not a silence
+        hour = time.gmtime(row["ts"]).tm_hour
+        total[hour] += 1
+        if nb.device_ping_plain_problem(result) is None:
+            answered[hour] += 1
+    if sum(total) < DEVICE_HOUR_MIN_ROWS:
+        return None
+    strip = ""
+    for a, t in zip(answered, total):
+        if t == 0:
+            strip += "·"
+        else:
+            strip += SPARK[min(7, int(a / t * 7.999))]
+    return f"answers by UTC hour, last 24h (00 to 23): {strip}"
+
 
 def _data_size(n):
     """Bytes in plain words (B/KB/MB/GB), for traffic amounts a person can judge at a glance."""
