@@ -61,9 +61,12 @@ per device per day.
 ## Self-limit for full router reads
 
 The network window's ROUTER LOAD line shows the 5-minute load average and free RAM from the last
-router read and whether that read was over or within the self-limit (limit: load 1, free RAM
-120 MB); when it is over, the line also says for how long the breach has lasted and, under 30
-minutes, when the alarm would fire. The recorded full pass stays at one per 5 minutes
+router read, the busiest process that read saw with its CPU share (from the stored `router_top`
+row, so a load rise is attributed to a process instead of a bare number), and whether that read
+was over or within the self-limit (limit: load 1, free RAM 120 MB); when it is over, the line also
+says for how long the breach has lasted and, under 30 minutes, when the alarm would fire. When the
+newest row is a self-limit skip, the line keeps the last real load and names that read's process
+with its age. The recorded full pass stays at one per 5 minutes
 (duty `network-router`). While the last real read was over the self-limit, that producer skips
 its ssh for 15 minutes and records a skipped row. The live WI-FI line then uses the last good
 recorded client listing, labels it as held, and shows that reading's real age instead of running

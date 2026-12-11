@@ -87,7 +87,9 @@ disagree about how long a breach has lasted.
 The `ROUTER` line prints its three load averages as `1/5/15 min` from a separate live read (cached for
 a minute), so its 5-minute figure can differ from the `ROUTER LOAD` line's: that one comes from the
 recording made every five minutes. Both carry their own read age, so two different numbers for
-"5-minute load" in the same pane are two moments, not a contradiction.
+"5-minute load" in the same pane are two moments, not a contradiction. `ROUTER LOAD` also names the
+busiest process of the read it quotes (`router_top`, one bounded `top` row), so "load 2.5" reads as
+"sing-box 62% CPU" when that is what the router was doing.
 
 The same checker also guards the network area's own continuity. The
 `network-progress` duty (`checks/network-care.py`, subcommand `progress`, every

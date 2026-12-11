@@ -759,6 +759,36 @@ def test_router_health_unknown_without_numbers(tmp_path, monkeypatch):
     assert view.router_health_line(now).startswith("UNKNOWN")
 
 
+def test_router_health_names_the_busiest_process(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    row = {"ts": now, "ok": True, "clients": [], "router_load": {"load_5m": 1.9, "mem_available_mb": 226.0},
+           "router_top": {"command": "sing-box", "cpu_pct": 62.0}}
+    _router_log(tmp_path, monkeypatch, row)
+    line = view.router_health_line(now)
+    assert "busiest sing-box 62% CPU" in line
+
+
+def test_router_health_without_a_top_process_says_nothing_extra(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    row = {"ts": now, "ok": True, "clients": [], "router_load": {"load_5m": 0.3, "mem_available_mb": 226.0},
+           "router_top": None}
+    _router_log(tmp_path, monkeypatch, row)
+    line = view.router_health_line(now)
+    assert "busiest" not in line and "load 0.30" in line
+
+
+
+def test_router_health_after_a_skip_names_the_sampled_reads_process(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    real = {"ts": now - 300, "ok": True, "clients": [], "router_load": {"load_5m": 1.9, "mem_available_mb": 226.0},
+            "router_top": {"command": "sing-box", "cpu_pct": 62.0}}
+    skip = {"ts": now, "ok": False, "error": "skipped: router over its self-limit at the last read"}
+    _router_log(tmp_path, monkeypatch, real)
+    with open(view.ROUTER_LOG, "a") as fh:
+        fh.write(json.dumps(skip) + "\n")
+    assert "busiest sing-box 62% CPU" in view.router_health_line(now)
+
+
 def _load_rows(now, loads, step=300):
     rows = [{"ts": now - step * (len(loads) - 1 - i), "ok": True,
              "router_load": {"load_5m": load, "mem_available_mb": 220.0}}

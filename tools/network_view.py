@@ -1007,9 +1007,25 @@ LOAD_LIMIT = nb.LOAD_LIMIT
 MEM_FLOOR_MB = nb.MEM_FLOOR_MB
 
 
+def top_process_txt(row):
+    """The busiest process and its CPU share from a router row, or "" when the read had none.
+
+    A load number alone cannot say whether the router was busy with tunnel work, a Wi-Fi driver or
+    a one-off job; the stored ``router_top`` can, so the load line names it whenever it is known.
+    """
+    top = row.get("router_top") if isinstance(row, dict) else None
+    if not isinstance(top, dict) or not top.get("command"):
+        return ""
+    cpu = top.get("cpu_pct")
+    if not isinstance(cpu, (int, float)):
+        return f", busiest {top['command']}"
+    return f", busiest {top['command']} {cpu:g}% CPU"
+
+
 def router_health_line(now=None):
-    """Router load and free RAM from the newest recorded read, with the self-limit it is held to and,
-    when it is over that limit, how long the breach has lasted against the 30-minute alarm."""
+    """Router load and free RAM from the newest recorded read, with the self-limit it is held to,
+    when it is over that limit how long the breach has lasted against the 30-minute alarm, and the
+    busiest process the read saw."""
     now = time.time() if now is None else now
     rows_ = router_rows()
     if not rows_:
@@ -1026,8 +1042,9 @@ def router_health_line(now=None):
         else:
             line = f"UNKNOWN (last router read failed {ago:.0f} s ago: {reason})"
         if sample is not None:
+            sampled = next((r for r in reversed(rows_) if r.get("ts") == sample["ts"]), last)
             line += (f"; last real load {sample['load']:.2f} (5 min), free RAM {sample['mem_mb']:.0f} MB, "
-                     f"read {sample['ago_s'] / 60:.0f} min ago")
+                     f"read {sample['ago_s'] / 60:.0f} min ago{top_process_txt(sampled)}")
             if sample["over"]:
                 line += f", over the self-limit for {sample['span_s'] / 60:.0f} min"
         return line
@@ -1041,7 +1058,8 @@ def router_health_line(now=None):
             limit_txt += f", alarm at {nb.LOAD_ALARM_SPAN_S // 60} min"
     stale = "  STALE" if age > STALE_ROUTER_S else ""
     return (f"load {sample['load']:.2f} (5 min), free RAM {sample['mem_mb']:.0f} MB, {limit_txt} "
-            f"(limit: load {LOAD_LIMIT:g}, free RAM {MEM_FLOOR_MB:.0f} MB); read {age:.0f} s ago{stale}")
+            f"(limit: load {LOAD_LIMIT:g}, free RAM {MEM_FLOOR_MB:.0f} MB){top_process_txt(last)}; "
+            f"read {age:.0f} s ago{stale}")
 
 
 DEVICES_LOG = SITE / "network" / "devices.jsonl"
