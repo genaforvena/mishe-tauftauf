@@ -309,8 +309,15 @@ def summary(res):
     if res["state"] == "UNKNOWN" or "auc" not in h:
         return f"rssi-motion: UNKNOWN {res.get('reason') or h.get('reason')}"
     a, p = h["auc"], h["p_shift_null"][h["best_variance_feature"]]
+    strat = h.get("stratified_by_hour") or {}
+    strat_p = (strat.get("p_shift_null") or {}).get(h["best_variance_feature"])
+    # The pooled p alone overstates the verdict: the rssi-motion experiment was adopted on a pooled
+    # p=0.048 with hour-stratified p=0.111, so the line carries the stratified number (or says it is
+    # UNKNOWN) instead of hiding the caveat a reader would otherwise only see on the map SVG.
+    strat_text = (f"{strat_p}" if isinstance(strat_p, (int, float)) and not isinstance(strat_p, bool)
+                  else "UNKNOWN")
     return (f"rssi-motion: {res['state']} house auc step {a['rssi_step']} std {a['rssi_std']} level {a['level_dev']}, "
-            f"p {p} vs day-shift null, {h['joined']} buckets, {h['active']} active")
+            f"p {p} vs day-shift null, hour-stratified p {strat_text}, {h['joined']} buckets, {h['active']} active")
 
 
 def aggregate_line(results):
