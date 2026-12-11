@@ -2452,3 +2452,31 @@ one open anomaly is a verified run whose `verify_ns` read 3.69 s against
 ~1.1 s neighbours at unchanged 44 MB RSS and ~1.2 CPU-s wall CPU: wall CPU
 did not grow with it, so it is page-fault/IO wait inside verify, not compute.
 It needs a repeat with `perf` fault counters before it can rank anything.
+
+### 10.142 The 10.141 cut is live in the installed binary; the verify anomaly is IO wait (2026-12-11)
+
+The installed `mishe-role-view` (`193960db`, built from `335f341`, record
+`$SITE/bin/mishe-role-view.install.json`) was run three times on the immutable
+tape copy (`profile-20261211-0459/chat.log`, sha256 `fb577ebb...`) against the
+live site home, each in a 2-CPU/4 GB scope with `/usr/bin/time -v`
+(`postfix-20261211-2115/`). Host PSI at start: CPU some 27, memory 0, IO some
+23, so this is a bounded sample, not a baseline.
+
+- Stdout is byte-identical in all three runs: `41310eb4...`, fold line
+  `view_digest=836a047bd0caa273 verified=198283 decisions=198283/0/113565`.
+- `second_pass_ns` 147/136/131 ms against 155/157/158 ms before the cut in the
+  same directory's `rep*.stderr`: the ~20% crate-level result survives in the
+  installed bytes.
+- `verify_ns` 1.17/1.13/1.24 s, whole run 1.78/1.56/1.70 s wall and
+  1.72/1.55/1.70 CPU-s, 44.2 MB RSS, zero major page faults, ~14,180 minor.
+
+The 3.69 s verify anomaly stays UNKNOWN, and its strongest candidates are IO,
+not compute. The retained outliers are `verify_only` (verify 2.72 s, 3.19 s
+wall against 2.14 CPU-s) and `profile-20261211-0227/timed` (verify 10.57 s with
+`digest_ns` 13 ms against ~0.7 ms in healthy runs): in each, wall time far
+exceeds CPU, which is the shape of a cold page or IO wait. A cold verified store
+is the cause to test: the next step is a repeat at calm PSI (CPU < 5, memory < 1)
+with `perf stat -e page-faults,major-faults`, and a warmed-store run for
+contrast. If verify latency stays high with zero major faults at calm pressure,
+the hypothesis is refuted and it is compute.
+
