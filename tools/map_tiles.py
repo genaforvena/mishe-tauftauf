@@ -2070,11 +2070,15 @@ def audio_room_line(site, now):
     slow = ""
     if cadence is not None and age > AUDIO_CADENCE_MIN_AGE_S:
         slow = "; rows %.0f s apart here" % cadence
+    # A row stamped a few seconds after the map's NOW (the listener runs while the
+    # map renders) is not a negative age: clamp like the speech age, or the line
+    # reads "listener row -3 s old" (live 2026-12-11 07:37Z).
+    row_age = max(0.0, age)
     if speech is None:
         return "audio livingroom: no speech in last %s; listener row %s old%s%s" % (
-            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(age), slow, rhythm)
+            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(row_age), slow, rhythm)
     return "audio livingroom: speech %s ago; listener row %s old%s%s (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(age), slow, rhythm)
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, rhythm)
 
 
 def row_cadence(stamps):

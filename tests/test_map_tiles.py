@@ -1901,6 +1901,20 @@ def test_audio_line_hint_count_excludes_rows_older_than_7d(tmp_path):
     assert "wake-word hints 0 in 7d" in line
 
 
+def test_audio_line_clamps_a_row_stamped_after_now(tmp_path):
+    """A listener row written while the map renders is not a negative age.
+
+    Live 2026-12-11 07:37Z: the map line read "listener row -3 s old" because
+    the row's t landed after the map's NOW while the speech age was clamped.
+    Both ages now clamp; a few seconds in the future reads 0 s, not a sign.
+    """
+    t = NOW.timestamp()
+    rows = [{"t": t - 60, "room": "livingroom", "status": "NO_SPEECH"},
+            {"t": t + 3, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "listener row 0 s old" in line and "-3 s" not in line
+
+
 def test_audio_line_hint_count_reaches_past_the_freshness_tail(tmp_path):
     # A hint four days back sits far outside the ~1 h freshness tail but inside
     # the 7-day window: the count must come from the log scan, not the tail.
