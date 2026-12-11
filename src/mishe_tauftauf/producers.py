@@ -133,23 +133,26 @@ def run(home, name: str, command: list, *, now: float, timeout: float, red_codes
         print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
 
-UNIT_START_SLACK_S = 30
-"""Seconds systemd gets beyond a producer's check budget (see :func:`unit_start_timeout`)."""
+UNIT_START_SLACK_S = 10 + 4 + 16
+"""Seconds systemd gets beyond a producer's check budget: 10 s for a ``systemctl show``/cgroup
+write, 4 s for the floor guard's join (two 2 s poll intervals), 16 s for a slow interpreter and
+package import under load (0.7-1.6 s measured quiet). The sum of each part's worst case, not a
+round number that happens to cover them on a quiet host (see :func:`unit_start_timeout`)."""
 
 
 def unit_start_timeout(timeout: float) -> float:
     """systemd's ``TimeoutStartSec`` for a producer whose check gets ``timeout`` seconds.
 
     The check budget bounds only the check. Before it, the process starts (interpreter and
-    package import: 0.7-1.6 s measured on a quiet host, more under load) and writes its memory
-    floor (a cgroup write and a ``systemctl show``); after it, the tail writes the signal, the
-    journal and stops the floor guard, which joins its thread for up to two poll intervals.
-    A fixed 30 s slack made those parts share the check's budget: on 2026-12-11 06:45-06:52Z
+    package import) and writes its memory floor (a cgroup write and a ``systemctl show``);
+    after it, the tail writes the signal, the journal and stops the floor guard, which joins
+    its thread for up to two poll intervals. On 2026-12-11 06:45-06:52Z under host load,
     plant-cpu-throttle was killed at 30 s having logged ``done total=26.0s``/``34.1s`` with a
     0.2-3.4 s check, and audio-listener-coverage at 15 s having logged ``done total=15.3s``
-    with a 0.3 s check. The slack covers a 10 s ``systemctl show`` ceiling, a 4 s guard join
-    and a slow import; it still does not allow the check itself to overrun, because the
-    in-process ``run_bounded`` timeout kills it first and records a failed observation.
+    with a 0.3 s check: the overhead had spent the check's seconds and both were recorded as
+    unit timeouts. The slack is the worst case of that overhead (``UNIT_START_SLACK_S``); it
+    still does not let the check itself overrun, because the in-process ``run_bounded``
+    timeout kills it first and records a failed observation rather than a RED.
     """
     return timeout + UNIT_START_SLACK_S
 

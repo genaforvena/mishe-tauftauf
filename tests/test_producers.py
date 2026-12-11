@@ -144,7 +144,10 @@ def test_declared_command_runs_through_the_signal_run_adapter(home):
     assert loaded.command[5:9] == ["signal", "run", "egress", "--timeout"] and "--red-codes" in loaded.command and loaded.command[-2:] == ["--", "/bin/true"]
     # The 50 s check budget is not the unit's start budget: start, floor and tail get their own slack,
     # or a 30 s unit kills a check that finished in 3 s (2026-12-11 06:45-06:52Z).
-    assert loaded.timeout == 80
+    assert loaded.timeout == 50 + producers.UNIT_START_SLACK_S
+    # The slack is the worst case of each overhead part, not a round number: a budget that covers
+    # them only on a quiet host is what the timeout kill above proved inadequate.
+    assert producers.UNIT_START_SLACK_S >= 10 + 4 + 16
 
 
 def test_a_crash_or_unknown_exit_is_a_failed_observation_not_red(home):
