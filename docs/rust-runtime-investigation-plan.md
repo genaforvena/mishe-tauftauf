@@ -2391,3 +2391,29 @@ Next bounded question, pending a quiet host: A/B a per-digest stat cache
 directory-level guard (stat the records directory once, trust its unchanged
 identity for the pass; that is a contract change and needs the owner's
 decision, not a unilateral edit).
+
+### 10.140 The directory-level guard is refuted by the same counterexample; the stat stays (2026-12-11)
+
+Measured on a quiet host (memory `some avg10` 0.00-2.77, 21 GiB available), on
+the `armA` snapshot and the live records directory:
+
+- cost split: `readdir` of 193,475 entries is 0.099 CPU-s; one `stat` per entry
+  is 0.564 CPU-s (warm cache). The trace's 198,922 `newfstatat` are 0.639 s of
+  1.12 s syscall time, and 24,965 of them are repeats of a name already stat'ed
+  (12.5%).
+- counterexample: rewriting a record in place (chmod 0600, then write) keeps
+  its inode and does not move the *directory's* identity either
+  (`dir identity same: True`, `file identity same: False`). So neither a
+  `readdir` listing (`d_ino` only) nor a directory-level guard detects it; only
+  the per-reference stat changes identity and forces the re-verification that
+  `test_rewritten_record_is_verified_again_not_served` pins.
+- the remaining cheap option is a per-pass memo of digest -> identity: it saves
+  the 12.5% of repeated stats (~0.08 CPU-s) but delays rewrite detection by up
+  to one flush interval (500 entries), which is a deliberate weakening of that
+  contract case for a gain inside the run spread.
+
+Conclusion: keep the per-reference stat. The seam is not a missing
+optimisation but the detector of in-place rewrite; the memo and the
+directory-level guard both trade that detection for noise-sized CPU. No owner
+decision is needed to reject the directory guard: the counterexample refutes
+it on contract grounds, not on preference.
