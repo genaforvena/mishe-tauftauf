@@ -313,10 +313,14 @@ only that file and computes nothing itself.
   and request counts per plant (`by_plant`), read from the OMP stats database by folder and
   bucketed through the plant registry: a stats folder is a cwd suffix (`-gk-novice-test`),
   and a plant is named by its unit prefix (`gk`) or by the directory holding its site
-  (`grainneukeln`); the longest label matching at a `-` path boundary wins, so
-  `-mishe2-tmp` is not `mishe` while `-mishe-tauftauf2shell` is (a path below the
-  prefix). Unmatched folders stay visible under
-  `unassigned`. Every registered plant is listed, so a
+  (`grainneukeln`). A label matches only at a `-` boundary, so `-mishe2-tmp` does not
+  match `mishe`, while `-mishe-tauftauf-shell` matches the main plant's longer label.
+  The longest matching label wins only when every matching label names the same plant;
+  if a folder matches labels belonging to different plants, it stays under `unassigned`
+  rather than being charged to either. A folder matching only one plant's label with an
+  extra `-suffix` remains attributed to that plant because the stats row contains no path
+  to distinguish a subdirectory from a sibling checkout. Other unmatched folders stay
+  visible under `unassigned`. Every registered plant is listed, so a
   sibling can see which plant burns a shared window; a zero is a real idle window. A failed
   read is recorded as `error`, never as an idle plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
