@@ -93,6 +93,18 @@ def test_missing_meminfo_line_is_unknown(tmp_path):
     assert code == tw.UNKNOWN
 
 
+def test_unknown_line_omits_empty_parenthetical(tmp_path):
+    # Nothing readable means no summary to show: a bare "()" tells a reader nothing.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)
+    (tmp_path / "meminfo").write_text("MemTotal:  32787668 kB\n")
+    (tmp_path / "pressure" / "io").unlink()
+    (tmp_path / "pressure" / "memory").unlink()
+    code, line = tw.verdict(proc)
+    assert code == tw.UNKNOWN
+    assert line == "UNKNOWN unreadable: MemAvailable, io pressure, memory pressure"
+
+
+
 def test_missing_memory_pressure_is_unknown_not_green(tmp_path):
     # Memory PSI is reported, but an unreadable reading is missing evidence, never GREEN.
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)

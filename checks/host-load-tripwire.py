@@ -129,7 +129,8 @@ def _judge(available: int | None, io: tuple[float, float] | None,
         unreadable = f"; unreadable: {', '.join(missing)}" if missing else ""
         return RED, f"RED {'; '.join(reasons)} ({evidence.rstrip('; ')}{unreadable})"
     if missing:
-        return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)} ({summary})"
+        details = f" ({summary})" if summary else ""
+        return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)}{details}"
     return GREEN, f"GREEN {summary}"
 
 
