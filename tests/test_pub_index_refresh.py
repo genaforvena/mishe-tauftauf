@@ -36,13 +36,13 @@ PAGE = (
     "- [One](https://dev.to/u/one) — 2 reader comments\n")
 
 ARTICLES = [
-    {"title": "One", "url": "https://dev.to/u/one", "published": True,
+    {"id": 1, "title": "One", "url": "https://dev.to/u/one", "published": True,
      "published_at": "2026-01-01T00:00:00Z", "tag_list": ["tag"]},
-    {"title": "Two", "url": "https://dev.to/u/two", "published": True,
+    {"id": 2, "title": "Two", "url": "https://dev.to/u/two", "published": True,
      "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag", "other"]},
-    {"title": "Three", "url": "https://dev.to/u/three", "published": True,
+    {"id": 3, "title": "Three", "url": "https://dev.to/u/three", "published": True,
      "published_at": "2026-01-03T00:00:00Z", "tag_list": ["tag"]},
-    {"title": "Draft", "url": "https://dev.to/u/draft", "published": False,
+    {"id": 4, "title": "Draft", "url": "https://dev.to/u/draft", "published": False,
      "published_at": "2026-01-04T00:00:00Z", "tag_list": ["tag"]},
 ]
 
@@ -125,3 +125,44 @@ def test_front_matter_page_keeps_its_front_matter_first():
 def test_self_test_fixture_passes():
     # Mutation: break any check inside the tool's own fixture.
     assert refresh._self_test() == 0
+
+
+THREADS = {"1": 2, "3": 1}
+
+
+def test_conversation_list_is_rebuilt_biggest_first():
+    # Mutation: leave the list as it was -> One keeps 2 while Three gains 1 and
+    # the order no longer matches the counts.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05", THREADS)
+    assert text.index("[One](https://dev.to/u/one) — 2") < text.index(
+        "[Three](https://dev.to/u/three) — 1")
+
+
+def test_post_that_gained_a_comment_appears_in_the_conversation_list():
+    # Mutation: only rewrite existing lines -> Three, absent from the old list,
+    # is never named though the account holds a reader comment on it.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05", THREADS)
+    assert "- [Three](https://dev.to/u/three) — 1 reader comment" in text
+
+
+def test_conversation_count_is_pluralised_at_one():
+    # Mutation: always write "comments" -> a single comment reads as many.
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05", THREADS)
+    assert "1 reader comments" not in text
+
+
+def test_unpublished_article_is_not_in_the_conversation_list():
+    # Mutation: drop the published filter in the conversation rebuild.
+    threads = dict(THREADS, **{"4": 9})
+    text, _ = refresh.rebuild(PAGE, ARTICLES, COUNTS, "2026-01-05", threads)
+    assert "Draft" not in text
+
+
+def test_page_without_conversation_list_is_refused_when_threads_are_given():
+    # Mutation: insert the list at the end -> the page is silently reshaped.
+    page = "- 2026-01-01 — [One](https://dev.to/u/one) — tag\n"
+    try:
+        refresh.rebuild(page, ARTICLES, COUNTS, "2026-01-05", THREADS)
+    except ValueError:
+        return
+    raise AssertionError("a page with no conversation list must be refused")

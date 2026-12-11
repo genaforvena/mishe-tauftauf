@@ -71,15 +71,46 @@ def entry_line(article: dict) -> str:
         article.get("url"), tags)
 
 
-def rebuild(page: str, articles: list[dict], counts: dict, stamp: str) -> tuple[str, int]:
+CONVERSATION_HEAD = "**Conversations (biggest first, reader comments):**"
+"""The line that opens the conversation list."""
+
+
+def conversation_entry(article: dict, readers: int) -> str:
+    """One conversation line, in the page's own format."""
+    return "- [%s](%s) — %d reader comment%s" % (
+        article.get("title"), article.get("url"), readers,
+        "" if readers == 1 else "s")
+
+
+def conversation_lines(articles: list[dict], threads: dict[str, int]) -> list[str]:
+    """The conversation list as it should read, biggest first.
+
+    The old list is dropped, not merged: it names a post by title and URL and
+    carries a reader count, and a line whose count changed cannot be told from
+    a line that is still right without re-reading every number.  ``threads``
+    comes from the same reader as the detector, so the rebuilt list cannot
+    disagree with the check that validates it.
+    """
+    rows = [(threads.get(str(a["id"])), a)
+            for a in articles if a.get("published")]
+    rows = [(readers, a) for readers, a in rows if readers]
+    rows.sort(key=lambda row: (-row[0], row[1].get("url") or ""))
+    return [conversation_entry(a, readers) for readers, a in rows]
+
+
+def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
+            threads: dict[str, int] | None = None) -> tuple[str, int]:
     """The next page body and how many entries were added.
 
     ``articles`` is every published article from the account, ``counts`` the
     readings of ``pub-index-self-claims`` (threads, total, reader, people,
-    notices first line and within three).  The list keeps its place and order;
-    only missing posts are inserted, sorted by date.
+    notices first line and within three).  The post list keeps its place and
+    order; only missing posts are inserted, sorted by date.
     A post is listed when its URL is, not its title: two live posts can share
     one title, and a title-keyed check would never list the second.
+    ``threads`` (the detector's per-post reader counts) rebuilds the
+    conversation list when the page carries one; without it that list is left
+    as it was, which is what a caller that has not read the threads needs.
     """
     published = [a for a in articles if a.get("published")]
     lines = page.splitlines()
@@ -91,6 +122,19 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str) -> tuple[
     entries = [lines[i] for i in rows] + [entry_line(a) for a in missing]
     entries.sort(key=lambda line: line[2:12])
     body = lines[:rows[0]] + entries + lines[rows[-1] + 1:]
+    if threads is not None:
+        head = [i for i, line in enumerate(body) if line.strip() == CONVERSATION_HEAD]
+        if not head:
+            raise ValueError("the page carries no conversation list to rebuild; "
+                             "refusing to guess")
+        start = head[0] + 1
+        end = start
+        while end < len(body) and not body[end].startswith("- "):
+            end += 1
+        while end < len(body) and body[end].startswith("- "):
+            end += 1
+        body = (body[:start] + [""] + conversation_lines(published, threads)
+                + [""] + body[end:])
     text = "\n".join(body) + ("\n" if page.endswith("\n") else "")
     line = notice(
         len(published), len({a.get("title") for a in published}),
@@ -113,18 +157,19 @@ def _self_test() -> int:
         "**Conversations (biggest first, reader comments):**\n\n"
         "- [One](https://dev.to/u/one) — 2 reader comments\n")
     articles = [
-        {"title": "One", "url": "https://dev.to/u/one", "published": True,
+        {"id": 1, "title": "One", "url": "https://dev.to/u/one", "published": True,
          "published_at": "2026-01-01T00:00:00Z", "tag_list": ["tag"]},
-        {"title": "Two", "url": "https://dev.to/u/two", "published": True,
+        {"id": 2, "title": "Two", "url": "https://dev.to/u/two", "published": True,
          "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag"]},
-        {"title": "Three", "url": "https://dev.to/u/three", "published": True,
+        {"id": 3, "title": "Three", "url": "https://dev.to/u/three", "published": True,
          "published_at": "2026-01-03T00:00:00Z", "tag_list": ["tag"]},
-        {"title": "Draft", "url": "https://dev.to/u/draft", "published": False,
+        {"id": 4, "title": "Draft", "url": "https://dev.to/u/draft", "published": False,
          "published_at": "2026-01-04T00:00:00Z", "tag_list": ["tag"]},
     ]
     counts = {"threads": 1, "total": 3, "reader": 2, "people": 1,
               "first": 1, "three": 1}
-    text, added = rebuild(page, articles, counts, "2026-01-05")
+    threads = {"2": 5, "1": 2}
+    text, added = rebuild(page, articles, counts, "2026-01-05", threads)
     checks = [
         added == 1,
         text.count("- 2026-01-0") == 3,
@@ -135,8 +180,14 @@ def _self_test() -> int:
         "1 of these posts carry a conversation: 3 comments in total" in text,
         "**Conversations (biggest first, reader comments):**" in text,
         text.index("Correction, 2026-01-05") < text.index("Correction, older"),
-        page.split("**Conversations")[1] == text.split("**Conversations")[1],
+        "- [Two](https://dev.to/u/two) — 5 reader comments" in text,
+        "- [One](https://dev.to/u/one) — 2 reader comments" in text,
+        text.index("[Two](https://dev.to/u/two) — 5")
+        < text.index("[One](https://dev.to/u/one) — 2"),
     ]
+    untouched, _ = rebuild(page, articles, counts, "2026-01-05")
+    checks.append(page.split("**Conversations")[1]
+                  == untouched.split("**Conversations")[1])
     for number, ok in enumerate(checks):
         if not ok:
             print("self-test FAILED at check %d" % number)
@@ -183,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
                   "people": people,
                   "first": m.count_notices(bodies, 1),
                   "three": m.count_notices(bodies, 3)}
-        text, added = rebuild(body, articles, counts, args.stamp)
+        text, added = rebuild(body, articles, counts, args.stamp, threads)
     except Exception as error:
         print("UNKNOWN: the page could not be rebuilt (%s)" % error)
         return 3
