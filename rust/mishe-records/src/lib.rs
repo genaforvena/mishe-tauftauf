@@ -298,3 +298,70 @@ pub fn decode_payload(blob: &[u8]) -> Option<Vec<u8>> {
     }
     serde_json::to_vec(&value).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::check_pass_directory;
+    use crate::fdops;
+    use std::ffi::CString;
+    use std::os::unix::io::{IntoRawFd, RawFd};
+    use std::path::{Path, PathBuf};
+
+    /// A fresh directory under the test temp dir, unique per name.
+    fn scratch(name: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("mishe-records-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("scratch dir");
+        base
+    }
+
+    fn open_dir(path: &Path) -> RawFd {
+        std::fs::File::open(path).expect("open dir").into_raw_fd()
+    }
+
+    fn close(fd: RawFd) {
+        unsafe { libc::close(fd) };
+    }
+
+    /// `check_pass_directory` accepts the directory it holds and rejects a
+    /// descriptor that names nothing: a closed fd and a never-opened one both
+    /// fail closed with the replacement text, never Ok.
+    #[test]
+    fn check_pass_directory_rejects_unusable_descriptors() {
+        let dir = scratch("dirfd");
+        let path = dir.to_str().expect("utf8 path").to_string();
+        let fd = open_dir(&dir);
+        assert!(check_pass_directory(fd, &path).is_ok());
+        assert!(check_pass_directory(999, &path).is_err());
+        close(fd);
+        assert!(check_pass_directory(fd, &path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The live path is `lstat`ed every flush: a missing path, or one replaced
+    /// by another directory, is a fault even while the held descriptor is valid.
+    #[test]
+    fn check_pass_directory_rejects_missing_or_replaced_path() {
+        let dir = scratch("replace");
+        let path = dir.to_str().expect("utf8 path").to_string();
+        let fd = open_dir(&dir);
+        let moved = dir.with_extension("moved");
+        let _ = std::fs::remove_dir_all(&moved);
+        std::fs::rename(&dir, &moved).expect("move dir");
+        assert!(check_pass_directory(fd, &path).is_err(), "missing path");
+        std::fs::create_dir_all(&path).expect("replacement dir");
+        assert!(check_pass_directory(fd, &path).is_err(), "replaced path");
+        close(fd);
+        let _ = std::fs::remove_dir_all(&moved);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Non-UTF-8 names are reachable through the raw syscalls even though the
+    /// validator takes a `&str`: an embedded NUL cannot be a path, and the
+    /// underlying helper rejects it instead of truncating it.
+    #[test]
+    fn fdops_rejects_a_path_with_an_interior_nul() {
+        assert!(fdops::lstat_path("a\0b").is_err());
+        assert!(CString::new("a\0b").is_err());
+    }
+}
