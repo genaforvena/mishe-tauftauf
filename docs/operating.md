@@ -22,7 +22,9 @@ mishe pain read ROLE --launcher dashboard     # the read-only evidence view for 
 mishe view ROLE [--follow]                    # the same plant view in a terminal; --follow repaints it
 ```
 
-`mishe view` starts no work and writes nothing. An unknown role exits 2.
+`mishe signal show NAME` shows one reading. To see which signals a role subscribes to, run
+`mishe view ROLE` and read its `Signals` section. `mishe view` starts no work and writes
+nothing. An unknown role exits 2.
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
 It is GREEN only when every expected unit is present and unchanged, the Mishe pin
