@@ -351,3 +351,61 @@ def test_jsonl_output_removed_before_it_is_read_does_not_raise(tmp_path, monkeyp
     assert check.model_name(gone) is None
     seen = check.models_ever_seen(wakes, 0, tmp_path / "cache.json")
     assert "m-kept" in seen
+
+
+def test_codex_output_without_a_model_field_is_named_by_its_snapshot(tmp_path):
+    # Codex JSONL records (thread/turn/item) carry no "model" field, so the output alone read as
+    # never-run and every role configured for gpt-6-luna reported UNKNOWN forever (2026-12-11).
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    path = wakes / "wake-health-1.prompt.out.jsonl"
+    path.write_text('{"type":"thread.started"}\n{"type":"turn.started"}\n', encoding="utf-8")
+    (wakes / "wake-health-1.snapshot.json").write_text(
+        json.dumps({"engine": "codex", "model": "openai/gpt-6-luna", "role": "health"}), encoding="utf-8")
+    assert check.model_name(path) == "gpt-6-luna"
+
+
+def test_snapshot_is_a_fallback_not_a_guess_for_a_stream_that_names_its_model(tmp_path):
+    # A stream that names its model is read from the stream; the snapshot never overrides it.
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    path = wakes / "wake-senses-1.prompt.out.jsonl"
+    path.write_text('{"type":"message_end","model":"subq-savant-1.4-free"}\n', encoding="utf-8")
+    (wakes / "wake-senses-1.snapshot.json").write_text(
+        json.dumps({"engine": "omp", "model": "claude-haiku-5-5"}), encoding="utf-8")
+    assert check.model_name(path) == "subq-savant-1.4-free"
+
+
+def test_output_without_stream_model_or_snapshot_is_still_none(tmp_path):
+    path = tmp_path / "wake-x-1.prompt.out.jsonl"
+    path.write_text('{"type":"thread.started"}\n', encoding="utf-8")
+    assert check.model_name(path) is None
+
+
+def test_cache_from_an_older_model_reading_is_discarded(tmp_path):
+    # A cache hit is [size, model] keyed only by size, so an entry written before the snapshot
+    # fallback existed would keep a Codex output reading as "no model". The version key retires it.
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    path = wakes / "wake-health-1.prompt.out.jsonl"
+    path.write_text('{"type":"thread.started"}\n', encoding="utf-8")
+    (wakes / "wake-health-1.snapshot.json").write_text(
+        json.dumps({"engine": "codex", "model": "gpt-6-luna"}), encoding="utf-8")
+    cache = tmp_path / "cache.json"
+    cache.write_text(json.dumps({path.name: [path.stat().st_size, None]}), encoding="utf-8")
+    assert "gpt-6-luna" in check.models_ever_seen(wakes, 0, cache)
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert stored[check.CACHE_VERSION_KEY] == check.MODEL_CACHE_VERSION
+    assert stored["models"][path.name][1] == "gpt-6-luna"
+
+
+def test_only_role_json_files_count_as_configured_models(tmp_path):
+    # engines/ keeps retired copies beside the live configs; a model named only by a copy
+    # (a fallback or a pre-switch snapshot) is not configured for any role and no wake is
+    # ever routed to it, so counting it kept the check UNKNOWN forever (2026-12-11).
+    home = site(tmp_path, {"genome": "gpt-6.1-terra"})
+    (home / "engines" / "senses.json.pre-20261130T174113Z.json").write_text(
+        json.dumps({"engine": "omp", "model": "MiniMax-M3.1-Flash"}), encoding="utf-8")
+    (home / "engines" / "docs.json.haiku-fallback").write_text(
+        json.dumps({"engine": "claude", "model": "claude-haiku-5-5"}), encoding="utf-8")
+    assert check.configured_models(home) == {"genome": ("omp", "gpt-6.1-terra")}

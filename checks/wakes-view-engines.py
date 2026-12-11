@@ -71,17 +71,46 @@ def wake_key(path: Path) -> str:
     return path.name.partition('.')[0]
 
 
+def recorded_model(path: Path) -> str | None:
+    """The model the router recorded for this wake, from its snapshot beside the output.
+
+    Every engine writes a stream, but not every stream names its model: Codex JSONL is
+    thread/turn/item records with no ``model`` field, so the output alone cannot say which
+    model produced it. The wake snapshot records the routing decision (``engine`` and
+    ``model``), and it is written for every wake, so it answers for engines whose stream
+    does not. None when the snapshot is missing, unreadable or names no model.
+    """
+    snapshot = path.with_name(f"{wake_key(path)}.snapshot.json")
+    try:
+        value = json.loads(snapshot.read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    model = value.get('model') if isinstance(value, dict) else None
+    return model.rsplit('/', 1)[-1] if isinstance(model, str) and model else None
+
+
+
+
+# Bump when what model_name reads changes: a cached [size, name] pair from the old
+# reading is not evidence for the new one.
+MODEL_CACHE_VERSION = 2
+#
+# The cache file is {"version": MODEL_CACHE_VERSION, "models": {file name: [size, model]}}, so a
+# reserved key can never collide with a wake output's file name.
+CACHE_VERSION_KEY = "version"
+
+
 def model_name(path: Path, read_size: int = 1024 * 1024) -> str | None:
     """The model that produced one retained output, or None when it cannot be told."""
     if path.suffix == '.json':
         try:
             value = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError, RecursionError):
-            return None
+            return recorded_model(path)
         usage = value.get('modelUsage') if isinstance(value, dict) else None
         if isinstance(usage, dict) and usage:
             return sorted(usage)[0].rsplit('/', 1)[-1]
-        return None
+        return recorded_model(path)
     try:
         with path.open('rb') as handle:
             size = path.stat().st_size
@@ -89,7 +118,10 @@ def model_name(path: Path, read_size: int = 1024 * 1024) -> str | None:
             found = MODEL_RE.findall(handle.read())
     except OSError:
         return None  # removed after the listing: nothing to read, so no model to count
-    return found[-1].decode('utf-8', 'replace').rsplit('/', 1)[-1] if found else None
+    if found:
+        return found[-1].decode('utf-8', 'replace').rsplit('/', 1)[-1]
+    # A stream that never names its model (Codex) is identified by its recorded routing.
+    return recorded_model(path)
 
 
 def newest_first(wakes: Path) -> list[Path]:
@@ -129,14 +161,17 @@ def models_ever_seen(wakes: Path, skip: int, cache_path: Path | None = None) -> 
     every retained output each pass pulled tens of GB through the page cache.
     """
     paths = newest_first(wakes)[skip:]
+    # The version is a reserved key: a cache written by an older reading of model_name
+    # is discarded whole, because a [size, name] hit from it is not evidence for this one.
     cache: dict = {}
     if cache_path is not None:
         try:
-            cache = json.loads(cache_path.read_text(encoding='utf-8'))
+            loaded = json.loads(cache_path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
-            cache = {}
-        if not isinstance(cache, dict):
-            cache = {}  # a hand-edited cache that is valid JSON but not an object is just a miss
+            loaded = {}
+        if (isinstance(loaded, dict) and loaded.get(CACHE_VERSION_KEY) == MODEL_CACHE_VERSION
+                and isinstance(loaded.get('models'), dict)):
+            cache = loaded['models']
     fresh: dict = {}
     seen = set()
     for path in paths:
@@ -159,9 +194,10 @@ def models_ever_seen(wakes: Path, skip: int, cache_path: Path | None = None) -> 
         # The cache is an optimisation: a missing directory or a failed write must not
         # fail the check, it only costs a full re-read on the next run.
         tmp = cache_path.with_suffix('.tmp')
+        payload = {CACHE_VERSION_KEY: MODEL_CACHE_VERSION, 'models': fresh}
         try:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(fresh, separators=(',', ':')), encoding='utf-8')
+            tmp.write_text(json.dumps(payload, separators=(',', ':')), encoding='utf-8')
             tmp.replace(cache_path)
         except OSError:
             pass
@@ -169,9 +205,17 @@ def models_ever_seen(wakes: Path, skip: int, cache_path: Path | None = None) -> 
 
 
 def configured_models(home: Path) -> dict[str, tuple[str, str]]:
-    """role -> (engine, model) for every current engines/ROLE.json."""
+    """role -> (engine, model) for every current engines/ROLE.json.
+
+    Only a file named exactly ``ROLE.json`` counts. The directory also keeps retired
+    copies (``senses.json.pre-20261130T174113Z.json``, ``docs.json.haiku-fallback``), and a
+    model named only by a copy is not configured for any role: counting it reported a
+    pending model forever, because no wake is ever routed to a backup file's role.
+    """
     out = {}
     for path in sorted((home / 'engines').glob('*.json')):
+        if '.' in path.stem:
+            continue  # a copy, not a role's routing config
         try:
             config = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
