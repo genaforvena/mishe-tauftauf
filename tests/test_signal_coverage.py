@@ -187,6 +187,44 @@ def test_expired_disposition_returns_the_ignored_finding(tmp_path, monkeypatch):
     assert f"known disposition by senses lapsed {due:%H:%M:%SZ}" in cause[0]
 
 
+def test_lapsed_disposition_names_hold_that_predates_deadline(tmp_path, monkeypatch):
+    """A hold spanning the recheck deadline can suppress starts; keep the finding RED
+    while directing the resolver to retry after release."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 300
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=due - 600)
+    hold = home / "hold"
+    hold.write_text("promotion: short activation hold; wakes resume automatically pid=123")
+    os.utime(hold, (due - 1, due - 1))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
+    assert code == 2 and cause, report
+    assert "promotion hold (writer pid 123) predates the recheck deadline" in cause[0]
+    assert "recheck after release" in cause[0]
+
+
+def test_hold_started_after_deadline_does_not_explain_lapse(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    due = NOW - 300
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=due - 600)
+    hold = home / "hold"
+    hold.write_text("maintenance")
+    os.utime(hold, (due + 1, due + 1))
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
+    assert code == 2 and cause, report
+    assert "recheck that resolver" in cause[0]
+    assert "predates the recheck deadline" not in cause[0]
+
+
 def test_lapsed_disposition_names_resolver_wake_after_deadline(tmp_path, monkeypatch):
     """2026-11-30 budget-codex: the recheck woke steward 40 min late and the answer was
     not renewed for 2 h more; a waking health must see that the resolver had the lapse."""

@@ -304,6 +304,41 @@ def _inactive_known_disposition(home: Path, repo: Path, name: str, now: float, o
     return None
 
 
+def _hold_spanning_deadline(home: Path, deadline: float) -> str | None:
+    """Describe a current hold whose file predates the disposition deadline.
+
+    This is supporting context only: a hold can suppress wake starts, but does not
+    prove why a particular resolver did not answer. The mtime lets us avoid blaming
+    a hold that began after the lapse. Decode hold text only at its literal boundary.
+    """
+    hold = Path(home) / "hold"
+    try:
+        stat = hold.stat()
+        if stat.st_mtime > deadline:
+            return None
+        text = hold.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return "a current hold predates the recheck deadline; resolver wakes may be suppressed"
+    try:
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from mishe_tauftauf import hold_text
+        pid = hold_text.owner_pid(text)
+        if hold_text.is_promotion_hold(text):
+            suffix = f" (writer pid {pid})" if pid is not None else ""
+            return (f"promotion hold{suffix} predates the recheck deadline; "
+                    "resolver wakes may be suppressed")
+        if pid is not None:
+            return (f"hold (writer pid {pid}) predates the recheck deadline; "
+                    "resolver wakes may be suppressed")
+    except Exception:  # noqa: BLE001 - malformed hold context must not hide the coverage finding
+        pass
+    return "current hold predates the recheck deadline; resolver wakes may be suppressed"
+
+
 def _recheck_servable(entry) -> bool:
     """Can ``yielding.settle`` arm this signal's known-disposition recheck wake?
 
@@ -479,8 +514,13 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                 if inactive is not None and isinstance(inactive.get("recheck_at"), (int, float)):
                     due = datetime.fromtimestamp(inactive["recheck_at"], timezone.utc)
                     if inactive.get("expired") is True:
-                        cause += (f"; known disposition by {inactive.get('owner')} lapsed "
-                                  f"{due:%H:%M:%SZ} — recheck that resolver")
+                        hold_context = _hold_spanning_deadline(home, inactive["recheck_at"])
+                        if hold_context:
+                            cause += (f"; known disposition by {inactive.get('owner')} lapsed "
+                                      f"{due:%H:%M:%SZ}; {hold_context}; recheck after release")
+                        else:
+                            cause += (f"; known disposition by {inactive.get('owner')} lapsed "
+                                      f"{due:%H:%M:%SZ} — recheck that resolver")
                         identity += f":lapsed:{inactive.get('owner')}:{inactive['recheck_at']:.0f}"
                         owner = inactive.get("owner")
                         if isinstance(owner, str) and owner:
