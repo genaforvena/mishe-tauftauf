@@ -494,7 +494,19 @@ commits touched only `checks/`, `tests/` and `docs/` (a detector edit with its
 test and its page, e.g. "rung-candidates: a non-additive vote diff excludes a
 path rule"), and a docs page beside a detector cannot move a rung either: the
 rule authority is the source table, never prose. A commit without a path list is
-judged by area alone.
+judged by area alone. What the exclusion leaves is still a low-yield signal: over
+the 15 days to 2026-12-11 the 480 settled `repo-change-system1` wakes yielded
+`changed` 126 times (0.26, 17 of them co-fired with another reason). Joined to the
+newest code commit at each wake's start (604 settled wakes since 2026-11-20), the
+`changed` rate is 0.255 for a `src` commit (n=275), 0.176 for `tools`/`duties`
+only (n=323) and 0.167 for `checks`/`tests`/`docs` only (n=6): overlapping
+intervals, so the touched area does not separate a wake that changes work from
+one that only verifies. The saving already banked is in the path rules: over the
+same window the decision table reads 1,443 System 0 rows against 160 System 1 and
+139 escalated (0.83 decided by rule), and the candidate replay finds no
+adoptable new rule. So no finer skip rule follows from this evidence; the next
+System 0 move would be a duty that reports the per-class rate beside each wake,
+not a gate that skips them.
 
 The wake dossier carries the registered ack command for each signal the wake saw. Running it advances only the named subscriber's cursor to the
 current HEAD; a subscriber that reads the detail but never acks keeps receiving the same commit tail. A resolver watch that is not a cursor reader
