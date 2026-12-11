@@ -670,3 +670,19 @@ def test_yield_accepts_prose_that_merely_mentions_commands(site, monkeypatch, tm
     body.write_text(text)
     assert cli("yield", "--result", "verified", "--file", str(body)) == 0
     assert saved == [text]
+
+
+def test_default_pythonpath_ignores_live_pin_for_another_home(tmp_path, monkeypatch):
+    units_dir = tmp_path / ".config" / "systemd" / "user"
+    units_dir.mkdir(parents=True)
+    live = tmp_path / "live"
+    (units_dir / "mishe-wake@.service").write_text(
+        f"[Service]\nEnvironment=PYTHONPATH=/x/releases/abc/src\nEnvironment=MISHE_SEED_HOME={live}\n",
+        encoding="utf-8")
+    monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(sandbox))
+    assert runtime_cli.default_pythonpath() == str(Path(runtime_cli.__file__).resolve().parents[1])
+    monkeypatch.setenv("MISHE_SEED_HOME", str(live))
+    assert runtime_cli.default_pythonpath() == "/x/releases/abc/src"

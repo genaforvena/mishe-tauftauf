@@ -71,7 +71,16 @@ def default_pythonpath() -> str:
         text = (Path.home() / ".config" / "systemd" / "user" / "mishe-wake@.service").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         text = ""
-    return pinned_path(text) or str(Path(__file__).resolve().parents[1])
+    checkout = str(Path(__file__).resolve().parents[1])
+    # The installed pin belongs to the site it was rendered for. A command aimed at another home
+    # (a sandbox clone via MISHE_SEED_HOME) must render from its own source, not the live pin.
+    home_key = "Environment=MISHE_SEED_HOME="
+    installed_home = next((line[len(home_key):].strip() for line in text.splitlines()
+                           if line.startswith(home_key)), "")
+    wanted = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    if wanted and installed_home and Path(wanted).resolve() != Path(installed_home).resolve():
+        return checkout
+    return pinned_path(text) or checkout
 
 
 def declared_roles(home: Path) -> list[str]:
