@@ -264,7 +264,7 @@ rung that can carry it — deterministic code, then a typed decision model, then
 (see [Decision rungs](decision-rungs.md)). `witness` follows the plant's conversation, live
 channels and unresolved work until results are checked; `discover` works the evidence and idea
 frontier; `research-methods` builds decision-relevant experiments and justified methods;
-`novice` reads only the README and the docs like a newcomer, tries what they say in a sandbox and reports every unclear word or failing step.
+`novice` is a small model that knows only the README and the docs. It gets goals a newcomer would have ("make your own check"), finds the way itself in a sandbox and reports where it got stuck, whether the fix belongs in the words or in the program. A finding closes only when it can do the whole task again unaided.
 
 An area's dashboard is rendered on demand by `mishe pain read ROLE --launcher dashboard`: it calls
 no model and prints plain text for people, with no JSON or raw timestamps. It shows the role's wake

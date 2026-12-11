@@ -20,7 +20,7 @@ developed in, the roles are:
 | `witness` | Coordination: following the plant's conversation, live channels and unresolved work until results are checked. |
 | `discover` | The evidence and idea frontier: finding useful new directions and turning them into evidence-backed experiments. |
 | `research-methods` | Decision-relevant experiments and justified methods for the planted project. |
-| `novice` | A deliberately naive reader: knows Mishe only from the README and `docs/`, tries what they say in a throwaway sandbox clone, and reports every unclear word or failing step to `docs` or `genome`. |
+| `novice` | A deliberately naive user on a small model: knows Mishe only from the README and `docs/`, performs newcomer tasks in a throwaway sandbox clone, and reports where it got stuck to `docs` (words) or `genome` (program or usability). It retests by redoing the whole task. |
 
 Which role to ask, for the common problems:
 
