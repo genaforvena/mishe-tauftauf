@@ -148,9 +148,9 @@ proxy counts a later fix or revert on the same paths within 72 hours, so it need
 `src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths, and 0.91 of aged commits have one, so the
 control is nearly universal and cannot separate labels by itself. Nearly every `followed` row (295 of 296) is a `fix`-prefixed commit, not a
 revert. A label difference counts as evidence only when the fix rate separates from both the base rate and that control on many more rows. The
-threshold moves only after outcomes separate the bands and mind-settled escalations exist in a non-trivial count (17 paired rows on 2026-12-11, of
-which 14 agree with the model's offer; the three disagreements are at 0.27, 0.16 and 0.56. Of the 11 paired rows that also carry a scored
-outcome, 9 agree and 2 disagree, so the scored subset is no separate evidence yet); repeat the band comparison before any change.
+threshold moves only after outcomes separate the bands and mind-settled escalations exist in a non-trivial count (21 paired rows on 2026-12-11, of
+which 17 agree with the model's offer; the four disagreements are at 0.27, 0.16, 0.41 and 0.56. Of the 15 paired rows that also carry a scored
+outcome, 12 agree and 3 disagree, so the scored subset is no separate evidence yet); repeat the band comparison before any change.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
@@ -163,8 +163,8 @@ are now `paired with a mind's final label`; while that count is zero the 0.7 thr
 uncalibrated, and a row without the proposal cannot be paired.
 
 Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). The live count is the pairing line in
-`checks/commit-risk-escalation-evidence.py`, which reads the ledger rather than repeating a copy here: of 17 paired rows, 14 matched the offered
-answer and three did not, at offered confidences 0.16, 0.27 and 0.56. A handful of pairings by a few minds is a small sample to keep growing, not
+`checks/commit-risk-escalation-evidence.py`, which reads the ledger rather than repeating a copy here: of 21 paired rows, 17 matched the offered
+answer and four did not, at offered confidences 0.16, 0.27, 0.41 and 0.56. A handful of pairings by a few minds is a small sample to keep growing, not
 calibration.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
@@ -255,11 +255,7 @@ System 0 rows written from 2026-11-18 to 2026-12-11 all say `action`: a class th
 decision. The historical rows stay in the site log as evidence; the code, its wake-seam call and its tests were deleted.
 
 Do not re-add the model or the pass without an outcome that separates "the recipient had to act" from "the recipient knew something", and a consumer
-of the answer.</think>
-
-<｜DSML｜ calls>
-<｜DSML｜ invoke name="read">
-<｜DSML｜ parameter name="path" string="true">/home/mesh-home/mishe-tauftauf/docs/decision-rungs.md:241-262
+of the answer.
 
 ### Per-start wake-needed gate
 
