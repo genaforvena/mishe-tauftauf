@@ -1174,10 +1174,13 @@ def test_corpus_parse_count_does_not_grow_with_changed_names(tmp_path, monkeypat
     # and held one review unit at a core for 20 minutes (measured 2026-11-17).
     # Each corpus file is parsed and walked once before the per-name loop, so
     # the parse count is independent of how many names the patch changes.
+
     import base64
 
     def parses_for(names):
         base = tmp_path / f"names{names}"
+        wall_patch._reference_summary.cache_clear()
+        wall_patch._parsed.cache_clear()
         base.mkdir()
         home, source, deployed = layout(base)
         for i in range(8):
