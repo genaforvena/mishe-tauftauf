@@ -645,6 +645,13 @@ def camera_attempt_line(site, now):
         "mac_capture_incomplete": "frame transfer incomplete",
         "device_busy": "camera busy",
     }.get(row.get("reason_code"), "capture unavailable")
+    failure_stage = {
+        "upload": "source upload",
+        "remote_capture": "remote capture",
+        "frame_fetch": "frame fetch",
+    }.get(row.get("failure_stage"))
+    if row.get("reason_code") == "mac_unreachable" and failure_stage:
+        reason += " during " + failure_stage
     if status == "ok":
         result = "image captured"
     elif status == "blind":

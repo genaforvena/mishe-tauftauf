@@ -310,6 +310,10 @@ def _capture_webcam(out: Path, device: str, telemetry: dict) -> None:
 class DeviceUnreachable(RuntimeError):
     """The Mac did not answer: a failed or timed-out ssh/scp step, or ssh's own exit 255."""
 
+    def __init__(self, message: str, stage: str | None = None):
+        super().__init__(message)
+        self.stage = stage
+
 
 class DeviceNoCamera(RuntimeError):
     """The Mac answered but has no usable camera device (mac_camera_snap.swift exits 2 with "nodevice")."""
@@ -328,36 +332,43 @@ def _capture_mac(out: Path, host: str) -> None:
         raise RuntimeError(f"missing {SWIFT_SOURCE}")
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host]
     remote = f"/tmp/mishe-cam-{int(time.time())}"
-    try:
+
+    def run_stage(stage: str, command: list[str], **kwargs):
         try:
-            subprocess.run(["scp", "-q", "-o", "BatchMode=yes", str(SWIFT_SOURCE),
-                            f"{host}:{remote}.swift"], check=True, timeout=30)
-            run = subprocess.run(
-                [*ssh, f"cd /tmp && swiftc {remote}.swift -o {remote} && {remote} {remote}.jpg"],
-                capture_output=True, text=True, timeout=180)
-            if run.returncode == 255:  # ssh's own failure code: no connection to the Mac
-                raise DeviceUnreachable("ssh exited 255")
-            if run.returncode != 0:
-                # Keep the Mac's own stderr tail: an rc alone cannot tell a swiftc error from a camera refusal.
-                # 2026-11-27: rc=2 with empty stderr left the RED unit bare; fall back to the stdout tail.
-                text = (run.stderr or "").strip() or (run.stdout or "").strip()
-                tail = " | ".join(text.splitlines()[-3:])[-300:]
-                if run.returncode == 2 and "nodevice" in text:
-                    # The Mac is reachable but has no camera (AVCaptureDevice nil): device-side, not a crash.
-                    raise DeviceNoCamera(f"Mac has no camera device: {tail}"[:300])
-                raise RuntimeError(f"remote capture failed rc={run.returncode}" + (f": {tail}" if tail else ""))
-            fetched = subprocess.run(
-                ["scp", "-q", "-o", "BatchMode=yes", f"{host}:{remote}.jpg", str(out)],
-                capture_output=True, text=True, timeout=60)
-            if fetched.returncode == 255:
-                raise DeviceUnreachable("scp exited 255 while fetching captured frame")
-            if fetched.returncode != 0:
-                text = (fetched.stderr or "").strip() or (fetched.stdout or "").strip()
-                tail = " | ".join(text.splitlines()[-3:])[-300:]
-                raise DeviceCaptureIncomplete(
-                    f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else ""))
+            return subprocess.run(command, **kwargs)
         except subprocess.SubprocessError as exc:
-            raise DeviceUnreachable(f"{type(exc).__name__}: {exc}") from exc
+            # Preserve which boundary failed. A transfer timeout and a remote
+            # capture timeout have different implications for reachability.
+            raise DeviceUnreachable(f"{stage}: {type(exc).__name__}: {exc}", stage=stage) from exc
+
+    try:
+        run_stage("upload", ["scp", "-q", "-o", "BatchMode=yes", str(SWIFT_SOURCE),
+                             f"{host}:{remote}.swift"], check=True, timeout=30)
+        run = run_stage(
+            "remote_capture",
+            [*ssh, f"cd /tmp && swiftc {remote}.swift -o {remote} && {remote} {remote}.jpg"],
+            capture_output=True, text=True, timeout=180)
+        if run.returncode == 255:  # ssh's own failure code: no connection to the Mac
+            raise DeviceUnreachable("remote_capture: ssh exited 255", stage="remote_capture")
+        if run.returncode != 0:
+            # Keep the Mac's own stderr tail: an rc alone cannot tell a swiftc error from a camera refusal.
+            # 2026-11-27: rc=2 with empty stderr left the RED unit bare; fall back to the stdout tail.
+            text = (run.stderr or "").strip() or (run.stdout or "").strip()
+            tail = " | ".join(text.splitlines()[-3:])[-300:]
+            if run.returncode == 2 and "nodevice" in text:
+                # The Mac is reachable but has no camera (AVCaptureDevice nil): device-side, not a crash.
+                raise DeviceNoCamera(f"Mac has no camera device: {tail}"[:300])
+            raise RuntimeError(f"remote capture failed rc={run.returncode}" + (f": {tail}" if tail else ""))
+        fetched = run_stage(
+            "frame_fetch", ["scp", "-q", "-o", "BatchMode=yes", f"{host}:{remote}.jpg", str(out)],
+            capture_output=True, text=True, timeout=60)
+        if fetched.returncode == 255:
+            raise DeviceUnreachable("frame_fetch: scp exited 255", stage="frame_fetch")
+        if fetched.returncode != 0:
+            text = (fetched.stderr or "").strip() or (fetched.stdout or "").strip()
+            tail = " | ".join(text.splitlines()[-3:])[-300:]
+            raise DeviceCaptureIncomplete(
+                f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else ""))
     finally:
         try:  # best-effort cleanup; a timed-out rm must not mask the capture's own failure code
             subprocess.run([*ssh, f"rm -f {remote} {remote}.swift {remote}.jpg"],
@@ -385,6 +396,8 @@ def run(source: str, host: str | None, device: str, frame: Path | None) -> dict:
                 _capture_mac(image, host)
         return {**record, "status": "ok", **capture, **signature(image)}
     except DeviceUnreachable as exc:
+        if exc.stage:
+            capture["failure_stage"] = exc.stage
         return {**record, **capture, "status": "unavailable", "reason_code": "mac_unreachable",
                 "reason": f"{type(exc).__name__}: {exc}"[:300]}
     except DeviceNoCamera as exc:
