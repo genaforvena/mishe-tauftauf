@@ -404,6 +404,7 @@ def vantage_freshness_clause(site, now, window_s=None):
     window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
     now_s = now.timestamp() if hasattr(now, "timestamp") else now
     per_vantage = {}
+    latest = {}
     for r in rows:
         t = r.get("at")
         if not isinstance(t, str):
@@ -416,19 +417,38 @@ def vantage_freshness_clause(site, now, window_s=None):
             for vt in r.get("vantages") or []:
                 v = vt.get("vantage")
                 age = vt.get("rssi_age_s")
-                if v in ("redmi10", "router-station") and _num(age):
+                if v not in ("redmi10", "router-station"):
+                    continue
+                if _num(age):
                     per_vantage.setdefault(v, []).append(age)
-    if not per_vantage:
+                if v not in latest or ts >= latest[v][0]:
+                    latest[v] = (ts, age)
+    if not per_vantage and not latest:
         return prefix + " UNKNOWN (no vantage rows in 7d)"
     parts = []
     for v in ("redmi10", "router-station"):
         ages = per_vantage.get(v)
-        if not ages:
+        if not ages and v not in latest:
             parts.append("%s UNKNOWN (no rows)" % v)
         else:
             bound = RSSI_FRESH_S[v]
-            fresh = sum(1 for a in ages if a < bound)
-            parts.append("%s fresh (<%ds) in %d%% of %d rows" % (v, bound, 100 * fresh // len(ages), len(ages)))
+            newest = latest.get(v)
+            if newest is None or not _num(newest[1]):
+                current = "latest UNKNOWN"
+            else:
+                age = max(0, newest[1] + now_s - newest[0])
+                if age < bound:
+                    current = "latest current (%.0fs ago)" % age
+                elif age < 3600:
+                    current = "latest stale (%.0fs ago)" % age
+                else:
+                    current = "latest stale (%.1fh ago)" % (age / 3600)
+            if not ages:
+                parts.append("%s %s; fresh share UNKNOWN (no numeric ages)" % (v, current))
+            else:
+                fresh = sum(1 for a in ages if a < bound)
+                parts.append("%s %s; fresh (<%ds) in %d%% of %d rows" % (
+                    v, current, bound, 100 * fresh // len(ages), len(ages)))
     return prefix + ": " + "; ".join(parts)
 
 def phone_outage_line(site, now):
