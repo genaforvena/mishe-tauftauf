@@ -292,7 +292,7 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     fraction = throttled / periods
     stalled_s = (current["throttled_usec"] - int(previous["throttled_usec"])) / 1e6
     line = (f"quota bound in {throttled} of {periods} periods ({fraction:.0%}) over {gap:.0f}s; "
-            f"throttled task-seconds {stalled_s:.1f} (summed over tasks); warn at {FAIL_FRACTION:.0%}")
+            f"throttled task-seconds {stalled_s:.1f} (summed over runqueues); warn at {FAIL_FRACTION:.0%}")
     consumers = top_consumers(previous, current, now, slice_dir=slice_dir)
     detail = f"; busiest units: {consumers}" if consumers else ""
     used = current.get("usage_usec")
