@@ -70,6 +70,10 @@ that give it a model). By default a role wakes on `claude` with `claude-haiku-5-
 `SITE_HOME/engines/ROLE.json` (for example `{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`). Four engines
 exist: `claude`, `omp`, `codex` and `qwen`.
 
+To inspect a role's choice, run `mishe view ROLE`. Its header shows the latest routed or
+reported model when available; otherwise it shows the configured engine and model. The
+view is read-only and does not start a wake.
+
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
 `engine/routes.json` names `codex`; that route does not settle a sandbox mode. Codex wakes
