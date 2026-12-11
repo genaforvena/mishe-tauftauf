@@ -219,7 +219,7 @@ def register(sub) -> None:
     p.add_argument("--no-systemctl", action="store_true",
                    help="rewrite the generated unit files but do not talk to systemd (scratch renders, tests)")
     p = sig.add_parser("show"); p.set_defaults(func=cmd_runtime); p.add_argument("name")
-    p = sig.add_parser("run", help="observe NAME by running CMD: exit 0 GREEN, non-zero RED, cannot-run leaves it to expire")
+    p = sig.add_parser("run", help="observe NAME by running CMD from SITE_HOME: exit 0 GREEN, declared red exits RED, other exits UNKNOWN")
     p.add_argument("name"); p.add_argument("--timeout", type=float, default=120)
     p.add_argument("--red-codes", default="2", help="exit codes that mean RED (default 2)")
     p.add_argument("--unknown-codes", default="none", help="exit codes that mean stale or missing input: UNKNOWN, unit succeeds")

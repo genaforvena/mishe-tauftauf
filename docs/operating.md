@@ -106,11 +106,21 @@ boot-guard hold survive both and resume only through `hold off`.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
-  `SITE_HOME/producers.json` instead. A producer is any command that exits 0 for
-  GREEN and 2 for RED. Any other exit (a crash, 1, 3, a missing binary, a timeout)
+  `SITE_HOME/producers.json` instead. A producer runs with `SITE_HOME` as its working
+  directory, so use absolute paths for the check script and for files it reads. For
+  example, register a signal and run a local check whose exit 1 means RED:
+
+  ```sh
+  mishe signal register gardener-weeds --max-age 900 --subscribers health
+  mishe signal run gardener-weeds --red-codes 1 -- /absolute/path/weeds-check.sh
+  ```
+
+  By default, a producer exit of 0 means GREEN and 2 means RED; `--red-codes` can
+  declare a different RED exit, as in the example. An exit not listed under RED,
+  GREEN or `unknown_codes` (a crash, an undeclared code, a missing binary, a timeout)
   sets the signal UNKNOWN at once, never GREEN or RED, and fails the run, which routes
-  it to the resolver. A duty may instead declare `unknown_codes` for "input stale or
-  missing": that exit leaves the signal to age to UNKNOWN and the run still succeeds.
+  it to the resolver. A duty may declare `unknown_codes` for "input stale or missing":
+  that exit leaves the signal to age to UNKNOWN and the run still succeeds.
   An UNKNOWN signal then carries the check's own reason (its brief detail) rather than
   the stale "expired after ..." text, and an unchanged cause does not rewrite it or wake
   subscribers again; only a change in the cause itself does. Numbers are ignored, sign
@@ -234,7 +244,9 @@ boot-guard hold survive both and resume only through `hold off`.
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
-  `mishe signal observe NAME VALUE` records a reading; `mishe wall dm --source ROLE --to
+  `mishe signal observe NAME VALUE` records a reading; `mishe signal run NAME -- CMD`
+  runs a check in `SITE_HOME` and records its exit-code verdict (see the duty example
+  above); `mishe wall dm --source ROLE --to
   ROLE --text TEXT` sends a message, which also touches the recipient's inbox.
 
 The units run whatever `SITE_HOME/runtime/current` names; their `PYTHONPATH` points
