@@ -11,6 +11,7 @@ discovery reads parsed fields rather than matching text itself.
 
 import json
 import re
+import ast
 
 WAIT_ARGV_PATTERNS = (
     re.compile(r"(?:^|\s|/)gh\s+run\s+watch\b"),
@@ -23,6 +24,28 @@ WAIT_ARGV_PATTERNS = (
 def decode_argv(text: str | None):
     """The argument list in ``text``, or None when no argument was given."""
     return json.loads(text) if text else None
+
+
+def inline_mishe_imports(code: str) -> tuple[str, ...]:
+    """Repository modules imported by Python code supplied as an argv value.
+
+    Inline interpreter code is opaque to argv consumers; this boundary reads
+    only its Python import statements so review context can include the modules
+    an observation or revert command executes.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return ()
+    modules = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names
+                           if alias.name == "mishe_tauftauf" or alias.name.startswith("mishe_tauftauf."))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module == "mishe_tauftauf" or node.module.startswith("mishe_tauftauf."):
+                modules.append(node.module)
+    return tuple(dict.fromkeys(modules))
 
 
 def is_wait_argv(args: str) -> bool:

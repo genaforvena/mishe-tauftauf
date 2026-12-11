@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 
 from . import consumer_fence
-from .argv_text import command_for_tree, decode_argv
+from .argv_text import command_for_tree, decode_argv, inline_mishe_imports
 from .patch_text import (decode_b64_text, decode_lossy, decode_review_response,
                          import_candidates, in_package, is_python, last_segment, module_file,
                          reviewable_text, source_parts, split_lines, split_lines_keepends)
@@ -905,8 +905,7 @@ def _recovery_module_names(record):
             if arg == "-m":
                 names.append(argv[index + 1])
             elif arg == "-c":
-                names.extend(m.group(1) for m in re.finditer(
-                    r"^\s*(?:from|import)\s+(mishe_tauftauf[\w.]*)", argv[index + 1], re.M))
+                names.extend(inline_mishe_imports(argv[index + 1]))
     return list(dict.fromkeys(names))
 
 
