@@ -16,8 +16,14 @@ Exit status:
   3  a reading cannot be made (UNKNOWN); an unreadable /proc file is never GREEN
 
 Usage: host-load-tripwire.py [--proc DIR]   (DIR defaults to /proc; tests pass a fake tree)
+
+With ``--samples PATH`` each run appends one compact line (at, MemAvailable kB, IO avg10,
+memory avg10) so a later reader can judge a whole interval, not just the current sample:
+the stored signal keeps only state changes, and a 30-minute below-threshold gate cannot be
+reconstructed from those.
 """
 import argparse
+import json
 import os
 import sys
 import time
@@ -25,7 +31,7 @@ import time
 MIN_AVAILABLE_KB = 6 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
 MAX_MEMORY_AVG10 = 10.0
-
+SAMPLES_KEEP_S = 6 * 3600  # interval evidence: drop lines older than this on each append
 GREEN, RED, UNKNOWN = 0, 2, 3
 
 
@@ -235,15 +241,53 @@ def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
     return line
 
 
+def _append_sample(path: str, available: int | None, io, mem) -> None:
+    """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
+
+    Best effort: a samples file that cannot be read or written must not change the verdict,
+    so a failure is silent and the detector still prints its reading.
+    """
+    now = time.time()
+    row = json.dumps({"at": round(now, 1), "available_kb": available,
+                      "io_avg10": None if io is None else round(io[0], 2),
+                      "mem_avg10": None if mem is None else round(mem[0], 2)},
+                     sort_keys=True)
+    try:
+        kept = []
+        try:
+            with open(path, encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        if now - json.loads(line)["at"] <= SAMPLES_KEEP_S:
+                            kept.append(line)
+                    except (ValueError, KeyError, TypeError):
+                        continue  # a torn line is dropped, never repaired
+        except FileNotFoundError:
+            pass
+        kept.append(row + "\n")
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.writelines(kept)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proc", default="/proc")
     parser.add_argument("--sample", type=float, default=3.0,
                         help="seconds between the two I/O counters (0 disables attribution)")
+    parser.add_argument("--samples", default=None,
+                        help="append one interval sample line here (kept for 6 h)")
     args = parser.parse_args(argv)
     available = read_available_kb(args.proc)
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
+    if args.samples:
+        _append_sample(args.samples, available, io, mem)
     attribution = ""
     code, line = _judge(available, io, mem)
     if code == RED and args.sample > 0:

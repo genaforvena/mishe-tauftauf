@@ -1,5 +1,6 @@
 """The host load tripwire reads MemAvailable, IO PSI, and the Qwen memory-PSI trial limit."""
 import importlib.util
+import json
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "host-load-tripwire.py"
@@ -307,3 +308,35 @@ def test_main_names_the_reader_when_pressure_still_holds(tmp_path, capsys, monke
     monkeypatch.setattr(tw.time, "sleep", lambda seconds: None)
     assert tw.main(["--proc", str(tmp_path), "--sample", "0.01"]) == tw.RED
     assert "top I/O pid 1 read 300 MB" in capsys.readouterr().out
+
+
+def test_samples_append_one_line_per_run_with_the_readings(tmp_path):
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 12.0, mem_avg10=3.5)
+    path = tmp_path / "samples.jsonl"
+    for _ in range(2):
+        assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(rows) == 2
+    assert rows[0]["available_kb"] == 24 * 1024 * 1024
+    assert rows[0]["io_avg10"] == 12.0 and rows[0]["mem_avg10"] == 3.5
+    assert rows[0]["at"] <= rows[1]["at"]
+
+
+def test_samples_drop_rows_older_than_the_keep_window(tmp_path, monkeypatch):
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.0)
+    path = tmp_path / "samples.jsonl"
+    stale = json.dumps({"at": 1000.0, "available_kb": 1, "io_avg10": 99.0, "mem_avg10": 99.0})
+    torn = '{"at": '
+    path.write_text(stale + "\n" + torn + "\n")
+    monkeypatch.setattr(tw.time, "time", lambda: 1000.0 + tw.SAMPLES_KEEP_S + 1)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(rows) == 1 and rows[0]["at"] == 1000.0 + tw.SAMPLES_KEEP_S + 1
+
+
+def test_unwritable_samples_path_does_not_change_the_verdict(tmp_path, capsys):
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.0)
+    blocked = tmp_path / "samples.jsonl"
+    blocked.mkdir()  # a directory cannot be replaced by a file
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(blocked)]) == tw.GREEN
+    assert "host-load-tripwire: GREEN" in capsys.readouterr().out
