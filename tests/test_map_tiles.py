@@ -2151,8 +2151,17 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
         _rssi_row(t - 60, 25, 150),
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 fresh in 66% of 3 rows; "
-                    "router-station fresh in 100% of 3 rows")
+    assert line == ("rssi vantages: redmi10 fresh (<60s) in 66% of 3 rows; "
+                    "router-station fresh (<330s) in 100% of 3 rows")
+
+
+def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
+    # The router polls every ~5.6 min: a 200 s old row is normal there and stale for the phone.
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert line == ("rssi vantages: redmi10 fresh (<60s) in 50% of 2 rows; "
+                    "router-station fresh (<330s) in 50% of 2 rows")
 
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
@@ -2174,7 +2183,7 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     _write_rssi_history(tmp_path, [{"at": at, "vantages": [
         {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30}]}])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10 fresh in 100% of 1 rows" in line
+    assert "redmi10 fresh (<60s) in 100% of 1 rows" in line
     assert "router-station UNKNOWN (no rows)" in line
 
 

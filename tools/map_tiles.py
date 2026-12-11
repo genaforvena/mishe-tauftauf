@@ -371,7 +371,7 @@ def _gap_text(seconds):
         return "%.1fh" % (seconds / 3600)
     return "%.1fd" % (seconds / 86400)
 
-RSSI_STALE_S = 330          # a vantage row older than this is stale, same bound as the fingerprint
+RSSI_FRESH_S = {"redmi10": 60, "router-station": 330}  # each vantage's own staleness bound, as its reader applies it
 
 def vantage_freshness_clause(site, now, window_s=None):
     """Name which RSSI vantage is stale, from rssi-history.jsonl; fail closed.
@@ -381,6 +381,10 @@ def vantage_freshness_clause(site, now, window_s=None):
     router-station vantage stays fresh. Naming the stale vantage lets a reader
     see the surviving evidence instead of a flat UNKNOWN. Derived-only; no new
     sensor reads. Missing or malformed history is UNKNOWN, never silence.
+
+    Each share carries the bound it was counted against: the phone row's own
+    bound is RSSI_FRESH_S["redmi10"], and the router-station row is one poll
+    every ~5.6 min, so it is judged by the router bound, not the phone's.
     """
     prefix = "rssi vantages"
     path = os.path.join(site, "senses", "map", "rssi-history.jsonl")
@@ -421,8 +425,9 @@ def vantage_freshness_clause(site, now, window_s=None):
         if not ages:
             parts.append("%s UNKNOWN (no rows)" % v)
         else:
-            fresh = sum(1 for a in ages if a < RSSI_STALE_S)
-            parts.append("%s fresh in %d%% of %d rows" % (v, 100 * fresh // len(ages), len(ages)))
+            bound = RSSI_FRESH_S[v]
+            fresh = sum(1 for a in ages if a < bound)
+            parts.append("%s fresh (<%ds) in %d%% of %d rows" % (v, bound, 100 * fresh // len(ages), len(ages)))
     return prefix + ": " + "; ".join(parts)
 
 def phone_outage_line(site, now):
