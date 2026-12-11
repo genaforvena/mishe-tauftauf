@@ -162,8 +162,8 @@ later outcome. `checks/commit-risk-escalation-evidence.py` reports how many esca
 are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
 uncalibrated, and a row without the proposal cannot be paired.
 
-Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). In the paired rows so far most final labels
-matched the offered answer, and the disagreements sat at the lowest offered confidences (0.16 and 0.27). A handful of pairings by one mind is a small
+Mind-settled escalations are still few. A mind settles an escalation by recording its final label (below). On 2026-12-11, of 17 paired rows, 13
+matched the offered answer and four did not, at offered confidences 0.27, 0.16, 0.56 and 0.31. A handful of pairings by a few minds is a small
 sample to keep growing, not calibration.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
