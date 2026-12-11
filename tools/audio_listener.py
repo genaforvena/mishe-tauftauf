@@ -22,7 +22,7 @@ listener reads UNKNOWN, never GREEN.
 (missing, stale, stopped, restarting, suspended or warming status).
 
 Usage:
-  python tools/audio_listener.py listen [--device plughw:0,0] [--room livingroom] [--site SITE_HOME]
+  python tools/audio_listener.py listen [--device plughw:CARD=Camera,DEV=0] [--room livingroom] [--site SITE_HOME]
   python tools/audio_listener.py status [--site SITE_HOME]
   python tools/audio_listener.py heartbeat [--site SITE_HOME]
   python tools/audio_listener.py hint [--site SITE_HOME]   (duty: 0 = listener observed, 3 = UNKNOWN)
@@ -187,6 +187,8 @@ class Ledger:
         self.drops = 0
         self.segments = 0
         self.restarts = 0
+        self.capture_error = None  # arecord's last stderr line, so RESTARTING says why
+        self.device = None
         self.started = time.time()
 
     def add(self, kind: str, value: float, extra=None) -> None:
@@ -215,7 +217,8 @@ class Ledger:
                     sums[kind] += value
             return {"wall": sums["wall"], "captured": sums["captured"], "analysed": sums["analysed"],
                     "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
-                    "segments": self.segments, "restarts": self.restarts}
+                    "segments": self.segments, "restarts": self.restarts,
+                    "device": self.device, "capture_error": self.capture_error}
 
 
 def status_doc(ledger: Ledger, state: str) -> dict:
@@ -240,6 +243,7 @@ def status_doc(ledger: Ledger, state: str) -> dict:
         "coverage_state": coverage_state, "segments": s["segments"], "drops": s["drops"],
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
+        "device": s["device"], "capture_error": s["capture_error"],
     }
 
 
@@ -426,10 +430,23 @@ def worker(q: queue.Queue, ledger: Ledger, site: Path, vocab: dict, room: str, d
         process(seg, ledger, site, vocab, room, device)
 
 
-def start_arecord(device: str) -> subprocess.Popen:
+def start_arecord(device: str, err) -> subprocess.Popen:
     return subprocess.Popen(
         ["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(ah.RATE), "-c", "1", "-t", "raw"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        stdout=subprocess.PIPE, stderr=err)
+
+
+def arecord_reason(err) -> str | None:
+    """arecord's last non-empty stderr line, or None. It names the device error (e.g. a missing card)."""
+    if err is None:
+        return None
+    try:
+        err.seek(0)
+        text = err.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return None
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return lines[-1][:200] if lines else None
 
 
 def read_chunk(proc: subprocess.Popen, n: int = BPS, timeout: float = 5.0) -> bytes | None:
@@ -460,6 +477,7 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
 
 def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: threading.Event) -> None:
     proc = None
+    err = None
     seg = None
     last = time.monotonic()
     last_status = 0.0
@@ -481,16 +499,22 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 state = "LISTENING"
                 ledger.add("wall", delta)
                 if proc is None:
-                    proc = start_arecord(device)
+                    err = tempfile.TemporaryFile()
+                    proc = start_arecord(device, err)
                     seg = Segmenter()
                 chunk = read_chunk(proc)
                 if chunk is None:
+                    ledger.capture_error = arecord_reason(err)
+                    if err is not None:
+                        err.close()
+                        err = None
                     stop_proc(proc)
                     proc = None
                     ledger.count("restarts")
                     state = "RESTARTING"
                     stop.wait(2)
                 else:
+                    ledger.capture_error = None
                     ledger.add("captured", 1.0)
                     for item in seg.feed(chunk, time.time()):
                         offer(q, item, ledger)
@@ -499,6 +523,8 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                 last_status = time.monotonic()
     finally:
         stop_proc(proc)
+        if err is not None:
+            err.close()
 
 
 def listen(args: argparse.Namespace) -> int:
@@ -510,6 +536,7 @@ def listen(args: argparse.Namespace) -> int:
                             "reason": f"vocabulary: {type(exc).__name__}: {str(exc)[:200]}"})
         return 3
     ledger = Ledger()
+    ledger.device = args.device
     q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
     threads = [threading.Thread(target=worker, args=(q, ledger, site, vocab, args.room, args.device),
                                 daemon=True) for _ in range(WORKERS)]
@@ -670,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     li = sub.add_parser("listen")
-    li.add_argument("--device", default="plughw:0,0")
+    li.add_argument("--device", default="plughw:CARD=Camera,DEV=0")
     li.add_argument("--room", default="livingroom")
     li.add_argument("--site")
     st = sub.add_parser("status")

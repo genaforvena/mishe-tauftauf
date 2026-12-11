@@ -106,6 +106,24 @@ def test_warming_reason_names_the_suspension_and_what_is_still_needed():
     assert why == "coverage 0.992"
 
 
+def test_restarting_capture_names_arecord_error_and_device():
+    ledger = al.Ledger()
+    ledger.device = "plughw:CARD=Camera,DEV=0"
+    ledger.capture_error = "arecord: main:834: audio open error: No such file or directory"
+    doc = al.status_doc(ledger, "RESTARTING")
+    assert doc["state"] == "RESTARTING"
+    assert doc["device"] == "plughw:CARD=Camera,DEV=0"
+    assert doc["capture_error"].endswith("audio open error: No such file or directory")
+
+
+def test_arecord_reason_keeps_the_last_nonempty_line():
+    import io
+    assert al.arecord_reason(io.BytesIO(b"warn: x\n\narecord: audio open error: No such file or directory\n")) \
+        == "arecord: audio open error: No such file or directory"
+    assert al.arecord_reason(io.BytesIO(b"")) is None
+    assert al.arecord_reason(None) is None
+
+
 def test_heartbeat_exit_codes(tmp_path, monkeypatch):
     import json
     import time as _t
