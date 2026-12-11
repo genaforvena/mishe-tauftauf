@@ -68,7 +68,22 @@ top process by read plus write bytes (a writer counts, not only a reader), then
 sums those bytes per systemd unit from
 `/proc/<pid>/cgroup` and names the top units when more than one moved by 1 MB or
 more, because a service's workers together are what a person can stop or move.
-Both names are candidates, not proof of cause. Its duty
+Both names are candidates, not proof of cause. `host-load-headroom`'s duty
+declaration in `duties.json` sets a two-minute
+period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
+explains those fields. A stopped producer therefore reads UNKNOWN rather than
+passing, and Health is its resolver.
+
+One reading is only a moment, and loading a model is a commitment for tens of
+minutes, so a second reading judges a retained interval:
+`host-load-interval` (`checks/host-load-interval.py`, every five minutes) reads
+the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
+(six hours kept) and is GREEN only when they cover 30 continuous minutes ending
+within five minutes of now, with no gap above five minutes and every sample
+below the same three trip thresholds. A gap, a torn line, an unreadable reading
+or a missing or stale file is UNKNOWN, never GREEN; one sample at a threshold
+is RED. So a fresh GREEN `host-load-headroom` with an UNKNOWN interval means the
+moment is quiet but the quiet stretch is not proven. Health resolves it too.
 declaration in `duties.json` sets a two-minute
 period and five-minute `max_age`; [the duty reference](operating.md#changing-the-plant)
 explains those fields. A stopped producer therefore reads UNKNOWN rather than
