@@ -183,9 +183,9 @@ impl Pass {
         }
     }
 
-    /// The pass's own bookkeeping: flush every `VERIFIED_FLUSH_ROWS` rows, and
-    /// check the directory every `VERIFIED_BATCH_ENTRIES` entries. Called by
-    /// the caller after it wrote one decision.
+    /// The pass's own bookkeeping: flush when `VERIFIED_FLUSH_ROWS` rows are
+    /// pending, and check the directory every `VERIFIED_BATCH_ENTRIES` entries.
+    /// Called by the caller after it wrote one decision.
     pub fn advance(&mut self) -> Result<(), Fault> {
         if self.pending.len() >= VERIFIED_FLUSH_ROWS {
             self.flush()?;

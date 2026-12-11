@@ -2480,3 +2480,34 @@ with `perf stat -e page-faults,major-faults`, and a warmed-store run for
 contrast. If verify latency stays high with zero major faults at calm pressure,
 the hypothesis is refuted and it is compute.
 
+
+### 10.143 The verify-latency anomaly is CFS quota descheduling, not IO or compute (2026-12-11)
+
+The 10.142 "cold page or IO wait" candidate is refuted by a bounded repeat that
+needs no `perf` (still denied by `perf_event_paranoid=4`). Three runs of the same
+installed `mishe-role-view` (`193960db`) on the immutable tape copy, each with
+`/usr/bin/time -v`, stdout digest `41310eb4...` identical in all three
+(`artifacts/rust-plan-20261107/throttle-20261211-2305/`):
+
+- zero major faults in every run (14,181-14,193 minor), 44 MB RSS;
+- verify_ns 4.77 / 4.54 / 7.86 s against 1.13-1.24 s in the retained set;
+- but only 26-34% of a CPU, with 869 / 1,693 / 1,863 *involuntary* context
+  switches, against 96% and 20 switches in the retained run.
+
+Involuntary switches with a flat CPU share is the signature of being
+descheduled, not of waiting on a page: an IO wait would not preempt a runnable
+task, and compute would raise user time, which stays ~1.6-1.8 s. The
+`mishe-plants.slice` cgroup carries a 4.5-CPU quota (`cpu.max 450000 100000`) and
+127,497 s of cumulative `throttled_usec`; `nr_throttled` rose by ~86, ~68 and
+~103 periods across the three runs. So verify_ns measures wall time the process
+was not scheduled, and no verify optimisation can be ranked from such a run.
+
+Consequence: the anomaly is an environment artefact, not a code seam. Any
+latency A/B must run inside a scope with its own headroom (or on a calm host
+with low plant load) and report CPU% and involuntary switches beside wall time;
+the retained 96%-CPU set stays the valid baseline. The `verify_only` 2.72 s and
+2.14 CPU-s outlier fits the same explanation (2.72 s verify against ~2.1 CPU-s
+total). The `throttled_usec` deltas (~57-84 s per run) exceed the runs' own wall
+time because the counter is slice-wide: peer processes in the same slice were
+throttled too, so it is corroboration of pressure, not an attribution to this
+process.
