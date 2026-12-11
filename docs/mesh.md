@@ -327,13 +327,19 @@ A resting role still has its window; it simply shows no running wake.
 - **Role windows.** Each active or resting role has a window named after the role, with
   two panes stacked vertically. The top pane is the dashboard described above: it redraws
   when its text changes, checks every five seconds, and clears its scrollback on each
-  redraw. The bottom pane is an append-only log of that role's wakes. Each wake's final
+  redraw. The bottom pane logs that role's wakes. Each wake's final
   output appears once, when the wake ends. While a wake runs, the pane shows one line
   beginning `▶ wake started`, with the start time after it, and the output
-  follows when the wake ends. The log is kept in the site
-  as `pane-logs/ROLE.log`.
+  follows when the wake ends. The site log is `pane-logs/ROLE.log` and rotates to
+  `pane-logs/ROLE.log.1` after 5 MB. The dashboard from `mishe pain read ROLE
+  --launcher dashboard` reports the current dispatch; `Dispatch UNKNOWN` does not say that
+  the role never ran. There is no CLI command that lists all of a role's past wakes. Read its
+  pane log for captured output, or use the shared `wakes` window for recent starts, settlements
+  and outputs.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
-  messages.
+  messages. To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
+  file. `mishe feed` validates and prints the entire canonical tape; it is useful for a complete
+  read, but loads the whole tape at once, so prefer the file for a large site.
 - **`git` window.** Replays recent canonical Git history, then follows new commits.
 - **`wakes` window.** Replays recent wake starts, settlements and outputs, then follows. A finished
   wake prints its final answer here; for an `omp` (oh-my-pi) wake (one of the four coding agents a role can
