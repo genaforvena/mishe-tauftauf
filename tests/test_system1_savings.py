@@ -451,8 +451,9 @@ def _commit_rows(tmp_path, rows):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def _commit(at, source, reason=None):
-    return {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x"}
+def _commit(at, source, reason=None, *, label=None, outcome=None):
+    return {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x",
+            "label": label, "outcome": outcome}
 
 
 def test_rules_measure_the_deterministic_share_in_window(tmp_path):
@@ -471,7 +472,34 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
     _commit_rows(tmp_path, rows)
     numbers = s.measure(tmp_path, now=NOW)["rules"]
     assert numbers == {"ledger": "ok", "system0": 3, "path_rule": 2, "subject_rule": 1,
-                       "system1": 3, "escalate": 2, "rule_share": 0.375, "malformed": 1}
+                       "system1": 3, "escalate": 2, "rule_share": 0.375, "outcomes": {},
+                       "malformed": 1}
+
+
+def test_rules_group_aged_outcomes_by_label_outside_the_window(tmp_path):
+    # The fix-or-revert outcome is filled only after its 72 h window, so a row older than
+    # the 24 h window still carries the only outcome evidence there is.
+    _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
+    _budget(tmp_path)
+    _commit_rows(tmp_path, [
+        _commit(NOW - 100, "system1", "decided", label="dispatch-path", outcome="followed"),
+        _commit(NOW - 90, "system1", "decided", label="dispatch-path", outcome="clean"),
+        _commit(NOW - 80, "system0", "path rule", label="routine", outcome="clean"),
+        _commit(NOW - 70, "escalate", "confidence below threshold", outcome="clean"),
+        # 4 days old: outside the count window, still scored.
+        _commit(NOW - 4 * 86400, "system1", "decided", label="ordinary", outcome="followed"),
+        # Unscored rows stay out of every group; they are unknown, not clean.
+        _commit(NOW - 60, "system1", "decided", label="ordinary"),
+    ])
+    rules = s.measure(tmp_path, now=NOW)["rules"]
+    # Three system1 rows in the window: the unscored one still counts, it just has no group.
+    assert rules["system1"] == 3 and rules["system0"] == 1 and rules["escalate"] == 1
+    assert rules["outcomes"] == {
+        "dispatch-path": {"rows": 2, "followed": 1},
+        "routine": {"rows": 1, "followed": 0},
+        "unlabelled": {"rows": 1, "followed": 0},
+        "ordinary": {"rows": 1, "followed": 1},
+    }
 
 
 def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_path):
@@ -482,7 +510,7 @@ def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_
     assert code == s.GREEN
     assert rules == {"ledger": "missing", "system0": None, "path_rule": None,
                      "subject_rule": None, "system1": None, "escalate": None,
-                     "rule_share": None, "malformed": None}
+                     "rule_share": None, "outcomes": None, "malformed": None}
 
 
 def test_empty_commit_ledger_claims_no_share(tmp_path):

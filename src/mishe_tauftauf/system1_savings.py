@@ -52,6 +52,8 @@ LIVE_LOG = "decision-log/wake-gate-live.jsonl"
 MIN_SIGNAL_ENDED = 20
 MAX_SIGNAL_CHANGED_RATE = 0.15
 COMMIT_LOG = "decision-log/commit-risk.jsonl"
+#: The outcomes ``commit_risk_outcomes`` scores: a later fix or revert on the same paths, or none.
+OUTCOMES = ("clean", "followed")
 
 
 def _trigger_class(trigger) -> str:
@@ -440,13 +442,20 @@ def _rules(home: Path, now: float) -> dict:
     outside the window, or stamped in the future, is simply not counted. A commit a rule
     answered is one the model and the mind did not take, so ``system0`` is the measured
     saving and ``escalate`` is the residual a mind still reads.
+
+    ``outcomes`` is grouped over the whole retained ledger, not the window, because the
+    fix-or-revert outcome is only filled once its 72 h window has elapsed, so a 24 h window
+    would almost always be empty. It groups scored rows by label and counts how many were
+    followed, so a label's follow-up rate is readable beside its count; an unscored row is
+    left out, never counted as clean.
     """
     path = home / COMMIT_LOG
     if not path.exists():
         return {"ledger": "missing", "system0": None, "path_rule": None,
                 "subject_rule": None, "system1": None, "escalate": None,
-                "rule_share": None, "malformed": None}
+                "rule_share": None, "outcomes": None, "malformed": None}
     counts = Counter()
+    outcomes: dict[str, dict[str, int]] = {}
     malformed = 0
     since = now - WINDOW_S
     for row in _json_lines_with_torn(path):
@@ -456,6 +465,13 @@ def _rules(home: Path, now: float) -> dict:
         if not isinstance(row, dict):
             malformed += 1
             continue
+        # Outcomes age in after the window, so group them before the window cut.
+        outcome = row.get("outcome")
+        if outcome in OUTCOMES:
+            label = row.get("label") or "unlabelled"
+            group = outcomes.setdefault(label, {"rows": 0, "followed": 0})
+            group["rows"] += 1
+            group["followed"] += outcome == "followed"
         at = row.get("at")
         if isinstance(at, bool):
             malformed += 1
@@ -487,6 +503,7 @@ def _rules(home: Path, now: float) -> dict:
         "system1": counts["system1"],
         "escalate": counts["escalate"],
         "rule_share": _rate(counts["system0"], total),
+        "outcomes": outcomes,
         "malformed": malformed,
     }
 
