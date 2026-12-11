@@ -1262,9 +1262,10 @@ identical view digest over rows. Candidate, not yet scheduled; the seam is
 Before scheduling a Rust slice for §10.104, the seam was retried in Python:
 every caller kept only ``splitlines()[0]``, so ``wall_text.first_line`` now cuts
 at the first break and falls back to the exact slow path only when the first line
-holds another ``str.splitlines`` break character. ``record_tag``,
-``dm_recipient``, ``near_miss_dm`` and ``addressed`` all use it, and ``addressed``
-no longer splits a body that ``dm_recipient`` splits again.
+holds another ``str.splitlines`` break character. ``dm_recipient``,
+``near_miss_dm`` and ``addressed`` all use it, and ``addressed``
+no longer splits a body that ``dm_recipient`` splits again. (``record_tag``
+was also a caller then; it was retired with the DM-triage pass on 2026-12-11.)
 
 Measured on the 310,613-entry verified stream, role ``genome``, two trials:
 0.79/0.81 CPU-s against 0.92/1.06 for the old code, identical view digest
