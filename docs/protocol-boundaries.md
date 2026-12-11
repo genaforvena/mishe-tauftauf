@@ -282,7 +282,9 @@ router consumes:
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
   (rate_limits readings) and the JSONL event stream of a `codex exec` run.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
-  (five-hour and seven-day windows, percentage used and reset times).
+  (five-hour and seven-day windows, percentage used and reset times). The
+  optional five-hour elapsed annotation accepts minute, hour, or hour-and-minute
+  forms, including `1h of 5h`.
 - `claude_error_text.py` — Claude Code's result document for a failed run:
   distinguishes a spent quota window (retriable) from a rate limit (retriable
   after cooling) and payment wording that blocks review retries until payment is

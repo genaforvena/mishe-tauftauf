@@ -28,7 +28,10 @@ The producer in `src/mishe_tauftauf/claude_quota.py` runs this command with
 the output in UTC. It accepts only a successful `local_command: usage` result
 with zero API time, turns, cost and token counts. It requires a seven-day window
 and accepts a five-hour line with no reset only when it reports 0% used. Other
-output, malformed windows, invalid resets and timeouts become UNKNOWN.
+output, malformed windows, invalid resets and timeouts become UNKNOWN. The
+five-hour line may include an elapsed-time annotation such as `1h of 5h` or
+`1h 7m of 5h`; this text describes the window and does not change its usage
+percentage or reset time.
 Hooks and automatic updates are disabled for this read. It reads no credentials.
 
 The result is `operator/budget/claude-native-quota.json`. Every attempt retains
