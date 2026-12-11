@@ -556,10 +556,10 @@ delivery for N: present but not sending (broken path and silent app both fit)`,
 and delivering (N ago)`. It crosses the tailnet peer's control-plane presence
 with the time the delivery cursor last advanced, because row age alone cannot
 tell a phone that is off from one that is on but not sending. `peer online` is
-presence on the tailnet's control plane, not proof this host can reach the
-phone's data path, so `present but not sending` leaves both a broken path and a
-silent app possible. A missing, unknown or unreadable reading adds no clause
-rather than guessing presence.
+presence on the tailnet's control plane (the part of Tailscale that tracks which
+devices are online), not proof this host can reach the phone's data path, so
+`present but not sending` leaves both a broken path and a silent app possible. A
+missing, unknown or unreadable reading adds no clause rather than guessing presence.
 
 `map confidence` is a geometry verdict only: LOW until one drawn room has both its width and
 depth marked `measured` in `floorplan.json`, then MEDIUM. A fresh person label or a known door

@@ -311,7 +311,8 @@ only that file and computes nothing itself.
   plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept unchanged, so the
   sibling ages the copy out by the same `MAX_AGE_S` as here. `plant_usage` is 24-hour token
   and request counts per plant (`by_plant`), read from the OMP stats database by folder and
-  bucketed through the plant registry: a stats folder is a cwd suffix (`-gk-novice-test`),
+  bucketed through the plant registry: a stats folder is a suffix of the working
+  directory (cwd) the stats row was recorded under (`-gk-novice-test`),
   and a plant is named by its unit prefix (`gk`) or by the directory holding its site
   (`grainneukeln`). A label matches only at a `-` boundary, so `-mishe2-tmp` does not
   match `mishe`, while `-mishe-tauftauf-shell` matches the main plant's longer label.

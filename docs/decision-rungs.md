@@ -139,7 +139,7 @@ ledger rows one path is followed 0.112, two 0.096, three or more 0.218, while th
 every band. `dispatch-path` rows are followed 0.305 (128 rows) overall, but within the three-or-more-path stratum
 0.36 against 0.20 for the rest (z-score 3.2, the rate difference in standard-error units),
 and within the two-path stratum 0.20 against 0.09 (z-score 2.3), below the
-5.9 overall (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
+5.9 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
