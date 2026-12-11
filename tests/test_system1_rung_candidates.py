@@ -445,7 +445,7 @@ def test_escalation_replay_counts_settled_rows_and_their_outcomes():
             {"sha": "a", "source": "system1", "label": "ordinary"}]
     counts = check.escalation_replay(rows, commits)
     assert counts == {"settled": 2, "followed": 1, "scored": 2, "residual": 1, "missing": 0,
-                      "paired": 0, "agree": 0}
+                      "paired": 0, "agree": 0, "invalid_pairs": 0}
 
 
 def test_escalation_replay_counts_mind_paired_agreement():
@@ -457,6 +457,19 @@ def test_escalation_replay_counts_mind_paired_agreement():
             {"sha": "a", "source": "escalate", "label": None}]
     counts = check.escalation_replay(rows, commits)
     assert (counts["paired"], counts["agree"], counts["residual"]) == (2, 1, 3)
+
+
+def test_escalation_replay_ignores_malformed_unpaired_labels():
+    rows = [
+        {"sha": "a", "source": "escalate", "label": None,
+         "proposed_label": "ordinary", "final_label": "ordinary"},
+        {"sha": "b", "source": "escalate", "label": None,
+         "proposed_label": "routine", "final_label": "  "},
+        {"sha": "c", "source": "escalate", "label": None, "final_label": "ordinary"},
+    ]
+    counts = check.escalation_replay(rows, {sha: ("fixture", ["tools/unruled.py"])
+                                            for sha in ("a", "b", "c")})
+    assert (counts["paired"], counts["agree"], counts["invalid_pairs"]) == (1, 1, 2)
 
 
 def test_escalation_replay_counts_an_unreadable_commit_as_missing():
