@@ -203,6 +203,16 @@ def test_reclaim_is_unmeasured_without_a_bracketing_sample():
     assert "slice memory.high events: unmeasured (no bracketing samples)" in lines[0]
 
 
+def test_no_probe_carrying_the_slice_counter_is_named_apart_from_no_bracketing_sample():
+    # 2026-12-11: every unmeasured reason read "no bracketing samples", which points at the
+    # sample timing even when the probe writer records no slice counter at all. The two
+    # cases need different investigation, so the line names which one it is.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
+    assert code == 2
+    assert "slice memory.high events: unmeasured (probes carry no slice counter)" in lines[0]
+
+
 def test_reclaim_counter_reset_is_unmeasured_not_negative():
     recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
     recent[-1]["slice_mem_high"] = 5

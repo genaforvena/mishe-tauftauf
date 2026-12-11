@@ -175,12 +175,17 @@ def reclaim_detail(records: list[dict], now: float) -> str:
     names the owner separately: read it beside this delta, since a neighbour's pressure
     appears in the medians while only a unit under our slice appears there.
     Unmeasured when no sample brackets the window: samples exist only on slow rows (median
-    gap 31 s, p90 615 s over the last 6 h), so most quiet minutes print unmeasured rather
-    than zero. A counter reset is reported as unmeasured too.
+    gap 16 s, p90 297 s over the whole retained log), so most quiet minutes print unmeasured
+    rather than zero. The two cases are named apart: samples present but none bracketing
+    the window is "no bracketing samples", while no sample carrying the counter at all is
+    "probes carry no slice counter", which points at the probe writer instead. A counter
+    reset is reported as unmeasured too.
     """
     highs = sorted((r for r in records if r.get("event") == "slow"
                     and isinstance(r.get("at"), (int, float))
                     and isinstance(r.get("slice_mem_high"), int)), key=lambda r: r["at"])
+    if not highs:
+        return "; slice memory.high events: unmeasured (probes carry no slice counter)"
     lo, hi = now - stall.RATE_WINDOW_S, now
     left = [r for r in highs if r["at"] <= lo]
     right = [r for r in highs if r["at"] <= hi]
@@ -319,7 +324,7 @@ SIBLING_TOP_N = 3
 """How many sibling slices the pressure line names: one line, so only the leaders are useful."""
 
 RELAIM_RATE_PAIR_MAX_S = 600
-"""Longest gap between two probe samples still used for a reclaim rate (median gap 31 s, p90 615 s)."""
+"""Longest gap between two probe samples still used for a reclaim rate (median 16 s, p90 297 s)."""
 
 
 def user_service_slice() -> Path:
@@ -407,8 +412,8 @@ def reclaim_rates(records: list[dict], now: float) -> dict[str, float]:
     """Plant-slice memory.high event rate per second from consecutive slow-probe samples in the window.
 
     The counter is hierarchical and cumulative, so a rate is a delta between two samples, not a
-    level. Pairs further apart than ``RELAIM_RATE_PAIR_MAX_S`` are skipped: the median gap is 31 s
-    but the p90 is 615 s, and a rate over a quiet hour would average a burst to nothing.
+    level. Pairs further apart than ``RELAIM_RATE_PAIR_MAX_S`` are skipped: the median gap is 16 s
+    but the p90 is 297 s, and a rate over a quiet hour would average a burst to nothing.
     """
     samples = sorted((r for r in records if r.get("event") == "slow"
                       and isinstance(r.get("at"), (int, float))
