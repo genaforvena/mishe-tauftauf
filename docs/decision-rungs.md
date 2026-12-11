@@ -378,10 +378,13 @@ the label-stratified `system1` versus `system0` score is still near zero (z abou
 fix-or-revert proxy does not show one rung's answer is better. These groups are descriptive, not
 confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
 commits gives the same caution: excluding commits attributed to `senses`, System 0 versus System 1
-has z 0.53 across the one-, two-, and three-or-more-path strata (followed/rows: 0/17, 6/52, 12/46
-versus 0/9, 3/73, 13/103). With all roles included the adjusted z is -3.44, showing how strongly
-the aggregate is affected by role mix; 41 scored ordinary rows have no `Mishe-Role` trailer and
-remain in the unattributed group. No rung change is supported by this comparison. The separate
+stays negative across the one-, two-, and three-or-more-path strata (z -1.21; followed/rows
+0/17, 5/47, 6/40 versus 0/9, 3/71, 12/101). An earlier reading of this control gave z 0.53; that
+does not reproduce, and the strata printed with it (0/17, 6/52, 12/46 versus 0/9, 3/73, 13/103)
+compute to z -2.56 on their own, so the positive value was wrong whichever table is used. With all
+roles included the adjusted z is -3.44: role mix changes the size, not the sign. 14 scored ordinary
+rows have no `Mishe-Role` trailer and remain in the unattributed group. No rung change is supported
+by this comparison. The separate
 confidence-band comparison below asks whether follow-up rates rise with confidence. Read 2026-12-11
 over 415 aged decided rows, the decided rows below 0.85 confidence had a follow-up rate of 0.11 and
 those at or above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37) and
