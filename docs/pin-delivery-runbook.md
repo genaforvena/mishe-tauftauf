@@ -121,7 +121,7 @@ record before changing anything:
 
 ```sh
 HOME_DIR="$MISHE_SEED_HOME"  # or the site's resolved absolute home
-jq -c '{phase, failure, waiting_since, held_delivery_lock_holder,
+jq -c '{phase, failure, waiting_since, wait_elapsed_s, held_delivery_lock_holder,
         check_code: .check.code}' "$HOME_DIR"/work/releases/"$SHA"*.json
 mishe signal show moving-pin-delivery
 readlink "$HOME_DIR"/runtime/current
@@ -133,6 +133,12 @@ the soft deadline, and an engine that keeps producing output may continue until
 its route's hard cap. The routing ledger identifies the selected engine and its
 terminal outcome; a live wake past the soft deadline is not by itself evidence
 that it is stuck. The release record alone does not say why the wake is slow.
+
+`waiting_since` is stamped when the wait starts, so age that phase from it only
+while the promotion is alive. A refused promotion (`delivery-busy`) carries
+`wait_elapsed_s`: the wait it actually did before giving up, 0 for a zero-hold
+driver refused at the first busy poll. A large gap between `waiting_since` and a
+small `wait_elapsed_s` means the record described a wait that never happened.
 
 ```sh
 ps -p "$PID" -o pid,etime,stat,args

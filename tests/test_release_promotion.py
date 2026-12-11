@@ -2390,6 +2390,32 @@ def test_promotion_records_lock_holder_and_phase_on_delivery_busy(tree, monkeypa
     assert sha[:8] in detail and "delivery-busy" in detail and "2400s activation hold" in detail
 
 
+def test_a_refused_promotion_records_the_wait_it_actually_did_not_do(tree, monkeypatch):
+    """waiting_since is stamped before the wait, so a refusal must carry its own elapsed time.
+
+    The zero-hold driver (wait_s 0, as in a delivery request) gives up at the first busy poll,
+    seconds after waiting_since. checks/pin-delivery.py ages waiting-for-wakes from waiting_since,
+    so without this field a dead refusal read as a healthy wait for up to --stuck-min
+    (field-review 2026-12-11, sha 240cacfe: waiting_since 23:12:32, refused instantly).
+    """
+    repo, home, old, sha = tree
+    now = [1000.0]
+    monkeypatch.setattr(p.time, "time", lambda: now[0])
+
+    def lock(home_arg, wait_s, **kw):
+        now[0] += 2.5   # the 5 s busy poll before giving up
+        raise p.DeliveryBusy("dispatch lock busy")
+
+    monkeypatch.setattr(p, "held_delivery_lock", lock)
+    with pytest.raises(p.DeliveryBusy):
+        p.promote(home, repo, sha, check=[sys.executable, "-c", "assert True"], observe=["probe"],
+                  previous=old, activate=lambda *a: None, probe=lambda *a, **k: dict(code=0, output="ok"),
+                  reviewer=lambda *a: None, closure=lambda *a: None, wait_s=0)
+    record = read_json(next((home / "work/releases").glob("*.json")))
+    assert record["phase"] == "delivery-busy"
+    assert record["wait_elapsed_s"] == 2.5
+
+
 def test_the_activation_hold_outlasts_the_wake_hard_cap(tree):
     """A wake may legally hold the dispatch lock for the site's hard cap.
 
