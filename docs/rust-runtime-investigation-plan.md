@@ -2417,3 +2417,38 @@ optimisation but the detector of in-place rewrite; the memo and the
 directory-level guard both trade that detection for noise-sized CPU. No owner
 decision is needed to reject the directory guard: the counterexample refutes
 it on contract grounds, not on preference.
+### 10.141 The second pass frames only the view's entries: ~20% off it, measured (2026-12-11)
+
+Where the verified role read's CPU sits, measured on the live tape (312,264
+entries, installed `mishe-role-view` `897a18e3`, HEAD `0c80bc578`) at CPU PSI
+4-7: 1.49-1.74 CPU-s with `--home`, 0.33-0.44 user + 0.08-0.10 sys without
+it, so verification is ~70% of the read. Inside the verified read
+`--timings` split verify 1.03-1.21 s, second pass 0.15-0.21 s, fold
+0.08-0.15 s; `strace -c` attributed 0.69 s to 198,991 `newfstatat` (53%) and
+0.56 s to 130,391 `pread64` (43%). The stat and the store pages are the
+verified read's own seam, already answered by 10.136-10.140.
+
+The second pass was the next cheap one: it re-frames the whole tape and
+decodes every body as UTF-8 into a throwaway `Entry` to keep 2,167 of
+312,264 entries. `frame_one_with(want_body)` now skips the decode and copy
+for entries the view does not keep while still consuming and validating
+every body line (a malformed tape fails with the same error), commit
+`335f341`.
+
+Measured on the immutable tape copy (`profile-20261211-0459/chat.log`,
+sha256 `fb577ebb...`), paired repeats in one session: `second_pass_ns`
+151/167/158 ms before, 127/138/130 ms after (~20% lower); whole-read CPU
+0.92+0.57, 0.96+0.50, 0.94+0.52 before against 0.94+0.51, 0.99+0.53,
+0.98+0.48 after, i.e. inside the run spread. Stdout is byte-identical
+(`41310eb4...`), fold line `view_digest=836a047bd0caa273 verified=198283
+decisions=198283/0/113565`. Crate tests 5 passed, including a new test that
+pins the header fields, the empty body, and the same error text for two
+malformed bodies.
+
+Limits and what is next: the saving is ~0.03 s of a ~1.5 CPU-s read, so this
+is a shape result, not a slice. The committed binary is not installed yet;
+after the ordinary promotion it needs an install and a live observation. The
+one open anomaly is a verified run whose `verify_ns` read 3.69 s against
+~1.1 s neighbours at unchanged 44 MB RSS and ~1.2 CPU-s wall CPU: wall CPU
+did not grow with it, so it is page-fault/IO wait inside verify, not compute.
+It needs a repeat with `perf` fault counters before it can rank anything.
