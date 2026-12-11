@@ -179,6 +179,14 @@ votes unresolved if another file still lacks a rule or has a conflicting label.
 The check reads one more input that a path rule itself cannot see: the diff shape. For each candidate it counts the votes touching that path whose
 commit removed lines (or whose diff cannot be read), and excludes the candidate when any exist, because the same rule would also label a future
 removal. This is the line-count reason below, decided by code instead of re-judged each wake.
+On 2026-12-11 the check found three remaining candidates, and every one was excluded only
+by a non-additive vote: `.github/workflows/ci.yml` (also a below-threshold proposal
+conflict), `src/mishe_tauftauf/commit_risk.py` (also two escape refusals) and
+`src/mishe_tauftauf/retention_text.py`. That is a property of a path rule, not a gap in the
+replay: the rule decides by path, so a path that once changed non-additively cannot be
+certified safe. Lowering the vote threshold does not help either: of the 15 uncovered paths
+whose first two votes agreed, the third vote agreed only 9 times (0.60), the same rate as
+any two-vote prefix, so a two-vote shortcut buys no more confidence.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those

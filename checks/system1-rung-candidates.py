@@ -25,8 +25,14 @@ path rule sees which files changed, never how, so a candidate whose votes are
 all additive diffs is excluded too, because the same rule would also label a
 future removal routine (the model has answered a removal on ``ci.yml`` with the
 escape option, and delivery waits on that workflow). An unreadable diff counts
-as non-additive. A candidate carrying any of the three is excluded, not
-adopted. A missing commit in that pass also leaves the replay UNKNOWN.
+as non-additive. This is a structural limit, not a bug to relax: path rules
+decide by path, so any non-additive vote on the path excludes it. On
+2026-12-11 the three remaining candidates each had one such vote
+(``ci.yml``, ``commit_risk.py``, ``retention_text.py``), and no path with only
+two agreeing votes earned a prefix-majority shortcut either (third vote agreed
+9 of 15 times, the same 0.6 as any two-vote prefix). A candidate carrying any
+of the three is excluded, not adopted. A missing commit in that pass also
+leaves the replay UNKNOWN.
 
 Exit 0: replay complete; the candidate count (including zero) is a result.
 Exit 2: the ledger, the rules or git history cannot be read; stay UNKNOWN.
