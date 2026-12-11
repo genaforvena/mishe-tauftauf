@@ -250,6 +250,7 @@ def _slice_with_children(tmp_path, periods, throttled, usec, children, quota="45
 
 
 def test_child_usage_names_the_busiest_units_between_samples(tmp_path, capsys):
+    # No cgroup.procs here, so each unit groups under its own name.
     state = tmp_path / "state.json"
     d = _slice_with_children(tmp_path, 1000, 500, 0, {"a.service": 10_000_000, "b.service": 5_000_000})
     throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
@@ -261,8 +262,27 @@ def test_child_usage_names_the_busiest_units_between_samples(tmp_path, capsys):
     assert code == 2
     # 60 s window: a grew 60 s (1.0 cpu), c appeared at 30 s (0.5 cpu), b grew 2 s (0.03 cpu).
     # The trailing sum says the three named rows are not the whole slice (1.5 cpu here).
-    assert ("busiest units: a.service 1.0 cpu, c.service 0.5 cpu, b.service 0.0 cpu; "
-            "3 named of 1.5 cpu over 3 units") in out
+    assert ("busiest units: a.service (a.service) 1.0 cpu, c.service (c.service) 0.5 cpu, "
+            "b.service (b.service) 0.0 cpu; 3 named of 1.5 cpu over 3 units") in out
+
+
+def test_units_held_by_one_program_are_named_as_one_group(tmp_path, capsys, monkeypatch):
+    # 2026-12-11: 49 tmux scopes held the long-lived views, so the top three UUID rows
+    # hid that health_view was most of the slice use. The group must sum them.
+    monkeypatch.setattr(throttle, "primary_process",
+                        lambda _slice, unit, proc="/proc": "health_view.py" if unit.startswith("pane") else None)
+    state = tmp_path / "state.json"
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {"pane-a": 10_000_000, "pane-b": 10_000_000,
+                                                      "audio.service": 5_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    d = _slice_with_children(tmp_path, 1200, 700, 50_000_000,
+                             {"pane-a": 40_000_000, "pane-b": 34_000_000, "audio.service": 35_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    # panes: 30 + 24 = 54 s over 60 s = 0.9 cpu, grouped above audio's 0.5.
+    assert "health_view.py (pane-a, 2 units) 0.9 cpu, audio.service (audio.service) 0.5 cpu" in out
+    assert "2 named of 1.4 cpu over 3 units" in out
 
 
 def test_first_sample_has_no_consumer_names(tmp_path, capsys):
@@ -280,7 +300,7 @@ def test_reset_child_usage_is_skipped_not_negative(tmp_path, capsys):
     throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
     out = capsys.readouterr().out
     assert "a.service" not in out
-    assert "b.service 0.5 cpu" in out
+    assert "b.service (b.service) 0.5 cpu" in out
 
 
 def test_child_usage_absent_from_the_slice_is_not_an_error(tmp_path, capsys):
@@ -363,7 +383,7 @@ def test_unreadable_unit_processes_are_omitted_not_an_error(tmp_path, capsys):
     code = throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
     out = capsys.readouterr().out
     assert code == 2
-    assert "busiest units: a.service 1.0 cpu" in out
+    assert "busiest units: a.service (a.service) 1.0 cpu" in out
 
 
 def test_process_hint_never_prints_inline_program_text(tmp_path):

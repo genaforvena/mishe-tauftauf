@@ -149,11 +149,15 @@ def _usage_usec(directory: str) -> int | None:
 
 def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
                   slice_dir: str | None = None) -> str | None:
-    """The busiest children between the previous sample and `now`, or None without samples.
+    """The busiest consumers between the previous sample and `now`, or None without samples.
 
-    The named rows are followed by the summed usage of every child, so the line cannot
-    read as if the top three were the whole slice: on 2026-12-11 the top three held
-    0.9 of 2.8 cpu while ~40 tmux scopes together used 1.7.
+    Rows are grouped by the primary process name a unit holds, because one program ran
+    many units: measured 2026-12-11, 49 `tmux-spawn-*` scopes held the long-lived views
+    (`health_view.py` alone at 0.7 cpu) and the top three UUID rows named 3 of ~3.5 cpu
+    while hiding that they were one program. A group names the busiest unit and the
+    units it covers (`health_view.py (tmux-spawn-…, 29 units) 1.6 cpu`); a unit with no
+    readable process keeps its own name. The trailing sum covers every child, so the
+    line cannot read as if the named groups were the whole slice.
     """
     before = previous.get("children")
     after = current.get("children")
@@ -170,10 +174,34 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
     rows.sort(reverse=True)
     if not rows or rows[0][0] <= 0:
         return None
-    named = [f"{name}{process_hint(slice_dir, name) if slice_dir else ''} {cpu:.1f} cpu"
-             for cpu, name in rows[:limit] if cpu > 0]
+    groups: dict[str, list[tuple[float, str]]] = {}
+    for cpu, name in rows:
+        label = primary_process(slice_dir, name) if slice_dir else None
+        groups.setdefault(label or name, []).append((cpu, name))
+    folded = sorted(((sum(cpu for cpu, _ in members), label, members)
+                     for label, members in groups.items()), reverse=True)
+    named = []
+    for cpu, label, members in folded[:limit]:
+        if cpu <= 0:
+            continue
+        unit = members[0][1]
+        more = f", {len(members)} units" if len(members) > 1 else ""
+        named.append(f"{label} ({unit}{more}) {cpu:.1f} cpu")
     total = sum(cpu for cpu, _ in rows)
     return f"{', '.join(named)}; {len(named)} named of {total:.1f} cpu over {len(rows)} units"
+
+
+def primary_process(slice_dir: str, unit: str, proc: str = "/proc") -> str | None:
+    """The name of the unit's first process, or None when unreadable."""
+    try:
+        with open(os.path.join(slice_dir, unit, "cgroup.procs")) as handle:
+            pid = handle.read().split()[0]
+    except (OSError, IndexError):
+        return None
+    name = _process_name(proc, pid)
+    # Bounded and printable: a name is shown on the FAIL line, so no newline or flood.
+    return "".join(c if c.isprintable() else "?" for c in name or "")[:60] or None
+
 
 
 def process_hint(slice_dir: str, unit: str, limit: int = 2, proc: str = "/proc") -> str:
