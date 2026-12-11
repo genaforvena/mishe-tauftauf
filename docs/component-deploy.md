@@ -74,8 +74,13 @@ that the mechanism works, not a plan.
 does not read `$SITE/bin/NAME`. The components duty adds that comparison, and on 2026-12-11 it was RED for two names: `$SITE/bin/mishe-records` was
 `865a2c34` and `$SITE/bin/mishe-tape` `7257af63`, while their promoted bytes were `1b3aa77b` and `d67f07b0`. A run of
 `tools/install-rust-binaries.sh` at 11:15Z had installed HEAD builds over both. The script now skips a component-managed name (commit `068d74b39`),
-but it cannot undo that install, and a promotion does not either: it only moves the component pointer, so promoting again widens the gap. The two
-files return to matching bytes when an install writes the promoted ones or step 3 points the consumers at the component.
+but it cannot undo that install, and a promotion does not either: it only moves the component pointer, so promoting again widens the gap. The gap
+was closed by an install: at 14:09Z rust-plan copied each component's promoted bytes over `$SITE/bin/NAME`, rewrote the install record beside it
+(`"built": "promoted component release"`), and kept the 11:15Z build as `bin/NAME.drift-<sha>-20261211`. The duty is GREEN again. The lesson
+stands: only an install writes `$SITE/bin/NAME`; a promotion never heals it.
+
+Every install and promotion above is recorded in a ledger or an install record, so the story can be re-read from the site rather than trusted from
+this page: `components/NAME/promotions.jsonl` for promotions, `bin/NAME.install.json` for what the plant actually runs.
 
 The promotion code was reviewed independently before that, in two passes. The first found one real defect: a promotion that came out RED when there
 was no previous release reported `rolled-back` even though nothing had been rolled back. That was repaired, and the second pass, again against real
