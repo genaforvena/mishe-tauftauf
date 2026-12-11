@@ -43,3 +43,26 @@ def test_no_exit_time_reads_as_unknown(monkeypatch):
 
     monkeypatch.setattr(work_boundary.subprocess, "run", unexpected)
     assert work_boundary.unit_last_exit("u", {}) is None
+
+
+def test_condition_skipped_run_is_not_a_clean_exit():
+    # The live shape on 2026-12-11: the host guard's marker skips the unit; systemd still reports success/0.
+    values = {
+        "Result": "success",
+        "ExecMainStatus": "0",
+        "ExecMainExitTimestamp": "Fri 2026-12-11 09:23:00 UTC",
+        "ConditionResult": "no",
+    }
+    exited_at, clean = work_boundary.unit_last_exit("mishe-producer-network-endpoint-rtt.service", values)
+    assert clean is False
+    assert exited_at is not None
+
+
+def test_condition_met_clean_exit_still_counts():
+    values = {
+        "Result": "success",
+        "ExecMainStatus": "0",
+        "ExecMainExitTimestamp": "Fri 2026-12-11 09:23:00 UTC",
+        "ConditionResult": "yes",
+    }
+    assert work_boundary.unit_last_exit("u", values)[1] is True

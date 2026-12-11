@@ -77,7 +77,7 @@ def unit_recovery_properties(units: set[str]) -> dict[str, dict[str, str]]:
         result = subprocess.run(
             ["systemctl", "--user", "show", "-p",
              "Id,Names,Result,ExecMainStatus,ExecMainExitTimestamp,InactiveEnterTimestamp,"
-             "ActiveState,ActiveEnterTimestamp", "--", *sorted(units)],
+             "ActiveState,ActiveEnterTimestamp,ConditionResult", "--", *sorted(units)],
             capture_output=True, text=True, timeout=20,
         )
     except (OSError, subprocess.SubprocessError):
@@ -120,7 +120,11 @@ def unit_last_exit(unit, values):
     exited_at = _unit_timestamp(stamp)
     if exited_at is None:
         return None
-    return exited_at, values.get("Result") == "success" and values.get("ExecMainStatus") == "0"
+    # A unit whose last evaluation skipped it (ConditionResult=no, e.g. the host guard's marker) ran nothing: systemd
+    # still reports Result=success and ExecMainStatus=0 for the skip, so that is not a clean exit (2026-12-11:
+    # network-endpoint-rtt read GREEN for 2h18m of skipped runs while its data went stale).
+    skipped = values.get("ConditionResult") == "no"
+    return exited_at, (values.get("Result") == "success" and values.get("ExecMainStatus") == "0" and not skipped)
 
 
 def unit_active_since(values):
