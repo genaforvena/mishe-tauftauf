@@ -665,6 +665,14 @@ def test_tcp_retrans_names_the_share_over_the_hour(tmp_path, monkeypatch):
     assert "read 0 s ago" in line and "STALE" not in line
 
 
+def test_tcp_retrans_keeps_a_sub_percent_share_from_rounding_up(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 1800, 100000, 1000000, 2000),
+                                         _tcp_read(now, 101800, 1100000, 2700)])
+    # 700 of 100700 segments: 0.7%, shown as 0.7%, never rounded up to "1%"
+    assert view.tcp_retrans_line(now).startswith("0.7% of TCP segments sent")
+
+
 def test_tcp_retrans_restarts_after_a_reboot(tmp_path, monkeypatch):
     now = 1_000_000.0
     _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 90000, 5000, 9000),
@@ -684,7 +692,7 @@ def test_tcp_retrans_restarts_when_a_counter_goes_backwards(tmp_path, monkeypatc
                                          _tcp_read(now, 101300, 96600000, 700400)])
     line = view.tcp_retrans_line(now)
     # after the reset: 600000 out, 400 retransmissions
-    assert "0% of TCP segments sent in the last 20 min" in line
+    assert "0.067% of TCP segments sent in the last 20 min" in line
 
 
 def test_tcp_retrans_is_unknown_without_the_counters(tmp_path, monkeypatch):

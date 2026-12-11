@@ -1675,9 +1675,10 @@ def tcp_retrans_line(now=None):
     if outs <= 0 or retrans < 0:
         return "UNKNOWN (the TCP counters did not rise over the last hour)"
     share = 100.0 * retrans / (outs + retrans)
+    share_txt = f"{share:.0f}%" if share >= 1 else f"{share:.2g}%"
     ago = now - end["ts"]
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
-    return (f"{share:.0f}% of TCP segments sent in the last {span / 60:.0f} min were retransmissions "
+    return (f"{share_txt} of TCP segments sent in the last {span / 60:.0f} min were retransmissions "
             f"({retrans} of {outs + retrans}); read {ago:.0f} s ago{stale}")
 
 
