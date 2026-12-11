@@ -523,3 +523,32 @@ def test_malformed_process_rows_are_ignored_not_printed():
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2
     assert "by pid 9 1.0MB" in lines[0] and "not-a-pid" not in lines[0]
+
+
+def test_green_recurrence_names_the_top_root_writers():
+    # The quiet line is the one a reader sees almost always; "204 stalls in 24 h" with no
+    # owner sent the next responder back to the 24 MB probe log by hand (2026-12-11 07:31Z).
+    stalls = [
+        rec(event="slow", at=NOW - 5000, total=9.9,
+            root_write_top=[["mishe-wake@field-review.service", 2_000_000_000],
+                            ["mishe-producer-readings.service", 1_000_000]]),
+        rec(event="slow", at=NOW - 4000, total=8.0,
+            root_write_top=[["mishe-wake@field-review.service", 1_500_000_000],
+                            ["mishe-wake@rust-plan.service", 900_000_000]]),
+        rec(event="slow", at=NOW - 3000, total=7.0,
+            root_write_top=[["mishe-wake@rust-plan.service", 600_000_000]]),
+    ]
+    code, lines = mod.evaluate([rec()] + stalls, NOW)
+    assert code == 0
+    assert "root writers over 24 h mishe-wake@field-review.service 3.5GB, mishe-wake@rust-plan.service 1.5GB" in lines[0]
+
+
+def test_green_recurrence_omits_writers_when_probes_did_not_record_them():
+    code, lines = mod.evaluate([rec(), rec(event="slow", at=NOW - 5000, total=9.9)], NOW)
+    assert code == 0 and "root writers" not in lines[0]
+
+
+def test_green_recurrence_ignores_writer_rows_older_than_a_day():
+    old = rec(event="slow", at=NOW - 90_000, total=9.9, root_write_top=[["old.service", 5_000_000_000]])
+    code, lines = mod.evaluate([rec(), rec(event="slow", at=NOW - 5000, total=9.9), old], NOW)
+    assert code == 0 and "old.service" not in lines[0]

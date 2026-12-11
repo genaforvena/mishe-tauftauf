@@ -387,8 +387,34 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
                  f"{RECURRENCE_S / 3600:.0f} h, worst {worst_hist['total']:g}s"
                  f"{pressure}"
                  f"{burst_suffix(eps, with_newest=False)}"
+                 f"{recurrence_writer_suffix(seen, now)}"
                  f", most recent {(now - last) / 60:.0f} min ago")
     return 0, [line + sub_threshold_band_suffix(seen, now) + rising_rate_suffix(seen, now)]
+
+
+def recurrence_writer_suffix(seen: list[dict], now: float) -> str:
+    """Top root-device writers over the 24 h recurrence, on the quiet line.
+
+    The GREEN line is the state a reader sees almost all the time, and it said
+    "204 stall(s) in 24 h" with no owner: naming writers only on RED hides them
+    whenever the 900 s window happens to be quiet, which is most of the time.
+    On 2026-12-11 07:31Z the 24 h totals were field-review 23.8 GB over 151
+    slow rows and rust-plan 8.5 GB over 53, while the signal read GREEN. Same
+    window and summing as cause_suffix, so the two lines never disagree about
+    method; a unit named here is a candidate, not proof (page cache is written
+    back after the process that dirtied it is gone).
+    """
+    rows = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= RECURRENCE_S]
+    totals: dict[str, float] = {}
+    for row in rows:
+        for item in row.get("root_write_top") or []:
+            if (isinstance(item, list) and len(item) == 2
+                    and isinstance(item[0], str) and isinstance(item[1], (int, float))):
+                totals[item[0]] = totals.get(item[0], 0) + item[1]
+    top = sorted((kv for kv in totals.items() if kv[1] > 0), key=lambda kv: (-kv[1], kv[0]))[:3]
+    if not top:
+        return ""
+    return "; root writers over 24 h " + ", ".join(f"{unit} {bytes_ / 1e9:.1f}GB" for unit, bytes_ in top)
 
 
 def sub_threshold_band_suffix(seen: list[dict], now: float) -> str:

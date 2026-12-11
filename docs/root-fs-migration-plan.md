@@ -315,6 +315,12 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
    1 s interval the worst probe saw, and it reports host Dirty/Writeback from the
    newest row that carries them. A named unit is a candidate writer, not proof:
    page-cache writeback can happen after the process that dirtied it has moved on.
+   The quiet line now carries the same attribution for the 24 h recurrence
+   (`root writers over 24 h ...`), because the signal reads GREEN most of the
+   time and a count with no owner sent the next reader back to the probe log by
+   hand (2026-12-11 07:31Z: 204 stalls in 24 h, field-review 24.9 GB and
+   rust-plan 11.6 GB across their slow rows). It uses the same summing rule and
+   carries the same caveat.
    This newer context does not change the dated diagnosis above.
    Device-throughput watch (run when stalls recur or monthly; 1 GiB each, safe,
    delete the files):
