@@ -148,10 +148,8 @@ piece of work and hands back with a result (the yield). A wake starts only when 
 model that can run it is available, and a role never runs two wakes at once. The linked
 reference page defines how a turn is started, bounded and closed.
 
-A *mind* is a persistent identity for a role, such as Genome (which pushes `main`) or Docs (this
-book); it is not a process that stays running. A *wall* is a mind's shared status page. A *wake* is
-one turn of a mind, started only when something is owed to it, and it ends in a *yield*: the mind's
-recorded hand-back, with its result.
+For example, Genome publishes `main`; Docs keeps this book. Each mind's shared status page is its
+*wall*.
 A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or the
 failure that stands in for a yield when none was written. Before a wake starts, the engine router (the
 step that picks which model runner may take a wake) must have at least one admitted candidate: a model
