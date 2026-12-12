@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Detector: a due intention is served by a wake, or is an intentional budget hold; otherwise it is RED.
+"""Detector: a due intention is served by a routed wake or intentional hold; otherwise it is RED.
 
 Observed 2026-11-12: docs idle-initiative was due at 09:20Z and still unserved at 10:40Z. owed.check held it because
 engines/docs.json selects budget-claude, which was UNKNOWN. A held intention writes no record, and next-due-armed only
 proves that a timer exists, so nothing reported the lateness.
 
 For every intention more than --grace-minutes past its ``due`` time:
-  * a wake of that role started at or after the due time: served (no finding);
+  * a wake of that role started at or after the due time: served unless a durable model-wait
+    retry shows that routing deferred the work;
   * a spontaneous intention whose role's engine budget signal is not GREEN: an intentional budget hold. A hold on a
     signal that is itself RED (the provider quota holds work) is HELD (reported, not a fault). A hold on an UNKNOWN,
     stale or unreadable budget signal is UNKNOWN, because missing evidence must not look like a deliberate hold;
   * a delivery or operator hold in force now (``home/hold`` or ``work/delivery-admission.json``) that blocks every wake:
     HELD, naming the hold. Observed 2026-11-12: the steward intention went RED at 14:04:32Z while a moving-pin delivery
     hold stood; the wake started the second the hold was released, so the RED named the wrong cause;
+  * a model-wait retry due within the grace window: intentionally HELD; an older unserved model wait is RED;
   * anything else (no wake, no hold explanation): RED. A GREEN budget that did not wake the role is a routing fault.
+
+The wake-start ledger is not proof of dispatch by itself: run_wake stamps it before checking
+whether any routed model is admitted. An armed engine-wait intention keeps that no-route outcome visible.
 
 Only stdlib is used, so the check runs from committed HEAD bytes without importing the pinned release.
 
@@ -127,6 +132,29 @@ def _hold_reason(home: Path):
     return None
 
 
+def _engine_wait(home: Path, role: str, now: float):
+    """Return the active model-wait retry for a role, if one is armed.
+
+    run_wake records its start before checking whether any routed model is admitted.
+    A waiting result therefore advances wake-start-ledger without dispatching work.
+    The durable engine-wait intention is the evidence that this start only deferred.
+    """
+    path = home / "intentions" / role / "engine-wait.json"
+    if not path.exists():
+        return None
+    try:
+        item = _read_json(path)
+    except (OSError, ValueError):
+        # _load_intentions reports the unreadable file as UNKNOWN; don't turn it into a hold.
+        return None
+    if not isinstance(item, dict) or item.get("id") != "engine-wait":
+        return None
+    due = item.get("due")
+    if isinstance(due, bool) or not isinstance(due, (int, float)):
+        return None
+    return float(due)
+
+
 def evaluate(home: Path, now: float, grace: float = GRACE_S):
     entries, problems = _load_intentions(home)
     try:
@@ -143,6 +171,16 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
     for role, item in overdue:
         due = item["due"]
         late = int((now - due) // 60)
+        model_wait = _engine_wait(home, role, now)
+        if model_wait is not None:
+            wait_age = now - model_wait
+            if wait_age <= grace:
+                held.append(f"{role}/{item['id']} overdue {late} min, intentionally held: "
+                            f"waiting for any routed model; retry due {int(model_wait)}")
+            else:
+                red.append(f"{role}/{item['id']} overdue {late} min; no routed model, "
+                           f"and model-wait retry is {int(wait_age // 60)} min overdue")
+            continue
         if starts is None:
             unknown.append(f"{role}/{item['id']} overdue {late} min, wake history unreadable so service is undecided")
             continue

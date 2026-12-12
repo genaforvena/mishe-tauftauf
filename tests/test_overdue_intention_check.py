@@ -59,6 +59,30 @@ def test_wake_after_due_serves_the_intention(tmp_path):
     assert check.evaluate(home, NOW)[0] == 0
 
 
+def test_unrouted_wake_with_armed_engine_wait_does_not_count_as_service(tmp_path):
+    # run_wake stamps wake-start-ledger before route admission. A no-model result arms
+    # engine-wait but leaves the original intention open; that start must not claim service.
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _write(home / "intentions" / "docs" / "engine-wait.json",
+           {"id": "engine-wait", "due": NOW - 10,
+            "note": "waiting for any routed model; owed work stays open", "spontaneous": False})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0
+    assert any(line.startswith("HELD:") and "waiting for any routed model" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
+
+
+def test_stale_model_wait_is_red_not_false_service(tmp_path):
+    home = _site(tmp_path, spontaneous=False, starts={"docs": NOW - 60}, engine=False)
+    _write(home / "intentions" / "docs" / "engine-wait.json",
+           {"id": "engine-wait", "due": NOW - 3600,
+            "note": "waiting for any routed model; owed work stays open", "spontaneous": False})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 2
+    assert any("no routed model" in line and "model-wait retry is 60 min overdue" in line for line in lines)
+    assert not any(line.startswith("served:") for line in lines)
+
+
 def test_real_quota_hold_is_reported_as_held_not_red(tmp_path):
     home = _site(tmp_path, budget=_budget("RED", "RED"))
     code, lines = check.evaluate(home, NOW)
