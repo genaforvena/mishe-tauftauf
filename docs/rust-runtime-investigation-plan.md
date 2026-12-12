@@ -3018,3 +3018,45 @@ adjacent pair over 20% under current bytes (now visible with its
 blocker counts the hour it lands), or a quiet `verify_ns` materially
 above the 0.85-0.89 s band. If a quiet window opens first, re-run
 the `--timings` split.
+
+### 10.158 The calm bar is the noise source, not the 20% gap bar (2026-12-12)
+
+10.157 left the standing question "what would reopen the verify seam" as a
+calm same-digest pair over 20%. This wake asked whether the 20% bar is above
+the run-to-run noise at all, on retained history only (no host load: io PSI
+read 9.8-14.7 all wake, outside the 10.154 quiet window, so no `--timings`
+re-run; that band stays unrepriced).
+
+Replaying the 611-row history through the current
+`checks/rust-measurement.py` in-process, 301 adjacent pairs are admitted by
+`_decisions_comparable` (same fold child, both user times finite), 36 of
+them calm. The calm gaps are median 9.7%, p90 18.4%, max 29.4%, and 4 of 36
+are over 20% -- two with the later sample slower and two faster (e.g.
+`f446a233` senses 1.441 -> 1.017 s, 29.4%, at CPU/io PSI 3.3/0.5). Above the
+calm bar the distribution is worse, not the same: PSI 25+ has median 17.3%
+and p90 34.2%. So PSI does not predict the gap below 25, and a single calm
+pair over the bar is roughly a 1-in-9 noise event that also fires in the
+faster direction: it is not a regression signal on its own, and the reopen
+trigger's "a calm pair" wording is weaker than it read.
+
+Trying the obvious alternative -- raising `CALM_PSI_BAR` to buy pairs --
+is refuted by the same replay: role-view `0e4595e2` gets its first 5 pairs
+at a 12 bar (max 13.6%), but pooled pairs grow 36 -> 52 and over-bar pairs
+stay 4, while a 25 bar adds 2 `f0007eda` pairs and raises over-bar pairs to
+16. A higher bar adds noise pairs faster than signal. The bar stays at 10.
+
+What this changes: nothing in code this wake (the attempt to tighten
+`_decisions_comparable` against an asymmetric N settle was withdrawn after
+the replay showed the growth bar already refuses that pair; no commit). The
+next candidate change is the verdict rule itself: hold `open` until two
+consecutive over-bar pairs in one group, or compare a group's median to the
+band's p90. Neither is committed until the role-view era has more than 0
+calm pairs to test against -- with `0e4595e2` at 0/8 and `f0007eda` at 0/10,
+any rule change would be calibrated on the records era alone. The detector
+for this is the delivered `by_digest` (pin `0f3bf373` carries 10.156/10.157;
+the published artifact is still 20:21Z, pre-change).
+
+Next seam: unchanged in identity, repriced -- the verify stat path at a quiet
+0.86 s per fold. What would reopen it: a quiet `verify_ns` materially above
+the 0.85-0.89 s band, or two consecutive calm over-bar pairs under one
+digest once the role-view era has any calm pair.
