@@ -46,6 +46,15 @@ def test_view_pane_pins_pythonpath_instead_of_inheriting_server_environment(monk
     assert plant_tmux.view_argv(['/usr/bin/python3', 'view-host.py'])[-2:] == ['/usr/bin/python3', 'view-host.py']
     assert plant_tmux.view_argv(['/usr/bin/python3', 'view-host.py'])[:2] == ['env', 'PYTHONPATH=' + checkout_src]
 
+def test_view_pane_pins_site_home_and_tape_binary_when_a_home_is_given(tmp_path):
+    from mishe_tauftauf import plant_tmux
+    argv = plant_tmux.view_argv(home=tmp_path)
+    home = str(tmp_path.resolve())
+    assert f'MISHE_SEED_HOME={home}' in argv
+    assert f'MISHE_TAPE_BIN={home}/bin/mishe-tape' in argv
+    assert argv.index(f'MISHE_SEED_HOME={home}') < argv.index('-m')
+    assert not any(a.startswith('MISHE_') for a in plant_tmux.view_argv())
+
 
 def test_parse_session_pids_maps_names_and_rejects_malformed_lines():
     from mishe_tauftauf.plant_tmux import parse_session_pids
