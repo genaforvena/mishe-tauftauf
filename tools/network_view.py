@@ -1697,7 +1697,79 @@ def tcp_retrans_line(now=None):
     ago = now - end["ts"]
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
     return (f"{share_txt} of TCP segments sent in the last {span / 60:.0f} min were retransmissions "
-            f"({retrans} of {outs + retrans}); read {ago:.0f} s ago{stale}")
+            f"({retrans} of {outs + retrans}){tcp_retrans_usuality(share, _hour_retrans_rates(reads, now))}; "
+            f"read {ago:.0f} s ago{stale}")
+
+
+TCP_USUAL_HOURS = 6        # completed hours the retransmission "usual" share is taken from
+TCP_USUAL_MIN_HOURS = 3    # fewer complete hours than this and there is no usual yet
+TCP_WORSE_RATIO = 2.0       # twice the usual share ...
+TCP_WORSE_PP = 1.0         # ... and at least one point above it
+
+
+def _retrans_share(reads, lo, hi):
+    """Retransmission share over the counter steps inside [lo, hi], or None without 10 min of them.
+
+    A reboot, or any counter that goes backwards, restarts the span as in tcp_retrans_line: a share
+    taken across a reset would mix two counter scales into one meaningless number. The start is the
+    last read before the newest read's continuous run, so one reset inside the hour is enough.
+    """
+    sel = [r for r in reads if lo <= r["ts"] <= hi]
+    if len(sel) < 2:
+        return None
+    start = sel[0]
+    for prev, cur in zip(sel, sel[1:]):
+        d_out = cur["tcp"]["out_segs"] - prev["tcp"]["out_segs"]
+        d_ret = cur["tcp"]["retrans_segs"] - prev["tcp"]["retrans_segs"]
+        # A retransmission is itself a sent segment, so a step with more retransmissions than
+        # sends mixes two counter scales (the old positional decode did): never a step.
+        if cur["uptime_s"] < prev["uptime_s"] or d_out < 0 or d_ret < 0 or d_ret > d_out:
+            start = cur
+    span = sel[-1]["ts"] - start["ts"]
+    if span < 600:
+        return None
+    outs = sel[-1]["tcp"]["out_segs"] - start["tcp"]["out_segs"]
+    retrans = sel[-1]["tcp"]["retrans_segs"] - start["tcp"]["retrans_segs"]
+    if outs <= 0 or retrans < 0:
+        return None
+    return 100.0 * retrans / (outs + retrans)
+
+
+def _hour_retrans_rates(reads, now, hours=TCP_USUAL_HOURS):
+    """Retransmission share in each completed clock hour, newest first; a hole stays None.
+
+    The hour is only counted with reads across most of it and no 15-minute hole between them
+    (the producer runs every five minutes), so a paused producer cannot read as a calm hour.
+    """
+    base = int(now // 3600) * 3600
+    rates = []
+    for hour in range(1, hours + 1):
+        hi = base - (hour - 1) * 3600
+        samples = [r for r in reads if hi - 3600 <= r["ts"] <= hi]
+        covered = (samples and samples[-1]["ts"] - samples[0]["ts"] >= 3000
+                   and all(b["ts"] - a["ts"] <= 900 for a, b in zip(samples, samples[1:])))
+        rates.append(_retrans_share(reads, hi - 3600, hi) if covered else None)
+    # The newest completed hour can be short when the producer paused across its start: the share
+    # over the last hour of reads (the same window the line reports) is the honest stand-in.
+    if rates and rates[0] is None:
+        rates[0] = _retrans_share(reads, now - 3600, now)
+    return rates
+
+
+def tcp_retrans_usuality(share, earlier):
+    """Plain words for this hour's retransmission share against the hours before it.
+
+    A bare percentage cannot say whether 2% is a quiet network or a rising path: the share was
+    below 0.1% for hours before it climbed. The usual is the median of the earlier completed hours,
+    and a higher share must also clear a points floor so a quiet hour's noise is not an alarm.
+    """
+    known = [h for h in earlier if h is not None]
+    if len(known) < TCP_USUAL_MIN_HOURS:
+        return ", no usual yet"
+    usual = statistics.median(known)
+    if share >= TCP_WORSE_RATIO * usual and share - usual >= TCP_WORSE_PP:
+        return f", worse than usual (usual {usual:.2g}% over {len(known)} earlier hours)"
+    return f", about usual ({usual:.2g}% over {len(known)} earlier hours)"
 
 
 def gateway_line(data):

@@ -206,7 +206,14 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `retrans / (out + retrans)` over the counter steps between the first and last read in the hour (a
   reboot restarts the span, and so does any counter that goes backwards, e.g. after a probe change).
   The display rounds shares of 1% or more to a whole percent, but keeps two significant digits below
-  1% (for example, `0.7%` stays `0.7%` rather than rounding up to `1%`).
+  1% (for example, `0.7%` stays `0.7%` rather than rounding up to `1%`). After the share it says
+  whether that is usual: `about usual` or `worse than usual` against the median of the completed
+  hours before it (up to six, at least three needed, else `no usual yet`), with the usual share and
+  how many hours it came from. A bare percentage cannot tell a quiet network from a rising path:
+  the share sat below 0.1% for hours before it climbed past 3%. An hour counts only with reads
+  across most of it and no 15-minute gap, and a step between reads with more retransmissions than
+  sends restarts the span (a retransmission is itself a sent segment, so that step mixes two
+  counter scales, as the old positional decode did).
   The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
   positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
   two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did
