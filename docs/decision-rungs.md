@@ -186,19 +186,22 @@ miscalibrated threshold: every paired offer sat between 0.16 and 0.85, and the `
 So the offer carries signal where it names product code or dispatch, and the residual's weak spot is over-calling a commit `routine` or
 `delivery-path`. That is a problem with the criteria text or the model's reading of it, not evidence to lower the threshold: every one of
 those offers sat below 0.7, so they escalated and a mind decided them, which is the designed path. A threshold change would need disagreements
-at high offered confidence, and there are none yet.
+at high offered confidence, and there is still only one paired row above 0.7 (it agrees), so high-confidence disagreement remains unmeasured.
 
 The p-value answers only "does the offer know which row is which". It does not say the offer beats a constant: on 2026-12-11,
 always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), more than the offer's 56 (0.75), because the minds'
 final labels are themselves mostly `ordinary`. The evidence check now prints that constant-answer baseline beside the
 permutation null, so a small p is read as "not noise", never as "skill".
 
-Confidence orders agreement weakly, and only at a low cut. On the 75 paired offers, the 34 below 0.5 agreed 21 times and the 41 at 0.5 or
-above agreed 35 times (exact one-sided hypergeometric p 0.019); at a 0.6 cut it is 37 of 52 against 19 of 23 (p 0.23), and above 0.7 there
-is one paired row. So the ordering is visible at the bottom of the range and disappears higher up, and no cut can move the threshold: every
-model answer is an escalation, so every band is below 0.7 by construction. A caution on reading the number as calibration: the service's
-`confidence` is not the chosen option's probability on any of the 78 rows that carry probabilities (a row offers `dispatch-path` 0.73 at
-confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score. The later fix-or-revert outcome
+Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
+times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on today's 95 paired rows it is 29 of 47 against
+42 of 48 (p 0.004), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
+(p 0.23) and is now 46 of 66 against 25 of 29 (p 0.07); above 0.7 there is one paired row. So the ordering is visible at the bottom of the
+range and weakens higher up, and no cut can move the threshold: every model answer is an escalation, so every band is below 0.7 by
+construction. A caution on reading the number as calibration: the service's `confidence` is not the chosen option's probability on any of
+the rows that carry probabilities (a row offers `dispatch-path` 0.73 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary
+to validate, not a calibrated score.
+The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
 label instead: of the 345 scored escalation rows, a mind-settled `dispatch-path` was followed 2 of 6, `ordinary` 3 of 27, and unsettled rows
 28 of 310. A threshold calibrated on mind agreement would calibrate the offer against a mind, not against a measured consequence; the
@@ -230,28 +233,28 @@ needs the disagreements to cluster at the gate, not merely a good rate below it.
 is recorded here rather than acted on.
 
 One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
-probability on all 91 rows that carry probabilities (mean 0.48 against 0.58). Gating on the chosen probability
-instead would have decided 15 paired rows rather than 1, agreeing with a mind 12 times against 44 of 60 below
-(one-sided Fisher p 0.43, no accuracy gain measured). No gate change was made on that evidence.
+probability on every row that carries both (95 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
+probability instead would have decided 20 paired rows rather than 1, agreeing with a mind 17 times against
+54 of 75 below (one-sided p 0.19, no accuracy gain measured). No gate change was made on that evidence.
 
-The check now also reports the chosen option's own probability beside `confidence`, because the two
+The check also reports the chosen option's own probability beside `confidence`, because the two
 scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.69.
-Measured 2026-12-12 on the same 75 paired rows: by chosen probability at the 0.5 cut, 12 of 19 below
-agree and 44 of 56 at or above (one-sided p 0.15). Nineteen overrides sit at chosen probabilities from
+Measured 2026-12-12 on the 95 paired rows: by chosen probability at the 0.5 cut, 14 of 25 below
+agree and 57 of 70 at or above (one-sided p 0.014). Twenty-four overrides sit at chosen probabilities from
 0.33 to 0.71, including six at or above 0.6 (offered `dispatch-path` 0.71, `delivery-path` 0.71 and 0.65,
 `routine` 0.62, 0.68 and 0.70, every one of them answered `ordinary` or `unclear`). The per-offer line shows
-the span for each offer: `ordinary` 43 of 44 at chosen 0.34-0.75, `dispatch-path` 9 of 11 at 0.40-0.73,
-`routine` 2 of 12 at 0.33-0.70, `delivery-path` 1 of 7 at 0.34-0.71. This is the high-confidence
+the span for each offer: `ordinary` 53 of 55 at chosen 0.34-0.75, `dispatch-path` 13 of 16 at 0.40-0.75,
+`routine` 3 of 13 at 0.33-0.70, `delivery-path` 1 of 10 at 0.34-0.71. This is the high-confidence
 disagreement a threshold calibration needs, but it argues about the criteria text and the probability
-gate, not about moving 0.7 on confidence: the gate still reads confidence, and 19 pairings are a small
+gate, not about moving 0.7 on confidence: the gate still reads confidence, and 24 overrides is a small
 sample.
 The check also splits each band at the gate itself, 0.7, because a 0.5 cut is a reading
 cut chosen to keep both bands populated while 0.7 is where a score would start deciding.
-On the same 75 pairs, by chosen probability, 12 of 15 at 0.7 or above agree and 44 of 60
-below (one-sided p 0.43), and by confidence 1 of 1 above agrees and 55 of 74 below
+On today's pairs, by chosen probability, 17 of 20 at 0.7 or above agree and 54 of 75
+below (one-sided p 0.19), and by confidence 1 of 1 above agrees and 70 of 94 below
 (p 0.75). So the ordering at 0.5 does not survive to the gate: the rows a probability
 gate would decide agree no better than the ones it would still escalate, and the sample
-above 0.7 is 15 rows (1 by confidence). That is evidence against gating on probability
+above 0.7 is 20 rows (1 by confidence). That is evidence against gating on probability
 at 0.7 as much as it is against 0.7 on confidence; neither moves on it.
 
 The new text first ran in release 385ae1456 (delivered 2026-12-12T03:50:51Z), so a paired escalation can now come
@@ -270,9 +273,10 @@ Third reading at 10:50Z after three more of the 18 old-text unpaired rows were s
 (15 unpaired), new text 1 of 2. `85b79177f` (system1_savings and wake_gate_log) offered `dispatch-path` at
 0.69 and `354a2c48f` (work_boundary failure-exit classification) offered `dispatch-path` at 0.31, both settled
 `dispatch-path`; `3455fb414` (only code-health-baseline.json) offered `routine` at 0.37 and settled `routine`.
-Overall 60 of 80 paired rows agree where a constant `ordinary` agrees 58 (0.72), so the offer is still only
-2 rows ahead of the constant: the `ordinary` offer is reliable (43 of 44) and the `routine`/`delivery-path`
-offers are not (3 of 13, 1 of 7), which is the criteria text's weak spot, not the threshold's.
+Fourth reading at 11:00Z, when every post-cutoff escalation had been paired: old 70 of 93 agree (0 unpaired), new text 1 of 2.
+Overall 71 of 95 paired rows agree where a constant `ordinary` agrees 69 (0.73), so the offer is only 2 rows ahead of the constant: the
+`ordinary` offer is reliable (53 of 55) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10), which is the criteria text's
+weak spot, not the threshold's.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
