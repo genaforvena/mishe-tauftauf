@@ -17,6 +17,10 @@ Terms used below:
 - **duty**: a scheduled check listed in `duties.json`, run on its own interval. A duty wakes nobody by itself; [How a mind
   chooses](how-a-mind-chooses.md) explains the difference from a mind.
 - **UNKNOWN**: the reading when a check could not look. It is never shown as a pass.
+- **sibling plant**: another Mishe plant on the same host (its own services and site home), spending the same subscriptions. This plant is shown first in the `fleet` window; every other plant bound to a site is a sibling.
+- **plant registry**: `mishe-plants.json` in the live unit directory (`~/.config/systemd/user` by default), which records which site home each plant prefix owns; `mishe plants` lists those bindings (see [Getting started](getting-started.md)).
+- **shared budget copy / mirror list**: one host's plants share model subscriptions, so the plant that owns the budget producer copies its budget file to each sibling named in `fleet.json`'s mirror list (the `fleet-budget` duty). A copy carries a `fleet` block naming where it came from (`from`) and when it was copied (`copied_at`). A sibling not on that list receives no copy and shows as `NOT MIRRORED`. See [Budget JSON contract](budget-json-contract.md).
+- **`budget-free` signal**: the derived reading, copied with the budget file, of whether a plant may start spontaneous wakes on free routes only while the shared budget is RED or UNKNOWN (see [the mesh overview](mesh.md#work-authority-and-delivery)).
 
 | window | tool | owner | purpose |
 | --- | --- | --- | --- |
@@ -28,7 +32,7 @@ Terms used below:
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
-| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: every sibling plant bound in the unit-directory registry, the shared budget copy each runs on (freshness and provenance from its `fleet` block), and its `budget-free` signal; a sibling outside `fleet.json`'s mirror list is shown as NOT MIRRORED, and stale/missing evidence reads UNKNOWN |
+| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: this plant first, then every sibling plant in the plant registry, with the shared budget copy each runs on (how fresh it is, and where it was copied from) and its `budget-free` signal; a sibling not on the mirror list is shown as NOT MIRRORED, and stale or missing evidence reads UNKNOWN |
 | gk, tgft, bssh, rtail | tmux attach to each sibling plant's inner session | steward | sibling-plant attach windows (not views): the resident plant stays on its own tmux server; these windows attach to it. Registered with their live attach commands so the restorer recreates them; see `operator/window-registry.json` |
 
 The delivery window summarizes how long commits waited for their promotion to start. The
