@@ -2842,3 +2842,40 @@ the detector reading the wrong child or demanding a frozen tape.
 
 Next seam: unchanged — the fold/verify split under a quiet host, with the
 pair diagnostic now able to see the role-view era when it arrives.
+
+### 10.154 The quiet-window split ran: verify is ~0.86 s, not 2.07 s (2026-12-12)
+
+The window 10.153 waited for arrived at 18:21-18:22Z (cpu PSI some
+avg10 0.54-2.78, io 0.01-0.48, memory 0.00). Installed
+`mishe-role-view` `0e4595e2` — the same bytes 10.151 measured —
+against the live tape: `verify_ns` 891/894/866/845 ms, `fold_ns`
+116/112/113/107 ms, digest under 1 ms, view digest
+`de3aa2e3680df0ca` (312,836 entries). Against the frozen 10.151 tape
+itself (281,910,852 bytes, 312,578 entries): verify 871/858 ms,
+fold 117/113 ms. So 10.151's warm baseline (verify 2.07 s, fold
+0.28 s) was itself load-inflated by ~2.4x on a near-identical tape;
+the seam's identity is unchanged — verify is ~7-8x fold, and the
+per-reference stat remains its cost — but its quiet-host size is
+0.86 s, not 2.07 s. Evidence:
+`SITE_HOME/artifacts/rust-plan-20261107/profile-20261212e/timings-quiet-20261212.md`.
+
+The 18:19Z producer run (release `702ce3996`) was GREEN: senses
+1.546 CPU-s, genome 1.426 CPU-s, view equal, cache hit, 8 binaries
+checked, no drift. Its published pair summary (calm closed 16.0%
+over 2 pairs; digest open 23.0% over 15) still ran the
+pre-10.153 exact-equality rule — that release's
+`checks/rust-measurement.py` has no `_decisions_comparable`, pin
+`966e9e17d` and HEAD have it. Independent replay of the retained
+607-row history under the current rule: calm closed 16.0% over 7
+pairs, digest open 29.4% over 36. The top digest gaps are
+records-era (`f446a233`/`49104857`, 2026-11-30 and 12-07), seven of
+the top ten cross-pin; no same-pin pair exceeds the 20% bar, so the
+slice stays closed. Role-view `0e4595e2` now has 4 retained rows
+(11:12Z, 12:14Z, 15:17Z, 18:19Z); the first calm adjacent pair under
+it forms once 10.153 is in the pin and two calm hourly samples land
+adjacently — a sampling wait, not a detector gap.
+
+Next seam: unchanged in identity, repriced — the verify stat path
+at a quiet 0.86 s per fold. What would reopen it: a calm same-pin
+pair over 20% under current bytes, or a quiet verify_ns materially
+above the 0.85-0.89 s band just measured.
