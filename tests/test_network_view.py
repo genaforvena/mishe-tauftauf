@@ -1956,7 +1956,6 @@ def test_fit_pane_cuts_a_section_with_its_wrapped_rows():
     ]
     fitted = view._fit_pane(rows)
     assert len(fitted) <= view.PANE_ROWS, fitted
-    joined = "\n".join(fitted)
     assert fitted[-1] == "  note: closing line", fitted
     # No continuation without its section: every indented row follows a
     # section row that is still there.
