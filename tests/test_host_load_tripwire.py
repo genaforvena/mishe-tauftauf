@@ -311,6 +311,38 @@ def test_main_names_the_reader_when_pressure_still_holds(tmp_path, capsys, monke
     assert "top I/O pid 1 read 300 MB" in capsys.readouterr().out
 
 
+def test_io_holders_names_the_units_that_moved_the_bytes(tmp_path):
+    fake_pid(tmp_path, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service", write_bytes=0)
+    fake_pid(tmp_path, 11, 0, start=50, cgroup="/mishe.slice/mishe-producer-b.service", write_bytes=0)
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service", write_bytes=100 << 20)
+    fake_pid(tmp_path, 11, 0, start=50, cgroup="/mishe.slice/mishe-producer-b.service", write_bytes=2 << 20)
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
+        "io mishe-wake@a.service 100 MB, mishe-producer-b.service 2 MB")
+
+
+def test_io_holders_is_empty_without_comparable_io(tmp_path):
+    fake_pid(tmp_path, 10, 1_000, start=50)
+    before = tw.process_io(str(tmp_path))
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == ""
+
+
+def test_samples_record_io_holders_when_a_red_reading_is_attributed(tmp_path, monkeypatch):
+    # Memory is quiet but IO is over the limit: the retained row must name the I/O unit,
+    # or the spike can be seen after the fact but never explained (the journal rotates).
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0, mem_avg10=0.5)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    before_io = tw.process_io(proc)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service", write_bytes=200 << 20)
+    samples = iter([before_io, tw.process_io(proc)])
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["holders"] == "io mishe-wake@a.service 200 MB"
+
+
 def test_samples_append_one_line_per_run_with_the_readings(tmp_path):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 12.0, mem_avg10=3.5)
     path = tmp_path / "samples.jsonl"

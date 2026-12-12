@@ -92,12 +92,14 @@ or a missing or stale file is UNKNOWN, never GREEN; one sample at a threshold
 is RED. So a fresh GREEN `host-load-headroom` with an UNKNOWN interval means the
 moment is quiet but the quiet stretch is not proven. Health resolves it too.
 
-Each appended sample records the moment's readings and, when memory PSI is at
-or above the trip threshold, the top three resident-memory holders by RSS with
-their systemd units. The aggregate PSI number says a stall happened, not who
-held the memory; without the holders a spike can only be seen, not explained,
-after the fact. On a quiet sample the holder list is empty and no process scan
-runs.
+Each appended sample records the moment's readings and, on an elevated reading,
+the holders of the resource that was under pressure: when memory PSI is at or
+above the trip threshold, the top three resident-memory units by RSS; otherwise,
+when the reading is RED, the top three units by block I/O in the same few-second
+window the I/O attribution samples. The aggregate PSI number says a stall
+happened, not who held the resource; without the holders a spike can only be
+seen, not explained, after the fact, because the journal line rotates away. On a
+quiet sample the holder list is empty and no process scan runs.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the

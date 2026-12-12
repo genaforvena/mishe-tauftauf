@@ -241,6 +241,19 @@ def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
     return line
 
 
+def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
+    """``io unit MB, ...`` for the top units by block I/O between two samples, or "".
+
+    The retained sample row is the only place a spike can be explained after the fact
+    (the journal line is rotated away), and the unit, not the pid, is what a person can
+    stop or move. Ranked by read plus write bytes like ``top_io``; prefixed ``io`` so a
+    reader never confuses it with the memory holders. Empty when nothing moved or
+    nothing is comparable.
+    """
+    units = unit_totals(proc, io_deltas(before, after))[:limit]
+    return "io " + ", ".join(f"{unit} {total / 1048576:.0f} MB" for total, unit in units) if units else ""
+
+
 def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
     """(rss_kb, pid, unit) for the largest resident-memory holders, largest first.
 
@@ -286,9 +299,11 @@ def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "") -> None:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
-    ``holders`` (``unit rss`` pairs) is recorded only when memory pressure is elevated:
-    the aggregate PSI number says a stall happened, not who was holding the memory, and
-    the retained samples are the only place a spike can be explained after the fact.
+    ``holders`` is recorded only on an elevated reading: the top resident-memory units
+    when memory PSI is at the trip threshold, else the top block-I/O units when the
+    reading was RED (the I/O window was sampled anyway). The aggregate PSI number says
+    a stall happened, not who held the resource, and the retained samples are the only
+    place a spike can be explained after the fact.
     Best effort: a samples file that cannot be read or written must not change the verdict,
     so a failure is silent and the detector still prints its reading.
     """
@@ -332,12 +347,10 @@ def main(argv: list[str] | None = None) -> int:
     available = read_available_kb(args.proc)
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
-    if args.samples:
-        holders = ""
-        if mem is not None and mem[0] >= MAX_MEMORY_AVG10:
-            holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
-                                for rss_kb, _, unit in top_memory(args.proc))
-        _append_sample(args.samples, available, io, mem, holders)
+    holders = ""
+    if args.samples and mem is not None and mem[0] >= MAX_MEMORY_AVG10:
+        holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
+                            for rss_kb, _, unit in top_memory(args.proc))
     attribution = ""
     code, line = _judge(available, io, mem)
     if code == RED and args.sample > 0:
@@ -351,6 +364,10 @@ def main(argv: list[str] | None = None) -> int:
             io = read_some(args.proc, "io")
             code, line = _judge(read_available_kb(args.proc), io, read_some(args.proc, "memory"))
             attribution = top_io(args.proc, before, after, args.sample)
+            if args.samples and not holders:
+                holders = io_holders(args.proc, before, after)
+    if args.samples:
+        _append_sample(args.samples, available, io, mem, holders)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
 
