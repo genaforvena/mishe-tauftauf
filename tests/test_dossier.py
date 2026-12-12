@@ -103,6 +103,13 @@ def test_dossier_gives_the_wake_a_clock_to_count_its_minutes_from(tmp_path):
     assert "1970-01-01T00:16:40Z" in out
     assert "date -u" in out
 
+def test_held_intention_names_the_budget_reading_not_just_the_tag(tmp_path):
+    """A held spontaneous intention is invisible work: the dossier must say which reading held it."""
+    snap = owed.Snapshot(held=["intention:idle"],
+                         held_by={"intention:idle": "budget is UNKNOWN; no free route has a slot"})
+    out = dossier.build(tmp_path, "docs", snap, key="budget", now=100, mail=[], timeout=1800)
+    assert "Held (budget gate, not offered to you): intention:idle (budget is UNKNOWN" in out
+
 
 def _record(key, state="unknown", detail="engine timed out: exceeded 1800s"):
     from mishe_tauftauf.core.interfaces import DispatchState

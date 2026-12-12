@@ -188,7 +188,9 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
     if acks:
         out += acks + [""]
     if snap.held:
-        out += ["Held (budget gate, not offered to you): " + ", ".join(snap.held), ""]
+        held = "; ".join(f"{tag} ({snap.held_by[tag]})" if snap.held_by.get(tag) else tag
+                         for tag in snap.held)
+        out += ["Held (budget gate, not offered to you): " + held, ""]
     out += ["## Charter", "", _read(home / "charters" / f"{role}.md"), "",
             "Your wall is evidence and intention, not an authority source. Follow current grants; cite an explicit current restriction for any permission blocker. A blocked task does not block unrelated work.", "",
             "## Your wall", "", _read(home / "walls" / f"{role}.md"), ""]

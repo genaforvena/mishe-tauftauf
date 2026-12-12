@@ -25,6 +25,7 @@ BUDGET_OK = "GREEN"
 class Snapshot:
     reasons: list = field(default_factory=list)
     held: list = field(default_factory=list)
+    held_by: dict = field(default_factory=dict)      # held tag -> why the budget gate closed
     inbox_ns: int = 0
     signal_revs: dict = field(default_factory=dict)
     consumed: list = field(default_factory=list)
@@ -37,15 +38,16 @@ class Snapshot:
         return {"reasons": self.reasons, "held": self.held, "inbox_ns": self.inbox_ns,
                 "signal_revs": self.signal_revs, "consumed": self.consumed,
                 "tape_seq": self.tape_seq, "spontaneous_only": self.spontaneous_only,
-                "owed_at": self.owed_at}
+                "owed_at": self.owed_at, "held_by": self.held_by}
 
     @classmethod
     def from_json(cls, data: dict) -> "Snapshot":
-        return cls(list(data.get("reasons", [])), list(data.get("held", [])),
-                   int(data.get("inbox_ns", 0)), dict(data.get("signal_revs", {})),
-                   list(data.get("consumed", [])),
-                   int(data.get("tape_seq", 0)), data.get("spontaneous_only") is True,
-                   dict(data.get("owed_at", {})))
+        return cls(reasons=list(data.get("reasons", [])), held=list(data.get("held", [])),
+                   held_by=dict(data.get("held_by", {})),
+                   inbox_ns=int(data.get("inbox_ns", 0)), signal_revs=dict(data.get("signal_revs", {})),
+                   consumed=list(data.get("consumed", [])),
+                   tape_seq=int(data.get("tape_seq", 0)), spontaneous_only=data.get("spontaneous_only") is True,
+                   owed_at=dict(data.get("owed_at", {})), damped=list(data.get("damped", [])))
 
 
 def inbox_path(home, role: str) -> Path:
@@ -94,18 +96,29 @@ def _actionable(sig) -> bool:
     return verdict_text.verdict_word(sig.value) in ("RED", "UNKNOWN")
 
 
-def _budget_green(home, now: float, role: str) -> bool:
-    """Whether the role's configured signal allows spending paid inference."""
+def _budget_gate(home, now: float, role: str) -> tuple[bool, str]:
+    """(whether the role may spend paid inference, why not).
+
+    The reason names the signal and its reading so a held spontaneous intention is not
+    silent: UNKNOWN is a missing or stale reading, not a spent window.
+    """
     try:
         config = read_json(Path(home) / "engines" / f"{role}.json")
         config = {} if config is None else config
-        if not isinstance(config, dict): return False
+        if not isinstance(config, dict): return False, "engine config is not an object"
         name = config.get("budget_signal", BUDGET_SIGNAL)
-        if not isinstance(name, str) or not name: return False
+        if not isinstance(name, str) or not name: return False, "no budget signal is configured"
         sig = signal_store.read(home, name, now=now)
-    except (OSError, ValueError):
-        return False
-    return sig.state == "OK" and sig.value == BUDGET_OK
+    except (OSError, ValueError) as exc:
+        return False, f"budget signal unreadable: {exc}"
+    if sig.state == signal_store.OK and sig.value == BUDGET_OK:
+        return True, ""
+    return False, f"{name} is {sig.state} {sig.value or ''}".strip()
+
+
+def _budget_green(home, now: float, role: str) -> bool:
+    """Whether the role's configured signal allows spending paid inference."""
+    return _budget_gate(home, now, role)[0]
 
 
 def inbox_unread(home, role: str) -> bool:
@@ -168,6 +181,7 @@ def check(home, role: str, *, now: float) -> Snapshot:
                     elif last is not None:
                         snap.owed_at[name] = last
     spontaneous_allowed = None
+    spontaneous_why = ""
     spontaneous_count = 0
     for item in intentions.list_(home, role):
         if not intentions.is_met(home, item, now=now):
@@ -175,11 +189,17 @@ def check(home, role: str, *, now: float) -> Snapshot:
         tag = f"intention:{item['id']}"
         if item.get("spontaneous"):
             if spontaneous_allowed is None:
-                spontaneous_allowed = _budget_green(home, now, role) or engine_router.has_free_route(
+                green, spontaneous_why = _budget_gate(home, now, role)
+                spontaneous_allowed = green or engine_router.has_free_route(
                     home, role, now=now, require_slot=True
                 )
+                if not green and spontaneous_allowed:
+                    spontaneous_why = ""
+                elif not green:
+                    spontaneous_why += "; no free route has a slot"
             if not spontaneous_allowed:
                 snap.held.append(tag)
+                snap.held_by[tag] = spontaneous_why
                 continue
             spontaneous_count += 1
         snap.reasons.append(tag)

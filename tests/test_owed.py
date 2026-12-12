@@ -118,10 +118,19 @@ def test_spontaneous_intention_held_unless_budget_green(home):
     intentions.add(home, "genome", "idle", note="n", due=10.0, spontaneous=True)
     held = owed.check(home, "genome", now=100.0)           # budget signal absent = UNKNOWN
     assert held.reasons == [] and held.held == ["intention:idle"]
+    # A hold names the gate's reading: an unobserved signal is UNKNOWN, never read as a spent window.
+    assert held.held_by["intention:idle"] == "budget is UNKNOWN; no free route has a slot"
     store.observe(home, "budget", "RED", now=100.0, source="t")
-    assert owed.check(home, "genome", now=100.0).reasons == []
+    red = owed.check(home, "genome", now=100.0)
+    assert red.reasons == [] and red.held_by["intention:idle"] == "budget is OK RED; no free route has a slot"
     store.observe(home, "budget", "GREEN", now=101.0, source="t")
     assert owed.check(home, "genome", now=101.0).reasons == ["intention:idle"]
+
+
+def test_held_by_survives_the_snapshot_round_trip(home):
+    intentions.add(home, "genome", "idle", note="n", due=10.0, spontaneous=True)
+    snap = owed.check(home, "genome", now=100.0)
+    assert owed.Snapshot.from_json(snap.to_json()) == snap
 
 
 def test_external_trigger_is_not_gated_by_budget(home):
