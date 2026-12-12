@@ -1092,6 +1092,26 @@ def test_phones_signal_lines_name_redmi_presence_gap_beside_ok(tmp_path, monkeyp
         "  signal   redmi10 ok, but " + note[:160]]
 
 
+def test_phones_signal_lines_one_line_per_phone_so_pane_cut_keeps_both(tmp_path, monkeypatch):
+    import json
+    # Live shape: ok sampler + silent Note3 body app + ok-note + stale
+    # redmi10. Two note3 fragments on one line; redmi10 keeps its own line,
+    # so the pane-fit shrink (keep_head=1) cannot drop the second phone.
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok", "note": "sampler fresh, sampler only",
+                  "body_app": {"status": "silent",
+                               "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"}},
+        "redmi10": {"status": "stale",
+                    "reason": "Redmi10 phone last sent a row at 19:37:52Z (74.3 h ago)"}}))
+    lines = hv.phones_signal_lines()
+    assert len(lines) == 2
+    assert lines[0].startswith("  signal   note3 body app silent:")
+    assert "ok, but sampler fresh" in lines[0]
+    assert lines[1].startswith("  signal   redmi10 stale: Redmi10 phone last sent")
+
+
 def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeypatch):
     import json
     now = 1795994000.0

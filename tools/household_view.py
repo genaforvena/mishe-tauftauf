@@ -246,19 +246,29 @@ def phones_signal_lines():
         if not isinstance(part, dict):
             lines.append(f"  signal   {body} UNKNOWN (no entry in detail)")
             continue
-        status = part.get("status")
+        # At most one logical line per body, fragments capped together at
+        # 160 chars: a silent body app beside an ok sampler used to emit two
+        # note3 lines, and the pane-fit cut then dropped the other phone.
+        # _fit_lines wraps at 170 cols, so a 160-char payload under the
+        # "  signal   <body> " prefix stays on one physical row.
+        prefix = f"  signal   {body} "
+        frags = []
         body_app = part.get("body_app")
         if isinstance(body_app, dict) and body_app.get("status") in ("silent", "unknown"):
-            # the sampler can be ok while the body app's own stream is silent
-            lines.append(f"  signal   {body} body app {body_app.get('status')}: "
-                         f"{str(body_app.get('reason') or 'no receipt')[:160]}")
+            frags.append(f"body app {body_app.get('status')}: "
+                         f"{str(body_app.get('reason') or 'no receipt')}")
+        status = part.get("status")
         if status == "ok":
             if part.get("note"):
                 # ok means fresh lux/battery; a note says what the ok does not cover (e.g. no Wi-Fi presence)
-                lines.append(f"  signal   {body} ok, but {str(part['note'])[:160]}")
-            continue
-        reason = str(part.get("reason") or "no reason recorded")
-        lines.append(f"  signal   {body} {status or 'UNKNOWN'}: {reason[:160]}")
+                frags.append(f"ok, but {str(part['note'])}")
+        else:
+            reason = str(part.get("reason") or "no reason recorded")
+            frags.append(f"{status or 'UNKNOWN'}: {reason}")
+        if frags:
+            # Cap the whole physical line at MAX_COLS so it never wraps
+            # onto a second row the pane-fit cut can orphan.
+            lines.append((prefix + "; ".join(frags))[:MAX_COLS])
     return lines
 
 
@@ -1497,7 +1507,7 @@ def _fit_lines(lines, max_rows):
         (lambda r: "daily shape by UTC hour" in r,
          lambda r: r.startswith("  position of phones"), "daily-shape line(s)", 1, 0),
         (lambda r: r.startswith("  signal"),
-         lambda r: r.startswith("  phone bodies"), "phone-signal line(s)", 1, 0),
+         lambda r: r.startswith("  phone bodies"), "phone-signal line(s)", 2, 0),
         (lambda r: "heard in the last 10 min" in r,
          lambda r: r.startswith("  VOICE clone"), "sound-detail line(s)", 1, 0),
         (lambda r: r.startswith("  redmi10  acceleration"),
