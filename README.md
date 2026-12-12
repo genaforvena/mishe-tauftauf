@@ -127,7 +127,7 @@ mishe init                                          # creates the site: the igno
 tools/install-rust-binaries.sh                      # builds the Rust components into $MISHE_SEED_HOME/bin (tape, records, ...)
 mishe hold on --reason "first install"              # no model is called while the hold is on
 mishe sync --repo "$PWD" --pythonpath "$PWD/src"    # installs the systemd units
-mishe doctor                                        # checks they match what was generated
+mishe doctor --repo "$PWD" --pythonpath "$PWD/src"  # checks they match what was generated (same flags as sync above)
 ```
 
 The hold keeps the plant paused while you set up. Waking agents run with your account's access and
