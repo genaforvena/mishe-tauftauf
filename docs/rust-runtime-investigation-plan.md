@@ -2568,3 +2568,33 @@ worth. RSS is unchanged (44.1 MB both arms) because the retained entries are
 the few thousand the second pass kept anyway. The committed binary is not
 installed yet; after the ordinary promotion it needs an install and a live
 observation, which is the next step.
+
+### 10.146 The control view must retain replaced yields (2026-12-12, commit 703c5d37e)
+
+A three-entry counterexample found a contract defect in the one-pass fold:
+health's yield remained in the selected control list, but when docs yielded
+later, replacing the `yield` slot released health's entry from the view. The
+live `migrate` reader then interpreted a settled health wake as an open
+dispatch; CI had failed `tests/test_migrate.py:50` on the preceding commit.
+The cause was an ownership mismatch: the whole control list is selected, while
+the new reference counter held only the newest-yield slot. Control insertions
+now take their own reference for the duration of the fold, and the crate has a
+regression test asserting all three tape entries remain in the role view.
+
+At this writing, commit `703c5d37e47db74042e0f5650af3bef3c40877da` is HEAD and
+origin/main. Its author reports the three-entry view matches the installed
+pre-one-pass binary and `tests/test_migrate.py` passes (5 tests). Exact-SHA CI
+has built the Rust crates on Python 3.10 and 3.12 and is still running tests;
+this is not yet a completed independent check. `runtime/current` remains at
+`df0f3e501a37e70236d6603bf09b0ea2e158f57e`; the release planner names
+`703c5d37e` with no reason but does not activate or verify it. At 01:35Z the
+host had 953 MiB free (21 GiB available), so the 8 GiB-free local build gate
+was not met. No local build or promotion was attempted. The next step is to
+reconcile exact-SHA CI, wait for the bounded resource gate before any local
+build, then complete the high-impact review and activation/revert/reapply path
+before observing the live caller.
+
+The role-view performance conclusion is unchanged: the removed pass costs
+about 0.03 s inside a ~1.5 CPU-s read, while paired whole-read CPU remains
+within run spread. This is a structural improvement, not a measured speedup;
+the next ranked seam still needs a quiet-host profile.
