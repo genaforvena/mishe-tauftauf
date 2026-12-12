@@ -376,6 +376,23 @@ def test_sync_creates_the_watched_parent_directories_not_the_files(cfg):
     assert (cfg.home / "inbox").is_dir() and (cfg.home / "signals").is_dir()
     assert not (cfg.home / "inbox" / "genome").exists()       # a pre-created inbox would read as mail
 
+def test_sync_registers_doctor_with_a_reoffer_so_its_disposition_recheck_is_serveable(cfg):
+    # 2026-12-12: doctor was registered without a reoffer, so yielding.settle could
+    # never arm the disposition-doctor recheck wake; signal-coverage flagged the
+    # health disposition unserveable and its recheck would have lapsed unserved.
+    units.sync(cfg, ROLES, runner=lambda c: None)
+    entry = store.registry(cfg.home)["doctor"]
+    assert entry["reoffer"] and entry["subscribers"] == ["health"]
+
+
+def test_sync_self_heals_a_pre_reoffer_doctor_registration(cfg):
+    # register() replaces the whole entry: a stale registration lacking reoffer
+    # must gain one without losing its subscribers or wake_on.
+    store.register(cfg.home, "doctor", max_age=900, subscribers=["health"], wake_on="state")
+    units.sync(cfg, ROLES, runner=lambda c: None)
+    entry = store.registry(cfg.home)["doctor"]
+    assert entry["reoffer"] and entry["subscribers"] == ["health"] and entry["wake_on"] == "state"
+
 
 def _pin_runner(cfg, content=b"# runner\n"):
     """A pin at ``SITE/runtime/current`` whose release carries ``checks-runner``."""

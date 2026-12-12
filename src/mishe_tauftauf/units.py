@@ -641,8 +641,20 @@ def sync(cfg: Config, roles, *, producers=(), resolvers=None, runner=None, unins
     enabled or started: installed, not running.
     """
     if not uninstall:
-        if "doctor" not in signal_store.registry(cfg.home):
-            signal_store.register(cfg.home, "doctor", max_age=3 * cfg.doctor_every, subscribers=["health"])
+        # ``doctor`` is the one signal sync itself registers. A registration made
+        # before ``reoffer`` existed has no recheck path: yielding.settle arms a
+        # known disposition's recheck wake only for a reoffered, subscribed signal
+        # (yielding.py), so the disposition lapses unserved — signal-coverage
+        # flagged exactly that on 2026-12-12. Self-heal it here, carrying the
+        # existing subscribers and wake_on forward (register replaces the entry).
+        existing = signal_store.registry(cfg.home).get("doctor")
+        if existing is None:
+            signal_store.register(cfg.home, "doctor", max_age=3 * cfg.doctor_every,
+                                  subscribers=["health"], reoffer=3600)
+        elif "reoffer" not in existing:
+            signal_store.register(cfg.home, "doctor", max_age=float(existing.get("max_age", 3 * cfg.doctor_every)),
+                                  subscribers=existing.get("subscribers", ["health"]), reoffer=3600,
+                                  wake_on=existing.get("wake_on", "change"))
         for name in ("inbox", "signals"):       # watched parents must exist; the watched files must not
             (cfg.home / name).mkdir(parents=True, exist_ok=True)
     expected = {} if uninstall else render(cfg, roles, producers=producers, resolvers=resolvers)
