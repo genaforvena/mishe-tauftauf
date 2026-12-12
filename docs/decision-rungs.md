@@ -140,10 +140,11 @@ same paths, so a commit touching more paths is likelier to be followed whatever 
 ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control — any later
 commit within 72 h touching a shared path (`same_commit_measure` in `commit_risk_outcomes.py`) — stays near
 0.91 in every band (0.886-0.941 across the five confidence bands; 0.915 overall).
-`dispatch-path` rows are followed 0.291 (158 rows) overall, but within the three-or-more-path stratum
-0.35 against 0.19 for the rest (z-score 3.4, the rate difference in standard-error units),
-and within the two-path stratum 0.19 against 0.09 (z-score 2.3), below the
-6.1 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
+`dispatch-path` rows (aged, counting a mind's final label on a settled escalation) are followed 0.286
+(48/168) overall, but within the three-or-more-path stratum
+0.364 (32/88) against 0.186 (96/517) for the rest (z-score 3.8, the rate difference in standard-error units),
+and within the two-path stratum 0.169 (10/59) against 0.089 (70/784) (z-score 2.0), below the
+6.2 overall z-score; escalation rows (no label) sit below their stratum base. A 60 s window
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rung comparison is the
