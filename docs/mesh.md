@@ -93,8 +93,8 @@ tell"). A fresh reading can still have a RED verdict. UNKNOWN is never counted a
 script stops reporting, its signal becomes stale and its verdict becomes UNKNOWN. When a signal's
 verdict is RED or UNKNOWN, the role that answers for it is woken — with one exception: a signal
 registering `wake_on: state` (a condition to consult, such as the large-load gate) is not re-woken
-while the same RED verdict merely repeats with a new measurement; its first RED, a stale or
-unreadable reading, and its GREEN recovery still wake once. The rest of this section gives the
+while the same RED verdict merely repeats with a new measurement; its first RED and a stale or
+unreadable reading still wake, but a fresh GREEN does not. The rest of this section gives the
 exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
