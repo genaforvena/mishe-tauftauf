@@ -13,7 +13,10 @@ from unittest import mock
 
 
 def test_wall_review_prompt_contains_understanding_gate():
-    text = Path("src/mishe_tauftauf/wall_review.py").read_text(encoding="utf-8")
+    # Repo-root relative, not cwd relative: other tests chdir into tmp
+    # trees, and pytest may run this file after them in the same process.
+    text = (Path(__file__).resolve().parent.parent
+            / "src/mishe_tauftauf/wall_review.py").read_text(encoding="utf-8")
     assert "sufficient context to judge the rationale and impact" in text
     assert "insufficient context to assess deeper defects" in text
     assert "Do not invent rationale" in text
