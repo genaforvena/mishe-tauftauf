@@ -301,11 +301,20 @@ removal. This is the line-count reason below, decided by code instead of re-judg
 On 2026-12-11 the check found three remaining candidates, and every one was excluded only
 by a non-additive vote: `.github/workflows/ci.yml` (also a below-threshold proposal
 conflict), `src/mishe_tauftauf/commit_risk.py` (also two escape refusals) and
-`src/mishe_tauftauf/retention_text.py`. That is a property of a path rule, not a gap in the
+`src/mishe_tauftauf/retention_text.py`. That was a property of a path rule, not a gap in the
 replay: the rule decides by path, so a path that once changed non-additively cannot be
-certified safe. Lowering the vote threshold does not help either: of the 15 uncovered paths
-whose first two votes agreed, the third vote agreed only 9 times (0.60), the same rate as
-any two-vote prefix, so a two-vote shortcut buys no more confidence.
+certified safe.
+On 2026-12-12 the replay over 508 decided rows over 434 paths ruled two more exact files
+`ordinary` by System 0 (`src/mishe_tauftauf/retention_text.py`: 3 unanimous model answers,
+1 newly settled, 0 disagreements, 0 System 0 flips; `tools/fleet_view.py`: 3 unanimous,
+2 newly settled, 0 disagreements, 0 flips), beside the already-ruled `wall_text.py` and
+`fleet_budget.py` they mirror. `commit_risk.py`, `.github/workflows/ci.yml` and
+`Cargo.lock` stayed residual: escape refusals, below-threshold conflicts and
+non-additive diffs are excluded votes, not agreement, and `Cargo.lock` settles nothing
+prospectively.
+Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
+votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
+prefix, so a two-vote shortcut buys no more confidence.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those
