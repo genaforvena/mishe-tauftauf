@@ -97,7 +97,7 @@ def test_exhausted_legacy_engine_waits_until_its_bounded_quota_reset(home, monke
             raise wake.EngineExhausted(refusal)
 
     owed.touch_inbox(home, "genome")
-    wake._arm_model_wait(home, "genome", now=NOW)
+    wake._arm_model_wait(home, "genome", now=NOW - wake.MODEL_WAIT_SECONDS, due=NOW)
     result = go(home, "genome", ExhaustedEngine(lambda *_: 0))
 
     waits = intentions.list_(home, "genome")
@@ -577,6 +577,30 @@ def test_reconcile_quota_refusal_waits_without_growing_dispatch_detail(home):
     assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
     assert waits[0]["due"] == min(claude_error_text.reset_at({"result": refusal}, now=NOW),
                                   NOW + wake.QUOTA_WAIT_MAX_SECONDS)
+
+def test_pending_quota_wait_defers_legacy_engine_without_calling_it(home):
+    # Triggers before the armed reset must not delete the wait and call the spent
+    # legacy engine again (tgft trainer loop, 2026-12-12).
+    owed.touch_inbox(home, "genome")
+    wake._arm_model_wait(home, "genome", now=NOW, due=NOW + 3600)
+    engine = FakeEngine(do_yield)
+    result = go(home, "genome", engine)
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    assert engine.calls == []
+    assert DispatchStore(home / "dispatch").read("genome") is None
+    waits = intentions.list_(home, "genome")
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == NOW + 3600
+
+
+def test_due_quota_wait_clears_and_calls_legacy_engine(home):
+    owed.touch_inbox(home, "genome")
+    wake._arm_model_wait(home, "genome", now=NOW, due=NOW)
+    engine = FakeEngine(do_yield)
+    result = wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+    assert result.outcome == "completed" and len(engine.calls) == 1
+    assert wake.MODEL_WAIT_ID not in [i["id"] for i in intentions.list_(home, "genome")]
 
 
 def test_command_that_never_started_is_a_plain_failure(home):

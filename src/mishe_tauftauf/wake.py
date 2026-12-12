@@ -104,8 +104,18 @@ def _defer_unavailable_engine(home, role: str, engine, *, now: float,
     When every candidate is out only because of cooling that ends at a provider-stated
     reset (a quota window, not the short self-computed backoff), the wait is armed to that
     reset: the role is not started again every few minutes just to fail on a spent account.
+    A legacy (non-routed) engine has no admission to consult, but an already-armed
+    not-yet-due ``engine-wait`` (e.g. from a quota refusal) is honoured: returning
+    ``waiting`` here keeps ``run_wake`` from deleting the intention and calling the
+    spent engine on every trigger. The due intention is cleared by the caller as before.
     """
     if not getattr(engine, "routed", False):
+        for item in intentions.list_(home, role):
+            if item.get("id") == MODEL_WAIT_ID:
+                due = item.get("due")
+                if isinstance(due, (int, float)) and due > now:
+                    return WakeResult("waiting", MODEL_WAIT_DETAIL)
+                break
         return None
     decision = engine.admission(now=now, spontaneous_only=spontaneous_only)
     if decision["candidate"] is not None:
