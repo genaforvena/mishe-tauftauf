@@ -240,7 +240,9 @@ The *pin* is `runtime/current`, the release the running code was loaded from. A 
 (promoting a checked commit to the running code, with automatic rollback if it fails to
 observe) in flight is a transient `moving-pin-delivery-HHMMSS.service`. Its name carries
 no `mishe-` prefix, so pass that pattern too:
-`list-units 'mishe*' 'moving-pin-delivery-*'`. *How a change lands* below explains it.
+`list-units 'mishe*' 'moving-pin-delivery-*'`. A sibling plant's promotion runs as
+`<its-prefix>-moving-pin-delivery-*`, so on a multi-plant host add `'*-moving-pin-delivery-*'`.
+*How a change lands* below explains it.
 
 On a host with more than one plant, `doctor` also reads sibling plants' pinned releases
 without writing to them. A fork that still promotes or starts units under this plant's
