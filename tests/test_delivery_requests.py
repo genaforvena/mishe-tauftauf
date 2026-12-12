@@ -342,6 +342,34 @@ def test_stale_previous_is_rejected_before_admission(plant, monkeypatch, advance
     assert result["error"].startswith("preflight:"), result["error"]
     assert "previous SHA" in result["error"]
     assert not q.admission_path(home).exists()
+    assert not owed.inbox_unread(home, "docs"), "superseded request (sha == pin) must fail silently"
+
+
+def test_stale_previous_not_in_pin_still_notifies(plant, monkeypatch):
+    """A stale request whose sha never reached the pin fails loudly.
+
+    The pin sits at `old`; a second branch commit `other` (not an ancestor
+    of the pin) is requested with previous=old. Its bytes never went live,
+    so the author must be told — unlike the superseded case above.
+    """
+    home, repo, old, sha = plant
+    git(repo, "checkout", "-qb", "other-branch", old)
+    (repo / "docs/page.md").write_text("other")
+    git(repo, "add", "."); git(repo, "commit", "-qm", "other")
+    other = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "-")
+    write_json(yielding.snapshot_path(home, "wake-docs-other"),
+               dict(role="docs", snapshot=owed.Snapshot().to_json()))
+    row = q.enqueue(home, repo, other, previous=old, role="docs", key="wake-docs-other",
+                    check=[sys.executable, "-c", "assert True"],
+                    observe=[sys.executable, "-c", "assert True"])
+    settle(home, row["key"])
+    rp.point(home, rp.materialize(home, repo, sha))  # pin at sha, other not in it
+    assert not owed.inbox_unread(home, "docs")
+    result = q.consume(home)[0]
+    assert result["state"] == "failed"
+    assert "previous SHA" in result["error"]
+    assert not q.admission_path(home).exists()
     assert owed.inbox_unread(home, "docs")
 
 

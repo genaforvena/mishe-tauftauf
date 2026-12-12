@@ -81,7 +81,29 @@ def preflight(home, spec):
 
 
 class _StalePrevious(ValueError):
-    """The installed pin moved before the request could claim admission."""
+    """The installed pin moved before the request could claim admission.
+
+    ``superseded`` is set when the request's own sha is already an ancestor
+    of the live pin: the moving-pin timer delivered those bytes (possibly
+    plus more) without this request, so failing it must not DM/wake the
+    author for work that is already live. A stale request whose sha is not
+    in the pin still fails loudly — its bytes never went live.
+    """
+
+    def __init__(self, message, *, superseded=False):
+        super().__init__(message)
+        self.superseded = superseded
+
+
+def _sha_in_pin(repo, sha, pin):
+    """True when ``sha`` is an ancestor of (or equal to) ``pin`` in ``repo``."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo), "merge-base", "--is-ancestor", sha, pin],
+            check=False, capture_output=True, timeout=30,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _runtime_restored(record):
@@ -219,10 +241,15 @@ def resume(home):
 
 
 def _reject_preflight(home, row, error):
+    # A superseded request (its sha already in the live pin) fails silently:
+    # the moving-pin path delivered those bytes, and DM-ing the author wakes
+    # a mind to re-investigate live work (34 such DMs by 2026-12-12).
+    superseded = isinstance(error, _StalePrevious) and error.superseded
     row.update(state="failed", error=f"preflight: {error}", ended_at=time.time())
     write_json(location(home, row["id"]), row)
-    notify(home, row, row["state"] + ": " + row["error"])
-    resume(home)
+    if not superseded:
+        notify(home, row, row["state"] + ": " + row["error"])
+        resume(home)
     return [row]
 
 
@@ -296,7 +323,12 @@ def consume(home):
                         # and a superseded request cannot write an admission.
                         pin = promotion.pin_revision(home)
                         if pin and pin != row["spec"]["previous"]:
-                            raise _StalePrevious("previous SHA does not match installed wake consumer pin")
+                            superseded = (
+                                not row["spec"].get("patch")
+                                and _sha_in_pin(row["spec"]["repo"], row["spec"]["sha"], pin))
+                            raise _StalePrevious(
+                                "previous SHA does not match installed wake consumer pin",
+                                superseded=superseded)
                         marker = dict(id=row["id"], token=uuid.uuid4().hex, pid=os.getpid(), at=time.time())
                         write_json(admission_path(home), marker)
             except promotion.DeliveryBusy:
