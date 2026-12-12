@@ -298,6 +298,15 @@ general bias to answer `ordinary`, not a mechanism the label subset found. The r
 as `routine` 0.50 on a checks commit and `delivery-path` 0.56 on the ci fold. So the over-call is real and mostly
 escalates by design, a post-rule would buy about ten agreements with a four-row loss, and the criteria text remains
 the better lever: the rule is recorded, not wired.
+A deterministic subject/path cut does not separate them either (2026-12-12 21:50Z, script
+`SITE_HOME/work/system1-20261212-subject-cut/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-subject-cut-20261212.txt`): confirmed, `ordinary` and other-final rows are
+all mixed-path commits with overlapping top directories (`rust`, `checks`, `tests` appear on both sides), and no
+single path or top directory appears in two or more confirmed rows and no re-labelled row. Identical shapes sit on
+both sides — a one-file `code-health-baseline.json` `routine` offer was confirmed at 0.37 and two identical-shape
+offers were re-labelled `ordinary` at 0.52 and 0.39 — so the split is the model's reading of the diff, not a path
+lookup a System 0 rule could carry. The only one-sided features are absence features (`src` in 7 re-labelled rows,
+`.gitignore` in 4, none confirmed), which describe the residual mix rather than separate the confirmed five.
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
 at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). At that reading every post-cutoff
