@@ -789,7 +789,10 @@ strata, and each shift can keep a different set of hours usable
 hours and the shifts kept 0 to 21), so it is a coarser screen than the pooled p.
 Missing, stale, malformed or incomplete reports stay UNKNOWN. AUC and p values
 outside 0–1, non-integer counts, or an active count greater than the joined
-count make the summary malformed and keep it UNKNOWN. The adopted router-station
+count make the summary malformed and keep it UNKNOWN. A stale vantage's own line
+names its vantage (`UNKNOWN (redmi10) newest RSSI row is ...`), so a reader who
+meets the signal line alone knows which stream stopped and is not left to infer
+it from the retained result file. The adopted router-station
 result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
 
