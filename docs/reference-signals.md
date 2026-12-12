@@ -1,14 +1,18 @@
-# The eight built-in signals
+# The built-in signals
 
 The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#signals-and-recovery).
 
-The eight built-in signals are easy to misread from their names alone:
+The built-in signals are easy to misread from their names alone:
 
 - `dispatch` (a wake's recorded start, defined under [minds and wakes](mesh.md#minds-and-wakes)) is RED when a wake stays open beyond the greater of the
   configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of
   grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
   and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
   bounds every route; an open wake inside the bound is GREEN.
+- `blocked-starts` measures what an open dispatch costs the *other* roles: RED names the role whose stale open record (open, and the role not
+  running) refused the most peer wake starts in the last two hours. Those starts are recorded as `blocked` rows in `decision-log/wake-gate.jsonl`,
+  written by the wake before it does anything else, so a plant frozen behind one unstartable role shows as wasted slots rather than only as an
+  aged record. The record's own age is the `dispatch` signal's finding; this one counts the peers' lost starts. UNKNOWN when the log cannot be read.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
   newest finished run decides; if no run has finished yet, the standing result stays.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a
@@ -31,7 +35,7 @@ The eight built-in signals are easy to misread from their names alone:
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. An unreadable disk or size makes it UNKNOWN, never GREEN.
 
-These eight are *reading* signals: a check measures something and writes what it found. A signal can
+These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
 `OnFailure` report writes. Health clears a failed-unit state only after repairing the cause and
 observing the check recover; an enabled unit alone does not establish that its work succeeds. The

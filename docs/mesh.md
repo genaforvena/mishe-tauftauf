@@ -138,7 +138,7 @@ reading being shown: a leftover detail file from an earlier run (for example fro
 a duty since renamed or removed) is reported as absent, not quoted as the current
 cause.
 
-The exact rule for each built-in signal is in [the reference for the eight built-in signals](reference-signals.md).
+The exact rule for each built-in signal is in [the reference for the built-in signals](reference-signals.md).
 
 The exact rules for the household audio listener are in [its reference](reference-audio-listener.md).
 

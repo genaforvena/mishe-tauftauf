@@ -337,6 +337,12 @@ against an always-wake base rate of 41%. The per-start call was removed. New row
 0 `same_dossier_as_last` verdict (the dossier is the context packet a wake is handed, see [How a mind chooses](how-a-mind-chooses.md)) is the only
 gate signal. `wake-gate-live.jsonl` has no producer.
 
+The same file carries `blocked` rows, which are not gate decisions: a start that ran but was
+sent back because another role's dispatch was open to reconcile writes one with the blocking
+role as `owner`. The `blocked-starts` signal counts them per owner (see
+[the built-in signals](reference-signals.md)); they are how a frozen plant shows the peer starts
+it cost, not evidence for or against gating.
+
 Gating signal and inbox wakes was measured and closed on 2026-11-19. Over 1,611 clean yielded starts, 170 of 562 signal wakes changed (30.2%), and no
 subgroup had both a near-zero changed rate and useful volume. `same_dossier_as_last` is true on 0 signal wakes. Intention wakes are the only class
 where a repeated dossier discriminates (3/50 changed), but a blanket skip loses productive rechecks, so they stay ungated too. Reopen only with a
