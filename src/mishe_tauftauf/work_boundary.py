@@ -397,13 +397,49 @@ def pythonpath_entries(environment_text):
     return [word[len("PYTHONPATH="):] for word in str(environment_text).split() if word.startswith("PYTHONPATH=")]
 
 
+def _arm_unit_for(expected):
+    """The ``<prefix>-arm.service`` whose home names ``expected``'s release.
+
+    Plants share one user manager with different prefixes (``mishe-``,
+    ``tgft-``, ...). Probing ``mishe-arm`` for a tgft promotion always
+    failed the PYTHONPATH comparison (tgft deliver 18:44Z). Derive the
+    home from the expected path (…/<home>/releases/<sha>/src or
+    …/<home>/runtime/current/src) and match MISHE_SEED_HOME in the
+    installed units; fall back to mishe-arm when nothing names that home.
+    """
+    expected = Path(expected)
+    home = None
+    parts = expected.parts
+    for marker in ("releases", "runtime"):
+        if marker in parts:
+            idx = parts.index(marker)
+            if idx > 0:
+                home = Path(*parts[:idx])
+            break
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    try:
+        paths = sorted(unit_dir.glob("*-arm.service"))
+    except OSError:
+        paths = []
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        home_key = "Environment=MISHE_SEED_HOME="
+        installed_home = next((line[len(home_key):].strip() for line in text.splitlines()
+                               if line.startswith(home_key)), "")
+        if home and installed_home and Path(installed_home).resolve() == home.resolve():
+            return path.name
+    return "mishe-arm.service"
+
 def invoke_arm_consumer(expected, *, deadline=None):
     """Exercise a future oneshot invocation; never restart an active worker.
 
     With a shared observer deadline each systemctl call is capped at the budget remaining for it,
     and a success that completes after the budget is gone is still an UNKNOWN, never a pass.
     """
-    unit = "mishe-arm.service"
+    unit = _arm_unit_for(expected)
     def prop(name):
         return subprocess.check_output(
             ["systemctl", "--user", "show", unit, "-p", name, "--value"],

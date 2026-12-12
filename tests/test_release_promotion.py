@@ -1958,6 +1958,26 @@ def test_arm_consumer_probe_accepts_a_unit_that_names_the_stable_pointer_to_the_
         b.invoke_arm_consumer(tmp_path/"releases"/"other"/"src")          # a different release is still refused
 
 
+def test_arm_unit_for_names_the_wanted_homes_arm_service(tmp_path, monkeypatch):
+    """Plants share one user manager: tgft's arm consumer is tgft-arm, not mishe-arm.
+
+    Probing mishe-arm for a tgft promotion failed observe ('arm consumer does
+    not use intended release', tgft deliver 18:44Z) and rolled back.
+    """
+    from mishe_tauftauf import work_boundary as b
+    units_dir = tmp_path / ".config" / "systemd" / "user"
+    units_dir.mkdir(parents=True)
+    main_home = tmp_path / "main-site"
+    tgft_home = tmp_path / "tgft-site"
+    (units_dir / "mishe-arm.service").write_text(
+        f"[Service]\nEnvironment=MISHE_SEED_HOME={main_home}\n", encoding="utf-8")
+    (units_dir / "tgft-arm.service").write_text(
+        f"[Service]\nEnvironment=MISHE_SEED_HOME={tgft_home}\n", encoding="utf-8")
+    monkeypatch.setattr(b.Path, "home", classmethod(lambda cls: tmp_path))
+    assert b._arm_unit_for(tgft_home / "releases" / "abc" / "src") == "tgft-arm.service"
+    assert b._arm_unit_for(main_home / "releases" / "abc" / "src") == "mishe-arm.service"
+    assert b._arm_unit_for(Path("/release/src")) == "mishe-arm.service"
+
 def test_revert_keeps_operator_wrapper_missing_from_older_snapshot(tree,monkeypatch):
     # 0d210604 revert (23:45Z): the pre-activation snapshot predates bin/mishe-tauftauf being tracked,
     # so restore_configuration treated the wrapper as new and deleted it, breaking the operator CLI.
