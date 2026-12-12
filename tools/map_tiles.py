@@ -453,12 +453,14 @@ def vantage_freshness_clause(site, now, window_s=None):
                     current = "latest stale (%.0fs ago)" % age
                 else:
                     current = "latest stale (%.1fh ago)" % (age / 3600)
+            total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
-                parts.append("%s %s; fresh share UNKNOWN (no numeric ages)" % (v, current))
+                parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no age)"
+                             % (v, current, total))
             else:
                 fresh = sum(1 for a in ages if a < bound)
                 share = "%s %s; fresh (<%ds) in %d%% of %d rows" % (
-                    v, current, bound, 100 * fresh // len(ages), len(ages))
+                    v, current, bound, 100 * fresh // total, total)
                 if missing.get(v):
                     share += " (%d rows with no age)" % missing[v]
                 share += " (median age %s)" % _age_text(statistics.median(ages))
