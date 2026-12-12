@@ -318,3 +318,20 @@ def test_dark_flat_ok_frames_are_never_usable_activity():
     report = ha.build(_frames("living room", T0, T0 + 300, lambda t: 40, moving_at=lambda t: False) + rows, [], now=float(T0 + 600))
     assert "bedroom" not in report["rooms"]
     assert report["newest_frame_by_room"]["bedroom"] is None
+
+def test_dim_frames_never_certify_quiet_or_settled():
+    # Retained bedroom dim mode (luma ~5, not dark_flat): pair change p99 2.6, so QUIET
+    # held tautologically. A still dim stretch must not become settled/quiet evidence,
+    # while an equally still observable stretch (luma 40) still does.
+    dim_br = _frames("bedroom", T0, T0 + 3600, lambda t: 5.0, moving_at=lambda t: False)
+    brecs, btimes = ha.frame_records(dim_br)
+    summary = ha.summarize(([], []), (brecs, btimes))
+    assert summary["settled_for_night"] == []
+    assert summary["thresholds"]["quiet_min_luma"] == ha.QUIET_MIN_LUMA
+    dim_lr = _frames("living room", T0, T0 + 3600, lambda t: 16.0, moving_at=lambda t: False)
+    lrecs, ltimes = ha.frame_records(dim_lr)
+    assert ha.summarize((lrecs, ltimes), ([], []))["longest_quiet_block_living_room"] is None
+    assert ha.both_rooms_settled_runs(lrecs, ltimes, brecs) == []
+    bright_br = _frames("bedroom", T0, T0 + 3600, lambda t: 40.0, moving_at=lambda t: False)
+    bb, bt = ha.frame_records(bright_br)
+    assert ha.summarize(([], []), (bb, bt))["settled_for_night"]

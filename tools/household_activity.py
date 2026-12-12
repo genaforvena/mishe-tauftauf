@@ -31,6 +31,11 @@ PAIR_MAX_GAP = 300.0
 ACT_WINDOW = 600.0
 BUCKET = 900
 QUIET = 2.0          # 0-255 grid change units, per frame record
+QUIET_MIN_LUMA = 20.0  # below this a frame cannot certify stillness: in the retained
+                      # signatures, pairs under luma 20 exceed QUIET in only 2-3% of cases
+                      # (bedroom dim mode p99 change 2.6), so "quiet" there is the sensor
+                      # floor, not observed stillness. Dim frames still feed buckets and
+                      # lamp events; they just never count as quiet evidence.
 LUMA_STEP = 20.0
 EVENT_GAP = 900.0
 SETTLED_LUMA = 70.0
@@ -234,10 +239,10 @@ def both_rooms_settled_runs(lall: list[dict], ltimes: list[float], brecs: list[d
         if i < 0 or t - ltimes[i] > PAIR_MAX_GAP:
             return False
         act = lall[i]["activity"]
-        return act is not None and act < QUIET
+        return act is not None and act < QUIET and lall[i]["luma"] >= QUIET_MIN_LUMA
 
     return runs(brecs, lambda r: r["activity"] is not None and r["activity"] < QUIET
-                and r["luma"] <= SETTLED_LUMA and living_quiet(r["t"]), SETTLED_MIN_S)
+                and QUIET_MIN_LUMA <= r["luma"] <= SETTLED_LUMA and living_quiet(r["t"]), SETTLED_MIN_S)
 
 
 def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict], list[float]],
@@ -250,7 +255,7 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
     # luma_events indexes the full series by time, so it runs on all frames and cleaning events are dropped.
     lights = [e for e in luma_events(lall, ltimes) if not _in_cleaning(e["t"], cleaning)] if lall else []
     settled = runs(brecs, lambda r: r["activity"] is not None and r["activity"] < QUIET
-                   and r["luma"] <= SETTLED_LUMA, SETTLED_MIN_S)
+                   and QUIET_MIN_LUMA <= r["luma"] <= SETTLED_LUMA, SETTLED_MIN_S)
     lights_out = night_lights_out(lights, lrecs[-1]["t"] if lrecs else None)
     first_active = None
     if lights_out is not None:
@@ -259,7 +264,8 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
             if rec["t"] > lights_out + ACT_WINDOW and rec["activity"] is not None and rec["activity"] >= QUIET:
                 first_active = rec["t"]
                 break
-    quiet = runs(lrecs, lambda r: r["activity"] is not None and r["activity"] < QUIET, QUIET_BLOCK_MIN_S)
+    quiet = runs(lrecs, lambda r: r["activity"] is not None and r["activity"] < QUIET
+                 and r["luma"] >= QUIET_MIN_LUMA, QUIET_BLOCK_MIN_S)
     longest = max(quiet, key=lambda b: b[1] - b[0]) if quiet else None
     return {
         "status": "provisional",
@@ -285,6 +291,7 @@ def summarize(living: tuple[list[dict], list[float]], bedroom: tuple[list[dict],
              "from_iso": iso_utc(longest[0]), "to_iso": iso_utc(longest[1]),
              "minutes": round((longest[1] - longest[0]) / 60)} if longest else None),
         "thresholds": {"pair_max_gap_s": PAIR_MAX_GAP, "activity_window_s": ACT_WINDOW, "quiet": QUIET,
+                       "quiet_min_luma": QUIET_MIN_LUMA,
                        "luma_step": LUMA_STEP, "event_gap_s": EVENT_GAP,
                        "settled_bedroom_luma_max": SETTLED_LUMA, "settled_min_s": SETTLED_MIN_S},
         "validation": PROVISIONAL,
