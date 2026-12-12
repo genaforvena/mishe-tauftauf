@@ -3285,7 +3285,8 @@ The four records older than their crate's last commit (`network-probe`,
 **The drift check now runs with the measurement.** `checks/rust-measurement.py`
 compares each installed binary with the release it is being run from:
 `git diff --quiet <install source_commit> <release commit>` over the crate's
-`*.rs`, `Cargo.toml`, `Cargo.lock` and `build.rs`. A difference is positive
+`*.rs`, `Cargo.toml`, `Cargo.lock` and `build.rs`, plus the same pathspec for
+every crate it path-depends on (§10.79). A difference is positive
 drift — the release carries source the installed bytes were not built from — and
 the run is RED naming the binary; a record whose sha256 no longer matches its
 bytes is RED too, because the resolver refuses those bytes. A site with no
