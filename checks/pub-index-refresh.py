@@ -264,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="refresh this count page instead of the index: one "
                              "dated notice stating the account's count, prepended "
                              "to its live body (e.g. 4894878, the duration page)")
+    parser.add_argument("--out", help="where to write the next page body")
     parser.add_argument("--stamp", default=None,
                         help="the date or reading name the notice carries "
                              "(default: the current UTC reading; 'latest' hides age)")
