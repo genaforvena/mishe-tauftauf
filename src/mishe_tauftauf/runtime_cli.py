@@ -437,11 +437,21 @@ def run(args) -> int:
                 # itself. Plain-sync semantics: enable stays on so the units-installed claim
                 # survives (a runner-backed no-enable sync deletes it, 2026-11-17 outage).
                 print(f"  watched by: {', '.join(subscribers)} — regenerating units to drop the stale watch line")
-                run_units(argparse.Namespace(command="sync", repo=args.repo, source_repo=None,
+                regen = run_units(argparse.Namespace(command="sync", repo=args.repo, source_repo=None,
                                             pythonpath=args.pythonpath, unit_dir=args.unit_dir,
                                             prefix=args.prefix, no_slices=args.no_slices,
                                             no_systemctl=args.no_systemctl, no_enable=False,
                                             uninstall=False), home, now)
+                if regen:
+                    # The retire itself stands (registration and files are gone); only the unit
+                    # regeneration was refused (DM 312871: a sandbox retire against the live unit
+                    # dir printed the refusal yet exited 0, so the reader could not tell whether
+                    # regeneration happened). Fail visibly and name the sandbox-safe invocation.
+                    print(f"mishe: {args.name} is retired, but its units were not regenerated: "
+                          f"the sync above was refused (exit {regen}). In a sandbox, render into a "
+                          f"scratch unit dir instead: mishe signal retire {args.name} --reason \"...\" "
+                          f"--unit-dir PATH --no-systemctl", file=sys.stderr)
+                    return regen
                 if args.name in signal_store.registry(home):
                     raise ValueError(f"{args.name} was re-registered by the regeneration: a duty or "
                                      "builtin still declares it — retire the duty first, then the signal")

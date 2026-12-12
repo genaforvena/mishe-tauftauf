@@ -79,6 +79,12 @@ watched the signal, so run it while the role is still seated. A role is seated
 only while `SITE_HOME/charters/ROLE.md` exists, and the next `mishe sync` after
 deleting it removes its wake units.
 
+In a sandbox or scratch render, the same command needs a scratch unit directory of its own:
+`mishe signal retire NAME --reason "..." --unit-dir PATH --no-systemctl`. Without those flags it
+targets the live unit directory; if that directory belongs to another site, the unit
+regeneration is refused, the command says the signal is retired but its units were not
+regenerated, and it exits non-zero.
+
 Retiring removes the signal's registration, its stored reading and the unit's
 memory record (`NAME.memory.json`, the memory floor its last run left under);
 it does not remove the check: a check script is a file outside the site's

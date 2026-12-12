@@ -741,3 +741,27 @@ def test_default_pythonpath_reads_the_wake_unit_for_the_wanted_home(tmp_path, mo
     assert runtime_cli.default_pythonpath() == f"{tgft_home}/runtime/current/src"
     monkeypatch.setenv("MISHE_SEED_HOME", str(main_home))
     assert runtime_cli.default_pythonpath() == f"{main_home}/runtime/current/src"
+
+def test_retire_reports_refused_regeneration_and_exits_nonzero(site, tmp_path, monkeypatch, capsys):
+    """DM 312871: in a sandbox, retire printed "retired NAME" then "refused: prefix mishe
+    belongs to the live site, not the sandbox" yet exited 0, so a newcomer could not tell
+    whether regeneration happened. The retire itself stands, but the refused regeneration
+    must exit non-zero, say what stands, and name the sandbox-safe invocation."""
+    live_units = tmp_path / ".config" / "systemd" / "user"
+    live_units.mkdir(parents=True)
+    other = tmp_path / "other-site"
+    other.mkdir()
+    (live_units / "mishe-plants.json").write_text(
+        json.dumps({"plants": {"mishe": {"home": str(other)}}}))
+    monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome") == 0
+    capsys.readouterr()
+    # No --unit-dir/--no-systemctl: the book command. The default unit dir is the fake live
+    # one, whose registry binds prefix mishe to another site, so regeneration is refused.
+    assert cli("signal", "retire", "ci", "--reason", "experiment closed") == 2
+    out, err = capsys.readouterr()
+    assert "retired ci" in out
+    assert "regenerating units" in out
+    assert "not regenerated" in err
+    assert "--unit-dir" in err and "--no-systemctl" in err
+    assert "ci" not in store.registry(site)  # the retire itself stands; only regeneration failed
