@@ -180,7 +180,17 @@ many independent failures. What the match shares is often a docs page: 167 of th
 their fix, so a docs fix on the same page counts as a follow-up of a code commit. Removing those, the overall rate falls from 0.131 to 0.068, the
 model's from 0.148 to 0.121, the System 0 rules' from 0.134 to 0.053 and escalations' from 0.097 to 0.080, and the confidence bands flatten
 (0.08, 0.13, 0.12, 0.12 and 0.14). The proxy over-counts docs churn, so the band comparison above is repeated on code-shared paths before any
-threshold move. A label difference counts as
+threshold move.
+
+Repeated on code-shared paths on 2026-12-12 (script `SITE_HOME/work/system1-20261212-code-only-strata/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-code-only-strata-20261212.txt`): each scored row's matched fix is re-derived from the checkout's git log (the ledger
+carries no paths) and the shared paths are split. Of 2,698 scored rows / 355 followed, 168 share only `docs/` and 54 only `docs/`, `tests/` or
+`checks/`. On `system1_savings`' own population (2,324 rules and model rows, escalations excluded) the path-stratified z is -2.95 on all follows,
+-1.06 keeping code-shared follows and +1.54 keeping only follows that share a non-docs/tests/checks path: the path-only gap is mostly docs churn.
+With the label as a second stratum it weakens but survives: -3.39 / -2.54 / -2.22, each with one-sided permutation p 0.0005 (2,000 label
+shuffles, seed 0). The mind rung stays indistinguishable from both (-1.02..+0.75 in every view). So the model's lower follow rate at fixed path
+count and label is not explained by docs fixes alone, while the headline path-only number is.
+A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
 on 72 rows, 0.29 from the model on 86, 0.22 on 9 settled escalations), while `ordinary` and `routine` stay at 0.06-0.21. The
