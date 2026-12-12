@@ -42,7 +42,7 @@ def check_module():
 
 
 def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
-                   system=1.0, digest=None):
+                   system=1.0, digest=None, child="mishe-records"):
     row = {
         "measured_at": when,
         "release": {"commit": pin},
@@ -54,12 +54,12 @@ def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
             "io_pressure_some_avg10_before": io,
             "io_pressure_some_avg10_after": io,
             "child_cpu_split_by_exe": {
-                "mishe-records": {"user": user, "system": system},
+                child: {"user": user, "system": system},
             },
         }],
     }
     if digest is not None:
-        row["binaries"] = {"digests": {"mishe-records": digest}}
+        row["binaries"] = {"digests": {child: digest}}
     return row
 
 
@@ -133,6 +133,33 @@ def test_digest_pair_names_the_installed_binaries_it_compared():
             _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 1.1, digest="d2")]
     state = mod.digest_pair_state(rows)
     assert state["digests"] == ["d1", "d2"]
+
+def test_digest_pair_follows_the_fold_child_that_actually_ran():
+    # Plan 10.152: the forced fold moved from mishe-records into
+    # mishe-role-view, but the pair diagnostic still read mishe-records, so no
+    # pair could form under the shipped bytes. The group key and the user time
+    # must follow the forced-fold child.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-12-12T00:00:00Z", "pin-a", 1.0,
+                           digest="rv1", child="mishe-role-view"),
+            _calm_pair_row("2026-12-12T01:00:00Z", "pin-b", 1.251,
+                           digest="rv1", child="mishe-role-view")]
+    state = mod.digest_pair_state(rows)
+    assert state["state"] == "open"
+    assert state["pairs"] == 1
+    assert state["max_user_gap"] > 0.20
+    assert state["digests"] == ["rv1"]
+
+
+def test_pairs_never_compare_across_fold_child_eras():
+    # A records-era row and a role-view-era row are not comparable even under
+    # one pin: different children ran the fold.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-12-09T00:00:00Z", "same-pin", 1.0),
+            _calm_pair_row("2026-12-12T00:00:00Z", "same-pin", 2.0,
+                           child="mishe-role-view")]
+    assert mod.calm_pair_state(rows)["state"] == "unknown"
+    assert mod.digest_pair_state(rows)["pairs"] == 0
 
 
 @pytest.mark.parametrize("rows", [

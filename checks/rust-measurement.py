@@ -723,11 +723,38 @@ def _role_reading(row: dict, role: str) -> dict | None:
                  if isinstance(r, dict) and r.get("role") == role), None)
 
 
-def _records_user(reading: dict) -> float | None:
+PAIR_CHILDREN = ("mishe-role-view", "mishe-records")
+
+
+def _fold_child_of(row: dict) -> str | None:
+    """The exe that ran this row's forced fold, or None when it is not in the row.
+
+    The forced fold ran `mishe-records` until the role read moved into
+    `mishe-role-view` (2026-12-09/10); the pair diagnostics must follow the
+    child that actually ran the fold, or no pair can form under the shipped
+    bytes. Only the forced reading counts: the live sub-reading still spawns
+    `mishe-records` for a cache hit. A row whose forced readings name both
+    children, or neither, has no fold child and never pairs.
+    """
+    readings = row.get("readings")
+    if not isinstance(readings, list):
+        return None
+    found = {name for reading in readings if isinstance(reading, dict)
+             for name in (reading.get("child_cpu_split_by_exe") or {})
+             if name in PAIR_CHILDREN}
+    return found.pop() if len(found) == 1 else None
+
+
+def _fold_user(reading: dict, child: str) -> float | None:
     children = reading.get("child_cpu_split_by_exe")
-    records = children.get("mishe-records") if isinstance(children, dict) else None
-    user = records.get("user") if isinstance(records, dict) else None
+    split = children.get(child) if isinstance(children, dict) else None
+    user = split.get("user") if isinstance(split, dict) else None
     return user if _finite_number(user) and user > 0 else None
+
+
+def _records_user(reading: dict) -> float | None:
+    """Kept for callers that ask for the records child by name."""
+    return _fold_user(reading, "mishe-records")
 
 
 def _pin_of(row: dict) -> str | None:
@@ -736,12 +763,25 @@ def _pin_of(row: dict) -> str | None:
     return pin if isinstance(pin, str) and pin else None
 
 
-def _records_digest_of(row: dict) -> str | None:
-    """The sha256 of the installed `mishe-records` bytes the sample measured."""
+def _digest_of(row: dict, name: str) -> str | None:
+    """The sha256 of the installed `name` bytes the sample measured."""
     binaries = row.get("binaries")
     digests = binaries.get("digests") if isinstance(binaries, dict) else None
-    digest = digests.get("mishe-records") if isinstance(digests, dict) else None
+    digest = digests.get(name) if isinstance(digests, dict) else None
     return digest if isinstance(digest, str) and digest else None
+
+
+def _records_digest_of(row: dict) -> str | None:
+    return _digest_of(row, "mishe-records")
+
+
+def _fold_child_digest_of(row: dict) -> str | None:
+    """`child:digest` of the fold child that ran, the digest-pair group key."""
+    child = _fold_child_of(row)
+    if child is None:
+        return None
+    digest = _digest_of(row, child)
+    return f"{child}:{digest}" if digest else None
 
 
 def _calm_pair_gaps(rows: list[dict], key_of):
@@ -773,7 +813,10 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                 decisions = a.get("record_decisions")
                 if not isinstance(decisions, dict) or decisions != b.get("record_decisions"):
                     continue
-                user_a, user_b = _records_user(a), _records_user(b)
+                child_a, child_b = _fold_child_of(first), _fold_child_of(second)
+                if child_a is None or child_a != child_b:
+                    continue
+                user_a, user_b = _fold_user(a, child_a), _fold_user(b, child_b)
                 if user_a is None or user_b is None:
                     continue
                 gaps.append(abs(user_a - user_b) / max(user_a, user_b))
@@ -807,7 +850,7 @@ def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
                 f"cpu/io psi {_fmt_pressure(max_psi['cpu'])}/"
                 f"{_fmt_pressure(max_psi['io'])}")
     return {"state": "open" if opened else "closed",
-            "reason": (f"largest comparable records user-time gap is {largest:.1%}; "
+            "reason": (f"largest comparable fold-child user-time gap is {largest:.1%}; "
                        f"max pair {pressure}"),
             "max_user_gap": largest, "median_user_gap": _median(gaps),
             "pairs": len(gaps), "max_psi": max_psi, "key": key_name}
@@ -825,23 +868,26 @@ def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> di
 
 
 def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
-    """The same comparison grouped by the installed `mishe-records` sha256.
+    """The same comparison grouped by the installed fold child's sha256.
 
     Diagnostic only: it names the movement of the bytes that actually ran,
     across pins the release churn would otherwise hide. It does not replace the
     published same-pin verdict, because two samples under one digest may still
-    differ in the caller that launched the child.
+    differ in the caller that launched the child. The fold child is
+    `mishe-role-view` since the role read moved into it and `mishe-records`
+    in older rows; grouping by child:digest keeps the two eras apart, and
+    `digests` keeps the bare digest list the earlier artifact published.
     """
-    gaps, max_psi = _calm_pair_gaps(rows, _records_digest_of)
+    gaps, max_psi = _calm_pair_gaps(rows, _fold_child_digest_of)
     state = _pair_state(
-        gaps, key_name="records_digest",
+        gaps, key_name="fold_child_digest",
         no_pair_reason=("no calm equal-decision pair under one installed "
-                        "mishe-records digest in retained history"),
+                        "fold-child digest in retained history"),
         history_error=history_error, max_psi=max_psi)
-    state.setdefault("key", "records_digest")
+    state.setdefault("key", "fold_child_digest")
     digests = sorted({digest for row in rows
-                      if (digest := _records_digest_of(row))})
-    state["digests"] = [digest[:8] for digest in digests]
+                      if (digest := _fold_child_digest_of(row))})
+    state["digests"] = [digest.split(":", 1)[-1][:8] for digest in digests]
     return state
 
 

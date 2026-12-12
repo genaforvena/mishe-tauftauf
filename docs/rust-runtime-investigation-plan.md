@@ -2760,3 +2760,35 @@ PSI 0.5); the median is 8.1%. The 20% bar is therefore below the same-bytes
 run-to-run noise, so an "open" digest pair is not by itself a regression
 signal, and the current digest (`fbbd110c`) has no pair yet. Evidence:
 `SITE_HOME/artifacts/rust-plan-20261107/profile-20261212b/`.
+
+### 10.152 The pair diagnostics follow the fold child that actually ran (2026-12-12)
+
+10.151 left "the current digest (`fbbd110c`) has no pair yet" as a sampling
+gap. Mining the retained history (602 samples) showed it is structural:
+`_records_user`/`_records_digest_of` in `checks/rust-measurement.py` still
+read `mishe-records`, but the forced fold has run `mishe-role-view` since
+2026-12-09/10 (last forced `mishe-records` sample 2026-12-09T19:46Z;
+`mishe-records` now appears only in the tiny live cache-hit sub-reading,
+user 0.08-0.10 s). No pair could ever form under the shipped bytes.
+
+Fix: `_fold_child_of` names the exe in the forced readings (both children,
+or neither, never pairs); `_calm_pair_gaps` refuses to pair rows whose fold
+children differ and reads that child's user time; `digest_pair_state` groups
+by `child:digest` of the fold child, still publishing the bare digest list.
+Replay over the 602 retained samples reproduces both published verdicts
+exactly (calm closed 16.0%, digest open 23.0%, 15 pairs, median 8.1%), and
+the two `fbbd110c`/`0e4595e2` samples (11:12Z, 12:14Z) now group under one
+role-view key — they still do not pair: decisions differ (N 0->3, S
+114218->114242) and the second sample ran at cpu/io PSI 10.4/10.48, at the
+calm bar. The first qualifying role-view pair is now a matter of calm
+sampling, not of the detector reading the wrong child.
+
+Checks: `tests/test_rust_measurement.py` 59 passed (two new: role-view pair
+forms under one digest; records-era and role-view-era rows never compare),
+parsing check PASS. The quiet-host `--timings` verify split from 10.151 did
+not run this wake: at 13:33Z memory PSI full avg10 was 8.6-21.4, so the
+sample would have been noise; it stays UNKNOWN, trigger: a window with cpu
+and memory PSI near zero.
+
+Next seam: unchanged from 10.151 — the fold/verify split under a quiet host,
+or the first calm same-decision pair under role-view `0e4595e2`.
