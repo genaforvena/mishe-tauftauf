@@ -29,7 +29,9 @@ rather than trusting a number here: this is a persistently busy host, not a rare
 spike. A memory-PSI RED with tens of GB free is reclaim/IO pressure under a
 cgroup `MemoryHigh` (what `host-load-headroom` labels "pressure-only"), not host
 exhaustion; this check keeps it RED because the 2026-12-11 Qwen4 retry reached
-10.05 with only 3.9 GB available and the gate exists to protect that load.
+10.05 with only 3.9 GB available and the gate exists to protect that load. A PSI
+RED still prints the MemAvailable it saw, so a reader can tell that reclaim from
+a memory-short host without opening the samples.
 
 Exit status:
   0  a complete below-threshold interval of WINDOW_S is retained
@@ -109,9 +111,11 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         if available < MIN_AVAILABLE_KB:
             return RED, f"{stamp}: MemAvailable {available / 1048576:.1f} GB"
         if io > MAX_IO_AVG10:
-            return RED, f"{stamp}: IO PSI some avg10 {io}"
+            return RED, (f"{stamp}: IO PSI some avg10 {io} "
+                         f"(MemAvailable {available / 1048576:.1f} GB, pressure-only)")
         if mem >= MAX_MEM_AVG10:
-            return RED, f"{stamp}: memory PSI some avg10 {mem}"
+            return RED, (f"{stamp}: memory PSI some avg10 {mem} "
+                         f"(MemAvailable {available / 1048576:.1f} GB, pressure-only)")
     return OK, (f"{len(window)} samples over {newest - window[0]['at']:.0f} s, all below "
                 f"threshold (MemAvailable >= {MIN_AVAILABLE_KB // 1048576} GB, "
                 f"IO avg10 <= {MAX_IO_AVG10:g}, memory avg10 < {MAX_MEM_AVG10:g})")

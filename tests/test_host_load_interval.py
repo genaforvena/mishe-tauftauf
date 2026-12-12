@@ -45,6 +45,22 @@ def test_any_sample_at_a_trip_threshold_is_red(overrides):
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED, line
 
+@pytest.mark.parametrize("overrides", [{"mem_avg10": 10.0}, {"io_avg10": 15.5}])
+def test_a_psi_red_names_the_headroom_it_saw(overrides):
+    # The tripwire's verdict already separates reclaim from exhaustion; the interval's
+    # RED line must let a reader do the same without opening the retained samples.
+    sample = rows()
+    sample[10].update(overrides)
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "MemAvailable 20.0 GB" in line, line
+
+
+def test_a_memory_short_red_names_availability_first():
+    sample = rows()
+    sample[10].update({"available_kb": 5 * 1024 * 1024, "mem_avg10": 40.0})
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "MemAvailable 5.0 GB" in line and "PSI" not in line, line
+
 
 def test_memory_psi_below_ten_is_green():
     code, _ = interval.judge(rows(mem_avg10=9.99), 0, NOW)
