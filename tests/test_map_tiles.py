@@ -2189,8 +2189,8 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh (<60s) in 50% of 2 rows "
-                    "(median age 61 s); router-station latest stale (391s ago); fresh (<330s) in "
-                    "50% of 2 rows (median age 5 min)")
+                    "(median age 45 s); router-station latest stale (391s ago); fresh (<330s) in "
+                    "50% of 2 rows (median age 4 min)")
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):

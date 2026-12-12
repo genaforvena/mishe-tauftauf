@@ -461,7 +461,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                     v, current, bound, 100 * fresh // len(ages), len(ages))
                 if missing.get(v):
                     share += " (%d rows with no age)" % missing[v]
-                share += " (median age %s)" % _age_text(sorted(ages)[len(ages) // 2])
+                share += " (median age %s)" % _age_text(statistics.median(ages))
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 
