@@ -229,6 +229,27 @@ def test_a_differing_dossier_restarts_the_run_band(tmp_path):
     assert out["unchanged_runs"]["bands"]["run3"]["n"] == 1
 
 
+def test_deep_split_counts_a_run_the_start_row_does_not_verify(tmp_path):
+    # A role's previous wake yielded changed, so the next start's same_dossier_as_last is
+    # False even though its dossier hash is unchanged: seven wakes, runs 2..7, deep at 6 and 7.
+    # The bands judge a skip rule and require the verified predecessor; the deep split judges
+    # a run-length rule, so it must count both wakes or its deep sample is not the run's.
+    rows = _wake("r1", NOW - 700, "intention:again", False, "changed")
+    for i in range(2, 8):
+        rows += _wake(f"r{i}", NOW - 700 + 10 * i, "intention:again", False, "verified")
+    for row in rows:
+        row.setdefault("dossier_hash", "same")
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    out = s.measure(tmp_path, now=NOW)
+    # No start row carries the verified predecessor, so the skip bands stay empty ...
+    assert out["unchanged_runs"]["bands"] == {}
+    # ... while the deep split still sees both deep wakes of the unchanged run.
+    deep = out["unchanged_runs"]["settled_runs"]["run6+"]
+    assert deep["settled"] == 2 and deep["changed"] == 0
+    assert deep["by_role"] == {"x": {"settled": 2, "changed": 0, "changed_rate": 0.0}}
+
+
 def test_deep_run_settled_rate_excludes_unsettled_and_splits_by_trigger(tmp_path):
     # Seven identical-dossier wakes of one role: runs 2..7. Only runs 6 and 7 are deep.
     # Run 6 settled verified, run 7 has a failed engine (state unknown, no result).

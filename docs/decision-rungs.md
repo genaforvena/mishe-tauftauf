@@ -536,6 +536,19 @@ population. The report keeps `bands` and a `settled_runs` split by trigger class
 `idle_only`, `both`, `other`) and by role, each with a `..._recent` twin over the last 7 days, so a later rule is judged on settled wakes and on
 one class, never on a pooled count that mixes unsettled ends into the loss.
 
+The skip bands and the deep split read two different populations, and the latest readings must be read that way.
+`bands` keeps only a start whose `same_dossier_as_last` is true (the previous wake of the role yielded
+`verified`), because that is the population a skip rule would act on. `settled_runs` keeps every deep run of
+an unchanged dossier, whether or not the previous wake verified, because a run-length rule acts on the run.
+On the 2026-12-12 ledger the difference is large, not a rounding: of 107 deep starts inside the 3 h idle
+escape, 58 carry the verified predecessor (5 changed, 0.09) and 49 do not (16 settled, 14 changed, 0.88; 33
+unsettled). So the deep band is not near zero on either reading: 0.09 for the skip-eligible
+question, and 19 of 74 settled (0.26, upper bound 0.35) for the whole run, which is not below the
+0.311 verified-predecessor baseline (one-sided p 0.19). The earlier sentence that the deep band is
+"much higher than the pooled figure" holds only for the second, and quoting one as the run-length
+rate would misstate the other. A future rule is judged on which question it asks: the skip
+population for "may this wake be skipped", the whole run for "has this run gone stale".
+
 The reason split is the one that changes the question, not just the number. Read 2026-12-11 with the delivered code (`system1-savings`), the
 `run6+` band was `again_only` 7 of 24 changed (0.29), `idle_only` 4 of 23 (0.17), `both` 8 of 25 (0.32), `other` 0 of 2, and the 7-day window held
 only five settled deep wakes, all changed. A deep `again` repeat is a timer re-firing on work that was already owed; a deep idle repeat is a role
