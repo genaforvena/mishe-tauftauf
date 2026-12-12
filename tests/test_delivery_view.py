@@ -273,6 +273,12 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     try:
         rows, unreadable = view.load_requests(home)
         out = view.owed_requests(rows, tmp_path, "pin")
+        # Keep the actual reader-facing disposition explicit: this request remains
+        # queued on disk, but its target is already on the installed pin.
+        runtime = home / "runtime"
+        runtime.mkdir()
+        (runtime / "current").symlink_to("releases/pin")
+        text = view.render(home, tmp_path, 86400.0, 6000.0)
     finally:
         view.git = monkeypatch_git
     assert unreadable == 0
@@ -281,6 +287,8 @@ def test_owed_requests_separates_backlog_from_already_live_and_queued(tmp_path):
     assert [r["spec"]["sha"] for r in out["superseded"]] == [superseded["spec"]["sha"]]
     assert [r["spec"]["sha"] for r in out["live"]] == [queued_live["spec"]["sha"]]
     assert delivered["spec"]["sha"] not in json.dumps(out)
+    assert ("delivery request queued over another pin but already live "
+            "(target on the pin): cccccccc field-review since") in text
 
 
 def test_owed_requests_is_unknown_when_ancestry_of_a_queued_row_fails(tmp_path):
