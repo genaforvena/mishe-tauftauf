@@ -472,8 +472,14 @@ def read(home, name: str, *, now: float) -> Signal:
     if data is None or seen is None:
         return Signal(None, None, name, UNKNOWN, "no readable observation")
     if data.get("state") != OK:
+        # An already-UNKNOWN reading keeps its edge reason on disk (numbers then freeze at the
+        # edge: household-phones sat at 2026-12-12T06:46Z ages while its producer ran every 180s).
+        # While the beat is fresh the check's own detail is the current cause; a stale beat means
+        # the producer stopped, and the recorded reason is the truth.
+        reason = (_declared_unknown_reason(home, name, now=now, max_age=max_age)
+                  or data.get("reason") or "")
         return Signal(None, data.get("observed_at"), name, data.get("state") or UNKNOWN,
-                      data.get("reason") or "")
+                      reason)
     if _is_expired(seen, now, max_age):
         reason = (_declared_unknown_reason(home, name, now=now, max_age=max_age)
                   or f"expired after {max_age:g}s (age {now - seen:.1f}s)")

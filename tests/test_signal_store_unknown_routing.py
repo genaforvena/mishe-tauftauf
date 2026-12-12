@@ -77,6 +77,28 @@ def test_expiry_keeps_the_plain_text_when_the_beat_is_stale(home):
     assert store.recorded(home, "probe-sig")["reason"] == "expired after 30s without observation"
 
 
+def test_already_unknown_read_quotes_fresh_detail_without_rewriting(home):
+    # household-phones 2026-12-12: UNKNOWN since 2026-12-03, producer every 180s, but the
+    # recorded reason froze at the 06:46Z edge (59.0d / 212914s) while detail said 59.6d.
+    # read() needs a .seen stamp to reach the stored reading (phones has one from its last GREEN).
+    store.observe(home, "probe-sig", "was-fresh", now=NOW, source="unit")
+    store.observe_unknown(home, "probe-sig", now=NOW, source="unit", reason="edge ages 44.2")
+    before = (home / "signals" / "probe-sig.json").read_bytes()
+    _declared_unknown(home, ran_at=NOW + 25)
+    reading = store.read(home, "probe-sig", now=NOW + 31)
+    assert reading.state == UNKNOWN
+    assert "RMS 280" in reading.reason
+    assert (home / "signals" / "probe-sig.json").read_bytes() == before
+    assert store.recorded(home, "probe-sig")["reason"] == "edge ages 44.2"
+
+
+def test_already_unknown_read_keeps_recorded_reason_when_beat_is_stale(home):
+    store.observe(home, "probe-sig", "was-fresh", now=NOW, source="unit")
+    store.observe_unknown(home, "probe-sig", now=NOW, source="unit", reason="edge ages 44.2")
+    _declared_unknown(home, ran_at=NOW)
+    assert store.read(home, "probe-sig", now=NOW + 31).reason == "edge ages 44.2"
+
+
 def test_failed_observation_is_unknown_now_and_does_not_refresh_freshness(home):
     store.observe(home, "probe-sig", "was-fresh", now=NOW, source="unit")
     assert store.observe_unknown(home, "probe-sig", now=NOW + 5, reason="cannot run", source="unit")

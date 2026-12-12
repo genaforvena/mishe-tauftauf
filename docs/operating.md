@@ -134,7 +134,10 @@ boot-guard hold survive both and resume only through `hold off`.
   subscribers again; only a change in the cause itself does. When the last GREEN then ages out,
   the expiry carries that same detail while the producer's cadence beat is still fresh, so a
   live producer naming a quiet input does not read as "no observation"; only a beat as old as
-  the reading keeps the plain expiry text. Numbers are ignored, sign included: an age, a count,
+  the reading keeps the plain expiry text. An already-UNKNOWN reading likewise quotes the
+  fresh detail at read time while its beat is fresh, without rewriting the stored edge, so
+  its numbers stay current while subscribers are not woken again.
+  Numbers are ignored, sign included: an age, a count,
   or a reading flipping from `-0.4` to `0.4` is the same cause,
   while a different word or a sign that is not in front of a number (`x - y` vs `x - z`)
   is a new one.
