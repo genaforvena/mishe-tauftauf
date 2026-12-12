@@ -203,6 +203,16 @@ Recomputed 2026-12-12 with matched fixes re-derived, the label-adjusted gap is n
 dropping any single matched fix leaves the paths+label z at -2.64..-4.01 on all follows (-3.39 full) and
 -1.26..-2.94 on strict-code follows (-2.22 full); dropping the five largest clusters leaves -1.74 and -0.41.
 So the gap survives any one broad fix but is not robust to removing the largest clusters in the strict-code view.
+Split by era at the median scored-row commit time (2026-11-25T23:42Z; script
+`SITE_HOME/work/system1-20261212-time-split/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-time-split-20261212.txt`), the gap keeps its sign in both halves
+but neither half reaches the pooled strength: paths+label z -0.91 in the first half (1,101 rows)
+and -2.03 in the second (1,285 rows) on all follows, against -3.39 pooled; strict-code -0.88 and
+-1.78 against -2.22 pooled. The `ordinary` cells keep the same direction in both eras (first half
+model 9/164 against rules 9/53; second half 15/96 against 42/218), so the pooled gap is not one
+era's artefact either, but halved samples are expected to lose roughly sqrt(2) of z, and the first
+half sits below even that. Treat the pooled number as era-stable in sign, not yet as era-stable in
+strength.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
