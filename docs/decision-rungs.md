@@ -197,6 +197,12 @@ survives: -3.39 / -2.54 / -2.22, each with one-sided permutation p 0.0005 (2,000
 seed 0). The mind rung stays indistinguishable from both (-1.02..+0.75 in every view). So the
 model's lower follow rate at fixed path count and label is not explained by docs fixes alone, while
 the headline path-only number is.
+Recomputed 2026-12-12 with matched fixes re-derived, the label-adjusted gap is not one fix's artefact
+(script `SITE_HOME/work/system1-20261212-fix-cluster/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-fix-cluster-20261212.txt`): the 355 follows match 31 distinct fix commits, and
+dropping any single matched fix leaves the paths+label z at -2.64..-4.01 on all follows (-3.39 full) and
+-1.26..-2.94 on strict-code follows (-2.22 full); dropping the five largest clusters leaves -1.74 and -0.41.
+So the gap survives any one broad fix but is not robust to removing the largest clusters in the strict-code view.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
