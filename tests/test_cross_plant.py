@@ -1,5 +1,5 @@
 """A sibling plant's pinned fork must not be able to write or start our units."""
-from pathlib import Path
+
 
 import pytest
 
@@ -10,10 +10,13 @@ PREFIX = "nginx2root"
 
 def _sibling(tmp_path, *, prefix="nginx2root", marker=None, wake_prefix=None, timer_prefix=None,
              name="second-plant"):
-    """A sibling plant whose pinned release is a fork of this runtime."""
+    """A sibling plant whose pinned release is a fork of this runtime.
+
+    ``wake_prefix``/``timer_prefix``: ``None`` writes the correctly-forked form (the name is
+    built from a resolved prefix, as main does today); a string bakes that literal into the
+    f-string, which is what a fork that still starts the main plant's units looks like.
+    """
     marker = marker or f"# {PREFIX}-generated: second plant runtime"
-    wake_prefix = PREFIX if wake_prefix is None else wake_prefix
-    timer_prefix = PREFIX if timer_prefix is None else timer_prefix
     site = tmp_path / name / ".mishe-tauftauf"
     release = tmp_path / name / "release"
     pkg = release / "src" / "mishe_tauftauf"
@@ -21,9 +24,15 @@ def _sibling(tmp_path, *, prefix="nginx2root", marker=None, wake_prefix=None, ti
     (pkg / "units.py").write_text(f"MARKER = {marker!r}\n", encoding="utf-8")
     (pkg / "release_promotion.py").write_text(
         "args = argparse.Namespace(command='sync', prefix=" + repr(prefix) + ")\n", encoding="utf-8")
-    (pkg / "wake.py").write_text(f'cmd = "systemctl --user start {wake_prefix}-wake@{{role}}.service"\n',
-                                 encoding="utf-8")
-    (pkg / "arm.py").write_text(f'TIMER_UNIT = "{timer_prefix}-next-due"\n', encoding="utf-8")
+    wake_name = ('f"{wake_prefix()}-wake@{role}.service"' if wake_prefix is None
+                 else f'f"{wake_prefix}-wake@{{role}}.service"')
+    (pkg / "wake.py").write_text(
+        f'cmd = ["systemctl", "--user", "start", "--no-block", {wake_name}]\n', encoding="utf-8")
+    timer_name = ('f"{prefix}-next-due-{tag}"' if timer_prefix is None
+                  else f'f"{timer_prefix}-next-due-{{tag}}"')
+    (pkg / "arm.py").write_text(
+        'TIMER_UNIT = "mishe-next-due"\n\n\ndef timer_base(prefix):\n    ' + timer_name + "\n",
+        encoding="utf-8")
     (site / "runtime").mkdir(parents=True)
     (site / "runtime" / "current").symlink_to(release, target_is_directory=True)
     return site
@@ -53,6 +62,19 @@ def test_wake_prefix_gap_is_separate_from_the_promotion_prefix(tmp_path):
     _sibling(tmp_path, wake_prefix="mishe", timer_prefix="nginx2root")
     problems = cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER)
     assert len(problems) == 1 and "starts our mishe-* units" in problems[0]
+
+def test_a_named_constant_no_code_starts_from_is_not_a_start_collision(tmp_path):
+    # tgft's pin had TIMER_UNIT = "mishe-next-due" while its scheduler armed tgft-next-due:
+    # the legacy constant names nothing, so it is not a start of our units (doctor, 2026-12-12).
+    home = tmp_path / "main" / ".mishe-tauftauf"
+    home.mkdir(parents=True)
+    _sibling(tmp_path, wake_prefix=None, timer_prefix=None)
+    problems = cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER)
+    assert problems == []
+    pin = tmp_path / "second-plant" / "release"
+    (pin / "src" / "mishe_tauftauf" / "wake.py").write_text(
+        'TIMER_UNIT = "mishe-next-due"\n', encoding="utf-8")
+    assert cross_plant.release_problems(home, our_prefix="mishe", our_marker=units.MARKER) == []
 
 
 def test_unrelated_directory_and_undecidable_release_are_not_claimed(tmp_path):

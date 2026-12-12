@@ -44,17 +44,31 @@ def _promotion_prefix(tree: ast.Module) -> str | None:
 
 
 def _start_prefixes(tree: ast.Module, *, unit: bool, timer: bool) -> set[str]:
-    """Unit/timer prefixes a release asks systemd to start, from string constants."""
+    """Unit/timer prefixes a release asks systemd to start, from the values it builds them from.
+
+    Only names the code constructs are read: an f-string template (``f"{prefix}-wake@…"``) or
+    the element of a command list that spells the unit. A bare constant such as the legacy
+    ``TIMER_UNIT = "mishe-next-due"`` names nothing by itself -- tgft's pin had that constant
+    while its scheduler already armed ``tgft-next-due-…``, and scanning every string made the
+    detector report a start that never happened (doctor, 2026-12-12).
+    """
     found = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
-            continue
         if unit:
-            match = re.search(r"([A-Za-z0-9_-]+)-wake@", node.value)
-            if match:
-                found.add(match.group(1))
-        if timer:
-            match = re.fullmatch(r"([A-Za-z0-9_-]+)-next-due", node.value)
+            if isinstance(node, ast.JoinedStr):
+                text = "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{}"
+                               for v in node.values)
+                match = re.search(r"([A-Za-z0-9_-]+)-wake@", text)
+                if match:
+                    found.add(match.group(1))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                match = re.fullmatch(r"([A-Za-z0-9_-]+)-wake@[^/]*", node.value)
+                if match:
+                    found.add(match.group(1))
+        if timer and isinstance(node, ast.JoinedStr):
+            text = "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "{}"
+                           for v in node.values)
+            match = re.search(r"([A-Za-z0-9_-]+)-next-due", text)
             if match:
                 found.add(match.group(1))
     return found
