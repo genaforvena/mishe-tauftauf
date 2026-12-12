@@ -299,6 +299,20 @@ general bias to answer `ordinary`, not a mechanism the label subset found. The r
 as `routine` 0.50 on a checks commit and `delivery-path` 0.56 on the ci fold. So the over-call is real and mostly
 escalates by design, a post-rule would buy about ten agreements with a four-row loss, and the criteria text remains
 the better lever: the rule is recorded, not wired.
+Two baselines read the same 85 against weaker comparisons, and neither is a rung. The 85 is what a
+per-offer majority predicts: taking, for each offered label, the final label other rows with that offer
+most often got (leave-one-out) also agrees 85 of 101, and a causal version that only reads earlier rows
+agrees 79 against the raw offer's 75 (first half 38 against 37, second half 41 against 38). The relabel
+rule is therefore the same answer as "the offered label is usually not the mind's label", not a
+mechanism of its own. Weighted by consequence it is nearly neutral: multiplying each row's label by that
+label's measured fix-or-revert rate over the ledger (`dispatch-path` 0.286, `ordinary` 0.141,
+`delivery-path` 0.139, `routine` 0.116) gives an expected follow mass of 16.70 for the raw offer and
+17.03 for the rewrite over 101 rows. Its agreement gain is also not above a label-shuffled null
+(observed 10, null mean 15.6, one-sided p 0.99), because most of any rule's score is the majority label;
+only the paired sign test on the 18 rows it changes (14 wins, 4 losses, p 0.015) speaks for it, and that
+is the same weak evidence the passage above already records. Script
+`SITE_HOME/work/system1-20261212-relabel-cost/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-relabel-cost-20261212.txt`.
 A deterministic subject/path cut does not separate them either (2026-12-12 21:50Z, script
 `SITE_HOME/work/system1-20261212-subject-cut/measure.py`, artifact
 `SITE_HOME/artifacts/commit-risk-subject-cut-20261212.txt`): confirmed, `ordinary` and other-final rows are
@@ -421,6 +435,15 @@ carry no model label, plus the same paired-agreement count the evidence check re
 residual, 56 of 75 paired rows agreeing; the whole-ledger followed rate of settled `system1` rows
 was 0.16 and of `system0` rows 0.14. A rule does not only take the easy commits, so the line is
 evidence for review, not a reason to add one.
+Re-read 2026-12-12 22:00Z on the 3,508-row ledger: 162 settled, 26 of the settled rows' scored
+outcomes followed, 256 residual, 75 of 101 paired rows agreeing. The settled share (26 of 159 scored,
+0.16) is above the residual escalations' (10 of 217, 0.05), so the rules do settle a milder-than-average
+share of escalations, not harder ones. The settled figure is not a fixed property of the ledger: replaying
+the same 3,508 rows against today's rule tables gives 159 settled when only the path rule is applied and
+162 with the subject rule, while the 2026-12-11 passage above read 159 on an older ledger, because exact
+path rules added since then (for example role-view on 2026-12-11) now settle rows that escalated before
+those rules existed. A reading of this line is therefore a reading of today's rule set against today's
+ledger, and the dated passages above are not comparable with each other row for row.
 
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
