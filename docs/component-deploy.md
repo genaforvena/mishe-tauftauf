@@ -66,18 +66,19 @@ that the mechanism works, not a plan.
   and the re-apply are in the ledger, so the revert path has been walked on real bytes rather than only in a test.
 - `mishe-tape` was promoted at `a2b7d182`, then at `2b5d7ea1`.
 - `mishe-network-probe` was promoted at `6989d18f`, then at `2f1a2d4f`.
-- `mishe-records` was promoted at `cc071b62`, then at `e25524ac`, `dd8b62db`, `12174cb4`, `b740485a` and `0af23233`. The full chain, with
+- `mishe-records` was promoted at `cc071b62`, then at `e25524ac`, `dd8b62db`, `12174cb4`, `b740485a`, `0af23233` and `d208cbd4`. The full chain, with
   timestamps, is in `components/mishe-records/promotions.jsonl`. A promotion moves only `components/NAME/current`; it never writes
-  `$SITE/bin/NAME`, which belongs to the install path described below.
+  `$SITE/bin/NAME`, which belongs to the install step: `mishe component install NAME` (or `promote --install`) copies the promoted bytes
+  there, backs up the prior install as `bin/NAME.prev-<ts>`, rewrites `bin/NAME.install.json`, and records an `install` ledger event.
 
 `mishe component verify` reports all four promoted components GREEN. That command checks only the pointer, the release bytes and the runtime pin: it
-does not read `$SITE/bin/NAME`. The components duty adds that comparison, and on 2026-12-11 it was RED for two names: `$SITE/bin/mishe-records` was
-`865a2c34` and `$SITE/bin/mishe-tape` `7257af63`, while their promoted bytes were `1b3aa77b` and `d67f07b0`. A run of
-`tools/install-rust-binaries.sh` at 11:15Z had installed HEAD builds over both. The script now skips a component-managed name (commit `068d74b39`),
-but it cannot undo that install, and a promotion does not either: it only moves the component pointer, so promoting again widens the gap. The gap
-was closed by an install: at 14:09Z rust-plan copied each component's promoted bytes over `$SITE/bin/NAME`, rewrote the install record beside it
-(`"built": "promoted component release"`), and kept the 11:15Z build as `bin/NAME.drift-<sha>-20261211`. The duty is GREEN again. The lesson
-stands: only an install writes `$SITE/bin/NAME`; a promotion never heals it.
+does not read `$SITE/bin/NAME`. The components duty adds that comparison, and falling behind is the recurring failure: on 2026-12-11 a run of
+`tools/install-rust-binaries.sh` installed HEAD builds over both `mishe-records` and `mishe-tape`, and on 2026-12-12 a promotion of
+`mishe-records` to `d208cbd4` left `$SITE/bin/mishe-records` holding the previous release's bytes. Both were healed by copying the promoted
+bytes over `$SITE/bin/NAME` (the 2026-12-11 builds kept as `bin/NAME.drift-<sha>-20261211`; the 2026-12-12 prior bytes as
+`bin/mishe-records.prev-1797073241`). That copy is now the `install` command above — promotion never writes `$SITE/bin/NAME` itself, but
+`promote --install` does both in one step, so the gap the duty caught twice now has a single invokable path instead of a remembered hand copy.
+The lesson stands: only an install writes `$SITE/bin/NAME`; a promotion never heals it.
 
 Every install and promotion above is recorded in a ledger or an install record, so the story can be re-read from the site rather than trusted from
 this page: `components/NAME/promotions.jsonl` for promotions, `bin/NAME.install.json` for what the plant actually runs.
@@ -93,7 +94,8 @@ Genome owns the promotion command and the check it runs. The command exists in
 `src/mishe_tauftauf/components.py`:
 
 ```
-mishe component promote NAME SHA --check-file FILE [--repo PATH]
+mishe component promote NAME SHA --check-file FILE [--repo PATH] [--install]
+mishe component install NAME
 mishe component rollback NAME
 mishe component verify [NAME]
 ```

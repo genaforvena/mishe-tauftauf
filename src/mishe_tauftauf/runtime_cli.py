@@ -193,6 +193,8 @@ def register(sub) -> None:
     p = comp.add_parser("promote"); p.set_defaults(func=cmd_runtime)
     p.add_argument("name"); p.add_argument("sha"); p.add_argument("--check-file", type=Path, required=True)
     p.add_argument("--repo", type=Path, default=os.environ.get("MISHE_REPO"))
+    p.add_argument("--install", action="store_true", help="after a GREEN promotion, also install the promoted bytes to $SITE/bin/NAME")
+    p = comp.add_parser("install", help="copy promoted bytes to $SITE/bin/NAME (the step promotion alone does not do)"); p.set_defaults(func=cmd_runtime); p.add_argument("name")
     p = comp.add_parser("rollback"); p.set_defaults(func=cmd_runtime); p.add_argument("name")
     p = comp.add_parser("verify"); p.set_defaults(func=cmd_runtime); p.add_argument("name", nargs="?")
     work = add("work").add_subparsers(dest="work_command", required=True)

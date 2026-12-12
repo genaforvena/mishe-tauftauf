@@ -126,7 +126,7 @@ def _run_check(argv: list[str], cwd: Path, release: Path) -> dict:
     return {"argv": argv, "code": done.returncode, "output": (done.stdout + done.stderr)[-2000:]}
 
 
-def promote(home, repo, name: str, sha: str, *, check: list[str], builder=None) -> dict:
+def promote(home, repo, name: str, sha: str, *, check: list[str], builder=None, install: bool = False) -> dict:
     """Build release SHA of NAME from committed bytes, check it, then move ``current`` to it.
 
     ``builder(staging, repo, name, sha) -> binary`` defaults to a cargo build of
@@ -196,7 +196,70 @@ def promote(home, repo, name: str, sha: str, *, check: list[str], builder=None) 
                              "problems": verdict["problems"]})
         return {"phase": "unknown", "name": name, "sha": sha,
                 "current": pointed_sha(home, name), "verify": verdict}
-    return {"phase": "promoted", "name": name, "sha": sha, "previous": previous, "verify": verdict}
+    result = {"phase": "promoted", "name": name, "sha": sha, "previous": previous, "verify": verdict}
+    if install:
+        result["install"] = install_to_site(home, name)
+    return result
+
+
+def install_to_site(home, name: str) -> dict:
+    """Copy the promoted bytes to ``$SITE/bin/NAME`` and rewrite its install record.
+
+    Consumers still read the site install (component-deploy step 3 is open), and
+    promotion moves only ``components/NAME/current`` — so a promotion without
+    this step leaves the install holding the previous release's bytes and the
+    ``components`` duty RED (twice observed: 2026-12-11, 2026-12-12). The prior
+    install is kept as ``bin/NAME.prev-<ts>`` and its record as
+    ``bin/NAME.install.json.prev-<ts>``; the copy is atomic (temp beside the
+    target, then ``os.replace``). Refuses unless the promoted release verifies.
+    """
+    _name(name)
+    verdict = verify(home, name)
+    if verdict["state"] != "GREEN":
+        raise ValueError(f"refusing to install {name}: promoted release does not verify: {verdict['problems']}")
+    sha = verdict["sha"]
+    release = release_dir(home, name, sha)
+    promoted = release / "bin" / name
+    manifest = ctext.decode_manifest((release / "manifest.json").read_text())
+    digest = _sha256(promoted)
+    if digest != manifest.get("bin_sha256"):
+        raise ValueError(f"refusing to install {name}: promoted bytes do not match manifest")
+    bindir = Path(home) / "bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    target = bindir / name
+    record_name = f"{name}.install.json"
+    record = bindir / record_name
+    previous_sha = None
+    if target.is_file():
+        previous_sha = _sha256(target)
+    ts = int(time.time())
+    if target.is_file() and previous_sha != digest:
+        shutil.copy2(target, bindir / f"{name}.prev-{ts}")
+        if record.is_file():
+            shutil.copy2(record, bindir / f"{record_name}.prev-{ts}")
+    tmp = bindir / f".{name}.install-{os.getpid()}"
+    shutil.copy2(promoted, tmp)
+    tmp.chmod(0o755)
+    os.replace(tmp, target)
+    contract = manifest.get("contract")
+    new_record = {
+        "binary": name,
+        "contract": contract or f"rust/{name}/CONTRACT.md@{sha}",
+        "built": "promoted component release",
+        "installed_by": "mishe component install",
+        "note": f"installed from promoted component release {sha[:12]} by components.install_to_site; prior install kept beside it as {name}.prev-*",
+        "sha256": digest,
+        "source_commit": sha,
+    }
+    rtmp = bindir / f".{record_name}-{os.getpid()}"
+    rtmp.write_text(json.dumps(new_record, indent=2, sort_keys=True) + "\n")
+    os.replace(rtmp, record)
+    _record(home, name, {"event": "install", "name": name, "sha": sha,
+                         "previous_install_sha256": previous_sha})
+    return {"phase": "installed", "name": name, "sha": sha, "sha256": digest,
+            "previous_install_sha256": previous_sha, "verify": verdict}
+
+
 
 
 def _manifest_ok(release: Path, name: str, sha: str) -> bool:
@@ -261,11 +324,13 @@ def main_component(args) -> int:
         if args.component_command == "promote":
             if not args.repo:
                 raise ValueError("promote needs --repo or MISHE_REPO")
-            result = promote(home, args.repo, args.name, args.sha, check=ctext.decode_check(args.check_file.read_text()))
+            result = promote(home, args.repo, args.name, args.sha, check=ctext.decode_check(args.check_file.read_text()), install=args.install)
+        elif args.component_command == "install":
+            result = install_to_site(home, args.name)
         else:
             result = rollback(home, args.name)
     except (subprocess.CalledProcessError, RuntimeError) as exc:
         print(f"mishe component: {exc}")
         return 3
     print(json.dumps(result, indent=2))
-    return 0 if result["verify"]["state"] == "GREEN" and result["phase"] in ("promoted", "rolled-back") else 3
+    return 0 if result["verify"]["state"] == "GREEN" and result["phase"] in ("promoted", "installed", "rolled-back") else 3

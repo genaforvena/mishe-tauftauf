@@ -166,3 +166,50 @@ def test_auto_rollback_reports_rolled_back_only_when_restored_green(site):
     last = c._ledger_events(home, NAME)[-1]
     assert last["event"] == "auto-rollback" and last["to"] == first
     assert last["verify"]["state"] == "GREEN"
+
+
+def _install_record(home, name=NAME):
+    return json.loads((home / "bin" / f"{name}.install.json").read_text())
+
+
+def test_install_copies_promoted_bytes_and_records_them(site):
+    repo, home, first, _ = site
+    c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    # a stale install from a previous release, as a hand install would leave it
+    (home / "bin").mkdir(exist_ok=True)
+    stale = home / "bin" / NAME
+    stale.write_text("#!/bin/sh\necho STALE\n"); stale.chmod(0o755)
+    result = c.install_to_site(home, NAME)
+    promoted = (c.release_dir(home, NAME, first) / "bin" / NAME).read_bytes()
+    assert stale.read_bytes() == promoted
+    record = _install_record(home)
+    assert record["sha256"] == c._sha256(stale)
+    assert record["source_commit"] == first
+    assert record["built"] == "promoted component release"
+    assert result["phase"] == "installed" and result["previous_install_sha256"]
+    assert any(p.name.startswith(f"{NAME}.prev-") for p in (home / "bin").iterdir())
+    assert c._ledger_events(home, NAME)[-1]["event"] == "install"
+
+
+def test_install_refuses_when_promoted_release_is_red(site):
+    repo, home, first, _ = site
+    c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    binary = c.release_dir(home, NAME, first) / "bin" / NAME
+    binary.write_bytes(binary.read_bytes() + b"X")
+    with pytest.raises(ValueError, match="does not verify"):
+        c.install_to_site(home, NAME)
+    assert not (home / "bin" / NAME).exists()
+
+
+def test_promote_with_install_flag_installs_in_one_step(site):
+    repo, home, first, second = site
+    c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    result = c.promote(home, repo, NAME, second, check=CHECK, builder=make_builder("B"), install=True)
+    assert result["phase"] == "promoted"
+    assert result["install"]["phase"] == "installed"
+    assert (home / "bin" / NAME).read_bytes() == (c.release_dir(home, NAME, second) / "bin" / NAME).read_bytes()
+    assert _install_record(home)["source_commit"] == second
+    # promotion without the flag leaves the install behind (the drift this guards)
+    result = c.promote(home, repo, NAME, first, check=CHECK, builder=make_builder("A"))
+    assert "install" not in result
+    assert _install_record(home)["source_commit"] == second
