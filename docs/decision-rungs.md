@@ -174,7 +174,8 @@ label, so raw agreement flatters the offer. A handful of pairings by a few minds
 value is a reason to gather more pairings, not to move the threshold on its own.
 
 On 2026-12-11 a mind paired every post-cutoff escalation (75 rows): 56 agree with the offer, 36.2 expected by chance (exact p 3.7e-06). The
-agreement is not uniform across the offer. Offered `ordinary`, 43 of 44 agree; offered `dispatch-path`, 9 of 11. Offered `routine`, 2 of 12
+agreement is not uniform across the offer, and the check line now prints it per offer (`by offer 'ordinary' 43 of 44 agree, …`) instead of leaving
+it to a hand tally: offered `ordinary`, 43 of 44 agree; offered `dispatch-path`, 9 of 11. Offered `routine`, 2 of 12
 agree, and offered `delivery-path`, 1 of 7: minds answered `ordinary` instead (9 of the 12 `routine` offers, 4 of the 7 `delivery-path` offers).
 So the offer carries signal where it names product code or dispatch, and the residual's weak spot is over-calling a commit `routine` or
 `delivery-path`. That is a problem with the criteria text or the model's reading of it, not evidence to lower the threshold: every one of

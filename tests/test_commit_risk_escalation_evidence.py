@@ -85,6 +85,16 @@ def test_paired_detail_reports_the_constant_answer_baseline(tmp_path):
     assert "2 agree with the offer, 1 disagree" in detail
     assert "a constant 'ordinary' would agree 2 (0.67)" in detail
 
+def test_paired_detail_reports_agreement_per_offer(tmp_path):
+    # Raw agreement hides which offer minds accept: 'ordinary' is kept twice and
+    # 'routine' overridden once, and the line must show both, not just 2 of 3.
+    rows = [_escalation(proposed_label="ordinary", final_label="ordinary"),
+            _escalation(proposed_label="ordinary", final_label="ordinary"),
+            _escalation(proposed_label="routine", final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "by offer 'ordinary' 2 of 2 agree, 'routine' 0 of 1 agree" in detail
+
 
 def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     labels = ["ordinary", "routine", "dispatch-path"]

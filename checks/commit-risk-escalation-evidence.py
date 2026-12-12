@@ -135,6 +135,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     bands: list[tuple[float, bool]] = []
     proposed_labels: list[str] = []
     final_labels: list[str] = []
+    offers: dict[str, list[int]] = {}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -169,6 +170,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 # threshold up; at low confidence it argues the band is already
                 # escalated correctly. The numbers, not a verdict, are the output.
                 disagreements.append(float(confidence))
+            per_offer = offers.setdefault(proposed, [0, 0])
+            per_offer[0] += 1
+            per_offer[1] += hit
 
     newest = max(at for _, at in selected)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
@@ -190,6 +194,12 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         majority_label, majority_hits = counts.most_common(1)[0]
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
+        # Raw agreement hides which offers minds accept: the same total can be one
+        # reliable label and one that minds override. Each offer is reported with
+        # its paired count so a weak criteria text is visible, not averaged away.
+        detail += "; by offer " + ", ".join(
+            f"{label!r} {hit} of {count} agree"
+            for label, (count, hit) in sorted(offers.items(), key=lambda item: (-item[1][0], item[0])))
         if bands:
             low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
             detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
