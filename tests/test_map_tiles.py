@@ -2179,9 +2179,9 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh at poll (<60s) in 66% of "
-                    "3 rows (median age 30 s; 0% still fresh now); router-station latest current "
-                    "(210s ago); fresh at poll (<330s) in 100% of 3 rows (median age 2 min; 33% "
-                    "still fresh now)")
+                    "3 rows (median age 30 s; 3% of last hour fresh); router-station latest current "
+                    "(210s ago); fresh at poll (<330s) in 100% of 3 rows (median age 2 min; 19% "
+                    "of last hour fresh)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -2190,9 +2190,9 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh at poll (<60s) in 50% of "
-                    "2 rows (median age 45 s; 0% still fresh now); router-station latest stale "
-                    "(391s ago); fresh at poll (<330s) in 50% of 2 rows (median age 4 min; 50% "
-                    "still fresh now)")
+                    "2 rows (median age 45 s; 2% of last hour fresh); router-station latest stale "
+                    "(391s ago); fresh at poll (<330s) in 50% of 2 rows (median age 4 min; 10% "
+                    "of last hour fresh)")
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
@@ -2205,7 +2205,7 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
     assert ("router-station latest UNKNOWN; fresh at poll (<330s) in 50% of 2 rows (1 rows with "
-            "no age) (median age 2 min; 50% still fresh now)") in line
+            "no age) (median age 2 min; 5% of last hour fresh)") in line
     assert "redmi10 latest current" in line
 
 
@@ -2217,18 +2217,22 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert ("router-station latest current (240s ago); fresh at poll (<330s) in 100% of 3 rows "
-            "(median age 2 min; 33% still fresh now)") in line
+            "(median age 2 min; 21% of last hour fresh)") in line
 
 
-def test_vantage_share_is_at_poll_while_still_fresh_ages_rows(tmp_path):
-    # Same ages, written at different times: the poll-time share cannot tell them
-    # apart, the still-fresh share must. A row written 10 min ago with a 30 s age
-    # was fresh when written and is not fresh now.
+def test_vantage_coverage_is_time_weighted_over_the_last_hour(tmp_path):
+    # Same poll-time ages, written at different times: the poll-time share cannot
+    # tell them apart, the hourly coverage must. A row written 10 min ago with a
+    # 30 s age was fresh when written and covers 60 s of the last hour, not the
+    # whole hour a read-time row count on a 7d window would hide.
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 30, 100), _rssi_row(t - 60, 30, 100)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     assert "redmi10" in line and "fresh at poll (<60s) in 100% of 2 rows" in line
-    assert "50% still fresh now" in line
+    assert "3% of last hour fresh" in line
+    assert mt._fresh_coverage([t - 3700], 330, t) == 230 / 3600  # source before window covers its head
+    assert mt._fresh_coverage([t - 200, t - 200], 330, t) == 200 / 3600  # duplicate polls collapse
+    assert mt._fresh_coverage([], 330, t) is None
 
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
