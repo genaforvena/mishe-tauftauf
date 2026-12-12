@@ -51,14 +51,15 @@ cleared for staying active, whatever its name: a wake or a producer run is onesh
 success only by exiting cleanly, so another plant's `tgft-wake@trainer.service` cannot be read as a
 healthy service while it keeps failing (2026-12-11).
 
-A reading signal's value drifts with every sample, so its role can be woken on an actionable
-reading rather than on every change; a state signal wakes on any change. The
-`wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
-A `state` signal wakes only for a not-OK reading (stale, unreadable) or a fresh RED/UNKNOWN verdict,
-and a repeated RED verdict inside its reoffer is damped: the reading is a condition to consult, not
-an incident with a new cause each time. A GREEN recovery still wakes once, so the resolver sees the
-condition clear. That is how the large-load gate is registered, because it flaps on ordinary host I/O
-and a new RED there carries a new measurement, not a new fault.
+The `wake_on` entry in a signal's registration says which changes wake its role: `change`
+(the default) wakes on any new revision, while `state` is for a reading whose value drifts
+with every sample, so the role is woken only on an actionable reading — a not-OK reading
+(stale or unreadable) or a fresh RED/UNKNOWN verdict. A fresh GREEN on a `state` signal
+does not wake. Inside a signal's reoffer, a repeated actionable reading is damped instead
+of waking again: for a `state` signal the verdict word is what must repeat, so the large-load
+gate's flapping RED is one condition to consult even though each RED carries a new host-I/O
+measurement; a `change` signal keeps the stricter rule, where the same verdict with a new
+reason is a new fault and owes, and a GREEN recovery still wakes its resolver.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
