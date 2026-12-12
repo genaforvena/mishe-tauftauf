@@ -71,7 +71,10 @@ files it reads too, once nothing else uses them. A name a duty or
 `SITE_HOME/producers.json` still declares is registered again at the next
 `mishe sync`, so remove the declaration first. The role's inbox, engine file,
 wall and dispatch record are not deleted by these steps; remove them by hand if
-unwanted.
+unwanted. Sync removes generated unit files but does not remove empty parent
+directories. If `ls` still shows an empty `mishe-wake@ROLE.service.d` directory
+in the systemd user unit directory, it is harmless; remove that empty directory
+by hand if you want it gone.
 
 ## 3. Choose engines
 
