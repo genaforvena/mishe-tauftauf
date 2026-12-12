@@ -5,17 +5,17 @@ Two stages, both safe to run repeatedly (a healthy plant is left alone):
 1. If the host guard is TRIPPED, clear the latch with the guard's own `rearm` (or `restore` while
    life support is configured), but only
    when every gate holds: no emergency latch, the guard's readiness gate (120 s of healthy
-   readings) is satisfied, at most 24 restores in 24 h, and, for an unattended run, the trip is old
-   enough: ten minutes, doubled for each restore of the same reason in the last 3 h, never more than
-   an hour (a repeating fault slows revival; it never ends it). The guard refuses any caller inside
-   /mishe.slice, so this must run outside it; that is checked, not assumed.
+   readings) is satisfied, and fewer than 24 restores in 24 h. There is no trip-age
+   cooldown: a crash-only plant revives as soon as the guard's own readiness gate passes,
+   however young the trip is; a repeating fault is slowed by the readiness gate and the
+   daily restore budget, never by leaving the fleet down for a fixed age. The guard refuses
+   any caller inside /mishe.slice, so this must run outside it; that is checked, not assumed.
 2. Once the guard is NORMAL, restart what the trip stopped: failed or dead wake paths and
    timers, failed units, and the tmux views. A `hold` file is respected and never removed.
 
 Nothing here edits guard files, limits or credentials. Each restore leaves live evidence
 under the site's artifacts directory and a receipt in operator/guard-actions.jsonl.
-Exit status: 0 alive, revived or still inside the cooling-off, 2 refused by a gate (reported to the
-resolver), 3 undecidable
+Exit status: 0 alive or revived, 2 refused by a gate (reported to the resolver), 3 undecidable
 or an action did not take effect.
 """
 from __future__ import annotations
@@ -32,15 +32,14 @@ from . import revive_boundary as b
 
 STATE = Path('/var/lib/mishe-containment')
 GUARD = '/usr/local/lib/mishe-containment/guard.py'
-COOLING_SECONDS = 600
-SAME_REASON_SECONDS = 3 * 3600
-MAX_COOLING_SECONDS = 3600
 DAY = 24 * 3600
 MAX_RESTORES_PER_DAY = 24
 # Failed units revive may reset: those that stop the plant running at all. A producer or detector that fails on
 # purpose (its RED exit code is a systemd failure) is evidence and is throttled by the host start limit; resetting
-# it would erase that evidence every few minutes and its rate counter with it.
-RESETTABLE = ('wake-path', 'wake-service', 'timer', 'plant-scope')
+# it would erase that evidence every few minutes and its rate counter with it. A failure-report unit is the
+# exception among services: it carries no verdict, only that another unit's report was killed (2026-12-12 06:28Z:
+# the containment trip SIGKILLed 104 queued reports; they sat failed while the signal they serve went stale).
+RESETTABLE = ('wake-path', 'wake-service', 'timer', 'plant-scope', 'failure-report')
 HEALTHY_STATES = ('NORMAL', 'READY')   # READY is the armed state of a guard configured without life support
 # The guard stops every unit in its inventory on a trip (`stop` in host_containment.py) and records nothing about which
 # were running. Revive therefore keeps its own sample: the inventory units active on each healthy pass, and the set
@@ -339,14 +338,10 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
         r.say('UNDECIDABLE: the latch has no readable trip time')
         return False
     restores = h.archived_restores()
-    repeats = [t for t, why in restores if why == reason and now - t < SAME_REASON_SECONDS]
-    cooling = min(COOLING_SECONDS * 2 ** len(repeats), MAX_COOLING_SECONDS)
+    repeats = [t for t, why in restores if why == reason and now - t < 3 * 3600]
     if repeats:
         r.say(f'repeating fault: {len(repeats)} restore(s) for this reason ("{reason}") in the last 3 h; '
               'its cause is still open')
-    if auto and now - at < cooling:
-        r.say(f'waiting: the trip is {int(now - at)} s old; unattended restore starts at {cooling} s')
-        return False
     code, out, _ = h.run([sys.executable, str(h.repo / 'checks/restore-readiness.py'), '--json'], timeout=90)
     readiness = b.decode_json(out)
     if not isinstance(readiness, dict) or not readiness.get('stability_satisfied'):
@@ -384,7 +379,7 @@ def restore_latch(h: Host, p: Probe, r: Result, *, auto: bool, dry_run: bool, di
             check('restore-readiness stability >= 120 s', '>=120', readiness.get('continuous_healthy_seconds'), True),
             check('no emergency latch', False, p.emergency, not p.emergency),
             check('caller outside /mishe.slice', True, True, True),
-            check('same-reason backoff', f'{cooling} s when unattended', int(now - at), not auto or now - at >= cooling)],
+            check('trip age recorded (no cooldown)', 'any', int(now - at), True)],
     }
     h.write(evidence, b.dumps(document) + '\n')
     # The installed guard clears a latch by `restore --evidence` only while life support is configured;

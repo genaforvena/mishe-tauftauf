@@ -16,7 +16,7 @@ def arguments(argv=None):
     parser.add_argument('--home', required=True, type=Path)
     parser.add_argument('--repo', required=True, type=Path)
     parser.add_argument('--dry-run', action='store_true', help='probe and plan; change nothing')
-    parser.add_argument('--auto', action='store_true', help='unattended (timer) use: also requires the trip to be at least 10 minutes old')
+    parser.add_argument('--auto', action='store_true', help='unattended (timer) use: revive as soon as the guard readiness gate passes (no trip-age cooldown)')
     parser.add_argument('--diagnosis', default='', help='what is known about the cause of the trip; recorded in the restore evidence')
     return parser.parse_args(argv)
 
@@ -154,6 +154,9 @@ def unit_kind(name: str, description: str = '') -> str:
         return 'wake-service'
     if name.startswith('mishe-') and name.endswith('.timer'):
         return 'timer'
+    if name.startswith('mishe-failed@') and name.endswith('.service'):
+        # A failure report, not a unit with a verdict of its own: it exists only to record another unit's failure.
+        return 'failure-report'
     if name.startswith('mishe-') and name.endswith('.service'):
         return 'service'
     if name.startswith('run-') and name.endswith('.scope') and 'plant_boot' in description:

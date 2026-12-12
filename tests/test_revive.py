@@ -13,6 +13,7 @@ UNITS = ('mishe-wake-health.path loaded inactive dead Mishe wake triggers\n'
          'mishe-wake-genome.path loaded active waiting Mishe wake triggers\n'
          'mishe-producer-dispatch.service loaded failed failed Mishe producer dispatch\n'
          'mishe-wake@genome.service loaded failed failed Mishe wake genome\n'
+         'mishe-failed@mishe-wake@docs.service.service loaded failed failed Mishe failure report for mishe-wake@docs.service\n'
          'run-r1.scope loaded failed failed /x/python -m mishe_tauftauf.plant_boot inner\n')
 
 
@@ -119,6 +120,8 @@ def test_a_trip_is_restored_then_the_plant_is_revived(tmp_path):
     assert ['systemctl', '--user', 'start', 'mishe-wake-health.path'] in h.calls
     assert ['systemctl', '--user', 'reset-failed', 'mishe-wake@genome.service'] in h.calls
     assert ['systemctl', '--user', 'reset-failed', 'mishe-producer-dispatch.service'] not in h.calls   # detector failures stay
+    # A killed failure report carries no verdict: it is reset like a wake, not kept as evidence.
+    assert ['systemctl', '--user', 'reset-failed', 'mishe-failed@mishe-wake@docs.service.service'] in h.calls
     assert ['systemctl', '--user', 'restart', 'plant-mishe-ui.service'] in h.calls
     evidence = next(v for k, v in h.files.items() if k.endswith('-revive.json'))
     doc = json.loads(evidence)
@@ -159,23 +162,16 @@ def test_ready_is_a_healthy_guard_state_and_an_odd_state_is_left_alone(tmp_path)
     assert 'waiting for it to settle' in ' '.join(r.lines) and not acted(settling)
 
 
-@pytest.mark.parametrize('repeats, wait', [(0, 600), (1, 1200), (2, 2400), (3, 3600), (9, 3600)])
-def test_a_repeating_trip_backs_off_but_is_never_left_down(tmp_path, repeats, wait):
+@pytest.mark.parametrize('repeats', [0, 1, 3, 9])
+def test_a_young_trip_revives_on_readiness_alone_but_repeats_are_reported(tmp_path, repeats):
+    # Crash-only (2026-12-11): no trip-age cooldown. A 1 s-old trip whose
+    # readiness gate passes revives unattended; repeats are reported, and
+    # the daily restore budget (not age) is what stops a loop.
     restores = [(NOW - 1000 * (i + 1), 'cgroup OOM') for i in range(repeats)]
-    early = Fake(tmp_path, latch=dict(LATCH, at=NOW - wait + 1), restores=restores)
-    r = revive.run(early, auto=True)
-    assert r.code == 0 and f'starts at {wait} s' in ' '.join(r.lines) and not any(c[:1] == ['sudo'] for c in early.calls)
-    due = Fake(tmp_path, latch=dict(LATCH, at=NOW - wait), restores=restores)
-    r = revive.run(due, auto=True)
-    assert r.code == 0 and str(STATE / 'tripped') not in due.files
+    h = Fake(tmp_path, latch=dict(LATCH, at=NOW - 1), restores=restores)
+    r = revive.run(h, auto=True)
+    assert r.code == 0 and str(STATE / 'tripped') not in h.files
     assert (f'{repeats} restore(s) for this reason' in ' '.join(r.lines)) is bool(repeats)
-
-
-def test_unattended_use_waits_out_the_cooling_off(tmp_path):
-    young = Fake(tmp_path, latch=dict(LATCH, at=NOW - 120))
-    r = revive.run(young, auto=True)
-    assert r.code == 0 and 'waiting' in ' '.join(r.lines) and not any(c[:1] == ['sudo'] for c in young.calls)
-    assert revive.run(Fake(tmp_path, latch=dict(LATCH, at=NOW - 120)), auto=False).code == 0
 
 
 def test_a_failed_restore_is_reported_not_hidden(tmp_path):
@@ -210,6 +206,7 @@ def test_boundary_decoders_never_trust_malformed_input():
     assert b.restore_archive('tripped-latest.json', '{"reason": "x"}') is None
     assert b.unit_kind('mishe-wake-docs.path') == 'wake-path' and b.unit_kind('run-x.scope') == 'other'
     assert b.unit_kind('mishe-wake@docs.service') == 'wake-service' and b.unit_kind('mishe-producer-x.service') == 'service'
+    assert b.unit_kind('mishe-failed@mishe-wake@docs.service.service') == 'failure-report'
     assert b.unit_rows('a.service loaded failed failed Some thing\nshort\n') == [('a.service', 'failed', 'failed', 'Some thing')]
     assert b.unit_condition_results('Id=a.service\nConditionResult=no\nId=b.service\nConditionResult=yes\n') == {
         'a.service': False, 'b.service': True,
