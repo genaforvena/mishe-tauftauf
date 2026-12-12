@@ -280,6 +280,56 @@ def test_the_scope_of_a_body_is_read_per_line():
     assert "Checked on 11 November" not in scope[0]
 
 
+# The retired repository's frozen tree, as the check's own self-test fixture
+# states it.  A test that narrows RETIRED_SCOPE needs a live reading to
+# compare a scoped figure against.
+RETIRED_TREE = {name["value"]: 0 for name in check.REGISTRY if name.get("retired")}
+RETIRED_TREE.update({
+    "retired_reviews_entries": 377,
+    "retired_reviews_markdown": 376,
+})
+
+
+def test_a_bare_retired_word_does_not_scope_a_figure_to_the_retired_tree():
+    """'registered or retired' is about signal names, not the retired repository.
+
+    Mutation caught: restoring the bare ``\\bretired\\b`` in RETIRED_SCOPE.
+    The live corpus carries this exact shape (article 5244910): the sentence
+    is about a signal being retired, the next sentence states the registry's
+    entry count, and the generic "N entries" pattern then compared 293 with
+    the frozen tree's 377 and read the whole lane RED on a figure that was
+    never about that tree.
+    """
+    body = ("It changes when a signal is registered or retired, which is rare: "
+            "the registry held 293 entries and stayed put for hours.\n")
+    failures, undecidable = check.check(
+        {"1": body}, {"retired_tree": RETIRED_TREE}, today=CORPUS_DATE)
+    assert failures == []
+    assert undecidable == []
+
+
+def test_a_retired_repository_figure_is_still_checked():
+    """The narrow scope keeps the figures that do name the tree a claim.
+
+    Mutation caught: narrowing RETIRED_SCOPE so far that the corpus's own
+    wording ("the retired repository carries 377 files under docs/reviews/")
+    no longer scopes the rule, which would silently retire every retired-tree
+    check.
+    """
+    for scope in ("At `d67bd016` the retired repository carries",
+                  "Against the retired fleet, the repository carries",
+                  "I ran this against the commit that retired it: it carries",
+                  "In the retired checkout it carries"):
+        body = scope + " 377 files under `docs/reviews/`.\n"
+        failures, undecidable = check.check(
+            {"1": body},
+            {"retired_tree": dict(RETIRED_TREE, retired_reviews_entries=376)},
+            today=CORPUS_DATE)
+        assert undecidable == [], scope
+        assert len(failures) == 1, scope
+        assert "the retired repository reads 376" in failures[0]
+
+
 def test_the_self_test_passes():
     """The check's own controlled failure runs and passes."""
     assert check._self_test() == 0

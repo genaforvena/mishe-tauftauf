@@ -162,7 +162,9 @@ for _tens_name, _tens in (("sixty", 60), ("seventy", 70), ("eighty", 80), ("nine
 """Number words the posts use for the figures they state (up to ninety-nine)."""
 
 RETIRED_SCOPE = re.compile(
-    r"\bretired\b|d67bd016|lte-workstation", re.I)
+    r"\bretired\s+(?:repo(?:sitory)?|fleet|checkout|tree|workstation|reviews?)\b"
+    r"|\bcommit that retired it\b"
+    r"|d67bd016|lte-workstation", re.I)
 """How a body says it is talking about the retired repository.
 
 A figure about a tree that has stopped moving is only a retired-repository
@@ -170,6 +172,16 @@ figure when the sentence, its clause, or the paragraph or section around it
 names that tree.  Without this bound the rule would read any "N files under
 `docs/reviews/`" anywhere in the corpus as a claim about a tree no post is
 discussing -- the same overreach that made the broad hex rule cry wolf.
+
+The bare word "retired" is not enough to name the tree.  Measured on the
+320 published bodies (2026-12-12), it scoped 33 figures, of which one was
+false: article 5244910 said "It changes when a signal is registered or
+retired" about signal names, and the generic "N entries" pattern then read
+the next sentence's registry count (293) as a `docs/reviews` count against
+the frozen tree (377).  The corpus names the tree as "the retired
+repository", "the retired fleet", "the commit that retired it" or the
+commit itself (`d67bd016`); with those wordings 32 of the 33 stay scoped and
+no figure that was unscoped becomes scoped.
 """
 
 REGISTRY = (
