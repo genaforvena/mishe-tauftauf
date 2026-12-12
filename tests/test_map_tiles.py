@@ -2286,6 +2286,41 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     assert "router-station UNKNOWN (no rows)" in line
 
 
+def test_vantage_names_an_interior_hole_in_a_dense_poll_stream(tmp_path):
+    # The live outage shape (2026-12-12 18:30-18:41Z): regular router polls, two
+    # failed reads, so a long uncovered run sits between polls. Coverage is under
+    # 90% and the run is past the ordinary race, so the hole is named with where
+    # it ended instead of the median.
+    t = NOW.timestamp()
+    rows = [_rssi_row(t - 2000, 30, 100), _rssi_row(t - 1664, 30, 100),
+            _rssi_row(t - 1328, 30, 100), _rssi_row(t - 992, 30, 100),
+            _rssi_row(t - 60, 30, 100)]
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "router-station" in line
+    assert ", hole 10 min to " in line
+    assert "median" not in line.split("router-station")[1]
+
+
+def test_vantage_does_not_name_a_hole_in_a_sparse_history(tmp_path):
+    # Two rows an hour apart are a thin history, not an outage: the uncovered run
+    # is real but the stream is not a poll stream, so the median stays.
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 1200, 20, 200), _rssi_row(t - 60, 20, 200)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "hole" not in line
+    assert "median 3 min" in line
+
+
+def test_longest_hole_ignores_window_edges():
+    t = 100000.0
+    # one source mid-window: the start edge gap is not an outage
+    assert mt._longest_hole([t - 1800], 330, t) is None
+    # two sources with a 500 s interior gap
+    assert mt._longest_hole([t - 1800, t - 970], 330, t) == (500, t - 970)
+    assert mt._longest_hole([], 330, t) is None
+
+
 def test_model_from_site_adds_vantage_line(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 25, 150)])

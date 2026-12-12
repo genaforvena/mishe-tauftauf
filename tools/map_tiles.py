@@ -402,6 +402,39 @@ def _fresh_coverage(sources, bound_s, now_s, window_s=RSSI_COVERAGE_WINDOW_S):
         return None
     return covered / window_s
 
+
+def _longest_hole(sources, bound_s, now_s, window_s=RSSI_COVERAGE_WINDOW_S):
+    """Longest uncovered run between polls in the trailing window, as (seconds, end_s).
+
+    The same merged [source, source+bound) intervals as _fresh_coverage, read as
+    the gaps between them. None when nothing is uncovered, no source reaches
+    the window, or the only uncovered runs are at the window's edges (an empty
+    or thin history is not an outage: there is no poll stream to measure a gap
+    in).
+    """
+    start = now_s - window_s
+    spans = []
+    for src in sorted(sources):
+        lo = max(src, start)
+        hi = min(src + bound_s, now_s)
+        if hi <= lo:
+            continue
+        if spans and lo <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], hi)
+        else:
+            spans.append([lo, hi])
+    if not spans:
+        return None
+    hole, hole_end = 0.0, None
+    for (_, prev_hi), (lo, _) in zip(spans, spans[1:]):
+        if lo - prev_hi > hole:
+            hole, hole_end = lo - prev_hi, lo
+    # The edges are excluded: a window that starts mid-gap or a newest poll
+    # already past its bound says the stream is thin here, not that it went
+    # silent between polls. The interior gap is the outage shape.
+    return (hole, hole_end) if hole > 0 else None
+
+
 def vantage_freshness_clause(site, now, window_s=None):
     """Name which RSSI vantage is stale, from rssi-history.jsonl; fail closed.
 
@@ -518,12 +551,32 @@ def vantage_freshness_clause(site, now, window_s=None):
                 # source younger than the bound covered); the poll share and
                 # median follow as the poll-time view.
                 fresh = sum(1 for a in ages if a < bound)
-                cov = _fresh_coverage(sources.get(v, ()), bound, now_s)
+                srcs = sources.get(v, ())
+                cov = _fresh_coverage(srcs, bound, now_s)
                 share = "%s %s (%ds bound): %d%% last hour, %d%% fresh" % (
                     v, current, bound, int(100 * (cov or 0.0)), 100 * fresh // total)
                 if missing.get(v):
                     share += " (%d no age)" % missing[v]
-                share += ", median %s" % _age_text(statistics.median(ages))
+                # A hole is only named when the poll stream is a regular poll
+                # stream (median gap at most two bounds) and the uncovered run
+                # is well past the ordinary race: a poll every ~336 s against a
+                # 330 s bound leaves a ~6 s hole between polls, while two
+                # missed polls leave ~2 bounds uncovered. A sparse history (two
+                # rows an hour apart) is thinness, not an outage, and naming its
+                # gap pushed the worst fixture to 3 rows (2026-12-12 18:53Z,
+                # reverted). The live outage shape: 81% coverage, a 634 s run
+                # after two failed router reads and a 964 s source gap.
+                hole = _longest_hole(srcs, bound, now_s)
+                ordered = sorted(srcs)
+                gaps = sorted(b - a for a, b in zip(ordered[:-1], ordered[1:]))
+                dense = len(gaps) >= 2 and statistics.median(gaps) <= 2 * bound
+                if (hole is not None and dense and (cov or 0.0) < 0.9
+                        and hole[0] >= 1.5 * bound):
+                    end = datetime.datetime.fromtimestamp(
+                        hole[1], datetime.timezone.utc).strftime("%H:%MZ")
+                    share += ", hole %s to %s" % (_age_text(hole[0]), end)
+                else:
+                    share += ", median %s" % _age_text(statistics.median(ages))
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 
