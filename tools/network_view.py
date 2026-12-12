@@ -3074,8 +3074,17 @@ _CUT_RANK = (
 
 
 def _cut_label(row):
-    """The short name of a cuttable row, for the pane's cut note."""
-    return row.split()[0]
+    """The short name of a cuttable row, for the pane's cut note.
+
+    The longest matching rank prefix, so "ROUTER LOAD" and "UPLINK RATE" are
+    not both shown as "ROUTER"/"UPLINK" beside the plain counters.
+    """
+    best = ""
+    for group in _CUT_RANK:
+        for prefix in group:
+            if row.startswith(prefix) and len(prefix) > len(best):
+                best = prefix
+    return best.strip() if best else row.split()[0]
 
 def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     """Fit one frame to the pane: wrap long lines, then shrink expendable detail.
