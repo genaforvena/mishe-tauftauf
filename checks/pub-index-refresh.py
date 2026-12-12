@@ -177,8 +177,17 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
             end += 1
         while end < len(body) and body[end].startswith("- "):
             end += 1
+        # The old block kept the blank lines after the list and added one, so
+        # every rebuild grew the page by a line.
+        rest = body[end:]
+        blanks = 0
+        while blanks < len(rest) and not rest[blanks].strip():
+            blanks += 1
+        # Keep the separator: the history after the list sits under a run of
+        # blank lines, and one blank line would glue it to the list.
+        gap = [""] * blanks if blanks >= 2 else [""]
         body = (body[:start] + [""] + conversation_lines(published, threads)
-                + [""] + body[end:])
+                + gap + rest[blanks:])
     text = "\n".join(body) + ("\n" if page.endswith("\n") else "")
     line = notice(
         len(published), len({a.get("title") for a in published}),
@@ -188,7 +197,10 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
         end = text.index("\n---\n") + len("\n---\n")
         return text[:end] + "\n" + line + "\n\n" + text[end:], len(missing)
     # The API returns the body without front matter: the notice goes first.
-    return line + "\n\n" + text, len(missing)
+    # The live body starts with its own blank line after the front matter, so
+    # prepending "\n\n" left two blank lines between this notice and the
+    # previous one on every rebuild; one blank line separates them.
+    return line + "\n\n" + text.lstrip("\n"), len(missing)
 
 
 def _self_test() -> int:
@@ -228,6 +240,10 @@ def _self_test() -> int:
         "- [One](https://dev.to/u/one) — 2 reader comments" in text,
         text.index("[Two](https://dev.to/u/two) — 5")
         < text.index("[One](https://dev.to/u/one) — 2"),
+        # The API body starts with a blank line after the front matter; the
+        # new notice must not leave two blank lines above the previous one.
+        "\n\n\n> **Correction" not in rebuild("\n" + page, articles, counts,
+                                            "2026-01-05", threads)[0],
     ]
     untouched, _ = rebuild(page, articles, counts, "2026-01-05")
     checks.append(page.split("**Conversations")[1]
