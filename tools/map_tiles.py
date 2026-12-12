@@ -466,14 +466,6 @@ def vantage_freshness_clause(site, now, window_s=None):
     return prefix + ": " + "; ".join(parts)
 
 
-def _age_text(seconds):
-    """One age in the vantages line's bands; minutes are rounded, never shown as 0."""
-    if seconds < 90:
-        return "%.0f s" % seconds
-    if seconds < 3600:
-        return "%.0f min" % max(1, round(seconds / 60))
-    return "%.1fh" % (seconds / 3600)
-
 def phone_outage_line(site, now):
     """Describe the shape of phone unavailability: blocks, not a daily dip.
 
