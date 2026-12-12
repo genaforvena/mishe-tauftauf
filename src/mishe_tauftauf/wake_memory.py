@@ -185,8 +185,16 @@ class MemoryFloorGuard:
         self._thread: threading.Thread | None = None
 
     def start(self) -> "MemoryFloorGuard":
-        """Resolve the cgroup once and begin re-checking it until :meth:`stop`."""
+        """Resolve the cgroup, repair any revert already present, and guard until :meth:`stop`.
+
+        The immediate check matters: a ``daemon-reload`` that lands just before
+        the guard starts must not wait out the first poll interval, or a
+        detector with a shorter persistence window reports the unit below its
+        floor while the guard thread is merely sleeping (2026-12-12 18:44Z:
+        a reload storm held ``mishe-producer-wake-wait-stall`` at 1G for 3 s).
+        """
         self._path = memory_high_path(self.unit)
+        self.check()
         self._thread = threading.Thread(target=self._run, name=f"memory-floor:{self.unit}",
                                         daemon=True)
         self._thread.start()

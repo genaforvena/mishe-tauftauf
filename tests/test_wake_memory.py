@@ -178,6 +178,22 @@ def test_the_guard_repairs_while_the_unit_runs(monkeypatch, tmp_path):
         guard.stop()
     assert guard.repaired >= 1
 
+def test_the_guard_repairs_a_revert_that_predates_its_start(monkeypatch, tmp_path):
+    """A reload landing just before `start` must not wait out the first poll.
+
+    The detector's persistence window (3 s) is only just above the guard's
+    poll (2 s); a revert present before the thread starts would otherwise sit
+    unrepaired for a full interval and trip the detector (2026-12-12 18:44Z).
+    """
+    fake = FakeCgroup(tmp_path, memory_high="1073741824")
+    install(monkeypatch, fake)
+    guard = wake_memory.MemoryFloorGuard("mishe-wake@health.service", interval=60.0).start()
+    try:
+        assert fake.high() == str(FLOOR)
+        assert (guard.reverts, guard.repaired, guard.failed) == (1, 1, 0)
+    finally:
+        guard.stop()
+
 
 def test_the_guard_record_is_added_to_the_evidence_not_replacing_it(tmp_path):
     path = tmp_path / "wake.memory.json"
