@@ -17,18 +17,19 @@ The interval is GREEN only when:
 A missing field (an unreadable /proc reading at sample time) is UNKNOWN, never GREEN.
 A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
 
-The limits bite differently, and the retained series says so: over the 161 samples
-of 2026-12-12 13:39-19:43Z, MemAvailable never fell below 17.5 GB (median 22), yet
-memory PSI reached 10 or more in 28 samples. Replaying the file from each sample
-in turn: 160 windows, of which 21 were GREEN, 77 RED on IO PSI, 51 RED on memory
-PSI, none RED on MemAvailable and 12 UNKNOWN. Re-measured over the same file,
-the longest continuous clear stretch is 5128 s for IO (15:28-16:53Z) and 6224 s
-for memory (14:32-16:16Z), and a 10-minute window was GREEN in only 68 of 160
-replays: this is a persistently busy host, not a rare spike. A memory-PSI RED
-with tens of GB free is reclaim/IO pressure under a cgroup `MemoryHigh` (what
-`host-load-headroom` labels "pressure-only"), not host exhaustion; this check
-keeps it RED because the 2026-12-11 Qwen4 retry reached 10.05 with only 3.9 GB
-available and the gate exists to protect that load.
+The limits bite differently, and the retained series says so. Replayed over the
+six hours kept on 2026-12-12 evening, MemAvailable never fell below 17.4 GB
+(median 22), yet memory PSI reached 10 in about a sixth of the samples and IO PSI
+exceeded 15 in about an eighth. Replaying the file from each sample in turn, most
+windows were RED on IO PSI or on memory PSI, none on MemAvailable, and only about
+an eighth were GREEN; the longest continuous clear stretch was roughly 1.5 h for
+IO and 1.7 h for memory, and even a 10-minute window was GREEN in under half the
+replays. The exact counts drift with the rolling file, so judge a fresh replay
+rather than trusting a number here: this is a persistently busy host, not a rare
+spike. A memory-PSI RED with tens of GB free is reclaim/IO pressure under a
+cgroup `MemoryHigh` (what `host-load-headroom` labels "pressure-only"), not host
+exhaustion; this check keeps it RED because the 2026-12-11 Qwen4 retry reached
+10.05 with only 3.9 GB available and the gate exists to protect that load.
 
 Exit status:
   0  a complete below-threshold interval of WINDOW_S is retained
