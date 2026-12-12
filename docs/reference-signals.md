@@ -37,7 +37,8 @@ The built-in signals are easy to misread from their names alone:
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
   not the reclaim trigger. When releases alone breach the ceiling, the RED reason names the dirty spare releases beyond keep=8 that refuse removal
-  instead of claiming the tree was pruned; only a clean spare set reads "pruned beyond keep=8". An unreadable disk or size makes it UNKNOWN, never GREEN.
+  instead of claiming the tree was pruned; only a clean spare set reads "pruned beyond keep=8".
+  An unreadable disk or size makes it UNKNOWN, never GREEN.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
