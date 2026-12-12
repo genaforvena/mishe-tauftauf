@@ -44,7 +44,7 @@ Common to all producer units: `Type=oneshot`, `KillMode=control-group`, `MemoryH
 | Unit | ExecStart (abridged) | Timer | TimeoutStart / Stop | Duty (`duties.json`) |
 |---|---|---|---|---|
 | `mishe-producer-dispatch` | `python3 -m mishe_tauftauf produce dispatch` | 60 s | 1 min / 1 min 30 s | `duties.json:18-23` (every 60, timeout 30, max_age 300) |
-| `mishe-producer-readings` | `signal run readings --timeout 300 -- … discover scan` | 600 s | 5 min 30 s / 1 min 30 s | `duties.json:197-212` (every 600, timeout 300, max_age 900) |
+| `mishe-producer-readings` | `signal run readings --timeout 300 -- … discover scan` | 600 s | 5 min 30 s / 1 min 30 s | `duties.json:863-883` (every 600, timeout 600, max_age 1320; timeout and max_age raised by `f7a678895`, 2026-12-05) |
 | `mishe-producer-observer-checks` | `signal run observer-checks --timeout 900 -- /usr/bin/python3 …/checks-runner/observer-checks.py --once` | 900 s | 15 min 30 s / 1 min 30 s | `duties.json:93-108` (every 900, timeout 900, max_age 2700) |
 | `mishe-producer-host-capacity` | `signal run host-capacity -- producers/host-capacity.sh` | 120 s | 1 min 30 s / 1 min 30 s | `duties.json:168-173` (every 120, timeout 60) |
 | `mishe-producer-budget` | `signal run budget` → `producers/budget.sh` | 600 s | — | `duties.json:154-159` (every 600, timeout 300) |
@@ -1906,8 +1906,8 @@ reading, not another small program. The cheaper lever is S2.3 (cadence 600 s →
 the strong path (deterministic activation, revert and reapply, plus a fresh
 review after delivery) and needs one measurement first — how fast the readings'
 inputs actually change, so that a longer interval does not age a reading into
-UNKNOWN. `readings` is registered `every=600, timeout=300, max_age=900`, so
-600+300 already equals the bound; any larger `every` has to raise `max_age` with
+UNKNOWN. `readings` is registered `every=600, timeout=600, max_age=1320`; 600+600 leaves
+120 s under the bound, so any `every` up to 720 keeps that slack and a larger one has to raise `max_age` with
 it, which changes what subscribers may treat as fresh.
 
 **The site-local install record.** It said "Not yet consumed by a live caller"
@@ -1961,7 +1961,8 @@ change was made.** Limits: 1200 s bounds the loss from above (900 s loses less);
 the test counts any word ever seen, so a lost word can be a single
 low-consequence 10-minute excursion; the series is 24 h, so how often the
 excursions occur is not settled by it. Separately the registration has no slack —
-`every + timeout = 600 + 300` equals `max_age` 900 exactly — so any larger
+`every + timeout = 600 + 600` leaves 120 s under `max_age` 1320 (the 300/900 pair this
+paragraph was first written from had no slack at all; `f7a678895` raised both on 2026-12-05) — so any larger
 `every` must either raise `max_age`, widening what `readings` subscribers may
 treat as fresh, or open a periodic UNKNOWN window one run long.
 
