@@ -2730,3 +2730,33 @@ detector (`components` duty) sees the new pointer on its next 900 s run.
 
 Next seam: the per-reference `fstatat` cost (10.138-10.140 refuted its
 cheap replacements) under a quiet-host profile.
+
+### 10.151 The covering index is live and the per-reference stat is the whole syscall cost (2026-12-12)
+
+Re-profiled after 10.150 made the covering index live, to see what the next seam
+actually is in the bytes that run. Installed `mishe-role-view` `0e4595e2`
+(source = pin `d208cbd4`), the immutable snapshot
+(`/mnt/mishe-scratch/rust-plan-ab-20261212/tape-chat.log`) against the live
+site home, one warm run then `strace -c -f`:
+
+- Warm: `verify_ns` 2.07 s, fold 0.28 s, digest 0.84 ms.
+- `strace -c` (times inflated by the tracer; counts exact): 209,586 syscalls,
+  0.781 s total syscall time, `newfstatat` 199,070 calls = 93.85% (0.733 s),
+  `pread64` 5,290 (0.009 s), `read` 4,386 (the tape in 64 KiB chunks), `fstat`
+  639, `openat` 10.
+
+Against 10.138's pre-index trace (198,922 stats 0.639 s, 129,972 preads
+0.439 s) the store over-read is gone: preads fell ~25x and the stat is now
+essentially all of the syscall cost. This confirms the index in the live path
+and places the seam where 10.140 left it: the per-reference stat is the
+in-place-rewrite detector, and verifying every entry (pruned ones included) is
+pinned by `tests/test_feed.py:288,297`.
+
+Side finding from the retained history (600 samples, no new run): the
+`digest_pair` diagnostic's 15 pairs are all same-bytes pairs under two older
+records digests (`49104857`, `f446a233`), and the largest gap is 23.0% on the
+same bytes an hour apart (senses 04:58Z 1.017 -> 06:00Z 1.321 user-s at cpu/io
+PSI 0.5); the median is 8.1%. The 20% bar is therefore below the same-bytes
+run-to-run noise, so an "open" digest pair is not by itself a regression
+signal, and the current digest (`fbbd110c`) has no pair yet. Evidence:
+`SITE_HOME/artifacts/rust-plan-20261107/profile-20261212b/`.
