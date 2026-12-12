@@ -796,6 +796,10 @@ it from the retained result file. The adopted router-station
 result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
 
+The same form covers a vantage whose study has no usable AUC: it reads
+`UNKNOWN (router-station) too few joined buckets`, not a bare reason that reads
+as if the whole signal had no evidence.
+
 The `measured N s ago` part of that line is the vector's real age. The Redmi10 stamps rows with a clock that runs about 150 s behind the host, so the
 map subtracts the lag measured by `rssi-table.json` and prints the phone-stamp offset and raw stamp age beside the corrected age. The SVG footer
 prints the same numbers. Without a usable lag, or when the corrected age passes the 180 s limit, the vector reads `UNKNOWN` with the reason; a raw
