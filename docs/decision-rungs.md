@@ -346,7 +346,9 @@ gate signal. `wake-gate-live.jsonl` has no producer.
 
 The same file carries `blocked` rows, which are not gate decisions: a start that ran but was
 sent back because it reused the key of another role's dispatch still open to reconcile writes one with the blocking
-role as `owner` (since 2026-12-12 an open record no longer bars every other role; it bars only its own role's next dispatch and any reuse of its key). The `blocked-starts` signal counts them per owner (see
+role as `owner` (since 2026-12-12 an open record no longer bars every
+other role; it bars only its own role's next dispatch and any reuse of its
+key). The `blocked-starts` signal counts them per owner (see
 [the built-in signals](reference-signals.md)); they show the peer starts a key clash cost, not evidence for or against gating.
 
 Gating signal and inbox wakes was measured and closed on 2026-11-19. Over 1,611 clean yielded starts, 170 of 562 signal wakes changed (30.2%), and no
