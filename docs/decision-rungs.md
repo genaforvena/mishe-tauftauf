@@ -475,8 +475,8 @@ escalation has no label of its own, so its group names the label a mind settled 
 `escalate:unsettled` while none has; the settled groups remain small (2026-12-11: `dispatch-path` 2 of 6
 followed, `ordinary` 3 of 29, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 312 unsettled,
 so they are read as a growing sample, never as the rung's rate. Read 2026-12-11 over scored rows,
-`system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349);
-the pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -2.76 over
+`system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349).
+The pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -2.76 over
 2,233 scored rows (2026-12-12, `rules.rung_strata` in the live report): the model's rows were
 followed *less* than a path rule's rows of the same path count. That sign holds at every bucket
 cut tried (`z` -2.42 to -2.76), with any one stratum dropped (-2.13 to -3.03) and within the

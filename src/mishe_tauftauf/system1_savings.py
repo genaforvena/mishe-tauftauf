@@ -637,7 +637,7 @@ def _json_lines_with_torn(path: Path) -> list:
 
 
 
-def _rung_strata(outcomes: dict[str, dict[str, int]]) -> dict:
+def _rung_strata(outcomes: dict[int, dict[str, int]]) -> dict:
     """Pooled ``system1`` versus ``system0`` follow rate, stratified by changed-path count.
 
     The fix/revert proxy needs a later fix on the same paths, so a commit touching more
