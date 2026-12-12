@@ -962,8 +962,9 @@ A cell carrying one of those fields with a non-numeric value is malformed eviden
 one: the whole line reads `UNKNOWN (malformed night hour cell)` rather than reporting the other
 hours as if the artifact were sound.
 The next line, `learned Brier (bedroom)`, names the accuracy gate the count line cannot fit: it
-prints the artifact's held-out Brier score against the hand-set one (`learned Brier (bedroom):
-0.287 vs hand-set 0.244 — learned less accurate, hand-set kept`), so a reader can see that
+prints the artifact's held-out Brier score against the hand-set one, and against the night base
+rate when the artifact carries it (`learned Brier (bedroom):
+0.227 vs hand-set 0.222, night base 0.216 — learned less accurate, hand-set kept`), so a reader can see that
 clearing 20 days alone would not adopt a less accurate prior. Beating the hand-set constant is
 the adoption test, not proof of an hour shape: a flat per-hour prior can win on the room's level
 alone. The artifact also carries `brier_night_base`, the score of one night rate fitted per fold

@@ -138,7 +138,8 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   a bad night. One or two earlier nights are named instead of being called typical, and with none
   the line says `first night measured, no usual yet` rather than inventing a baseline.
 - `TUNNEL TRANSFER`: one 1 MB download through the tunnel and the same request bound to the WAN
-  interface, read-only on the router, at most once per 15 min per view process: `tunnel 0.48 MB/s
+  interface, read-only on the router, at most once per 15 min per view process (forced at most
+  every 3 min while the verdict is DOWN, below): `tunnel 0.48 MB/s
   vs direct 5.5 MB/s, tunnel 11x slower COLLAPSE`. It is the bulk counterpart of the handshake
   figures: a slow handshake with a healthy transfer is setup cost, while both slow means the
   tunnel carries little data. `COLLAPSE` appears when the tunnel is at least four times slower
