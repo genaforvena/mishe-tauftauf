@@ -656,6 +656,7 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         opened = store.stale_open_records()
         if opened and opened[0].role != role:
             _ledger_start(home, opened[0].role, starter)
+            wake_gate_log.record_blocked(home, role, opened[0].role, now=now)
             return WakeResult("blocked", f"{opened[0].role} has an open dispatch to reconcile first")
         mine = store.read(role)
         try:

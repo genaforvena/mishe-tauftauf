@@ -298,6 +298,46 @@ def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, s
     return "GREEN", ""
 
 
+
+def blocked_starts(home, *, now: float, window: float = 2 * 3600) -> tuple[str, str]:
+    """RED when a stale open record has held peers' wake starts, naming the owner.
+
+    A role whose dispatch is open and not running blocks every other role's start
+    (``wake.run_wake``).  The record's own age is already covered by the ``dispatch``
+    producer; what that cannot see is the cost to peers: starts that were consumed
+    and did no work.  The count comes from ``decision-log/wake-gate.jsonl``
+    (``blocked`` rows), which the wake writes before anything else, so a frozen
+    plant is visible without parsing journal text.  A role that failed to start
+    on a spent account keeps its record open and freezes its peers until its
+    budget or its resolver intervenes (finest-tunes trainer, 2026-12-12).
+    """
+    import json
+    store = DispatchStore(Path(home) / "dispatch")
+    owners = {record.role for record in store.stale_open_records()}
+    if not owners:
+        return "GREEN", ""
+    counts: dict[str, int] = {}
+    path = Path(home) / "decision-log" / "wake-gate.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "UNKNOWN", "decision-log/wake-gate.jsonl unreadable; cannot count blocked starts"
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("kind") != "blocked":
+            continue
+        ts, owner = row.get("ts"), row.get("owner")
+        if isinstance(ts, (int, float)) and now - ts <= window and owner in owners:
+            counts[owner] = counts.get(owner, 0) + 1
+    if not counts:
+        return "GREEN", ""
+    owner, n = max(counts.items(), key=lambda kv: kv[1])
+    return "RED", f"{owner} has an open dispatch and blocked {n} peer wake start(s) in the last {window / 3600:g} h"
+
+
 class ObservationFailed(RuntimeError):
     """The source could not tell; the signal is left to age to UNKNOWN."""
 
@@ -465,7 +505,8 @@ def disk_budget(home, *, now: float, **_):
     return budget.run(home, now=now)
 
 
-BUILTIN = {"disk-budget": disk_budget, "dispatch": dispatch, "ci": ci, "tape-lock": tape_lock, "delivery-requests": delivery_requests,
+BUILTIN = {"disk-budget": disk_budget, "dispatch": dispatch, "blocked-starts": blocked_starts, "ci": ci,
+           "tape-lock": tape_lock, "delivery-requests": delivery_requests,
            "memory-samples": memory_samples, "footprint": footprint, "repo-change": repo_change}
 
 

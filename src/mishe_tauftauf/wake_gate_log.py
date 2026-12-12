@@ -186,6 +186,19 @@ def record_start(home, role: str, key: str, *, snap, mail, now: float) -> None:
         return
 
 
+def record_blocked(home, role: str, owner: str, *, now: float) -> None:
+    """Append one row for a start the plant-wide barrier refused, naming the record's owner.
+
+    The start did happen: the unit ran, took the ledger record and was then sent to the
+    stale record's role instead of doing work (``wake.run_wake``).  Counting these rows
+    is how ``producers.blocked_starts`` sees that cost; never raises, like the other rows.
+    """
+    try:
+        _append(log_path(home), {"kind": "blocked", "role": role, "owner": owner, "ts": int(now)})
+    except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
+        return
+
+
 def record_end(home, role: str, key: str, *, state: str, detail: str) -> None:
     """Append the end row with the yield result when the engine left one. Never raises."""
     try:

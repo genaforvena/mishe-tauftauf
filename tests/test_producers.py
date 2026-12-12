@@ -133,6 +133,35 @@ def test_dispatch_bound_is_the_soft_deadline_when_the_route_cap_is_below_it(tmp_
     assert producers.dispatch(tmp_path, now=NOW)[0] == "RED"
 
 
+def test_blocked_starts_names_the_owner_of_a_stale_record(tmp_path):
+    # A role that keeps failing to start (spent account) leaves its record open and blocks
+    # every peer's start; the count comes from the wake-gate log, not from the record's age.
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    import json
+    assert producers.blocked_starts(tmp_path, now=NOW) == ("GREEN", "")
+    DispatchStore(tmp_path / "dispatch").write(
+        DispatchRecord(role="trainer", key="wake-trainer-1", state=UNKNOWN, detail="quota"))
+    log = tmp_path / "decision-log" / "wake-gate.jsonl"
+    log.parent.mkdir()
+    rows = [{"kind": "blocked", "role": "docs", "owner": "trainer", "ts": int(NOW - 60)},
+            {"kind": "blocked", "role": "novice", "owner": "trainer", "ts": int(NOW - 30)},
+            {"kind": "blocked", "role": "docs", "owner": "trainer", "ts": int(NOW - 3 * 3600)},  # old
+            {"kind": "blocked", "role": "docs", "owner": "oracle", "ts": int(NOW - 10)},           # not open
+            {"kind": "start", "role": "docs", "ts": int(NOW - 10)}]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    value, reason = producers.blocked_starts(tmp_path, now=NOW)
+    assert value == "RED" and "trainer" in reason and "2 peer wake start" in reason
+
+
+def test_blocked_starts_is_unknown_without_the_log(tmp_path):
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord, DispatchStore
+    DispatchStore(tmp_path / "dispatch").write(
+        DispatchRecord(role="trainer", key="wake-trainer-1", state=UNKNOWN, detail="quota"))
+    assert producers.blocked_starts(tmp_path, now=NOW)[0] == "UNKNOWN"
+
+
 def test_load_registers_declared_signals_and_returns_units_producers(home):
     (home / "producers.json").write_text(
         '[{"name":"egress","command":["/bin/true"],"every":300,"signal":{"max_age":900,"subscribers":["health"]}}]')

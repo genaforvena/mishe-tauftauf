@@ -568,6 +568,9 @@ def test_other_roles_open_dispatch_blocks_and_is_offered_first(home):
     result = go(home, "health", engine, started)
     assert result.outcome == "blocked" and engine.calls == []
     assert started == ["genome"]
+    rows = [json.loads(line) for line in (home / "decision-log" / "wake-gate.jsonl").read_text().splitlines()]
+    blocked = [r for r in rows if r.get("kind") == "blocked"]
+    assert blocked and blocked[-1]["role"] == "health" and blocked[-1]["owner"] == "genome"
 
 
 def test_one_wake_at_a_time_and_next_owed_role_starts_on_exit(home):
