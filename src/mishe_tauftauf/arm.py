@@ -68,8 +68,23 @@ def target(home) -> float | None:
 
 
 def _pending_timers(base: str) -> list[str]:
-    """Names of this plant's earlier next-due timers (stopping a timer leaves a running service alone)."""
-    return sorted(set(units.user_timer_names(f"{base}-*.timer") + [f"{base}.timer"]))
+    """Names of this plant's earlier next-due timers (stopping a timer leaves a running service alone).
+
+    Includes the legacy ``mishe-``-prefixed base for the same home tag when this plant's prefix
+    differs: timers armed by a pin that predates per-plant naming would otherwise keep firing
+    (and re-arming) old code under the main plant's namespace beside this plant's own timer
+    (tgft 2026-12-12: a ``mishe-next-due-<tgft-tag>-*`` timer pending on the old pin failed the
+    tgft promotion's future-consumer check and outlived every tgft-prefix re-arm).
+    """
+    bases = {base}
+    legacy = units.legacy_next_due_base(base)
+    if legacy:
+        bases.add(legacy)
+    names = set()
+    for b in bases:
+        names.update(units.user_timer_names(f"{b}-*.timer"))
+        names.add(f"{b}.timer")
+    return sorted(names)
 
 
 @contextmanager

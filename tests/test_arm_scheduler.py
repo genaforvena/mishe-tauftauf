@@ -547,6 +547,24 @@ def test_the_timer_base_carries_the_sites_own_prefix(tmp_path):
     (tmp_path / "plant.json").write_text('{"prefix": "mishe"}', encoding="utf-8")
     assert arm.timer_base(tmp_path).startswith("mishe-next-due-")
 
+def test_pending_timers_include_the_legacy_mishe_base_for_the_same_home_tag(monkeypatch):
+    """A pre-prefix pin armed ``mishe-next-due-<tgft-tag>-*``; the tgft arm must stop it.
+
+    tgft 2026-12-12: that legacy timer stayed pending on the old pin beside the tgft timer,
+    failed the promotion's future-consumer check, and rolled the pin back. The home tag is
+    the same, so the legacy base is this plant's own earlier scheduler, not a neighbour's.
+    """
+    calls = []
+    listed = {"tgft-next-due-63b3547b-*.timer": "tgft-next-due-63b3547b-aaa.timer loaded active waiting\n",
+              "mishe-next-due-63b3547b-*.timer": "mishe-next-due-63b3547b-bbb.timer loaded active waiting\n"}
+    def fake(args, **kw):
+        calls.append(args)
+        out = listed.get(args[-1], "")
+        return type("R", (), {"stdout": out, "returncode": 0, "stderr": ""})()
+    monkeypatch.setattr(arm.subprocess, "run", fake)
+    names = arm._pending_timers("tgft-next-due-63b3547b")
+    assert names == ["mishe-next-due-63b3547b-bbb.timer", "mishe-next-due-63b3547b.timer",
+                     "tgft-next-due-63b3547b-aaa.timer", "tgft-next-due-63b3547b.timer"]
 
 def test_an_unbound_site_keeps_the_main_plant_prefix(tmp_path):
     assert arm.timer_base(tmp_path).startswith("mishe-next-due-")

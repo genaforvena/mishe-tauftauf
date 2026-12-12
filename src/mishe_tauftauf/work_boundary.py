@@ -451,6 +451,12 @@ def invoke_arm_consumer(expected, *, deadline=None):
     if not any(Path(v).resolve() == wanted for v in pythonpath_entries(prop("Environment"))):
         raise ValueError("arm consumer does not use intended release")
     before = prop("ExecMainStartTimestampMonotonic")
+    # A failed arm start (start-limit-hit from the delivery's own repeated arm starts: tgft
+    # rollback probe 2026-12-12) would refuse this fresh invocation before it runs; arm is
+    # idempotent, so clear the failure latch first. Best-effort: a reset refusal must not
+    # mask the start's own outcome.
+    subprocess.run(["systemctl", "--user", "reset-failed", unit], capture_output=True,
+                   timeout=deadline_left(deadline, 10, "arm consumer reset"))
     subprocess.run(["systemctl", "--user", "start", unit], check=True, capture_output=True,
                    timeout=deadline_left(deadline, 60, "arm consumer start"))
     after = prop("ExecMainStartTimestampMonotonic")

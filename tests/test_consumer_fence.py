@@ -233,6 +233,35 @@ def test_inventory_skips_a_queued_release_review_retry(monkeypatch):
     monkeypatch.setattr(rp, 'config_paths', lambda home: [Path('/site/units/mishe-arm.service')])
     assert set(fence.inventory(Path('/site'))) == {'mishe-arm.service'}
 
+def test_inventory_enumerates_the_site_prefix_not_mishe(tmp_path, monkeypatch):
+    """A tgft promotion must judge tgft-* consumers, not the main plant's mishe-* units.
+
+    tgft deliver-run-225224 (2026-12-12): inventory's hardcoded ``mishe-*`` globs missed every
+    tgft consumer and kept a legacy ``mishe-next-due-<tgfthome>-*`` timer (old pin, pending)
+    whose ExecStart names the tgft home, failing the observe step and rolling the pin back.
+    """
+    from mishe_tauftauf import release_promotion as rp
+    home = tmp_path / 'site'
+    home.mkdir()
+    (home / 'plant.json').write_text('{"prefix": "tgft"}')
+    seen = []
+    rows = {
+        'tgft-arm.service': dict(FragmentPath='/site/units/tgft-arm.service',
+                                 ExecStart=_exec("-m mishe_tauftauf --home /site produce arm"),
+                                 Environment='PYTHONPATH=/site/runtime/current/src'),
+    }
+    def command(args):
+        seen.append(args)
+        if 'tgft-*.service' in args: return json.dumps([{'unit': 'tgft-arm.service'}])
+        if 'tgft-*.timer' in args: return json.dumps([])
+        return ''
+    monkeypatch.setattr(fence, 'command', command)
+    monkeypatch.setattr(fence, 'properties', lambda name: dict(rows[name]))
+    monkeypatch.setattr(rp, 'config_paths', lambda home: [Path('/site/units/tgft-arm.service')])
+    assert set(fence.inventory(home)) == {'tgft-arm.service'}
+    globs = [a for args in seen for a in args if a.endswith(("-*.service", "-*.timer"))]
+    assert globs and all(g.startswith('tgft-') for g in globs)
+
 
 def test_inventory_keeps_a_queued_consumer_with_blank_environment(monkeypatch):
     """field-review 2026-11-19: a queued target with missing Environment evidence must fail closed, not vanish.

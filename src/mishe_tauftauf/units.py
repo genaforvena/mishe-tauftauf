@@ -470,6 +470,17 @@ def user_timer_names(glob: str) -> list[str]:
         check=False, capture_output=True, text=True).stdout
     return [line.split()[0] for line in listed.splitlines() if line.strip()]
 
+def legacy_next_due_base(base: str) -> str | None:
+    """The pre-prefix ``mishe-next-due-<tag>`` base for ``base``'s home tag, or None.
+
+    Timers armed by a pin predating per-plant naming carry the main plant's prefix with this
+    home's tag. Decoded here (unit-name text) so callers need no string parsing of their own.
+    """
+    stem, sep, tag = base.rpartition("-next-due-")
+    if not sep or not tag or base.startswith("mishe-next-due-"):
+        return None
+    return f"mishe-next-due-{tag}"
+
 
 REVIEW_RETRY_UNIT_PREFIX = "mishe-release-review-retry-"
 """Unit-name prefix a failed release review's transient retry unit is started under."""

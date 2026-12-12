@@ -97,9 +97,11 @@ def pin_independent(row):
 def inventory(home, previous=None, deadline=None):
     from mishe_tauftauf import release_promotion as rp
     previous = previous or {}
+    from mishe_tauftauf.plant_lock import prefix_for
+    prefix = prefix_for(Path(home)) or 'mishe'
     owned = {str(p) for p in rp.config_paths(home) if p.suffix == '.service'}
-    rows = json.loads(_cmd(['systemctl', '--user', 'list-units', 'mishe-*.service', '--all', '--output=json', '--no-pager'], deadline=deadline))
-    timers = json.loads(_cmd(['systemctl', '--user', 'list-units', 'mishe-*.timer', '--state=active', '--output=json', '--no-pager'], deadline=deadline))
+    rows = json.loads(_cmd(['systemctl', '--user', 'list-units', f'{prefix}-*.service', '--all', '--output=json', '--no-pager'], deadline=deadline))
+    timers = json.loads(_cmd(['systemctl', '--user', 'list-units', f'{prefix}-*.timer', '--state=active', '--output=json', '--no-pager'], deadline=deadline))
     pending = set()
     for timer in timers:
         pending.update(_cmd(['systemctl', '--user', 'show', timer['unit'], '-p', 'Triggers', '--value'], deadline=deadline).split())
