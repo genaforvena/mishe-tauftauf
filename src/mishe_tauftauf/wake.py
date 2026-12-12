@@ -44,6 +44,7 @@ MODEL_WAIT_DETAIL = "no routed model available"
 # Recheck after the normal per-role start spacing. A running candidate can free a slot sooner, but
 # the next path/producer edge still performs the same read-only admission check.
 MODEL_WAIT_SECONDS = START_SPACING_SECONDS
+# Ceiling of a provider-stated quota reset, one day: the same bound the router trusts cooling to.
 QUOTA_WAIT_MAX_SECONDS = 86400.0
 QUOTA_WAIT_FALLBACK_SECONDS = 1800.0
 # Bound on one start request, enforced by a `timeout -s KILL` wrapper. The wrapper is a separate process,
@@ -98,13 +99,49 @@ def _arm_quota_wait(home, role: str, *, now: float, error: BaseException) -> Non
 
 def _defer_unavailable_engine(home, role: str, engine, *, now: float,
                               spontaneous_only: bool = False) -> WakeResult | None:
-    """Return a waiting result when no routed candidate is admitted, else None."""
+    """Return a waiting result when no routed candidate is admitted, else None.
+
+    When every candidate is out only because of cooling that ends at a provider-stated
+    reset (a quota window, not the short self-computed backoff), the wait is armed to that
+    reset: the role is not started again every few minutes just to fail on a spent account.
+    """
     if not getattr(engine, "routed", False):
         return None
-    if engine.admission(now=now, spontaneous_only=spontaneous_only)["candidate"] is not None:
+    decision = engine.admission(now=now, spontaneous_only=spontaneous_only)
+    if decision["candidate"] is not None:
         return None
-    _arm_model_wait(home, role, now=now)
+    reset = _cooling_reset(home, role, engine, now=now)
+    if reset is not None:
+        _arm_model_wait(home, role, now=now, due=reset, preserve_earlier=False)
+    else:
+        _arm_model_wait(home, role, now=now)
     return WakeResult("waiting", MODEL_WAIT_DETAIL)
+
+
+def _cooling_reset(home, role: str, engine, *, now: float) -> float | None:
+    """The latest cooling end among the candidates, when every unselected one is cooling past a backoff.
+
+    A candidate cooling for at most the longest self-computed window (rate-limit doubling,
+    bounded by MAX_RATE_LIMIT_COOL_OFF_S) is an ordinary retry, so the normal recheck stays.
+    Longer means a provider-stated reset was trusted, and waiting for it is honest.
+    """
+    from . import engine_router        # imports wake at module level, so this import stays local
+    try:
+        cooling = engine_router._load_state(home)["cooling"]
+    except (OSError, ValueError):
+        return None
+    ends = []
+    for cand in getattr(engine, "candidates", []) or []:
+        key = engine_router.candidate_key(cand)
+        until = max((v for v in (cooling.get(key), cooling.get(engine_router.role_key(role, key)))
+                     if isinstance(v, (int, float))), default=None)
+        ends.append(until)
+    if not ends or any(end is None or end <= now * 1000 for end in ends):
+        return None
+    latest = max(end for end in ends if end is not None) / 1000
+    if latest - now <= engine_router.MAX_RATE_LIMIT_COOL_OFF_S:
+        return None
+    return min(latest, now + QUOTA_WAIT_MAX_SECONDS)
 
 
 def _model_wait_pending(home, roles) -> bool:

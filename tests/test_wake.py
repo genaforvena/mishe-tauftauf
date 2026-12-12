@@ -1057,3 +1057,50 @@ def test_ledger_writes_do_not_fsync_under_the_shared_lock(home, monkeypatch):
     from mishe_tauftauf.state_files import write_json
     write_json(home / "durable.json", {"kept": True})
     assert len(synced) == 1
+
+
+def test_quota_cooled_candidates_wait_until_the_stated_reset(home, monkeypatch):
+    """A spent account is not re-started every few minutes: the wait is armed to the trusted reset.
+
+    Observed 2026-12-12: tgft-wake@trainer.service failed every ~2.5 min with
+    "usage_limit_reached You've hit your weekly limit · resets Dec 16, 3am (UTC)" while the
+    router had already cooled the account; the reoffer kept dispatching into that cool-off.
+    """
+    from mishe_tauftauf import engine_router
+
+    reset = 1000.0 + 24 * 3600
+    candidate = {"engine": "claude", "model": "claude-haiku-5-5", "account": None}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    key = engine_router.candidate_key(candidate)
+    engine_router._save_state(home, {"cooling": {key: reset * 1000}, "cooled_at": {key: NOW * 1000}})
+    owed.touch_inbox(home, "genome")
+    monkeypatch.setattr(router, "credential_available", lambda _model, _env=None: True)
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: pytest.fail("a cooling candidate was built"))
+
+    result = go(home, "genome", engine)
+
+    waits = intentions.list_(home, "genome")
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == reset
+
+
+def test_short_rate_limit_cooling_keeps_the_normal_recheck(home, monkeypatch):
+    from mishe_tauftauf import engine_router
+
+    candidate = {"engine": "claude", "model": "claude-haiku-5-5", "account": None}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    key = engine_router.candidate_key(candidate)
+    engine_router._save_state(home, {"cooling": {key: (NOW + 300) * 1000}, "cooled_at": {key: NOW * 1000}})
+    owed.touch_inbox(home, "genome")
+    monkeypatch.setattr(router, "credential_available", lambda _model, _env=None: True)
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: pytest.fail("a cooling candidate was built"))
+
+    go(home, "genome", engine)
+
+    waits = intentions.list_(home, "genome")
+    assert waits[0]["due"] == NOW + wake.MODEL_WAIT_SECONDS
