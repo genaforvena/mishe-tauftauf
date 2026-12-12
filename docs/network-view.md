@@ -217,6 +217,17 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   positional decode did. On 2026-12-11 18-20Z every step mixed them and the line still said 53%,
   because only the earlier-hours arithmetic had the restart; now the shown hour restarts too and
   reads only the 10 minutes after the last mixed step.
+  The first hours above the usual share after that fix (2026-12-11 23:43Z to 2026-12-12
+  03:44Z, hourly shares 0.87% then 2.3%, 1.7%, 2.4%, 1.8%) were read against the same
+  steps' other counters: 44 of the 45 steps over 1% ended with one extra 5 GHz client
+  (9 clients instead of the usual 8) present, the share fell to 0.1–0.3% within one step
+  of its departure at 03:44Z, and rose again for exactly its two reads at 04:48–04:53Z. The
+  competing counters did not move with it: eth0 receive drops stayed at their usual
+  ~355/hour, radio tx_fail/rx_crc steps were ordinary in both bands, tunnel byte volume
+  was lower in the high hours than in the calm evening before, and the web probes were
+  faster then (median 365 ms, no failures) than in the calm hours (993 ms). That is one
+  episode, not a rule: the line stays a bare share until a second episode repeats the
+  coincidence, and the client is named here only as recorded in the router log.
   The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
   positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
   two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did
