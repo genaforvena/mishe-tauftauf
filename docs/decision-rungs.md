@@ -196,11 +196,12 @@ permutation null, so a small p is read as "not noise", never as "skill".
 Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
 times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on today's 95 paired rows it is 29 of 47 against
 42 of 48 (p 0.004), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
-(p 0.23) and is now 46 of 66 against 25 of 29 (p 0.07); above 0.7 there is one paired row. So the ordering is visible at the bottom of the
-range and weakens higher up, and no cut can move the threshold: every model answer is an escalation, so every band is below 0.7 by
-construction. A caution on reading the number as calibration: the service's `confidence` is not the chosen option's probability on any of
-the rows that carry probabilities (a row offers `dispatch-path` 0.73 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary
-to validate, not a calibrated score.
+(p 0.23) and is now 46 of 66 against 25 of 29 (p 0.07); above 0.7 there is one paired row. A sweep of the same 95 rows puts the best
+separation at the 0.5 cut itself: p is 0.025 at 0.4, 0.007 at 0.45, 0.004 at 0.5, 0.048 at 0.55, 0.07 at 0.6, 0.017 at 0.65 and
+0.75 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
+escalation, so every band is below 0.7 by construction. A caution on reading the number as calibration: the service's
+`confidence` is not the chosen option's probability on any of the rows that carry probabilities (a row offers `dispatch-path` 0.73
+at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score.
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
 label instead: of the 345 scored escalation rows, a mind-settled `dispatch-path` was followed 2 of 6, `ordinary` 3 of 27, and unsettled rows
