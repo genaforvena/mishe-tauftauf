@@ -199,7 +199,11 @@ times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric
 (p 0.23) and is now 46 of 66 against 25 of 29 (p 0.07); above 0.7 there is one paired row. A sweep of the same 95 rows puts the best
 separation at the 0.5 cut itself: p is 0.025 at 0.4, 0.007 at 0.45, 0.004 at 0.5, 0.048 at 0.55, 0.07 at 0.6, 0.017 at 0.65 and
 0.75 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
-escalation, so every band is below 0.7 by construction. A caution on reading the number as calibration: the service's
+escalation, so every band is below 0.7 by construction. The band p is not the offer beating a constant: the check now prints, beside
+each cut, how often a constant answer to the majority final label would agree. On the 95 paired rows that is 30 below 0.5 against the
+offer's 29, and 39 at or above against 42: the offer trails the constant by one row below the cut and leads it by three above. At
+the 0.7 gate cut below it the offer agrees 70 against the constant's 69, and above it 1 against 0. A caution on
+reading the number as calibration: the service's
 `confidence` is not the chosen option's probability on any of the rows that carry probabilities (a row offers `dispatch-path` 0.73
 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score.
 The later fix-or-revert outcome
@@ -223,7 +227,9 @@ at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-r
 escalation with an offer is now paired (95 rows: 71 agree, 43.8 expected by chance, p<0.001; a constant
 `ordinary` would agree 69, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
 wrong 12 (0.81 agree), 0.5 decides 47 and is wrong 6 (0.87), 0.6 decides 28 and is wrong 4 (0.86), and 0.7
-decides 1 and is wrong 0. The two rows on the new text are too few to read. So the ordering does reach
+decides 1 and is wrong 0. Against a constant `ordinary` on the same rows the offer is ahead at every cut
+(wrong 14, 8, 5 and 1), but only by 2, 2, 1 and 1 rows: the ordering is real and the offer's edge over always
+naming the common label is small. The two rows on the new text are too few to read. So the ordering does reach
 0.5-0.6, and the per-offer split says where the offer is weak: offered `ordinary` 53 of 55 agree,
 `dispatch-path` 13 of 16, `routine` 3 of 13 and `delivery-path` 1 of 10. The six errors a 0.5 cut admits are
 five over-called `routine` or `delivery-path` offers on commits a mind called `ordinary` (two `routine`

@@ -186,6 +186,28 @@ def test_paired_detail_reports_the_band_split(tmp_path):
     assert "at the 0.5 cut 0 of 1 below agree and 1 of 1 at or above" in detail
 
 
+def test_constant_baseline_is_row_aligned_with_the_bands():
+    # The constant answer is scored on the same rows as the band, so a row without a
+    # confidence (absent from ``pairs``) cannot shift a later row's final label.
+    pairs = [(0.2, True), (0.8, False)]
+    finals = ["ordinary", "dispatch-path"]
+    assert check._constant(pairs, 0.5, "ordinary", finals) == (1, 0)
+    assert check._constant(pairs, 0.5, "dispatch-path", finals) == (0, 1)
+
+
+def test_paired_detail_shows_the_constant_where_the_offer_trails_it(tmp_path):
+    # Above the cut the offer is right once and the majority constant twice: the line
+    # must show that a small band p is not the offer beating always answering the
+    # common label, which is the reading the 2026-12-12 docs passage was missing.
+    rows = [_escalation(confidence=0.2, proposed_label="dispatch-path", final_label="ordinary"),
+            _escalation(confidence=0.8, proposed_label="dispatch-path", final_label="dispatch-path"),
+            _escalation(confidence=0.9, proposed_label="ordinary", final_label="dispatch-path")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "at the 0.5 cut 0 of 1 below agree and 1 of 2 at or above" in detail
+    assert "a constant 'dispatch-path' agrees 0 and 2" in detail
+
+
 def test_paired_detail_reports_the_gate_cut_beside_the_reading_cut(tmp_path):
     # The 0.5 cut is a reading choice; 0.7 is where a score would decide. The 0.6 row
     # agrees and the 0.8 row misses, so the two cuts must disagree in the line: at 0.5

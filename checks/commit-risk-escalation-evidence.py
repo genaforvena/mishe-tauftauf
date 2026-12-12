@@ -90,6 +90,21 @@ def _bands(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int,
     return len(low), sum(hit for _, hit in low), n, k, tail / total_ways
 
 
+def _constant(pairs: list[tuple[float, bool]], cut: float, majority: str,
+              finals: list[str]) -> tuple[int, int]:
+    """(below, at or above) rows a constant ``majority`` answer would agree with at ``cut``.
+
+    ``pairs`` is aligned with ``finals`` row by row. The band p says the ordering is
+    not noise; this says whether the offer beats always answering the majority label,
+    which the raw agreement hides: on 2026-12-12 (95 pairs, constant 'ordinary') the
+    offer beat the constant by 2 to 4 rows above every cut from 0.4 to 0.65 and trailed
+    it by 0 to 2 rows below, so "orders at 0.5" is not "better than a constant at 0.5".
+    """
+    below = sum(1 for (value, _), final in zip(pairs, finals) if value < cut and final == majority)
+    above = sum(1 for (value, _), final in zip(pairs, finals) if value >= cut and final == majority)
+    return below, above
+
+
 def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, int, int, float]:
     """The same split at the gate's own threshold, where a score would start deciding.
 
@@ -152,6 +167,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     calibrated = agree = 0
     disagreements: list[float] = []
     bands: list[tuple[float, bool]] = []
+    band_finals: list[str] = []
     prob_bands: list[tuple[float, bool]] = []
     prob_disagreements: list[float] = []
     proposed_labels: list[str] = []
@@ -192,6 +208,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
             if known:
                 bands.append((float(confidence), hit))
+                # Row-aligned with ``bands`` for the constant-answer baseline.
+                band_finals.append(final_label)
             # The gate reads ``confidence``, but the calibration question is about the
             # chosen option's own probability: the two are different scales, so both
             # are reported and a high-probability override is not hidden by a low
@@ -261,12 +279,22 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         detail += "; by offer " + ", ".join(
             _offer(label) for label in sorted(offers, key=lambda item: (-offers[item][0], item)))
         if bands:
+            # Each band also carries what a constant answer to the majority final label
+            # would agree, on the same rows: the p says the ordering is not noise, the
+            # constant says whether the offer is better than always naming the common
+            # label. On 2026-12-12 the offer trails the constant below 0.5 and leads it
+            # above, so neither number alone decides a threshold.
+            majority = collections.Counter(final_labels).most_common(1)[0][0]
             low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
+            const_low, const_high = _constant(bands, BAND_CUT, majority, band_finals)
             detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
-                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f}; "
+                       f"a constant {majority!r} agrees {const_low} and {const_high})")
             low_n, low_hit, high_n, high_hit, band_p = _gate_cut(bands, GATE_CUT)
+            const_low, const_high = _constant(bands, GATE_CUT, majority, band_finals)
             detail += (f"; at the {GATE_CUT:g} gate cut {low_hit} of {low_n} below agree and "
-                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f}; "
+                       f"a constant {majority!r} agrees {const_low} and {const_high})")
         if prob_bands:
             low_n, low_hit, high_n, high_hit, band_p = _bands(prob_bands)
             detail += (f"; by chosen probability at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
