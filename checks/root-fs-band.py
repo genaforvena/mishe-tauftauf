@@ -191,11 +191,12 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     lo, hi = now - stall.RATE_WINDOW_S, now
     left = [r for r in swaps if r["at"] <= lo]
     right = [r for r in swaps if r["at"] <= hi]
-    if not left or not right or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
-            or now - right[-1]["at"] > stall.SWAP_BRACKET_S:
+    newest = right[-1] if right else None
+    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+            or now - newest["at"] > RECLAIM_RIGHT_BRACKET_S:
         return "; reclaim across band: unmeasured (no bracketing samples)"
     counted = [r for r in right if any(k in r for k in VMSTAT_KEYS)]
-    newest = counted[-1] if counted else right[-1]
+    newest = counted[-1] if counted else newest
     if not any(k in left[-1] or k in newest for k in VMSTAT_KEYS):
         return "; reclaim across band: unmeasured (samples carry no vmstat counters)"
     d = _vmstat_delta(left[-1], newest)
@@ -215,6 +216,18 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     tail = f", {len(missing)} counter(s) unknown" if missing else ""
     return f"; reclaim across {span:.0f}s (pages): " + ", ".join(parts) + tail
 
+
+RECLAIM_RIGHT_BRACKET_S = 300.0
+"""How old the newest sample at the window's right end may be before the reclaim delta is unmeasured.
+
+2026-12-12: swap samples are written only on slow probes (median gap 16 s, p90 297 s over
+the retained log), not every 10 s, so in a quiet minute the newest counted row is often
+two minutes old while the band window itself is complete and both counters are present.
+Reusing the 20 s swap bracket there printed "unmeasured (no bracketing samples)" for whole
+wakes. The left end keeps ``stall.SWAP_BRACKET_S``: the window's start is a fixed instant,
+and a far sample there would average a burst away. The printed span keeps the two
+samples' distance visible.
+"""
 RECLAIM_AT_PROBES_WIN_S = 30.0
 """How far before a band probe the swap samples are read for its reclaim rate."""
 

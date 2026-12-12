@@ -521,6 +521,25 @@ def test_reclaim_ignores_counter_less_rows_from_another_writer():
     assert "counter reset" not in lines[0]
 
 
+def test_reclaim_right_bracket_allows_a_sparse_newest_sample():
+    # 2026-12-12: swap samples are written only on slow probes (p90 gap 297 s), so in a quiet
+    # minute the newest counted row was 2 min old and the whole reclaim delta printed as
+    # "no bracketing samples" even though both counters were present. A sample within
+    # RECLAIM_RIGHT_BRACKET_S brackets the right end; the left end keeps the 20 s bracket.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100), _swap(NOW - 120, pgscan_direct=160)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert "reclaim across" in lines[0] and "(pages): direct scan 60" in lines[0]
+
+
+def test_reclaim_right_bracket_still_refuses_a_stale_newest_sample():
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100), _swap(NOW - 400, pgscan_direct=160)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert "reclaim across band: unmeasured (no bracketing samples)" in lines[0]
+
+
 def test_reclaim_at_probes_prints_the_direct_scan_rate_bracketing_each_probe():
     # 2026-12-11: the band's reclaim total could not say whether reclaim caused the probes.
     # Each 1 s+ probe is now bracketed by its nearest counted swap samples.
