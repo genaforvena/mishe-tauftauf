@@ -81,4 +81,9 @@ activity after it and the longest quiet block are measured over all retained day
 not come from the same night: a lamp step from one date and a long quiet block from another are
 printed with their own dates and ages. A quiet block with no readable date keeps its time of day
 only, never an invented one; a gap where the camera was unreachable reads UNKNOWN, not dark or
-quiet.
+quiet. Quiet and settled evidence also need observable light: a frame below luma 20 never
+counts as quiet or settled, however still it looks, because pairs that dim exceed the quiet
+bar in only 2-3% of retained cases (the bedroom dim mode's p99 change is 2.6 against a bar
+of 2.0) — there "quiet" would be the sensor floor, not observed stillness. Such dim frames
+still feed the 15-minute buckets and lamp events; they just cannot certify a quiet block or a
+settled-for-night run, so a dim still stretch reads `UNKNOWN` for those, not quiet.
