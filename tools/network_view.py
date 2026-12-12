@@ -3143,7 +3143,9 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             break
         kept = groups[s + 1:e]
         span = kept[-1] if kept and kept[-1][0].startswith("  (over the last") else None
-        note = kept[0] if kept and kept[0][0].startswith("  ... older outage") else None
+        note = (kept[0] if kept and kept[0][0].startswith("  ... ")
+                and " older outage episode" in kept[0][0]
+                and " cut to fit the pane" in kept[0][0] else None)
         episodes = [g for g in kept if g is not span and g is not note]
         # The newest episode always stays: it is the one a reader is asking about.
         if len(episodes) <= 1:

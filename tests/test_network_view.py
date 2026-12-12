@@ -1921,6 +1921,18 @@ def test_fit_pane_outage_cut_note_counts_the_episodes_it_dropped():
     kept = len([r for r in rows if r.startswith("  DOWN ")])
     assert said + kept == 40, (said, kept, rows)
 
+
+def test_fit_pane_counts_outages_when_trimming_takes_multiple_passes():
+    # A generated cut note starts with its count, so later passes must still
+    # recognize it instead of treating it as another outage episode forever.
+    source = _overfull_with_outages(5)
+    rows = view._fit_pane(source, max_rows=10)
+    note = next(r for r in rows if "older outage episode" in r)
+    said = int(note.split()[1])
+    kept = len([r for r in rows if r.startswith("  DOWN ")])
+    assert len(rows) <= 10, rows
+    assert said + kept == 5, (said, kept, rows)
+
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
     # stayed, so a band could look calm simply because its row was dropped.
