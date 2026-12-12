@@ -569,8 +569,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   continuation rows: the recorded-clients read, the DEVICE PING trend, the router load; then
   SPEED/UPLOAD/PAPERVPN END; then the router counters (ROUTER, UPLINK, WAN LINK, UPLINK RATE, TCP
   RETRANS); then VPN, HOST GUARD and sing-box LOG. What is cut is named in one pane line before
-  the closing note. Two things are never cut: the WI-FI block (a band whose row was cut would look
-  calm only because it was dropped) and the EXIT NODE line and the closing note. Before
+  the closing note. The WI-FI block (a band whose row was cut would look calm only because it
+  was dropped), the EXIT NODE line and the closing note are never cut, and the cut note takes a
+  row of its own first (on 2026-12-12 the insert pushed the closing note off the pane). Before
   2026-12-12 the cut kept rows and dropped their continuations, which left orphaned fragments
   ("TCP counters)", a stray sparkline) and pushed EXIT NODE and the note off the pane.
 - The view redraws every 10 s and reloads its own edited files. A redraw that raises keeps the
