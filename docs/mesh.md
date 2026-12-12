@@ -141,6 +141,19 @@ reading being shown: a leftover detail file from an earlier run (for example fro
 a duty since renamed or removed) is reported as absent, not quoted as the current
 cause.
 
+Every reading that changed a signal is appended to `SITE_HOME/signals/edges.jsonl`, one JSON
+object per line (time, name, state, value or reason). `mishe signal show NAME` prints only the
+current reading; for the past RED and GREEN edges of one signal, run:
+
+```sh
+jq -r 'select(.name == "NAME") | [(.at | todate), .state, ((.value // .reason // "") | tostring)] | @tsv' \
+  "$SITE_HOME/signals/edges.jsonl"
+```
+
+A fresh site has no such file yet, so `jq` reports `No such file or directory`: that means no
+signal has changed a reading, not that the command is wrong. The same file with
+`select(.state != "OK")` lists every signal that left its normal state, newest last.
+
 The exact rule for each built-in signal is in [the reference for the built-in signals](reference-signals.md).
 
 The exact rules for the household audio listener are in [its reference](reference-audio-listener.md).
