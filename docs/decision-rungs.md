@@ -264,6 +264,21 @@ those. It agreed with the mind's final label on 8 of 19 rows against 3 for the o
 mind, 1 away). It also raised the confidence of several overrides: `routine` is now offered at 0.85-1.0 on
 rows a mind called `ordinary`, so those offers would clear 0.7 and be wrong with high confidence, which is
 what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artifacts/commit-risk-*-20261212.json`.
+How much of that over-call a rule could recover was read on 2026-12-12 over the 101 paired rows (script
+`SITE_HOME/work/system1-20261212-offer-cut/variants.py`, artifact
+`SITE_HOME/artifacts/commit-risk-offer-overcall-20261212.txt`). Of the 23 rows that offered `routine` or
+`delivery-path`, a mind settled only 5 as offered (4 `routine`, 1 `delivery-path`) and 14 as `ordinary`, and every one
+of those offers sat at confidence 0.16-0.64, below the 0.7 gate: they escalated, so no wrong decision was made, only
+a mind turn. Rewriting those offers to `ordinary` agrees 85 of 101, against the raw offer's 75 and the constant's 73.
+A restricted argmax over `ordinary`, `dispatch-path` and `unclear` agrees 84, and leave-one-out gives the same 84
+with the same three labels chosen in all 101 fits, so that subset is stable rather than lucky. The gain is smaller
+than it reads, though: on the 23 rows the rewrite wins 14 and loses 4 (exact sign test p 0.031), while rewriting the
+same number of rows to `ordinary` at random reaches the same net with p 0.145. Most of the 10 rows is the minds'
+general bias to answer `ordinary`, not a mechanism the label subset found. The rule also is not free: it breaks the
+9 rows where a mind did confirm a `routine` or `delivery-path` offer or moved it to `dispatch-path` or `unclear`, such
+as `routine` 0.50 on a checks commit and `delivery-path` 0.56 on the ci fold. So the over-call is real and mostly
+escalates by design, a post-rule would buy about ten agreements with a four-row loss, and the criteria text remains
+the better lever: the rule is recorded, not wired.
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
 at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). At that reading every post-cutoff
