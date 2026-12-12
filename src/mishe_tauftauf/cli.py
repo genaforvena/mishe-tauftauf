@@ -328,7 +328,11 @@ def cmd_view(args) -> int:
     slug = validate_slug(args.role)
     from .roles import declared
     if slug not in declared(args.home):
-        sys.stderr.write(f"view: unknown role {slug!r}\n")
+        # A newcomer's first question is "who subscribes to this signal?", and `view` is the answer
+        # (operating.md points at its Signals section). Say how a role comes to exist instead of only
+        # that this one does not: the error is otherwise indistinguishable from a typo.
+        sys.stderr.write(f"view: unknown role {slug!r} - a role is a charter, so create "
+                         f"{args.home / 'charters' / (slug + '.md')} and run `mishe sync` first\n")
         return 2
     from . import plant_view
     clear = "\033[H\033[2J\033[3J"

@@ -359,8 +359,18 @@ def run(args) -> int:
         return 0
     if args.command == "signal":
         if args.signal_command == "register":
-            signal_store.register(home, args.name, max_age=args.max_age,
-                                  subscribers=[s for s in args.subscribers.split(",") if s])
+            subscribers = [s for s in args.subscribers.split(",") if s]
+            # A subscriber that is not a declared role gets no wake: its wake .path unit is generated
+            # from the charters, so the registration looks right while nothing ever listens. Say it
+            # here and still register, because a charter may follow in the same setup step.
+            from .roles import declared
+            known = declared(home)
+            missing = [s for s in subscribers if s not in known]
+            if missing:
+                sys.stderr.write(f"signal register: {', '.join(missing)} has no charter in "
+                                 f"{home / 'charters'}, so it will not be woken; create the charter "
+                                 f"and run `mishe sync` to subscribe it\n")
+            signal_store.register(home, args.name, max_age=args.max_age, subscribers=subscribers)
         elif args.signal_command == "observe":
             edge = signal_store.observe(home, args.name, args.value, now=now, source=args.source, event=args.event)
             armmod.arm(home, scheduler=scheduler(home))

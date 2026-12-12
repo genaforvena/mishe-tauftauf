@@ -195,6 +195,27 @@ def test_retiring_a_watched_signal_regenerates_units_so_doctor_stays_green(site,
     assert "signals/ci.json" not in (units_dir / "mishe-wake-genome.path").read_text()
     assert cli("doctor", "--unit-dir", str(units_dir)) == 0
 
+
+def test_view_unknown_role_says_how_a_role_comes_to_exist(site, capsys):
+    """`view` is where operating.md sends a newcomer asking who subscribes to a signal; a bare
+    "unknown role" reads like a typo and hides that the answer is a charter plus a sync."""
+    assert cli("view", "gardener") == 2
+    err = capsys.readouterr().err
+    assert "unknown role" in err
+    assert str(site / "charters" / "gardener.md") in err and "mishe sync" in err
+
+
+def test_register_warns_that_a_charterless_subscriber_gets_no_wake(site, capsys):
+    """The registration succeeds, but nothing listens until the charter exists: the wake .path
+    unit is generated from the charters, so silence here is a subscription that never fires."""
+    assert cli("signal", "register", "weeds", "--max-age", "900", "--subscribers", "gardener") == 0
+    err = capsys.readouterr().err
+    assert "gardener has no charter" in err and "mishe sync" in err
+    assert store.registry(site)["weeds"]["subscribers"] == ["gardener"]
+    capsys.readouterr()
+    assert cli("signal", "register", "weeds2", "--max-age", "900", "--subscribers", "genome") == 0
+    assert capsys.readouterr().err == ""
+
 def test_doctor_no_observe_reports_without_publishing_the_meta_signal(site, tmp_path, capsys):
     """Publishing the meta-signal is what wakes the health subscriber, so a diagnostic run must be
     able to check doctor without flapping it — while still reporting the fault to its own caller."""
