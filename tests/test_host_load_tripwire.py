@@ -354,6 +354,28 @@ def test_samples_append_one_line_per_run_with_the_readings(tmp_path):
     assert rows[0]["io_avg10"] == 12.0 and rows[0]["mem_avg10"] == 3.5
 
 
+def test_samples_record_cpu_pressure_without_judging_it(tmp_path):
+    # CPU PSI is retained evidence for a future threshold, never part of the verdict: an
+    # oversubscribed host shows high `some` while `full` stays near 0 (2026-12-12: host
+    # some avg10 41%, full 0%). A saturated CPU reading must still be GREEN here.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.5)
+    (Path(proc) / "pressure" / "cpu").write_text(
+        "some avg10=41.31 avg60=43.69 avg300=25.49 total=1\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    row = json.loads(path.read_text().splitlines()[0])
+    assert row["cpu_avg10"] == 41.31 and row["cpu_full_avg10"] == 0.0
+
+
+def test_samples_record_unreadable_cpu_as_null_not_a_crash(tmp_path):
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.5)   # fake_proc writes no cpu pressure file
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    row = json.loads(path.read_text().splitlines()[0])
+    assert row["cpu_avg10"] is None and row["cpu_full_avg10"] is None
+
+
 def test_samples_record_the_post_window_reading_that_decided_the_verdict(tmp_path, monkeypatch):
     # The initial reading is RED, the spike has cleared by the end of the I/O window, and the
     # verdict is judged on that later moment: the retained row must carry the same readings,

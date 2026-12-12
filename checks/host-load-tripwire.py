@@ -18,9 +18,14 @@ Exit status:
 Usage: host-load-tripwire.py [--proc DIR]   (DIR defaults to /proc; tests pass a fake tree)
 
 With ``--samples PATH`` each run appends one compact line (at, MemAvailable kB, IO avg10,
-memory avg10) so a later reader can judge a whole interval, not just the current sample:
-the stored signal keeps only state changes, and a 30-minute below-threshold gate cannot be
-reconstructed from those.
+memory avg10, CPU avg10) so a later reader can judge a whole interval, not just the current
+sample: the stored signal keeps only state changes, and a 30-minute below-threshold gate
+cannot be reconstructed from those. CPU PSI is recorded, never judged: /proc/pressure/cpu
+counts runnable-but-preempted tasks (`some`) while `full` stays near 0 on an oversubscribed
+host, and the plant slice lives under a 4.5-CPU quota, so the host number is mostly other
+plants' contention (2026-12-12: host some avg10 41% with full 0%, slice full avg300 32%).
+The retained series is what a grounded threshold would be chosen from; until then adding
+CPU to the verdict would trip this signal on neighbours' load, not on our own headroom.
 """
 import argparse
 import json
@@ -78,6 +83,32 @@ def _psi(value: float | None, avg60: float, label: str) -> str | None:
         return None
     trend = "" if avg60 != avg60 else f" avg60 {avg60:g}"
     return f"{label} avg10 {value:g}{trend}"
+
+
+def read_cpu(proc: str) -> tuple[float, float] | None:
+    """(`some avg10`, `full avg10`) of /proc/pressure/cpu, or None when unreadable.
+
+    Recorded in the retained samples only, never judged: `some` counts any runnable task
+    waiting for a CPU, `full` only when every runnable task was stalled. On an
+    oversubscribed host `some` is high while `full` stays near 0, so a threshold on
+    `some` alone would fire on neighbours' load. Both are kept so a grounded threshold
+    can be chosen from the series later.
+    """
+    values: dict[str, float] = {}
+    try:
+        with open(os.path.join(proc, "pressure", "cpu"), encoding="utf-8") as handle:
+            for line in handle:
+                parts = line.split()
+                if parts and parts[0] in ("some", "full"):
+                    for field in parts[1:]:
+                        key, _, value = field.partition("=")
+                        if key == "avg10":
+                            values[parts[0]] = float(value)
+    except (OSError, ValueError):
+        return None
+    if "some" not in values:
+        return None
+    return values["some"], values.get("full", float("nan"))
 
 
 def verdict(proc: str) -> tuple[int, str]:
@@ -299,7 +330,8 @@ def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
-def _append_sample(path: str, available: int | None, io, mem, holders: str = "") -> None:
+def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
+                   cpu: tuple[float, float] | None = None) -> None:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
     ``holders`` is recorded only on an elevated reading: the top resident-memory units
@@ -314,6 +346,8 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "")
     row = json.dumps({"at": round(now, 1), "available_kb": available,
                       "io_avg10": None if io is None else round(io[0], 2),
                       "mem_avg10": None if mem is None else round(mem[0], 2),
+                      "cpu_avg10": None if cpu is None else round(cpu[0], 2),
+                      "cpu_full_avg10": None if cpu is None else round(cpu[1], 2),
                       "holders": holders},
                      sort_keys=True)
     try:
@@ -376,7 +410,10 @@ def main(argv: list[str] | None = None) -> int:
         if not holders and memory_holders:
             holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
                                 for rss_kb, _, unit in top_memory(args.proc))
-        _append_sample(args.samples, available, io, mem, holders)
+        # CPU is recorded for the retained series only: read here, beside the stored
+        # readings, and never passed to _judge (see the module docstring).
+        _append_sample(args.samples, available, io, mem, holders,
+                       cpu=read_cpu(args.proc))
     print(f"host-load-tripwire: {line}{attribution}")
     return code
 

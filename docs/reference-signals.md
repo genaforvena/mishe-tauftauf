@@ -107,6 +107,17 @@ without the holders a spike can only be seen, not explained, after the fact,
 because the journal line rotates away. On a quiet sample the holder list is
 empty and no process scan runs.
 
+Every sample also records host CPU PSI (`some` and `full avg10`), and CPU never
+changes the verdict. `some` counts any runnable task waiting for a CPU while
+`full` counts only moments when every runnable task was stalled; on an
+oversubscribed host `some` runs high with `full` near 0 (2026-12-12 04:17Z: host
+`some` 41%, `full` 0%, load 14 on 4 visible CPUs), and most of that is other
+plants' work: the plant slice is capped at 4.5 CPUs and its own CPU stall shows
+in `plant-cpu-throttle`'s slice `cpu.pressure`. So a threshold on the host number
+would fire on neighbours rather than on our headroom. The series is retained so a
+threshold can be chosen from measurement; until then host CPU pressure is
+UNKNOWN as a headroom signal, not GREEN.
+
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
 10 GiB gate a large model load needs, naming the largest compute process on the
