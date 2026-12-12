@@ -2171,10 +2171,9 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
         _rssi_row(t - 60, 25, 150),
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh at poll (<60s) in 66% of "
-                    "3 rows (median age 30 s; 3% of last hour fresh); router-station latest current "
-                    "(210s ago); fresh at poll (<330s) in 100% of 3 rows (median age 2 min; 19% "
-                    "of last hour fresh)")
+    assert line == ("rssi vantages: redmi10 stale (85s ago) (< 60s bound); fresh at poll in 66% of "
+                    "3 rows (median 30 s; 3% last hour); router-station current (210s ago) "
+                    "(< 330s bound); fresh at poll in 100% of 3 rows (median 2 min; 19% last hour)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -2182,10 +2181,9 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh at poll (<60s) in 50% of "
-                    "2 rows (median age 45 s; 2% of last hour fresh); router-station latest stale "
-                    "(391s ago); fresh at poll (<330s) in 50% of 2 rows (median age 4 min; 10% "
-                    "of last hour fresh)")
+    assert line == ("rssi vantages: redmi10 stale (90s ago) (< 60s bound); fresh at poll in 50% of "
+                    "2 rows (median 45 s; 2% last hour); router-station stale (391s ago) "
+                    "(< 330s bound); fresh at poll in 50% of 2 rows (median 4 min; 10% last hour)")
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
@@ -2197,9 +2195,9 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
-    assert ("router-station latest UNKNOWN; fresh at poll (<330s) in 50% of 2 rows (1 rows with "
-            "no age) (median age 2 min; 5% of last hour fresh)") in line
-    assert "redmi10 latest current" in line
+    assert ("router-station UNKNOWN (< 330s bound); fresh at poll in 50% of 2 rows (1 rows with "
+            "no age) (median 2 min; 5% last hour)") in line
+    assert "redmi10 current" in line
 
 
 def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
@@ -2209,8 +2207,8 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 40, 170), _rssi_row(t - 300, 45, 175),
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert ("router-station latest current (240s ago); fresh at poll (<330s) in 100% of 3 rows "
-            "(median age 2 min; 21% of last hour fresh)") in line
+    assert ("router-station current (240s ago) (< 330s bound); fresh at poll in 100% of 3 rows "
+            "(median 2 min; 21% last hour)") in line
 
 
 def test_vantage_coverage_is_time_weighted_over_the_last_hour(tmp_path):
@@ -2221,8 +2219,8 @@ def test_vantage_coverage_is_time_weighted_over_the_last_hour(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 30, 100), _rssi_row(t - 60, 30, 100)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10" in line and "fresh at poll (<60s) in 100% of 2 rows" in line
-    assert "3% of last hour fresh" in line
+    assert "redmi10" in line and "fresh at poll in 100% of 2 rows" in line
+    assert "3% last hour" in line
     assert mt._fresh_coverage([t - 3700], 330, t) == 230 / 3600  # source before window covers its head
     assert mt._fresh_coverage([t - 200, t - 200], 330, t) == 200 / 3600  # duplicate polls collapse
     assert mt._fresh_coverage([], 330, t) is None
@@ -2247,7 +2245,7 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     _write_rssi_history(tmp_path, [{"at": at, "vantages": [
         {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30}]}])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10 latest stale (90s ago); fresh at poll (<60s) in 100% of 1 rows" in line
+    assert "redmi10 stale (90s ago) (< 60s bound); fresh at poll in 100% of 1 rows" in line
     assert "router-station UNKNOWN (no rows)" in line
 
 
@@ -2268,8 +2266,8 @@ def test_frame_fits_the_pane_and_keeps_the_tiles_and_legend():
     for i in range(30):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     # derived lines in the live frame follow the core status; mirror that by
-    # inserting them after the night-prior marker the fit looks for.
-    model["status"].insert(3, "night prior 21-05Z derived detail follows")
+    # inserting them after the rssi-vantages marker the fit looks for.
+    model["status"].insert(3, "rssi vantages: derived detail follows")
     text = mt.frame(model, NOW, color=False)
     lines = text.splitlines()
     assert len(lines) <= mt.PANE_ROWS, lines
@@ -2294,11 +2292,39 @@ def test_frame_keeps_note3_silent_line_above_the_cut():
              "note3_sample_age_s": 240.0}
     model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
                            stability=(8, 1115, 2857))
-    model["status"].append("night prior 21-05Z derived detail follows")
+    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     text = mt.frame(model, NOW, color=False)
     lines = text.splitlines()
     assert len(lines) <= mt.PANE_ROWS, lines
     assert any(l.startswith("phone Note3 body app silent") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+
+
+def test_frame_keeps_rssi_vantages_line_above_the_cut():
+    # Live 12:30Z: the vantages line sat 12th of 13 derived lines, so the
+    # 41-row cut hid it entirely while the stale Redmi core line showed; a
+    # reader could not tell whether the router vantage was answering.
+    # It now leads the derived lines (see test_frame_keeps_note3_... for the
+    # same live phone fixture) and must survive above the cut.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.3 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale (65.0h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("night prior 21-05Z derived detail follows")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    text = mt.frame(model, NOW, color=False)
+    lines = text.splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("rssi vantages:") for l in lines), lines
+    assert any("router-station current" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines

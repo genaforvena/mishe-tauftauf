@@ -484,28 +484,28 @@ def vantage_freshness_clause(site, now, window_s=None):
             bound = RSSI_FRESH_S[v]
             newest = latest.get(v)
             if newest is None or not _num(newest[1]):
-                current = "latest UNKNOWN"
+                current = "UNKNOWN"
             else:
                 age = max(0, newest[1] + now_s - newest[0])
                 if age < bound:
-                    current = "latest current (%.0fs ago)" % age
+                    current = "current (%.0fs ago)" % age
                 elif age < 3600:
-                    current = "latest stale (%.0fs ago)" % age
+                    current = "stale (%.0fs ago)" % age
                 else:
-                    current = "latest stale (%.1fh ago)" % (age / 3600)
+                    current = "stale (%.1fh ago)" % (age / 3600)
             total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
                 parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no age)"
                              % (v, current, total))
             else:
                 fresh = sum(1 for a in ages if a < bound)
-                share = "%s %s; fresh at poll (<%ds) in %d%% of %d rows" % (
+                share = "%s %s (< %ds bound); fresh at poll in %d%% of %d rows" % (
                     v, current, bound, 100 * fresh // total, total)
                 if missing.get(v):
                     share += " (%d rows with no age)" % missing[v]
-                share += " (median age %s" % _age_text(statistics.median(ages))
+                share += " (median %s" % _age_text(statistics.median(ages))
                 cov = _fresh_coverage(sources.get(v, ()), bound, now_s)
-                share += "; %d%% of last hour fresh)" % int(100 * (cov or 0.0))
+                share += "; %d%% last hour)" % int(100 * (cov or 0.0))
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 
@@ -1108,7 +1108,6 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         m["status"].append("phone Note3 body app ok")
     rssi = ((state or {}).get("rssi") or {}).get("text") or "RSSI UNKNOWN (no rssi state)"
     m["status"].append("rssi " + rssi.replace("rssi (Redmi10): ", "").replace("rssi ", ""))
-    m["status"].insert(0, "time %s" % now.strftime("%Y-%m-%d %H:%M:%SZ"))
     m["confidence"] = _map_confidence(m, floor, state)
     m["status"].append("map confidence %s" % m["confidence"]["level"])
     for line in m["confidence"]["why"]:
@@ -1323,7 +1322,7 @@ def map_rows(model, color=False):
 
 def frame(model, now, color=False):
     """The whole frame: banner, map, legend and status strip, every line at most MAX_WIDTH."""
-    lines = ["SENSES MAP  apartment, best guess (%s)" % now.strftime("%H:%MZ")]
+    lines = ["SENSES MAP  apartment, best guess (%s)" % now.strftime("%Y-%m-%d %H:%MZ")]
     lines.extend(model.get("banner") or [])
     mrows = map_rows(model, color)
     while mrows and not mrows[0].strip():
@@ -1372,9 +1371,9 @@ def _fit_pane(out, logical):
     # logical status line that is not part of the core model. Core lines are
     # those _status built (time/activity/camera/phone/confidence); derived
     # lines are appended after them in model_from_site. In rendered rows the
-    # boundary is the "night prior" line.
+    # boundary is the "rssi vantages" line, first among the derived lines.
     derived_at = next((i for i, r in enumerate(out)
-                       if i > status_at and r.startswith("night prior")), None)
+                       if i > status_at and r.startswith("rssi vantages")), None)
     if derived_at is None:
         # No derived block to shrink: head/tail cut around the gap.
         head = out[:status_at + 1]
@@ -2423,7 +2422,12 @@ def hint_count_clause(path, now):
 
 def derived_status_lines(site, state, now):
     """The derived status lines both the saved map twin and the terminal view draw."""
+    # Sensor validity first: which vantage is answering decides whether the
+    # RSSI evidence above means anything, so this line survives the pane cut
+    # ahead of the daily-pattern notes (2026-12-12: it sat 12th, invisibly
+    # cut, while the stale Redmi core line showed).
     return [
+        vantage_freshness_clause(site, now),
         night_prior_line(site, state, now),
         bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
@@ -2435,7 +2439,6 @@ def derived_status_lines(site, state, now):
         camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
-        vantage_freshness_clause(site, now),
         phone_accel_line(site, now),
     ]
 

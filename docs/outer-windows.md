@@ -667,16 +667,18 @@ mind: the run count can be one higher than the transition count for this reason 
 the named start time is a lower bound on the outage, not its true beginning. The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
-The map draws a `rssi vantages` line directly beneath the phone-outage line. It shows each
-vantage's latest state and age, then its fresh-row share over the same seven days, judged against
-that reader's own staleness bound, with the median age of those rows and the share of the last
-hour the vantage was fresh: `redmi10 latest current
-(N s ago); fresh at poll (<60s) in N% of M rows (median age A; N% of last hour fresh);
-router-station latest current (N s ago); fresh at poll (<330s) in N% of M rows (K rows with no
-age) (median age A; N% of last hour fresh)`. The no-age suffix appears
-only for a vantage that has such rows. The latest age
+The map draws a `rssi vantages` line first among the derived status lines, directly beneath the
+core status: which vantage is answering decides whether the RSSI evidence means anything, so
+sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
+12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
+each vantage's latest state and age, then its fresh-row share over the same seven days, judged
+against that reader's own staleness bound, with the median age of those rows and the share of
+the last hour the vantage was fresh: `redmi10 current (N s ago) (< 60s bound); fresh at poll in
+N% of M rows (median A; N% last hour); router-station current (N s ago) (< 330s bound); fresh
+at poll in N% of M rows (K rows with no age) (median A; N% last hour)`. The no-age suffix
+appears only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
-current on a rerender. A latest poll without a numeric age reads `latest UNKNOWN`; its history
+current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
 it. The line names them as well, as in `fresh at poll (<330s) in 92% of 4272 rows (143 rows with
 no age)`: 92% is of all attempts, answered and failed together, so the named count shows how
