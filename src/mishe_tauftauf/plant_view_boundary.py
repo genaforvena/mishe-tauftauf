@@ -168,7 +168,7 @@ def stream_text(text: str) -> str:
     # Parallel calls can interleave their updates. Older streams without call IDs
     # share the None slot, which preserves their serial rendering.
     pending_outputs: dict[str | None, int] = {}
-    call_of_output: dict[str | None, str | None] = {}  # a finished output's call, so equal results of different calls stay distinct
+    call_of_output: dict[int, str | None] = {}  # a finished output's call, so equal results of different calls stay distinct
     finished_outputs: set[int] = set()
     # Pure bookkeeping of the OMP stream, never shown; agent start/end stay visible as the bounds of the run.
     quiet = {'session', 'turn_start', 'turn_end', 'message_start', 'tool_stream_update', 'thinking_level_changed'}
