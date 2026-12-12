@@ -356,7 +356,7 @@ def wake_key(path: Path) -> str:
     return path.name.partition('.')[0]
 
 
-_WAKE_LISTING = {}
+_WAKE_LISTING: dict[tuple[str, str, int, int], list[tuple[os.stat_result, Path]]] = {}
 
 
 def wake_outputs(directory, role: str):

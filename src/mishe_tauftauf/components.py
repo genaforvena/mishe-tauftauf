@@ -318,9 +318,9 @@ def main_component(args) -> int:
     try:
         if args.component_command == "verify":
             names = [args.name] if args.name else sorted(p.name for p in (home / "components").glob("*") if p.is_dir())
-            result = [verify(home, name) for name in names]
-            print(json.dumps(result, indent=2))
-            return 0 if result and all(item["state"] == "GREEN" for item in result) else 3
+            verdicts = [verify(home, name) for name in names]
+            print(json.dumps(verdicts, indent=2))
+            return 0 if verdicts and all(item["state"] == "GREEN" for item in verdicts) else 3
         if args.component_command == "promote":
             if not args.repo:
                 raise ValueError("promote needs --repo or MISHE_REPO")
