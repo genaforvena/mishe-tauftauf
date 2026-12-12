@@ -120,6 +120,11 @@ what a role such as `gardener` would be told if it woke now, inspect that curren
 when a wake starts and passed to its engine on stdin, and there is no CLI command to print
 that exact packet. Read the role's charter and wall when you need their full text.
 
+`mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
+state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet
+reads `UNKNOWN`; on a fresh site with no wakes it says so plainly.
+
+
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
 `engine/routes.json` names `codex`; that route does not settle a sandbox mode. Codex wakes

@@ -351,6 +351,19 @@ def cmd_view(args) -> int:
         return 0
 
 
+def cmd_history(args) -> int:
+    """What a role did in earlier wakes, read from the wake-gate ledger; never starts one."""
+    slug = validate_slug(args.role)
+    from . import history
+    entries = history.wakes(args.home, slug)
+    if args.json:
+        print(history.as_json(entries))
+    else:
+        print(history.format_history(slug, entries))
+    return 0
+
+
+
 
 
 
@@ -573,6 +586,8 @@ def parser() -> argparse.ArgumentParser:
     p = pain.add_parser("read"); p.add_argument("slug"); p.add_argument("--launcher", choices=("headless", "dashboard"), default="headless"); p.add_argument("--session"); p.add_argument("--timeout", type=float, default=None); p.set_defaults(func=cmd_pain_read)
     p = sub.add_parser("view", help="read-only terminal view of one mind's plant view; --follow repaints it")
     p.add_argument("role"); p.add_argument("--follow", action="store_true"); p.add_argument("--interval", type=float, default=5.0); p.set_defaults(func=cmd_view)
+    p = sub.add_parser("history", help="what a role did in earlier wakes, read from the wake-gate ledger")
+    p.add_argument("role"); p.add_argument("--json", action="store_true"); p.set_defaults(func=cmd_history)
     p = sub.add_parser("publication").add_subparsers(dest="publication_command", required=True)
     c = p.add_parser("status"); c.set_defaults(func=cmd_publication)
     c = p.add_parser("check"); c.add_argument("--source", required=True); c.add_argument("--file", type=Path, required=True); c.add_argument("--stage", choices=("post", "selection", "handoff"), default="post"); c.add_argument("--task"); c.set_defaults(func=cmd_publication)
