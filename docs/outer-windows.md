@@ -32,7 +32,7 @@ Terms used below:
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
-| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: this plant first, then every sibling plant in the plant registry, with the shared budget copy each runs on (how fresh it is, and where it was copied from) and its `budget-free` signal; a sibling not on the mirror list is shown as NOT MIRRORED, and stale or missing evidence reads UNKNOWN |
+| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: this plant first, then every sibling plant in the plant registry, with the shared budget copy each runs on (how fresh it is, and where it was copied from) and its `budget-free` signal; a sibling not on the mirror list is shown as NOT MIRRORED, and stale or missing evidence reads UNKNOWN. Each plant's block fits whole or is replaced by one line naming the omitted plants, so no plant is shown cut mid-block |
 | gk, tgft, bssh, rtail | tmux attach to each sibling plant's inner session | steward | sibling-plant attach windows (not views): the resident plant stays on its own tmux server; these windows attach to it. Registered with their live attach commands so the restorer recreates them; see `operator/window-registry.json` in the site home |
 
 The delivery window summarizes how long commits waited for their promotion to start. The
