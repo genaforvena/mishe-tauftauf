@@ -719,3 +719,25 @@ def test_default_pythonpath_ignores_live_pin_for_another_home(tmp_path, monkeypa
     assert runtime_cli.default_pythonpath() == str(Path(runtime_cli.__file__).resolve().parents[1])
     monkeypatch.setenv("MISHE_SEED_HOME", str(live))
     assert runtime_cli.default_pythonpath() == "/x/releases/abc/src"
+
+def test_default_pythonpath_reads_the_wake_unit_for_the_wanted_home(tmp_path, monkeypatch):
+    """Plants share one user manager: tgft's pin lives in tgft-wake@, not mishe-wake@.
+
+    The main-only lookup made tgft promotion refuse with 'previous SHA does not
+    match installed wake consumer pin' (deliver-run-182439, 2026-12-12).
+    """
+    units_dir = tmp_path / ".config" / "systemd" / "user"
+    units_dir.mkdir(parents=True)
+    main_home = tmp_path / "main-site"
+    tgft_home = tmp_path / "tgft-site"
+    (units_dir / "mishe-wake@.service").write_text(
+        f"[Service]\nEnvironment=PYTHONPATH={main_home}/runtime/current/src\nEnvironment=MISHE_SEED_HOME={main_home}\n",
+        encoding="utf-8")
+    (units_dir / "tgft-wake@.service").write_text(
+        f"[Service]\nEnvironment=PYTHONPATH={tgft_home}/runtime/current/src\nEnvironment=MISHE_SEED_HOME={tgft_home}\n",
+        encoding="utf-8")
+    monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tgft_home))
+    assert runtime_cli.default_pythonpath() == f"{tgft_home}/runtime/current/src"
+    monkeypatch.setenv("MISHE_SEED_HOME", str(main_home))
+    assert runtime_cli.default_pythonpath() == f"{main_home}/runtime/current/src"

@@ -65,21 +65,36 @@ def default_pythonpath() -> str:
     Generated units pin PYTHONPATH to the release they were rendered from, so a
     plain ``doctor`` run from the working tree must compare against that pin,
     not against whatever checkout the command happens to import from.
+
+    Plants share one user manager with different prefixes (``mishe-``,
+    ``tgft-``, ...), so the wake unit to read is the one whose
+    ``MISHE_SEED_HOME`` names the wanted home, not always ``mishe-wake@``.
+    A wanted home with no installed wake unit falls back to this checkout.
     """
     from .revive_boundary import pinned_path
+    unit_dir = Path.home() / ".config" / "systemd" / "user"
+    checkout = str(Path(__file__).resolve().parents[1])
+    wanted = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    if wanted:
+        try:
+            paths = sorted(unit_dir.glob("*-wake@.service"))
+        except OSError:
+            paths = []
+        for path in paths:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            home_key = "Environment=MISHE_SEED_HOME="
+            installed_home = next((line[len(home_key):].strip() for line in text.splitlines()
+                                   if line.startswith(home_key)), "")
+            if installed_home and Path(wanted).resolve() == Path(installed_home).resolve():
+                return pinned_path(text) or checkout
+        return checkout
     try:
-        text = (Path.home() / ".config" / "systemd" / "user" / "mishe-wake@.service").read_text(encoding="utf-8")
+        text = (unit_dir / "mishe-wake@.service").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         text = ""
-    checkout = str(Path(__file__).resolve().parents[1])
-    # The installed pin belongs to the site it was rendered for. A command aimed at another home
-    # (a sandbox clone via MISHE_SEED_HOME) must render from its own source, not the live pin.
-    home_key = "Environment=MISHE_SEED_HOME="
-    installed_home = next((line[len(home_key):].strip() for line in text.splitlines()
-                           if line.startswith(home_key)), "")
-    wanted = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
-    if wanted and installed_home and Path(wanted).resolve() != Path(installed_home).resolve():
-        return checkout
     return pinned_path(text) or checkout
 
 
