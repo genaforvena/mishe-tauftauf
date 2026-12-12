@@ -1354,6 +1354,26 @@ def _last_ok_age(cam, now):
     stamps = [t for t in stamps if isinstance(t, (int, float))]
     return max(0.0, now - max(stamps)) if stamps else None
 
+def coverage_line(cam, now, window_s=24 * 3600):
+    """Share of the trailing day the camera actually saw, as one line; None without rows.
+
+    A single reading says nothing about how much of the day was observed: the
+    bedroom Mac sleeps at night, so a fresh frame at noon can hide a camera that
+    was dark most of the previous night. Counted over the retained rows inside
+    the window in samples (the duty's cadence is the unit), and the span is the
+    rows' own, so a truncated history never claims a day it does not cover.
+    """
+    rows = [r for r in cam.get("rows") or []
+            if isinstance(r.get("captured_at_epoch_s"), (int, float))
+            and now - r["captured_at_epoch_s"] <= window_s]
+    if not rows:
+        return None
+    ok = sum(1 for r in rows if r.get("status") == "ok")
+    share = 100.0 * ok / len(rows)
+    span = max(r["captured_at_epoch_s"] for r in rows) - min(r["captured_at_epoch_s"] for r in rows)
+    covered = _age_text(span)
+    return "seen %d of %d frames (%.0f%%) over the last %s" % (ok, len(rows), share, covered)
+
 
 def room_box(name, cam, width):
     lines = []
@@ -1392,6 +1412,9 @@ def room_box(name, cam, width):
         lines.append(f"camera {age}s old  luma {res['mean_luma']:.0f}  {state}")
         lines += ["  " + r for r in ascii_grid(res["grid"], res["grid_w"], res["grid_h"])]
         lines.append("change " + spark(cam["dist"][-width + 12:]))
+    seen = coverage_line(cam, time.time())
+    if seen is not None:
+        lines.append(seen)
     lines.append("presence: UNKNOWN (not validated)")
     return box(name.upper(), lines, width)
 

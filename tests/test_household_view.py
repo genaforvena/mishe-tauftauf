@@ -1358,3 +1358,34 @@ def test_draw_fits_the_pane_without_dropping_the_tail(tmp_path, monkeypatch):
     assert "MISHE SENSES" in lines[0], lines
     # A cut must be named, never silent: transcript omission or backstop cut line.
     assert any("cut to fit the pane" in l or "not shown to fit the pane" in l for l in lines), lines
+
+
+def test_coverage_line_counts_only_the_trailing_day():
+    now = 1_800_000_000.0
+    cam = {"rows": [
+        {"status": "ok", "captured_at_epoch_s": now - 3 * 86400},   # outside the window
+        {"status": "ok", "captured_at_epoch_s": now - 3600},
+        {"status": "unavailable", "captured_at_epoch_s": now - 1800},
+        {"status": "unavailable", "captured_at_epoch_s": now - 900},
+        {"status": "ok", "captured_at_epoch_s": now - 60},
+    ]}
+    assert hv.coverage_line(cam, now) == "seen 2 of 4 frames (50%) over the last 59 min"
+
+
+def test_coverage_line_is_none_without_rows_in_the_window():
+    now = 1_800_000_000.0
+    assert hv.coverage_line({"rows": []}, now) is None
+    old = {"rows": [{"status": "ok", "captured_at_epoch_s": now - 2 * 86400}]}
+    assert hv.coverage_line(old, now) is None
+
+
+def test_room_box_shows_coverage_so_a_fresh_frame_cannot_hide_a_dark_night(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    frame = {"status": "ok", "captured_at_epoch_s": now - 30, "mean_luma": 40,
+             "grid": [40] * 48, "grid_w": 8, "grid_h": 6}
+    rows = [frame] + [{"status": "unavailable", "reason_code": "mac_unreachable",
+                       "captured_at_epoch_s": now - 3600 * (i + 1)} for i in range(3)]
+    cam = {"rows": rows, "hist": [frame], "dist": [], "reading": frame}
+    lines = hv.room_box("bedroom", cam, 70)
+    assert any("seen 1 of 4 frames (25%)" in l for l in lines), lines
