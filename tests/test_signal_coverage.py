@@ -243,6 +243,24 @@ def test_lapsed_disposition_names_resolver_wake_after_deadline(tmp_path, monkeyp
     assert "resolver senses woken since, answer not renewed" in cause[0]
 
 
+def test_lapsed_disposition_with_no_resolver_wake_says_so(tmp_path, monkeypatch):
+    # The positive clause was the only one said aloud: with no wake since the deadline the
+    # cause stopped at "recheck that resolver", so a reader could not tell "woken, did not
+    # renew" from "never woken". Both are measured from the wake files; say the negative.
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    home, sigdir = site(tmp_path, {"phones": register_entry()})
+    observed(sigdir, "phones", value=None, state="UNKNOWN", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    dispositions.set_disposition(home, "phones", "known", "senses", "stale",
+                                 ttl=600, now=NOW - 3600)
+    wake_file(home, "senses", NOW - 7200, yield_at=NOW - 7100)  # before the deadline
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored") and "phones" in c]
+    assert cause, report["causes"]
+    assert "resolver senses not woken since the lapse" in cause[0]
+    assert "woken since, answer not renewed" not in cause[0]
+
+
 def test_known_disposition_without_recheck_wake_is_a_cause(tmp_path, monkeypatch):
     """2026-11-20 budget-claude: a recorded answer is only an answer if its recheck can
     wake someone. settle (yielding.py:220) arms the recheck only with a reoffer and a

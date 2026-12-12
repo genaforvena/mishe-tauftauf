@@ -536,9 +536,12 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                             # not taken. Say exactly that, so the clause is not read as a
                             # recheck. Health woke at 01:19Z after the boot-admission lapse and
                             # renewed nothing; "wake seen since the lapse" read as covered.
-                            if _attended(resolver_wakes[owner], [owner], inactive["recheck_at"]):
+                            attended = _attended(resolver_wakes[owner], [owner], inactive["recheck_at"])
+                            if attended:
                                 cause += (f"; resolver {owner} woken since, answer not renewed "
                                           f"({name} is still unread)")
+                            elif attended is False:
+                                cause += f"; resolver {owner} not woken since the lapse"
                     else:
                         cause += (f"; known disposition by {inactive.get('owner')} predates "
                                   "the current reading — recheck that resolver")
