@@ -18,6 +18,10 @@ A role's *wake slot* is its one running wake: a role never runs two wakes at onc
 A cut run records which bound ended it (`cut: {kind, at}` in its work record: `soft_deadline`, `idle_gap`,
 `tool_wait_grace`, `stall`, `hard_cap` or `first_output`); a hard-cap cut also records why it was held open (idle seconds,
 awaited tools or job, last job states), and a clean finish records `none`, so a cut never reads as a finish.
+A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
+after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
+silent provider. An `omp` run is also cut as `first_output` after 120 seconds without a first provider event.
+
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
 replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
