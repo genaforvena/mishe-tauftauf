@@ -17,10 +17,20 @@ Terms used below:
 - **duty**: a scheduled check listed in `duties.json`, run on its own interval. A duty wakes nobody by itself; [How a mind
   chooses](how-a-mind-chooses.md) explains the difference from a mind.
 - **UNKNOWN**: the reading when a check could not look. It is never shown as a pass.
-- **sibling plant**: another Mishe plant on the same host (its own services and site home), spending the same subscriptions. This plant is shown first in the `fleet` window; every other plant bound to a site is a sibling.
-- **plant registry**: `mishe-plants.json` in the live unit directory (`~/.config/systemd/user` by default), which records which site home each plant prefix owns; `mishe plants` lists those bindings (see [Getting started](getting-started.md)).
-- **shared budget copy / mirror list**: one host's plants share model subscriptions, so the plant that owns the budget producer copies its budget file to each sibling named in `fleet.json`'s mirror list (the `fleet-budget` duty). A copy carries a `fleet` block naming where it came from (`from`) and when it was copied (`copied_at`). A sibling not on that list receives no copy and shows as `NOT MIRRORED`. See [Budget JSON contract](budget-json-contract.md).
-- **`budget-free` signal**: the derived reading, copied with the budget file, of whether a plant may start spontaneous wakes on free routes only while the shared budget is RED or UNKNOWN (see [the mesh overview](mesh.md#work-authority-and-delivery)).
+- **sibling plant**: another Mishe plant on the same host (its own services and site home),
+  spending the same subscriptions. This plant is shown first in the `fleet` window; every other
+  plant bound to a site is a sibling.
+- **plant registry**: `mishe-plants.json` in the live unit directory (`~/.config/systemd/user` by
+  default), which records which site home each plant prefix owns; `mishe plants` lists those
+  bindings (see [Getting started](getting-started.md)).
+- **shared budget copy / mirror list**: one host's plants share model subscriptions, so the plant
+  that owns the budget producer copies its budget file to each sibling named in `fleet.json`'s
+  mirror list (the `fleet-budget` duty). A copy carries a `fleet` block naming where it came from
+  (`from`) and when it was copied (`copied_at`). A sibling not on that list receives no copy and
+  shows as `NOT MIRRORED`. See [Budget JSON contract](budget-json-contract.md).
+- **`budget-free` signal**: the derived reading, copied with the budget file, of whether a plant
+  may start spontaneous wakes on free routes only while the shared budget is RED or UNKNOWN
+  (see [the mesh overview](mesh.md#work-authority-and-delivery)).
 
 | window | tool | owner | purpose |
 | --- | --- | --- | --- |
