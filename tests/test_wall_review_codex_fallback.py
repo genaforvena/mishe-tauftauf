@@ -87,15 +87,29 @@ def test_patch_sized_request_reaches_codex_with_review_budget(tmp_path, monkeypa
     assert seen["probe"] == Path("/p/probe.json")
 
 
+def _patch_shaped_request(module_chars):
+    """A wall_patch-shaped request: mandatory patch evidence plus optional
+    context modules the fallback may drop to fit the CLI turn limit."""
+    return {"version": 1, "input_hash": "h1",
+            "questions": [{"id": "PATCH", "question": "q"}],
+            "context": {"context_complete": True,
+                        "evidence_references": ["exact scoped patch bytes and test result"],
+                        "patch": {"files": {"a.py": {"source_diff": "diff"}},
+                                  "context_modules": {"modules": {"mod.py": "x" * module_chars},
+                                                      "omitted_over_limit": [], "truncated": False,
+                                                      "unresolved": [], "budget": {"mod.py": module_chars}}}}}
+
+
 def test_request_over_the_turn_limit_fails_closed_before_codex(tmp_path, monkeypatch):
-    """Inside the 1.75 MB byte budget but over the CLI's 1,048,576-character turn
-    limit: the CLI refuses after a turn starts (thread.started only), so the
-    fallback must name the ceiling instead of spending the call.
+    """Over the CLI turn limit with nothing optional left to drop: the CLI
+    refuses after a turn starts (thread.started only), so the fallback must
+    name the ceiling instead of spending the call.
 
     The byte budget is the looser ceiling (1,750,000 > 1,048,576), so plain
-    ASCII of 1.1 MB fits the transport and still exceeds the turn limit; this is
-    the ordinary shape, since multi-byte text only lowers the character count
-    for the same bytes.
+    ASCII of 1.1 MB fits the transport and still exceeds the turn limit; this
+    is the ordinary shape, since multi-byte text only lowers the character count
+    for the same bytes. Mandatory evidence (here the reference list) is never
+    dropped to fit.
     """
     from mishe_tauftauf.codex_review import MAX_INPUT_CHARS
     monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
@@ -106,4 +120,59 @@ def test_request_over_the_turn_limit_fails_closed_before_codex(tmp_path, monkeyp
         wall_review.codex_fallback(request, tmp_path, FAILURE)
     assert called == []
     assert f"over the CLI turn limit of {MAX_INPUT_CHARS}" in str(caught.value)
+    assert "no optional context left to drop" in str(caught.value)
+    assert caught.value.__cause__ is FAILURE
+
+
+def test_over_limit_request_shrinks_optional_context_and_reaches_codex(tmp_path, monkeypatch):
+    """Measured 2026-12-12: release 1c0811d07958 rode in a 1,727,779-char
+    request over the 1,048,576 turn limit but inside the 1.75 MB byte
+    budget, so every codex fallback failed closed. The fallback now drops
+    optional context modules (naming them, context_complete=false,
+    input_hash recomputed) and reaches the reader; a clear answer counts.
+    """
+    from mishe_tauftauf.codex_review import MAX_INPUT_CHARS
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    seen = {}
+
+    def fake_review(request, probe_path=None, instruction_text=None, max_input_bytes=None,
+                    allow_incomplete_context=False, **_):
+        seen.update(request=request, allow=allow_incomplete_context,
+                    chars=len(json.dumps(request, ensure_ascii=False)))
+        return {"version": 1, "input_hash": request["input_hash"],
+                "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    request = _patch_shaped_request(1_100_000)
+    assert len(json.dumps(request)) > MAX_INPUT_CHARS
+    answer = wall_review.codex_fallback(request, tmp_path, FAILURE)
+    assert answer["results"][0]["verdict"] == "clear"
+    assert seen["chars"] <= MAX_INPUT_CHARS
+    assert seen["allow"] is True
+    shrunk = seen["request"]
+    assert shrunk["context"]["context_complete"] is False
+    modules = shrunk["context"]["patch"]["context_modules"]
+    assert modules["modules"] == {}
+    assert modules["omitted_over_limit"] == ["mod.py"]
+    assert shrunk["context"]["patch"]["files"] == {"a.py": {"source_diff": "diff"}}
+    assert shrunk["input_hash"] != "h1"
+    # The caller's request is not mutated.
+    assert request["context"]["patch"]["context_modules"]["modules"] != {}
+
+
+def test_shrunk_request_unknown_verdict_still_fails_closed(tmp_path, monkeypatch):
+    """Shrinking must not manufacture clearance: a reader that answers
+    unknown on the shrunk context re-raises the claude failure."""
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+
+    def fake_review(request, **_):
+        return {"version": 1, "input_hash": request["input_hash"],
+                "results": [{"id": "PATCH", "verdict": "unknown",
+                             "reason": "insufficient context to assess deeper defects", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    with pytest.raises(RuntimeError) as caught:
+        wall_review.codex_fallback(_patch_shaped_request(1_100_000), tmp_path, FAILURE)
+    assert "codex fallback unknown" in str(caught.value)
+    assert "insufficient context" in str(caught.value)
     assert caught.value.__cause__ is FAILURE

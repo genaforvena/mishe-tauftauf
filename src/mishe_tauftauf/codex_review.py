@@ -164,7 +164,7 @@ def _capability(probe_path, cli):
     return {'cli_sha256':probe['cli_sha256'],'probe_sha256':hashlib.sha256(Path(probe_path).read_bytes()).hexdigest(),'boundary':'read-only OS sandbox and disabled execution host, not empty tool catalog'}
 
 
-def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES, max_input_chars=MAX_INPUT_CHARS):
+def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES, max_input_chars=MAX_INPUT_CHARS, allow_incomplete_context=False):
     unknown={'version':1,'input_hash':request.get('input_hash',''),'results':[{'id':q['id'],'verdict':'unknown','reason':'Checker unavailable.','evidence':[]} for q in request.get('questions',[])]}
     try:
         encoded=json.dumps(request,ensure_ascii=False,allow_nan=False).encode()
@@ -180,7 +180,7 @@ def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=
         if not isinstance(timeout,(int,float)) or isinstance(timeout,bool) or not 0<timeout<=300:raise ValueError('timeout must be finite and in (0,300]')
         for question in request['questions']:
             ep=_episode(request,question)
-            if ep.get('context_complete') is not True or not isinstance(ep.get('evidence_references'),list):
+            if (ep.get('context_complete') is not True or not isinstance(ep.get('evidence_references'),list)) and not allow_incomplete_context:
                 # Name why: _bounded_review_request drops over-budget
                 # context and sets complete=false (measured 2026-12-12:
                 # b72023025b54 surfaced only as "incomplete question

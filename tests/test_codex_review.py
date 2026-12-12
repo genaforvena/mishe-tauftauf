@@ -259,6 +259,18 @@ def test_incomplete_episode_names_context_omissions():
     assert 'omitted_over_limit=2' in reason
     assert 'unresolved=1' in reason
 
+def test_allow_incomplete_context_proceeds_past_the_episode_gate():
+    # Default refuses incomplete context before launching (above). The patch
+    # fallback passes allow_incomplete_context=True only after dropping the
+    # named optional modules itself; the gate must then proceed to the
+    # capability check instead of refusing on context_complete.
+    req=request()
+    req['context']={'context_complete':False,'evidence_references':['exact scoped patch bytes and test result'],'patch':{'context_modules':{'omitted_over_limit':['a.py'],'truncated':False,'unresolved':[]}}}
+    with patch('subprocess.Popen') as spawn:
+        result=codex_review.review(req,allow_incomplete_context=True)
+    spawn.assert_not_called()
+    assert 'tool-free capability' in result['results'][0]['reason']
+
 
 def test_worker_failure_names_the_stderr_tail(tmp_path):
     import subprocess,sys

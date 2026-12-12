@@ -99,6 +99,43 @@ PATCH_INSTRUCTIONS = (
 )
 
 
+def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
+    """Drop optional context modules until the request fits the CLI turn limit.
+
+    Mirrors ``wall_patch._bounded_review_request``'s optional-context drop:
+    pop ``context_modules.modules`` entries (least-recent first), naming each
+    in ``omitted_over_limit``, and mark ``context_complete`` false. The patch
+    itself (files, diffs, test output) is mandatory and never dropped, so a
+    request still over the limit with no modules left returns ``None`` and
+    the caller fails closed naming the ceiling. ``input_hash`` is recomputed
+    over the shrunk body exactly as the builder computes it.
+    """
+    import copy
+    import hashlib
+
+    shrunk = copy.deepcopy(request)
+    patch = shrunk.get("context", {}).get("patch")
+    if not isinstance(patch, dict):
+        return None
+    modules = patch.get("context_modules")
+    if not isinstance(modules, dict) or not isinstance(modules.get("modules"), dict):
+        return None
+    omitted = modules.setdefault("omitted_over_limit", [])
+    budget = modules.get("budget")
+    while modules["modules"]:
+        label, _ = modules["modules"].popitem()
+        if isinstance(budget, dict):
+            budget.pop(label, None)
+        omitted.append(label)
+        shrunk["context"]["context_complete"] = False
+        body = json.dumps(patch, sort_keys=True)
+        shrunk["input_hash"] = hashlib.sha256(body.encode()).hexdigest()
+        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
+            modules["omitted_over_limit"] = sorted(set(omitted))
+            return shrunk
+    return None
+
+
 def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict:
     """Second reader for one patch when the claude reader is unavailable.
 
@@ -113,8 +150,19 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     rode in a 976 KB request). The local CLI takes its prompt on stdin via a
     temp file with a 2 MB transport budget, and a 340 KB request was measured
     returning a schema-valid answer, so this path passes the review-request
-    budget explicitly instead of the checker default. Nothing is truncated:
-    an over-budget request still fails closed here with the reason named.
+    budget explicitly instead of the checker default. Nothing mandatory is
+    truncated: an over-budget request still fails closed here with the
+    reason named.
+
+    The byte budget (1,750,000) exceeds the CLI turn limit in characters
+    (``MAX_INPUT_CHARS``, 1,048,576), so an ordinary ASCII-heavy request can
+    fit the transport and still exceed the turn limit (measured 2026-12-12:
+    release 1c0811d07958 at 1,727,779 chars; every fallback then failed
+    closed and the backlog ladder waited for the claude quota reset).
+    Before failing, drop optional context modules the same way the builder
+    does, recompute ``input_hash``, and let codex_review accept the named
+    incompleteness for this call only; the unknown verdict still fails
+    closed, so a shrunk request the reader cannot judge settles nothing.
     """
     probe = os.environ.get("MISHE_WALL_CODEX_PROBE")
     if not probe and home is not None and (home / "patch-review.json").exists():
@@ -129,19 +177,25 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     from .wall_patch import MAX_REVIEW_REQUEST_BYTES
     # Two independent ceilings: bytes for the 2 MB stdin transport, characters for
     # the CLI's own turn limit. A request inside the byte budget can still exceed
-    # the turn limit when the text carries multi-byte UTF-8 (docs, em dashes), and
-    # the CLI then refuses after a turn starts with only thread.started on stdout
-    # (measured 2026-12-12: 1,739,954 chars). Name whichever ceiling refuses.
+    # the turn limit when the text is mostly ASCII, and the CLI then refuses
+    # after a turn starts with only thread.started on stdout. Name whichever
+    # ceiling refuses; for the char ceiling, shrink optional context first.
     encoded = json.dumps(request, ensure_ascii=False, allow_nan=False)
     size = len(encoded.encode())
     if size > MAX_REVIEW_REQUEST_BYTES:
         raise RuntimeError(f"{failure}; codex fallback budget: request is {size} bytes, "
                            f"over the {MAX_REVIEW_REQUEST_BYTES}-byte codex input budget") from failure
+    allow_incomplete = False
     if len(encoded) > MAX_INPUT_CHARS:
-        raise RuntimeError(f"{failure}; codex fallback budget: request is {len(encoded)} characters, "
-                           f"over the CLI turn limit of {MAX_INPUT_CHARS}") from failure
+        shrunk = _shrink_to_turn_limit(request, MAX_INPUT_CHARS)
+        if shrunk is None:
+            raise RuntimeError(f"{failure}; codex fallback budget: request is {len(encoded)} characters, "
+                               f"over the CLI turn limit of {MAX_INPUT_CHARS} with no optional context left to drop") from failure
+        request = shrunk
+        allow_incomplete = True
     answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS,
-                          max_input_bytes=MAX_REVIEW_REQUEST_BYTES)
+                          max_input_bytes=MAX_REVIEW_REQUEST_BYTES,
+                          allow_incomplete_context=allow_incomplete)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]
     if unknown:
         raise RuntimeError(f"{failure}; codex fallback unknown: "
