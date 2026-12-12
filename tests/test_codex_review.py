@@ -245,6 +245,20 @@ def test_character_ceiling_refuses_before_the_cli_runs():
     spawn.assert_not_called()
     assert 'CLI turn limit' in result['results'][0]['reason']
 
+def test_incomplete_episode_names_context_omissions():
+    # _bounded_review_request sets context_complete=false when it drops
+    # over-budget context; the refusal must name the omissions, not the
+    # bare "incomplete question episode" (b72023025b54 in review-backlog).
+    req=request()
+    req['context']={'context_complete':False,'evidence_references':['exact scoped patch bytes and test result'],'patch':{'context_modules':{'omitted_over_limit':['a.py','b.py'],'truncated':False,'unresolved':['sym']}}}
+    with patch('subprocess.Popen') as spawn:
+        result=codex_review.review(req)
+    spawn.assert_not_called()
+    reason=result['results'][0]['reason']
+    assert 'context_complete=False' in reason
+    assert 'omitted_over_limit=2' in reason
+    assert 'unresolved=1' in reason
+
 
 def test_worker_failure_names_the_stderr_tail(tmp_path):
     import subprocess,sys

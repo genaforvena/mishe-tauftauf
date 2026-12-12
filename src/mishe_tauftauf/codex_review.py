@@ -180,7 +180,22 @@ def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=
         if not isinstance(timeout,(int,float)) or isinstance(timeout,bool) or not 0<timeout<=300:raise ValueError('timeout must be finite and in (0,300]')
         for question in request['questions']:
             ep=_episode(request,question)
-            if ep.get('context_complete') is not True or not isinstance(ep.get('evidence_references'),list):raise ValueError('incomplete question episode')
+            if ep.get('context_complete') is not True or not isinstance(ep.get('evidence_references'),list):
+                # Name why: _bounded_review_request drops over-budget
+                # context and sets complete=false (measured 2026-12-12:
+                # b72023025b54 surfaced only as "incomplete question
+                # episode" in review-backlog). Report the omissions when
+                # the request carries them; never guess counts.
+                detail=''
+                modules=(request.get('context') or {}).get('patch',{}).get('context_modules') if isinstance(request.get('context'),dict) else None
+                if isinstance(modules,dict):
+                    parts=[]
+                    for key in ('omitted_over_limit','truncated','unresolved'):
+                        value=modules.get(key)
+                        if isinstance(value,(list,tuple)):parts.append(f"{key}={len(value)}")
+                        elif isinstance(value,bool):parts.append(f"{key}={value}")
+                    detail='; context omissions: '+', '.join(parts) if parts else ''
+                raise ValueError(f"incomplete question episode for {question.get('id')!r}: context_complete={ep.get('context_complete')!r}, evidence_references is {'a list' if isinstance(ep.get('evidence_references'),list) else type(ep.get('evidence_references')).__name__}{detail}; this checker requires complete context, so an over-budget patch that dropped context cannot be codex-reviewed")
         outer_deadline=request.get('deadline_seconds')
         if outer_deadline is not None:
             if isinstance(outer_deadline,bool) or not isinstance(outer_deadline,(int,float)) or not 0<outer_deadline<=300:
