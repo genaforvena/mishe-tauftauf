@@ -197,6 +197,19 @@ records in `work/releases/*.json`, `created_at` to `activation_started_at` was
 those 12 windows the longest overlapping wake ended on its hard cap; the wait
 differed from that wake's overlap by 3.4 min on average.
 
+Re-measured 2026-12-12 over the 124 delivered records since 2026-12-05, from the
+record's own `check.at`, `lock_wait.acquired_at` and `delivered_at`: the check
+stage took 616 s median (686 s p90, 753 s max), the dispatch-lock wait 973 s
+median (1831 s p90, 3382 s max), and activation plus observation 19 s median. The
+wait is therefore most of a promotion's variance, and the hold only fences new
+wakes: from `lock_wait.hold_started_at` to acquisition was 848 s median and
+1706 s p90, the tail of the wakes already running (five at `wake-concurrency.json`
+`{"max": 5}`, each up to its route cap) rather than a defect in the promotion.
+The hold is sized for a single wake at the site cap (4200 s + 120 s), not for
+five overlapping ones, so a promotion that gives up at 4320 s is still possible
+when several long wakes overlap; that is a wake-outcome question for the
+engine-route owner, not evidence that the pin path is slow.
+
 To attribute a wait, read the release record's `created_at` and
 `activation_started_at`, then find wakes whose `started_at`/`ended_at` cover
 that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
