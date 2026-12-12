@@ -1543,6 +1543,22 @@ def test_config_inventory_excludes_host_guards_and_other_sites(tmp_path):
     assert {p.name for p in owned_runtime_units(h,unitdir)}=={"mishe-owned.service","mishe-owned.timer"}
 
 
+def test_config_inventory_uses_bound_prefix_not_mishe(tmp_path):
+    # Tgft's pin froze because activation always synced prefix "mishe" and inventoried
+    # only mishe-* units: a tgft promotion would rewrite the main plant. The bound
+    # prefix (plant.json, else the live registry) names this site's units instead.
+    from mishe_tauftauf.release_boundary import owned_runtime_units
+    from mishe_tauftauf.state_files import write_json
+    h = tmp_path / "site"; h.mkdir(); unitdir = tmp_path / "units"; unitdir.mkdir()
+    write_json(h / "plant.json", {"prefix": "tgft"})
+    tgft_marker = "# tgft-generated: observation runtime (edit nothing here; run `mishe sync`)"
+    (unitdir / "tgft-wake@trainer.service").write_text(tgft_marker + f"\nEnvironment=MISHE_SEED_HOME={h}\n")
+    (unitdir / "tgft-other.service").write_text(tgft_marker + "\nEnvironment=MISHE_SEED_HOME=/other/plant\n")
+    (unitdir / "mishe-owned.service").write_text("# mishe-generated: observation runtime\n"
+                                                  f"Environment=MISHE_SEED_HOME={h}\n")
+    assert {p.name for p in owned_runtime_units(h, unitdir)} == {"tgft-wake@trainer.service"}
+
+
 def test_inbound_relay_activation_rollback_and_reapply_preserve_the_legacy_timer(tree, monkeypatch):
     from mishe_tauftauf import runtime_cli, units
     from mishe_tauftauf.release_boundary import owned_runtime_units
@@ -2654,3 +2670,25 @@ def test_activate_restores_units_marker_when_sync_raises(tree,monkeypatch):
     with pytest.raises(RuntimeError):
         p.activate(home,repo,repo,sha)
     assert marker.read_text()=="installed"
+
+
+def test_activate_syncs_with_the_sites_bound_prefix(tree,monkeypatch):
+    # activate() hardcoded prefix="mishe": a tgft-site promotion synced the main
+    # plant's prefix (plant_lock refuses it, or worse, rewrites mishe-* units).
+    # The sync must carry the prefix bound to this site in plant.json.
+    repo,home,old,sha=tree
+    (home/"plant.json").write_text('{"prefix": "tgft"}')
+    from mishe_tauftauf import runtime_cli
+    from mishe_tauftauf.state_files import write_json
+    seen=[]
+    monkeypatch.setattr(p,"point",lambda h,s:None)
+    monkeypatch.setattr(p,"current_link",lambda h:home/"current")
+    monkeypatch.setattr(runtime_cli,"run_units",lambda args,h,t: seen.append(args.prefix))
+    monkeypatch.setattr(p,"reload_units",lambda:None)
+    (home/"bin").mkdir(exist_ok=True)
+    for name in ("mishe","mishe-tauftauf"):
+        (home/"bin"/name).write_text("x")
+        (home/"bin"/name).chmod(0o755)
+    write_json(home/"coordination-mode.json",{})
+    p.activate(home,repo,repo,sha)
+    assert seen==["tgft"]

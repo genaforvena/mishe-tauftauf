@@ -5,20 +5,37 @@ from pathlib import Path
 
 
 def owned_runtime_units(home, unit_dir):
-    """Generated units for this site and the legacy Telegram relay they replace."""
-    from .units import MARKER
+    """Generated units for this site and the legacy Telegram relay they replace.
+
+    The site's bound prefix (``plant_lock.prefix_for``) names its units; the
+    legacy hand-written relay pair is ``mishe``-named on every plant, so it is
+    always considered. A site with no binding yet falls back to ``mishe`` (the
+    main plant). The generated-marker test accepts any plant's marker shape
+    (``# <prefix>-generated:``): ownership here is decided by the site env /
+    watched paths below, not by who rendered the file, so a sibling plant's
+    tgft units naming the tgft site are owned by tgft alone.
+    """
+    from .plant_lock import prefix_for
     home = Path(home).resolve()
+    prefix = prefix_for(home, Path(unit_dir)) or "mishe"
     site_env = f"Environment=MISHE_SEED_HOME={home}"
     relay_service = "mishe-human-inbound-relay.service"
     relay_timer = "mishe-human-inbound-relay.timer"
     texts = {}
-    for path in Path(unit_dir).glob("mishe-*.*"):
+    candidates = list(Path(unit_dir).glob(f"{prefix}-*.*"))
+    if prefix != "mishe":
+        candidates += [Path(unit_dir) / relay_service, Path(unit_dir) / relay_timer]
+    for path in candidates:
         if path.suffix not in (".service", ".timer", ".path") or path.is_symlink() or not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
         # Save the handwritten pair before activation overwrites it. The timer is owned
         # only if it targets this site's relay service, as with generated timers below.
-        if (text.startswith(MARKER)
+        # Any plant's generated marker counts: ownership is decided by site below, and
+        # a tgft promotion must snapshot tgft-marker units as its own pre-image.
+        first = text.splitlines()[0] if text.splitlines() else ""
+        generated = first.startswith("# ") and "-generated: " in first
+        if (generated
                 or (path.name == relay_service and site_env in text.splitlines())
                 or (path.name == relay_timer and f"Unit={relay_service}" in text.splitlines())):
             texts[path] = text

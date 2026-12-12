@@ -565,12 +565,13 @@ def probe_problems(home, unit_dir=None, *, now=None, fields=None, deadline=None,
 
 def restore_configuration(home, before):
     """Remove newly created triggers before restoring the prior exact files."""
+    from .plant_lock import prefix_for
     from .release_boundary import trigger_unit
     operator_wrappers = {str(Path(home)/"bin"/name) for name in ("mishe", "mishe-tauftauf")}
     for path in config_paths(home):
         if str(path) not in before:
             # A new installed root-fs probe is stopped and disabled before its file goes; ensure_dual_probe restarts the transient.
-            if trigger_unit(path) or path.name == DUAL_PROBE:
+            if trigger_unit(path) or path.name == dual_probe_unit(prefix_for(Path(home), Path.home() / ".config/systemd/user") or "mishe"):
                 subprocess.run(["systemctl", "--user", "disable", "--now", path.name],
                                check=True, capture_output=True, timeout=30)
             # A wrapper names the stable runtime/current path, not the pin, so it stays valid
@@ -596,8 +597,10 @@ def activate(home, repo, source, sha):
     # no_enable=True: the sync installs unit files and reloads systemd but enables NO existing trigger, so a
     # trigger that was disabled before activation stays disabled here and in revert. Only triggers newly
     # declared by this release are enabled below, and restore_configuration disables exactly those.
+    from .plant_lock import prefix_for
+    prefix = prefix_for(Path(home), Path.home() / ".config/systemd/user") or "mishe"
     args = argparse.Namespace(command="sync", repo=repo, source_repo=source, pythonpath=str(stable/"src"),
-        unit_dir=Path.home()/".config/systemd/user", prefix="mishe", no_slices=False,
+        unit_dir=Path.home()/".config/systemd/user", prefix=prefix, no_slices=False,
         no_systemctl=False, no_enable=True, uninstall=False)
     try:
         run_units(args, Path(home), time.time())

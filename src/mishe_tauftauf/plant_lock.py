@@ -52,6 +52,24 @@ def site_prefix(home: Path) -> str | None:
     value = data.get("prefix") if data else None
     return value if isinstance(value, str) and value else None
 
+def prefix_for(home: Path, unit_dir: Path | None = None) -> str | None:
+    """The prefix bound to ``home``: its own ``plant.json``, else the live registry's reverse lookup.
+
+    Tgft's site has the registry entry (``tgft`` -> finest-tunes) but no ``plant.json`` (its
+    release predates the binding writer), so a promotion there must resolve the prefix from
+    the registry, never default to ``mishe`` and rewrite the main plant's units.
+    """
+    recorded = site_prefix(Path(home))
+    if recorded:
+        return recorded
+    if unit_dir is None:
+        return None
+    home = str(Path(home).resolve())
+    for prefix, entry in registry(Path(unit_dir)).items():
+        if isinstance(entry, dict) and entry.get("home") and str(Path(entry["home"]).resolve()) == home:
+            return prefix
+    return None
+
 
 def registry(unit_dir: Path) -> dict:
     data = _read(unit_dir / REGISTRY) or {}
