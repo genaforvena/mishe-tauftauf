@@ -35,7 +35,6 @@ def test_complete_below_threshold_interval_is_green():
 
 
 @pytest.mark.parametrize("overrides", [
-    {"mem_avg10": 10.0},
     {"io_avg10": 15.5},
     {"available_kb": 5 * 1024 * 1024},
 ])
@@ -45,12 +44,26 @@ def test_any_sample_at_a_trip_threshold_is_red(overrides):
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED, line
 
-@pytest.mark.parametrize("overrides", [{"mem_avg10": 10.0}, {"io_avg10": 15.5}])
+
+def test_one_memory_psi_burst_is_not_a_red_interval():
+    # 2026-12-12: a neighbour cgroup's ten-second reclaim burst (avg10 90) with 20 GB
+    # free held the whole 30-minute window RED under the per-sample rule.
+    sample = rows()
+    sample[10]["mem_avg10"] = 90.0
+    code, _ = interval.judge(sample, 0, NOW)
+    assert code == interval.OK
+
+
+def test_sustained_memory_psi_above_ten_is_red():
+    code, line = interval.judge(rows(mem_avg10=20.0), 0, NOW)
+    assert code == interval.RED and "median 20" in line, line
+
+
+@pytest.mark.parametrize("overrides", [{"mem_avg10": 20.0}, {"io_avg10": 15.5}])
 def test_a_psi_red_names_the_headroom_it_saw(overrides):
     # The tripwire's verdict already separates reclaim from exhaustion; the interval's
     # RED line must let a reader do the same without opening the retained samples.
-    sample = rows()
-    sample[10].update(overrides)
+    sample = rows(**overrides)
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "MemAvailable 20.0 GB" in line, line
 

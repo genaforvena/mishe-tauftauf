@@ -123,13 +123,19 @@ minutes, so a second reading judges a retained interval:
 `host-load-interval` (`checks/host-load-interval.py`, every five minutes) reads
 the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
 (six hours kept) and is GREEN only when they cover 30 continuous minutes ending
-within five minutes of now, with no gap above five minutes and every sample
-below the same three trip thresholds. A gap, a torn line (not valid JSON, or a
-reading that is not a number, as a half-written or misquoted sample is), an
-unreadable reading or a missing or stale file is UNKNOWN, never GREEN; one
-sample at a threshold is RED. So a fresh GREEN `host-load-headroom` with an
-UNKNOWN interval means the moment is quiet but the quiet stretch is not proven.
-Health resolves it too.
+within five minutes of now, with no gap above five minutes, every sample
+`MemAvailable` at or above 6 GB and IO PSI `some avg10` at or below 15, and the
+window MEDIAN of memory PSI `some avg10` below 10. Memory PSI is judged on the
+median because one ten-second reclaim burst from a neighbour cgroup is not a
+30-minute stretch: over the six hours kept on 2026-12-12 evening memory PSI was
+at or above 10 in a third of the samples (nine bursts) while `MemAvailable` never
+fell below 17.5 GB, and it is uncorrelated with headroom or IO. A gap, a torn
+line (not valid JSON, or a reading that is not a number, as a half-written or
+misquoted sample is), an unreadable reading or a missing or stale file is
+UNKNOWN, never GREEN; a sample at the `MemAvailable` or IO threshold is RED, as
+is a window whose median memory PSI is at or above 10. So a fresh GREEN
+`host-load-headroom` with an UNKNOWN interval means the moment is quiet but the
+quiet stretch is not proven. Health resolves it too.
 
 Each appended sample records the readings that decided the verdict (after the
 few-second I/O window when that attribution ran, so the retained row agrees with

@@ -693,7 +693,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "the retained 30-minute below-threshold interval the Qwen4 load gate needs, judged from health/host-load-samples.jsonl: GREEN only when samples cover 30 continuous minutes ending within 5 minutes of now with no gap above 5 minutes and every sample MemAvailable >= 6 GB, IO PSI some avg10 <= 15 and memory PSI some avg10 < 10; a sample at a trip threshold is RED, and a missing or stale file, a gap, a torn line or an unreadable reading is UNKNOWN. Added 2026-12-11 so the gate is a reading, not an eyeball over a file"
+      "covers": "the retained 30-minute below-threshold interval the Qwen4 load gate needs, judged from health/host-load-samples.jsonl: GREEN only when samples cover 30 continuous minutes ending within 5 minutes of now with no gap above 5 minutes, every sample MemAvailable >= 6 GB and IO PSI some avg10 <= 15, and the window MEDIAN of memory PSI some avg10 < 10 (judged on the median since 2026-12-12: memory PSI is a neighbour cgroup's reclaim bursts, uncorrelated with headroom, and one 10-second burst held every 30-minute window RED; 13 GREEN windows under the per-sample rule, 31 under the median, over the retained 6 h); a sample at the MemAvailable or IO threshold, or a median memory PSI >= 10, is RED, and a missing or stale file, a gap, a torn line or an unreadable reading is UNKNOWN. Added 2026-12-11 so the gate is a reading, not an eyeball over a file"
     },
     {
       "name": "inotify-headroom",

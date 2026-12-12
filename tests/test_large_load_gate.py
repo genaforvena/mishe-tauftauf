@@ -65,7 +65,8 @@ def test_gpu_below_gate_is_red_even_when_interval_green(tmp_path, capsys):
 def test_interval_red_is_red_even_when_gpu_green(tmp_path, capsys):
     sample_file = tmp_path / "samples.jsonl"
     rows = [{"at": NOW - (30 - i) * 60, **GOOD} for i in range(31)]
-    rows[10]["mem_avg10"] = 10.0
+    for row in rows:
+        row["mem_avg10"] = 20.0
     sample_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
     code, out = run_gate(tmp_path, samples=str(sample_file), capsys=capsys)
     assert code == gate_mod.RED
