@@ -34,6 +34,7 @@
       "timeout": 30,
       "max_age": 1200,
       "resolver": "steward",
+      "replaces": [],
       "covers": "starts consumed by the plant-wide dispatch barrier: RED names the role whose stale open record blocked the most peer wake starts in the last 2 h (counted from decision-log/wake-gate.jsonl blocked rows, written by the wake before anything else), so a plant frozen behind one unstartable role is visible as wasted slots rather than only as an aged record; the record's own age stays the dispatch duty's finding, this one measures the cost to peers; UNKNOWN when the log cannot be read"
     },
     {
