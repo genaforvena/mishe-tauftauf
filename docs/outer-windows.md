@@ -28,6 +28,8 @@ Terms used below:
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
+| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: every sibling plant bound in the unit-directory registry, the shared budget copy each runs on (freshness and provenance from its `fleet` block), and its `budget-free` signal; a sibling outside `fleet.json`'s mirror list is shown as NOT MIRRORED, and stale/missing evidence reads UNKNOWN |
+| gk, tgft, bssh, rtail | tmux attach to each sibling plant's inner session | steward | sibling-plant attach windows (not views): the resident plant stays on its own tmux server; these windows attach to it. Registered with their live attach commands so the restorer recreates them; see `operator/window-registry.json` |
 
 The delivery window summarizes how long commits waited for their promotion to start. The
 interval between delivered promotions runs from the previous finish to the next
