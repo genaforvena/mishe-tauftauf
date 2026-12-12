@@ -162,6 +162,23 @@ over the codex input budget (120000 bytes) is not sent to codex at all: the
 claude failure is re-raised with the request's byte count and the budget, so
 the error names the size rather than an all-unknown codex answer.
 
+
+## When a delivery check times out
+
+A timed-out promotion check keeps the output it produced before the kill.
+`release_promotion.run` returns `code: null`, `timed_out: true` and
+`timeout_s`, with `output` holding a bounded tail (the last 20,000 bytes of
+stdout plus stderr) ahead of the timeout line. The timeout line stays last,
+so it remains greppable and is what `failing_line` reports when no
+`FAILED` or `Error` line exists. Read that tail to name the stage the check
+reached; do not expect the full log, only the tail.
+
+A timed-out patch-gate command (`wall_patch.run`) writes the same partial
+stdout and stderr to `SITE_HOME/patches/<identity>-<label>.log` before
+re-raising `TimeoutExpired`, so the log exists even though the command did
+not finish. Both paths keep this evidence only from the change that added
+it: an older record whose check output is just `timed out after N seconds`
+holds no partial progress to recover.
 ## When the `wait` stage dominates
 
 `mishe check pin-delivery` splits a promotion into `check`, `wait`, `activate`
