@@ -1156,3 +1156,42 @@ def test_short_rate_limit_cooling_keeps_the_normal_recheck(home, monkeypatch):
 
     waits = intentions.list_(home, "genome")
     assert waits[0]["due"] == NOW + wake.MODEL_WAIT_SECONDS
+
+
+def test_settle_after_an_accepted_start_survives_a_ledger_timeout(home, monkeypatch, capsys):
+    # 2026-12-12 17:43-17:45Z: 18 producer units exited status=2 after "start ledger lock ...
+    # held after 30.0s", each after its wake request had already been accepted by systemd (the
+    # request runs outside the lock). The settle's lock wait must not turn a real start into a
+    # failed unit: it is reported, the write-ahead record stays (peers space against it), and
+    # _start still returns "start".
+    import fcntl, threading
+    calls = []
+    monkeypatch.setattr(wake, "LEDGER_LOCK_WAIT_SECONDS", 0.3)
+    lock = (home / wake.START_LEDGER).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with lock.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=holder)
+
+    def starter(role):
+        # The request is accepted; a peer then holds the ledger while this caller settles.
+        calls.append(role)
+        thread.start()
+        assert held.wait(5)
+        return True
+
+    try:
+        kind, _ = wake._start(home, "genome", starter, lambda: NOW + 200)
+    finally:
+        release.set()
+        thread.join(5)
+    assert kind == "start" and calls == ["genome"]
+    assert "ledger settle after start of genome skipped" in capsys.readouterr().err
+    # The write-ahead record is kept, so the next start still spaces against it.
+    assert json.loads((home / wake.START_LEDGER).read_text())["genome"] > NOW + 200

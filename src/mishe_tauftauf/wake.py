@@ -339,6 +339,10 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
     ledger lock. The write-ahead record persisted before the release is what a peer spaces against,
     so the request needs no lock. After acceptance the record moves to the post-acceptance time,
     which is exact; a refusal restores the previous record, so a refused start is not recorded.
+
+    A settle that cannot take the ledger in time is reported, not raised: the request already went
+    out, so its caller must not fail the unit as if nothing started. The write-ahead record stays
+    (the next start spaces against it), and the outcome is still "start".
     """
     outcome = _start_outcome(starter, role)
     if outcome == "unresolved":
@@ -353,7 +357,13 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
             mine = request_at + START_WRITE_AHEAD_SECONDS
             current[role] = recorded if float(current.get(role) or 0) <= mine else max(
                 recorded, float(current[role]))
-        _ledger_update(home, _accept)
+        try:
+            _ledger_update(home, _accept)
+        except TimeoutError as exc:
+            # 2026-12-12 17:43-17:45Z: 18 producer units died with status=2 after
+            # "start ledger lock ... held after 30.0s", each already having asked systemd to start
+            # its wake. The start is real; only its exact record is late. Leave the write-ahead.
+            print(f"mishe: ledger settle after start of {role} skipped: {exc}", file=sys.stderr)
         return "start", recorded
 
     def _restore(current: dict) -> None:
