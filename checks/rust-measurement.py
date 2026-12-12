@@ -823,10 +823,13 @@ def _fold_child_digest_of(row: dict) -> str | None:
 def _calm_pair_gaps(rows: list[dict], key_of):
     """User-time gaps and the pressure the comparable pairs ran under.
 
-    Returns (gaps, max_psi), where max_psi is the largest CPU and IO PSI seen
-    across the before/after readings of the pairs that qualified, or None when
-    no pair qualified. The verdict names the pressure it was measured under so
-    a gap that survives a calm bar is read against the pressure it ran under.
+    Returns (gaps, max_psi, by_key), where max_psi is the largest CPU and IO
+    PSI seen across the before/after readings of the pairs that qualified, or
+    None when no pair qualified, and by_key maps every group key seen in the
+    rows to its own (gaps, max_psi). The pooled verdict names the pressure it
+    was measured under so a gap that survives a calm bar is read against the
+    pressure it ran under; the per-key rows keep one era's gap from masking
+    another era's pairs (plan 10.156).
     """
     ordered = sorted((row for row in rows
                       if isinstance(row, dict) and isinstance(row.get("measured_at"), str)),
@@ -840,7 +843,10 @@ def _calm_pair_gaps(rows: list[dict], key_of):
     gaps = []
     max_cpu = None
     max_io = None
-    for group in groups.values():
+    by_key: dict[str, dict] = {key: {"gaps": [], "max_cpu": None, "max_io": None}
+                               for key in groups}
+    for key, group in groups.items():
+        entry = by_key[key]
         for first, second in zip(group, group[1:]):
             for role in ("senses", "genome"):
                 a, b = _role_reading(first, role), _role_reading(second, role)
@@ -858,19 +864,29 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                 user_a, user_b = _fold_user(a, child_a), _fold_user(b, child_b)
                 if user_a is None or user_b is None:
                     continue
-                gaps.append(abs(user_a - user_b) / max(user_a, user_b))
+                gap = abs(user_a - user_b) / max(user_a, user_b)
+                gaps.append(gap)
+                entry["gaps"].append(gap)
                 for reading in (a, b):
                     for side in ("before", "after"):
                         cpu = reading.get(f"cpu_pressure_some_avg10_{side}")
                         io = reading.get(f"io_pressure_some_avg10_{side}")
                         if _finite_number(cpu):
                             max_cpu = cpu if max_cpu is None else max(max_cpu, cpu)
+                            entry["max_cpu"] = (cpu if entry["max_cpu"] is None
+                                                else max(entry["max_cpu"], cpu))
                         if _finite_number(io):
                             max_io = io if max_io is None else max(max_io, io)
+                            entry["max_io"] = (io if entry["max_io"] is None
+                                               else max(entry["max_io"], io))
     max_psi = None
     if max_cpu is not None or max_io is not None:
         max_psi = {"cpu": max_cpu, "io": max_io}
-    return gaps, max_psi
+    for entry in by_key.values():
+        entry["max_psi"] = ({"cpu": entry.pop("max_cpu"), "io": entry.pop("max_io")}
+                            if entry["max_cpu"] is not None or entry["max_io"] is not None
+                            else None)
+    return gaps, max_psi, by_key
 
 
 def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
@@ -902,7 +918,7 @@ def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> di
     state within the growth bar, not exact V/N/S equality, which a growing
     tape never repeats.
     """
-    gaps, max_psi = _calm_pair_gaps(rows, _pin_of)
+    gaps, max_psi, _by_key = _calm_pair_gaps(rows, _pin_of)
     state = _pair_state(
         gaps, key_name="pin",
         no_pair_reason="no calm same-pin comparable pair in retained history",
@@ -921,8 +937,14 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     `mishe-role-view` since the role read moved into it and `mishe-records`
     in older rows; grouping by child:digest keeps the two eras apart, and
     `digests` keeps the bare digest list the earlier artifact published.
+
+    The pooled headline unions every era, so an old era over the bar masks a
+    new era under it forever (plan 10.156): `by_digest` carries each
+    child:digest group's own verdict, pairs and largest gap, so the current
+    bytes' pair is readable without waiting for the pooled history to age
+    out. The pooled fields are unchanged.
     """
-    gaps, max_psi = _calm_pair_gaps(rows, _fold_child_digest_of)
+    gaps, max_psi, by_key = _calm_pair_gaps(rows, _fold_child_digest_of)
     state = _pair_state(
         gaps, key_name="fold_child_digest",
         no_pair_reason=("no calm comparable pair under one installed "
@@ -932,6 +954,23 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     digests = sorted({digest for row in rows
                       if (digest := _fold_child_digest_of(row))})
     state["digests"] = [digest.split(":", 1)[-1][:8] for digest in digests]
+    by_digest = {}
+    for key in digests:
+        entry = by_key.get(key, {"gaps": [], "max_psi": None})
+        verdict = _pair_state(
+            entry["gaps"], key_name="fold_child_digest",
+            no_pair_reason=("no calm comparable pair under this fold-child "
+                            "digest in retained history"),
+            history_error=history_error, max_psi=entry["max_psi"])
+        by_digest[key] = {
+            "state": verdict["state"],
+            "pairs": verdict["pairs"],
+            "max_user_gap": verdict["max_user_gap"],
+            "median_user_gap": verdict.get("median_user_gap"),
+            "max_psi": verdict["max_psi"],
+            "reason": verdict["reason"],
+        }
+    state["by_digest"] = by_digest
     return state
 
 
@@ -1086,9 +1125,17 @@ def main(argv: list[str] | None = None) -> int:
                                      history_error=history_error)
         digest_state = digest_pair_state(history_rows + [current_row],
                                          history_error=history_error)
+        current_digest = _fold_child_digest_of(current_row)
+        current_note = ""
+        if current_digest and current_digest in digest_state.get("by_digest", {}):
+            entry = digest_state["by_digest"][current_digest]
+            gap = entry["max_user_gap"]
+            gap_text = "-" if gap is None else f"{gap:.1%}"
+            current_note = (f", current {current_digest} {entry['state']}/"
+                            f"{entry['pairs']} pairs max {gap_text}")
         summary += (f" [records calm pair {pair_state['state']}: {pair_state['reason']}]"
                     f" [records digest pair {digest_state['state']}: "
-                    f"{digest_state['reason']}, {digest_state['pairs']} pairs]")
+                    f"{digest_state['reason']}, {digest_state['pairs']} pairs{current_note}]")
         out = home / ARTIFACT_DIR / "rust-measurement-latest.json"
         try:
             out.parent.mkdir(parents=True, exist_ok=True)

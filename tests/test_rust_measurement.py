@@ -161,6 +161,42 @@ def test_pairs_never_compare_across_fold_child_eras():
     assert mod.calm_pair_state(rows)["state"] == "unknown"
     assert mod.digest_pair_state(rows)["pairs"] == 0
 
+def test_digest_pair_by_digest_keeps_an_open_era_from_masking_a_closed_one():
+    # Plan 10.156: the pooled digest verdict unions every era, so the
+    # records-era 29.4% gap keeps the headline open forever and a calm
+    # role-view pair under the bar cannot move it. by_digest carries each
+    # child:digest group's own verdict; the pooled fields are unchanged.
+    mod = check_module()
+    rows = [
+        _calm_pair_row("2026-11-30T00:00:00Z", "pin-a", 1.0, digest="rec1"),
+        _calm_pair_row("2026-11-30T01:00:00Z", "pin-b", 1.4, digest="rec1"),
+        _calm_pair_row("2026-12-12T11:00:00Z", "pin-c", 1.0,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T12:00:00Z", "pin-d", 1.1,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T13:00:00Z", "pin-e", 1.0,
+                       digest="rv2", child="mishe-role-view"),
+    ]
+    state = mod.digest_pair_state(rows)
+    assert state["state"] == "open"  # pooled headline unchanged
+    assert state["pairs"] == 2
+    by_digest = state["by_digest"]
+    assert set(by_digest) == {"mishe-records:rec1",
+                              "mishe-role-view:rv1", "mishe-role-view:rv2"}
+    assert by_digest["mishe-records:rec1"]["state"] == "open"
+    assert by_digest["mishe-records:rec1"]["pairs"] == 1
+    assert by_digest["mishe-records:rec1"]["max_user_gap"] == pytest.approx(0.4 / 1.4)
+    assert by_digest["mishe-role-view:rv1"]["state"] == "closed"
+    assert by_digest["mishe-role-view:rv1"]["pairs"] == 1
+    assert by_digest["mishe-role-view:rv1"]["max_user_gap"] == pytest.approx(0.1 / 1.1)
+    assert by_digest["mishe-role-view:rv1"]["max_psi"] == {"cpu": 1.0, "io": 1.0}
+    # A digest with no qualifying pair is unknown with an empty verdict,
+    # not omitted: its absence would read as "not measured yet".
+    assert by_digest["mishe-role-view:rv2"]["state"] == "unknown"
+    assert by_digest["mishe-role-view:rv2"]["pairs"] == 0
+    assert by_digest["mishe-role-view:rv2"]["max_user_gap"] is None
+    assert by_digest["mishe-role-view:rv2"]["max_psi"] is None
+
 
 def test_pair_compares_role_view_samples_across_small_tape_growth():
     # Plan 10.153: the role-view fold counts one decision per framed tape

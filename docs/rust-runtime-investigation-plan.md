@@ -2932,3 +2932,47 @@ Next seam: unchanged in identity, repriced — the verify stat path
 at a quiet 0.86 s per fold. What would reopen it: a calm
 same-digest pair over 20% under current bytes, or a quiet
 verify_ns materially above the 0.85-0.89 s band.
+
+### 10.156 The pooled digest verdict masked every era after records (2026-12-12)
+
+10.155 named the digest pair as the reachable trigger: two adjacent
+calm hourly greens under one role-view digest. The published
+`digest_pair` could not have reported that pair's arrival even if it
+landed under the bar. `_calm_pair_gaps` pooled every group's gaps
+into one list and took the maximum, and the records-era `49104857`
+gap (29.4%, 2026-12-07) sits above the 20% bar in the retained
+history until the 2,000-line bound ages it out — so the headline
+stayed `open` regardless of what the current bytes did. A role-view
+pair at 1% would have changed nothing a reader of
+`rust-measurement-latest.json` could see.
+
+`checks/rust-measurement.py` now keeps `_calm_pair_gaps`' pooled
+return unchanged and adds a per-key return; `digest_pair_state`
+publishes `by_digest`, each `child:digest` group's own state, pair
+count, largest and median gap and max PSI, computed through the
+same `_pair_state` (a group with no qualifying pair is `unknown`
+with null gap/PSI, not omitted). The summary line appends the
+current row's digest entry when it exists. The pooled headline,
+`digests` list and every existing field are unchanged, so no
+consumer breaks; `digest_pair` remains diagnostic-only and feeds
+no RED gate.
+
+Replay at 21:59Z over the 610 retained rows
+(`artifacts/rust-plan-20261107/profile-20261212g/replay-20261212T2205Z.json`):
+pooled `open` 29.4%/36 pairs, unchanged; per digest,
+`mishe-records:49104857` open 20.4%/26, `mishe-records:f446a233`
+open 29.4%/10, and all three role-view digests
+(`0e4595e2`, `f0007eda`, `193960db`) `unknown`/0 pairs — the current
+bytes now read as "not yet paired" instead of borrowing the
+records era's verdict. `tests/test_rust_measurement.py` 63 passed
+(one new: an open records era and a closed role-view pair in one
+history, pooled open, per-digest closed); parsing check PASS.
+
+Next seam: unchanged in identity, repriced — the verify stat path
+at a quiet 0.86 s per fold. What would reopen it: a calm
+same-digest adjacent pair over 20% under current bytes (now visible
+in `by_digest` the hour it lands, not pooled away), or a quiet
+`verify_ns` materially above the 0.85-0.89 s band. The `--timings`
+re-run still did not happen this wake: at 21:57-21:59Z cpu PSI some
+avg10 read 7.53-20.03 and io 13.78 — outside the 18:21Z quiet
+window, so the band stands unrepriced.
