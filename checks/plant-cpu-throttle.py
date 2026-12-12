@@ -188,7 +188,25 @@ def top_consumers(previous: dict, current: dict, now: float, limit: int = 3,
         more = f", {len(members)} units" if len(members) > 1 else ""
         named.append(f"{label} ({unit}{more}) {cpu:.1f} cpu")
     total = sum(cpu for cpu, _ in rows)
-    return f"{', '.join(named)}; {len(named)} named of {total:.1f} cpu over {len(rows)} units"
+    # Children that ended between samples are absent from `after`, so their CPU is
+    # invisible here: 2026-12-12 the line read "1.5 cpu over 66 units" while the slice
+    # used 3.4 -- the short-lived producers/wakes that exited in the window. Name the
+    # remainder against the slice total instead of understating it.
+    gone = sum(1 for name in before if name and name not in after)
+    before_slice = previous.get("usage_usec")
+    after_slice = current.get("usage_usec")
+    remainder = ""
+    if isinstance(before_slice, int) and isinstance(after_slice, int) and after_slice >= before_slice:
+        slice_cpu = (after_slice - before_slice) / 1e6 / gap
+        left = slice_cpu - total
+        if left > 0.05:
+            detail = f"{left:.1f} cpu unattributed"
+            if gone:
+                detail += f" ({gone} unit(s) ended between samples)"
+            remainder = f"; {detail}"
+    elif gone:
+        remainder = f"; {gone} unit(s) ended between samples (CPU unattributed)"
+    return f"{', '.join(named)}; {len(named)} named of {total:.1f} cpu over {len(rows)} units{remainder}"
 
 
 def primary_process(slice_dir: str, unit: str, proc: str = "/proc") -> str | None:

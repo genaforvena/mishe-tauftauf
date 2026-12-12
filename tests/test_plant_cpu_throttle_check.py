@@ -302,6 +302,29 @@ def test_reset_child_usage_is_skipped_not_negative(tmp_path, capsys):
     assert "a.service" not in out
     assert "b.service (b.service) 0.5 cpu" in out
 
+def test_ended_units_cpu_is_named_unattributed_not_dropped(tmp_path, capsys):
+    # 2026-12-12: the FAIL line read "3 named of 1.5 cpu" while the slice used 3.4;
+    # units that ended between samples vanish from the after-sample, and their CPU
+    # (short-lived producers/wakes) must be named as unattributed, not dropped.
+    state = tmp_path / "state.json"
+    def _write(d, periods, throttled, usage, children):
+        (d / "cpu.stat").write_text(
+            f"usage_usec {usage}\nuser_usec 0\nsystem_usec 0\nnr_periods {periods}\n"
+            f"nr_throttled {throttled}\nthrottled_usec 0\n")
+        for name in list(d.iterdir()):
+            if name.is_dir():
+                import shutil; shutil.rmtree(name)
+        for name, u in children.items():
+            c = d / name; c.mkdir(); (c / "cpu.stat").write_text(f"usage_usec {u}\n")
+    d = _slice_with_children(tmp_path, 1000, 500, 0, {})
+    _write(d, 1000, 500, 204_000_000, {"gone.service": 60_000_000, "b.service": 30_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    capsys.readouterr()
+    _write(d, 1100, 550, 408_000_000, {"b.service": 120_000_000})
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "160"])
+    out = capsys.readouterr().out
+    assert "1.9 cpu unattributed (1 unit(s) ended between samples)" in out
+
 
 def test_child_usage_absent_from_the_slice_is_not_an_error(tmp_path, capsys):
     state = tmp_path / "state.json"
