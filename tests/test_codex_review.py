@@ -233,6 +233,19 @@ def test_oversized_stdin_returns_question_complete_refusal(monkeypatch,capsys):
     assert result['results']==[{'id':'R06','verdict':'unknown','reason':'complete request exceeds checker input budget; no truncation permitted','evidence':[]}]
 
 
+def test_character_ceiling_refuses_before_the_cli_runs():
+    # The CLI's turn ceiling counts characters, not bytes: a request of
+    # multi-byte UTF-8 can fit a byte budget and still exceed it, and the CLI
+    # then exits 1 with only thread.started on stdout (b72023025b54). The
+    # refusal must name the ceiling and never launch the model.
+    req=request()
+    req['body']='\u2014'*codex_review.MAX_INPUT_CHARS
+    with patch('subprocess.Popen') as spawn:
+        result=codex_review.review(req,probe_path='/unused',max_input_bytes=10**9)
+    spawn.assert_not_called()
+    assert 'CLI turn limit' in result['results'][0]['reason']
+
+
 def test_worker_failure_names_the_stderr_tail(tmp_path):
     import subprocess,sys
     from mishe_tauftauf.post_check import WorkerFailed,_worker

@@ -20,6 +20,15 @@ from .router_text import decode_events
 INITIALIZATION_NOTICE = 'Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.'
 DISABLED_HOST_STDERR = b'ERROR codex_core::tools::router: error=code-mode host is disabled'
 MAX_INPUT_BYTES = 120_000
+MAX_INPUT_CHARS = 1_048_576
+"""The installed CLI's turn ceiling, counted in characters of the prompt text.
+
+It is not a byte limit: the CLI refuses a turn whose input exceeds this many
+characters with "Input exceeds the maximum length of N characters". A request
+that fits the byte budget can still exceed it (multi-byte UTF-8 decodes to
+fewer characters than bytes, but a request built mostly of ASCII padding plus
+multibyte prose can land on either side), so both bounds are checked.
+"""
 MAX_TRANSPORT_BYTES = 2_000_000
 MAX_OUTPUT_BYTES = 2_000_000
 DISABLED_FEATURES = ('shell_tool','unified_exec','apps','plugins','remote_plugin','hooks','multi_agent','goals','computer_use','browser_use','browser_use_external','in_app_browser','image_generation','view_image','shell_snapshot','memories','skill_search','skill_mcp_dependency_install','tool_suggest','sleep_tool','code_mode_host')
@@ -155,11 +164,19 @@ def _capability(probe_path, cli):
     return {'cli_sha256':probe['cli_sha256'],'probe_sha256':hashlib.sha256(Path(probe_path).read_bytes()).hexdigest(),'boundary':'read-only OS sandbox and disabled execution host, not empty tool catalog'}
 
 
-def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES):
+def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES, max_input_chars=MAX_INPUT_CHARS):
     unknown={'version':1,'input_hash':request.get('input_hash',''),'results':[{'id':q['id'],'verdict':'unknown','reason':'Checker unavailable.','evidence':[]} for q in request.get('questions',[])]}
     try:
         encoded=json.dumps(request,ensure_ascii=False,allow_nan=False).encode()
         if len(encoded)>max_input_bytes:raise ValueError('complete request exceeds checker input budget; no truncation permitted')
+        # The installed CLI's own turn ceiling is counted in characters, not
+        # bytes: a request can fit a byte budget and still exceed it when the
+        # text carries multi-byte UTF-8 (em dashes, arrows, box drawing in docs
+        # and comments). The CLI then refuses the turn with only thread.started
+        # on stdout (b72023025b54, 2026-12-12: 1,739,954 chars over 1,048,576).
+        # Fail here, before the call, with the CLI's ceiling named.
+        chars=len(json.dumps(request,ensure_ascii=False,allow_nan=False))
+        if chars>max_input_chars:raise ValueError(f'complete request is {chars} characters, over the CLI turn limit of {max_input_chars}; no truncation permitted')
         if not isinstance(timeout,(int,float)) or isinstance(timeout,bool) or not 0<timeout<=300:raise ValueError('timeout must be finite and in (0,300]')
         for question in request['questions']:
             ep=_episode(request,question)
