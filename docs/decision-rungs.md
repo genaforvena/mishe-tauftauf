@@ -194,15 +194,15 @@ final labels are themselves mostly `ordinary`. The evidence check now prints tha
 permutation null, so a small p is read as "not noise", never as "skill".
 
 Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
-times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on today's 95 paired rows it is 29 of 47 against
-42 of 48 (p 0.004), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
-(p 0.23) and is now 46 of 66 against 25 of 29 (p 0.07); above 0.7 there is one paired row. A sweep of the same 95 rows puts the best
-separation at the 0.5 cut itself: p is 0.025 at 0.4, 0.007 at 0.45, 0.004 at 0.5, 0.048 at 0.55, 0.07 at 0.6, 0.017 at 0.65 and
+times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on the 100 paired rows of 2026-12-12 it is 32 of 50
+against 43 of 50 (p 0.010), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
+(p 0.23) and is now 49 of 69 against 26 of 31 (p 0.13); above 0.7 there is one paired row. A sweep of the same 100 rows puts the best
+separation at the 0.5 cut itself: p is 0.057 at 0.4, 0.017 at 0.45, 0.010 at 0.5, 0.093 at 0.55, 0.13 at 0.6, 0.064 at 0.65 and
 0.75 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
 escalation, so every band is below 0.7 by construction. The band p is not the offer beating a constant: the check now prints, beside
-each cut, how often a constant answer to the majority final label would agree. On the 95 paired rows that is 30 below 0.5 against the
-offer's 29, and 39 at or above against 42: the offer trails the constant by one row below the cut and leads it by three above. At
-the 0.7 gate cut below it the offer agrees 70 against the constant's 69, and above it 1 against 0. A caution on
+each cut, how often a constant answer to the majority final label would agree. On the 100 paired rows that is 33 below 0.5 against the
+offer's 32, and 40 at or above against 43: the offer trails the constant by one row below the cut and leads it by three above. At
+the 0.7 gate cut below it the offer agrees 74 against the constant's 73, and above it 1 against 0. A caution on
 reading the number as calibration: the service's
 `confidence` is not the chosen option's probability on any of the rows that carry probabilities (a row offers `dispatch-path` 0.73
 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score.
@@ -224,13 +224,13 @@ what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artif
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
 at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). Every post-cutoff
-escalation with an offer is now paired (95 rows: 71 agree, 43.8 expected by chance, p<0.001; a constant
-`ordinary` would agree 69, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
+escalation with an offer is now paired (100 rows: 75 agree, 47.6 expected by chance, p<0.001; a constant
+`ordinary` would agree 73, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
 wrong 12 (0.81 agree), 0.5 decides 47 and is wrong 6 (0.87), 0.6 decides 28 and is wrong 4 (0.86), and 0.7
 decides 1 and is wrong 0. Against a constant `ordinary` on the same rows the offer is ahead at every cut
 (wrong 14, 8, 5 and 1), but only by 2, 2, 1 and 1 rows: the ordering is real and the offer's edge over always
-naming the common label is small. The two rows on the new text are too few to read. So the ordering does reach
-0.5-0.6, and the per-offer split says where the offer is weak: offered `ordinary` 53 of 55 agree,
+naming the common label is small. The seven rows on the new text are too few to read. So the ordering does reach
+0.5-0.6, and the per-offer split says where the offer is weak: offered `ordinary` 57 of 60 agree,
 `dispatch-path` 13 of 16, `routine` 3 of 13 and `delivery-path` 1 of 10. The six errors a 0.5 cut admits are
 five over-called `routine` or `delivery-path` offers on commits a mind called `ordinary` (two `routine`
 code-health/role-view rows, `routine` 0.62 on the Inkling retire, `delivery-path` 0.64 on the rust retire and
@@ -240,28 +240,28 @@ needs the disagreements to cluster at the gate, not merely a good rate below it.
 is recorded here rather than acted on.
 
 One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
-probability on every row that carries both (95 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
-probability instead would have decided 20 paired rows rather than 1, agreeing with a mind 17 times against
-54 of 75 below (one-sided p 0.19, no accuracy gain measured). No gate change was made on that evidence.
+probability on every row that carries both (100 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
+probability instead would have decided 22 paired rows rather than 1, agreeing with a mind 18 times against
+57 of 78 below (one-sided p 0.30, no accuracy gain measured). No gate change was made on that evidence.
 
 The check also reports the chosen option's own probability beside `confidence`, because the two
-scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.69.
-Measured 2026-12-12 on the 95 paired rows: by chosen probability at the 0.5 cut, 14 of 25 below
-agree and 57 of 70 at or above (one-sided p 0.014). Twenty-four overrides sit at chosen probabilities from
-0.33 to 0.71, including six at or above 0.6 (offered `dispatch-path` 0.71, `delivery-path` 0.71 and 0.65,
-`routine` 0.62, 0.68 and 0.70, every one of them answered `ordinary` or `unclear`). The per-offer line shows
-the span for each offer: `ordinary` 53 of 55 at chosen 0.34-0.75, `dispatch-path` 13 of 16 at 0.40-0.75,
+scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.73.
+Measured 2026-12-12 on the 100 paired rows: by chosen probability at the 0.5 cut, 17 of 28 below
+agree and 58 of 72 at or above (one-sided p 0.038). Twenty-five overrides sit at chosen probabilities from
+0.33 to 0.73, including seven at or above 0.6 (offered `ordinary` 0.73, `dispatch-path` 0.71, `delivery-path` 0.71 and 0.65,
+`routine` 0.70, 0.68 and 0.62; the minds answered `ordinary` on five, `routine` on one and `unclear` on one). The per-offer line shows
+the span for each offer: `ordinary` 57 of 60 at chosen 0.34-0.75, `dispatch-path` 13 of 16 at 0.40-0.75,
 `routine` 3 of 13 at 0.33-0.70, `delivery-path` 1 of 10 at 0.34-0.71. This is the high-confidence
 disagreement a threshold calibration needs, but it argues about the criteria text and the probability
-gate, not about moving 0.7 on confidence: the gate still reads confidence, and 24 overrides is a small
+gate, not about moving 0.7 on confidence: the gate still reads confidence, and 25 overrides is a small
 sample.
 The check also splits each band at the gate itself, 0.7, because a 0.5 cut is a reading
 cut chosen to keep both bands populated while 0.7 is where a score would start deciding.
-On today's pairs, by chosen probability, 17 of 20 at 0.7 or above agree and 54 of 75
-below (one-sided p 0.19), and by confidence 1 of 1 above agrees and 70 of 94 below
+On today's pairs, by chosen probability, 18 of 22 at 0.7 or above agree and 57 of 78
+below (one-sided p 0.30), and by confidence 1 of 1 above agrees and 74 of 99 below
 (p 0.75). So the ordering at 0.5 does not survive to the gate: the rows a probability
 gate would decide agree no better than the ones it would still escalate, and the sample
-above 0.7 is 20 rows (1 by confidence). That is evidence against gating on probability
+above 0.7 is 22 rows (1 by confidence). That is evidence against gating on probability
 at 0.7 as much as it is against 0.7 on confidence; neither moves on it.
 
 The new text first ran in release 385ae1456 (delivered 2026-12-12T03:50:51Z), so a paired escalation can now come
