@@ -81,5 +81,11 @@ be explained by a Python change or fixed here.
   code points, mostly combining marks). The golden test
   `unicode_addressing_matches_python` holds rows computed by
   `wall_text.addressed`.
-- Not wired to any live caller. Running the Rust fold in the live read needs a
-  committed snapshot, the moving-pin path and a fresh review of the live path.
+- The live Python role reader calls `feed._role_view_stream`, which launches
+  the site-local `bin/mishe-role-view` against the tape inode captured under
+  the reader's lock (`src/mishe_tauftauf/feed.py:_spawn_role_view`). The reader
+  checks the binary against `bin/mishe-role-view.install.json` before use and
+  fails closed on a missing or mismatched install. On the observed 2026-12-12
+  pin, the installed binary SHA-256 matches that record; its recorded source
+  commit is `d208cbd4`. This establishes caller wiring and install integrity,
+  not a current performance sample.
