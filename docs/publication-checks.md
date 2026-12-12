@@ -38,7 +38,10 @@ account, and each covers a gap the others cannot:
   two cannot disagree; the notice is dated from the current UTC clock by
   default, and `--stamp` overrides that reading — an undated `latest` stamp
   hid how old the counts above it were), and changes nothing else. Without a
-  threads reading the conversation list is left as it was. An update built
+  threads reading the conversation list is left as it was. The blank lines are
+  the page's own, not one more on each rebuild: the notice keeps one blank line
+  above the previous one and the list keeps the blank run that separates it from
+  the history below (a rebuild once added two lines every run). An update built
   from a note instead of the live page PUT 1.2 KB over the 82 KB page on
   2026-12-11; the tool exists so the base is always the live body.
   With `--page-id ID` it instead refreshes one count page: it prepends one
