@@ -25,10 +25,9 @@ phone history UNKNOWN (no usable collector rows; bar is newest-row age only)
 phone Note3 body app ok
 rssi UNKNOWN, no redmi10 rssi
 map confidence LOW
-  rooms measured 0 of 2 (sizes are assumed)
-  door position UNKNOWN
-  people with a fresh label 1 of 3
-  to raise LOW: measure one room's width and depth; labels/doors do not change it
+  rooms measured 0 of 2 (sizes are assumed); door position UNKNOWN; people with a fresh label 1
+    of 3
+  raise LOW: measure one room's width+depth (labels/doors don't matter)
 +-- legend ------------------------------------------------------------
 solid = measured, dashed = assumed geometry; ? = unknown
 ? door door_living_bedroom: position UNKNOWN, drawn as a placeholder at the wall

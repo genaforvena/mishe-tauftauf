@@ -1040,17 +1040,23 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict))
     m["status"].extend(act_lines)
     frame_age = _frame_age(act, now)
+    room_ages = _room_frame_age(act, now)
+    # Two lines carry all three camera ages: the shared newest frame, each
+    # room's last usable frame, and why activity ages lag frame ages. The old
+    # four-line form (shared, living, bedroom, bucket note) cost a pane row
+    # the core confidence lines needed to survive the 41-row cut.
     if frame_age is None:
         m["status"].append("camera frame UNKNOWN (no dated frame in either room in activity.json)")
+    elif not room_ages:
+        m["status"].append("camera frame %s old (one room only; see activity below)" % _age_text(frame_age))
     else:
-        m["status"].append("camera frame %s old (one room only; see each room below)" % _age_text(frame_age))
-    room_ages = _room_frame_age(act, now)
-    for rid, label in (("living_room", "living-room"), ("bedroom", "bedroom")):
-        if rid not in room_ages:
-            continue
-        age = room_ages[rid]
-        m["status"].append("last usable %s frame %s" % (
-            label, "UNKNOWN" if age is None else "%s old" % _age_text(age)))
+        parts = []
+        for rid, label in (("living_room", "living-room"), ("bedroom", "bedroom")):
+            if rid in room_ages:
+                a = room_ages[rid]
+                parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
+        m["status"].append("camera frame %s old (one room only); last usable: %s"
+                           % (_age_text(frame_age), ", ".join(parts)))
     m["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
     if phone is None:
         m["status"].append("phone Redmi10 [%s] UNKNOWN (no phones row)" % _bar(None))
@@ -1134,16 +1140,17 @@ def _map_confidence(m, floor, state):
     else:
         sizes = "all sizes measured"
     if level == "LOW":
-        hint = "to raise LOW: measure one room's width and depth; labels/doors do not change it"
+        hint = "raise LOW: measure one room's width+depth (labels/doors don't matter)"
     elif remaining:
-        hint = ("remaining geometry: measure %d more room%s width and depth; "
-                "labels/doors do not change it" % (
+        hint = ("measure %d more room%s width+depth to finish geometry "
+                "(labels/doors don't matter)" % (
                     remaining, "'s" if remaining == 1 else "s'"))
     else:
-        hint = "all drawn room sizes measured; labels/doors do not change the level"
-    why = ["rooms measured %d of %d (%s)" % (measured, len(rooms), sizes),
-           "door position %s" % ("known" if door_known else "UNKNOWN"),
-           "people with a fresh label %d of %d" % (fresh, len(PEOPLE)),
+        hint = "all room sizes measured; labels/doors don't change the level"
+    # 2 lines, not 4: the first three facts fit one pane row at MAX_WIDTH and
+    # the old 4-line block was what the 41-row cut dropped below the fold.
+    why = ["rooms measured %d of %d (%s); door position %s; people with a fresh label %d of %d"
+           % (measured, len(rooms), sizes, "known" if door_known else "UNKNOWN", fresh, len(PEOPLE)),
            hint]
     return {"level": level, "why": why}
 
@@ -1379,15 +1386,32 @@ def _fit_pane(out, logical):
     tail = out[legend_at:]           # legend header + entries (never cut)
     budget = PANE_ROWS - len(head) - len(tail) - 1
     if budget < 0:
-        # Even head+legend overflow: keep banner+tiles (head up to status header)
-        # and the legend, cut core status in the middle with a named line.
+        # Even head+legend overflow: the docstring promise is that core
+        # survives, so keep the head of core plus its map-confidence block
+        # (the trailing core lines) and name the middle cut, instead of
+        # silently dropping confidence/RSSI/Note3 below the fold.
         head_n = status_at + 1
         core = out[head_n:derived_at]
         tail_budget = PANE_ROWS - head_n - 1
         keep_core = max(0, tail_budget - len(tail))
-        cut = len(core) - keep_core
-        note = "+-- %d more status line(s) cut to fit the pane" % cut
-        return out[:head_n] + core[:keep_core] + [note] + tail[:max(0, PANE_ROWS - head_n - keep_core - 1)]
+        conf_at = next((i for i, r in enumerate(core)
+                        if r.startswith("map confidence")), None)
+        if conf_at is not None and keep_core > 0:
+            conf_block = core[conf_at:]
+            if len(conf_block) >= keep_core:
+                kept_head, kept_conf = [], conf_block[-keep_core:]
+            else:
+                kept_head = core[:keep_core - len(conf_block)]
+                kept_conf = conf_block
+        else:
+            kept_head, kept_conf = core[:keep_core], []
+        cut = len(core) - len(kept_head) - len(kept_conf)
+        if cut > 0:
+            note = "+-- %d more status line(s) cut to fit the pane" % cut
+            kept = kept_head + [note] + kept_conf
+        else:
+            kept = kept_head + kept_conf
+        return out[:head_n] + kept + tail[:max(0, PANE_ROWS - head_n - len(kept))]
     if budget >= len(derived):
         return out
     cut = len(derived) - budget

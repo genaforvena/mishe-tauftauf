@@ -77,9 +77,8 @@ def test_fresh_label_and_known_door_still_leave_confidence_low():
     model = _model(_state(FRESH_ILYA), floor=floor)
     assert model["confidence"]["level"] == "LOW"
     lines = [line.strip() for line in model["status"]]
-    assert "door position known" in lines
-    assert "people with a fresh label 1 of 3" in lines
-    assert "to raise LOW: measure one room's width and depth; labels/doors do not change it" in lines
+    assert any("door position known" in line and "people with a fresh label 1 of 3" in line for line in lines)
+    assert "raise LOW: measure one room's width+depth (labels/doors don't matter)" in lines
 
 
 def test_measured_room_size_raises_confidence_without_a_label_or_door():
@@ -89,12 +88,10 @@ def test_measured_room_size_raises_confidence_without_a_label_or_door():
     model = _model(_state({}), floor=floor)
     assert model["confidence"]["level"] == "MEDIUM"
     lines = [line.strip() for line in model["status"]]
-    assert "rooms measured 1 of 2 (1 room size still assumed)" in lines
-    assert "door position UNKNOWN" in lines
-    assert "people with a fresh label 0 of 3" in lines
-    assert ("remaining geometry: measure 1 more room's width and depth; "
-            "labels/doors do not change it") in lines
-    assert not any("to raise LOW" in line or "sizes are assumed" in line for line in lines)
+    assert any("rooms measured 1 of 2 (1 room size still assumed)" in line and "door position UNKNOWN" in line and "people with a fresh label 0 of 3" in line for line in lines)
+    assert ("measure 1 more room's width+depth to finish geometry "
+            "(labels/doors don't matter)") in lines
+    assert not any("raise LOW" in line for line in lines)
 
 
 def test_fully_measured_confidence_names_complete_geometry_without_a_false_next_level():
@@ -105,9 +102,9 @@ def test_fully_measured_confidence_names_complete_geometry_without_a_false_next_
     model = _model(_state({}), floor=floor)
     assert model["confidence"]["level"] == "MEDIUM"
     lines = [line.strip() for line in model["status"]]
-    assert "rooms measured 2 of 2 (all sizes measured)" in lines
-    assert "all drawn room sizes measured; labels/doors do not change the level" in lines
-    assert not any("remaining geometry" in line or "to raise LOW" in line for line in lines)
+    assert any("rooms measured 2 of 2 (all sizes measured)" in line for line in lines)
+    assert "all room sizes measured; labels/doors don't change the level" in lines
+    assert not any("width+depth to finish" in line or "raise LOW" in line for line in lines)
 
 
 def test_assumed_geometry_is_dashed_and_has_no_solid_wall():
@@ -302,11 +299,8 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert len(notes) == 1 and "15-min bucket" in notes[0] and "not camera health" in notes[0]
     frames = [s for s in status if s.startswith("camera frame ") and not s.endswith("(room-specific)")]
     assert len(frames) == 1 and "10 s old" in frames[0]
-    assert "one room only" in frames[0] and "see each room below" in frames[0]
-    per_room = [s for s in status if s.startswith("last usable ")]
-    assert len(per_room) == 2
-    assert any(s.startswith("last usable living-room frame ") and "50 s old" in s for s in per_room)
-    assert any(s.startswith("last usable bedroom frame ") and "3 h old" in s for s in per_room)
+    assert "one room only" in frames[0] and "last usable:" in frames[0]
+    assert "living-room 50 s" in frames[0] and "bedroom 3 h" in frames[0]
 
 
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
@@ -2285,3 +2279,4 @@ def test_frame_fits_the_pane_and_keeps_the_tiles_and_legend():
     assert any("living room" in l for l in lines), lines
     assert any("cut to fit the pane" in l for l in lines), lines
     assert any(l.startswith("+-- legend") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
