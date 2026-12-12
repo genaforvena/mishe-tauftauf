@@ -33,6 +33,9 @@ SINCE = 1796009650.3255117
 # The lowest cut where the paired offers still show an ordering; above it the
 # bands are too thin to read. Reported as evidence, never used to move THRESHOLD.
 BAND_CUT = 0.5
+# `commit_risk.THRESHOLD`: the score at or above which the model would decide
+# instead of escalating. Read as a second, actionable split, never moved here.
+GATE_CUT = 0.7
 OK, FAIL, UNKNOWN = 0, 2, 3
 
 
@@ -73,13 +76,24 @@ def _bands(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int,
     final labels are dealt at random. It says the ordering is not noise, not that
     a band is calibrated; a tiny sample stays tiny whatever the p.
     """
-    low = [(conf, hit) for conf, hit in pairs if conf < cut]
-    high = [(conf, hit) for conf, hit in pairs if conf >= cut]
+    low = [(value, hit) for value, hit in pairs if value < cut]
+    high = [(value, hit) for value, hit in pairs if value >= cut]
     total, agreed, n, k = len(pairs), sum(hit for _, hit in pairs), len(high), sum(hit for _, hit in high)
     total_ways = math.comb(total, n)
     tail = sum(math.comb(agreed, i) * math.comb(total - agreed, n - i)
                for i in range(k, min(agreed, n) + 1))
     return len(low), sum(hit for _, hit in low), n, k, tail / total_ways
+
+
+def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, int, int, float]:
+    """The same split at the gate's own threshold, where a score would start deciding.
+
+    The 0.5 cut is a reading cut chosen to keep both bands populated; the gate cut
+    asks the actionable question instead: at the score that would have let the model
+    decide, does agreement hold or collapse? Reported beside the 0.5 line, never used
+    to move ``THRESHOLD``.
+    """
+    return _bands(pairs, gate)
 
 
 def _chance_agreement(proposed: list[str], finals: list[str]) -> tuple[float, float]:
@@ -234,9 +248,15 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
             detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+            low_n, low_hit, high_n, high_hit, band_p = _gate_cut(bands, GATE_CUT)
+            detail += (f"; at the {GATE_CUT:g} gate cut {low_hit} of {low_n} below agree and "
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
         if prob_bands:
             low_n, low_hit, high_n, high_hit, band_p = _bands(prob_bands)
             detail += (f"; by chosen probability at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+            low_n, low_hit, high_n, high_hit, band_p = _gate_cut(prob_bands, GATE_CUT)
+            detail += (f"; by chosen probability at the {GATE_CUT:g} gate cut {low_hit} of {low_n} below agree and "
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
             if prob_disagreements:
                 detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"

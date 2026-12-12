@@ -164,6 +164,23 @@ def test_paired_detail_reports_the_band_split(tmp_path):
     assert "at the 0.5 cut 0 of 1 below agree and 1 of 1 at or above" in detail
 
 
+def test_paired_detail_reports_the_gate_cut_beside_the_reading_cut(tmp_path):
+    # The 0.5 cut is a reading choice; 0.7 is where a score would decide. The 0.6 row
+    # agrees and the 0.8 row misses, so the two cuts must disagree in the line: at 0.5
+    # both are high (1 of 2 agree), at 0.7 only the agree row is below it (1 of 1) and
+    # the miss is above (0 of 1). That separates "orders at all" from "orders where
+    # it would act", on both the confidence and the chosen-probability line.
+    rows = [_escalation(confidence=0.6, probabilities={"dispatch-path": 0.6},
+                        final_label="dispatch-path"),
+            _escalation(confidence=0.8, probabilities={"dispatch-path": 0.8},
+                        final_label="routine")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "at the 0.5 cut 0 of 0 below agree and 1 of 2 at or above" in detail
+    assert "at the 0.7 gate cut 1 of 1 below agree and 0 of 1 at or above" in detail
+    assert "by chosen probability at the 0.7 gate cut 1 of 1 below agree and 0 of 1 at or above" in detail
+
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})

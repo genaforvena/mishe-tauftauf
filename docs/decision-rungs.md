@@ -228,6 +228,14 @@ the span for each offer: `ordinary` 43 of 44 at chosen 0.34-0.75, `dispatch-path
 disagreement a threshold calibration needs, but it argues about the criteria text and the probability
 gate, not about moving 0.7 on confidence: the gate still reads confidence, and 19 pairings are a small
 sample.
+The check also splits each band at the gate itself, 0.7, because a 0.5 cut is a reading
+cut chosen to keep both bands populated while 0.7 is where a score would start deciding.
+On the same 75 pairs, by chosen probability, 12 of 15 at 0.7 or above agree and 44 of 60
+below (one-sided p 0.43), and by confidence 1 of 1 above agrees and 55 of 74 below
+(p 0.75). So the ordering at 0.5 does not survive to the gate: the rows a probability
+gate would decide agree no better than the ones it would still escalate, and the sample
+above 0.7 is 15 rows (1 by confidence). That is evidence against gating on probability
+at 0.7 as much as it is against 0.7 on confidence; neither moves on it.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
