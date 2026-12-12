@@ -34,11 +34,19 @@ LOCK_POLL_SECONDS = 0.05
 
 
 def timer_base(home: str | Path | None) -> str:
-    """Unit base shared by the scheduler and the detector for the resolved site home."""
+    """Unit base shared by the scheduler and the detector for the resolved site home.
+
+    The base is named with the SITE's unit prefix (``mishe`` here, ``tgft`` at
+    finest-tunes), not a constant: a plant's scheduler units are its own. A constant
+    ``mishe-`` base made a sibling fork of this runtime arm timers in our namespace
+    (doctor, 2026-12-12). An unreadable prefix keeps the main plant's name.
+    """
     if home is None:
         return UNTAGGED_BASE
+    from .plant_lock import prefix_for
+    prefix = prefix_for(Path(home)) or "mishe"
     tag = hashlib.sha256(str(Path(home).resolve()).encode()).hexdigest()[:8]
-    return f"{TIMER_UNIT}-{tag}"
+    return f"{prefix}-next-due-{tag}"
 
 
 def _command_home(command: list[str]) -> str | None:

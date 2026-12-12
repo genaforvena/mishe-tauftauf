@@ -31,47 +31,60 @@ import argparse
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-TIMER_UNIT = "mishe-next-due"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.arm import timer_base  # noqa: E402
+
 HEX_LEN = 12
 TAGGED = rf"(?:[0-9a-f]{{8}}-)?"
-TIMER_START = re.compile(rf"Started ({TIMER_UNIT}-{TAGGED}[0-9a-f]{{{HEX_LEN}}}\.timer)")
-SERVICE_RUN = re.compile(rf"(?:Starting|Finished|Failed) ({TIMER_UNIT}-{TAGGED}[0-9a-f]{{{HEX_LEN}}}\.service)")
-HEX = re.compile(rf"{TIMER_UNIT}-{TAGGED}([0-9a-f]{{{HEX_LEN}}})\.")
 WINDOW_S = 300.0
 MAX_CHURN = 10
 BASELINE = "156 timer starts against 1 due handler run in 10 min at release 4f0962ae (2026-11-18 09:47Z)"
 
 
-def units_started(journal: str, home: str | None = None) -> tuple[set[str], set[str]]:
+def _patterns(home: str) -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+    """Timer-start, due-service and hex patterns for ``home``'s own next-due base.
+
+    The base carries the site's unit prefix (``mishe-next-due-<tag>`` here,
+    ``tgft-next-due-<tag>`` at finest-tunes), so a neighbour's timers never match.
+    """
+    base = re.escape(timer_base(home))
+    return (re.compile(rf"Started ({base}-[0-9a-f]{{{HEX_LEN}}}\.timer)"),
+            re.compile(rf"(?:Starting|Finished|Failed) ({base}-[0-9a-f]{{{HEX_LEN}}}\.service)"),
+            re.compile(rf"{base}-([0-9a-f]{{{HEX_LEN}}})\."))
+
+
+def units_started(journal: str, home: str) -> tuple[set[str], set[str]]:
     """Start hexes of this plant's next-due timers and hexes of its due-handler services.
 
-    Two plants on one host share the user systemd manager and arm identically named transient
-    timers, so a journal without ``home`` attributes the other plant's churn to this one.
+    Two plants on one host share the user systemd manager, so a journal is scoped to
+    ``home``: by its ``--home`` argument and by its base, which names its own prefix.
     """
-    if home:
-        # A substring also matches /site/us-b when home is /site/us; the arg is
-        # followed by a space before "due" in the systemd journal description.
-        marker = re.compile(rf"--home {re.escape(home)}(?=\s|$)")
-        journal = "\n".join(line for line in journal.splitlines() if marker.search(line))
-    timers = {HEX.search(name).group(1) for name in TIMER_START.findall(journal)}
-    services = {HEX.search(name).group(1) for name in SERVICE_RUN.findall(journal)}
+    # A substring also matches /site/us-b when home is /site/us; the arg is
+    # followed by a space before "due" in the systemd journal description.
+    marker = re.compile(rf"--home {re.escape(home)}(?=\s|$)")
+    journal = "\n".join(line for line in journal.splitlines() if marker.search(line))
+    timer_start, service_run, hex_ = _patterns(home)
+    timers = {hex_.search(name).group(1) for name in timer_start.findall(journal)}
+    services = {hex_.search(name).group(1) for name in service_run.findall(journal)}
     return timers, services
 
 
-def evaluate(timers: set[str], services: set[str], *, window_s: float,
+def evaluate(timers: set[str], services: set[str], *, window_s: float, home: str,
              max_churn: int = MAX_CHURN) -> tuple[int, list[str]]:
     """Return (exit_code, lines) for the observed unit starts in the window."""
     minutes = int(window_s // 60)
+    name = timer_base(home)
     if not timers:
-        return 3, [f"no {TIMER_UNIT} timer was started in the last {minutes} min, so churn cannot be judged "
+        return 3, [f"no {name} timer was started in the last {minutes} min, so churn cannot be judged "
                    f"(checks/next-due-armed.py owns 'a timer exists')"]
     churn = timers - services
     if len(churn) <= max_churn:
-        return 0, [f"{len(timers)} {TIMER_UNIT} timer(s) started, {len(timers) - len(churn)} ran a due "
+        return 0, [f"{len(timers)} {name} timer(s) started, {len(timers) - len(churn)} ran a due "
                    f"handler, {len(churn)} replaced without a run in the last {minutes} min: "
                    f"at most {max_churn} is GREEN"]
-    return 2, [f"{len(timers)} {TIMER_UNIT} timer(s) started, {len(timers) - len(churn)} ran a due "
+    return 2, [f"{len(timers)} {name} timer(s) started, {len(timers) - len(churn)} ran a due "
                f"handler, {len(churn)} replaced without a run in the last {minutes} min: the scheduler "
                f"replaces a pending timer instead of keeping it (more than {max_churn} is RED); "
                f"baseline {BASELINE}"]
@@ -100,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"journal unreadable, so churn cannot be judged: {exc}")
         return 3
     timers, services = units_started(journal, home=args.home)
-    code, lines = evaluate(timers, services, window_s=args.window_seconds, max_churn=args.max_churn)
+    code, lines = evaluate(timers, services, window_s=args.window_seconds, home=args.home,
+                           max_churn=args.max_churn)
     print("\n".join(lines))
     return code
 

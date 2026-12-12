@@ -159,16 +159,35 @@ def _key(role: str, now_ns: int) -> str:
     return f"wake-{role}-{now_ns}"
 
 
+def wake_prefix(home=None) -> str:
+    """The unit prefix of the site whose wake this is: its bound prefix, else the main plant's.
+
+    ``plant_lock.prefix_for`` reads the site's ``plant.json`` (else the live registry);
+    a site with no binding keeps the ``mishe`` default the generated units assume.
+    """
+    from .plant_lock import prefix_for
+    if home is None:
+        from .runtime_cli import default_home
+        home = default_home()
+    return prefix_for(Path(home)) or "mishe"
+
+
 def systemd_starter(role: str) -> bool:
-    """Ask systemd to start the wake unit; False when systemd refused (e.g. start-limit-hit).
+    """Ask systemd to start this site's wake unit; False when systemd refused (e.g. start-limit-hit).
+
+    The unit is named with the SITE's prefix (``mishe-wake@`` here, ``tgft-wake@`` at
+    finest-tunes): a constant ``mishe-`` name made a sibling fork of this runtime start
+    OUR wakes (doctor, 2026-12-12). The site is the one the CLI resolved: $MISHE_SEED_HOME
+    (or $MISHE_TAUFTAUF_HOME), which every plant's generated units export.
 
     A refused start is reported on stderr (the journal of the calling unit) instead of being discarded,
     so a debounce that could not start its wake is a visible failure, and the caller does not record it.
     """
+    unit = f"{wake_prefix()}-wake@{role}.service"
     # The request runs under coreutils `timeout` in a process that is not this caller's child-wait, so the
     # client is ended at START_REQUEST_TIMEOUT_SECONDS if this caller dies. The Python timeout is a belt only.
     argv = ["timeout", "-s", "KILL", str(int(START_REQUEST_TIMEOUT_SECONDS)),
-            "systemctl", "--user", "start", "--no-block", f"mishe-wake@{role}.service"]
+            "systemctl", "--user", "start", "--no-block", unit]
     result = subprocess.run(argv, check=False, capture_output=True, text=True,
                             timeout=START_REQUEST_TIMEOUT_SECONDS + 5)
     # `timeout -s KILL` also signals its own process group, so the caller observes -9 (a signal death),

@@ -222,6 +222,10 @@ file, so on a new machine it reads UNKNOWN/RED rather than GREEN.
   prefix has no units to infer from; `--rebind-prefix` is the explicit
   override for a prefix or site that really moved, and normal use never
   needs it.
+- The prefix is not only the generated unit files': the runtime names the units it
+  starts and its due-time timers with it too (a second plant's wake request starts
+  `<prefix>-wake@ROLE`, its scheduler arms `<prefix>-next-due-*`). A site whose
+  `plant.json` says `tgft` never touches `mishe-` units.
 - `mishe plants` lists the bindings in the unit directory and reports a
   bound plant whose units name another site; `mishe plants --adopt` binds
   unbound prefixes whose units agree on one site. `doctor` also goes RED on

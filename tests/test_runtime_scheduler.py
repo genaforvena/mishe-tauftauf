@@ -415,3 +415,24 @@ def test_run_wake_successor_start_goes_through_the_ledger(tmp_path):
     assert wake._ledger_start(tmp_path, "genome", lambda role: calls.append(role) or True) == "wait"
     assert calls == ["genome"]
     assert wake._ledger_update(tmp_path, None)["genome"] > 0
+
+
+def test_the_starter_names_the_sites_own_wake_unit(tmp_path, monkeypatch):
+    # A constant mishe-wake@ made a sibling fork of the runtime start OUR wakes
+    # (doctor RED 2026-12-12). The site comes from the binding the units export.
+    import subprocess
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        return Done()
+
+    monkeypatch.setattr(wake.subprocess, "run", fake_run)
+    (tmp_path / "plant.json").write_text('{"prefix": "tgft"}', encoding="utf-8")
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path))
+    assert wake.systemd_starter("health") is True
+    assert seen["argv"][-1] == "tgft-wake@health.service"

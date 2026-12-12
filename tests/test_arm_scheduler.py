@@ -537,3 +537,16 @@ def test_a_burst_of_no_op_arms_does_not_time_out_on_the_lock(monkeypatch, tmp_pa
         t.join(30)
     assert not errors, f"{len(errors)} of 25 no-op arms timed out on the lock: {errors[0]}"
     assert not any(c[0] == "systemd-run" for c in fake.calls)   # nothing was replaced
+
+
+def test_the_timer_base_carries_the_sites_own_prefix(tmp_path):
+    # finest-tunes is plant tgft: its scheduler units are tgft-next-due-*, not ours
+    # (doctor RED 2026-12-12: a sibling fork armed timers in the main plant's namespace).
+    (tmp_path / "plant.json").write_text('{"prefix": "tgft"}', encoding="utf-8")
+    assert arm.timer_base(tmp_path).startswith("tgft-next-due-")
+    (tmp_path / "plant.json").write_text('{"prefix": "mishe"}', encoding="utf-8")
+    assert arm.timer_base(tmp_path).startswith("mishe-next-due-")
+
+
+def test_an_unbound_site_keeps_the_main_plant_prefix(tmp_path):
+    assert arm.timer_base(tmp_path).startswith("mishe-next-due-")
