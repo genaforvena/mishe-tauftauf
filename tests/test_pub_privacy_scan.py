@@ -194,6 +194,13 @@ def test_the_structural_rules_hold_on_their_own():
 
     assert "email" in codes("write to probe@example.com")
     assert "ipv4" in codes("the host is at 192.168.1.10")
+    # A version string is four dotted numbers too. An address has every octet
+    # at most 255 and never starts at 0, so a version with a part outside that
+    # is not an address; one whose parts all fit (1.2.3.4) is ambiguous by
+    # shape and still reads RED, which is the safe direction.
+    assert "ipv4" not in codes("re-measured with dash 0.5.13.5 and busybox 1.36.1")
+    assert "ipv4" in codes("the address is 255.255.255.255")
+    assert "ipv4" in codes("release 1.2.3.4")
     assert "internal-id" in codes("see wake 1794413465868601864")
     assert "wall-marker" in codes("## Plate\nwhat I am doing")
     assert "secret" in codes("the header was api-key: hunter2hunter2")

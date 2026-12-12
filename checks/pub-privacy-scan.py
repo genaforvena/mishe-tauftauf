@@ -171,7 +171,14 @@ FRONT_MATTER = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.S)
 # ---- R2/R3/R4 structural patterns (no private terms here) -------------------------
 STRUCTURAL = [
     ("R1", "email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
-    ("R1", "ipv4", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
+    # An address, not any four dotted numbers. Every octet is 0-255 and the
+    # first is never 0 (that range is reserved), so `dash 0.5.13.5` is not an
+    # address. Residual ambiguity: a version whose four parts all lie in
+    # 1-255 (e.g. `1.2.3.4`) is indistinguishable from an address by shape,
+    # and still reads RED; write such a version in a fenced block or with a
+    # word between the numbers.
+    ("R1", "ipv4", re.compile(r"\b(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|[1-9])"
+                              r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}\b")),
     ("R1", "mac", re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")),
     # lat/lon pairs: nonzero integer part and 4+ decimals; statistical intervals like [0.153, 0.198] do not match
     ("R3", "coordinates", re.compile(r"-?[1-9]\d{0,2}\.\d{4,}\s*,\s*-?[1-9]\d{0,2}\.\d{4,}")),
