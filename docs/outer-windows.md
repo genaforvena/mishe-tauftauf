@@ -978,7 +978,13 @@ at the current pin. For `senses-map`, it also compares the imported
 release. RED names the pane and gives its respawn command. Identical files pass
 across promotions. Checkout panes for other views are outside this check's
 scope. A missing or dead window belongs to `view-window-coverage`.
-The `senses-map` pane therefore heals itself on the next redraw after a pin move (at most one 30 s interval): `tools/map_view.py` watches the pinned `map_view.py`/`map_tiles.py`, probes a changed copy before touching the pane, and re-execs from the pinned release root, so its cwd keeps naming the code it runs. The duty above remains the backstop — it catches a pane that cannot follow (for example a refused copy), where RED with the respawn command is still the honest reading.
+The `senses-map` pane therefore heals itself on the next redraw after a pin
+move (at most one 30 s interval): `tools/map_view.py` watches the pinned
+`map_view.py`/`map_tiles.py`, probes a changed copy before touching the pane,
+and re-execs from the pinned release root, so its cwd keeps naming the code it
+runs. The duty above remains the backstop: it catches a pane that cannot
+follow (for example a refused copy), where RED with the respawn command is
+still the honest reading.
 If tmux or the pane evidence is unreadable,
 the check exits 3 and the producer logs the reason without refreshing the last
 reading. That reading expires 900 seconds after the last successful poll, and

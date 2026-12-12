@@ -65,6 +65,12 @@ Before opening a dispatch, Mishe checks the same route admission rules the engin
 will use. If no candidate is available — all are cooling, at capacity, lack
 fresh account evidence or a provider credential — no model is called and no
 wake dispatch is created.
+When every candidate is cooling past the longest self-computed backoff, the
+wait is armed to the latest cooling end (a provider-stated quota reset, capped
+at one day) instead of the short recheck: a spent account is not re-started
+every few minutes just to fail again (2026-12-12: a weekly-limit account was
+re-dispatched every ~2.5 min while the router had already cooled it for the
+trusted reset).
 
 The wake-start record is written only after that selection, so the wakes window never announces
 a started wake with an unknown model.
