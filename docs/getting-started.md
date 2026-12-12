@@ -63,8 +63,15 @@ its own (the site this repository is developed in also declares `field-review`, 
 To drop a role, delete `SITE_HOME/charters/ROLE.md`: a role is seated only while
 its charter exists, and the next `mishe sync` removes its wake units. Retire any
 signal that should go with `mishe signal retire NAME --reason "..."`, which also
-regenerates the units that watched it. The role's inbox, engine file, wall and
-dispatch record are not deleted by these steps; remove them by hand if unwanted.
+regenerates the units that watched it. Retiring removes the signal's registration
+and stored reading, not its check: a check script is a file outside the site's
+signal directory (a duty runs one from the repository checkout or the release,
+at an absolute path), so "remove the check" means deleting that script and the
+files it reads too, once nothing else uses them. A name a duty or
+`SITE_HOME/producers.json` still declares is registered again at the next
+`mishe sync`, so remove the declaration first. The role's inbox, engine file,
+wall and dispatch record are not deleted by these steps; remove them by hand if
+unwanted.
 
 ## 3. Choose engines
 
