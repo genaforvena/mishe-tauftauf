@@ -338,9 +338,15 @@ wake.
   follows when the wake ends. The site log is `pane-logs/ROLE.log` and rotates to
   `pane-logs/ROLE.log.1` after 5 MB. The dashboard from `mishe pain read ROLE
   --launcher dashboard` reports the current dispatch; `Dispatch UNKNOWN` does not say that
-  the role never ran. There is no CLI command that lists all of a role's past wakes. Read its
-  pane log for captured output, or use the shared `wakes` window for recent starts, settlements
-  and outputs.
+  the role never ran. For a history of starts and settlements, set `ROLE` and `SITE_HOME`, then run:
+
+  ```sh
+  jq -s --arg role "$ROLE" '[.[] | select(.role==$role)] | group_by(.key)[] | (map(select(.kind=="start"))[0] // {}) as $s | (map(select(.kind=="end"))[0] // {}) as $e | [$s.ts, $s.trigger, ($e.state // "UNKNOWN"), ($e.result // ""), ($e.detail // "")] | @tsv' "$SITE_HOME/decision-log/wake-gate.jsonl"
+  ```
+
+  Each row gives the start time, trigger, settlement state, yield result and detail. A missing
+  end row means the wake has no recorded settlement; it does not mean success. For captured
+  engine output, use the `wakes` window or `pane-logs/ROLE.log` when that operator log exists.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
   messages. To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
   file. `mishe feed` validates and prints the entire canonical tape; it is useful for a complete
