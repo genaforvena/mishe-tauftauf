@@ -476,9 +476,16 @@ escalation has no label of its own, so its group names the label a mind settled 
 followed, `ordinary` 3 of 29, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 312 unsettled,
 so they are read as a growing sample, never as the rung's rate. Read 2026-12-11 over scored rows,
 `system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349);
-the label-stratified `system1` versus `system0` score is still near zero (z about -1.4), so this weak
-fix-or-revert proxy does not show one rung's answer is better. These groups are descriptive, not
-confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
+the pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -2.76 over
+2,233 scored rows (2026-12-12, `rules.rung_strata` in the live report): the model's rows were
+followed *less* than a path rule's rows of the same path count. That sign holds at every bucket
+cut tried (`z` -2.42 to -2.76), with any one stratum dropped (-2.13 to -3.03) and within the
+`ordinary` label alone (-4.38 on 464 rows), so no single stratum carries it. The raw rates above
+are a composition, not a comparison: the follow rate rises with the path count (one path 0.12,
+two 0.09, three to five 0.19, six or more 0.37) and the model only sees mixed-path residual
+commits. So this weak fix-or-revert proxy does not show one rung's answer is better; if anything
+it argues the model decides nothing a rule would decide worse, and the threshold stays at 0.7.
+These groups are descriptive, not confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
 commits gives the same caution: excluding commits attributed to `senses`, System 0 versus System 1
 stays negative across the one-, two-, and three-or-more-path strata (z -1.21; followed/rows
 0/17, 5/47, 6/40 versus 0/9, 3/71, 12/101). An earlier reading of this control gave z 0.53; that

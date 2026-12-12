@@ -596,7 +596,33 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
     numbers = s.measure(tmp_path, now=NOW)["rules"]
     assert numbers == {"ledger": "ok", "system0": 3, "path_rule": 2, "subject_rule": 1,
                        "system1": 3, "escalate": 2, "rule_share": 0.375, "outcomes": {},
+                       "rung_strata": {"rows": 0, "z": None},
                        "malformed": 1}
+
+
+def test_rung_strata_pool_the_two_rungs_by_path_count(tmp_path):
+    # One path: the rule is followed, the model is not. Three paths: both are followed.
+    # Pooled raw rates would be model 1/2 against rule 1/2; within the path strata the
+    # model only matches the rule where the rule was followed anyway, so z is negative.
+    _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
+    _budget(tmp_path)
+    _commit_rows(tmp_path, [
+        dict(_commit(NOW - 100, "system0", "path rule", outcome="followed"), n_paths=1),
+        dict(_commit(NOW - 90, "system1", "decided", outcome="clean"), n_paths=1),
+        dict(_commit(NOW - 80, "system0", "path rule", outcome="followed"), n_paths=3),
+        dict(_commit(NOW - 70, "system1", "decided", outcome="followed"), n_paths=3),
+        # An escalation has no label of its own and is not one of the two rungs.
+        dict(_commit(NOW - 60, "escalate", "confidence below threshold", outcome="followed"), n_paths=1),
+        # A row without a path count is out of the strata, not counted as one path.
+        _commit(NOW - 50, "system1", "decided", outcome="followed"),
+    ])
+    strata = s.measure(tmp_path, now=NOW)["rules"]["rung_strata"]
+    assert strata == {"rows": 4, "z": -1.0}
+
+
+def test_rung_strata_are_none_without_a_stratum_of_both_rungs():
+    assert s._rung_strata({1: {"rows": 3, "system1": 3, "system1_followed": 1, "followed": 1}}) == {
+        "rows": 3, "z": None}
 
 
 def test_rules_group_aged_outcomes_by_source_and_label(tmp_path):
@@ -640,7 +666,7 @@ def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_
     assert code == s.GREEN
     assert rules == {"ledger": "missing", "system0": None, "path_rule": None,
                      "subject_rule": None, "system1": None, "escalate": None,
-                     "rule_share": None, "outcomes": None, "malformed": None}
+                     "rule_share": None, "outcomes": None, "rung_strata": None, "malformed": None}
 
 
 def test_empty_commit_ledger_claims_no_share(tmp_path):

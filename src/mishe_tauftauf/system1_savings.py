@@ -63,6 +63,8 @@ MAX_SIGNAL_CHANGED_RATE = 0.15
 COMMIT_LOG = "decision-log/commit-risk.jsonl"
 #: The outcomes ``commit_risk_outcomes`` scores: a later fix or revert on the same paths, or none.
 OUTCOMES = ("clean", "followed")
+#: Path-count strata for ``_rung_strata``: this many changed paths and above share a bucket.
+STRATA_MAX_PATHS = 8
 
 
 def _trigger_class(trigger) -> str:
@@ -635,6 +637,33 @@ def _json_lines_with_torn(path: Path) -> list:
 
 
 
+def _rung_strata(outcomes: dict[str, dict[str, int]]) -> dict:
+    """Pooled ``system1`` versus ``system0`` follow rate, stratified by changed-path count.
+
+    The fix/revert proxy needs a later fix on the same paths, so a commit touching more
+    paths is likelier to be followed whatever decided it, and the model only sees the
+    mixed-path residual: the raw rates of the two rungs are a composition of their path
+    counts, not a comparison. Each path count is a stratum, and the Mantel-Haenszel
+    statistic sums (observed - expected) and its hypergeometric variance within the
+    strata, so a negative z means the model's rows were followed less than a path rule's
+    rows of the same path count. Counts are bucketed at ``STRATA_MAX_PATHS`` and above so
+    thin high-count strata stay populated. Escalations are excluded: they carry no label
+    of their own. ``None`` z when no stratum has both a row of each rung with a mixed outcome.
+    """
+    num = var = 0.0
+    for bucket in sorted(outcomes):
+        group = outcomes[bucket]
+        n = group["rows"]
+        if n < 2:
+            continue
+        model, followed = group["system1"], group["followed"]
+        num += group["system1_followed"] - model * followed / n
+        var += model * (n - model) * followed * (n - followed) / (n * n * (n - 1))
+    if var <= 0:
+        return {"rows": sum(group["rows"] for group in outcomes.values()), "z": None}
+    return {"rows": sum(group["rows"] for group in outcomes.values()), "z": round(num / math.sqrt(var), 2)}
+
+
 def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     """Decisions the deterministic rung took in the trailing window, from the advisory ledger.
 
@@ -653,15 +682,18 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     has no label of its own, so its group names the label a mind settled it with, or
     ``unsettled`` while none has: pairing a settled escalation with the bare
     ``escalate:unlabelled`` pool would hide the consequence of the label a mind chose.
-    An unscored row is left out, never counted as clean.
+    An unscored row is left out, never counted as clean. ``rung_strata`` pools the same
+    scored rows of the two deciding rungs by changed-path count, because the raw rates
+    are not comparable across rungs (see ``_rung_strata``).
     """
     path = home / COMMIT_LOG
     if not path.exists():
         return {"ledger": "missing", "system0": None, "path_rule": None,
                 "subject_rule": None, "system1": None, "escalate": None,
-                "rule_share": None, "outcomes": None, "malformed": None}
+                "rule_share": None, "outcomes": None, "rung_strata": None, "malformed": None}
     counts = Counter()
     outcomes: dict[str, dict[str, int]] = {}
+    strata: dict[int, dict[str, int]] = {}
     malformed = 0
     since = now - window_s
     for row in _json_lines_with_torn(path):
@@ -686,6 +718,16 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                                         {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
+            if source in ("system0", "system1"):
+                paths = row.get("n_paths")
+                if isinstance(paths, int) and not isinstance(paths, bool) and paths >= 0:
+                    bucket = strata.setdefault(min(paths, STRATA_MAX_PATHS),
+                                               {"rows": 0, "system1": 0, "system1_followed": 0,
+                                                "followed": 0})
+                    bucket["rows"] += 1
+                    bucket["system1"] += source == "system1"
+                    bucket["system1_followed"] += source == "system1" and outcome == "followed"
+                    bucket["followed"] += outcome == "followed"
         at = row.get("at")
         if isinstance(at, bool):
             malformed += 1
@@ -718,6 +760,7 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         "escalate": counts["escalate"],
         "rule_share": _rate(counts["system0"], total),
         "outcomes": outcomes,
+        "rung_strata": _rung_strata(strata),
         "malformed": malformed,
     }
 
