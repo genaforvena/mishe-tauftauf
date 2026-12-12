@@ -2511,3 +2511,33 @@ total). The `throttled_usec` deltas (~57-84 s per run) exceed the runs' own wall
 time because the counter is slice-wide: peer processes in the same slice were
 throttled too, so it is corroboration of pressure, not an attribution to this
 process.
+### 10.144 The lazy splitlines is refuted by paired CPU on a warm tape (2026-12-12)
+
+Hypothesis: `Pass::entry` materialises every line of every entry body with
+`pytxt::splitlines` although it only needs the first two lines and the count,
+so a lazy iterator should save allocations on entries that carry no record
+reference. I wrote the lazy iterator (plus a differential test against
+`python3`'s `str.splitlines()`, 13 cases: CRLF, CR, trailing separators,
+`\x0b`, `\x0c`, `\x1c`-`\x1d`, `\x85`, U+2028/9, empty input; crate tests 4 and
+role-view 5 passed).
+
+Measured on the immutable tape copy (`profile-20261211-0459/chat.log`) against
+the live home, installed binary `193960db` (before) against the new build
+(after), alternating the arm order each repeat, `/usr/bin/time -v`, all
+outputs digest-identical (`41310eb4...`, `view_digest=836a047bd0caa273`):
+
+- warm CPU-s (user+sys) repeats with invol < 40: before 1.53, 1.52, 1.46, 1.56
+  against after 1.53, 1.53, 1.46, 1.49; mean 1.52 against 1.50, inside the
+  spread.
+- The one visible `verify_ns` gap (before 1.07-1.22 s against after
+  1.03-1.11 s on quiet repeats) is within 10.143's run-to-run spread: repeats
+  with 130-319 involuntary switches read 2.3-3.2 s on both arms, so the
+  descheduling dominates any real difference.
+
+Conclusion: refuted, reverted (`git checkout` of both files, no commit). Most
+entries' bodies are short (a few lines), so the eager vector is a handful of
+small allocations, not the cost this seam looked like. The buffer-zeroing
+probe beside it (a 64 KiB zeroed buffer per record read is ~3-4 us warm, i.e.
+~0.1 CPU-s over ~30k reads) is likewise inside the run spread and was not
+pursued. Both remain documented negatives; the next ranked seam still needs a
+profile at low involuntary switches.
