@@ -25,6 +25,7 @@ imported, so the two cannot disagree about what a comment is.
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import re
 import sys
@@ -204,8 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--index-id", type=int, default=4893597,
                         help="the index page (default 4893597)")
     parser.add_argument("--out", help="where to write the next page body")
-    parser.add_argument("--stamp", default="latest",
-                        help="the date or reading name the notice carries")
+    parser.add_argument("--stamp", default=None,
+                        help="the date or reading name the notice carries "
+                             "(default: the current UTC reading; 'latest' hides age)")
     parser.add_argument("--self-test", action="store_true",
                         help="run the controlled fixture and exit")
     args = parser.parse_args(argv)
@@ -213,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
         return _self_test()
     if not args.out:
         parser.error("--out is required (this tool never publishes)")
+    if not args.stamp:
+        args.stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%MZ")
     m = _claims()
     try:
         key = m.read_key(args.env)
