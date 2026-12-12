@@ -384,8 +384,12 @@ def vantage_freshness_clause(site, now, window_s=None):
     sensor reads. Missing or malformed history is UNKNOWN, never silence.
 
     Each share carries the bound it was counted against: the phone row's own
-    bound is RSSI_FRESH_S["redmi10"], and the router-station row is one poll
-    every ~5.6 min, so it is judged by the router bound, not the phone's.
+    bound is RSSI_FRESH_S["redmi10"], and the router-station row is polled about
+    every RSSI_POLL_S seconds, so it is judged by the router bound, not the phone's.
+    That bound is under two polls, so a healthy router poll is often already over
+    it: the fresh share alone mostly measures that race. Each share therefore also
+    carries the median age of its numeric rows, so the typical age is read beside
+    the share.
     """
     prefix = "rssi vantages"
     path = os.path.join(site, "senses", "map", "rssi-history.jsonl")
@@ -457,8 +461,18 @@ def vantage_freshness_clause(site, now, window_s=None):
                     v, current, bound, 100 * fresh // len(ages), len(ages))
                 if missing.get(v):
                     share += " (%d rows with no age)" % missing[v]
+                share += " (median age %s)" % _age_text(sorted(ages)[len(ages) // 2])
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
+
+
+def _age_text(seconds):
+    """One age in the vantages line's bands; minutes are rounded, never shown as 0."""
+    if seconds < 90:
+        return "%.0f s" % seconds
+    if seconds < 3600:
+        return "%.0f min" % max(1, round(seconds / 60))
+    return "%.1fh" % (seconds / 3600)
 
 def phone_outage_line(site, now):
     """Describe the shape of phone unavailability: blocks, not a daily dip.

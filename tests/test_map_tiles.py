@@ -2178,8 +2178,9 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
         _rssi_row(t - 60, 25, 150),
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh (<60s) in 66% of 3 rows; "
-                    "router-station latest current (210s ago); fresh (<330s) in 100% of 3 rows")
+    assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh (<60s) in 66% of 3 rows "
+                    "(median age 30 s); router-station latest current (210s ago); fresh (<330s) in "
+                    "100% of 3 rows (median age 2 min)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -2187,8 +2188,9 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh (<60s) in 50% of 2 rows; "
-                    "router-station latest stale (391s ago); fresh (<330s) in 50% of 2 rows")
+    assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh (<60s) in 50% of 2 rows "
+                    "(median age 61 s); router-station latest stale (391s ago); fresh (<330s) in "
+                    "50% of 2 rows (median age 5 min)")
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
@@ -2199,8 +2201,19 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
                            {"vantage": "router-station", "rssi": "UNKNOWN", "rssi_age_s": None}]}
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station latest UNKNOWN; fresh (<330s) in 100% of 1 rows (1 rows with no age)" in line
+    assert "router-station latest UNKNOWN; fresh (<330s) in 100% of 1 rows (1 rows with no age) (median age 2 min)" in line
     assert "redmi10 latest current" in line
+
+
+def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
+    # A healthy router row is often over the 330 s bound when it is written, because the
+    # bound is under two polls: the share says "not fresh" while the median says ordinary.
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 600, 40, 170), _rssi_row(t - 300, 45, 175),
+                                   _rssi_row(t - 60, 50, 180)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert ("router-station latest current (240s ago); fresh (<330s) in 100% of 3 rows "
+            "(median age 2 min)") in line
 
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
