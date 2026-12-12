@@ -107,6 +107,34 @@ def test_offer_line_shows_the_confidence_range_it_was_offered_at(tmp_path):
     assert "'delivery-path' 1 of 1 agree at 0.50" in detail
 
 
+def test_offer_line_shows_the_chosen_probability_beside_confidence(tmp_path):
+    # The gate reads the service's confidence, but calibration is about the chosen
+    # option's probability: a row can be overridden at a high probability yet a low
+    # confidence, and that override must be visible rather than averaged away.
+    rows = [_escalation(proposed_label="routine", confidence=0.3,
+                        probabilities={"routine": 0.7}, final_label="ordinary"),
+            _escalation(proposed_label="routine", confidence=0.5,
+                        probabilities={"routine": 0.5}, final_label="ordinary"),
+            _escalation(proposed_label="ordinary", confidence=0.6,
+                        probabilities={"ordinary": 0.75}, final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "'routine' 0 of 2 agree at 0.30-0.50 chosen 0.50-0.70" in detail
+    assert "'ordinary' 1 of 1 agree at 0.60 chosen 0.75" in detail
+
+
+def test_chosen_probability_band_and_overrides_are_reported(tmp_path):
+    # Three pairs: the two low-probability offers both miss, the high one hits. Given
+    # 1 agreement among 3 pairs and 1 high row, P(the high row agrees) = 1/3.
+    rows = [_escalation(probabilities={"dispatch-path": 0.2}, final_label="ordinary"),
+            _escalation(probabilities={"dispatch-path": 0.4}, final_label="ordinary"),
+            _escalation(probabilities={"dispatch-path": 0.8}, final_label="dispatch-path")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "by chosen probability at the 0.5 cut 0 of 2 below agree and 1 of 1 at or above" in detail
+    assert "disagree at chosen probability 0.20, 0.40" in detail
+
+
 def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     labels = ["ordinary", "routine", "dispatch-path"]
     rows = [_escalation(proposed_label=l, final_label=l) for l in labels] * 3

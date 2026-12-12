@@ -217,6 +217,18 @@ probability on all 91 rows that carry probabilities (mean 0.48 against 0.58). Ga
 instead would have decided 15 paired rows rather than 1, agreeing with a mind 12 times against 44 of 60 below
 (one-sided Fisher p 0.43, no accuracy gain measured). No gate change was made on that evidence.
 
+The check now also reports the chosen option's own probability beside `confidence`, because the two
+scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.69.
+Measured 2026-12-12 on the same 75 paired rows: by chosen probability at the 0.5 cut, 12 of 19 below
+agree and 44 of 56 at or above (one-sided p 0.15). Nineteen overrides sit at chosen probabilities from
+0.33 to 0.71, including six at or above 0.6 (offered `dispatch-path` 0.71, `delivery-path` 0.71 and 0.65,
+`routine` 0.62, 0.68 and 0.70, every one of them answered `ordinary` or `unclear`). The per-offer line shows
+the span for each offer: `ordinary` 43 of 44 at chosen 0.34-0.75, `dispatch-path` 9 of 11 at 0.40-0.73,
+`routine` 2 of 12 at 0.33-0.70, `delivery-path` 1 of 7 at 0.34-0.71. This is the high-confidence
+disagreement a threshold calibration needs, but it argues about the criteria text and the probability
+gate, not about moving 0.7 on confidence: the gate still reads confidence, and 19 pairings are a small
+sample.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.

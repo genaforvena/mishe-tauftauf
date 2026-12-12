@@ -133,10 +133,13 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     calibrated = agree = 0
     disagreements: list[float] = []
     bands: list[tuple[float, bool]] = []
+    prob_bands: list[tuple[float, bool]] = []
+    prob_disagreements: list[float] = []
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
+    offer_probabilities: dict[str, list[float]] = {}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -164,6 +167,16 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
             if known:
                 bands.append((float(confidence), hit))
+            # The gate reads ``confidence``, but the calibration question is about the
+            # chosen option's own probability: the two are different scales, so both
+            # are reported and a high-probability override is not hidden by a low
+            # confidence summary.
+            chosen = probabilities.get(proposed)
+            prob = float(chosen) if isinstance(chosen, (int, float)) and not isinstance(chosen, bool) else None
+            if prob is not None:
+                prob_bands.append((prob, hit))
+                if not hit:
+                    prob_disagreements.append(prob)
             if hit:
                 agree += 1
             elif known:
@@ -176,6 +189,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             per_offer[1] += hit
             if known:
                 offer_confidences.setdefault(proposed, []).append(float(confidence))
+            if prob is not None:
+                offer_probabilities.setdefault(proposed, []).append(prob)
 
     newest = max(at for _, at in selected)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
@@ -208,13 +223,23 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             seen = offer_confidences.get(label)
             span = "" if not seen else (
                 f" at {min(seen):.2f}" if min(seen) == max(seen) else f" at {min(seen):.2f}-{max(seen):.2f}")
-            return f"{label!r} {hit} of {count} agree{span}"
+            chosen = offer_probabilities.get(label)
+            prob = "" if not chosen else (
+                f" chosen {min(chosen):.2f}" if min(chosen) == max(chosen) else
+                f" chosen {min(chosen):.2f}-{max(chosen):.2f}")
+            return f"{label!r} {hit} of {count} agree{span}{prob}"
         detail += "; by offer " + ", ".join(
             _offer(label) for label in sorted(offers, key=lambda item: (-offers[item][0], item)))
         if bands:
             low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
             detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+        if prob_bands:
+            low_n, low_hit, high_n, high_hit, band_p = _bands(prob_bands)
+            detail += (f"; by chosen probability at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "
+                       f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
+            if prob_disagreements:
+                detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"
     return OK, f"{detail}; newest {newest:.3f}"
 
 
