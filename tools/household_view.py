@@ -254,21 +254,38 @@ def phones_signal_lines():
         prefix = f"  signal   {body} "
         frags = []
         body_app = part.get("body_app")
+        body_reason = None
         if isinstance(body_app, dict) and body_app.get("status") in ("silent", "unknown"):
-            frags.append(f"body app {body_app.get('status')}: "
-                         f"{str(body_app.get('reason') or 'no receipt')}")
+            body_reason = str(body_app.get("reason") or "no receipt")
+            frags.append(f"body app {body_app.get('status')}: {body_reason}")
         status = part.get("status")
         if status == "ok":
             if part.get("note"):
-                # ok means fresh lux/battery; a note says what the ok does not cover (e.g. no Wi-Fi presence)
-                frags.append(f"ok, but {str(part['note'])}")
+                note = str(part['note'])
+                # note3_summary's ok-note embeds the body-app reason verbatim
+                # ("sampler fresh, but <reason>; the raw light above comes from
+                # the sampler only"). When the fragment above already carries
+                # that reason, repeating it spends the 170-col cap on a
+                # duplicate and truncates the one new clause. Keep only the
+                # tail after the embedded reason (the sampler-only limit);
+                # a note whose reason does not match is kept whole.
+                keep = note
+                if body_reason and body_reason.split(" (")[0] in note:
+                    tail = note.split(body_reason.split(" (")[0], 1)[1].lstrip(" ;")
+                    keep = ("sampler fresh; " + tail) if tail else ""
+                if keep:
+                    frags.append(f"ok, but {keep}")
         else:
             reason = str(part.get("reason") or "no reason recorded")
             frags.append(f"{status or 'UNKNOWN'}: {reason}")
         if frags:
             # Cap the whole physical line at MAX_COLS so it never wraps
-            # onto a second row the pane-fit cut can orphan.
-            lines.append((prefix + "; ".join(frags))[:MAX_COLS])
+            # onto a second row the pane-fit cut can orphan. Cut at a word
+            # boundary: a mid-word cut ("the raw ligh") reads as corruption.
+            line = prefix + "; ".join(frags)
+            if len(line) > MAX_COLS:
+                line = line[:MAX_COLS].rsplit(" ", 1)[0]
+            lines.append(line)
     return lines
 
 

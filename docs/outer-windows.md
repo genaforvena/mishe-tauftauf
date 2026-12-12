@@ -525,9 +525,15 @@ the `PHONES` heading, each phone gets at most one physical `signal` line: its
 fragments — a silent body app, an ok-but-note, or a non-ok reason — are joined
 with `; ` onto that one line and capped to fit the pane width, so a silent body
 app beside an ok sampler reads as one line (for example
-`signal note3 body app silent: <reason>; ok, but <note>`) and the pane-fit cut
-keeps both phones' heads instead of dropping the second phone behind the
-first's second line. A phone that is not current gives the reason from the
+`signal note3 body app silent: <reason>; ok, but <note>`); when the ok-note
+already embeds that same body-app reason (the Note3 producer's "sampler fresh,
+but <reason>; the raw light above comes from the sampler only"), the repeat is
+dropped and only the sampler-only tail is kept ("sampler fresh; the raw light
+above comes from the sampler only"), so the line names the reason once and the
+fit cap cuts at a word boundary instead of mid-word; a note whose embedded
+reason does not match is kept whole. The pane-fit cut keeps both phones' heads
+instead of dropping the second phone behind the first's second line. A phone
+that is not current gives the reason from the
 household-phones signal detail (for example the Redmi10 row age against its
 limit, and since commit ffeb860f the UTC time the phone last sent a row, such
 as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok prints no

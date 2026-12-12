@@ -1111,6 +1111,29 @@ def test_phones_signal_lines_one_line_per_phone_so_pane_cut_keeps_both(tmp_path,
     assert "ok, but sampler fresh" in lines[0]
     assert lines[1].startswith("  signal   redmi10 stale: Redmi10 phone last sent")
 
+def test_phones_signal_lines_do_not_repeat_the_body_app_reason_inside_the_ok_note(tmp_path, monkeypatch):
+    import json
+    # Live shape: note3_summary's ok-note embeds the body-app reason verbatim
+    # ("sampler fresh, but <reason>; the raw light above comes from the sampler
+    # only"). Joined after the body-app fragment, the repeat spent the 170-col
+    # cap and truncated the sampler-only clause mid-word ("the raw ligh").
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    reason = "Note3 body-app stream silent 59.7 days (light and RSSI)"
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok",
+                  "note": f"sampler fresh, but {reason.split(' (')[0]}; "
+                          "the raw light above comes from the sampler only",
+                  "body_app": {"status": "silent", "reason": reason}},
+        "redmi10": {"status": "stale",
+                    "reason": "Redmi10 phone last sent a row at 19:37:52Z (74.4 h ago)"}}))
+    lines = hv.phones_signal_lines()
+    assert len(lines) == 2
+    assert lines[0].count("body-app stream silent") == 1
+    assert lines[0].endswith("the raw light above comes from the sampler only")
+    assert len(lines[0]) <= hv.MAX_COLS
+    assert lines[1].startswith("  signal   redmi10 stale:")
+
 
 def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeypatch):
     import json
