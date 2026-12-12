@@ -566,6 +566,15 @@ legacy note that only says "choose action" is still executable work for the wake
 carries it. Renew with a fresh observation and a new TTL; clear the disposition when the
 answer no longer holds.
 
+A known answer covers one incident by default: the reading's turn. For a `wake_on=state`
+signal whose verdict word repeats while its measurement flaps (a load gate printing a new
+PSI number each RED), the resolver can record `--coverage verdict` on the answer instead.
+`owed` then damps any repeat of the verdict word that answer addressed until it expires,
+including a same-word RED whose measurement got worse; a new word, a recovery edge and an
+expired answer still owe. The opt-in is in the record (`dispositions/NAME.json`), never
+inferred from the reading, because only the resolver who read the signal can weigh that
+tradeoff.
+
 `signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
 the current reading's *turn*: the newest edge of the incident still standing, not the
 newest edge of any state. An UNKNOWN edge after a RED does not end that incident (UNKNOWN
