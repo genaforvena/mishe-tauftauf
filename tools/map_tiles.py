@@ -37,7 +37,7 @@ import time
 
 TILE_M = 0.5          # the floorplan tile size; one tile is two characters wide, one row high
 CHAR_PER_TILE = 2
-MAX_WIDTH = 100       # panes are about 170 columns; the map never exceeds this
+MAX_WIDTH = 100       # panes are 192 columns; the map never exceeds this
 STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
 ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismatch fails the check closed
