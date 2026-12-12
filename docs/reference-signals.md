@@ -65,7 +65,11 @@ does not wake. Inside a signal's reoffer, a repeated actionable reading is dampe
 of waking again: for a `state` signal the verdict word is what must repeat, so the large-load
 gate's flapping RED is one condition to consult even though each RED carries a new host-I/O
 measurement; a `change` signal keeps the stricter rule, where the same verdict with a new
-reason is a new fault and owes, and a GREEN recovery still wakes its resolver. `gpu-free`
+reason is a new fault and owes, and a GREEN recovery still wakes its resolver. A resolver
+can also answer a `state` signal for its whole verdict, not one incident, by recording
+`--coverage verdict` on a known disposition: repeats of that word are then damped until the
+answer expires, including a same-word RED whose measurement got worse, while a new word, a
+recovery edge and an expired answer still owe (see [Wall coordination](wall-coordination.md)). `gpu-free`
 is registered `state` for the same reason (2026-12-12): its reason is a new free-MiB/pid
 measurement on each flap of an on-demand holder, and 17 of the last 40 operator wakes were
 woken on it alone; the composite gate being damped did not help while its component still

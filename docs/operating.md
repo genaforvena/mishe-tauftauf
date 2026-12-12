@@ -349,11 +349,17 @@ wrong role key, is refused, because it would read as the role being absent while
 answering nothing about it. `known` is the one answer that changes the schedule:
 while it is unexpired it suppresses the re-offer, and at expiry it arms a recheck wake
 that re-reads the signal and renews or clears the answer ([Wall coordination](wall-coordination.md)).
+A known answer covers one incident by default. On a `wake_on=state` signal whose verdict
+word repeats while its measurement flaps, `--coverage verdict` answers the whole verdict
+instead: repeats of that word are damped until expiry, including a same-word RED whose
+measurement got worse. It is `known`-only and is recorded in the disposition, never
+inferred from the reading.
 A `benign` kind was removed from the CLI on 2026-12-08: it was counted as an answer by
 `signal-coverage` but armed no recheck and suppressed no re-offer, so it hid a standing
 fault from coverage while the fault kept returning. Existing records of that kind still
 read as before until they expire.
-An answer recorded before a newer RED reading does not cover that new incident.
+An answer recorded before a newer RED reading does not cover that new incident
+(unless `--coverage verdict` was recorded, as above).
 
 ## Code health
 
