@@ -774,10 +774,25 @@ def test_trigger_trend_splits_lifetime_rate_into_day_week_and_older(tmp_path):
     # The windowed rate sees only the day band; the trend shows all three populations.
     assert out["changed_by_trigger"]["signal"]["changed_rate"] == 0.5
     assert out["trigger_trend"]["signal"] == {
-        "day": {"ended": 2, "changed": 1, "changed_rate": 0.5},
-        "week": {"ended": 2, "changed": 0, "changed_rate": 0.0},
-        "older": {"ended": 2, "changed": 1, "changed_rate": 0.5},
+        "day": {"ended": 2, "settled": 2, "changed": 1, "changed_rate": 0.5},
+        "week": {"ended": 2, "settled": 2, "changed": 0, "changed_rate": 0.0},
+        "older": {"ended": 2, "settled": 2, "changed": 1, "changed_rate": 0.5},
     }
+
+
+def test_trigger_trend_rate_divides_by_settled_not_ended(tmp_path):
+    rows = _wake("settled", NOW - 3600, "signal:repo", False, "changed")
+    rows += [
+        {"kind": "start", "key": "failed", "role": "x", "ts": NOW - 7200, "trigger": "signal:repo"},
+        {"kind": "end", "key": "failed", "role": "x", "ts": NOW - 7195, "state": "failed", "result": None},
+    ]
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+
+    day = s.measure(tmp_path, now=NOW)["trigger_trend"]["signal"]["day"]
+
+    # A failed end could not have done work: it stays in `ended`, not in the rate's denominator.
+    assert day == {"ended": 2, "settled": 1, "changed": 1, "changed_rate": 1.0}
 
 
 def test_trigger_trend_bands_from_now_so_a_stale_ledger_is_not_recent(tmp_path):
@@ -787,4 +802,4 @@ def test_trigger_trend_bands_from_now_so_a_stale_ledger_is_not_recent(tmp_path):
     trend = s.measure(tmp_path, now=NOW)["trigger_trend"]["signal"]
 
     assert "day" not in trend and "week" not in trend
-    assert trend["older"] == {"ended": 1, "changed": 1, "changed_rate": 1.0}
+    assert trend["older"] == {"ended": 1, "settled": 1, "changed": 1, "changed_rate": 1.0}

@@ -421,6 +421,20 @@ rate below 15%: a flag for review, never an auto-skip. For each flagged name,
 wake reason, and `changed_all_cofired: true` means the signal added no changed
 wake on its own. A candidate with zero changed wakes needs the same judgment,
 not a vacuous pass. A ledger with no readable start reports UNKNOWN.
+
+`trigger_trend` re-reads the same wakes per trigger class over three trailing
+bands measured from now (last day, the week before it, everything older), because
+a lifetime rate is a composition that can hide a changed population: on
+2026-12-11 the `repo-change-system1` class of `system1` read 0.10 changed older
+than a week, 0.25 the week before, and 0.72 in the last day, against one lifetime
+0.31. Each band reports `ended`, `settled`, `changed` and `changed_rate`, and the
+rate divides by `settled` (state `yielded` with a known result), never by `ended`:
+a wake that never settled could not have done work, and pairing its rate with
+`ended` would divide by the wrong sample. Read 2026-12-11 over 90 days, the
+`signal` class was day 234 of 354 settled (0.66, 358 ended), week 1017 of 2204
+(0.46, 2246) and older 1750 of 5167 (0.34, 5395). Bands are measured from now,
+not from the newest row, so a stale ledger does not relabel old wakes as recent.
+
 `repo_change_classes` splits settled repo-change wakes by the path class of the commit each
 wake's start row recorded, not by the newest commit when the wake began: wake intervals overlap,
 so the newest commit is not deterministic attribution. `code` is a commit touching a path a rung

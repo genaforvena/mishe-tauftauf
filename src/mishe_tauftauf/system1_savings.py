@@ -201,6 +201,14 @@ def _trigger_trend(history: list, *, now: float) -> dict:
     stale ledger does not silently relabel old wakes as recent. ``changed`` counts a
     settled yield of changed only; ``ended`` keeps every end row, as ``changed_by_trigger``
     does, so an unsettled wake stays visible in the denominator it inflates.
+
+    ``changed_rate`` divides ``changed`` by ``settled``, not by ``ended``: an end row that
+    never settled (state not yielded, or no known result) could not have done work, and
+    ``changed_by_trigger`` already excludes it from its own denominator. Read 2026-12-11 on
+    the live ledger over the 90 days to now, the signal class was day 234 of 354 settled (0.66,
+    358 ended), week 1017 of 2204 (0.46, 2246), older 1750 of 5167 (0.34, 5395): the
+    unsettled share is small but the two denominators differ, and a reader pairing a rate with
+    ``ended`` would divide by the wrong sample.
     """
     day, week = TREND_BANDS_S
     counts: dict[str, dict[str, list[int]]] = {}
@@ -212,16 +220,19 @@ def _trigger_trend(history: list, *, now: float) -> dict:
             continue
         age = now - timestamp
         band = "day" if age <= day else "week" if age <= week else "older"
-        counts.setdefault(_trigger_class(start.get("trigger")), {}).setdefault(band, [0, 0])
+        counts.setdefault(_trigger_class(start.get("trigger")), {}).setdefault(band, [0, 0, 0])
         row = counts[_trigger_class(start.get("trigger"))][band]
         row[0] += 1
-        if end.get("result") == "changed":
-            row[1] += 1
+        if end.get("state") == "yielded" and end.get("result") in yielding.RESULTS:
+            row[2] += 1
+            if end.get("result") == "changed":
+                row[1] += 1
     out = {}
     for trigger, bands in sorted(counts.items()):
         out[trigger] = {
-            band: {"ended": bands[band][0], "changed": bands[band][1],
-                   "changed_rate": _rate(bands[band][1], bands[band][0])}
+            band: {"ended": bands[band][0], "settled": bands[band][2],
+                   "changed": bands[band][1],
+                   "changed_rate": _rate(bands[band][1], bands[band][2])}
             for band in ("day", "week", "older") if band in bands
         }
     return out
