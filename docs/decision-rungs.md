@@ -162,6 +162,19 @@ ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: 
 on 72 rows, 0.29 from the model on 86, 0.22 on 9 settled escalations), while `ordinary` and `routine` stay at 0.06-0.21. The
 threshold moves only after outcomes separate the bands and the paired escalations are a non-trivial count and their agreement separates from
 chance (the live pairing line below reads the ledger; repeat the band comparison before any change).
+Re-read 2026-12-12 (19:47Z) on 3,457 rows / 2,671 aged, after 836c0fe52, 3b23ecffd and 8a1be8a91 landed in the ledger:
+the source splits move only with the new unscored rows (System 0 1,859 scored, 248 followed; model 439, 65;
+escalations 373, 36), the five confidence bands are unchanged row for row, and the chi-square recomputes to
+1.77 on four degrees of freedom (was 1.8). The one-path / two-path / three-or-more strata are also unchanged
+(0.114, 0.096, 0.212). The 0.7 threshold still has no evidence to move. Script: `SITE_HOME/artifacts/band-recompute-20261212.py`.
+
+A shape-aware path rule was also retired this wake. The candidate fires only when a unanimous path's diff in
+this commit is purely additive. Unfiltered it would settle 17 of 415 escalations, but of the 7 a mind later
+paired it agrees 3 and disagrees 4, against the model's own 75 of 101. Requiring two, three or four unanimous
+votes first does not rescue it: paired agreement is 1 of 3, 1 of 2, and 0 of 0, and every settled row is
+unfollowed either way. It contradicts 0 decided model rows at every bar, which is why the candidate check's
+non-additive exclusion alone cannot settle it — the paired minds can, and they did. Scripts:
+`SITE_HOME/artifacts/shape-aware-rule-20261212.py` and `SITE_HOME/artifacts/shape-aware-v3-20261212.py`.
 
 A mind that settles an escalation records the label it actually chose in the same ledger row:
 `env PYTHONPATH=src python3 -m mishe_tauftauf.commit_risk_final --home SITE --sha SHA --label dispatch-path`.
