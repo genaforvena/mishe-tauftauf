@@ -1568,6 +1568,20 @@ def test_observe_timeout_outlasts_consumer_drain(tmp_path, monkeypatch):
     assert seen["timeout"] == wall_patch.RUN_TIMEOUT_S == 300
 
 
+def test_run_timeout_writes_the_partial_log_before_reraising(tmp_path, monkeypatch):
+    # Same hole as release_promotion.run: a timed-out patch command left no log file at all.
+    # The partial stdout/stderr must reach the log; the TimeoutExpired must still propagate.
+    def hang(command, **kwargs):
+        raise wall_patch.subprocess.TimeoutExpired(command, kwargs["timeout"],
+                                                    output=b"partial-out", stderr=b"partial-err")
+    monkeypatch.setattr(wall_patch.subprocess, "run", hang)
+    home = tmp_path / ".mishe-tauftauf"
+    with pytest.raises(wall_patch.subprocess.TimeoutExpired):
+        wall_patch.run(home, "change", "check", ["true"], timeout=5)
+    log = (home / "patches" / "change-check.log").read_bytes()
+    assert b"partial-out" in log and b"partial-err" in log
+
+
 def test_observe_kill_is_only_a_hang_net_above_the_enforced_budget():
     from mishe_tauftauf import consumer_fence
     composed = (2 * consumer_fence.DRAIN_TIMEOUT_S

@@ -24,6 +24,24 @@ def tree(tmp_path):
     return repo,home,old,git(repo,"rev-parse","HEAD")
 
 
+def test_run_timeout_keeps_the_partial_output_ahead_of_the_timeout_line(tmp_path):
+    # 2026-12-12: two dfb9f0be delivery checks hit the 1,500 s outer timeout and their records
+    # kept only "timed out after 1500 seconds" — no pytest progress survived to name the stage.
+    # TimeoutExpired carries the captured-so-far output as bytes; run() must decode and keep a
+    # bounded tail, with the timeout line still last for failing_line and greps.
+    script = ("import sys, time\n"
+              "print('stage: pytest 40%', flush=True)\n"
+              "print('err-line', file=sys.stderr, flush=True)\n"
+              "time.sleep(30)\n")
+    result = p.run([sys.executable, "-c", script], cwd=tmp_path, env=dict(os.environ), timeout=2)
+    assert result["code"] is None
+    assert result["timed_out"] is True
+    assert result["timeout_s"] == 2
+    assert "stage: pytest 40%" in result["output"]
+    assert "err-line" in result["output"]
+    assert result["output"].rstrip().endswith("timed out after 2 seconds")
+
+
 def test_failed_probe_restores_old_consumer_and_records_events(tree):
     repo,home,old,sha=tree; pins=[old]; probes=[]
     def activate(source, target): pins[0]=target

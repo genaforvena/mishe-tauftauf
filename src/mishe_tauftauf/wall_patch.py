@@ -139,8 +139,16 @@ OBSERVE_TIMEOUT_S = OBSERVE_BUDGET_S + OBSERVE_KILL_MARGIN_S
 def run(home, identity, label, command, timeout=RUN_TIMEOUT_S, *, cwd=None):
     if not command or not all(isinstance(x, str) for x in command):
         raise ValueError("command must be a nonempty argument list")
-    result = subprocess.run(command, cwd=cwd or home.parent, capture_output=True, timeout=timeout)
     out = home / "patches" / f"{identity}-{label}.log"
+    try:
+        result = subprocess.run(command, cwd=cwd or home.parent, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        # Preserve what the check produced before the kill, then re-raise unchanged: a
+        # timeout previously wrote no log at all, leaving the record with only the exception.
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes((exc.output or b"") + b"\nSTDERR\n" + (exc.stderr or b""))
+        raise
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(result.stdout + b"\nSTDERR\n" + result.stderr)
     return {"command": command, "code": result.returncode, "log": str(out)}
 

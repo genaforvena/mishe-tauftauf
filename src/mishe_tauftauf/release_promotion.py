@@ -209,6 +209,17 @@ def run(argv, *, cwd, env, timeout=900):
     try:
         result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
         return dict(argv=argv, code=result.returncode, output=result.stdout + result.stderr, at=time.time())
+    except subprocess.TimeoutExpired as exc:
+        # A timed-out check needs its progress most: TimeoutExpired carries the stdout/stderr
+        # captured so far as bytes even under text=True. Keeping only str(exc) made the two
+        # 2026-12-12 dfb9f0be timeouts name the outer kill and nothing else; keep a bounded
+        # tail of the partial output ahead of the timeout line, which stays greppable and
+        # remains the last line failing_line reports when no FAILED/Error line exists.
+        def _text(value):
+            return patch_text.decode_lossy(value) if isinstance(value, bytes) else (value or "")
+        partial = (_text(exc.output) + _text(exc.stderr))[-20000:]
+        output = (partial + "\n" if partial else "") + str(exc)
+        return dict(argv=argv, code=None, timed_out=True, timeout_s=timeout, output=output, at=time.time())
     except (OSError, subprocess.SubprocessError) as exc:
         return dict(argv=argv, code=None, output=str(exc), at=time.time())
 
