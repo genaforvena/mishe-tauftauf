@@ -745,7 +745,12 @@ def _reconcile(home, role, record, supervisor, engine, now, mail_reader, repo, t
             store.write(DispatchRecord(role=role, key=record.key, state=RECONCILED,
                                        detail=f"reconciled by {key}", pid=record.pid, attempt=record.attempt + 1))
             return WakeResult("reconciled", f"reconciled by {key}")
+        # Cap the appended tail: a role whose engine stays unavailable (e.g. a quota window
+        # longer than the bounded wait) reconciles on every trigger, and an uncapped
+        # append grew one dispatch detail to 110 KB over 577 attempts (tgft trainer,
+        # 2026-12-12). Keep the original effect plus the latest reconcile outcome.
+        detail = f"{record.detail}; reconcile wake {key}: {detail}"[-2000:]
         store.write(DispatchRecord(role=role, key=record.key, state=UNKNOWN,
-                                   detail=f"{record.detail}; reconcile wake {key}: {detail}",
+                                   detail=detail,
                                    pid=None, attempt=record.attempt + 1))
         return WakeResult("unknown", detail)

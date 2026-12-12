@@ -551,6 +551,34 @@ def test_unknown_effect_is_never_replayed_by_a_plain_dispatch(home):
     assert store_.read("genome").key in keys                 # same work, never a fresh claim
 
 
+def test_reconcile_quota_refusal_waits_without_growing_dispatch_detail(home):
+    # tgft trainer 2026-12-12: an open UNKNOWN dispatch whose reconcile engine is
+    # quota-refused before any tool call (no effect) must wait for the reset, not
+    # append a fresh unknown entry on every trigger.
+    from mishe_tauftauf import claude_error_text
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord
+
+    refusal = ("account out of quota before any tool call: usage_limit_reached "
+               "You've hit your weekly limit · resets Dec 16, 3am (UTC)")
+
+    class ExhaustedEngine(FakeEngine):
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None):
+            raise wake.EngineExhausted(refusal)
+
+    original = "engine exit 1 without a yield"
+    DispatchStore(home / "dispatch").write(DispatchRecord(
+        role="genome", key="wake-genome-open", state=UNKNOWN, detail=original, attempt=882))
+    result = go(home, "genome", ExhaustedEngine(lambda *_: 0))
+    assert result.outcome == "waiting" and result.detail == wake.MODEL_WAIT_DETAIL
+    record = DispatchStore(home / "dispatch").read("genome")
+    assert record.state.name == "unknown" and record.detail == original
+    waits = intentions.list_(home, "genome")
+    assert [item["id"] for item in waits] == [wake.MODEL_WAIT_ID]
+    assert waits[0]["due"] == min(claude_error_text.reset_at({"result": refusal}, now=NOW),
+                                  NOW + wake.QUOTA_WAIT_MAX_SECONDS)
+
+
 def test_command_that_never_started_is_a_plain_failure(home):
     owed.touch_inbox(home, "genome")
     def missing(p, e):
