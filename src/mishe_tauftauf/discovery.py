@@ -1712,7 +1712,7 @@ def _patch_records(home: Path) -> tuple[list[dict], list[str]]:
     return records, unreadable
 
 
-def _ledger_delivery_invariant(home: Path, records: tuple[list[dict], list[str]] | None = None) -> dict:
+def _ledger_delivery_invariant(home: Path, patch_records: tuple[list[dict], list[str]] | None = None) -> dict:
     """Flag boolean ``delivery_verified`` on a phase that is not a delivery outcome.
 
     The 38917 revival trigger's mechanical branch, monitored continuously: a
@@ -1729,10 +1729,12 @@ def _ledger_delivery_invariant(home: Path, records: tuple[list[dict], list[str]]
     carries violations found in the readable records (a trailing
     ``violations=<phase>:<count>`` segment): a collapse co-occurring with a
     torn record must not be dropped just because coverage is incomplete.
-    ``records`` is an already-projected store read shared with the dv-binding
+    ``patch_records`` is an already-projected store read shared with the dv-binding
     reading, so the 743 MB patch store is opened once per scan; ``None`` reads it.
     """
-    records, unreadable = records if records is not None else _patch_records(home)
+    records: list[dict]
+    unreadable: list[str]
+    records, unreadable = patch_records if patch_records is not None else _patch_records(home)
     bool_dv = [r for r in records if isinstance(r.get("delivery_verified"), bool)]
     violations: dict[str, int] = {}
     for record in bool_dv:
@@ -1766,7 +1768,7 @@ def _ledger_delivery_invariant(home: Path, records: tuple[list[dict], list[str]]
             "bool_dv": len(bool_dv), "violations": violations, "kind": "read"}
 
 
-def _ledger_dv_binding(home: Path, records: tuple[list[dict], list[str]] | None = None) -> dict:
+def _ledger_dv_binding(home: Path, patch_records: tuple[list[dict], list[str]] | None = None) -> dict:
     """Flag ``delivery_verified=true`` records that carry no ``verification`` dict.
 
     A boolean ``delivery_verified`` is a claim that bytes moved; the
@@ -1783,9 +1785,11 @@ def _ledger_dv_binding(home: Path, records: tuple[list[dict], list[str]] | None 
     UNKNOWN rather than a clean bill, so a store-path or format change cannot
     pass as the invariant holding, with an unreadable store appending
     ``unreadable=<file>`` after the tier.
-    ``records`` is the shared projection from the invariant reading; ``None`` reads it.
+    ``patch_records`` is the shared projection from the invariant reading; ``None`` reads it.
     """
-    records, unreadable = records if records is not None else _patch_records(home)
+    records: list[dict]
+    unreadable: list[str]
+    records, unreadable = patch_records if patch_records is not None else _patch_records(home)
     bool_dv = [r for r in records if isinstance(r.get("delivery_verified"), bool)]
     unbound = [r for r in bool_dv
                if r.get("delivery_verified") is True
