@@ -2976,3 +2976,45 @@ in `by_digest` the hour it lands, not pooled away), or a quiet
 re-run still did not happen this wake: at 21:57-21:59Z cpu PSI some
 avg10 read 7.53-20.03 and io 13.78 — outside the 18:21Z quiet
 window, so the band stands unrepriced.
+
+
+### 10.157 The unknown era now names its binding constraint (2026-12-12)
+
+10.156 made the current digest readable, but an `unknown`/0 entry still
+gave a reader no reason: the same bare text covers calm starvation, an
+incomparable tape move and missing data, which want different waits.
+`_calm_pair_gaps` now counts, per group key, `adjacent_considered` (one
+per adjacent row pair x role) and `blocked` by the first refusal in the
+existing check order (`missing_reading`, `not_calm`, `no_decisions`,
+`incomparable`, `child_mismatch`, `missing_user_time`); `digest_pair_state`
+publishes both on each `by_digest` entry. Pooled headline, gaps, pairs
+and PSI are unchanged; still diagnostic-only, no RED gate touched.
+
+Replay at 22:29Z over the 611 retained rows
+(SITE_HOME/artifacts/rust-plan-20261107/profile-20261212h/replay-20261212T2235Z.json):
+pooled open 29.4%/36 and calm closed 16.0%/7 unchanged; records
+`49104857` adj 306 blocked {not_calm 271, incomparable 9},
+ `f446a233` adj 90 {not_calm 76, missing_reading 4}; all three
+role-view digests unknown/0 with every refusal not_calm
+(`0e4595e2` adj 8/8, `f0007eda` adj 10/10, `193960db` adj 0) — so
+comparability (10.153) is not the binding constraint in the role-view
+era; calm is.  `tests/test_rust_measurement.py` 64 passed (1 new
+blocker-count regression); `tools/check_parsing.py` PASS. The
+published `rust-measurement-latest.json` (20:21Z, pin `836c0fe52`)
+predates both 10.156 and this change and still has no `by_digest`;
+the live pin `301f5ba4` also predates `1301fde6f`, so the field
+appears only once delivery carries it.
+
+The `--timings` re-run again did not happen: at 22:26-22:29Z cpu PSI
+some avg10 read 7.35-28.16 and io 1.30-5.26, load1 6.24-11.66 falling
+from 31 — outside the 18:21Z quiet window, so the verify band
+0.845-0.894 s (10.154) stands unrepriced. The 22:24Z producer sample
+was skipped (loadavg 45.54); since Dec 9 the producer is 43 green /
+47 skipped / 6 red of 96.
+
+Next seam: unchanged in identity, repriced — the verify stat path at
+a quiet 0.86 s per fold. What would reopen it: a calm same-digest
+adjacent pair over 20% under current bytes (now visible with its
+blocker counts the hour it lands), or a quiet `verify_ns` materially
+above the 0.85-0.89 s band. If a quiet window opens first, re-run
+the `--timings` split.

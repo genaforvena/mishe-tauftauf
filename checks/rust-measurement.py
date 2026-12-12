@@ -826,10 +826,12 @@ def _calm_pair_gaps(rows: list[dict], key_of):
     Returns (gaps, max_psi, by_key), where max_psi is the largest CPU and IO
     PSI seen across the before/after readings of the pairs that qualified, or
     None when no pair qualified, and by_key maps every group key seen in the
-    rows to its own (gaps, max_psi). The pooled verdict names the pressure it
-    was measured under so a gap that survives a calm bar is read against the
-    pressure it ran under; the per-key rows keep one era's gap from masking
-    another era's pairs (plan 10.156).
+    rows to its own (gaps, max_psi, adjacent_considered, blocked). The pooled
+    verdict names the pressure it ran under; the per-key rows keep one era's
+    gap from masking another era's pairs (plan 10.156), and `blocked` counts
+    why each adjacent role reading did not qualify (plan 10.157), so an
+    `unknown`/0 group names its binding constraint instead of a bare reason.
+
     """
     ordered = sorted((row for row in rows
                       if isinstance(row, dict) and isinstance(row.get("measured_at"), str)),
@@ -843,26 +845,36 @@ def _calm_pair_gaps(rows: list[dict], key_of):
     gaps = []
     max_cpu = None
     max_io = None
-    by_key: dict[str, dict] = {key: {"gaps": [], "max_cpu": None, "max_io": None}
+    by_key: dict[str, dict] = {key: {"gaps": [], "max_cpu": None, "max_io": None,
+                                    "adjacent_considered": 0, "blocked": {}}
                                for key in groups}
     for key, group in groups.items():
         entry = by_key[key]
         for first, second in zip(group, group[1:]):
             for role in ("senses", "genome"):
+                entry["adjacent_considered"] += 1
                 a, b = _role_reading(first, role), _role_reading(second, role)
-                if not a or not b or not _calm(a) or not _calm(b):
+                if not a or not b:
+                    entry["blocked"]["missing_reading"] = entry["blocked"].get("missing_reading", 0) + 1
+                    continue
+                if not _calm(a) or not _calm(b):
+                    entry["blocked"]["not_calm"] = entry["blocked"].get("not_calm", 0) + 1
                     continue
                 first_decisions, second_decisions = (a.get("record_decisions"),
                                                      b.get("record_decisions"))
                 if not isinstance(first_decisions, dict) or not isinstance(second_decisions, dict):
+                    entry["blocked"]["no_decisions"] = entry["blocked"].get("no_decisions", 0) + 1
                     continue
                 if not _decisions_comparable(first_decisions, second_decisions):
+                    entry["blocked"]["incomparable"] = entry["blocked"].get("incomparable", 0) + 1
                     continue
                 child_a, child_b = _fold_child_of(first), _fold_child_of(second)
                 if child_a is None or child_a != child_b:
+                    entry["blocked"]["child_mismatch"] = entry["blocked"].get("child_mismatch", 0) + 1
                     continue
                 user_a, user_b = _fold_user(a, child_a), _fold_user(b, child_b)
                 if user_a is None or user_b is None:
+                    entry["blocked"]["missing_user_time"] = entry["blocked"].get("missing_user_time", 0) + 1
                     continue
                 gap = abs(user_a - user_b) / max(user_a, user_b)
                 gaps.append(gap)
@@ -942,7 +954,11 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     new era under it forever (plan 10.156): `by_digest` carries each
     child:digest group's own verdict, pairs and largest gap, so the current
     bytes' pair is readable without waiting for the pooled history to age
-    out. The pooled fields are unchanged.
+    out. The pooled fields are unchanged. Each `by_digest` entry also carries
+    `adjacent_considered`/`blocked` (plan 10.157): why the adjacent pairs
+    that did not qualify were refused, in `_calm_pair_gaps` order, so an
+    `unknown` entry names its binding constraint (calm starvation, an
+    incomparable tape move, missing data) rather than a bare reason.
     """
     gaps, max_psi, by_key = _calm_pair_gaps(rows, _fold_child_digest_of)
     state = _pair_state(
@@ -956,7 +972,8 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     state["digests"] = [digest.split(":", 1)[-1][:8] for digest in digests]
     by_digest = {}
     for key in digests:
-        entry = by_key.get(key, {"gaps": [], "max_psi": None})
+        entry = by_key.get(key, {"gaps": [], "max_psi": None,
+                                "adjacent_considered": 0, "blocked": {}})
         verdict = _pair_state(
             entry["gaps"], key_name="fold_child_digest",
             no_pair_reason=("no calm comparable pair under this fold-child "
@@ -969,6 +986,8 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
             "median_user_gap": verdict.get("median_user_gap"),
             "max_psi": verdict["max_psi"],
             "reason": verdict["reason"],
+            "adjacent_considered": entry["adjacent_considered"],
+            "blocked": entry["blocked"],
         }
     state["by_digest"] = by_digest
     return state

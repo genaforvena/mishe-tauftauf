@@ -198,6 +198,35 @@ def test_digest_pair_by_digest_keeps_an_open_era_from_masking_a_closed_one():
     assert by_digest["mishe-role-view:rv2"]["max_psi"] is None
 
 
+def test_by_digest_names_why_adjacent_pairs_were_refused():
+    # Plan 10.157: an unknown/0 era must name its binding constraint. In the
+    # retained role-view history every refused adjacent pair is not_calm
+    # (cpu PSI >= 10 on a before/after side); comparability never binds.
+    # blocked counts each adjacent role reading once, in _calm_pair_gaps order.
+    far = {"V": 100000, "N": 50, "S": 0}
+    mod = check_module()
+    rows = [
+        _calm_pair_row("2026-12-12T11:00:00Z", "pin-a", 1.0,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T12:00:00Z", "pin-b", 1.1, cpu=99.0,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T13:00:00Z", "pin-c", 1.0,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T14:00:00Z", "pin-d", 1.0, decisions=far,
+                       digest="rv1", child="mishe-role-view"),
+        _calm_pair_row("2026-12-12T15:00:00Z", "pin-e", 1.1, decisions=far,
+                       digest="rv1", child="mishe-role-view"),
+    ]
+    state = mod.digest_pair_state(rows)
+    entry = state["by_digest"]["mishe-role-view:rv1"]
+    assert entry["adjacent_considered"] == 8  # 4 adjacent pairs x 2 roles
+    # Genome-only fixture: senses is missing_reading on all 4 pairs; genome
+    # pairs are not_calm, not_calm, incomparable, qualified in that order.
+    assert entry["pairs"] == 1
+    assert entry["blocked"] == {"missing_reading": 4, "not_calm": 2, "incomparable": 1}
+    assert sum(entry["blocked"].values()) + entry["pairs"] == entry["adjacent_considered"]
+
+
 def test_pair_compares_role_view_samples_across_small_tape_growth():
     # Plan 10.153: the role-view fold counts one decision per framed tape
     # entry, so V/N/S move on every hourly sample as the tape appends; exact
