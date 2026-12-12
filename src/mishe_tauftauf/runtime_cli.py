@@ -176,6 +176,7 @@ def register(sub) -> None:
     p.add_argument("--sha", required=True); p.add_argument("--previous", required=True)
     p.add_argument("--check-file", type=Path, required=True); p.add_argument("--observe-file", type=Path, required=True)
     p.add_argument("--strong-patch"); p.add_argument("--repo", type=Path, default=os.environ.get("MISHE_REPO"))
+    p.add_argument("--sync-repo", type=Path, help="site checkout the generated units name (default: the site home's parent); --repo names the checkout holding the SHAs")
     p = release.add_parser("request"); p.set_defaults(func=cmd_runtime)
     p.add_argument("--sha", required=True); p.add_argument("--previous", required=True)
     p.add_argument("--check-file", type=Path); p.add_argument("--observe-file", type=Path)
@@ -186,6 +187,7 @@ def register(sub) -> None:
     p.add_argument("--sha", help="explicit commit to consider as head (default: repository HEAD)")
     p.add_argument("--plan", action="store_true", help="print the advance target and stop, with no effect")
     p.add_argument("--repo", type=Path, default=os.environ.get("MISHE_REPO"))
+    p.add_argument("--sync-repo", type=Path, help="site checkout the generated units name (default: the site home's parent); --repo names the checkout holding the SHAs")
     p = release.add_parser("consume"); p.set_defaults(func=cmd_runtime)
     for action in ("revert", "review"):
         p = release.add_parser(action); p.set_defaults(func=cmd_runtime); p.add_argument("--id", required=True)
@@ -297,13 +299,13 @@ def run(args) -> int:
                 return 0
             if args.check_file is None or args.observe_file is None:
                 raise ValueError("release advance needs --check-file and --observe-file to advance")
-            result = promotion.promote(home, args.repo, target,
+            result = promotion.promote(home, args.repo, target, sync_repo=(args.sync_repo or home.parent),
                 check=work_boundary.argv_file(args.check_file), observe=work_boundary.argv_file(args.observe_file),
                 previous=pin, wait_s=promotion.activation_hold_s(home))
             print(json.dumps(result, indent=2))
             return 0 if result.get("phase") == "delivered" else 3
         if args.release_command == "promote":
-            result = promotion.promote(home, args.repo, args.sha,
+            result = promotion.promote(home, args.repo, args.sha, sync_repo=(args.sync_repo or home.parent),
                 check=work_boundary.argv_file(args.check_file), observe=work_boundary.argv_file(args.observe_file),
                 previous=args.previous, strong_patch=args.strong_patch)
         elif args.release_command == "revert": result = promotion.revert(home, args.id)

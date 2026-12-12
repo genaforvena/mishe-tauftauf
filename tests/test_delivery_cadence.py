@@ -415,3 +415,14 @@ def test_run_reports_unknown_when_origin_main_is_unreadable(monkeypatch):
     monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: started.append(a))
     assert cadence.run(Path("."), Path("."), now=0.0) == 3
     assert started == []
+
+
+def test_source_repo_override_names_the_sha_checkout(tmp_path):
+    # tgft: pin SHAs live in main, site checkout is finest-tunes. The cadence
+    # takes the SHA repo explicitly (--source-repo); with no override it is
+    # the repo argument itself (the main site's single-repo behaviour).
+    site = tmp_path / "finest"; site.mkdir()
+    main = tmp_path / "main"; main.mkdir()
+    home = tmp_path / "home"; home.mkdir()
+    assert cadence.source_repo(home, site, main) == main
+    assert cadence.source_repo(home, site) == site

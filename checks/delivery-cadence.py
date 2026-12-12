@@ -161,6 +161,21 @@ def pin_sha(home: Path) -> str:
     except OSError:
         return ""
 
+def source_repo(home: Path, repo: Path, override: Path | None = None) -> Path:
+    """The checkout whose git holds the pin's SHAs.
+
+    For the main site that is ``repo`` itself. For a plant whose pin is a
+    commit of another repository (tgft: pin from main, units and state in
+    finest-tunes), the caller names it with ``--source-repo``: tgft's release
+    tree is a plain copy with no gitdir, so nothing on disk derives it, and
+    guessing from a sibling layout would silently promote the wrong repo.
+    Head, settle and ancestry are read there; ``repo`` keeps naming the site
+    checkout for state, logs and the promoter.
+    """
+    if override is not None:
+        return Path(override)
+    return repo
+
 
 def _running(cmd: list) -> bool:
     try:
@@ -246,7 +261,7 @@ def _remote_ci(repo: Path, head: str) -> str:
     return "unknown"
 
 
-def run(home: Path, repo: Path, *, now: float | None = None) -> int:
+def run(home: Path, repo: Path, *, now: float | None = None, source_override: Path | None = None) -> int:
     tick_at = time.time() if now is None else now
     if os.environ.get("MISHE_WAKE_KEY"):
         _log("inside a wake: skip")
@@ -254,12 +269,13 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
     if gate_running(home):
         _log("a delivery, request promotion or gate is running (admission held): skip")
         return 0
+    src_repo = source_repo(home, repo, source_override)
     pin = pin_sha(home)
-    head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    head = _git(src_repo, "rev-parse", "HEAD").stdout.strip()
     # Promote only commits origin/main holds. The promotion takes the shared checkout's HEAD, so an
     # unpushed commit whose push is then rejected leaves the pin naming a commit main never contained
     # (2026-11-22: pin 406dffc7 was reset away by a non-fast-forward push).
-    on_main = _git(repo, "merge-base", "--is-ancestor", head, "origin/main")
+    on_main = _git(src_repo, "merge-base", "--is-ancestor", head, "origin/main")
     if on_main.returncode not in (0, 1):
         _log(f"origin/main is unreadable (rc {on_main.returncode}): promotion outcome unknown")
         return 3
@@ -267,11 +283,11 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
         # A peer's unpushed HEAD must not idle the cadence for a whole tick: origin/main
         # already holds commits the pin lacks. Promote that tip, bound to TARGET_SHA;
         # promote-head.sh honours it instead of re-reading the checkout's HEAD.
-        pushed = _git(repo, "rev-parse", "origin/main").stdout.strip()
+        pushed = _git(src_repo, "rev-parse", "origin/main").stdout.strip()
         if not pushed or pushed == pin:
             _log(f"HEAD {head[:8]} is not on origin/main yet and nothing newer is pushed: not promoting an unpushed commit")
             return 0
-        ahead = _git(repo, "rev-list", "--count", f"{pin}..{pushed}")
+        ahead = _git(src_repo, "rev-list", "--count", f"{pin}..{pushed}")
         if ahead.returncode != 0:
             _log(f"cannot count commits beyond the pin (rc {ahead.returncode}): promotion outcome unknown")
             return 3
@@ -279,7 +295,7 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
             _log(f"origin/main {pushed[:8]} holds no commit beyond pin {pin[:8]}: not promoting a tip behind the pin")
             return 0
         head = pushed
-    newest = _git(repo, "log", "-1", "--format=%ct", head).stdout.strip()
+    newest = _git(src_repo, "log", "-1", "--format=%ct", head).stdout.strip()
     last = _read_state(home)
     retry = bool(last and last[0] == head and last[2] == "started"
                  and (_newest_promotion_refused(home, head, last[1], tick_at)
@@ -293,11 +309,11 @@ def run(home: Path, repo: Path, *, now: float | None = None) -> int:
         return 0
     # A pin rewritten away by an amend is not an ancestor of HEAD; the promotion re-targets from
     # the merge base, so only note it.
-    if _git(repo, "merge-base", "--is-ancestor", pin, head).returncode != 0:
+    if _git(src_repo, "merge-base", "--is-ancestor", pin, head).returncode != 0:
         _log(f"pin {pin[:8]} is not an ancestor of HEAD (amended away): delivering from the merge base")
-    _log(f"remote CI on {head[:8]}: {_remote_ci(repo, head)} (signal only)")
-    base = _git(repo, "merge-base", pin, head).stdout.strip() or pin
-    count = _git(repo, "rev-list", "--count", f"{base}..{head}").stdout.strip()
+    _log(f"remote CI on {head[:8]}: {_remote_ci(src_repo, head)} (signal only)")
+    base = _git(src_repo, "merge-base", pin, head).stdout.strip() or pin
+    count = _git(src_repo, "rev-list", "--count", f"{base}..{head}").stdout.strip()
     state_path = home / "delivery-cadence.last"
     try:
         previous = state_path.read_bytes()
@@ -337,8 +353,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Start one moving-pin promotion when the pin trails a settled HEAD.")
     parser.add_argument("--home", type=Path, required=True, help="the site home")
     parser.add_argument("--repo", type=Path, required=True, help="the shared repository")
+    parser.add_argument("--source-repo", type=Path, help="checkout holding the pin SHAs when it differs from --repo (a plant pinned from another repo)")
     args = parser.parse_args(argv)
-    return run(args.home, args.repo)
+    return run(args.home, args.repo, source_override=args.source_repo)
 
 
 if __name__ == "__main__":

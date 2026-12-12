@@ -585,9 +585,28 @@ def restore_configuration(home, before):
     ensure_dual_probe(home)
 
 
-def activate(home, repo, source, sha):
-    from .runtime_cli import run_units
+def _activate_default(home, repo, source, sha, sync_repo=None):
+    """The module-level ``activate`` as ``_promote`` calls it, resolved at call time
+    so a test patching ``activate`` still intercepts. A patched legacy four-arg
+    activate predates ``sync_repo`` and is called without it."""
+    fn = globals()["activate"]
+    try:
+        return fn(home, repo, source, sha, sync_repo=sync_repo)
+    except TypeError:
+        return fn(home, repo, source, sha)
+
+def activate(home, repo, source, sha, sync_repo=None):
+    """Point the pin at ``source`` and sync units for this site.
+
+    ``repo`` names the checkout whose git holds ``sha`` (materialize/classify);
+    ``sync_repo`` is the site checkout the generated units name as MISHE_REPO and
+    WorkingDirectory. They differ for a plant whose pin is a main-repo commit
+    while its own checkout is a different repository (tgft: SHAs from main,
+    units name finest-tunes). ``sync_repo`` defaults to ``repo``; callers that
+    promote across that split pass the site checkout explicitly.
+    """
     import argparse
+    from .runtime_cli import run_units
     # Preserve existing trigger state; a newly declared owned trigger must
     # actually start. Recovery removes it and stops it if activation fails.
     previous_paths = set(config_paths(home))
@@ -599,7 +618,7 @@ def activate(home, repo, source, sha):
     # declared by this release are enabled below, and restore_configuration disables exactly those.
     from .plant_lock import prefix_for
     prefix = prefix_for(Path(home), Path.home() / ".config/systemd/user") or "mishe"
-    args = argparse.Namespace(command="sync", repo=repo, source_repo=source, pythonpath=str(stable/"src"),
+    args = argparse.Namespace(command="sync", repo=sync_repo or repo, source_repo=source, pythonpath=str(stable/"src"),
         unit_dir=Path.home()/".config/systemd/user", prefix=prefix, no_slices=False,
         no_systemctl=False, no_enable=True, uninstall=False)
     try:
@@ -1245,7 +1264,7 @@ def review_queue_path(home, record):
 
 
 def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=run,
-            reviewer=None, closure=closure, strong_patch=None, request_id=None, wait_s=0):
+            reviewer=None, closure=closure, strong_patch=None, request_id=None, wait_s=0, sync_repo=None):
     home, repo = Path(home), Path(repo)
     # wait_s 0 means "no hold at all" to held_delivery_lock, so the derived bound is used
     # only when the caller asks for a hold without naming its length.
@@ -1348,7 +1367,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         record["phase"]="activating"; save()
         configs = {str(p):wall_patch.snapshot(p) for p in config_paths(home)} if activate is None else {}
         record["config_before"]=configs; record["rollback_available"]=True; save()
-        switch = activate or (lambda root, target: globals()["activate"](home,repo,root,target))
+        switch = activate or (lambda root, target: _activate_default(home, repo, root, target, sync_repo=sync_repo))
         try:
             record["activation_started_at"] = time.time(); save()
             flip_us = switch(source,sha); record["activated"]=True; record["events"].append("activated"); save()

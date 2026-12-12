@@ -2692,3 +2692,26 @@ def test_activate_syncs_with_the_sites_bound_prefix(tree,monkeypatch):
     write_json(home/"coordination-mode.json",{})
     p.activate(home,repo,repo,sha)
     assert seen==["tgft"]
+
+def test_activate_syncs_with_the_site_checkout_not_the_sha_repo(tree,monkeypatch,tmp_path):
+    # tgft's pin is a main-repo commit but its units must name finest-tunes:
+    # activate(repo=main, sync_repo=finest) syncs with finest as the unit repo
+    # while materialize/classify keep using main.
+    repo,home,old,sha=tree
+    sync_repo=tmp_path/"finest"; sync_repo.mkdir()
+    from mishe_tauftauf import runtime_cli
+    seen=[]
+    monkeypatch.setattr(p,"point",lambda h,s:None)
+    monkeypatch.setattr(p,"current_link",lambda h:home/"current")
+    monkeypatch.setattr(runtime_cli,"run_units",lambda args,h,t: seen.append(args))
+    monkeypatch.setattr(p,"reload_units",lambda:None)
+    (home/"bin").mkdir(exist_ok=True)
+    for name in ("mishe","mishe-tauftauf"):
+        (home/"bin"/name).write_text("x"); (home/"bin"/name).chmod(0o755)
+    write_json(home/"coordination-mode.json",{})
+    p.activate(home,repo,repo,sha,sync_repo=sync_repo)
+    assert seen[0].repo==sync_repo
+    assert seen[0].source_repo==repo
+    # Default: no sync_repo keeps the historical single-repo behaviour.
+    seen.clear(); p.activate(home,repo,repo,sha)
+    assert seen[0].repo==repo
