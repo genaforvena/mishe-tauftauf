@@ -2879,3 +2879,56 @@ Next seam: unchanged in identity, repriced — the verify stat path
 at a quiet 0.86 s per fold. What would reopen it: a calm same-pin
 pair over 20% under current bytes, or a quiet verify_ns materially
 above the 0.85-0.89 s band just measured.
+
+### 10.155 The pin-keyed pair is starved by churn; the digest pair is the reachable trigger (2026-12-12)
+
+10.154 left "two calm hourly samples adjacently under pin `966e9e17d`"
+as the trigger. Replay at 21:23Z (610 retained rows, current
+`checks/rust-measurement.py` imported and run over the history;
+`artifacts/rust-plan-20261107/profile-20261212f/replay-20261212T2130Z.json`)
+shows that trigger is now structurally near-impossible, for two
+reasons 10.154 did not name:
+
+- Pin churn. Since 2026-12-09 the 43 green rows carry 42 distinct
+  pins (adjacent same-pin 1/42, against 113/409 before Dec 9).
+  Hourly delivery replaces the pin between samples, so a same-pin
+  adjacent pair needs a two-hour pin tenure that current cadence
+  never grants. The pin has already moved `966e9e17d` -> `836c0fe52`
+  (the 20:21Z producer sample) -> `1c0811d07` (current at 21:23Z).
+- Binary churn under the digest key is slower but real: role-view
+  digests `193960db` (1 row), `f0007eda` (6 rows, 04:03-10:10Z),
+  `0e4595e2` (5 rows, 11:12-20:21Z). `0e4595e2` survived nine hours
+  and four adjacencies; none qualified: 12:14Z and 15:17Z and 20:21Z
+  fail the calm bar (cpu PSI 10.4-19.05), and senses 11:12->12:14Z
+  and 18:19->20:21Z also fail comparability (N 0->3, 3->0). Only 2
+  of 12 role-view-with-digest rows are fully calm (11:12Z, 18:19Z).
+
+The published verdicts are unchanged under the replay: calm (pin)
+closed at 16.0% over 7 pairs — every one records-era, latest
+2026-12-07 — and digest open at 29.4% over 36, top gaps all
+`mishe-records` `f446a233`/`49104857` (2026-11-30/12-07). As a
+diagnostic only (not published, not adjacent): the two calm
+`0e4595e2` rows differ by 1.6% (senses, incomparable) and 11.8%
+(genome, comparable) — both under the 20% bar. The N tolerance is
+not the binding constraint: adjacent role-view |dN| is {0:21, 1:2,
+2:2, 3:2} for senses and {0:28} for genome, and the excluded
+senses pair (18:19->20:21Z) differs by only 0.7%.
+
+So the reachable trigger is the digest pair
+(`tests/test_rust_measurement.py:85-96` already defines it as the
+cross-pin diagnostic), not the pin pair: two adjacent calm hourly
+greens under one role-view digest. At the observed fully-calm rate
+(2/12) and digest tenure (~5-6 rows), that pair is a matter of a
+few more hourly samples, not a detector change. No code changed
+this wake.
+
+The quiet-host `--timings` re-run did not happen: at 21:24Z load
+was 19.88/38.18/30.50, io full avg10 6.10, io some 6.78 — outside
+the 18:21Z quiet window, so the verify band 0.845-0.894 s from
+10.154 stands unrepriced. The 21:23Z producer sample itself was
+skipped (loadavg 37.34 over the 16 bar).
+
+Next seam: unchanged in identity, repriced — the verify stat path
+at a quiet 0.86 s per fold. What would reopen it: a calm
+same-digest pair over 20% under current bytes, or a quiet
+verify_ns materially above the 0.85-0.89 s band.
