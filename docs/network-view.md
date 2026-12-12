@@ -154,17 +154,19 @@ names no leg, and neither measured says the check cannot tell tunnel from ISP. A
 also refreshes the cached line; a failed one keeps the older number.
 - `PAPERVPN END`: the newest round-trip time from the router to the PaperVPN endpoint, per
   endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
-  `from`, `avg_ms`, `loss`, `packets`). Each address shows its average, loss and age; an address
-  that did not answer, a reading older than 3 h, or no reading at all is UNKNOWN, never a calm
-  number. If a reading is older than 3 h while the host guard reports a trip, the UNKNOWN line
-  says the reading was held back by the host guard; it remains UNKNOWN rather than implying a
-  current endpoint failure. It measures the real path (router eth0), so the ~1 ms ping via tun0 is sing-box
-  answering the SYN, not this figure (see `WHERE TIME GOES` above). The `network-endpoint-rtt`
-  producer (`tools/network_endpoint_rtt.py`) writes it: every 2 h it reads the sing-box
-  outbound server addresses from the router's own config and pings each one via eth0, so an
-  endpoint rotation is followed automatically. The `network-endpoint` detector
-  (`checks/network-care.py`, subcommand `endpoint`) judges only the newest batch: GREEN when
-  it is under 3 h old and every target in it answered, UNKNOWN otherwise.
+  `from`, `avg_ms`, `loss`, `packets`). Only the newest batch is shown — the same batch the
+  detector judges — so after an endpoint rotation a retired address drops off the line instead
+  of reading UNKNOWN (last reading N h old) forever. Each address in that batch shows its
+  average, loss and age; an address that did not answer, a batch older than 3 h, or no reading
+  at all is UNKNOWN, never a calm number. If a reading is older than 3 h while the host guard
+  reports a trip, the UNKNOWN line says the reading was held back by the host guard; it remains
+  UNKNOWN rather than implying a current endpoint failure. It measures the real path (router
+  eth0), so the ~1 ms ping via tun0 is sing-box answering the SYN, not this figure (see `WHERE
+  TIME GOES` above). The `network-endpoint-rtt` producer (`tools/network_endpoint_rtt.py`)
+  writes it: every 2 h it reads the sing-box outbound server addresses from the router's own
+  config and pings each one via eth0, so an endpoint rotation is followed automatically. The
+  `network-endpoint` detector (`checks/network-care.py`, subcommand `endpoint`) judges only the
+  newest batch: GREEN when it is under 3 h old and every target in it answered, UNKNOWN otherwise.
 - `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age. A
   client that is not GREEN gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is

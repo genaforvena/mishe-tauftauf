@@ -2762,21 +2762,31 @@ def endpoint_rtt_rows(path=None):
 
 
 def endpoint_rtt_line(rtt_rows, now=None, guard_holding=False):
-    """PAPERVPN ENDPOINT in plain words: the newest round trip per endpoint with its age; UNKNOWN when stale or absent.
+    """PAPERVPN ENDPOINT in plain words: the newest batch's round trip per endpoint, with age.
 
-    A stale reading while the host guard holds the router units back is named as such, not as a network fault."""
+    Only rows at the newest stamp in the log are shown — the same batch the
+    `network-endpoint` detector judges. After an endpoint rotation the retired
+    address stops being written; showing its newest-ever reading would read
+    UNKNOWN (last reading N h old) forever beside a GREEN detector and a fresh
+    current endpoint. UNKNOWN when that batch is stale (>3 h) or absent, or a
+    target in it did not answer. A stale reading while the host guard holds the
+    router units back is named as such, not as a network fault."""
     import calendar
     now = time.time() if now is None else now
-    latest = {}
+    timed = []
     for row in rtt_rows:
         try:
             ts = calendar.timegm(time.strptime(row["at"], "%Y-%m-%dT%H:%MZ"))
         except (KeyError, TypeError, ValueError):
             continue
-        if row.get("target") not in latest or ts > latest[row["target"]][0]:
-            latest[row.get("target")] = (ts, row)
-    if not latest:
+        timed.append((ts, row))
+    if not timed:
         return "UNKNOWN (no endpoint round-trip reading yet)"
+    newest = max(ts for ts, _ in timed)
+    latest = {}
+    for ts, row in timed:
+        if ts == newest:
+            latest[row.get("target")] = (ts, row)
     parts = []
     for target, (ts, row) in sorted(latest.items(), key=lambda kv: str(kv[0])):
         age_s = now - ts

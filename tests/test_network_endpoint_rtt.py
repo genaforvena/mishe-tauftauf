@@ -36,6 +36,20 @@ def test_newest_reading_per_endpoint_with_age():
     assert "150" not in line
 
 
+def test_retired_endpoint_after_rotation_is_not_shown_unknown():
+    # Live 2026-12-12 22:00Z: .208/.36 retired at rotation to .22, yet the pane
+    # showed both as "UNKNOWN (last reading 37/45 h old)" beside a GREEN
+    # network-endpoint detector, which judges only the newest batch.
+    rows = [
+        {"at": "2026-12-11T01:27Z", "target": "144.225.67.36", "avg_ms": 199.1, "loss": 0},
+        {"at": "2026-12-11T09:23Z", "target": "144.225.67.208", "avg_ms": 26.8, "loss": 0.0},
+        {"at": "2026-12-11T20:58Z", "target": "144.225.67.22", "avg_ms": 26.6, "loss": 0.0},
+    ]
+    line = view.endpoint_rtt_line(rows, NOW + 20 * 3600)
+    assert "144.225.67.22 26.6 ms, loss 0%, 62 min ago" in line, line
+    assert "144.225.67.208" not in line and "144.225.67.36" not in line, line
+
+
 def test_stale_reading_is_unknown_not_calm():
     rows = [{"at": "2026-12-10T22:52Z", "target": "144.225.67.36", "avg_ms": 1.26, "loss": 0}]
     line = view.endpoint_rtt_line(rows, NOW)
