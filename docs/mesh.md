@@ -351,7 +351,8 @@ wake.
   ' "$SITE_HOME/decision-log/wake-gate.jsonl"
   ```
 
-  Each row gives the start time, trigger, settlement state, yield result and detail. A missing
+  `-r` prints each `@tsv` row without JSON quotes. Each row gives the start time, trigger,
+  settlement state, yield result and detail. A missing
   end row means the wake has no recorded settlement; it does not mean success. For captured
   engine output, use the `wakes` window or `pane-logs/ROLE.log` when that operator log exists.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
