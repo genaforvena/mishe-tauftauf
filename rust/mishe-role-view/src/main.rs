@@ -8,7 +8,7 @@
 //! Scope: `addressed` reproduces the canonical `[dm] to=ROLE` form and the
 //! natural prose form ("health to genome: ..."), as wall_text.dm_recipient does.
 //! Case folding is ASCII only (see CONTRACT.md, Known limits).
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{self, Write};
 
 struct Entry {
@@ -530,28 +530,76 @@ struct Row {
     recent: Vec<usize>,
     sources: HashMap<String, (Stamp, String, usize)>,
     yield_: Option<(Stamp, String, usize)>,
+    // References the view holds to each index (an entry can sit in both the
+    // inbox and the recent ring), and the entry itself once referenced. The
+    // second pass over the tape is gone: what the view selects is retained
+    // here as the fold goes, and released when its last reference leaves.
+    refs: HashMap<usize, usize>,
+    held: HashMap<usize, Entry>,
 }
 
-fn push_bounded(v: &mut Vec<usize>, item: usize, cap: usize) {
-    if v.len() == cap {
-        v.remove(0);
+#[derive(Clone, Copy)]
+enum List {
+    Inbox,
+    Recent,
+}
+
+impl Row {
+    fn hold(&mut self, i: usize) {
+        *self.refs.entry(i).or_insert(0) += 1;
     }
-    v.push(item);
+
+    fn release(&mut self, i: usize) {
+        if let Some(n) = self.refs.get_mut(&i) {
+            *n -= 1;
+            if *n == 0 {
+                self.refs.remove(&i);
+                self.held.remove(&i);
+            }
+        }
+    }
+
+    fn list(&mut self, which: List) -> &mut Vec<usize> {
+        match which {
+            List::Inbox => &mut self.inbox,
+            List::Recent => &mut self.recent,
+        }
+    }
+
+    fn push_bounded(&mut self, which: List, item: usize, cap: usize) {
+        let evicted = {
+            let v = self.list(which);
+            if v.len() == cap {
+                Some(v.remove(0))
+            } else {
+                None
+            }
+        };
+        if let Some(old) = evicted {
+            self.release(old);
+        }
+        self.list(which).push(item);
+        self.hold(item);
+    }
 }
 
 fn newer(cand: &(Stamp, String, usize), prev: &(Stamp, String, usize)) -> bool {
     (&cand.0, &cand.1) > (&prev.0, &prev.1)
 }
 
+
 // Fold one entry into the row. `i` is the entry's index in the tape, which is
-// what the view selects; the entry is dropped after this call.
-fn fold_entry(row: &mut Row, e: &Entry, i: usize, role: &str) {
+// what the view selects. A kept index is retained (`held`) so the digest and
+// `--view` need no second read of the tape; an unkept entry is dropped here.
+fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
+    let mut kept = false;
     if e.source == "seed" {
         let receipt = first_line(&e.body);
         match obs_match(receipt) {
             Some(r) => {
                 if r == role {
                     row.control.push(i);
+                    kept = true;
                 }
             }
             None => {
@@ -568,15 +616,23 @@ fn fold_entry(row: &mut Row, e: &Entry, i: usize, role: &str) {
                 };
                 if keep {
                     row.control.push(i);
+                    kept = true;
                 }
                 if let Some((kind, _)) = control {
                     if kind == "yield" {
                         match parse_stamp(&e.timestamp) {
-                            None => row.control.push(i),
+                            None => {
+                                row.control.push(i);
+                                kept = true;
+                            }
                             Some(stamp) => {
                                 let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
                                 if row.yield_.as_ref().map_or(true, |p| newer(&cand, p)) {
-                                    row.yield_ = Some(cand);
+                                    if let Some((_, _, old)) = row.yield_.replace(cand) {
+                                        row.release(old);
+                                    }
+                                    row.hold(i);
+                                    kept = true;
                                 }
                             }
                         }
@@ -585,36 +641,42 @@ fn fold_entry(row: &mut Row, e: &Entry, i: usize, role: &str) {
             }
         }
     } else {
-        push_bounded(&mut row.recent, i, 12);
+        row.push_bounded(List::Recent, i, 12);
+        kept = true;
         match parse_stamp(&e.timestamp) {
-            None => row.control.push(i),
+            None => {
+                row.control.push(i);
+                kept = true;
+            }
             Some(stamp) => {
                 let cand = (stamp, format!("chat.log {} {}", e.sequence, e.source), i);
                 let better = row.sources.get(&e.source).map_or(true, |p| newer(&cand, p));
                 if better {
-                    row.sources.insert(e.source.clone(), cand);
+                    if let Some((_, _, old)) = row.sources.insert(e.source.clone(), cand) {
+                        row.release(old);
+                    }
+                    row.hold(i);
+                    kept = true;
                 }
             }
         }
     }
-    if addressed(e, role) {
-        push_bounded(&mut row.inbox, i, 12);
+    if addressed(&e, role) {
+        row.push_bounded(List::Inbox, i, 12);
+        kept = true;
+    }
+    if kept {
+        row.held.insert(i, e);
     }
 }
 
 fn role_view(row: &Row) -> Vec<usize> {
-    let mut selected: BTreeMap<usize, ()> = BTreeMap::new();
-    for i in row.control.iter().chain(row.inbox.iter()).chain(row.recent.iter()) {
-        selected.insert(*i, ());
-    }
-    for (_, _, i) in row.sources.values() {
-        selected.insert(*i, ());
-    }
-    if let Some((_, _, i)) = &row.yield_ {
-        selected.insert(*i, ());
-    }
-    selected.into_keys().collect()
+    // View order is tape order: `held` is a HashMap, so sort the indices.
+    let mut view: Vec<usize> = row.held.keys().copied().collect();
+    view.sort_unstable();
+    view
 }
+
 
 fn bad(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
@@ -687,14 +749,6 @@ fn utf8(bytes: &[u8]) -> io::Result<String> {
 // `.`/`.-` terminator. Returns None at end of input. One entry is held at a
 // time, so peak memory is one entry plus the fold's projection, not the tape.
 fn frame_one<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>) -> io::Result<Option<Entry>> {
-    frame_one_with(r, line, true)
-}
-
-// `want_body false` skips the body's UTF-8 decode and copy for a pass that only
-// re-reads a few entries: every body line is still consumed and its prefix
-// checked, so a malformed tape fails exactly as the full frame does, and the
-// returned entry carries the header fields with an empty body.
-fn frame_one_with<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>, want_body: bool) -> io::Result<Option<Entry>> {
     let Some(first) = r.next_line()? else {
         return Ok(None);
     };
@@ -734,7 +788,7 @@ fn frame_one_with<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>, wa
             format!("invalid timestamp at sequence {seq}"),
         ));
     }
-    let mut body = String::with_capacity(if want_body { 1024 } else { 0 });
+    let mut body = String::with_capacity(1024);
     loop {
         let Some(bl) = r.next_line()? else {
             return Err(bad("bad body line prefix"));
@@ -745,15 +799,11 @@ fn frame_one_with<R: std::io::Read>(r: &mut FastLines<R>, line: &mut Vec<u8>, wa
             break;
         }
         if line == b"    .-\n" {
-            if want_body {
-                body.pop();
-            }
+            body.pop();
             break;
         }
         let text = line.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
-        if want_body {
-            body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
-        }
+        body.push_str(std::str::from_utf8(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?);
     }
     Ok(Some(Entry { sequence: seq, timestamp: ts, source: src, body }))
 }
@@ -847,8 +897,6 @@ fn main() -> io::Result<()> {
     let mut line = Vec::with_capacity(1024);
     let mut row = Row::default();
     let mut count = 0usize;
-    let mut wanted: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut by_index: HashMap<usize, Entry> = HashMap::new();
     let mut verify_ns = 0u128;
     let mut fold_ns = 0u128;
     while {
@@ -878,7 +926,7 @@ fn main() -> io::Result<()> {
                     }
                 }
                 let t = timings.then(std::time::Instant::now);
-                fold_entry(&mut row, &e, index, &role);
+                fold_entry(&mut row, e, index, &role);
                 if let Some(t) = t {
                     fold_ns += t.elapsed().as_nanos();
                 }
@@ -901,48 +949,20 @@ fn main() -> io::Result<()> {
     };
     drop(reader);
     let view = role_view(&row);
-    // The digest covers only the view entries, in view order. Re-read the tape
-    // and keep just those entries (a few thousand), then chain one running
-    // hash exactly as the retained-entries version did.
-    wanted.extend(view.iter().copied());
-    by_index.reserve(view.len());
-    let second_start = timings.then(std::time::Instant::now);
-    let mut reader = open(tape)?;
-    if offset > 0 {
-        reader.seek_to(offset)?;
-    }
-    let mut i = (start - 1) as usize;
-    while {
-        if let Some(end) = end {
-            reader.position() < end
-        } else {
-            true
-        }
-    } {
-        match frame_one_with(&mut reader, &mut line, wanted.contains(&i))? {
-            Some(e) => {
-                if wanted.contains(&i) {
-                    by_index.insert(i, e);
-                }
-                i += 1;
-            }
-            None => break,
-        }
-    }
-    let second_pass_ns = second_start.map(|t| t.elapsed().as_nanos());
+    // The digest covers only the view entries, in view order; the fold kept
+    // them, so this is one running hash over already-held entries.
     let digest_start = timings.then(std::time::Instant::now);
     let mut h = 0xcbf29ce484222325u64;
     for i in &view {
-        h = entry_digest(h, by_index.get(i).expect("view index was read in the second pass"));
+        h = entry_digest(h, row.held.get(i).expect("view index was retained by the fold"));
     }
     let digest_ns = digest_start.map(|t| t.elapsed().as_nanos());
     if timings {
         eprintln!(
-            "timings verify_ns={} fold_ns={} flush_ns={} second_pass_ns={} digest_ns={}",
+            "timings verify_ns={} fold_ns={} flush_ns={} digest_ns={}",
             verify_ns,
             fold_ns,
             flush_ns.unwrap_or(0),
-            second_pass_ns.unwrap_or(0),
             digest_ns.unwrap_or(0)
         );
     }
@@ -967,7 +987,7 @@ fn main() -> io::Result<()> {
         let stdout = io::stdout();
         let mut out = io::BufWriter::new(stdout.lock());
         for i in &view {
-            let e = by_index.get(i).expect("view index was read in the second pass");
+            let e = row.held.get(i).expect("view index was retained by the fold");
             writeln!(out, "V {} {} {} {}", e.sequence, e.timestamp, e.source, e.body.len())?;
             out.write_all(e.body.as_bytes())?;
             out.write_all(b"\n")?;
@@ -1094,30 +1114,19 @@ mod tests {
         }
     }
     #[test]
-    fn header_only_frame_keeps_headers_and_still_rejects_malformed_bodies() {
-        // The second pass frames every entry but needs only the view's bodies.
-        // A skipped body must return the header fields with an empty body, and
-        // every body fault of the full frame must still fail closed.
+    fn frame_rejects_malformed_bodies() {
         let good = b"v1 00000000000000000007 2026-01-01T00:00:00Z genome ::\n    | hi\n    .\n";
-        let full = frame_one(&mut FastLines::new(std::io::Cursor::new(good), 1 << 12),
-                             &mut Vec::new()).unwrap().unwrap();
-        let light = frame_one_with(&mut FastLines::new(std::io::Cursor::new(good), 1 << 12),
-                                   &mut Vec::new(), false).unwrap().unwrap();
-        assert_eq!((light.sequence, light.timestamp.as_str(), light.source.as_str()),
-                   (full.sequence, full.timestamp.as_str(), full.source.as_str()));
-        assert_eq!(full.body, "hi\n");
-        assert_eq!(light.body, "");
+        let full = frame(good).unwrap().unwrap();
+        assert_eq!((full.sequence, full.timestamp.as_str(), full.source.as_str(), full.body.as_str()),
+                   (7, "2026-01-01T00:00:00Z", "genome", "hi\n"));
         for bad_input in [
             // a body line without the tape prefix
             &b"v1 00000000000000000001 2026-01-01T00:00:00Z genome ::\nnot indented\n    .\n"[..],
             // a body cut off before its terminator
             &b"v1 00000000000000000001 2026-01-01T00:00:00Z genome ::\n    | hi\n"[..],
         ] {
-            let full = frame(bad_input).map(|_| ()).unwrap_err();
-            let light = frame_one_with(&mut FastLines::new(std::io::Cursor::new(bad_input), 1 << 12),
-                                       &mut Vec::new(), false).map(|_| ()).unwrap_err();
-            assert_eq!(full.kind(), light.kind());
-            assert_eq!(full.to_string(), light.to_string());
+            let err = frame(bad_input).map(|_| ()).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         }
     }
 }

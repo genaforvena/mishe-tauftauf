@@ -26,19 +26,20 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 - `--offset N --size M --start S`: fold the captured byte range, starting at
   sequence S, as the caller locked it.
 - `--timings` prints one `timings verify_ns=... fold_ns=... flush_ns=...
-  second_pass_ns=... digest_ns=...` line to stderr (nanoseconds of elapsed
-  time around verification, fold, final flush, the second framing pass and the
-  digest). It is off by default; stdout and the fold line are byte-identical
-  with it off or on.
+  digest_ns=...` line to stderr (nanoseconds of elapsed time around
+  verification, fold, final flush and the digest). It is off by default;
+  stdout and the fold line are byte-identical with it off or on.
 
-Memory: the reader streams the tape one entry at a time and folds it, keeping
-only the bounded projection. Lines come from one reused 64 KiB buffer scanned
-with memchr; a partial line is kept when the buffer refills, but a line that
-fills all 64 KiB without a newline is rejected as unterminated. The logical
-line-start offset (not the buffered file position) is what the `--offset/--size`
-bound checks. The digest is a second pass that re-reads the tape
-and retains only the view entries. On the frozen tape: maxrss 4,948 KB, 0.43
-CPU-s without verification (the plan bound is 204,800 KB).
+Memory: the reader streams the tape once, one entry at a time, and folds it,
+keeping the bounded projection plus the entries the view selects (a few
+thousand); everything else is dropped as it is folded. Lines come from one
+reused 64 KiB buffer scanned with memchr; a partial line is kept when the
+buffer refills, but a line that fills all 64 KiB without a newline is rejected
+as unterminated. The logical line-start offset (not the buffered file position)
+is what the `--offset/--size` bound checks. The digest hashes the retained
+entries in view order, so there is no second read of the tape. On the frozen
+tape: maxrss 4,948 KB, 0.43 CPU-s without verification (the plan bound is
+204,800 KB).
 
 Measured 2026-12-09 on `/tmp/rp-ab-3265644/chat.log` (310,978 entries, role
 `genome`, records store beside it): with `--home` the binary is 2.17 user +

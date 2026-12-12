@@ -1056,7 +1056,7 @@ class ReadTextTailTest(unittest.TestCase):
             fields = dict(part.split("=", 1) for part in timings.split()[1:])
             self.assertEqual(
                 sorted(fields),
-                ["digest_ns", "flush_ns", "fold_ns", "second_pass_ns", "verify_ns"])
+                ["digest_ns", "flush_ns", "fold_ns", "verify_ns"])
             for value in fields.values():
                 self.assertGreaterEqual(int(value), 0)
 
