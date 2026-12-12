@@ -281,9 +281,12 @@ Third reading at 10:50Z after three more of the 18 old-text unpaired rows were s
 0.69 and `354a2c48f` (work_boundary failure-exit classification) offered `dispatch-path` at 0.31, both settled
 `dispatch-path`; `3455fb414` (only code-health-baseline.json) offered `routine` at 0.37 and settled `routine`.
 Fourth reading at 11:00Z, when every post-cutoff escalation had been paired: old 70 of 93 agree (0 unpaired), new text 1 of 2.
-Overall 71 of 95 paired rows agree where a constant `ordinary` agrees 69 (0.73), so the offer is only 2 rows ahead of the constant: the
-`ordinary` offer is reliable (53 of 55) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10), which is the criteria text's
-weak spot, not the threshold's.
+Fifth reading at 17:48Z, after pairing the three rows that had since escalated: old 70 of 93 agree (0 unpaired),
+new text 5 of 7 agree (0 unpaired) — `7894b1ef6` (`ordinary` 0.34, audio-hint pin chaining) and `053f72e6a`
+(`ordinary` 0.65, codex-review character ceiling) agreed, and `8247fc482` (`ordinary` 0.66, the staged line-cap
+gate over checks/tests/tools/docs) was settled `routine`, the same over-called-ordinary-on-a-routine-shaped-commit
+error in reverse. Overall 75 of 100 paired rows agree where a constant `ordinary` agrees 73 (0.73), so the offer is still only
+2 rows ahead of the constant: the `ordinary` offer is reliable (57 of 60) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10).
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
@@ -308,10 +311,13 @@ On 2026-12-12 the replay over 508 decided rows over 434 paths ruled two more exa
 `ordinary` by System 0 (`src/mishe_tauftauf/retention_text.py`: 3 unanimous model answers,
 1 newly settled, 0 disagreements, 0 System 0 flips; `tools/fleet_view.py`: 3 unanimous,
 2 newly settled, 0 disagreements, 0 flips), beside the already-ruled `wall_text.py` and
-`fleet_budget.py` they mirror. `commit_risk.py`, `.github/workflows/ci.yml` and
+`fleet_budget.py` they mirror. `commit_risk.py`, `.github/workflows/ci.yml`, `cli.py` and
 `Cargo.lock` stayed residual: escape refusals, below-threshold conflicts and
 non-additive diffs are excluded votes, not agreement, and `Cargo.lock` settles nothing
-prospectively.
+prospectively. The 17:46Z re-run (514 decided rows over 435 paths) found the same four
+candidates, all excluded, 0 without refusals or conflicts; its replay line reads 162
+escalations now settled by today's rules (26 of 159 scored followed), 250 still residual,
+and 75 of 100 mind-paired rows agreeing with the offer.
 Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
 votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
 prefix, so a two-vote shortcut buys no more confidence.
