@@ -318,3 +318,24 @@ def test_clustered_margin_reads_significant_for_a_real_hour_shape(tmp_path):
     night = out["rooms"]["bedroom"]["night_gate"]
     assert night["clustered_mean"] < 0
     assert night["clustered_significant"] is True
+
+
+def test_day_gate_clustered_margin_uses_the_day_base_rate(tmp_path):
+    # Daytime hours carry their own shape (10-11Z active, 12-13Z quiet) while
+    # nights are flat. The day block must score the day shape against the fold's
+    # *day* base rate, and a flat night must not read as a day win: the two
+    # windows are scored separately, each against its own base.
+    rows = []
+    for day in range(20):
+        rows += [_row(day, h, 0.5) for h in (10, 11)]
+        rows += [_row(day, h, 0.1) for h in (12, 13)]
+        rows += [_row(day, h, 0.3) for h in (21, 22, 23, 0)]
+    out = _build(tmp_path, rows)
+    room = out["rooms"]["bedroom"]
+    day_gate = room["day_gate"]
+    assert day_gate["heldout_n"] == 80 and day_gate["heldout_days"] == 20
+    assert day_gate["clustered_mean"] < 0
+    assert day_gate["clustered_significant"] is True
+    night = room["night_gate"]
+    assert night["clustered_mean"] == 0.0
+    assert night["clustered_significant"] is False

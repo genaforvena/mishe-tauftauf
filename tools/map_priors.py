@@ -138,14 +138,39 @@ def _room_series(rows, camera_room):
     return series, counts
 
 
+def _clustered_block(held):
+    """Paired per-date Brier margin of learned minus base for one window's held-out rows.
+
+    Rows are ``(t, pred, base, y)`` from the same leave-one-day-out fold. Hours are
+    not independent: each UTC date contributes a cluster, so the paired per-hour
+    difference is averaged per date and a one-sample t of those date means is
+    recorded. The margin is "significant" only when the clustered mean is on the
+    learned side and |t| clears 2; every date agreeing exactly (se 0) is perfect
+    separation, so the sign decides the side when no t exists.
+    """
+    pairs_by_day = {}
+    for t, pred, base, y in held:
+        pairs_by_day.setdefault(t.date(), []).append((pred - y) ** 2 - (base - y) ** 2)
+    day_means = [sum(v) / len(v) for _, v in sorted(pairs_by_day.items())]
+    if len(day_means) < 2:
+        return {}
+    clustered_mean = sum(day_means) / len(day_means)
+    clustered_se = statistics.stdev(day_means) / len(day_means) ** 0.5
+    clustered_t = clustered_mean / clustered_se if clustered_se else None
+    return {"clustered_mean": round(clustered_mean, 4),
+            "clustered_se": round(clustered_se, 4),
+            "clustered_t": round(clustered_t, 2) if clustered_t is not None else None,
+            "clustered_significant": bool(
+                clustered_mean < 0 and (clustered_t is None or abs(clustered_t) >= 2))}
+
 def _learn_room(series, now):
     """Per-hour learned priors and leave-one-day-out held-out scores for one room series.
 
-    Returns (room_doc, night_doc, stats), or (None, reason, stats) when the room cannot
-    be learned (too few usable hours/days, or a stale newest hour).
+    Returns (room_doc, night_doc, stats, day_doc), or (None, reason, stats, {})
+    when the room cannot be learned (too few usable hours/days, or a stale hour).
     """
     if len(series) < 2:
-        return None, "too few camera-available hours (%d): UNKNOWN" % len(series), {}
+        return None, "too few camera-available hours (%d): UNKNOWN" % len(series), {}, {}
     by_day = {}
     for t, motion in series:
         by_day.setdefault(t.date(), []).append((t, motion))
@@ -156,9 +181,9 @@ def _learn_room(series, now):
     # score weeks-old data as current. Refuse when stale.
     if age_h > STALE_HOURS:
         return None, ("newest camera-available hour is %.0f h old (limit %d h): "
-                       "feature store stale" % (age_h, STALE_HOURS)), stats
+                      "feature store stale" % (age_h, STALE_HOURS)), stats, {}
     if len(by_day) < 2:
-        return None, "too few camera-available days (%d): UNKNOWN" % len(by_day), stats
+        return None, "too few camera-available days (%d): UNKNOWN" % len(by_day), stats, {}
 
     # Fit the deployed prior on all usable hours. Validation below refits each fold
     # without its held-out date; no held-out row chooses a threshold or per-hour rate.
@@ -182,23 +207,30 @@ def _learn_room(series, now):
             continue
         fold_median = statistics.median(m for _, m in train_raw)
         fold_counts = {h: [0, 0] for h in range(24)}
-        fold_active = fold_night = 0
+        fold_active = fold_night = fold_day_active = fold_day = 0
         for t, m in train_raw:
             fold_counts[t.hour][0] += 1 if m > fold_median else 0
             fold_counts[t.hour][1] += 1
             if in_night(t.hour):
                 fold_night += 1
                 fold_active += 1 if m > fold_median else 0
-        # The night base rate from this fold's own training hours: the no-hour-
-        # information competitor the per-hour shape must beat to claim a shape.
+            else:
+                fold_day += 1
+                fold_day_active += 1 if m > fold_median else 0
+        # The night/day base rates from this fold's own training hours: the no-hour-
+        # information competitors the per-hour shapes must beat to claim a shape.
+        # Each window is scored against its own window's rate: a daytime hour
+        # beating the night rate proves nothing about the daytime shape.
         fold_base = fold_active / float(fold_night) if fold_night else None
+        fold_day_base = fold_day_active / float(fold_day) if fold_day else None
         for t, m in held_rows:
             active, n = fold_counts[t.hour]
             pred = round(active / n, 3) if n >= MIN_N else HAND_NIGHT
-            predictions.append((t, pred, fold_base, 1 if m > fold_median else 0))
+            predictions.append((t, pred, fold_base, fold_day_base,
+                                1 if m > fold_median else 0))
 
     held_by_hour = {h: [] for h in range(24)}
-    for t, pred, _, y in predictions:
+    for t, pred, _, _, y in predictions:
         held_by_hour[t.hour].append((t, pred, y))
     for h in range(24):
         cell = room["by_hour_utc"][str(h)]
@@ -221,8 +253,10 @@ def _learn_room(series, now):
     night_doc = {"adopted": False, "heldout_n": 0, "heldout_days": 0,
                  "brier_learned": None, "brier_hand_set": None, "brier_night_base": None,
                  "reason": "not evaluated"}
-    held = [(t, pred, base, y) for t, pred, base, y in predictions
+    held = [(t, pred, base, y) for t, pred, base, _, y in predictions
             if in_night(t.hour) and base is not None]
+    day_held = [(t, pred, dbase, y) for t, pred, _, dbase, y in predictions
+                if not in_night(t.hour) and dbase is not None]
     n = len(held)
     days = len({t.date() for t, _, _, _ in held})
     b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n if n else None
@@ -236,7 +270,9 @@ def _learn_room(series, now):
         night_doc["reason"] = (
             "held-out night hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
             % (n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
-        return room, night_doc, stats
+        night_doc.update(_clustered_block(held))
+        return room, night_doc, stats, {"heldout_n": len(day_held),
+                                       "heldout_days": len({t.date() for t, _, _, _ in day_held})}
     adopted = b_learn < b_hand
     night_doc["adopted"] = adopted
     if not adopted:
@@ -255,29 +291,16 @@ def _learn_room(series, now):
         night_doc["reason"] = (
             "learned hour prior beats hand-set %.1f and the night base rate on held-out night hours"
             % HAND_NIGHT)
-    # A pooled Brier margin can be carried by a few high-residual days, and night
-    # hours are not independent rows: each date contributes a cluster. Score the
-    # paired per-hour difference (learned minus base, both from the same fold)
-    # averaged per date, then a one-sample t of those date means. The sign-flip
-    # permutation is exact for small date counts; t is reported because it is
-    # the number a reader can recompute. The margin is "significant" only when
-    # the clustered mean is on the learned side and |t| clears 2.
-    pairs_by_day = {}
-    for t, pred, base, y in held:
-        pairs_by_day.setdefault(t.date(), []).append((pred - y) ** 2 - (base - y) ** 2)
-    day_means = [sum(v) / len(v) for _, v in sorted(pairs_by_day.items())]
-    if len(day_means) >= 2:
-        clustered_mean = sum(day_means) / len(day_means)
-        clustered_se = statistics.stdev(day_means) / len(day_means) ** 0.5
-        # Every date agreeing exactly (se 0) is perfect separation, not a missing
-        # number: the mean itself is the evidence and the sign decides the side.
-        clustered_t = clustered_mean / clustered_se if clustered_se else None
-        night_doc.update(clustered_mean=round(clustered_mean, 4),
-                         clustered_se=round(clustered_se, 4),
-                         clustered_t=round(clustered_t, 2) if clustered_t is not None else None,
-                         clustered_significant=bool(
-                             clustered_mean < 0 and (clustered_t is None or abs(clustered_t) >= 2)))
-    return room, night_doc, stats
+    # A pooled Brier margin can be carried by a few high-residual days, and hours
+    # are not independent rows in either window: each date contributes a cluster.
+    # Each window's margin is scored against its own window's base rate, so the
+    # day line never cites a night t (live 2026-12-12: day vs day base t -1.23,
+    # but day vs the night base t -2.19 would read spuriously significant).
+    night_doc.update(_clustered_block(held))
+    day_doc = {"heldout_n": len(day_held),
+               "heldout_days": len({t.date() for t, _, _, _ in day_held})}
+    day_doc.update(_clustered_block(day_held))
+    return room, night_doc, stats, day_doc
 
 
 def build(site, now):
@@ -299,13 +322,15 @@ def build(site, now):
                 len(series), counts["total"])
             hours[key] = cell_h
             continue
-        room, night_doc, stats = _learn_room(series, now)
+        room, night_doc, stats, day_doc = _learn_room(series, now)
         cell_h.update(stats)
         if room is None:
             cell_h["note"] = night_doc
             hours[key] = cell_h
             continue
         room["night_gate"] = night_doc
+        if day_doc:
+            room["day_gate"] = day_doc
         out["rooms"][key] = room
         hours[key] = cell_h
     out["room_hours"] = hours

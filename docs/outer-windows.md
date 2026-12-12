@@ -1019,18 +1019,21 @@ that does not beat 0.4 can still be usable, so read the two numbers separately:
 `usable` is what the gates admit, `drive` is what a person's guess can actually
 consume.
 
-Both adoption lines also carry the clustered check when the artifact has it. Night
-hours are not independent rows: each UTC date contributes a cluster, and a pooled
+Both adoption lines also carry the clustered check when the artifact has it. Hours
+are not independent rows: each UTC date contributes a cluster, and a pooled
 Brier margin can be carried by a few high-residual days. The learner scores the paired
 per-hour difference (learned minus base, both from the same fold) averaged per date and
 records the t of those date means as `clustered_t` (with `clustered_mean`,
 `clustered_se` and `clustered_significant`: the mean is on the learned side and |t|
-clears 2). When the margin is not significant the line still reports the adoption but
-appends `, but the margin is not significant once night hours are clustered by date
-(t -1.24)`; a gate without the fields keeps the older wording, since its margin was
-never clustered. The check is recorded evidence, not an adoption rule: adoption still
-uses the pooled Brier comparison, so a reader who sees the clause knows the win is
-possible but unconfirmed, not proven.
+clears 2). Each window is scored against its own window's base rate: the bedroom
+Brier line cites the night gate's t (`… not significant once night hours are clustered
+by date (t -1.24)`), while the day-prior line cites the day gate's t, because the
+adoption gate is night-scored but the prior it names is consumed by day — citing the
+night t there would judge daytime hours against the night rate. A gate without the
+fields keeps the older wording, since its margin was never clustered. The check is
+recorded evidence, not an adoption rule: adoption still uses the pooled Brier
+comparison, so a reader who sees the clause knows the win is possible but
+unconfirmed, not proven.
 
 The existing `household-features` duty refreshes `priors.json` after every successful hourly
 store update, using the same clock. A learner failure fails that producer with `priors_error`
