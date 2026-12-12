@@ -3060,3 +3060,52 @@ Next seam: unchanged in identity, repriced -- the verify stat path at a quiet
 0.86 s per fold. What would reopen it: a quiet `verify_ns` materially above
 the 0.85-0.89 s band, or two consecutive calm over-bar pairs under one
 digest once the role-view era has any calm pair.
+
+### 10.159 The two candidate verdict rules do not separate signal from noise (2026-12-12)
+
+10.158 left two uncommitted candidates for the verdict rule -- hold `open`
+until two consecutive over-bar pairs in one group, or compare a group's
+median to the band's p90 -- held back until the role-view era had a calm
+pair. This wake replayed both, plus the directional split 10.158 did not
+name, against the retained 612-row history in-process (no host load: at
+23:42Z load1 13.01, memory PSI some avg10 32.94, io 8.75, so
+`rust-measurement` stays UNKNOWN/skipped and the 0.85-0.89 s verify band
+stays unrepriced). History grew by one row since 10.158 -- the 23:25Z
+skipped sample, which carries no readings, so every pair count below is
+unchanged.
+
+Digest era (36 calm pairs, pooled p90 19.4%): the one consecutive over-bar
+run, per-role senses under `f446a233`, is -22.2% then (after a +18.4%
+pair) -29.4% then +23.0% -- a faster sample at 04:58Z bracketed by slower
+ones, i.e. one fast outlier seen from both sides, read as two over-bar
+pairs. A consecutive-absolute rule therefore fires on oscillation, not on
+two slowdowns; a consecutive-slower rule fires zero times. Group medians
+are 9.1% (`49104857`, n=26) and 9.7% (`f446a233`, n=10) against that 19.4%
+p90: a median-vs-p90 rule would need a group's median to double before it
+opened, and on the only groups that exist it never would -- it discards
+the tail information the current max-gap rule keeps. Neither candidate
+separates signal from noise on the data that exists, so neither is
+committed; 10.158's caution about calibrating on the records era alone
+was, if anything, understated.
+
+What the replay adds is direction. Pooled by digest the four over-bar
+pairs split 2 slower / 2 faster, and by role all four are senses: genome
+is 18/18 calm pairs under the bar (mean signed gap -3.4%), senses 18 pairs
+with 2 over in each direction (mean -1.0%). The pooled `open` is driven
+by max-absolute-gap, which treats a speedup as the same event as a
+regression. A directional rule -- open only on a later-slower over-bar
+pair -- would still open twice on this history (both senses), so it does
+not rescue the current verdicts either; but it is the only one of the
+three candidates whose false positives on retained history are all in the
+direction a regression would take, and it costs nothing to publish: the
+signed gaps are already in the rows, only `_pair_state`'s absolute value
+discards the sign. That is the next code candidate, still held until the
+role-view era has a calm pair to test it against (`0e4595e2` 0/8,
+`f0007eda` 0/10, `193960db` 0/0 unchanged; published artifact still
+20:21Z, pre-`by_digest`).
+
+Next seam: unchanged -- verify stat path, quiet 0.85-0.89 s band
+unrepriced while the host is busy. What would change my mind: a calm
+role-view pair (any sign), which would let the directional rule be tested
+on the era that actually runs; or two consecutive later-slower calm
+pairs under one digest, which would reopen on any of the three rules.
