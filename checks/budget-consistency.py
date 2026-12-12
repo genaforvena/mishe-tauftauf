@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shutil
 import subprocess
 import sys
 import time
@@ -335,6 +336,11 @@ def check_admission(home: Path, data: dict, now: float) -> tuple[list, dict]:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [], {"available": False, "reason": f"pinned scheduler probe did not run: {exc}", "scheduler_src": str(src)}
+    # The probe writes its scratch trees under engine/; the child's own cleanup runs only if it
+    # reaches its end, so a killed or timed-out probe leaves them behind. Remove them here.
+    for leftover in (home / "engine").glob("idle-budget-*"):
+        if leftover.is_dir():
+            shutil.rmtree(leftover, ignore_errors=True)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip().splitlines()[-1:] or [""]
         return [], {"available": False, "reason": f"pinned scheduler not importable or raised: {tail[0]}", "scheduler_src": str(src)}

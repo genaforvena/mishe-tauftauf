@@ -257,6 +257,16 @@ def test_detector_judges_the_pinned_bytes_not_the_checkout(tmp_path: Path):
     assert result["admission"]["paced_routing"] == bc.PACED_ROUTING_EXPECTED
 
 
+def test_probe_scratch_is_removed_whatever_the_probe_outcome(tmp_path: Path):
+    # The probe builds its routing fixtures under engine/; if the child is killed (timeout) its own
+    # cleanup never runs. Each leftover used to stay forever (six had accumulated by 2026-12-12).
+    home = _home_with(tmp_path, _admit_budget(800.0))
+    (home / "engine" / "idle-budget-leftover" / "rank").mkdir(parents=True)
+    code, result = bc.run(home, 900.0, NOW, None)
+    assert code == bc.GREEN, result
+    assert not list((home / "engine").glob("idle-budget-*"))
+
+
 @pytest.mark.parametrize(("module", "gate", "replacement", "detail_key", "case", "observed"), [
     (
         "engine_router",
