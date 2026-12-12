@@ -226,6 +226,10 @@ only that file and computes nothing itself.
   GREEN. An account that is `UNREADABLE` because its provider publishes no usage window
   (windowless, e.g. `subq-a`) is not missing evidence: its route holds and it is named in
   `routing.unmeasured` while `routing.state` stays `GREEN` (commit `1c18bc546`).
+The account row carries the source's `reason` itself, truncated to 200 characters, so the
+holder of `budget.json` reads the cause without re-deriving it (2026-12-12: an OMP credential
+blocked until a date, carried from the engine status). `tools/fleet_view.py` shows it after
+the account state, cut to 90 characters.
   Two native-tap `UNKNOWN` shapes are single-tick blips, not accounting failures:
   (1) `five_hour reset not yet reported; sample not trusted` (native `/usage` prints
   `0% used` with no reset just after a reset), and (2) `quota reset is expired or outside its window`
