@@ -58,17 +58,25 @@ def test_a_second_dispatch_of_the_same_role_is_refused_while_one_is_open(tmp_pat
         supervisor.dispatch("genome", "wake-2")
 
 
-def test_an_open_dispatch_blocks_every_role(tmp_path):
-    class Blocking(RecordingWorker):
+def test_an_open_dispatch_blocks_its_own_role_and_its_key_not_every_role(tmp_path):
+    class FirstDies(RecordingWorker):
         def run(self, dispatch):
-            self.seen.append(dispatch)
-            raise RuntimeError("provider died")
+            if not self.seen:
+                self.seen.append(dispatch)
+                raise RuntimeError("provider died")
+            return super().run(dispatch)
 
-    supervisor = make_supervisor(tmp_path, Blocking())
+    supervisor = make_supervisor(tmp_path, FirstDies())
     with pytest.raises(RuntimeError):
         supervisor.dispatch("genome", "wake-1")
+    # Another role's unreconciled effect is that role's to reconcile, and one open
+    # record must not freeze the plant (2026-12-12 measurement).
+    supervisor.dispatch("health", "wake-2")
+    # The same role, and any reuse of the open key, are still refused.
     with pytest.raises(SupervisorError):
-        supervisor.dispatch("health", "wake-2")
+        supervisor.dispatch("genome", "wake-3")
+    with pytest.raises(SupervisorError):
+        supervisor.dispatch("health", "wake-1")
 
 
 def test_a_failed_worker_is_recorded_as_failed_not_unknown(tmp_path):

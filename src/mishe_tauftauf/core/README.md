@@ -33,9 +33,10 @@ builds a dossier and runs an engine, and the supervisor records what came back.
    role's run lock for the whole run, and a shared hold on `.dispatch.lock`, which delivery,
    activation and reconcile take exclusively: they wait for every running wake to end.
 3. **A dispatch whose outcome was not recorded stays open** (`started` or `unknown`) and
-   blocks every other start, because its effect may have happened. The open record of a
-   role that is running right now is normal and blocks nobody; an open record of a role
-   that is not running is stale and is reconciled by that role's next wake.
+   bars only its own role's next dispatch, because its effect may have happened and that
+   role reconciles it first; any reuse of its key is barred for every role. Another role's
+   open record does not freeze the plant: it is reconciled by that role's next wake, while
+   other roles proceed. The open record of a role that is running right now is normal.
 4. **An open dispatch is reconciled, never retried.** `reconcile` closes it only after
    something checked what it did, and refuses while the recorded worker is still alive.
 5. **A key names one piece of work, for the whole history of the role.** A used key cannot

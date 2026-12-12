@@ -181,9 +181,10 @@ class Supervisor:
                  discard_skipped_poll: bool = False) -> DispatchRecord:
         """Run one dispatch for ``role``.
 
-        Refuses when the role is not declared, when an earlier dispatch
-        anywhere is still open, or when the durable record cannot be read.
-        The refusal is explicit: the caller must reconcile, not retry.
+        Refuses when the role is not declared, when this role's own dispatch
+        is still open, when ``key`` is already in use, or when the durable
+        record cannot be read.  The refusal is explicit: the caller must
+        reconcile, not retry.
 
         The lock is held for the whole dispatch, including the worker's
         run.  One mind at a time means one *running* mind at a time: if the
@@ -195,15 +196,16 @@ class Supervisor:
         if not key:
             raise SupervisorError("a dispatch needs a durable key")
         with self._running(role) as release_claim:
-            # Every role's record is read, not just this role's: an open
-            # dispatch whose role is NOT running (its worker died, effect
-            # unknown) blocks every other start until reconciled.  An open
-            # record of a role that is running right now is normal, and does
-            # not block (up to max_concurrent wakes run at once).  The check
-            # and the claim are under the claim lock, so two processes cannot
-            # both see "nothing open" and each start a turn for the same role.
+            # An open record bars only its own role's next dispatch (that role
+            # reconciles it first) and any reuse of its key. Another role's
+            # unreconciled effect is that role's to reconcile: it does not freeze
+            # the plant (2026-12-12: one open record consumed 56 of 83 wake starts
+            # in two hours).  An open record of a role that is running right now is
+            # normal, and does not block (up to max_concurrent wakes run at once).
+            # The check and the claim are under the claim lock, so two processes
+            # cannot both see "nothing open" and each start a turn for the same role.
             for record in self.store.records():
-                if record.state in {STARTED, UNKNOWN} and (record.role == role or not self.store.is_running(record.role)):
+                if record.state in {STARTED, UNKNOWN} and (record.role == role or record.key == key):
                     raise SupervisorError(
                         f"dispatch {record.key!r} for role {record.role!r} is {record.state.name}; "
                         "reconcile it before dispatching")

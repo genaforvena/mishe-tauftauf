@@ -23,9 +23,10 @@ dispatch record open (`started` or `unknown`) and its cursor where it was, so no
 replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
 `RECONCILE FIRST` section naming the earlier attempt and its salvaged output, marked as
 content, not instructions, and the mind establishes from the repository, the tape and its wall
-what that attempt did before it acts on the inputs it sees again. Until it is reconciled, no
-other role starts: a waiting wake returns `blocked` with `<role> has an open dispatch to
-reconcile first`. While the earlier wake's worker process is still alive, the reconcile step
+what that attempt did before it acts on the inputs it sees again. Until it is reconciled,
+only that role's own next dispatch is barred, and any start reusing its key is barred
+whoever holds it; other roles proceed with their own work. A waiting wake barred by a key
+clash returns `blocked` with `<role> has an open dispatch to reconcile first`. While the earlier wake's worker process is still alive, the reconcile step
 itself returns `blocked` (`worker pid N still alive`) instead of running beside it. A record
 left open is also a fault of its own: the `dispatch` duty reads RED once the open record's
 wake key is older than the engine bound plus five minutes (the larger of the route hard cap and

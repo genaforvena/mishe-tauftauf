@@ -87,7 +87,7 @@ def test_two_slots_run_two_roles_and_refuse_a_third_and_a_repeat(tmp_path):
     assert sup.status("genome").state.name == "completed"
 
 
-def test_a_dead_open_record_still_blocks_other_roles(tmp_path):
+def test_a_dead_open_record_blocks_its_own_role_and_key_not_other_roles(tmp_path):
     limit(tmp_path, 2)
 
     class Dies:
@@ -98,8 +98,13 @@ def test_a_dead_open_record_still_blocks_other_roles(tmp_path):
     with pytest.raises(RuntimeError):
         sup.dispatch("genome", "k1")
     assert [r.role for r in sup.store.stale_open_records()] == ["genome"]
-    with pytest.raises(SupervisorError):
+    # Another role proceeds; the open role and the open key stay refused.
+    with pytest.raises(RuntimeError):
         sup.dispatch("health", "k2")
+    with pytest.raises(SupervisorError):
+        sup.dispatch("genome", "k3")
+    with pytest.raises(SupervisorError):
+        sup.dispatch("docs", "k1")
 
 
 def test_a_delivery_style_exclusive_lock_waits_for_every_running_wake(tmp_path):

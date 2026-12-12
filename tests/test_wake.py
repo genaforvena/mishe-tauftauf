@@ -341,10 +341,12 @@ def test_owed_wake_runs_engine_with_dossier_and_yield_completes(home):
 
 @pytest.mark.skipif(ROLE_VIEW_BIN is None, reason=ROLE_VIEW_SKIP_REASON)
 @pytest.mark.usefixtures("pin_tape_binary")
-@pytest.mark.parametrize("scenario", [
-    "ordinary", "reconcile", "failed", "no-tape", "log-unavailable", "clocks-unavailable",
+@pytest.mark.parametrize(("scenario", "expected"), [
+    ("ordinary", "completed"), ("reconcile", "reconciled"), ("failed", "raised"),
+    ("no-tape", "completed"), ("log-unavailable", "completed"), ("clocks-unavailable", "completed"),
+    ("open-elsewhere", "completed"),
 ])
-def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario):
+def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario, expected):
     tape = wake.feed.Feed(home)
     mail_path = home / "decision-log" / "wake-mail.jsonl"
     if scenario != "no-tape":
@@ -559,18 +561,62 @@ def test_command_that_never_started_is_a_plain_failure(home):
     assert owed.check(home, "genome", now=NOW).reasons == ["inbox"]
 
 
-def test_other_roles_open_dispatch_blocks_and_is_offered_first(home):
+def test_other_roles_open_dispatch_no_longer_blocks_a_start(home):
     owed.touch_inbox(home, "genome")
     go(home, "genome", FakeEngine(lambda p, e: 0))          # genome unknown
     owed.touch_inbox(home, "health")
     started = []
     engine = FakeEngine(do_yield)
     result = go(home, "health", engine, started)
+    # Another role's open effect is its to reconcile: health runs its own work.
+    assert result.outcome == "completed" and len(engine.calls) == 1
+    assert started == ["genome"]                            # the owner's reconcile is offered first
+
+
+def test_another_roles_open_record_does_not_block_a_role_with_its_own_work(home):
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord
+
+    DispatchStore(home / "dispatch").write(DispatchRecord(
+        role="health", key="wake-health-open", state=UNKNOWN, detail="effect unknown", pid=None, attempt=1))
+    owed.touch_inbox(home, "genome")
+    engine = FakeEngine(do_yield)
+    assert go(home, "genome", engine).outcome == "completed"
+    assert len(engine.calls) == 1
+
+
+def test_two_open_records_the_second_role_owns_the_second(home):
+    from mishe_tauftauf.core.interfaces import UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord
+
+    dispatches = DispatchStore(home / "dispatch")
+    dispatches.write(DispatchRecord(role="docs", key="legacy-docs", state=UNKNOWN,
+                                    detail="effect unknown", pid=None, attempt=1))
+    dispatches.write(DispatchRecord(role="genome", key="legacy-genome", state=UNKNOWN,
+                                    detail="effect unknown", pid=None, attempt=1))
+    assert [r.role for r in dispatches.open_records()] == ["docs", "genome"]   # head is another role
+    engine = FakeEngine(do_yield)
+    assert go(home, "genome", engine).outcome == "reconciled"
+    assert dispatches.read("genome").state.name == "reconciled"
+    assert dispatches.read("docs").state.name == "unknown"                     # untouched
+
+
+def test_an_open_record_with_this_roles_key_still_blocks(home):
+    from mishe_tauftauf.core.interfaces import COMPLETED, UNKNOWN
+    from mishe_tauftauf.core.state import DispatchRecord
+
+    # Key inequality, not only role inequality: a record carrying a key this role
+    # already used is not replayable, whoever wrote it.
+    store_ = DispatchStore(home / "dispatch")
+    store_.write(DispatchRecord(role="health", key="shared-key", state=UNKNOWN,
+                                detail="effect unknown", pid=None, attempt=1))
+    store_.write(DispatchRecord(role="genome", key="shared-key", state=COMPLETED,
+                                detail="earlier use", pid=None, attempt=1))
+    owed.touch_inbox(home, "genome")
+    engine = FakeEngine(do_yield)
+    result = go(home, "genome", engine)
     assert result.outcome == "blocked" and engine.calls == []
-    assert started == ["genome"]
-    rows = [json.loads(line) for line in (home / "decision-log" / "wake-gate.jsonl").read_text().splitlines()]
-    blocked = [r for r in rows if r.get("kind") == "blocked"]
-    assert blocked and blocked[-1]["role"] == "health" and blocked[-1]["owner"] == "genome"
+    assert "health" in result.detail
 
 
 def test_one_wake_at_a_time_and_next_owed_role_starts_on_exit(home):
@@ -747,7 +793,7 @@ def test_dossier_carries_the_doctrine_and_the_yield_command(home):
     assert "tmux" not in prompt and "seed yield" not in prompt
 
 
-def test_multiple_unknown_dispatches_reconcile_in_one_shared_order(home):
+def test_each_roles_unknown_dispatch_reconciles_independently(home):
     from mishe_tauftauf.core.state import DispatchRecord
     from mishe_tauftauf.core.interfaces import UNKNOWN
 
@@ -756,20 +802,14 @@ def test_multiple_unknown_dispatches_reconcile_in_one_shared_order(home):
         dispatches.write(DispatchRecord(role=role, key=f"legacy-{role}", state=UNKNOWN,
                                        detail="original effect unknown", pid=None, attempt=1))
     engine = FakeEngine(do_yield)
-    # Every contender must point at the same head, including the head itself.
-    while dispatches.open_records():
-        head = dispatches.open_records()[0].role
-        for role in ROLES:
-            if role == head:
-                continue
-            started = []
-            result = go(home, role, engine, started)
-            assert result.outcome == "blocked"
-            # The head's start goes through the shared ledger: the first contender in a window starts it,
-            # later contenders inside START_SPACING_SECONDS are not sent (the head stays owed).
-            assert started in ([], [head])
-        result = go(home, head, engine)
+    # One role's open effect no longer freezes the others: each role reconciles its
+    # own record, never the head's, and its key is never replayed.
+    for role in ROLES:
+        key = dispatches.read(role).key
+        result = go(home, role, engine)
         assert result.outcome == "reconciled"
+        assert dispatches.read(role).state.name == "reconciled"
+        assert dispatches.read(role).key == key            # same work, never a fresh claim
     assert len(engine.calls) == 3
     assert all("RECONCILE FIRST" in prompt for _, prompt in engine.calls)
 

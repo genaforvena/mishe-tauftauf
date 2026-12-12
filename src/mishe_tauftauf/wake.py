@@ -631,17 +631,28 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         if (home / "hold").exists() or delivery_requests.admission_path(home).exists():
             return WakeResult("held", "hold or delivery admission present")
         store = DispatchStore(home / "dispatch")
-        opened = store.stale_open_records()
-        if not (opened and opened[0].role != role):
-            mine = store.read(role)
-            snap = owed.check(home, role, now=now)
-            needs_engine = bool(snap.reasons) or (mine is not None and mine.state in (UNKNOWN, STARTED))
-            if needs_engine:
-                waited = _defer_unavailable_engine(home, role, engine, now=now,
-                                                   spontaneous_only=snap.spontaneous_only)
-                if waited is not None:
-                    return waited
-            intentions.remove(home, role, MODEL_WAIT_ID)
+        mine = store.read(role)
+        my_open = mine is not None and mine.state in (UNKNOWN, STARTED)
+        # Only an open key this role already used bars its start: a key names one
+        # piece of work, so it is never replayed, whoever wrote the record. This
+        # role's own open record is its reconcile-first wake just below, and
+        # another role's unreconciled effect is that role's to reconcile, so it no
+        # longer freezes the plant (2026-12-12: one open record consumed 56 of 83
+        # wake starts in two hours).
+        opened = next((record for record in store.stale_open_records()
+                       if record.role != role and record.key in store.used_keys(role)), None)
+        if opened is not None:
+            _ledger_start(home, opened.role, starter)
+            wake_gate_log.record_blocked(home, role, opened.role, now=now)
+            return WakeResult("blocked", f"{opened.role} has an open dispatch to reconcile first")
+        snap = owed.check(home, role, now=now)
+        needs_engine = bool(snap.reasons) or my_open
+        if needs_engine:
+            waited = _defer_unavailable_engine(home, role, engine, now=now,
+                                               spontaneous_only=snap.spontaneous_only)
+            if waited is not None:
+                return waited
+        intentions.remove(home, role, MODEL_WAIT_ID)
         supervisor = Supervisor(store=store, registry=StaticRoleRegistry(roles),
                                 worker=_Worker(home, engine, now, mail_reader, repo, timeout),
                                 lock_timeout=lock_wait)
@@ -650,15 +661,9 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                 release_claim()
         except DispatchBusy:
             return WakeResult("busy", "another wake is running")
-        # All contenders must choose the same head, including that head's own wake.
-        # Excluding oneself first makes two unknown records defer to each other forever.
-        # Only a record whose role is not running blocks: a running wake's open record is normal.
-        opened = store.stale_open_records()
-        if opened and opened[0].role != role:
-            _ledger_start(home, opened[0].role, starter)
-            wake_gate_log.record_blocked(home, role, opened[0].role, now=now)
-            return WakeResult("blocked", f"{opened[0].role} has an open dispatch to reconcile first")
-        mine = store.read(role)
+        # No second barrier here: a role's own open record is reconciled just below,
+        # and the supervisor refuses a replay of an open record (its own, or another
+        # role's whose key is still in use) under the claim lock before any dispatch.
         try:
             if mine is not None and mine.state in (UNKNOWN, STARTED):
                 result = _reconcile(home, role, mine, supervisor, engine, now, mail_reader, repo, timeout)
