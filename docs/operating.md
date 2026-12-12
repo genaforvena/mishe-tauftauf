@@ -267,7 +267,11 @@ boot-guard hold survive both and resume only through `hold off`.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
   `mishe signal observe NAME VALUE` records a reading; `mishe signal run NAME -- CMD`
   runs a check in `SITE_HOME` and records its exit-code verdict (see the duty example
-  above); `mishe wall dm --source ROLE --to
+  above). `CMD` runs with `SITE_HOME` as its working directory, so give the check an
+  absolute path: a relative one resolves inside the site and records a RED "can't open
+  file" reading of the wrong path (2026-12-12, gpu-free). Sampling this way starts no
+  unit, so it costs nothing against the host start limit; do not `systemctl --user start`
+  a producer to see it run. `mishe wall dm --source ROLE --to
   ROLE --text TEXT` sends a message, which also touches the recipient's inbox.
 
 The units run whatever `SITE_HOME/runtime/current` names; their `PYTHONPATH` points
