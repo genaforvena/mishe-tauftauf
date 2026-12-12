@@ -2839,11 +2839,16 @@ def singbox_line(now=None, path=None, status_path=None):
             line += f" to {top_dest}"
         # Only outbound-tagged lines are counted, so the split is named only when it explains most
         # of the hour; otherwise the untagged remainder would make "direct 130" look like all of it.
+        # A single outbound is named only when it is nearly everything, since "(direct, of 245)"
+        # says nothing a reader would not assume.
         tagged = sum(outbounds.values())
         proxy, direct = outbounds.get("proxy", 0), outbounds.get("direct", 0)
         if tagged and tagged >= hour * SINGBOX_DOMINANT and (proxy or direct):
-            parts = ([f"{proxy} tunnel"] if proxy else []) + ([f"{direct} direct"] if direct else [])
-            line += f"; {', '.join(parts)} (of {tagged} that name an outbound)"
+            if proxy and direct:
+                line += f"; {proxy} tunnel, {direct} direct (of {tagged} that name an outbound)"
+            else:
+                only, name = (proxy, "tunnel") if proxy else (direct, "direct")
+                line += f"; {only} of {tagged} tagged lines {name}"
     peak = max(counts)
     if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
         line += f"; per minute {spark(counts, 40)}"

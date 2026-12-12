@@ -1760,6 +1760,7 @@ def test_singbox_line_separates_the_tunnel_from_direct_dials(tmp_path):
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
     assert "1 tunnel, 2 direct (of 3 that name an outbound)" in text
+    assert "to 45.15.184.29:443" in text  # the destination is still named
 
 
 def test_singbox_line_names_no_outbound_split_when_untagged_lines_dominate(tmp_path):
