@@ -260,3 +260,28 @@ def decode_events(text: str):
             return None
         events.append(event)
     return events
+
+
+def go_free_listings(stdout: str) -> list[str] | None:
+    """Decode a complete Go table. A name is a discovery hint, never a price."""
+    expected = None
+    names = set()
+    for line in stdout.splitlines():
+        heading = re.fullmatch(r"opencode-go \(([0-9]+)\)", line.strip())
+        if heading:
+            expected = int(heading[1])
+            continue
+        if expected is None:
+            continue
+        if line.startswith("└"):
+            if not expected or len(names) != expected:
+                return None
+            return sorted("opencode-go/" + name for name in names if name.endswith("-free"))
+        if line.startswith("│"):
+            name = line.split("│")[1].strip()
+            if name == "model":
+                continue
+            if not re.fullmatch(r"[a-zA-Z0-9_.:-]+", name):
+                return None
+            names.add(name)
+    return None

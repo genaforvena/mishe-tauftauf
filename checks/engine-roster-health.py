@@ -36,6 +36,7 @@ import time
 from pathlib import Path
 
 from mishe_tauftauf.engine_omp import LOCAL_PROVIDERS
+from mishe_tauftauf.router_text import go_free_listings
 
 GREEN, RED, UNKNOWN = 0, 2, 3
 SCOPE_ENGINE = "omp"
@@ -63,7 +64,7 @@ def candidates(routes: dict) -> tuple[list[dict], set[str]]:
     return live, retired
 
 
-def catalogue(now: float | None = None) -> set[str]:
+def catalogue(now: float | None = None, *, discovery=None) -> set[str]:
     """Every model id ``omp models`` lists, as ``provider/model`` or bare ``model``.
 
     The listing is per provider, so a model id is addressable under the provider that
@@ -79,6 +80,8 @@ def catalogue(now: float | None = None) -> set[str]:
         raise ValueError(f"omp models is unreadable: {exc}") from exc
     if proc.returncode != 0:
         raise ValueError(f"omp models exited {proc.returncode}: {(proc.stderr or '').strip()[:120]}")
+    if discovery is not None:
+        discovery["go_free_listings"] = go_free_listings(proc.stdout)
     found: set[str] = set()
     for line, provider in _sections(proc.stdout):
         if not line.startswith("│"):
@@ -170,9 +173,10 @@ def run(routes_path: Path) -> tuple[int, dict]:
     if not isinstance(routes, dict) or not isinstance(routes.get("roles"), dict):
         raise ValueError(f"{routes_path} has no roles map")
     live, retired = candidates(routes)
-    models = catalogue()
+    discovery = {}
+    models = catalogue(discovery=discovery)
     code, lines = evaluate(routes, models)
-    report = {"verdict": {0: "GREEN", 2: "RED", 3: "UNKNOWN"}[code],
+    report = {**discovery, "verdict": {0: "GREEN", 2: "RED", 3: "UNKNOWN"}[code],
               "checked_at": time.time(), "routes": str(routes_path),
               "routed": len(live), "retired": sorted(retired),
               "catalogue_models": len(models), "lines": lines}

@@ -98,7 +98,7 @@ def test_a_routes_file_without_roles_is_unknown(tmp_path):
 
 def test_an_unreadable_catalogue_is_unknown_not_green(tmp_path, monkeypatch):
     # a failed `omp models` is not evidence that every candidate lives
-    def boom():
+    def boom(**kwargs):
         raise ValueError("omp models exited 1: no catalogue")
 
     monkeypatch.setattr(erh, "catalogue", boom)
@@ -141,3 +141,42 @@ def test_the_cli_prints_unknown_and_exits_3_on_an_unreadable_catalogue(tmp_path,
     monkeypatch.setattr(erh.subprocess, "run", boom)
     assert erh.main(["--routes", str(_routes(tmp_path))]) == 3
     assert capsys.readouterr().out.startswith("UNKNOWN: omp models is unreadable")
+
+
+def test_listing_requires_complete_provider_table():
+    table = "opencode-go (2)\n│ model │\n│ new-model-free │\n│ paid │\n└──┘"
+    assert erh.go_free_listings(table) == ["opencode-go/new-model-free"]
+    assert erh.go_free_listings(table.replace("(2)", "(3)")) is None
+    assert erh.go_free_listings(table[:-4]) is None
+    assert erh.go_free_listings("other (1)\n│ fake-free │\n└──┘") is None
+
+
+def test_opportunity_cycle(tmp_path, monkeypatch):
+    from checks import model_opportunities as check
+    now = 1800000000
+    monkeypatch.setattr(check.time, "time", lambda: now)
+    assert check.main(tmp_path) == 3
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    roster = _routes(tmp_path, live=["opencode-go/live-free"], dead=["opencode-go/other"],
+                     retired=["omp:opencode-go/old-free"])
+    path = engine / "routes.json"
+    roster.rename(path)
+    listing = "opencode-go (4)\n│ live-free │\n│ old-free │\n│ new-free │\n│ other │\n└──┘"
+    proc = subprocess.CompletedProcess(["omp", "models"], 0, listing, "")
+    monkeypatch.setattr(erh.subprocess, "run", lambda *a, **k: proc)
+    code, report = erh.run(path)
+    assert code == 0
+    state = tmp_path / "health/engine-roster-health.json"
+    state.parent.mkdir()
+    state.write_text(json.dumps(report))
+    assert check.pending(tmp_path, now) == ["opencode-go/new-free"]
+    assert check.main(tmp_path) == 1
+    reviews = engine / "model-reviews.json"
+    reviews.write_text(json.dumps({"opencode-go/new-free": {"at": now, "until": now+60, "reason": "busy"}}))
+    assert check.main(tmp_path) == 0
+    assert check.pending(tmp_path, now+60) == ["opencode-go/new-free"]
+    reviews.write_text("{}")
+    for changes in ({"checked_at": now-1801}, {"checked_at": now+1}, {"go_free_listings": None}):
+        state.write_text(json.dumps({**report, **changes}))
+        assert check.main(tmp_path) == 3

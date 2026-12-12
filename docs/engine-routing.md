@@ -83,3 +83,27 @@ Mishe checks only metadata — that a credential exists; it never reads, refresh
 records the credential value.
 The owed work stays open, and a durable retry waits for any candidate to become
 available; a new trigger can recheck sooner.
+
+## Finding candidates for review
+
+On sites using the roster duty, the same `omp models` sample also records OpenCode Go
+names ending in `-free` in `health/engine-roster-health.json`. This is a label in the
+installed catalog. Verify actual pricing, quotas, data handling and tool support before
+trying a model. The listing cannot authorize inference or change a route.
+
+The steward initiative runs `python checks/model_opportunities.py SITE_HOME`.
+Exit 1 identifies listings outside the active and retired rosters that need review.
+Exit 0 means no outstanding listings. Exit 3 means unknown, including a partial provider
+table or a sample older than 30 minutes. The roster and initiative checks each run
+every 15 minutes. A missing provider section leaves discovery unknown even when
+existing routes pass their own check.
+
+To defer a candidate with evidence, use the optional site file
+`engine/model-reviews.json`. Map the full model ID to an object with a nonempty
+`reason` and Unix seconds `at` and `until`, at most seven days apart. Expiry brings
+the candidate back for review. Keep route retirement separate from a temporary deferral.
+
+Compare candidates on matched work by role. Check the result independently, including
+retries, corrections, time to completion, quota use and interference with other work.
+A yield records that a turn finished. A changed file alone cannot establish that the
+task was done well.
