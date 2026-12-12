@@ -184,6 +184,7 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
     current = (reading.get("state"), reading.get("value"))
     current_event = reading.get("event")
     turn = None
+    unmeasured = None   # start of the UNKNOWN run when the current reading is UNKNOWN
     for edge in reversed(rows):
         at = edge.get("at")
         if not isinstance(at, (int, float)) or at > observed_at:
@@ -194,6 +195,11 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
         if seen[0] not in (None, "OK") or seen[1] == "UNKNOWN":
             # UNKNOWN is not recovery: it does not end the incident it followed, and a
             # failed observation is no turn of its own. Keep looking for the run that opened it.
+            # An UNKNOWN reading that follows no RED is that unmeasured run: its turn is the
+            # oldest UNKNOWN of the run, not the newest stamp (rssi-motion, 2026-12-12: an
+            # answer to the 22:53Z reading looked older than the 21:53Z re-observation).
+            if current[0] == "UNKNOWN":
+                unmeasured = at
             continue
         if seen[1] == "RED":
             turn = at  # a RED of the run: keep to its first RED across UNKNOWN gaps
@@ -202,6 +208,8 @@ def turn_at(home, name: str, observed_at: float | None, *, sigdir=None) -> float
             turn = at
             break  # rows are oldest first: this is the current reading's own newest edge
         break  # a healthy edge under a non-healthy reading is recovery: it opened nothing
+    if turn is None and unmeasured is not None:
+        turn = unmeasured
     return observed_at if turn is None else turn
 
 

@@ -166,6 +166,17 @@ def test_turn_at_is_the_newest_edge_of_the_current_reading_not_the_oldest(home):
     assert store.turn_at(home, "ci", 1200.0) == 1200.0
 
 
+def test_turn_at_of_an_unmeasured_reading_is_the_start_of_its_run(home):
+    # A disposition answers the incident, and an UNKNOWN that follows no RED is one run of
+    # unmeasured readings, not a new incident at every re-observation (2026-12-12: rssi-motion's
+    # 20:04Z answer looked older than its 22:53Z reading, so coverage called a live disposition
+    # stale while the producer had simply failed twice).
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    store.observe_unknown(home, "ci", now=1060.0, reason="no input", source="t")
+    store.observe_unknown(home, "ci", now=1120.0, reason="still no input", source="t")
+    assert store.turn_at(home, "ci", 1120.0) == 1060.0
+
+
 def test_retire_removes_registration_and_files_and_keeps_reason_in_history(home, tmp_path):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")
     # the caller warns the operator to sync when the retired name was watched
