@@ -901,19 +901,31 @@ def _recovery_module_names(record):
 
     ``-m NAME`` names a module; ``-c CODE`` runs code inline, so its imports are
     read from the source text instead. Only the commands the record actually
-    retained are read: an empty argv names nothing.
+    retained are read: an empty argv names nothing. The ordinary path nests
+    the argv under ``recovery`` (``observation_argv``/``revert_argv``, built by
+    ``release_promotion.review``); a bare patch record carries them top-level
+    as ``observe_argv``/``revert_argv``. Read both shapes: reading only the
+    top-level names returned just the ``mishe_tauftauf`` package init for every
+    ordinary release, so ``pin_observation`` never reached the reviewer and
+    clean patches came back ``unknown`` for a recovery path that was supplied
+    as evidence but never as source (7062895c, 2026-12-12).
     """
+    nested = record.get("recovery") if isinstance(record.get("recovery"), dict) else {}
+    sources = (
+        (nested.get("observation_argv"), nested.get("revert_argv")),
+        (record.get("observe_argv"), record.get("revert_argv")),
+    )
     names = []
-    for key in ("observe_argv", "revert_argv"):
-        argv = record.get(key)
-        if not isinstance(argv, (list, tuple)):
-            continue
-        argv = [str(a) for a in argv]
-        for index, arg in enumerate(argv[:-1]):
-            if arg == "-m":
-                names.append(argv[index + 1])
-            elif arg == "-c":
-                names.extend(inline_mishe_imports(argv[index + 1]))
+    for pair in sources:
+        for argv in pair:
+            if not isinstance(argv, (list, tuple)):
+                continue
+            argv = [str(a) for a in argv]
+            for index, arg in enumerate(argv[:-1]):
+                if arg == "-m":
+                    names.append(argv[index + 1])
+                elif arg == "-c":
+                    names.extend(inline_mishe_imports(argv[index + 1]))
     return list(dict.fromkeys(names))
 
 

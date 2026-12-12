@@ -1526,6 +1526,29 @@ def test_patched_recovery_module_is_not_repeated(tmp_path):
     context = wall_patch.symbol_context(home, record)
     assert not any(label.startswith("recovery:") for label in context["modules"])
 
+def test_nested_recovery_argv_modules_reach_the_review_context(tmp_path):
+    # The ordinary path (release_promotion.review) nests the argv under
+    # ``recovery`` as observation_argv/revert_argv. Reading only the top-level
+    # observe_argv names returned just the package init, so pin_observation
+    # never reached the reviewer and clean patches came back unknown for a
+    # recovery path supplied as evidence but never as source (7062895c, rebuilt
+    # 2026-12-12: context_complete true, pin_observation absent).
+    import base64
+    home, source, deployed = layout(tmp_path)
+    probe = tmp_path / "src/mishe_tauftauf/pin_observation.py"
+    probe.write_text("def observe(home):\n    return 1\n")
+    source.write_text("value = 1\n")
+    record = {"runtime": str(tmp_path / "runtime"),
+              "recovery": {"previous": "old",
+                           "observation_argv": [sys.executable, "-m", "mishe_tauftauf.pin_observation"],
+                           "revert_argv": [sys.executable, "-m", "mishe_tauftauf", "release", "revert"]},
+              "files": {"src/mishe_tauftauf/example.py": {
+                  "before": None,
+                  "after": {"bytes": base64.b64encode(source.read_bytes()).decode(), "mode": 0o644}}}}
+    context = wall_patch.symbol_context(home, record)
+    assert "recovery:mishe_tauftauf.pin_observation" in context["modules"]
+    assert "recovery:mishe_tauftauf" not in context["modules"]
+
 
 def test_broken_dependency_module_is_named_unresolved_not_raised(tmp_path):
     # A syntactically broken module in the import closure must not escape
