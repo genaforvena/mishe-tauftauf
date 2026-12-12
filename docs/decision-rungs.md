@@ -106,15 +106,14 @@ missing, pending or unscored rows, and it leaves a row with a different non-null
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
 
-2026-12-10, on 2,924 rows (2026-11-14..12-10): System 0 rules decided 1,482
-scored rows (198 followed, 13%), the model 406 (64 followed, 16%) and
-escalations to a mind 338 (34 followed, 10%). The threshold sweep cannot move
-anything today: every scored model row already carries at least 0.7, so 0.5
-keeps the same 406 rows with the same 64 followed, and only lower thresholds
-would admit escalations (28 scored escalation rows carry a proposal, all below
-0.7, 6 followed). The model's confidence barely separates
-followed from clean, so a lower threshold would buy a few mind turns with no
-measured accuracy gain. The proxy measures fix-ups, not classification
+2026-12-12, on 3,438 rows (2026-11-14..12-12): System 0 rules decided 1,851
+scored rows (248 followed, 13%), the model 439 (65 followed, 15%) and
+escalations to a mind 373 (36 followed, 10%). A lower threshold still cannot decide
+the model rows: every scored model row carries at least 0.7, so a cut below it only
+admits escalations (61 scored escalation rows carry a proposal: one at 0.85, the rest
+below 0.7, 8 followed in all; a 0.5 cut admits 35 with 6 followed and a 0.6 cut 18
+with 4). That buys a few mind turns at the model's own follow rate, not a measured
+accuracy gain. The proxy measures fix-ups, not classification
 correctness: follow-up tracks the commit's label, not the model's confidence,
 and the lowest scored model row is exactly 0.7. The threshold stays 0.7 until an
 outcome that measures a wrong decision exists.
@@ -132,27 +131,35 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Measured 2026-12-10 on 406 decided model rows with aged outcomes: the follow-up rate does not
-rise with confidence. The bands are 0.7–0.8: 79 rows, 0.13; 0.8–0.9: 107 rows, 0.17; 0.9–0.95: 73 rows, 0.21; 0.95–1.0: 100 rows,
-0.13; exactly 1.0: 47 rows, 0.17. A five-band chi-square is 2.6 on four degrees of freedom, and the low half (below 0.9) does not differ from the
-high half (0.15 against 0.16).
+The threshold stays at 0.7 and is not calibrated. Measured 2026-12-12 on 439 decided model rows with aged outcomes: the follow-up rate does not
+rise with confidence. The bands are 0.7–0.8: 84 rows, 0.12; 0.8–0.9: 119 rows, 0.15; 0.9–0.95: 80 rows, 0.19; 0.95–1.0: 105 rows,
+0.13; exactly 1.0: 51 rows, 0.16. A five-band chi-square is 1.8 on four degrees of freedom, and the low half (below 0.9) does not differ from the
+high half (0.14 against 0.16).
 The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
-same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,226 aged
-ledger rows one path is followed 0.112, two 0.096, three or more 0.218, while the any-touch control stays 0.92 in
-every band. `dispatch-path` rows are followed 0.305 (128 rows) overall, but within the three-or-more-path stratum
-0.36 against 0.20 for the rest (z-score 3.2, the rate difference in standard-error units),
-and within the two-path stratum 0.20 against 0.09 (z-score 2.3), below the
-5.9 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
+same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,663 aged
+ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control stays 0.91 in
+every band. `dispatch-path` rows are followed 0.291 (158 rows) overall, but within the three-or-more-path stratum
+0.35 against 0.19 for the rest (z-score 3.4, the rate difference in standard-error units),
+and within the two-path stratum 0.19 against 0.09 (z-score 2.3), below the
+6.1 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
 whether a path rule or the model chose the label. Because the fix/revert proxy counts a later fix on the same paths, it needs a control:
-`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths. Measured 2026-12-11 on the
-2,459 aged rows: 0.912 have one (0.84-0.96 per `source:label` group), so the control is nearly universal and cannot separate labels by itself.
-Every `followed` row (318 of 318) is a `fix`- or `revert`-prefixed commit (317 fix, 1 revert), not ordinary churn. A label difference counts as
+`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths. Measured 2026-12-12 on the
+2,663 aged rows: 0.914 have one (0.82-0.96 per `source:label` group), so the control is nearly universal and cannot separate labels by itself.
+The 349 `followed` rows are not themselves fixes: only 18 carry a fix or revert subject (the 2026-12-11 reading of 318 of 318 counted the matched
+fix commit, not the row's own commit). They also come from only 30 distinct fix commits: one `fix: settle yielded wakes after engine timeout` is the
+match for 62 rows and a pin-delivery fix for 57, so the fix rate counts a few broad fixes many times rather than
+many independent failures. What the match shares is often a docs page: 167 of the 349 followed rows share only
+`docs/` paths with
+their fix, so a docs fix on the same page counts as a follow-up of a code commit. Removing those, the overall rate falls from 0.131 to 0.068, the
+model's from 0.148 to 0.121, the System 0 rules' from 0.134 to 0.053 and escalations' from 0.097 to 0.080, and the confidence bands flatten
+(0.08, 0.13, 0.12, 0.12 and 0.14). The proxy over-counts docs churn, so the band comparison above is repeated on code-shared paths before any
+threshold move. A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
-ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261211.json`: `dispatch-path` has the highest fix rate (0.32 from the path rule
-on 63 rows, 0.29 from the model on 82, 0.33 on 6 settled escalations), while `ordinary` and `routine` stay at 0.07-0.18. The
+ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
+on 72 rows, 0.29 from the model on 86, 0.22 on 9 settled escalations), while `ordinary` and `routine` stay at 0.06-0.21. The
 threshold moves only after outcomes separate the bands and the paired escalations are a non-trivial count and their agreement separates from
 chance (the live pairing line below reads the ledger; repeat the band comparison before any change).
 
