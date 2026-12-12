@@ -113,7 +113,8 @@ def _budget_gate(home, now: float, role: str) -> tuple[bool, str]:
         return False, f"budget signal unreadable: {exc}"
     if sig.state == signal_store.OK and sig.value == BUDGET_OK:
         return True, ""
-    return False, f"{name} is {sig.state} {sig.value or ''}".strip()
+    value = f" {sig.value}" if sig.value else ""
+    return False, f"{name} is {sig.state}{value}"
 
 
 def _budget_green(home, now: float, role: str) -> bool:
