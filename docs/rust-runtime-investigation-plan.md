@@ -2958,7 +2958,7 @@ consumer breaks; `digest_pair` remains diagnostic-only and feeds
 no RED gate.
 
 Replay at 21:59Z over the 610 retained rows
-(`artifacts/rust-plan-20261107/profile-20261212g/replay-20261212T2205Z.json`):
+(`SITE_HOME/artifacts/rust-plan-20261107/profile-20261212g/replay-20261212T2205Z.json`):
 pooled `open` 29.4%/36 pairs, unchanged; per digest,
 `mishe-records:49104857` open 20.4%/26, `mishe-records:f446a233`
 open 29.4%/10, and all three role-view digests
