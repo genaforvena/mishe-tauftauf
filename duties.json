@@ -2714,8 +2714,11 @@
         3
       ],
       "resolver": "operator",
+      "signal": {
+        "wake_on": "state"
+      },
       "replaces": [],
-      "covers": "the whole large-local-model load gate as one reading: GREEN only when gpu-free is GREEN (10 GiB free), host-load-interval is GREEN (a retained 30-minute below-threshold interval, memory PSI avg10 < 10 included) and the host guard trip latch is absent, all judged in the same run by loading the two component checks beside it; RED when a component is RED or the guard is tripped, UNKNOWN when a component cannot decide and none is RED. Added 2026-12-12 so the gate is one signal instead of two signals ANDed by hand each wake at different freshness (that wake: interval GREEN 12:00Z while gpu-free RED 11:58Z, both GREEN five minutes later). The component duties keep running and naming causes; GREEN here is the gate, not the load's other preconditions"
+      "covers": "the whole large-local-model load gate as one reading: GREEN only when gpu-free is GREEN (10 GiB free), host-load-interval is GREEN (a retained 30-minute below-threshold interval, memory PSI avg10 < 10 included) and the host guard trip latch is absent, all judged in the same run by loading the two component checks beside it; RED when a component is RED or the guard is tripped, UNKNOWN when a component cannot decide and none is RED. Added 2026-12-12 so the gate is one signal instead of two signals ANDed by hand each wake at different freshness (that wake: interval GREEN 12:00Z while gpu-free RED 11:58Z, both GREEN five minutes later). The component duties keep running and naming causes; GREEN here is the gate, not the load's other preconditions. Registered wake_on=state (same day): the gate is a condition to consult when a load is planned, not an alarm with a repair, and it flapped RED/GREEN 11 times in 6 h on ordinary host I/O (16 of 160 samples RED: IO PSI over 15 in 11, memory PSI at or above 10 in 10), waking operator for nothing. With state, only a not-OK reading (stale, unreadable) wakes it, plus the first RED of an incident; a repeated RED verdict or a GREEN recovery inside the reoffer no longer does"
     }
   ],
   "retired": [

@@ -51,9 +51,14 @@ cleared for staying active, whatever its name: a wake or a producer run is onesh
 success only by exiting cleanly, so another plant's `tgft-wake@trainer.service` cannot be read as a
 healthy service while it keeps failing (2026-12-11).
 
-A reading signal's value drifts with every sample, so its role is woken on an actionable reading
-rather than on every change; a state signal wakes on any change. The
+A reading signal's value drifts with every sample, so its role can be woken on an actionable
+reading rather than on every change; a state signal wakes on any change. The
 `wake_on` entry in a signal's registration says which: `change` unless its producer declares `state`.
+A `state` signal wakes only for a not-OK reading (stale, unreadable) or a fresh RED/UNKNOWN verdict,
+and a repeated RED verdict inside its reoffer is damped: the reading is a condition to consult, not
+an incident with a new cause each time. A GREEN recovery still wakes once, so the resolver sees the
+condition clear. That is how the large-load gate is registered, because it flaps on ordinary host I/O
+and a new RED there carries a new measurement, not a new fault.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when

@@ -522,3 +522,21 @@ def test_quiet_check_keeps_the_damping_anchor_of_an_unvisited_signal(tmp_path):
     store.observe(tmp_path, "flap", "RED", now=300.0, source="t", event="e2")  # same value, same reason, new edge
     snap = owed.check(tmp_path, "genome", now=300.0)
     assert snap.reasons == [] and snap.damped == ["flap"]
+
+
+def test_a_state_wake_repeated_verdict_inside_reoffer_is_damped(tmp_path):
+    """A load gate (wake_on=state) flaps RED/GREEN every few minutes and prints a new measurement as its
+    reason each time; the resolver was woken for each RED. A repeated RED verdict inside the reoffer of the
+    last owed RED is the same condition, not a new fault, so it is damped. A change signal keeps the
+    stricter rule: a RED with a new reason is a new fault and owes (test_a_different_red_inside_reoffer_owes_a_new_fault)."""
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t", reason="IO PSI 21")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe(tmp_path, "gate", "GREEN", now=200.0, source="t")
+    assert owed.check(tmp_path, "operator", now=200.0).reasons == []   # a state signal's GREEN is not a wake
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=200.0), now=200.0)
+    store.observe(tmp_path, "gate", "RED", now=300.0, source="t", reason="IO PSI 19")
+    snap = owed.check(tmp_path, "operator", now=300.0)
+    assert snap.reasons == [] and snap.damped == ["gate"]
+    store.observe(tmp_path, "gate", "RED", now=4000.0, source="t", reason="IO PSI 22")   # reoffer elapsed
+    assert owed.check(tmp_path, "operator", now=4000.0).reasons == ["signal:gate"]

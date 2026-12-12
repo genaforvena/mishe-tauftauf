@@ -163,21 +163,26 @@ def check(home, role: str, *, now: float) -> Snapshot:
                 # a fresh RED is observation state OK, so the state test alone never woke its resolver).
                 state_wake = entry.get("wake_on", "change") == "state"
                 reading = signal_store.read(home, name, now=now)
-                if not state_wake or _actionable(reading):
+                actionable = _actionable(reading)
+                if not state_wake or actionable:
                     # Flap damping: a non-OK edge that repeats the value which last owed a wake, inside the
                     # registered reoffer of that wake, is recorded as damped, not owed. A different value is a
                     # different fault and always owes. Recovery (OK) edges still owe, so the resolver sees the close.
                     # owed_at holds [when, value, reason] of the last owed non-OK edge; a damped or recovery edge keeps it.
-                    # A reason that changed is a new fault even when the value word is the same (RED with a new cause).
+                    # A reason that changed is a new fault even when the value word is the same (RED with a new cause)
+                    # -- except for a ``wake_on="state"`` reading, whose reason is the measurement, not a fault
+                    # identity: a load gate flapping RED/GREEN on ordinary host I/O prints a new IO PSI number each
+                    # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
                     last = cursor.get("owed_at", {}).get(name)
                     reoffer = entry.get("reoffer")
-                    if (_actionable(reading) and reoffer and last is not None
-                            and last[1:] == [reading.value, reading.reason] and now - last[0] < float(reoffer)):
+                    same_fault = (last[1] == reading.value if state_wake
+                                  else last[1:] == [reading.value, reading.reason]) if last is not None else False
+                    if actionable and reoffer and same_fault and now - last[0] < float(reoffer):
                         snap.damped.append(name)
                         snap.owed_at[name] = last
                         continue
                     snap.reasons.append(f"signal:{name}")
-                    if _actionable(reading):
+                    if actionable:
                         snap.owed_at[name] = [now, reading.value, reading.reason]
                     elif last is not None:
                         snap.owed_at[name] = last
