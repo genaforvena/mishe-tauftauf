@@ -265,25 +265,25 @@ needs the disagreements to cluster at the gate, not merely a good rate below it.
 is recorded here rather than acted on.
 
 One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
-probability on every row that carries both (100 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
+probability on every row that carries both (101 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
 probability instead would have decided 22 paired rows rather than 1, agreeing with a mind 18 times against
 57 of 78 below (one-sided p 0.30, no accuracy gain measured). No gate change was made on that evidence.
 
 The check also reports the chosen option's own probability beside `confidence`, because the two
 scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.73.
-Measured 2026-12-12 on the 100 paired rows: by chosen probability at the 0.5 cut, 17 of 28 below
-agree and 58 of 72 at or above (one-sided p 0.038). Twenty-five overrides sit at chosen probabilities from
+Measured 2026-12-12 on the 101 paired rows: by chosen probability at the 0.5 cut, 17 of 28 below
+agree and 58 of 73 at or above (one-sided p 0.049). Twenty-six overrides sit at chosen probabilities from
 0.33 to 0.73, including seven at or above 0.6 (offered `ordinary` 0.73, `dispatch-path` 0.71, `delivery-path` 0.71 and 0.65,
 `routine` 0.70, 0.68 and 0.62; the minds answered `ordinary` on five, `routine` on one and `unclear` on one). The per-offer line shows
-the span for each offer: `ordinary` 57 of 60 at chosen 0.34-0.75, `dispatch-path` 13 of 16 at 0.40-0.75,
+the span for each offer: `ordinary` 57 of 60 at chosen 0.34-0.75, `dispatch-path` 13 of 17 at 0.40-0.75,
 `routine` 3 of 13 at 0.33-0.70, `delivery-path` 1 of 10 at 0.34-0.71. This is the high-confidence
 disagreement a threshold calibration needs, but it argues about the criteria text and the probability
-gate, not about moving 0.7 on confidence: the gate still reads confidence, and 25 overrides is a small
+gate, not about moving 0.7 on confidence: the gate still reads confidence, and 26 overrides is a small
 sample.
 The check also splits each band at the gate itself, 0.7, because a 0.5 cut is a reading
 cut chosen to keep both bands populated while 0.7 is where a score would start deciding.
-On today's pairs, by chosen probability, 18 of 22 at 0.7 or above agree and 57 of 78
-below (one-sided p 0.30), and by confidence 1 of 1 above agrees and 74 of 99 below
+On today's pairs, by chosen probability, 18 of 22 at 0.7 or above agree and 57 of 79
+below (one-sided p 0.30), and by confidence 1 of 1 above agrees and 74 of 100 below
 (p 0.75). So the ordering at 0.5 does not survive to the gate: the rows a probability
 gate would decide agree no better than the ones it would still escalate, and the sample
 above 0.7 is 22 rows (1 by confidence). That is evidence against gating on probability
@@ -310,7 +310,8 @@ Fifth reading at 17:48Z, after pairing the three rows that had since escalated: 
 new text 5 of 7 agree (0 unpaired) — `7894b1ef6` (`ordinary` 0.34, audio-hint pin chaining) and `053f72e6a`
 (`ordinary` 0.65, codex-review character ceiling) agreed, and `8247fc482` (`ordinary` 0.66, the staged line-cap
 gate over checks/tests/tools/docs) was settled `routine`, the same over-called-ordinary-on-a-routine-shaped-commit
-error in reverse. Overall 75 of 101 paired rows agree where a constant `ordinary` agrees 73 (0.72), so the offer is still only
+error in reverse. Sixth reading at 20:46Z, after pairing one more row: old 70 of 93 agree (0 unpaired),
+new text 5 of 8 (2 unpaired). Overall 75 of 101 paired rows agree where a constant `ordinary` agrees 73 (0.72), so the offer is still only
 2 rows ahead of the constant: the `ordinary` offer is reliable (57 of 60) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10).
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
@@ -339,10 +340,10 @@ On 2026-12-12 the replay over 508 decided rows over 434 paths ruled two more exa
 `fleet_budget.py` they mirror. `commit_risk.py`, `.github/workflows/ci.yml`, `cli.py` and
 `Cargo.lock` stayed residual: escape refusals, below-threshold conflicts and
 non-additive diffs are excluded votes, not agreement, and `Cargo.lock` settles nothing
-prospectively. The 17:46Z re-run (514 decided rows over 435 paths) found the same four
+prospectively. The 20:46Z re-run (518 decided rows over 439 paths) found the same four
 candidates, all excluded, 0 without refusals or conflicts; its replay line reads 162
-escalations now settled by today's rules (26 of 159 scored followed), 250 still residual,
-and 75 of 100 mind-paired rows agreeing with the offer.
+escalations now settled by today's rules (26 of 159 scored followed), 253 still residual,
+and 75 of 101 mind-paired rows agreeing with the offer.
 Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
 votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
 prefix, so a two-vote shortcut buys no more confidence.
