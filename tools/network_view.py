@@ -1680,9 +1680,11 @@ def tcp_retrans_line(now=None):
         return "UNKNOWN (fewer than two TCP counter reads in the last hour)"
     start = sel[0]
     for prev, cur in zip(sel, sel[1:]):
-        if cur["uptime_s"] < prev["uptime_s"]:  # the router rebooted: counters restarted from zero
-            start = cur
-        elif cur["tcp"]["out_segs"] < prev["tcp"]["out_segs"]:  # a counter went backwards: not a step
+        d_out = cur["tcp"]["out_segs"] - prev["tcp"]["out_segs"]
+        d_ret = cur["tcp"]["retrans_segs"] - prev["tcp"]["retrans_segs"]
+        # A reboot, a counter that goes backwards, or a step with more retransmissions than sends
+        # (two counter scales mixed) restarts the span: the reads before it are not this one's.
+        if cur["uptime_s"] < prev["uptime_s"] or d_out < 0 or d_ret < 0 or d_ret > d_out:
             start = cur
     end = sel[-1]
     span = end["ts"] - start["ts"]

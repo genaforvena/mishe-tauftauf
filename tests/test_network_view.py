@@ -676,11 +676,11 @@ def test_tcp_retrans_keeps_a_sub_percent_share_from_rounding_up(tmp_path, monkey
 def test_tcp_retrans_restarts_after_a_reboot(tmp_path, monkeypatch):
     now = 1_000_000.0
     _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 90000, 5000, 9000),
-                                         _tcp_read(now - 2000, 900, 200, 300),
-                                         _tcp_read(now, 1800, 400, 700)])
-    # after the reboot: 200 out, 400 retransmissions -> 2 of 3 segments were repeats; the
+                                         _tcp_read(now - 2000, 900, 200, 100),
+                                         _tcp_read(now, 1800, 400, 200)])
+    # after the reboot: 200 out, 100 retransmissions -> a third of the segments were repeats; the
     # pre-reboot counters are not subtracted
-    assert "67% of TCP segments sent" in view.tcp_retrans_line(now)
+    assert "33% of TCP segments sent" in view.tcp_retrans_line(now)
 
 
 def test_tcp_retrans_restarts_when_a_counter_goes_backwards(tmp_path, monkeypatch):
@@ -710,6 +710,19 @@ def test_tcp_retrans_marks_a_dead_producer_as_stale(tmp_path, monkeypatch):
     _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 100000, 10000, 40000),
                                          _tcp_read(now - 1200, 101800, 11000, 41000)])
     assert "read 1200 s ago  STALE" in view.tcp_retrans_line(now)
+
+
+def test_tcp_retrans_restarts_at_a_step_with_more_retransmissions_than_sends(tmp_path, monkeypatch):
+    # The recorded 2026-12-11 18-20Z rows: every step had more retransmissions than sends, and the
+    # line still showed 53% because it differenced the whole hour against its first read. Such a
+    # step mixes two counter scales; the span starts after it.
+    now = 1_000_000.0
+    _write_reads(tmp_path, monkeypatch, [_tcp_read(now - 3000, 100000, 118000000, 95000000),
+                                         _tcp_read(now - 1200, 101800, 110000, 700400),
+                                         _tcp_read(now, 103600, 120000, 701000)])
+    line = view.tcp_retrans_line(now)
+    # after the restart: 10000 out, 600 retransmissions
+    assert line.startswith("6% of TCP segments sent in the last 20 min")
 
 
 def _hourly_tcp_reads(now, hourly_pairs):

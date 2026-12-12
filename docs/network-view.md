@@ -211,9 +211,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   hours before it (up to six, at least three needed, else `no usual yet`), with the usual share and
   how many hours it came from. A bare percentage cannot tell a quiet network from a rising path:
   the share sat below 0.1% for hours before it climbed past 3%. An hour counts only with reads
-  across most of it and no 15-minute gap, and a step between reads with more retransmissions than
-  sends restarts the span (a retransmission is itself a sent segment, so that step mixes two
-  counter scales, as the old positional decode did).
+  across most of it and no 15-minute gap. A step between reads with more retransmissions than
+  sends restarts the span, both in the hour the line shows and in the earlier hours: a
+  retransmission is itself a sent segment, so that step mixes two counter scales, as the old
+  positional decode did. On 2026-12-11 18-20Z every step mixed them and the line still said 53%,
+  because only the earlier-hours arithmetic had the restart; now the shown hour restarts too and
+  reads only the 10 minutes after the last mixed step.
   The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
   positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
   two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did
