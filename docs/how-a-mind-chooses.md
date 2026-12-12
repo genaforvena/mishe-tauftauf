@@ -12,6 +12,11 @@ unread messages, due follow-ups, watched signals (named readings a check
 publishes, such as CI status) and changes in the repository since the last
 wake. Start there instead of rebuilding context with commands.
 
+When a role has a work record, the dossier also gives a readable summary of its
+tasks. Each task gets its own line; a waiting task names who can resolve it and
+when it is due. This makes the next action visible without having to interpret a
+data file.
+
 First decide what needs attention. An addressed message, a changed signal the
 mind follows, or a due follow-up is a reason to act. A still-open registered
 experiment, initiative (longer work with an owner, a due time and an acceptance
