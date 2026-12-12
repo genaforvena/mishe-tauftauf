@@ -284,3 +284,37 @@ def test_red_names_dirty_spares_when_prune_cannot_remove_them(tmp_path, monkeypa
     value, reason = disk_budget.read(home, now=1000.0)
     assert value == "RED"
     assert "1 dirty spare release(s) beyond keep=8" in reason
+
+def test_red_names_review_held_releases_when_no_spare_is_dirty(tmp_path, monkeypatch):
+    # 2026-12-12: releases sat over the 2 GiB alarm with every spare discardable but
+    # 44 trees held for pending reviews whose retry rungs were days out. read() said
+    # "pruned beyond keep=8" as if nothing blocked the reclaim, so the RED reason
+    # pointed at no owner. It must name the review hold.
+    home, names = _unreferenced_site(tmp_path)
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+    (home / "health").mkdir(exist_ok=True)
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    reviews = home / "work" / "releases"
+    reviews.mkdir(parents=True)
+    (reviews / "held.json").write_text(json.dumps({
+        "sha": names[0], "source": str(home / "releases" / names[0]),
+        "phase": "delivered", "review_pending": True,
+    }))
+    monkeypatch.setattr(disk_budget, "spare_releases", lambda h: ([], []))
+    monkeypatch.setattr(disk_budget.shutil, "disk_usage",
+                        lambda p: Usage(total=0, used=0, free=100 * GIB))
+    (home / "samples").mkdir(exist_ok=True)
+    (home / "samples" / "disk-budget.json").write_text(
+        json.dumps({"at": 1000.0, "owned": 10 * GIB, "releases": 3 * GIB}))
+    value, reason = disk_budget.read(home, now=1000.0)
+    assert value == "RED"
+    assert "1 release(s) held for an asynchronous review" in reason
+    assert "pruned beyond keep=8" not in reason
+
+
+def test_held_release_names_is_empty_when_the_ledger_is_unreadable(tmp_path):
+    # The prune protects nothing from a partial ledger; the reason must not claim a hold either.
+    home, _ = _unreferenced_site(tmp_path)
+    (home / "work" / "releases").mkdir(parents=True)
+    (home / "work" / "releases" / "torn.json").write_text("{not json")
+    assert disk_budget.held_release_names(home) == set()

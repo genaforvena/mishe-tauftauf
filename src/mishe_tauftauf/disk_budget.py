@@ -111,15 +111,19 @@ def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
         problems.append(f"owned {sizes['owned'] / GIB:.0f} GiB > {OWNED_LIMIT // GIB} GiB")
     if sizes["releases"] > RELEASES_LIMIT:
         spare, dirty = spare_releases(home)
+        parts = []
         if dirty:
             oldest = min(dirty, key=lambda p: p.stat().st_mtime)
             age_d = max(0, int((now - oldest.stat().st_mtime) // 86400))
-            detail = (f"{len(dirty)} dirty spare release(s) beyond keep={RELEASES_KEEP}; "
-                      f"oldest {oldest.name[:8]} dirty {age_d}d — disposition: land or discard its patch in analysis/health/dirty-spares-*, then prune")
-        else:
-            detail = (f"pruned beyond keep={RELEASES_KEEP}")
+            parts.append(f"{len(dirty)} dirty spare release(s) beyond keep={RELEASES_KEEP}; "
+                         f"oldest {oldest.name[:8]} dirty {age_d}d — disposition: land or discard its patch in analysis/health/dirty-spares-*, then prune")
+        held = held_release_names(home)
+        if held:
+            parts.append(f"{len(held)} release(s) held for an asynchronous review (a scheduled retry rung, not a missing patch) — disposition: the review's own resolver settles or exhausts it; a spent ladder frees the tree")
+        if not parts:
+            parts.append(f"pruned beyond keep={RELEASES_KEEP}")
         problems.append(f"releases {sizes['releases'] / GIB:.1f} GiB > "
-                        f"{RELEASES_LIMIT // GIB} GiB ({detail})")
+                        f"{RELEASES_LIMIT // GIB} GiB ({'; '.join(parts)})")
     detail = (f"root_free={root_free // GIB}GiB scratch_free={scratch_free // GIB}GiB "
               f"owned={sizes['owned'] // GIB}GiB releases={sizes['releases'] // GIB}GiB")
     return ("RED", "; ".join(problems) + " | " + detail) if problems else ("GREEN", detail)
@@ -158,6 +162,21 @@ def spare_releases(home) -> tuple[list[Path], list[Path]]:
         if out:
             dirty.append(path)
     return spare, dirty
+
+def held_release_names(home) -> set[str]:
+    """Release directories kept live only for an asynchronous review.
+
+    ``spare_releases`` protects these too, so a tree over the ceiling can have no dirty spare
+    and still refuse every prune. Naming the hold separately keeps the RED reason pointing at
+    the review that owns it: a retry rung scheduled days out is a wait, not a missing patch.
+    An unreadable review ledger returns an empty set, as the prune protects nothing partially.
+    """
+    home = Path(home)
+    try:
+        protect = _pending_review_release_names(home)
+    except (OSError, ValueError, TypeError):
+        return set()
+    return {name for name in protect if (home / "releases" / name).is_dir()}
 
 
 def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH, remove=None) -> list[str]:
