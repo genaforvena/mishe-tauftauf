@@ -3112,19 +3112,34 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             cut_at = max(r.rfind(";", 0, 118), r.rfind(",", 0, 118))
             rows[i] = (r[:cut_at + 1] if cut_at > 40 else r[:117].rstrip()) + " …"
             break
-    # OUTAGES: keep header + newest 3 episodes + span note; the list is unbounded.
+    # OUTAGES: the list is unbounded and the newest episodes and the span note
+    # are what a reader looks for, so the oldest episodes go first, one at a
+    # time, until the frame fits; a named note replaces them.
     while len(rows) > max_rows:
         s = next((i for i, r in enumerate(rows) if r.startswith("  OUTAGES")), None)
         e = next((i for i, r in enumerate(rows) if i > s and r.startswith("  WI-FI ")) ) if s is not None else None
-        # Need at least 7 rows in the span: header + 3 kept + note + span-note
-        # + WI-FI keeps the replacement strictly shorter (no-progress guard).
-        if s is None or e is None or e - s <= 6:
+        # Keep header, the named note when present, and the span note.
+        if s is None or e is None or e - s <= 3:
             break
         before = len(rows)
-        rows = (rows[:s + 4]
+        kept = rows[s + 1:e]
+        span = kept[-1] if kept and kept[-1].startswith("  (over the last") else None
+        note = kept[0] if kept and kept[0].startswith("  ... older outage") else None
+        episodes = [r for r in kept if r is not span and r is not note]
+        # The newest episode always stays: it is the one a reader is asking about.
+        if len(episodes) <= 1:
+            break
+        # Drop the oldest episode; the note costs one row the first time.
+        episodes = episodes[1:]
+        rows = (rows[:s + 1]
                 + ["  ... older outage episodes cut to fit the pane"]
-                + rows[e - 1:])
-        if len(rows) >= before:
+                + episodes
+                + ([span] if span else [])
+                + rows[e:])
+        # The first cut trades an episode for the note (net zero) but still
+        # shortens the list a reader sees; once the note exists every cut must
+        # shorten the frame, or the loop would never end.
+        if note and len(rows) >= before:
             break
     # RECORDED 5-MIN .. DEVICE PING detail (client trends, frozen counters,
     # per-device trends/rhythm): the expendable middle. Keep WI-FI, WI-FI RADIO /
@@ -3156,6 +3171,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     wifi_at = next((i for i, r in enumerate(rows) if r.startswith("  WI-FI ")), None)
     if wifi_at is not None:
         head_n = wifi_at + 3  # WI-FI row(s) + next line; cut starts below it
+        # WI-FI RADIO / QUALITY overflow onto indented rows (5 GHz, temperature):
+        # a band whose row was cut would look calm only because it was dropped.
+        while (head_n < len(rows) and rows[head_n].startswith(" " * 16)
+               and rows[head_n].strip() and rows[head_n - 1].startswith(("  WI-FI ", " " * 16))):
+            head_n += 1
     else:
         head_n = max(1, max_rows - 1 - len(tail))
     head = rows[:head_n]

@@ -1880,3 +1880,43 @@ def test_fit_pane_wraps_and_names_the_cut():
     assert rows[0] == "  HOME INTERNET: OK"
     assert rows[-1] == "  note: closing line"
     assert any("cut to fit the pane" in l for l in rows), rows
+
+
+def _overfull_with_outages(n=40):
+    episodes = ["  DOWN 12-%02d 09:35Z to 09:45Z (10 min)" % (i + 1) for i in range(n)]
+    span = "  (over the last 1440 probes in 3.5 days)"
+    return (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)"]
+            + episodes + [span]
+            + ["  WI-FI         8 clients; read 1 s ago"]
+            + ["  WI-FI RADIO   2.4 GHz ch 13; read 1 s ago",
+               "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; received garbled 40% last hour",
+               "                 5 GHz 10.0% of attempts failed; driver's error rate 0.8%",
+               "                 radio 59 C; read 1 s ago"]
+            + ["  VPN           sing-box running", "  note: closing line"])
+
+
+def test_fit_pane_keeps_the_span_note_not_the_oldest_outages():
+    # Live 2026-12-12 10:50Z: the cut kept the four oldest episodes and dropped
+    # the span note; a reader asking "how bad lately?" got the oldest history.
+    rows = view._fit_pane(_overfull_with_outages())
+    assert len(rows) <= view.PANE_ROWS, rows
+    assert any("older outage episodes cut" in r for r in rows), rows
+    assert any(r.startswith("  (over the last") for r in rows), rows
+
+
+def test_fit_pane_keeps_the_newest_outage_episode():
+    rows = view._fit_pane(_overfull_with_outages())
+    episodes = [r for r in rows if r.startswith("  DOWN ")]
+    assert episodes, rows
+    # The newest episode is the last in input order; the oldest ones go first.
+    assert episodes[-1] == "  DOWN 12-40 09:35Z to 09:45Z (10 min)", rows
+    assert "  DOWN 12-01 09:35Z to 09:45Z (10 min)" not in rows, rows
+
+
+def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
+    # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
+    # stayed, so a band could look calm simply because its row was dropped.
+    rows = view._fit_pane(_overfull_with_outages(20))
+    joined = "\n".join(rows)
+    assert "WI-FI QUALITY" in joined, rows
+    assert "5 GHz 10.0% of attempts failed" in joined, rows

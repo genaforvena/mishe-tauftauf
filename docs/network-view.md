@@ -560,6 +560,15 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 
 - Signal values are one sample per 5 minutes. A single strong reading is not a finding; it
   becomes one only when it repeats over a day.
+- The frame is fitted to the 41-row pane (`_fit_pane`). Long lines wrap onto indented rows; when
+  rows overflow, the expendable detail is cut in a fixed order and each cut is named in the pane.
+  Two things are never silently dropped: the OUTAGES list loses its oldest episodes first, one at
+  a time, and always keeps the newest episode and the span note (on 2026-12-12 10:50Z the cut kept
+  the four oldest episodes and dropped the span note, exactly backwards); and the WI-FI block keeps
+  the indented continuation rows of `WI-FI RADIO` / `WI-FI QUALITY` (the 5 GHz band and the radio
+  temperature), because a band whose row was cut would look calm only because it was dropped. The
+  DEVICE PING day trend and hour rhythm, the recorded-clients detail and the router-load line go
+  first.
 - The view redraws every 10 s and reloads its own edited files. A redraw that raises keeps the
   window: it prints `WINDOW ERROR <type>: <message>` and says that nothing in the pane is a reading
   until the error clears, so a partly edited or buggy view is visibly broken instead of making the
