@@ -18,6 +18,12 @@ the hold with `mishe hold off`.
   in the clone (Python 3.11+ reads TOML from the standard library).
 - A Rust toolchain (`cargo` via rustup): step 2 builds the Rust components the
   site's readers need, each on the version pinned in its `rust/*/rust-toolchain.toml`.
+  This is a hard prerequisite, not an optional extra: there is no prebuilt
+  download to fall back on, and without `cargo` the install script in step 2
+  cannot run at all. Install rustup first on a machine that has none (the
+  script itself says so and exits 1: `cargo not found; install rustup`).
+  A sandbox or image with no cargo cannot finish step 2, and the steps below
+  that read or write the shared message log fail until it is installed.
 - At least one coding agent with a usable credential: **`claude`** (Claude Code), **`omp`** (oh-my-pi, a
   coding-agent CLI that runs many model providers), **`codex`** (the `codex` CLI's own login), or **`qwen`**
   (Qwen Code).
@@ -50,6 +56,13 @@ the selected site's `bin/` directory.
 (the programs that read each producer's stored reading) are Rust binaries. Each one refuses to run
 (it *fails closed*: it stops rather than guesses) until the install script has put it in the site's `bin/`
 with a checksum record (its sha256 hash, a fingerprint of the exact file).
+
+That includes the very first message. `mishe wall dm` in step 5 appends to the
+*tape*, and appending frames the existing tape through `mishe-tape` before it
+writes, so on a site where step 2 never installed the binaries it fails closed
+(exit 2, `mishe-tape install missing or unreadable: ... bin/mishe-tape.install.json`)
+and sends nothing. The refusal is the design, not a missing Python fallback:
+run step 2 (which needs cargo, above) and the same command works.
 
 The site (`SITE_HOME`, the directory `$MISHE_SEED_HOME` points to) holds everything
 local (walls, signals, chat, wake files) and is never committed. A *wall* is a role's
@@ -239,6 +252,12 @@ RED or UNKNOWN verdict). To create work by hand, for example:
 ```sh
 mishe wall dm --source operator --to genome --text "Please read the README and tell me what is unclear."
 ```
+
+This is the first command in the guide that writes the tape, so it is the first
+one that needs step 2's binaries: without an installed `mishe-tape` it exits 2
+with `mishe-tape install missing or unreadable` and sends nothing (the
+fail-closed behaviour described in step 2). If you see that error, install the
+Rust components first — which needs `cargo` — then re-run it.
 
 That touches genome's inbox (the mail file that role is triggered by); its path unit starts one wake. Watch it:
 
