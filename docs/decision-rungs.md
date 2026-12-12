@@ -136,9 +136,11 @@ rise with confidence. The bands are 0.7–0.8: 84 rows, 0.12; 0.8–0.9: 119 row
 0.13; exactly 1.0: 51 rows, 0.16. A five-band chi-square is 1.8 on four degrees of freedom, and the low half (below 0.9) does not differ from the
 high half (0.14 against 0.16).
 The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
-same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,663 aged
-ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control stays 0.91 in
-every band. `dispatch-path` rows are followed 0.291 (158 rows) overall, but within the three-or-more-path stratum
+same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,671 aged
+ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control — any later
+commit within 72 h touching a shared path (`same_commit_measure` in `commit_risk_outcomes.py`) — stays near
+0.91 in every band (0.886-0.941 across the five confidence bands; 0.915 overall).
+`dispatch-path` rows are followed 0.291 (158 rows) overall, but within the three-or-more-path stratum
 0.35 against 0.19 for the rest (z-score 3.4, the rate difference in standard-error units),
 and within the two-path stratum 0.19 against 0.09 (z-score 2.3), below the
 6.1 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
@@ -146,8 +148,10 @@ flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
 whether a path rule or the model chose the label. Because the fix/revert proxy counts a later fix on the same paths, it needs a control:
-`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit touches the same paths. Measured 2026-12-12 on the
-2,663 aged rows: 0.914 have one (0.82-0.96 per `source:label` group), so the control is nearly universal and cannot separate labels by itself.
+`src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit within 72 h touches the same paths
+(`same_commit_measure`; the unrestricted any-time, either-direction share among scored rows is 0.992 and is not
+this control). Measured 2026-12-12 on the
+2,671 aged rows: 0.915 have one (0.82-0.96 per `source:label` group), so the control is nearly universal and cannot separate labels by itself.
 The 349 `followed` rows are not themselves fixes: only 18 carry a fix or revert subject (the 2026-12-11 reading of 318 of 318 counted the matched
 fix commit, not the row's own commit). They also come from only 30 distinct fix commits: one `fix: settle yielded wakes after engine timeout` is the
 match for 62 rows and a pin-delivery fix for 57, so the fix rate counts a few broad fixes many times rather than
