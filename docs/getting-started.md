@@ -87,10 +87,11 @@ reported model when available; otherwise it shows the configured engine and mode
 view is read-only and does not start a wake.
 
 `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`) shows the current plant
-view, including the role's wall, signals, unread messages and next due work. It is not the
-dossier sent to the model. The dossier is assembled when a wake starts and passed to its
-engine on stdin; there is no CLI command to print that exact packet. Use the view to inspect
-the role's current state, and read its charter and wall when you need their full text.
+view, including the role's wall, signals, unread messages and next due work. If a task asks
+what a role such as `gardener` would be told if it woke now, inspect that current view with
+`mishe view gardener`. It is not the exact dossier sent to the model: the dossier is assembled
+when a wake starts and passed to its engine on stdin, and there is no CLI command to print
+that exact packet. Read the role's charter and wall when you need their full text.
 
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
 copies no credential into an engine store. A plant runs it only where its own
