@@ -117,6 +117,12 @@ boot-guard hold survive both and resume only through `hold off`.
   mishe signal run gardener-weeds --red-codes 1 -- /absolute/path/weeds-check.sh
   ```
 
+  `--subscribers` lists the roles woken by the signal, comma-separated; re-registering
+  replaces the list rather than adding to it, and a subscriber with no charter yet gets
+  no wake until you create it and run `mishe sync`. To check who subscribes, run
+  `mishe view ROLE` and read its `Signals` section: `mishe signal show NAME` prints only
+  the reading, not the subscribers.
+
   By default, a producer exit of 0 means GREEN and 2 means RED; `--red-codes` can
   declare a different RED exit, as in the example. An exit not listed under RED,
   GREEN or `unknown_codes` (a crash, an undeclared code, a missing binary, a timeout)
