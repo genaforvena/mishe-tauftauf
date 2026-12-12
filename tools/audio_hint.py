@@ -344,6 +344,18 @@ def emit(site: Path, row: dict) -> None:
     print(line)
 
 
+def watcher_script(site: Path) -> Path:
+    """The call watcher to chain: the pinned runtime/current copy when it exists, else the
+    sibling next to this file. A resident listener keeps running from the release it started
+    in, and that release can be pruned while it lives (call-watcher.log, Dec 2026: chained
+    passes died opening a pruned release's household_call_watcher.py); the current pin always
+    resolves. The same file name is used either way."""
+    pinned = site / "runtime" / "current" / "tools" / "household_call_watcher.py"
+    if pinned.is_file():
+        return pinned
+    return Path(__file__).resolve().parent / "household_call_watcher.py"
+
+
 def chain_call_watcher(site: Path) -> None:
     """After each window, start one call-watcher pass (household_call_watcher.py once) so a
     call is answered within one window. The pass is detached: the window never waits on a
@@ -353,7 +365,7 @@ def chain_call_watcher(site: Path) -> None:
         log = out_dir(site) / "call-watcher.log"
         with log.open("ab") as fh:
             subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve().parent / "household_call_watcher.py"),
+                [sys.executable, str(watcher_script(site)),
                  "once", "--site", str(site)],
                 stdin=subprocess.DEVNULL, stdout=fh, stderr=fh, start_new_session=True, close_fds=True)
     except (OSError, ValueError) as exc:

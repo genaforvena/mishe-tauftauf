@@ -151,6 +151,31 @@ def test_window_chains_one_detached_call_watcher_pass(tmp_path, monkeypatch):
     assert argv[1].endswith("household_call_watcher.py") and argv[2:] == ["once", "--site", str(site)]
     assert kw["start_new_session"] is True and kw["stdin"] is not None
 
+def test_chain_prefers_current_pin_over_pruned_release(tmp_path, monkeypatch):
+    # regression (Dec 2026): a resident listener in a pruned release chained passes that died
+    # opening the dead release's watcher; the chain must resolve via runtime/current.
+    ah = load()
+    site = tmp_path
+    (site / "spatial" / "work" / "household").mkdir(parents=True)
+    pinned = site / "runtime" / "current" / "tools"
+    pinned.mkdir(parents=True)
+    (pinned / "household_call_watcher.py").write_text("# pinned\n")
+    launched = []
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            launched.append(argv)
+
+    monkeypatch.setattr(ah.subprocess, "Popen", FakePopen)
+    ah.chain_call_watcher(site)
+    assert launched[0][1] == str(pinned / "household_call_watcher.py")
+
+
+def test_watcher_script_falls_back_to_sibling(tmp_path):
+    ah = load()
+    assert ah.watcher_script(tmp_path).name == "household_call_watcher.py"
+    assert ah.watcher_script(tmp_path).is_file()
+
 
 def test_chain_failure_never_raises_into_the_listener(tmp_path, monkeypatch, capsys):
     ah = load()
