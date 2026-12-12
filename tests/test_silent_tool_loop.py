@@ -36,14 +36,14 @@ def test_one_tool_call_repeated_across_records_counts_once(tmp_path):
         for kind in ("message_start", "message_end", "turn_end"):
             records.append({"type": kind, "message": {"role": "assistant", "content": [block]}})
     _write(p, records)
-    calls, _, _ = stl.trailing_loop(str(p))
+    calls, _, _, _ = stl.trailing_loop(str(p))
     assert calls == 42
 
 
 def test_a_call_without_an_id_still_counts(tmp_path):
     p = tmp_path / "s.jsonl"
     _write(p, [_assistant([_call()]) for _ in range(3)])
-    calls, _, _ = stl.trailing_loop(str(p))
+    calls, _, _, _ = stl.trailing_loop(str(p))
     assert calls == 3
 
 
@@ -57,7 +57,7 @@ def test_trailing_loop_counts_calls_since_last_prose(tmp_path):
     records.append(_assistant([_text("conclusion")]))
     records += [_assistant([_call()]) for _ in range(5)]
     _write(p, records)
-    calls, quiet_s, _ = stl.trailing_loop(str(p))
+    calls, quiet_s, _, _ = stl.trailing_loop(str(p))
     assert calls == 5
     assert quiet_s is None  # no timestamps in this fixture
 
@@ -65,7 +65,7 @@ def test_trailing_loop_counts_calls_since_last_prose(tmp_path):
 def test_prose_resets_the_loop(tmp_path):
     p = tmp_path / "s.jsonl"
     _write(p, [_assistant([_call()]) for _ in range(70)] + [_assistant([_text()])])
-    calls, _, _ = stl.trailing_loop(str(p))
+    calls, _, _, _ = stl.trailing_loop(str(p))
     assert calls == 0
 
 
@@ -167,3 +167,46 @@ def test_file_mode_reads_a_stream(tmp_path):
     assert stl.main(["home", "--file", str(p)]) == 1
     _write(p, [_assistant([_text()])])
     assert stl.main(["home", "--file", str(p)]) == 0
+
+
+def _distinct_calls(n):
+    return [_assistant([{"type": "toolCall", "id": f"c{i}", "name": "bash",
+                         "arguments": {"command": f"echo {i}"}}]) for i in range(n)]
+
+
+def test_a_repeated_call_is_a_loop_even_below_the_call_threshold(tmp_path):
+    # Measured 2026-12-12: real loops repeat one exact call (`true` x100); the
+    # call count alone missed them when they were short or interleaved with
+    # other work. 25 calls, 20 of them identical, must read RED.
+    p = tmp_path / "s.jsonl"
+
+    def _loop(n):
+        # A loop reissues the same command under a fresh id each time.
+        return _assistant([{"type": "toolCall", "id": f"loop-{n}", "name": "bash",
+                            "arguments": {"command": "true"}}])
+
+    _write(p, _distinct_calls(5) + [_loop(n) for n in range(20)])
+    calls, _, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 25
+    assert max_repeat == 20
+    assert stl.main(["home", "--file", str(p)]) == 1
+
+
+def test_many_distinct_calls_are_not_a_loop(tmp_path):
+    # A long wake doing real work is many calls, each once; it must stay GREEN
+    # below the quiet-time threshold even past the old count tolerance.
+    p = tmp_path / "s.jsonl"
+    _write(p, _distinct_calls(200))
+    calls, _, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 200
+    assert max_repeat == 1
+
+
+def test_prose_resets_the_repeat_count(tmp_path):
+    p = tmp_path / "s.jsonl"
+    loop = _assistant([{"type": "toolCall", "id": "loop", "name": "bash",
+                        "arguments": {"command": "true"}}])
+    _write(p, [loop for _ in range(30)] + [_assistant([_text("done")])])
+    calls, _, max_repeat, _ = stl.trailing_loop(str(p))
+    assert calls == 0
+    assert max_repeat == 0

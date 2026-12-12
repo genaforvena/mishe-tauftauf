@@ -7,7 +7,7 @@ see that after the cut). This check reads the tail of each wake's engine stream
 (``wakes/<wake>.prompt.out.jsonl``) and reports a wake whose trailing run of
 tool calls has no prose and no yield receipt.
 
-Usage: silent-tool-loop.py HOME [--min-calls N] [--min-quiet-s S] [--window-s W]
+Usage: silent-tool-loop.py HOME [--min-calls N] [--min-quiet-s S] [--min-repeats N] [--window-s W]
 Exit 0 GREEN (no loop), 1 RED (loop found), 2 UNKNOWN (cannot read).
 """
 import argparse
@@ -19,6 +19,13 @@ import sys
 import time
 
 MIN_CALLS = 60
+# A loop is the same exact call repeated. Measured 2026-12-12 over 1628
+# retained streams with tool records: the max multiplicity of one exact
+# (tool, args) call was 1 in 1095 streams, 2 in 391, 3-9 in ~130 and >=10 in 8.
+# Every >=10 stream was a real loop (`true` x100, `sed -i` x80); the highest
+# yielded wake was 13, so 20 leaves margin above ordinary repeated work
+# (rerunning one pytest command, re-reading one file).
+MIN_REPEATS = 20
 MIN_QUIET_S = 600
 # In flight means the engine stream is still being written. A silent tool loop
 # writes on every tool call, so a stream untouched for 5 min has already ended
@@ -80,10 +87,12 @@ def _ts(value):
 
 
 def trailing_loop(path):
-    """Return (calls, quiet_s, last_ts) for the run of tool calls since the last prose.
+    """Return (calls, quiet_s, max_repeat, last_ts) for the run of tool calls since the last prose.
 
     ``calls`` counts assistant tool calls after the last assistant text block;
-    ``quiet_s`` is the age of the oldest of them when a timestamp is present.
+    ``quiet_s`` is the age of the oldest of them when a timestamp is present;
+    ``max_repeat`` is the highest multiplicity of one exact (tool, arguments)
+    call in that run.
 
     One tool call appears in several stream records: OMP repeats the same block
     (same ``id``) in ``message_start``, ``message_end`` and ``turn_end``. Counting
@@ -91,11 +100,16 @@ def trailing_loop(path):
     wake-field-review-1796793420245825637, which the 7fd9252b review examined),
     turning the 60-call threshold into a 20-call one. Each block ``id`` counts
     once; a block without an id still counts, since only a repeat is dropped.
+    ``max_repeat`` keys on the call itself, not the id: a loop reissues the same
+    command under a new id, while OMP's duplicates share one id and are already
+    skipped.
     """
     calls = 0
     first_call_ts = None
     last_ts = None
     seen = set()
+    repeats = {}
+    max_repeat = 0
     for rec in _tail_lines(path):
         msg = rec.get("message") if isinstance(rec, dict) else None
         if not isinstance(msg, dict) or msg.get("role") != "assistant":
@@ -114,11 +128,15 @@ def trailing_loop(path):
                 calls = 0
                 first_call_ts = None
                 seen.clear()
+                repeats.clear()
+                max_repeat = 0
             elif kind in ("toolCall", "tool_use"):
                 if _calls_yield(block):
                     calls = 0
                     first_call_ts = None
                     seen.clear()
+                    repeats.clear()
+                    max_repeat = 0
                     continue
                 call_id = block.get("id")
                 if call_id is not None:
@@ -126,15 +144,26 @@ def trailing_loop(path):
                         continue
                     seen.add(call_id)
                 calls += 1
+                key = (block.get("name"), json.dumps(block.get("arguments"), sort_keys=True))
+                repeats[key] = repeats.get(key, 0) + 1
+                max_repeat = max(max_repeat, repeats[key])
                 if first_call_ts is None:
                     first_call_ts = ts
     quiet_s = None
     if first_call_ts is not None and last_ts is not None:
         quiet_s = max(0.0, last_ts - first_call_ts)
-    return calls, quiet_s, last_ts
+    return calls, quiet_s, max_repeat, last_ts
 
 
-def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S, window_s=WINDOW_S):
+def _is_loop(calls, quiet_s, max_repeat, min_calls, min_quiet_s, min_repeats):
+    """A loop is many calls, or the same call repeated many times."""
+    if max_repeat >= min_repeats:
+        return True
+    return calls >= min_calls and (quiet_s is None or quiet_s >= min_quiet_s)
+
+
+def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S,
+         min_repeats=MIN_REPEATS, window_s=WINDOW_S):
     """Return (state, findings, unreadable). Findings are dicts per in-flight wake."""
     now = time.time() if now is None else now
     wakes_dir = os.path.join(home, "wakes")
@@ -150,12 +179,13 @@ def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S, window_s=
         if os.path.exists(os.path.join(wakes_dir, base + ".yield.json")):
             continue
         try:
-            calls, quiet_s, _ = trailing_loop(path)
+            calls, quiet_s, max_repeat, _ = trailing_loop(path)
         except OSError as exc:
             unreadable.append(f"{base}: {exc}")
             continue
-        if calls >= min_calls and (quiet_s is None or quiet_s >= min_quiet_s):
-            findings.append({"wake": base, "calls": calls, "quiet_s": quiet_s})
+        if _is_loop(calls, quiet_s, max_repeat, min_calls, min_quiet_s, min_repeats):
+            findings.append({"wake": base, "calls": calls, "quiet_s": quiet_s,
+                             "max_repeat": max_repeat})
     if unreadable and not findings:
         return "UNKNOWN", findings, unreadable
     return ("RED" if findings else "GREEN"), findings, unreadable
@@ -166,25 +196,29 @@ def main(argv=None):
     ap.add_argument("home")
     ap.add_argument("--min-calls", type=int, default=MIN_CALLS)
     ap.add_argument("--min-quiet-s", type=float, default=MIN_QUIET_S)
+    ap.add_argument("--min-repeats", type=int, default=MIN_REPEATS)
     ap.add_argument("--window-s", type=float, default=WINDOW_S)
     ap.add_argument("--file", help="scan one stream file instead of the home's wakes")
     a = ap.parse_args(argv)
     if a.file:
         try:
-            calls, quiet_s, _ = trailing_loop(a.file)
+            calls, quiet_s, max_repeat, _ = trailing_loop(a.file)
         except OSError as exc:
             # A missing or unreadable stream is UNKNOWN (exit 2), never RED: exit 1
             # is the producer contract's "loop found" code, and an uncaught
             # FileNotFoundError exited 1 for a path that was simply wrong.
             print(f"silent-tool-loop: UNKNOWN cannot read {a.file}: {exc}")
             return 2
-        bad = calls >= a.min_calls and (quiet_s is None or quiet_s >= a.min_quiet_s)
-        print(f"silent-tool-loop: {'RED' if bad else 'GREEN'} calls={calls} quiet_s={quiet_s}")
+        bad = _is_loop(calls, quiet_s, max_repeat, a.min_calls, a.min_quiet_s, a.min_repeats)
+        print(f"silent-tool-loop: {'RED' if bad else 'GREEN'} calls={calls} "
+              f"quiet_s={quiet_s} max_repeat={max_repeat}")
         return 1 if bad else 0
     state, findings, unreadable = scan(a.home, min_calls=a.min_calls,
-                                       min_quiet_s=a.min_quiet_s, window_s=a.window_s)
+                                       min_quiet_s=a.min_quiet_s,
+                                       min_repeats=a.min_repeats, window_s=a.window_s)
     if state == "RED":
-        parts = [f"{f['wake']} {f['calls']} tool calls, no prose for {f['quiet_s'] or 'unknown'}s"
+        parts = [f"{f['wake']} {f['calls']} tool calls, no prose for {f['quiet_s'] or 'unknown'}s, "
+                 f"one call repeated {f['max_repeat']}x"
                  for f in findings]
         print("silent-tool-loop: RED " + "; ".join(parts))
         return 1
