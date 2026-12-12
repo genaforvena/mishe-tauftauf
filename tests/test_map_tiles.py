@@ -2244,6 +2244,25 @@ def test_vantage_coverage_is_time_weighted_over_the_last_hour(tmp_path):
     assert mt._fresh_coverage([], 330, t) is None
 
 
+def test_vantage_freshness_names_the_gap_after_skipped_polls(tmp_path):
+    # 2026-12-12 18:40Z live: the router skipped 18:30-18:39Z on its own read limit. The newest
+    # poll had no age, so the line said bare UNKNOWN beside "82% last hour, median 2 min" -- a
+    # reader could not tell a skipped poll from a dead vantage. Past two polls the gap is named.
+    t = NOW.timestamp()
+    rows = [_rssi_row(t - 1500, 30, 100)]
+    for k in range(4):
+        row = _rssi_row(t - 1200 + 300 * k, 30, None)
+        rows.append(row)
+    _write_rssi_history(tmp_path, rows)
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    # the last usable poll's source is t-1600 (row t-1500 with age 100), 26 min before NOW
+    assert "router-station UNKNOWN; no poll for 26 min (330s bound)" in line
+    # One failed poll right after a usable one is the ordinary race: keep the short word.
+    rows = [_rssi_row(t - 60, 30, 100), _rssi_row(t - 30, 30, None)]
+    _write_rssi_history(tmp_path, rows)
+    assert "router-station UNKNOWN (330s bound)" in mt.vantage_freshness_clause(str(tmp_path), NOW)
+
+
 def test_vantage_freshness_clause_fails_closed(tmp_path):
     assert mt.vantage_freshness_clause(str(tmp_path / "absent"), NOW) == \
         "rssi vantages UNKNOWN (rssi-history unreadable)"

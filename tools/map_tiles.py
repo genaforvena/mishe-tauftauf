@@ -372,6 +372,7 @@ def _gap_text(seconds):
     return "%.1fd" % (seconds / 86400)
 
 RSSI_FRESH_S = {"redmi10": 60, "router-station": 330}  # each vantage's own staleness bound, as its reader applies it
+RSSI_ROUTER_POLL_S = 336  # measured median row gap of the router's RSSI polls (5.6 min); a cadence, not a bound
 RSSI_COVERAGE_WINDOW_S = 3600  # trailing hour for the time-weighted fresh-coverage share
 
 def _fresh_coverage(sources, bound_s, now_s, window_s=RSSI_COVERAGE_WINDOW_S):
@@ -412,7 +413,7 @@ def vantage_freshness_clause(site, now, window_s=None):
 
     Each share carries the bound it was counted against: the phone row's own
     bound is RSSI_FRESH_S["redmi10"], and the router-station row is polled about
-    every RSSI_POLL_S seconds, so it is judged by the router bound, not the phone's.
+    every RSSI_ROUTER_POLL_S seconds, so it is judged by the router bound, not the phone's.
     That bound is under two polls, so a healthy router poll is often already over
     it: the fresh share alone mostly measures that race. Each share therefore also
     carries the median age of its numeric rows, so the typical age is read beside
@@ -483,9 +484,7 @@ def vantage_freshness_clause(site, now, window_s=None):
         else:
             bound = RSSI_FRESH_S[v]
             newest = latest.get(v)
-            if newest is None or not _num(newest[1]):
-                current = "UNKNOWN"
-            else:
+            if newest is not None and _num(newest[1]):
                 age = max(0, newest[1] + now_s - newest[0])
                 if age < bound:
                     current = "current %.0fs" % age
@@ -493,6 +492,18 @@ def vantage_freshness_clause(site, now, window_s=None):
                     current = "stale %.0fs" % age
                 else:
                     current = "stale %.1fh" % (age / 3600)
+            elif newest is not None:
+                # The newest poll is unusable (no age) and a bare UNKNOWN reads as a lull: 2026-12-12
+                # 18:40Z, the router skipped 18:30-18:39Z on its own read limit while the hour stayed
+                # 82% covered with a 2-min median. Past two poll intervals (the row gap is ~5.6 min)
+                # name how long ago the last usable poll was; a single failed poll stays short.
+                srcs = sources.get(v) or ()
+                last = max(srcs) if srcs else None
+                gap = now_s - last if last is not None else None
+                current = ("UNKNOWN; no poll for %s" % _age_text(gap)
+                           if gap is not None and gap >= 2 * RSSI_ROUTER_POLL_S else "UNKNOWN")
+            else:
+                current = "UNKNOWN"
             total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
                 parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no age)"
