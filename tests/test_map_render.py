@@ -394,7 +394,7 @@ def test_rssi_same_value_for_every_label_is_named_not_a_failed_test(tmp_path):
     text = state["rssi"]["text"]
     assert state["rssi"]["state"] == "fresh"
     assert "all 3 labels -60 dBm, no room spread" in text
-    assert "0/3 correct" in text
+    assert "leave-one-out 0/3, majority" in text
     assert "not a room claim" in text
 
 

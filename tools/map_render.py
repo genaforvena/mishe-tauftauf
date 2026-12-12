@@ -406,7 +406,7 @@ def rssi_evidence():
     except (Exception, SystemExit) as exc:  # a failed helper is UNKNOWN, never a guess
         return {"state": "UNKNOWN", "text": "rssi (Redmi10): UNKNOWN, fingerprint failed (%s)" % type(exc).__name__}
     loo = doc.get("loo") or {}
-    loo_txt = "leave-one-out %s/%s correct, majority baseline %s" % (
+    loo_txt = "leave-one-out %s/%s, majority %s" % (
         loo.get("correct"), loo.get("n"), loo.get("majority_baseline_accuracy"))
     labels = doc.get("labels") or {}
     same = labels.get("all_equal_dbm")

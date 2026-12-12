@@ -2373,6 +2373,41 @@ def test_frame_keeps_bedroom_attempt_line_above_the_cut():
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
 
+def test_frame_keeps_full_vantages_tail_when_attempt_line_shows():
+    # Live 2026-12-12 17:08Z: the attempt line showed (1 row) but the
+    # 3-row vantages line was truncated to 2 rows -- its last clause
+    # "(median 2 min; 97% last hour)" fell below the cut, so a reader
+    # saw the router was current but not how fresh it had been all hour.
+    # The fix shortens the core RSSI leave-one-out suffix by one wrapped
+    # row (map_render "correct, majority baseline" -> ", majority"),
+    # freeing budget 4: attempt 1 + full vantages 3. Pin the tail, not
+    # just the vantages head: a head-only check passes while truncated.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.5 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": ("rssi (Redmi10): UNKNOWN, redmi10 stale: newest RSSI row is "
+        "249995.4 s old after the 23.7 s phone clock lag (stale > 60 s); "
+        "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale (69.5h ago) (< 60s bound); fresh at poll in 38% of 4274 rows (median 7 h; 0% last hour); router-station current (309s ago) (< 330s bound); fresh at poll in 92% of 4274 rows (143 rows with no age) (median 2 min; 97% last hour)")
+    model["status"].append("latest bedroom camera attempt 4 min ago: image captured")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any(l.startswith("rssi vantages:") for l in lines), lines
+    assert any("97% last hour" in l for l in lines), lines
+    assert any(l.startswith("phone Note3 body app silent") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+
 
 def test_derived_cut_note_names_every_section_without_clipping():
     # Live 13:28Z: the note read "... audio, outage" -- clipped at MAX_WIDTH,
