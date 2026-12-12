@@ -1199,6 +1199,27 @@ def test_dv_binding_unreadable_record_keeps_detected_unbound(tmp_path):
     assert result["unbound"] == 1
 
 
+def test_ledger_readings_share_one_patch_store_read(tmp_path, monkeypatch):
+    """sample() reads the patch store once: both ledger readings use the same projection."""
+    home = tmp_path / "site"
+    _write_patch(home, "a.json", {"phase": "applied", "delivery_verified": True,
+                                 "verification": {"command": "x", "exit": 0}})
+    reads = []
+    original = discovery._patch_records
+
+    def counting(home_path):
+        reads.append(home_path)
+        return original(home_path)
+
+    monkeypatch.setattr(discovery, "_patch_records", counting)
+    shared = discovery._patch_records(home)
+    invariant = discovery._ledger_delivery_invariant(home, shared)
+    binding = discovery._ledger_dv_binding(home, shared)
+    assert reads == [home]
+    assert invariant["records"] == binding["records"] == 1
+    assert invariant["bool_dv"] == binding["bool_dv"] == 1
+
+
 def _write_pin(home: Path, sha: str, *, source: object = "auto") -> None:
     """Write a runtime pin; ``source`` ``auto`` creates a present release dir,
     a string is written as named (existing or not), and ``None`` omits it."""

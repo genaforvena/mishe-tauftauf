@@ -1712,7 +1712,7 @@ def _patch_records(home: Path) -> tuple[list[dict], list[str]]:
     return records, unreadable
 
 
-def _ledger_delivery_invariant(home: Path) -> dict:
+def _ledger_delivery_invariant(home: Path, records: tuple[list[dict], list[str]] | None = None) -> dict:
     """Flag boolean ``delivery_verified`` on a phase that is not a delivery outcome.
 
     The 38917 revival trigger's mechanical branch, monitored continuously: a
@@ -1729,8 +1729,10 @@ def _ledger_delivery_invariant(home: Path) -> dict:
     carries violations found in the readable records (a trailing
     ``violations=<phase>:<count>`` segment): a collapse co-occurring with a
     torn record must not be dropped just because coverage is incomplete.
+    ``records`` is an already-projected store read shared with the dv-binding
+    reading, so the 743 MB patch store is opened once per scan; ``None`` reads it.
     """
-    records, unreadable = _patch_records(home)
+    records, unreadable = records if records is not None else _patch_records(home)
     bool_dv = [r for r in records if isinstance(r.get("delivery_verified"), bool)]
     violations: dict[str, int] = {}
     for record in bool_dv:
@@ -1763,7 +1765,8 @@ def _ledger_delivery_invariant(home: Path) -> dict:
             "sample": sample, "records": len(records),
             "bool_dv": len(bool_dv), "violations": violations, "kind": "read"}
 
-def _ledger_dv_binding(home: Path) -> dict:
+
+def _ledger_dv_binding(home: Path, records: tuple[list[dict], list[str]] | None = None) -> dict:
     """Flag ``delivery_verified=true`` records that carry no ``verification`` dict.
 
     A boolean ``delivery_verified`` is a claim that bytes moved; the
@@ -1780,8 +1783,9 @@ def _ledger_dv_binding(home: Path) -> dict:
     UNKNOWN rather than a clean bill, so a store-path or format change cannot
     pass as the invariant holding, with an unreadable store appending
     ``unreadable=<file>`` after the tier.
+    ``records`` is the shared projection from the invariant reading; ``None`` reads it.
     """
-    records, unreadable = _patch_records(home)
+    records, unreadable = records if records is not None else _patch_records(home)
     bool_dv = [r for r in records if isinstance(r.get("delivery_verified"), bool)]
     unbound = [r for r in bool_dv
                if r.get("delivery_verified") is True
@@ -7312,10 +7316,12 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(_mind_watch_wait(home))
     observed.append(_seed_settle_result_mix(home))
     report("stage:patch-invariant:start")
-    observed.append(_ledger_delivery_invariant(home))
+    # Both ledger readings project the same 743 MB patch store; one read serves both.
+    patch_records = _patch_records(home)
+    observed.append(_ledger_delivery_invariant(home, patch_records))
     report("stage:patch-invariant:done")
     report("stage:patch-dv-binding:start")
-    observed.append(_ledger_dv_binding(home))
+    observed.append(_ledger_dv_binding(home, patch_records))
     report("stage:patch-dv-binding:done")
     observed.append(evidence_binding)
     report("stage:local-readings:start")
