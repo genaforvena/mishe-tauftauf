@@ -136,6 +136,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     proposed_labels: list[str] = []
     final_labels: list[str] = []
     offers: dict[str, list[int]] = {}
+    offer_confidences: dict[str, list[float]] = {}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -173,6 +174,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             per_offer = offers.setdefault(proposed, [0, 0])
             per_offer[0] += 1
             per_offer[1] += hit
+            if known:
+                offer_confidences.setdefault(proposed, []).append(float(confidence))
 
     newest = max(at for _, at in selected)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
@@ -196,10 +199,18 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                    f"({majority_hits / calibrated:.2f})")
         # Raw agreement hides which offers minds accept: the same total can be one
         # reliable label and one that minds override. Each offer is reported with
-        # its paired count so a weak criteria text is visible, not averaged away.
+        # its paired count so a weak criteria text is visible, not averaged away,
+        # and with the confidence range it was offered at: an offer minds override
+        # only at low confidence argues the threshold is already escalating it
+        # correctly, while a high-confidence override argues the criteria text.
+        def _offer(label: str) -> str:
+            count, hit = offers[label]
+            seen = offer_confidences.get(label)
+            span = "" if not seen else (
+                f" at {min(seen):.2f}" if min(seen) == max(seen) else f" at {min(seen):.2f}-{max(seen):.2f}")
+            return f"{label!r} {hit} of {count} agree{span}"
         detail += "; by offer " + ", ".join(
-            f"{label!r} {hit} of {count} agree"
-            for label, (count, hit) in sorted(offers.items(), key=lambda item: (-item[1][0], item[0])))
+            _offer(label) for label in sorted(offers, key=lambda item: (-offers[item][0], item)))
         if bands:
             low_n, low_hit, high_n, high_hit, band_p = _bands(bands)
             detail += (f"; at the {BAND_CUT:g} cut {low_hit} of {low_n} below agree and "

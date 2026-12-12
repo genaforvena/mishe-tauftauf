@@ -95,6 +95,17 @@ def test_paired_detail_reports_agreement_per_offer(tmp_path):
     assert code == 0
     assert "by offer 'ordinary' 2 of 2 agree, 'routine' 0 of 1 agree" in detail
 
+def test_offer_line_shows_the_confidence_range_it_was_offered_at(tmp_path):
+    # An offer minds override only at low confidence argues the threshold already
+    # escalates it correctly; the range must be visible beside the count.
+    rows = [_escalation(proposed_label="routine", confidence=0.2, final_label="ordinary"),
+            _escalation(proposed_label="routine", confidence=0.6, final_label="ordinary"),
+            _escalation(proposed_label="delivery-path", confidence=0.5, final_label="delivery-path")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "'routine' 0 of 2 agree at 0.20-0.60" in detail
+    assert "'delivery-path' 1 of 1 agree at 0.50" in detail
+
 
 def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     labels = ["ordinary", "routine", "dispatch-path"]
