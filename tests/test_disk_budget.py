@@ -264,3 +264,23 @@ def test_run_prunes_below_byte_ceiling_and_rescans_once(tmp_path, monkeypatch):
     assert removed == [str(home / "releases" / n) for n in names[2:4]]
     assert len(scans) == 2  # one fresh scan after the prune, not scan-prune-rescan
     assert json.loads((home / "samples" / "disk-budget.json").read_text())["at"] == 1000.0
+
+def test_red_names_dirty_spares_when_prune_cannot_remove_them(tmp_path, monkeypatch):
+    # All spare releases dirty (2026-12-12: 13/13 spares refused, RED claimed
+    # "pruned beyond keep=8" so the disposition kept renewing blind). read()
+    # must name the dirty block, not the prune that never happened.
+    home, names = _unreferenced_site(tmp_path)
+    monkeypatch.setattr(release_retention, "live_release_names", lambda h, **k: set())
+    (home / "health").mkdir(exist_ok=True)
+    (home / "health" / "linked-sites.json").write_text(json.dumps({"version": 1, "sites": []}))
+    dirty = names[0]
+    monkeypatch.setattr(disk_budget, "spare_releases",
+                         lambda h: ([home / "releases" / dirty], [home / "releases" / dirty]))
+    monkeypatch.setattr(disk_budget.shutil, "disk_usage",
+                        lambda p: Usage(total=0, used=0, free=100 * GIB))
+    (home / "samples").mkdir(exist_ok=True)
+    (home / "samples" / "disk-budget.json").write_text(
+        json.dumps({"at": 1000.0, "owned": 10 * GIB, "releases": 3 * GIB}))
+    value, reason = disk_budget.read(home, now=1000.0)
+    assert value == "RED"
+    assert "1 dirty spare release(s) beyond keep=8" in reason

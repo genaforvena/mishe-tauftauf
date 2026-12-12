@@ -110,11 +110,51 @@ def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
     if sizes["owned"] > OWNED_LIMIT:
         problems.append(f"owned {sizes['owned'] / GIB:.0f} GiB > {OWNED_LIMIT // GIB} GiB")
     if sizes["releases"] > RELEASES_LIMIT:
-        problems.append(f"releases {sizes['releases'] / GIB:.1f} GiB > {RELEASES_LIMIT // GIB} GiB "
-                        f"(pruned beyond keep={RELEASES_KEEP})")
+        spare, dirty = spare_releases(home)
+        if dirty:
+            detail = (f"{len(dirty)} dirty spare release(s) beyond keep={RELEASES_KEEP}")
+        else:
+            detail = (f"pruned beyond keep={RELEASES_KEEP}")
+        problems.append(f"releases {sizes['releases'] / GIB:.1f} GiB > "
+                        f"{RELEASES_LIMIT // GIB} GiB ({detail})")
     detail = (f"root_free={root_free // GIB}GiB scratch_free={scratch_free // GIB}GiB "
               f"owned={sizes['owned'] // GIB}GiB releases={sizes['releases'] // GIB}GiB")
     return ("RED", "; ".join(problems) + " | " + detail) if problems else ("GREEN", detail)
+
+def spare_releases(home) -> tuple[list[Path], list[Path]]:
+    """(unreferenced beyond keep, dirty subset) — the prune candidates and why they refuse.
+
+    Mirrors prune_releases' protected set so read() can name a dirty block instead of
+    claiming the tree was pruned beyond keep when every spare refuses removal.
+    """
+    from . import release_retention
+    home = Path(home)
+    protect = set()
+    try:
+        protect.add(Path(os.path.realpath(home / "runtime" / "current")).name)
+    except OSError:
+        pass
+    try:
+        registry = read_json(home / "health" / "linked-sites.json")
+    except (OSError, ValueError):
+        return [], []
+    if not isinstance(registry, dict) or registry.get("version") != 1 or not isinstance(registry.get("sites"), list):
+        return [], []
+    rows = [site for site in registry["sites"] if isinstance(site, dict)]
+    protect |= _pending_review_release_names(home)
+    candidates = release_retention.reclaimable_releases(home, protect=protect, registry_rows=rows)
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    spare = list(reversed(candidates[RELEASES_KEEP:]))
+    dirty = []
+    for path in spare:
+        try:
+            out = subprocess.run(["git", "-C", str(path), "status", "--porcelain"],
+                                 capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if out:
+            dirty.append(path)
+    return spare, dirty
 
 
 def prune_releases(home, *, keep: int = RELEASES_KEEP, batch: int = PRUNE_BATCH, remove=None) -> list[str]:
