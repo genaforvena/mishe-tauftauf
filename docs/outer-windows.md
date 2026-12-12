@@ -700,7 +700,8 @@ sensor validity survives the pane cut ahead of the daily-pattern notes (until 20
 12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
 each vantage's latest state and age, then its hourly fresh coverage over the same seven days,
 its fresh-row share, judged against that reader's own staleness bound, and the median age of
-those rows: `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
+those rows — or, when the last hour shows a hole between polls (below), the hole instead:
+`redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
 router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no age), median 2 min`.
 The no-age suffix appears only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
@@ -723,8 +724,13 @@ router-station bound is under two of its polls (about 5.6 min apart, measured on
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
 `92% fresh (330s bound), median 2 min` while also reading `stale 449s`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
 against a bound, the median says how old a typical row is, and the hourly share says how much
-of the last hour the vantage actually answered. A flat phone `UNKNOWN` is often one
-vantage going stale
+of the last hour the vantage actually answered. When that hour is under 90% covered and the
+polls are a regular stream (at least two gaps, the median gap at most two bounds), a long
+uncovered run between polls replaces the median with `hole <run> to <HH:MMZ>`, naming where
+the run ended. Only interior runs count — a gap at either window edge does not, since an empty
+or thin history is not an outage — and the run must be at least 1.5 bounds long. A sparse
+history keeps the median: two rows an hour apart are thinness, not a vantage that went silent
+between polls. A flat phone `UNKNOWN` is often one vantage going stale
 while the other stays fresh, so the clause shows the surviving evidence. A vantage with no rows
 reads `UNKNOWN (no rows)`; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
