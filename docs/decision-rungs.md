@@ -40,8 +40,9 @@ Terms used below:
 
 Rules are added by replay, not by reflex. `checks/system1-rung-candidates.py --repo . --home SITE` proposes an exact-path rule only when an uncovered
 path has decided model rows that all chose one label (three rows by default; `--min-rows 2` shows the two-vote candidates). A candidate is kept only
-when a full-ledger replay with it shows zero System 0 flips, zero stale rows, zero missing commits, no model escape choice counted as agreement, and
-no below-threshold proposal that contradicts the label. A rule names one exact file, never a directory family. The rules in force are the `RULES`
+when a full-ledger replay with it shows zero System 0 flips, zero stale rows, zero missing commits, no model escape choice counted as agreement, no
+below-threshold proposal that contradicts the label, and no vote on that path whose diff is not purely additive (a rule decides by path, so it would
+also label a future removal; see the diff-shape reason below). A rule names one exact file, never a directory family. The rules in force are the `RULES`
 table in `src/mishe_tauftauf/commit_risk_text.py`, which is the authority; the dated replay counts behind each rule are in this file's git history
 (`git log -- docs/decision-rungs.md`), not here.
 
