@@ -97,13 +97,17 @@ only if you need another engine or ordered routes.
 An *engine* is the coding-agent CLI a role's wake runs through (the program and login
 that give it a model). By default a role wakes on `claude` with `claude-haiku-5-5`. To change one, create
 the settings directory, then write `SITE_HOME/engines/ROLE.json` (for example
-`{"engine": "claude", "model": "claude-haiku-5-5"}` or `{"engine": "omp", "model": "..."}`):
+`{"engine": "omp", "model": "opencode-go/subq-savant-1.4-free"}`):
 
 ```sh
 mkdir -p "$MISHE_SEED_HOME/engines"
 ```
 
-Four engines exist: `claude`, `omp`, `codex` and `qwen`.
+Four engines exist: `claude`, `omp`, `codex` and `qwen`. The model name is passed to the
+engine's CLI unchanged, so a typo only fails when the next wake runs. Check what an
+installed engine accepts first: `omp models` (or `omp models find PART`) lists the omp
+catalog, `qwen --list-models` the qwen ones, and `claude --help` / `codex --help` describe
+their `--model` / `-m` flag (a claude alias such as `sonnet` or a model's full name).
 
 To inspect a role's choice, run `mishe view ROLE`. Its header shows the latest routed or
 reported model when available; otherwise it shows the configured engine and model. The

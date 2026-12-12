@@ -96,7 +96,7 @@ boot-guard hold survive both and resume only through `hold off`.
   An OMP config can set its agent directory in `env`:
 
   ```json
-  {"engine": "omp", "model": "...", "env": {"PI_CODING_AGENT_DIR": "..."}}
+  {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free", "env": {"PI_CODING_AGENT_DIR": "..."}}
   ```
 
   The choice applies from the next wake. Four engines exist: `claude`, `omp`, `codex` and `qwen`. `codex`
