@@ -44,3 +44,22 @@ Messages to a role are visible to everyone, not private. The human owner of a pl
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request
 to answer, not a one-way note.
+
+## Writing a charter
+
+A charter is ordinary Markdown, `SITE_HOME/charters/ROLE.md`: any prose works, and nothing
+parses it into fields. A short one is a heading and a paragraph:
+
+```markdown
+# gardener
+
+Keep the plant's signal producers and their timers healthy: investigate a RED or
+UNKNOWN reading, repair the cause, and record the evidence on your wall.
+```
+
+The convention the starter charters follow: an `#` heading naming the role, then the
+job in prose, then any standing limits, grants or handoff notes. Some charters open
+with a `Goal:` line. The only code that reads it is the wall-goal retention check
+(`wall_goal.py`), which compares it with a `Goal:` line on the role's wall: a wall goal
+must match the charter's exactly, and a charter without one reads `unknown`, never
+`retained`. After writing the file, run `mishe sync` and `mishe doctor`.
