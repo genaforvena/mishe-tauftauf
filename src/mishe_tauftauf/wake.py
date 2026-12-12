@@ -28,6 +28,8 @@ from .core.registry import StaticRoleRegistry
 from .core.state import DispatchRecord, DispatchStore
 from .core import supervisor
 from .core.supervisor import DispatchBusy, Supervisor, SupervisorError
+from .plant_lock import prefix_for
+from .runtime_cli import default_home
 from .state_files import read_json, write_json, write_text_atomic
 
 DEFAULT_TIMEOUT = 1800.0
@@ -165,9 +167,7 @@ def wake_prefix(home=None) -> str:
     ``plant_lock.prefix_for`` reads the site's ``plant.json`` (else the live registry);
     a site with no binding keeps the ``mishe`` default the generated units assume.
     """
-    from .plant_lock import prefix_for
     if home is None:
-        from .runtime_cli import default_home
         home = default_home()
     return prefix_for(Path(home)) or "mishe"
 
