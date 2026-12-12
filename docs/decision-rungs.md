@@ -230,6 +230,12 @@ the 0.7 gate cut below it the offer agrees 74 against the constant's 73, and abo
 reading the number as calibration: the service's
 `confidence` is not the chosen option's probability on any of the rows that carry probabilities (a row offers `dispatch-path` 0.73
 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score.
+Scored by Brier loss (lower is better; artifact `SITE_HOME/artifacts/commit-risk-offer-score-20261212.txt`, script
+`SITE_HOME/work/system1-20261212-offer-score/measure.py`), neither is: on the 101 paired rows the `confidence` scores 0.248 and
+the chosen option's probability 0.202, both worse than one global constant (0.191), and a leave-one-out per-offer constant
+(always answering the offered label's usual outcome) scores 0.104. Blending the chosen probability toward that constant gets
+monotonically worse as the model's weight rises (0.104 at 0, 0.124 at 0.5, 0.202 at 1). The label is still informative in
+rank: the mind's final label is the model's second choice on 18 of its 26 disagreements, so top-2 contains it on 93 of 101.
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
 label instead: of the 373 scored escalation rows, a mind-settled `ordinary` was followed 4 of 48, `dispatch-path` 2 of 9, and unsettled rows
