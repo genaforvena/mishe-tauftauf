@@ -38,7 +38,7 @@ Terms used below:
 | senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below |
 | senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first |
 | network | tools/network_view.py | network | home network and connection |
-| delivery | tools/delivery_view.py (looped each minute by the window command) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review |
+| delivery | tools/delivery_view.py (looped each minute by the window command) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |

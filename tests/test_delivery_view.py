@@ -799,8 +799,9 @@ def test_report_keeps_positive_evidence_when_another_fence_is_uncovered(tmp_path
     text = view.render(home, Path("/nope"), 86400.0, 6000.0)
     assert "hold-wait/wake overlap: 1/2 hold-waits, mean 100.0% of each fence" in text
     assert "1 hold-wait fence(s) UNKNOWN: no wake interval inside (0 torn), excluded" in text
-    assert ("1/1 fences had >=1; after hold 0.00;"
-            " 1 fence(s) UNKNOWN (no ledger interval or start inside), excluded") in text
+    # The line exceeds the 170-column pane and wraps onto a continuation row.
+    assert "1/1 fences had >=1; after hold 0.00;" in text
+    assert "1 fence(s) UNKNOWN (no ledger interval or start" in text and "inside), excluded" in text
     assert "mean 50.0%" not in text
 
 
@@ -1111,7 +1112,8 @@ def test_report_prints_long_holder_timeout_tally(tmp_path):
     home = home_with(tmp_path, [held])
     write_ledger(home, events)
     text = view.render(home, Path("/nope"), 86400.0, 6000.0)
-    assert "1/1 long holders ended by engine timeout (1 no-output, 0 hard cap)" in text
+    # Wrapped at the 170-column pane: the tally survives, split across rows.
+    assert "1/1 long holders ended by engine" in text and "timeout (1 no-output, 0 hard cap)" in text
 
 
 @pytest.mark.parametrize(("duration", "ceiling", "expected"), [
@@ -1200,3 +1202,39 @@ def test_fence_spans_json_keeps_unknown_when_the_ledger_is_unreadable(tmp_path, 
     assert view.main(["--home", str(tmp_path), "--fence-spans-json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["spans"] is None
+
+
+def test_report_fits_the_pane_without_dropping_the_in_flight_tail(tmp_path):
+    """A busy window must not overflow the 41-row pane (2026-12-12: live report ran 50 rows).
+
+    The per-record recovery rows and per-request queued/superseded/live rows are capped
+    with a named omission, and the final fit keeps the head stages and the tail verdict
+    (waiting / owed / in flight) around one cut line -- truncating the head alone would
+    have dropped ``in flight:`` off the pane.
+    """
+    records = [record(), record(phase="activating", created_at=8000.0, sha="9" * 40,
+                                activation_started_at=8100.0)]
+    for i in range(10):
+        records.append(record(
+            phase="rolled-back", created_at=1000.0 + i * 100, sha=f"{i:x}" * 40,
+            failure="pin observation failed", rollback_at=2500.0 + i * 100,
+            rollback_completed_at=2560.0 + i * 100, activation_started_at=2400.0 + i * 100))
+    home = home_with(tmp_path, records)
+    (home / "runtime").mkdir()
+    os.symlink(home / "releases" / ("c" * 40), home / "runtime" / "current")
+    for i in range(3):
+        request(home, state="queued", sha=f"{i:x}" * 40, previous="b" * 40 if i % 2 else "pin",
+                created_at=1000.0 + i)
+        request(home, state="failed", sha=f"{i:x}" * 40, created_at=1000.0 + i)
+    saved = view.git
+    view.git = lambda repo, *args: (0, "") if args[0] == "merge-base" and args[-2] == "pin" else (1, "")
+    try:
+        text = view.render(home, tmp_path, 24 * 3600.0, 9000.0)
+    finally:
+        view.git = saved
+    lines = text.splitlines()
+    assert len(lines) <= 41
+    assert all(len(line) <= 170 for line in lines)
+    assert "+4 more recoveries not shown" in text
+    assert "in flight:" in text
+    assert "delivery requests owed" in text

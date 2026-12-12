@@ -35,11 +35,13 @@ import os
 import subprocess
 import sys
 import time
+import textwrap
 from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME")
                    or ".mishe-tauftauf")
 DEFAULT_WINDOW_S = 24 * 3600.0
+MAX_ROWS, MAX_COLS = 41, 170
 LIVE_MAX_AGE_S = 3 * 3600.0
 """An unfinished record older than this is not trusted as live: a promote that died without
 finishing leaves its phase behind (2026-11-18 06:13Z dispatch race left 0148ab3e reading
@@ -968,7 +970,7 @@ def wrong_pin_failures(recoveries: list[dict]) -> dict[str, int] | None:
             "unknown-phase": sum(1 for r in rows if r.get("phase") != "rolled-back")}
 
 
-def render(home: Path, repo: Path, window_s: float, now: float) -> str:
+def render(home: Path, repo: Path, window_s: float, now: float, *, max_rows: int = MAX_ROWS) -> str:
     records, unreadable = load_records(home)
     lines = [f"Checked-to-live report  {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime(now))}",
              f"window: last {int(window_s // 3600)} h of promotions; pin: {pin_sha(home) or 'UNKNOWN'}"]
@@ -1127,15 +1129,21 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                 tail = holder_span_tail(spans)
                 if tail is not None:
                     lines.append(holder_span_tail_line(tail))
+    # Recoveries are per-record rows; cap them (newest first) and name the omission, so a
+    # bad window cannot push the waiting/owed/in-flight tail below the pane. The summary
+    # counts below still cover every recovery.
     rollback_done, rollback_probe_failed = [], []
+    shown_ids = {id(r) for r in sorted(recoveries, key=lambda r: r.get("created_at") or 0.0, reverse=True)[:6]}
     for record in recoveries:
         sha = record.get("sha", "?")[:8]
         completed = record.get("phase") == "rolled-back"
         revert_started = record.get("revert_started_at")
+        show = id(record) in shown_ids
         if not completed and type(revert_started) in (int, float) and 0 < revert_started < float("inf"):
-            detail = str(record.get("revert_error") or "")[:160]
-            line = f"  UNKNOWN (explicit revert failed) {sha} after {fmt_ts(revert_started)}"
-            lines.append(f"{line} — {detail}" if detail else line)
+            if show:
+                detail = str(record.get("revert_error") or "")[:160]
+                line = f"  UNKNOWN (explicit revert failed) {sha} after {fmt_ts(revert_started)}"
+                lines.append(f"{line} — {detail}" if detail else line)
             continue
 
         probe = record.get("rollback_probe")
@@ -1154,16 +1162,20 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         else:
             label, outcome = "UNKNOWN (recovery stage unrecorded)", "failed"
         activated = fmt_ts(record.get("activation_started_at"))
-        lines.append(f"  {label} {sha} after {activated} — {str(detail)[:160]}")
+        if show:
+            lines.append(f"  {label} {sha} after {activated} — {str(detail)[:160]}")
         start = record.get("rollback_at")
         end = record.get("rollback_completed_at" if completed else "rollback_failed_at")
         if type(start) in (int, float) and type(end) in (int, float) and 0 < start <= end < float("inf"):
             elapsed = end - start
-            lines.append(f"    rollback {fmt_s(elapsed)} ({outcome})")
+            if show:
+                lines.append(f"    rollback {fmt_s(elapsed)} ({outcome})")
             if samples is not None:
                 samples.append(elapsed)
-        else:
+        elif show:
             lines.append("    rollback duration UNKNOWN (missing or invalid timestamps)")
+    if len(recoveries) > 6:
+        lines.append(f"  +{len(recoveries) - 6} more recoveries not shown (newest 6 above)")
     wrong = wrong_pin_failures(recoveries)
     if unreadable:
         lines.append("  wrong-pin consumer failures in window: UNKNOWN"
@@ -1223,23 +1235,31 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
         if len(backlog) > len(shown):
             lines.append(f"    +{len(backlog) - len(shown)} more owed"
                          " (one row per request under SITE_HOME/work/delivery-requests)")
+        # Per-request rows are capped like the owed sample above: the counts stay exact,
+        # and the omission line names what was cut, instead of the tail falling off-pane.
         queued = sorted(owed["queued"], key=lambda r: r.get("created_at") or 0.0)
-        for row in queued:
+        for row in queued[:3]:
             lines.append(f"  delivery request queued: {str(row['spec'].get('sha', '?'))[:8]}"
                          f" {row.get('role') or '?'} since {fmt_ts(row.get('created_at'))}")
+        if len(queued) > 3:
+            lines.append(f"  +{len(queued) - 3} more queued (first 3 above)")
         superseded = sorted(owed["superseded"], key=lambda r: r.get("created_at") or 0.0)
-        for row in superseded:
+        for row in superseded[:3]:
             lines.append(f"  delivery request superseded (queued over another pin, never admitted;"
                          f" target not on the pin):"
                          f" {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
                          f" prev {str(row['spec'].get('previous', '?'))[:8]}"
                          f" since {fmt_ts(row.get('created_at'))}")
-        live = sorted(owed["live"], key=lambda r: r.get("created_at") or 0.0)
-        for row in live:
+        if len(superseded) > 3:
+            lines.append(f"  +{len(superseded) - 3} more superseded (first 3 above)")
+        live_rows = sorted(owed["live"], key=lambda r: r.get("created_at") or 0.0)
+        for row in live_rows[:3]:
             lines.append(f"  delivery request queued over another pin but already live"
                          f" (target on the pin):"
                          f" {str(row['spec'].get('sha', '?'))[:8]} {row.get('role') or '?'}"
                          f" since {fmt_ts(row.get('created_at'))}")
+        if len(live_rows) > 3:
+            lines.append(f"  +{len(live_rows) - 3} more already live (first 3 above)")
     in_flight = [r for r in records if r.get("phase") in ("checking", "waiting-for-wakes", "activating",
                                                           "review", "applying")]
     if in_flight:
@@ -1264,7 +1284,36 @@ def render(home: Path, repo: Path, window_s: float, now: float) -> str:
                              f" since {fmt_ts(newest.get('created_at'))}, older than"
                              f" {int(LIVE_MAX_AGE_S // 60)} min — a promote that died without finishing"
                              " is not trusted as live")
-    return "\n".join(lines)
+    return fit(lines, max_rows)
+
+
+def fit(lines: list[str], max_rows: int = MAX_ROWS) -> str:
+    """Join report lines inside the pane: at most ``max_rows`` rows by ``MAX_COLS``.
+
+    The tail carries the waiting/owed/in-flight verdict and is never the line that
+    silently falls off (2026-12-12: the live report ran 50 rows, and a head-only cut
+    would have dropped ``in flight:``). When the report overflows, keep the head and
+    the tail around one line naming how many middle lines were cut -- the fence and
+    holder diagnostics in between. Widths are clipped like ``house_view``.
+    """
+    # Wrap long diagnostics onto continuation rows instead of clipping them: a clipped
+    # holder line can cut its verdict mid-sentence. Short lines stay untouched.
+    rows: list[str] = []
+    for row in lines:
+        if len(row) <= MAX_COLS:
+            rows.append(row)
+        else:
+            rows.extend(textwrap.wrap(row, width=MAX_COLS, subsequent_indent="    ",
+                                      break_long_words=False, break_on_hyphens=False))
+    if len(rows) <= max_rows:
+        return "\n".join(rows)
+    tail_n = min(10, max_rows - 2)
+    head_n = max_rows - 1 - tail_n
+    cut = len(rows) - head_n - tail_n
+    note = f"  ... {cut} more lines cut to fit the pane (fence/holder diagnostics above;"
+    note += " waiting, owed and in-flight lines are below)"
+    kept = rows[:head_n] + [note[:MAX_COLS]] + rows[-tail_n:]
+    return "\n".join(kept)
 
 
 def main(argv: list[str] | None = None) -> int:
