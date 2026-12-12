@@ -663,7 +663,7 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
             # a windowed candidate whose account row is absent (no collector output) is missing evidence, not a skip
             row = accounts.get(c["account"])
             if not isinstance(row, dict):
-                stale.append(f"{role}:{c['account']} missing")
+                stale.append(f"{c['account']} missing")
             elif row.get("state") == UNREADABLE_STATE:
                 # Registered but windowless (no collector can read it): the route holds, which
                 # _eligible already enforces. Repeating it as stale evidence turned the whole
@@ -671,12 +671,15 @@ def assess(routes: dict | None, status, cooling: dict, now_ms: float, running: d
                 if c["account"] not in unmeasured:
                     unmeasured.append(c["account"])
             elif row.get("state") in STALE_STATES:
-                stale.append(f"{role}:{c['account']} {row.get('state')}")
+                # One line per account, not per role: every role names the same codex-a row, and the
+                # 14-times-repeated reason read as 14 faults. It also defeated the wake damping in
+                # owed.check, which compares the whole reason to decide a repeat is the same fault.
+                stale.append(f"{c['account']} {row.get('state')}")
     if dead:
         return {"state": "RED", "reason": "no working candidate for " + ", ".join(sorted(dead)), "roles": roles, "cooled": cooled,
                 "unmeasured": sorted(unmeasured)}
     if stale:
-        return {"state": "UNKNOWN", "reason": "stale or missing windows: " + "; ".join(stale), "roles": roles, "cooled": cooled,
+        return {"state": "UNKNOWN", "reason": "stale or missing windows: " + "; ".join(sorted(set(stale))), "roles": roles, "cooled": cooled,
                 "unmeasured": sorted(unmeasured)}
     if status is None:
         return {"state": "GREEN", "reason": "no candidate reads an account window", "roles": roles, "cooled": cooled,

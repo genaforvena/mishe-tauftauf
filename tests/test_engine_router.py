@@ -295,6 +295,16 @@ def test_assess_unreadable_account_is_unmeasured_not_unknown():
     assert stale["state"] == "UNKNOWN" and "go-a STALE" in stale["reason"]
 
 
+def test_assess_names_a_stale_account_once_not_once_per_role():
+    """Every role names the same codex-a row, so the reason must carry one line per account: the repeated
+    form read as 14 faults and changed on each roster edit, which defeated owed.check's repeat damping."""
+    routes = {"roles": {"health": [GO, HAIKU], "docs": [GO, HAIKU], "genome": [GO, HAIKU]}, "cool_off_s": 1800}
+    result = router.assess(routes, status(**{"go-a": account(state="STALE")}), {}, NOW_MS)
+    assert result["state"] == "UNKNOWN"
+    assert result["reason"].count("go-a STALE") == 1
+    assert "health:go-a" not in result["reason"]
+
+
 def test_load_routes_rejects_bad_engine_and_missing_file(tmp_path):
     assert router.load_routes(tmp_path) is None
     routes_file(tmp_path, {"health": [{"engine": "bogus", "model": "x", "account": None}]})
