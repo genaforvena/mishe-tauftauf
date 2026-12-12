@@ -67,7 +67,7 @@ regenerates the units that watched it. Retiring removes the signal's registratio
 and stored reading, not its check: a check script is a file outside the site's
 signal directory (a duty runs one from the repository checkout or the release,
 at an absolute path), so "remove the check" means deleting that script and the
-files it reads too, once nothing else uses them. A name a duty or
+files it reads or writes, once nothing else uses them. A name a duty or
 `SITE_HOME/producers.json` still declares is registered again at the next
 `mishe sync`, so remove the declaration first. The role's inbox, engine file,
 wall and dispatch record are not deleted by these steps; remove them by hand if
