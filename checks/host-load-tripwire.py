@@ -31,6 +31,7 @@ import argparse
 import json
 import os
 import sys
+import shlex
 import time
 
 MIN_AVAILABLE_KB = 6 * 1024 * 1024
@@ -279,20 +280,94 @@ def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
     return line
 
 
-def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
-    """``io unit MB, ...`` for the top units by block I/O between two samples, or "".
+SCAN_PROGRAMS = frozenset({"grep", "rg", "ag", "ack", "ripgrep"})
 
-    The retained sample row is the only place a spike can be explained after the fact
-    (the journal line is rotated away), and the unit, not the pid, is what a person can
-    stop or move. Ranked by read plus write bytes like ``top_io``; prefixed ``io`` so a
-    reader never confuses it with the memory holders. A unit below 1 MB is left out: a
-    quiet service flushing a log line is not a holder, and a row of ``0 MB`` names next
-    to the real one reads as if it shared the pressure. Empty when nothing moved or
-    nothing is comparable.
+
+def scan_target(command: str) -> str | None:
+    """The searched path(s) of a grep/rg invocation in ``command``, or None.
+
+    A bare pattern search (``grep -rn foo``) has no path token to name, so it
+    returns None; ``grep -rn foo -- .mishe-tauftauf`` and ``rg foo src/``
+    return the path. Flag arguments (``-e pat``) are not parsed: the heuristic
+    is positional-only, enough to name the direction of a scan, never a verdict.
     """
-    units = [(total, unit) for total, unit in unit_totals(proc, io_deltas(before, after))
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    prog = next((i for i, tok in enumerate(tokens)
+                 if os.path.basename(tok) in SCAN_PROGRAMS), None)
+    if prog is None:
+        return None
+    rest = tokens[prog + 1:]
+    if "--" in rest:
+        after = rest[rest.index("--") + 1:]
+        return " ".join(after) if after else None
+    positional = [tok for tok in rest if not tok.startswith("-")]
+    return " ".join(positional[1:]) if len(positional) >= 2 else None
+
+
+def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str, int, str | None]]:
+    """(bytes, unit, scan_bytes, scan_target) per unit, largest first.
+
+    ``scan_bytes`` sums only rows whose command is a grep/rg-style scan, and
+    ``scan_target`` is the path that scan named. An ordinary unit member (the
+    wake's own python/omp) never contributes to either.
+    """
+    totals: dict[str, list] = {}
+    for read_delta, write_delta, pid, command in rows:
+        try:
+            with open(os.path.join(proc, str(pid), "cgroup"), encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        unit = "?"
+        for line in text.splitlines():
+            fields = line.strip().split(":", 2)
+            path = fields[2] if len(fields) == 3 else ""
+            for part in reversed(path.split("/")):
+                if part.endswith((".service", ".scope", ".slice")):
+                    unit = part
+                    break
+            if unit != "?":
+                break
+        entry = totals.setdefault(unit, [0, 0, None])
+        moved = read_delta + write_delta
+        entry[0] += moved
+        target = scan_target(command)
+        if target is not None:
+            entry[1] += moved
+            if entry[2] is None:
+                entry[2] = target
+    return sorted(((total, unit, scan, target)
+                   for unit, (total, scan, target) in totals.items() if total > 0),
+                  key=lambda row: (-row[0], row[1]))
+
+
+def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
+    """``io unit MB [grep-scan: path], ...`` for the top units, or "".
+
+    The retained sample row is the only place a spike can be explained after the
+    fact (the journal line is rotated away), and the unit, not the pid, is what a
+    person can stop or move. Ranked by read plus write bytes like ``top_io``;
+    prefixed ``io`` so a reader never confuses it with the memory holders. A unit
+    below 1 MB is left out: a quiet service flushing a log line is not a holder.
+    When the unit's own grep/rg children moved at least 1 MB scanning a named
+    path, the entry is tagged ``[grep-scan: path]`` (2026-12-12 steward wake:
+    four concurrent site-home greps faulted tens of GB into page cache, and the
+    unit name alone could not tell that scan from ordinary wake I/O).
+    """
+
+    parts = []
+    units = [(total, unit, scan, target)
+             for total, unit, scan, target in _unit_totals_detailed(proc, io_deltas(before, after))
              if total >= 1048576][:limit]
-    return "io " + ", ".join(f"{unit} {total / 1048576:.0f} MB" for total, unit in units) if units else ""
+    for total, unit, scan, target in units:
+        label = f"{unit} {total / 1048576:.0f} MB"
+        if scan >= 1048576 and target:
+            label += f" [grep-scan: {target}]"
+        parts.append(label)
+    return "io " + ", ".join(parts) if parts else ""
 
 
 def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:

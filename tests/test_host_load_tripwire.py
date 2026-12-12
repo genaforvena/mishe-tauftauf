@@ -182,14 +182,15 @@ def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
 
 
 def fake_pid(proc, pid, read_bytes, start, command="reader", write_bytes=0,
-             cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service"):
+             cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service", argv=None):
     base = Path(proc) / str(pid)
     base.mkdir(exist_ok=True)
     (base / "io").write_text(f"rchar: 1\nread_bytes: {read_bytes}\nwrite_bytes: {write_bytes}\n")
     fields = ["S"] + ["0"] * 49
     fields[19] = str(start)
     (base / "stat").write_text(f"{pid} ({command}) " + " ".join(fields) + "\n")
-    (base / "cmdline").write_text(command + "\0--flag\0")
+    tokens = argv if argv is not None else [command, "--flag"]
+    (base / "cmdline").write_text("\0".join(tokens) + "\0")
     (base / "cgroup").write_text(f"0::/{cgroup}\n")
 
 
@@ -429,6 +430,40 @@ def test_io_holders_leaves_out_a_unit_below_one_megabyte(tmp_path):
     fake_pid(tmp_path, 11, 4 << 10, start=60, cgroup="/mishe.slice/mishe-wake@b.service")
     assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
         "io mishe-wake@a.service 200 MB")
+
+
+def test_io_holders_tags_a_unit_whose_grep_child_scanned_a_tree(tmp_path):
+    # 2026-12-12: a steward wake's site-home greps faulted tens of GB into page
+    # cache; the retained holder named only the unit, so the scan could not be
+    # told apart from ordinary wake I/O. The tag must name the scanned path.
+    argv = ["rtk", "grep", "-rn", "review-go-free-listings", ".mishe-tauftauf/"]
+    fake_pid(tmp_path, 10, 0, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 200 << 20, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
+        "io mishe-wake@steward.service 200 MB [grep-scan: .mishe-tauftauf/]")
+
+
+def test_io_holders_no_grep_tag_for_a_non_scan_reader(tmp_path):
+    # Ordinary wake I/O under the same unit must not gain a grep-scan tag.
+    argv = ["python3", "-m", "mishe_tauftauf", "wake", "steward"]
+    fake_pid(tmp_path, 10, 0, start=50, command="python3", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 200 << 20, start=50, command="python3", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
+        "io mishe-wake@steward.service 200 MB")
+
+
+def test_scan_target_names_paths_and_rejects_pattern_only():
+    assert tw.scan_target("grep -rn foo -- .mishe-tauftauf/") == ".mishe-tauftauf/"
+    assert tw.scan_target("rg foo src/") == "src/"
+    assert tw.scan_target("rtk grep -rn muse-ember-1.1-free -- .") == "."
+    assert tw.scan_target("grep -rn foo") is None
+    assert tw.scan_target("python3 -m mishe_tauftauf wake steward") is None
 
 
 def test_samples_drop_rows_older_than_the_keep_window(tmp_path, monkeypatch):
