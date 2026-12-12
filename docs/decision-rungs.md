@@ -149,8 +149,8 @@ flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
 expectation leaves `dispatch-path` about twice the residual without explaining it. The rung comparison is the
 rate not depending on whether a path rule or the model chose the label. `system1_savings._rung_strata`
-stratifies by changed-path count alone and reads z -2.94 on 2,312 rows (live
-`python3 -m mishe_tauftauf.system1_savings`, 2026-12-12 21:51Z): the model's rows were followed *less* than
+stratifies by changed-path count alone and reads z -2.95 on 2,324 rows (live
+`python3 -m mishe_tauftauf.system1_savings`, 2026-12-12 23:20Z): the model's rows were followed *less* than
 a path rule's rows of the same path count. That is composition, not a rung verdict, because
 the label mix differs inside a path stratum: on one-path rows the model labelled 16 commits
 `ordinary` and the rules 1,092 `routine`, and a rules `routine` row is followed at 0.12 (175/1,508) while
