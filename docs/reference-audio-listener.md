@@ -28,7 +28,11 @@ the text, or send with `--send`) and `purge` for a manual run. The delivery
 signal `text-around-us-delivery` is OK only when the day was delivered,
 UNKNOWN otherwise, so it never reads GREEN without delivery.
 
-The listener only hears; the answering is separate. `tools/household_call_watcher.py`
+The listener only hears; the answering is separate. After each window `tools/audio_hint.py`
+chains one detached `tools/household_call_watcher.py once` pass, resolving that script under
+`SITE_HOME/runtime/current/tools/` when it exists, else beside `audio_hint.py`: a resident
+listener keeps running from the release it started in, and that release can be pruned while
+it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher
 answers a spoken call to Mishe and nothing else: it reads the recent `HINT` rows, strips the
 hint word, and answers only a short one-clause request it can (time, where people are, a
 greeting, small talk). A stop word sets the quiet flag for the whole room. Ordinary
