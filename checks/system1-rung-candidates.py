@@ -345,8 +345,10 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
             effects = [full_ledger_effect(rows, commits, c["path"], c["label"]) for c in found]
             shapes = [non_additive_votes(repo, rows, c["path"], commits) for c in found]
             missing_full = sum(effect["missing"] for effect in effects)
-            detail += ": " + ", ".join(
-                f"{c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
+            # One line per candidate: a single joined line overflows a display's
+            # line cap and hides the tail candidates' reasons.
+            detail += ":\n" + "\n".join(
+                f"- {c['path']}={c['label']} ({c['rows']} votes, {c['newly_settled']} newly settled, "
                 f"{c['disagreements']} disagreements) [full ledger: "
                 f"{e['system0_flips']} System 0 flips, {e['escalations_settled']} escalations settled, "
                 f"{e['stale_system0']} stale, {e['missing']} missing, "
