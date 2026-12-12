@@ -179,3 +179,40 @@ def test_a_pin_move_to_identical_bytes_still_reads_as_stale(tmp_path, monkeypatc
     (site / "runtime" / "current").unlink()
     (site / "runtime" / "current").symlink_to(site / "releases" / "B")
     assert view.own_stamp() != stamp_a
+
+
+def test_the_survival_probe_never_reads_the_live_site(tmp_path, monkeypatch):
+    # 2026-12-12: the probe kept MISHE_SEED_HOME from the pane's environment, and that
+    # name wins over MISHE_TAUFTAUF_HOME in the resolver, so the throwaway home was inert
+    # and the probe drew from the live site.
+    seen = {}
+
+    class FakeProc:
+        returncode = 0
+        stdout = None
+        stderr = None
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            raise view.subprocess.TimeoutExpired("probe", timeout or 0)  # still running: survives
+
+        def kill(self):
+            pass
+
+        def communicate(self):
+            return b"", b""
+
+    def fake_popen(argv, **kwargs):
+        seen.update(kwargs.get("env") or {})
+        return FakeProc()
+
+    monkeypatch.setenv("MISHE_SEED_HOME", "/live/site")
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", "/live/site")
+    monkeypatch.setattr(view.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(view, "first_frame_seen", lambda proc: True)
+    ok, why = view.copy_survives(tmp_path / "map_view.py")
+    assert ok, why
+    assert seen["MISHE_SEED_HOME"] == seen["MISHE_TAUFTAUF_HOME"]
+    assert seen["MISHE_SEED_HOME"] != "/live/site"

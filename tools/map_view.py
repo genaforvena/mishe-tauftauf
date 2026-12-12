@@ -178,8 +178,9 @@ def copy_survives(path):
     Returns (ok, reason)."""
     path = Path(path)
     with tempfile.TemporaryDirectory(prefix="mishe-map-reload-check-") as home:
-        env = dict(os.environ, MISHE_TAUFTAUF_HOME=home)
-        env.pop("MISHE_SEED_HOME", None)  # the site home comes from one variable
+        # Both names must point at the throwaway home: MISHE_SEED_HOME wins in the resolver,
+        # so leaving the real one set would let the probe read (and draw) the live site.
+        env = dict(os.environ, MISHE_TAUFTAUF_HOME=home, MISHE_SEED_HOME=home)
         try:
             proc = subprocess.Popen([sys.executable, str(path)], cwd=str(path.parent.parent),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
