@@ -2021,3 +2021,32 @@ def test_fit_pane_spends_blank_separators_before_a_section():
     blanks = sum(1 for r in fitted if r == "")
     assert kept == 30 or blanks <= 1, fitted
     assert fitted[-1] == "  note: closing line", fitted
+
+
+def test_fit_pane_device_ping_truncation_keeps_read_age():
+    # Live 2026-12-12 15:46Z: the DEVICE PING cut left "…not answering the LAN
+    # (no ARP answer)," with no read age; a reader could not tell fresh silence
+    # from a stale producer.
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN "
+           "(no ARP answer), still on Wi-Fi (associated but not answering; "
+           "no router counters to tell a sleeping device from a dead link); "
+           "iMac-Rozalia silent in 2 runs over the last 24 h; "
+           "iMac-Rozalia: answers by UTC hour, last 24h (00 to 23): x; read 3 min ago")
+    fitted = view._fit_pane([row, "  HOME INTERNET: OK", "  note: closing line"], max_rows=10)
+    joined = "\n".join(fitted)
+    assert "DEVICE PING" in joined and "iMac-Rozalia" in joined, fitted
+    assert "read 3 min ago" in joined, fitted
+    assert "(trend cut)" in joined, fitted
+
+
+def test_fit_pane_cuts_device_ping_last():
+    # Live 2026-12-12 15:46Z: DEVICE PING was in the first cut group, so the
+    # UNKNOWN silent device hid behind the cut note while calmer detail stayed.
+    assert view._CUT_RANK[-1] == ("  DEVICE PING",)
+    rows = _overfull_with_outages(40)
+    rows.insert(rows.index("  VPN           sing-box running"),
+                "  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer); read 3 min ago",
+                )
+    fitted = view._fit_pane(rows)
+    assert len(fitted) <= view.PANE_ROWS, fitted
+    assert any(r.startswith("  DEVICE PING") and "iMac-Rozalia" in r for r in fitted), fitted

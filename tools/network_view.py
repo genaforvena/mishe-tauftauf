@@ -3060,16 +3060,21 @@ def draw():
 PANE_ROWS, PANE_COLS = 41, 192  # the live outer pane (192x42); keep the HOME INTERNET verdict in view
 
 
+# DEVICE PING is cut last: _fit_pane truncates it to one short row (the trend
+# clauses are the expendable part), and when a device is UNKNOWN that head is
+# the reading itself. Live 2026-12-12 15:46Z: "UNKNOWN: iMac-Rozalia not
+# answering…" was cut in the first group, hiding a silent household device.
 _CUT_RANK = (
     # First the detail a reader can live without: the recorded client read,
-    # the long DEVICE PING trend, the load detail.
-    ("  RECORDED 5-MIN", "  DEVICE PING", "  ROUTER LOAD"),
+    # the load detail.
+    ("  RECORDED 5-MIN", "  ROUTER LOAD"),
     # Then whole sections, one at a time: speed, the router counters, the
     # tunnel's process list and log. Each cut takes the section's row with
     # every wrapped continuation, so no band, unit or sparkline is left behind.
     ("  SPEED ", "  UPLOAD ", "  PAPERVPN END"),
     ("  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS"),
     ("  VPN ", "  HOST GUARD", "  sing-box LOG"),
+    ("  DEVICE PING",),
 )
 
 
@@ -3102,10 +3107,19 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     for row in lines:
         # DEVICE PING's first line carries the day-trend + hour-rhythm clauses
         # (hundreds of columns): keep the newest reading's first clause and
-        # name the rest, or wrapping alone spends four rows on it.
+        # name the rest, or wrapping alone spends four rows on it. Keep the
+        # read-age tail too: live 2026-12-12 15:46Z the cut at the last comma
+        # before col 118 left "…not answering the LAN (no ARP answer)," with
+        # no "still on Wi-Fi", no silence span and no age.
         if row.startswith("  DEVICE PING") and len(row) > 120:
+            tail = ""
+            semi = row.rfind("; read ")
+            at = row.find(" min ago", semi) if semi >= 0 else -1
+            if at > semi:
+                tail = row[semi:at + len(" min ago")]
             cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
-            row = (row[:cut_at + 1] if cut_at > 40 else row[:117].rstrip()) + " …"
+            head = (row[:cut_at + 1] if cut_at > 40 else row[:117].rstrip())
+            row = head + (" …" if not tail else f" …{tail} (trend cut)")
         if len(row) <= max_cols:
             groups.append([row, [row]])
             continue
