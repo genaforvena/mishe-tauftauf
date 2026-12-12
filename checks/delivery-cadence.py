@@ -129,8 +129,15 @@ def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, n
             and failed <= attempts)
 
 
-RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*")
-"""Transient units a promotion or heal runs as; one running means the cadence must not start another."""
+RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
+"""Transient units a promotion or heal runs as; one running means the cadence must not start another.
+
+``*-moving-pin-delivery-*`` covers a sibling plant's prefixed units (``tgft-moving-pin-delivery-*``):
+all plants share one user manager and one host, and each promotion runs the whole suite unlocked
+(``release_promotion._promote`` takes the dispatch lock only after the check), so two plants'
+check stages running at once contend for CPU/memory/IO and pushed memory PSI some avg60 to ~61
+on 2026-12-12 (deliveries 231127 main + 231203 tgft). A plant must therefore see the other's
+transient unit and skip, not just its own prefix."""
 
 RUNNING_PROCESSES = (
     r"^(/bin/)?bash [^ ]*delivery/(deliver|heal).sh",

@@ -326,6 +326,27 @@ def test_gate_sees_a_release_advance_started_outside_its_unit(monkeypatch, tmp_p
         proc.wait()
 
 
+def test_gate_sees_a_sibling_plant_delivery_unit(monkeypatch, tmp_path):
+    """tgft's prefixed transient unit must block main's cadence (and vice versa).
+
+    2026-12-12: main `moving-pin-delivery-231127` and tgft
+    `tgft-moving-pin-delivery-231203` ran their whole-suite check stages at
+    once, pushing memory PSI some avg60 to ~61. Both plants share one user
+    manager, so the gate pattern must match a sibling plant's prefixed unit,
+    not only this plant's unprefixed name.
+    """
+    seen = []
+
+    def fake_units_running(patterns=None):
+        seen.append(patterns)
+        return any("*-moving-pin-delivery-*" == p for p in (patterns or cadence.RUNNING_UNITS))
+
+    monkeypatch.setattr(cadence, "_admission_held", lambda home: False)
+    monkeypatch.setattr(cadence, "_running", lambda cmd: False)
+    monkeypatch.setattr(cadence, "_units_running", fake_units_running)
+    assert "*-moving-pin-delivery-*" in cadence.RUNNING_UNITS
+    assert cadence.gate_running(tmp_path), "a sibling plant's running delivery must block this cadence"
+
 def _git_with_origin_main(rc):
     def fake_git(repo, *args):
         if args[:1] == ("rev-parse",):
