@@ -11,6 +11,14 @@ off. The guard's drop-in makes producer starts conditional on the absence of the
 the HOST GUARD line in the operator's top pane (a text area of the live terminal view, see [roles and live views](mesh.md#roles-and-live-views)) names the
 trip.
 
+At boot the guard's external check stays quiet for its first 180 seconds: a
+status written before this boot, or no status while the user manager and the
+sentinel it starts are still coming up, is not evidence the sentinel is
+wedged now, so the check does not trip on a sentinel that has not had a
+chance to write. The view launch likewise waits, bounded at 600 seconds, for a
+latched trip to clear instead of failing at boot; after that bound it defers
+the views to revive rather than dying on the latch.
+
 A package upgrade on the host can restart the guard itself. needrestart, run
 by unattended-upgrades through `/etc/apt/apt.conf.d/99needrestart`, restarts
 every service whose running process used an upgraded library, and

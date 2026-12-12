@@ -670,11 +670,10 @@ fresh (<330s) in N% of M rows (K rows with no age) (median age A)`. The no-age s
 only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `latest UNKNOWN`; its history
-share uses only rows with numeric ages, and when the window holds rows with no age at all the
-share names them, as in `fresh (<330s) in 92% of 4119 rows (137 rows with no age)`. Those rows
-are attempts whose poll failed, so they are excluded from both the share and its denominator,
-not counted as stale: read the share as freshness among answered polls, and the named count as
-how many polls it leaves out. The median age is what the share alone cannot say: the
+share counts failed polls in the denominator: they lower the share, they do not vanish from
+it. The line names them as well, as in `fresh (<330s) in 92% of 4273 rows (143 rows with no
+age)`: 92% is of all attempts, answered and failed together, so the named count shows how
+much of the miss is failed polls rather than old rows. The median age is what the share alone cannot say: the
 router-station bound is under two of its polls (about 5.6 min apart, measured on the retained
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
 `fresh (<330s) in 95% of 4139 rows ... (median age 3 min)` while also reading `latest stale
