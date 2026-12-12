@@ -2695,5 +2695,38 @@ alternated, memory PSI ~0, involuntary switches 5-74.
   or live-observed: delivery + a live consumer run with `COVERING INDEX`
   plan and the same digest close it.
 
-Next seam: unchanged from 10.148 — the per-reference `fstatat` cost
-(10.138-10.140 refuted its cheap replacements) under a quiet-host profile.
+### 10.150 The covering index is live: records component promoted, live plan flips (2026-12-12)
+
+Closing 10.149's open step. The pin `d208cbd4f656` contains the index commit
+`325a739a8`, but `mishe-records` is a component: its `current` still pointed at
+`0af23233`, which predates the index, so nothing live could have used it.
+Method: promoted the records component at the pin SHA
+(`mishe component promote mishe-records d208cbd4f6567a32724d68e2d49e26c40f871ebe`
+with the release's own check argv, built in a 3 GB / nice 19 scope) ->
+`phase: promoted`, verify GREEN, previous `0af23233`. Then rebuilt
+`mishe-role-view` from the pin source (covering `mishe-records` library), crate
+tests 6 passed, and ran it on the live tape and live records home beside the
+installed pre-index binary.
+
+- Live differential: byte-identical stdout, `view_digest=a52e4d6af75f6abe`,
+  `decisions=198438/0/114209`, 312,647 entries, 2,166 view entries. CPU-s
+  (user+sys) cover 1.50 vs plain 1.28 on this single pair with 7/4 involuntary
+  switches, so the live CPU is not evidence either way: the store had just
+  gained the index, and the 10.149 paired A/B (mean -0.18 CPU-s, 5/5 pairs) is
+  the measured claim.
+- The live store `.mishe-tauftauf/records.verified.sqlite3` now lists
+  `verified_cover` and its load query plans `SCAN verified USING COVERING INDEX
+  verified_cover`; before the promotion run it was `SCAN verified` with only
+  the primary-key autoindex.
+- Installed `$SITE/bin/mishe-role-view` atomically (sha256 `0e4595e2`,
+  source_commit = pin) with its install record; previous bytes kept as
+  `.prev-cover-*`. The first live run after install created the index on the
+  live store (about 20 s, IO-bound), which is the one-time cost 10.149 named.
+
+Limits: one live pair, not a repeated A/B; the CPU claim stays on the 10.149
+snapshot A/B. The component promotion is the mechanism change here, and its own
+check plus `mishe component verify` GREEN is the deterministic evidence; the
+detector (`components` duty) sees the new pointer on its next 900 s run.
+
+Next seam: the per-reference `fstatat` cost (10.138-10.140 refuted its
+cheap replacements) under a quiet-host profile.
