@@ -341,7 +341,14 @@ wake.
   the role never ran. For a history of starts and settlements, set `ROLE` and `SITE_HOME`, then run:
 
   ```sh
-  jq -s --arg role "$ROLE" '[.[] | select(.role==$role)] | group_by(.key)[] | (map(select(.kind=="start"))[0] // {}) as $s | (map(select(.kind=="end"))[0] // {}) as $e | [$s.ts, $s.trigger, ($e.state // "UNKNOWN"), ($e.result // ""), ($e.detail // "")] | @tsv' "$SITE_HOME/decision-log/wake-gate.jsonl"
+  jq -s -r --arg role "$ROLE" '
+    [.[] | select(.role == $role)]
+    | group_by(.key)[]
+    | (map(select(.kind == "start"))[0] // {}) as $s
+    | (map(select(.kind == "end"))[0] // {}) as $e
+    | [$s.ts, $s.trigger, ($e.state // "UNKNOWN"), ($e.result // ""), ($e.detail // "")]
+    | @tsv
+  ' "$SITE_HOME/decision-log/wake-gate.jsonl"
   ```
 
   Each row gives the start time, trigger, settlement state, yield result and detail. A missing
