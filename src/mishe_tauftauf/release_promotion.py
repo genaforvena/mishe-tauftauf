@@ -179,6 +179,18 @@ those fence-extending starts. The value is recorded on each promotion so the
 delivery view can classify old and new fences by the rule in force at the time.
 """
 
+QUIET_POLL_SKIP_HOLDERS = 3
+"""First-refusal holder count at or above which the quiet poll is skipped (2026-12-12).
+
+Measured on the 132 busy promotions of 2026-12-09..12 (median 5 holders at first
+refusal, last 30 all >= 3): none found a gap in 120 s, so the poll is pure cost at
+current concurrency (~2 m per busy promotion). At this count the promotion fences
+at once instead, recording ``quiet_poll_skipped`` and the holder count in its
+lock_wait timings; below it, or when the holder probe is unavailable, the full
+poll still runs. ``quiet_poll_s`` on the record stays the patience in force, so
+the delivery view's regime split is unaffected.
+"""
+
 
 def activation_hold_s(home):
     """Seconds a promotion may hold new wakes waiting for the dispatch lock.
@@ -377,7 +389,8 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
     """
     if timings is None:
         timings = {}
-    timings.update(hold_started_at=None, first_busy_at=None, first_holders=None)
+    timings.update(hold_started_at=None, first_busy_at=None, first_holders=None,
+                   quiet_poll_skipped=False, quiet_poll_skip_holders=None)
     timings.update(holder_samples=[])
     wait_started = time.time()
     if not wait_s:
@@ -408,6 +421,15 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                         timings["first_holders"] = (holder_probe or _lock_holder_info)(home)
                     except Exception as exc:  # diagnostic only: never break the wait
                         timings["first_holders"] = {"unavailable": type(exc).__name__}
+                    first = timings["first_holders"]
+                    holders = first.get("holders") if isinstance(first, dict) else None
+                    if (isinstance(holders, list)
+                            and len(holders) >= QUIET_POLL_SKIP_HOLDERS):
+                        # 0/132 busy promotions at >=3 holders found a gap in the
+                        # poll (2026-12-09..12): fence now, keep the evidence.
+                        timings["quiet_poll_skipped"] = True
+                        timings["quiet_poll_skip_holders"] = len(holders)
+                        patience_until = clock()
                 if not held and clock() >= patience_until:
                     # An existing hold already stops wake starts. Overwriting it would destroy
                     # a hold its owner still wants (a manual `mishe hold on`, or plant_boot's

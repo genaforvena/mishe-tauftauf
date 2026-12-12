@@ -2407,6 +2407,77 @@ def test_default_quiet_poll_writes_the_hold_after_two_minutes_not_ten(tmp_path):
     assert not (tmp_path / "hold").exists()
 
 
+def test_quiet_poll_is_skipped_when_three_holders_hold_at_first_refusal(tmp_path):
+    """2026-12-12: 0/132 busy promotions at >=3 holders found a gap in 120 s, so
+    the poll is pure cost there; the hold is written at once and recorded."""
+    handle = _hold_dispatch_lock(tmp_path)
+    now = {"t": 0.0}
+    seen = {"hold_at": None}
+    timings = {}
+
+    def clock():
+        return now["t"]
+
+    def sleep(_):
+        now["t"] += 100.0
+        if (tmp_path / "hold").exists() and seen["hold_at"] is None:
+            seen["hold_at"] = now["t"]
+            handle.close()
+
+    def probe(home):
+        return {"available": True, "holders": [{"pid": str(i)} for i in range(5)]}
+
+    from mishe_tauftauf import wake
+    mp = pytest.MonkeyPatch()
+    mp.setattr(wake, "resume_owed", lambda *a, **k: None)
+    mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    try:
+        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, clock=clock,
+                                  holder_probe=probe, timings=timings):
+            pass
+    finally:
+        mp.undo()
+    assert seen["hold_at"] == 100.0   # hold written at 0 s; observed at the next sleep
+    assert timings["quiet_poll_skipped"] is True
+    assert timings["quiet_poll_skip_holders"] == 5
+    assert not (tmp_path / "hold").exists()
+
+
+def test_quiet_poll_still_runs_below_the_skip_threshold(tmp_path):
+    """One holder may finish inside the poll: the gap is still looked for."""
+    handle = _hold_dispatch_lock(tmp_path)
+    now = {"t": 0.0}
+    seen = {"hold_at": None}
+    timings = {}
+
+    def clock():
+        return now["t"]
+
+    def sleep(_):
+        now["t"] += 100.0
+        if (tmp_path / "hold").exists() and seen["hold_at"] is None:
+            seen["hold_at"] = now["t"]
+            handle.close()
+
+    def probe(home):
+        return {"available": True, "holders": [{"pid": "1"}]}
+
+    from mishe_tauftauf import wake
+    mp = pytest.MonkeyPatch()
+    mp.setattr(wake, "resume_owed", lambda *a, **k: None)
+    mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    try:
+        with p.held_delivery_lock(tmp_path, 3000, sleep=sleep, clock=clock,
+                                  holder_probe=probe, timings=timings):
+            pass
+    finally:
+        mp.undo()
+    assert seen["hold_at"] == 300.0   # default 120 s poll: hold at 200 s, seen next sleep
+    assert timings["quiet_poll_skipped"] is False
+    assert timings["quiet_poll_skip_holders"] is None
+    assert not (tmp_path / "hold").exists()
+
+
 
 def test_a_foreign_hold_is_left_alone_and_never_resumed(tmp_path):
     """Regression (2026-11-17 12:27-12:32Z): the delivery wrote its promotion hold
