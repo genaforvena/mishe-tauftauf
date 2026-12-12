@@ -37,10 +37,17 @@ account, and each covers a gap the others cannot:
   notice with the account's counts (read through the detector above, so the
   two cannot disagree; the notice is dated from the current UTC clock by
   default, and `--stamp` overrides that reading — an undated `latest` stamp
-  hid how old the counts above it were), and changes nothing else. Without a threads reading
-  the conversation list is left as it was. An update built from a note instead
-  of the live page PUT 1.2 KB over the 82 KB page on 2026-12-11; the tool
-  exists so the base is always the live body.
+  hid how old the counts above it were), and changes nothing else. Without a
+  threads reading the conversation list is left as it was. An update built
+  from a note instead of the live page PUT 1.2 KB over the 82 KB page on
+  2026-12-11; the tool exists so the base is always the live body.
+  With `--page-id ID` it instead refreshes one count page: it prepends one
+  dated notice (the account's published count, its distinct titles, its newest
+  post) to that page's live body and changes nothing else. `devto-count-parity`
+  reads the first "the account now holds N published posts" sentence in a
+  count page, so a page with no other tool (the duration page, 4894878) stays
+  current without hand-editing tens of KB; the notice is worded to that
+  reader's own pattern so the two cannot disagree about the count.
 - `checks/pub-account-count-claims.py` (duty `pub-account-count-claims`) reads
   every published body and every card description, and compares each count
   about the account against the account. It covers the pages the index check
