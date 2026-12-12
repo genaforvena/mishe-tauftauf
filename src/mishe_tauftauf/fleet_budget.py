@@ -49,6 +49,31 @@ def sibling_homes(config: dict, unit_dir, own_home) -> dict:
     return out
 
 
+def isolation_problems(plants: dict, unit_dir) -> dict:
+    """{plant: why} for a bound sibling whose site and prefix disagree.
+
+    The registry is the only thing this writer trusts before writing into a sibling, so a
+    crossed binding (the site records another prefix, or the prefix's units name another
+    home) must stop the write: ``plant_lock.guard`` refuses the same crossings for
+    ``sync`` and ``doctor``, and a mirror into the wrong site is the 2026-11-20 damage.
+    A site with no ``plant.json`` yet is judged on its units alone, and no evidence at all
+    is not a problem (the binding itself is the record).
+    """
+    out = {}
+    for name, entry in sorted(plants.items()):
+        home = entry.get("home") if isinstance(entry, dict) else None
+        if not home:
+            continue
+        recorded = plant_lock.site_prefix(Path(home))
+        if recorded is not None and recorded != name:
+            out[name] = f"site records prefix {recorded!r}, the binding says {name!r}"
+            continue
+        seen = plant_lock.evidence(Path(unit_dir), name)
+        if seen and seen != {home}:
+            out[name] = f"units name {sorted(seen)}, the binding says {home}"
+    return out
+
+
 def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     """(value, reason) of ``budget-free``; value None means UNKNOWN."""
     produced = budget.get("produced_at")
@@ -232,7 +257,11 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     if "budget-free" in config.get("derived", []):
         _mirror_signal(home, home, "budget-free", now, *signals["budget-free"])
     out = {}
+    crossed = isolation_problems(plant_lock.registry(Path(unit_dir)), unit_dir)
     for plant, dst in sibling_homes(config, unit_dir, home).items():
+        if plant in crossed:
+            out[plant] = f"refused: {crossed[plant]}"
+            continue
         try:
             copy = dict(budget)
             copy["fleet"] = {"from": plant_lock.site_prefix(home) or home.parent.name, "copied_at": now}

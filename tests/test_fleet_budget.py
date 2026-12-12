@@ -44,6 +44,25 @@ def test_mirror_reaches_only_listed_registered_siblings(tmp_path):
     assert signal_store.registry(sib)["budget-claude"]["subscribers"] == []   # mirrors never wake anyone
 
 
+def test_a_crossed_sibling_binding_is_refused_before_anything_is_written(tmp_path):
+    # The registry is the only thing the writer trusts before writing into a sibling. A site
+    # that records another prefix (or units naming another home) is the crossed-sync damage
+    # plant_lock.guard refuses for sync/doctor; the mirror must refuse it too, and name it.
+    repo, main, units, sib, other = _world(tmp_path)
+    (units / "sib-arm.service").write_text(f"[Service]\nEnvironment=MISHE_SEED_HOME={other}\n")
+    result = fleet_budget.publish(repo, main, units, now=NOW)
+    assert result["sib"].startswith("refused: units name")
+    assert not (sib / "engine").exists() and list((sib / "signals").iterdir()) == []
+
+
+def test_a_sibling_whose_site_records_another_prefix_is_refused(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path)
+    (sib / "plant.json").write_text(json.dumps({"prefix": "gk"}))
+    result = fleet_budget.publish(repo, main, units, now=NOW)
+    assert result["sib"] == "refused: site records prefix 'gk', the binding says 'sib'"
+    assert not (sib / "engine").exists()
+
+
 def test_derived_free_is_published_locally_too(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path, cooling_active=True)
     fleet_budget.publish(repo, main, units, now=NOW)
