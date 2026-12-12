@@ -51,7 +51,20 @@ def main():
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            child.wait(timeout=1)
+            try:
+                child.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                # SIGKILLed but not yet reapable (D-state/load): re-send once
+                # and wait bounded again. Escaping the finally would replace
+                # the 124 receipt with a traceback.
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    child.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
     return 124 if failed else child.returncode if child.returncode >= 0 else 128 - child.returncode
 
 

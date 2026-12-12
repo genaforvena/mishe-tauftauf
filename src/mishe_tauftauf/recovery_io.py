@@ -282,7 +282,18 @@ def run_probe(argv, *, timeout=5, cwd=None, env=None, output_limit=65536, pass_f
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            process.wait(timeout=1)
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                # Supervisor SIGKILLed but not reapable in bound (D-state/load):
+                # its own cleanup reaps the probe child first, so exiting can
+                # legitimately exceed 1 s. Re-wait bounded instead of letting
+                # TimeoutExpired escape the finally and lose the receipt.
+                failure = failure or "process termination unresolved; "
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
         process.stdout.close()
         process.stderr.close()
     if process.returncode in (124, -signal.SIGKILL, 128 + signal.SIGKILL):
