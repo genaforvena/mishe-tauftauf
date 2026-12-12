@@ -242,3 +242,53 @@ def test_request_over_the_limit_after_described_paths_fails_closed(tmp_path, mon
         wall_review.codex_fallback(big, tmp_path, FAILURE)
     assert called == []
     assert "no optional context left to drop" in str(caught.value)
+
+
+def _after_text_insufficient_request(after_chars):
+    """Modules and described paths are gone and it still does not fit: only
+    blanking a changed file's duplicate after_text reaches the limit."""
+    files = {"changed.py": {"source_diff": "d" * 100_000, "after_text": "x" * after_chars},
+             "described.py": {"source_diff": "", "after_text": "y" * 60_000}}
+    return {"version": 1, "input_hash": "h1",
+            "questions": [{"id": "PATCH", "question": "q"}],
+            "context": {"context_complete": True,
+                        "evidence_references": ["exact scoped patch bytes and test result"],
+                        "patch": {"files": files,
+                                  "context_modules": {"modules": {"mod.py": "m" * 40_000},
+                                                      "omitted_over_limit": [], "truncated": False,
+                                                      "unresolved": [], "budget": {"mod.py": 40_000}}}}}
+
+
+def test_changed_after_text_is_blanked_when_modules_and_described_paths_cannot_fit(tmp_path, monkeypatch):
+    """Measured 2026-12-12 on release 0f3bf3732: after modules and described
+    paths were dropped the request floor was 1,360,678 chars, of which
+    changed-file after_text was 1,056,248 against 108,597 chars of diffs.
+    That after_text duplicates the diff's new bytes on files the builder
+    sent whole because they are small, so the fallback blanks it (named
+    after_text:<path>) instead of failing closed; the diff stays mandatory.
+    """
+    from mishe_tauftauf.codex_review import MAX_INPUT_CHARS
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    seen = {}
+
+    def fake_review(request, probe_path=None, instruction_text=None, max_input_bytes=None,
+                    allow_incomplete_context=False, **_):
+        seen.update(request=request, chars=len(json.dumps(request, ensure_ascii=False)),
+                    allow=allow_incomplete_context)
+        return {"version": 1, "input_hash": request["input_hash"],
+                "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    request = _after_text_insufficient_request(950_000)
+    assert len(json.dumps(request)) > MAX_INPUT_CHARS
+    answer = wall_review.codex_fallback(request, tmp_path, FAILURE)
+    assert answer["results"][0]["verdict"] == "clear"
+    assert seen["chars"] <= MAX_INPUT_CHARS
+    assert seen["allow"] is True
+    patch = seen["request"]["context"]["patch"]
+    assert "after_text:changed.py" in patch["context_modules"]["omitted_over_limit"]
+    assert patch["files"]["changed.py"]["after_text"] == ""
+    assert len(patch["files"]["changed.py"]["source_diff"]) == 100_000
+    assert "described.py" not in patch["files"]
+    # The caller's request is not mutated.
+    assert len(request["context"]["patch"]["files"]["changed.py"]["after_text"]) == 950_000

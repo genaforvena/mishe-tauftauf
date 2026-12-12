@@ -107,13 +107,16 @@ def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
     in ``omitted_over_limit``, and mark ``context_complete`` false. Then drop
     the described-path entries: unchanged files the builder handed over only
     so a page's rules could be traced to code they do not change, named by
-    path in ``omitted_over_limit`` when the builder's byte budget already
-    needed the room. The changed files' diffs, test output and recovery
-    evidence are mandatory and never dropped, so a request still over the
-    limit returns ``None`` and the caller fails closed naming the ceiling.
-    ``input_hash`` is recomputed over the shrunk body exactly as the builder
-    computes it.
-    """
+    path in ``omitted_over_limit``. Then blank ``after_text`` on changed
+    files that carry a ``source_diff``: that text duplicates the diff's new
+    bytes (``wall_patch.review`` sends it whole only for small files, whose
+    same-file helpers a hunk cannot show), so over the turn limit it is
+    optional duplication, named in ``omitted_over_limit`` as
+    ``after_text:<path>``. Measured 2026-12-12 on release 0f3bf3732: the
+    floor after modules+described was 1,360,678 chars, of which changed
+    ``after_text`` was 1,056,248 against 108,597 of diffs — blanking it
+    reaches the reader instead of failing closed with nothing left to drop.
+    Unchanged entries stay whole (their ``after_text`` is their only text)."""
     import copy
     import hashlib
 
@@ -150,6 +153,17 @@ def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
                            if isinstance(entry, dict) and not entry.get("source_diff")):
             del files[path]
             omitted.append(path)
+            if fits():
+                return shrunk
+        # Changed entries that also carry their after-text whole (small
+        # files, see wall_patch.review): blank the duplicate largest first.
+        # The diff stays; the omission is named so the reader knows a
+        # same-file helper may be missing.
+        changed = [(len(entry.get("after_text") or ""), path) for path, entry in files.items()
+                   if isinstance(entry, dict) and entry.get("source_diff") and entry.get("after_text")]
+        for _size, path in sorted(changed, reverse=True):
+            files[path]["after_text"] = ""
+            omitted.append(f"after_text:{path}")
             if fits():
                 return shrunk
     return None
