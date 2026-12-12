@@ -4607,3 +4607,17 @@ same comparison still reports a real drift, and
 `test_shallow_clone_hides_ancestry_instead_of_inventing_drift` pins both halves
 (depth-1 clone: no drift, named UNKNOWN; full clone: drift). A deeper fetch
 (`git fetch --unshallow`) removes the limit entirely.
+
+### 10.81 The suite's temp goes on a writable tmpfs first (2026-12-12)
+
+`tools/delivery_check.py` put the test suite's `TMPDIR` at the scratch mount
+(`/mnt/mishe-scratch`) or the spare drive, one-character directory `t`. The feed
+tests append ~400 1 KB entries and every append fsyncs the tape, the identity
+sqlite and the index file plus its directory: 400 appends took 40.4 s on the
+spare drive (101 ms each) and 0.68 s on tmpfs (1.7 ms each), and
+`tests/test_feed.py` took 222 s against 6 s, both green. `suite_temp()` now
+prefers `/dev/shm` when it is a mounted, writable tmpfs, then the scratch mount
+or spare drive, then the environment default; `MISHE_TEST_TMPDIR` still
+overrides. The suite's temp is one run's tree (a few hundred MB of a 16 GB
+tmpfs), and the short path stays because it is part of every xdist worker's tmux
+socket name (§10.49's `check_worker_tmpdir` bound is unchanged).
