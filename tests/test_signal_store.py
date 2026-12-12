@@ -229,3 +229,25 @@ def test_registered_ack_survives_a_refresh_without_one(home):
     store.register(home, "ci", max_age=60, subscribers=["genome"], ack="ack {role}")
     store.register(home, "ci", max_age=60, subscribers=["genome"])
     assert store.registry(home)["ci"]["ack"] == "ack {role}"
+
+
+def test_registry_memo_never_serves_a_stale_registration(home):
+    # A reader (a view frame) calls registry() many times on an unchanged file; a registration
+    # made between two calls must be visible to the next one, not hidden by the parse memo.
+    assert "ci" in store.registry(home)
+    store.register(home, "later", max_age=60, subscribers=["genome"])
+    assert "later" in store.registry(home)
+    store.retire(home, "later", now=2000.0, reason="closed")
+    assert "later" not in store.registry(home)
+
+
+def test_registration_never_mutates_what_a_reader_already_holds(home):
+    # registry() hands out the memo's entries (copying 293 entries per call cost more than
+    # parsing did), so the writers must copy: a register() that edited them in place would
+    # change a view frame's already-read entry and the next reader's.
+    held = store.registry(home)
+    subscribers, max_age = list(held["ci"]["subscribers"]), held["ci"]["max_age"]
+    store.register(home, "ci", max_age=90, subscribers=["health"])
+    store.register(home, "other", max_age=60, subscribers=["genome"])
+    assert held["ci"]["subscribers"] == subscribers and held["ci"]["max_age"] == max_age
+    assert store.registry(home)["ci"]["max_age"] == 90

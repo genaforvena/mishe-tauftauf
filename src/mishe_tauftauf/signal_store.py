@@ -5,11 +5,15 @@ or state changes, so a path unit on it fires on an edge and never on a refresh.
 ``signals/NAME.seen`` is touched on every successful observation; its mtime is
 freshness. A reading older than its declared ``max_age`` is UNKNOWN. The
 registry (``signals/registry.json``) declares max_age and subscribing roles.
+The registry is parsed once per (path, mtime, size): every ``read`` needs it, and
+re-parsing the 293-entry file per signal made one view frame spend most of its
+CPU in ``json`` (95 reads x 1 ms).
 """
 from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +26,13 @@ _NAME_OK = set("abcdefghijklmnopqrstuvwxyz0123456789-_")
 # A value that names a state is not a reading: it says the input was not readable. Storing one
 # as a successful observation lies about the state and refreshes the freshness stamp.
 _RESERVED_VALUES = frozenset({OK, UNKNOWN, STALE})
+#
+# One parsed registry per (path, mtime_ns, size). Readers (a view frame, a dossier) call
+# registry() many times per second on an unchanged file; the file is replaced atomically by
+# register(), so its mtime and size change whenever the content can, and a stale parse is never
+# served. Readers get the memo's entries shared; the writers' view (_raw_registry) copies them.
+_REGISTRY_MEMO: dict = {}
+_REGISTRY_LOCK = threading.Lock()
 
 
 def _dir(home) -> Path:
@@ -47,8 +58,42 @@ def _touch_seen(home, name: str, at: float) -> None:
 DEFAULT_SUBSCRIBERS = {"moving-pin-delivery": ("field-review",)}
 
 
+def _parsed_registry(home) -> dict:
+    """The registry as stored, with the built-in subscribers applied; the parsed file is memoised.
+
+    The memo key is the file's (path, mtime_ns, size): ``register`` replaces the file atomically,
+    so any content change changes both stamps and the next call parses again. A file that cannot
+    be stat'ed is read directly (read_json then reports its own missing/invalid error). The
+    returned entries are the memo's own objects: readers must copy an entry before changing it.
+    """
+    path = _dir(home) / "registry.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return _decoded_registry(path)
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _REGISTRY_LOCK:
+        cached = _REGISTRY_MEMO.get("entry")
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        data = _decoded_registry(path)
+        _REGISTRY_MEMO["entry"] = (key, data)
+        return data
+
+
 def _raw_registry(home) -> dict:
-    data = read_json(_dir(home) / "registry.json")
+    """Every stored entry, malformed ones included, safe to mutate (the writers' view).
+
+    Each entry, and each list inside it, is copied: ``register`` and ``retire`` edit what they
+    get back, and that must never reach the memo.
+    """
+    return {name: {key: list(value) if isinstance(value, list) else value
+                   for key, value in entry.items()} if isinstance(entry, dict) else entry
+            for name, entry in _parsed_registry(home).items()}
+
+
+def _decoded_registry(path: Path) -> dict:
+    data = read_json(path)
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -65,8 +110,15 @@ def _with_defaults(data: dict) -> dict:
 
 def registry(home) -> dict:
     """Readers' view: object entries only. A malformed (non-object) entry is named and judged UNKNOWN by
-    signal-coverage; it must not crash the readers (admission, expiry, next-expiry) that run beside it."""
-    return {name: entry for name, entry in _raw_registry(home).items() if isinstance(entry, dict)}
+    signal-coverage; it must not crash the readers (admission, expiry, next-expiry) that run beside it.
+
+    The outer dict is fresh per call; its entries are the memo's own, shared and not copied: a
+    reader copies an entry before changing it (the memo is per (path, mtime, size), so a write to
+    the file is never masked, but an in-place edit of a shared entry would be). Copying all 293
+    entries per call cost more than parsing did (1.4 s of 4 s in one profile), for a mutation no
+    reader performs.
+    """
+    return {name: entry for name, entry in _parsed_registry(home).items() if isinstance(entry, dict)}
 
 
 def _registry_for_write(home) -> dict:
