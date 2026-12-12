@@ -649,10 +649,15 @@ the only evidence, and they say nothing about where a person was.
 The map draws a `rssi vantages` line directly beneath the phone-outage line. It shows each
 vantage's latest state and age, then its fresh-row share over the same seven days, judged against
 that reader's own staleness bound: `redmi10 latest current (N s ago); fresh (<60s) in N% of M
-rows; router-station latest current (N s ago); fresh (<330s) in N% of M rows`. The latest age
+rows; router-station latest current (N s ago); fresh (<330s) in N% of M rows (K rows with no
+age)`. The no-age suffix appears only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `latest UNKNOWN`; its history
-share uses only rows with numeric ages. A flat phone `UNKNOWN` is often one vantage going stale
+share uses only rows with numeric ages, and when the window holds rows with no age at all the
+share names them, as in `fresh (<330s) in 92% of 4119 rows (137 rows with no age)`. Those rows
+are attempts whose poll failed, so they are excluded from both the share and its denominator,
+not counted as stale: read the share as freshness among answered polls, and the named count as
+how many polls it leaves out. A flat phone `UNKNOWN` is often one vantage going stale
 while the other stays fresh, so the clause shows the surviving evidence. A vantage with no rows
 reads `UNKNOWN (no rows)`; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
