@@ -4561,3 +4561,24 @@ more than 20%, or a full-fold wake-mail row appears. Detector: hourly
 `rust-measurement` history; resolver rust-plan; one hourly sample, escalate
 after two correlated samples. The calm user-time floor and fold-specific peak
 RSS stay UNKNOWN until those samples exist.
+
+### 10.79 Provenance follows a crate's path dependencies (2026-12-12)
+
+`binary_provenance` compared each installed binary against `rust/<crate>/*.rs`,
+its `Cargo.toml`, `Cargo.lock` and `build.rs`. `rust/mishe-role-view/Cargo.toml`
+links `mishe-records = { path = "../mishe-records" }`, so a records source edit
+changes role-view's compiled bytes while role-view's own directory stays
+untouched, and the detector reported the install clean. Live counterexample:
+records changed at `240cacfef` after role-view was installed from `335f34162`,
+with no role-view drift reported. The same pathspec is now expanded over the
+crate's transitive path dependencies (`crate_source_roots`, read from each
+`Cargo.toml`), and both the plain and the promoted-component branch share one
+`_source_drift` comparison. On pin `aa407fa27` the role-view roots are
+`['mishe-role-view', 'mishe-records']` and the full run is still clean (8
+binaries checked, 0 drift, 0 ahead, 0 broken, unknown null); the new
+`test_binary_provenance_follows_a_crate_path_dependency` fails on the old
+pathspec (a records `lib.rs` edit after the install went unreported) and passes
+now. Promoted components keep the pointer as their authority: a component
+release is checked against its own manifest, not against `runtime/current`,
+because `docs/component-deploy.md` makes the pointer authoritative once it
+exists.

@@ -88,6 +88,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,69 @@ CRATES = {
 }
 # Files whose change alters the compiled bytes or the dependency graph they fix.
 SOURCE_NAMES = ("Cargo.toml", "Cargo.lock", "build.rs")
+# A crate's compiled bytes also change when a sibling it path-depends on changes:
+# role-view links ../mishe-records, so a records edit is role-view drift too.
+PATH_DEPENDENCY = re.compile(r'path\s*=\s*"(\.\./[^"]+)"')
+
+
+def crate_source_roots(repo: Path, crate: str) -> list[str]:
+    """The crate's own tree plus every sibling it path-depends on, transitively.
+
+    A dependency outside the crate directory is exactly the source the
+    single-crate pathspec could not see; an unreadable manifest names no extra
+    root and the caller's diff then stays bounded to the known ones.
+    """
+    roots: list[str] = []
+    pending = [crate]
+    seen = {crate}
+    while pending:
+        name = pending.pop()
+        if name not in roots:
+            roots.append(name)
+        try:
+            text = (repo / "rust" / name / "Cargo.toml").read_text()
+        except OSError:
+            continue
+        for raw in PATH_DEPENDENCY.findall(text):
+            resolved = os.path.normpath(f"rust/{name}/{raw}")
+            if not resolved.startswith("rust/"):
+                continue
+            dependency = resolved[len("rust/"):]
+            if dependency not in seen:
+                seen.add(dependency)
+                pending.append(dependency)
+    return roots
+
+def _source_drift(repo: Path, pin: str, source: str, crate: str) -> tuple[bool, str | None]:
+    """Whether a binary's source commit lacks source the release carries.
+
+    The comparison follows the crate's path dependencies, because a sibling's
+    edit changes the linked bytes while the crate's own directory is untouched.
+    Returns (drift, reason): drift is False when the source is the pin or newer,
+    and reason is None unless the comparison itself could not be read.
+    """
+    if source == pin:
+        return False, None
+    ahead = _git(repo, "merge-base", "--is-ancestor", pin, source)
+    if ahead.returncode == 0:
+        return False, None  # source newer than the release: nothing it lacks
+    roots = crate_source_roots(repo, crate)
+    diff = _git(repo, "diff", "--quiet", source, pin, "--",
+                *(path for root in roots for path in _crate_pathspec(root)))
+    if diff.returncode == 1:
+        return True, (f"{'/'.join(roots)} source differs between install "
+                      f"{source[:8]} and release {pin[:8]}")
+    if diff.returncode != 0:
+        return False, (f"cannot compare {source[:8]}..{pin[:8]}: "
+                       f"{(diff.stderr or diff.stdout).strip()[:200]}")
+    return False, None
+
+
+def _crate_pathspec(crate: str) -> str:
+    """Every path in one crate whose change alters its compiled bytes."""
+    return (f":(glob)rust/{crate}/*.rs", f":(glob)rust/{crate}/**/*.rs",
+            *(f"rust/{crate}/{name}" for name in SOURCE_NAMES))
+
 
 DEFAULT_ROLES = ("senses", "genome")
 DEFAULT_CPU_TRIGGER_S = 5.0  # the Python reader's own CPU; long history, 3.2-4.4 s
@@ -527,16 +591,11 @@ def binary_provenance(home: Path, repo: Path) -> dict:
             # no source the installed bytes lack, so this is not drift. Named, never hidden.
             facts["ahead"].append(f"{binary}: built from {install_commit[:8]}, newer than release {pin[:8]}")
             continue
-        diff = _git(repo, "diff", "--quiet", install_commit, pin, "--",
-                    f":(glob)rust/{crate}/*.rs", f":(glob)rust/{crate}/**/*.rs",
-                    *(f"rust/{crate}/{name}" for name in SOURCE_NAMES))
-        if diff.returncode == 1:
-            facts["drift"].append(
-                f"{binary}: rust/{crate} differs between install {install_commit[:8]} "
-                f"and release {pin[:8]}")
-        elif diff.returncode != 0:
-            unknowns.append(f"{binary}: cannot compare {install_commit[:8]}..{pin[:8]}: "
-                            f"{(diff.stderr or diff.stdout).strip()[:200]}")
+        drift, why = _source_drift(repo, pin, install_commit, crate)
+        if drift:
+            facts["drift"].append(f"{binary}: {why}")
+        elif why:
+            unknowns.append(f"{binary}: {why}")
     if missing:
         unknowns.append(f"{len(missing)} crate(s) with no install record, bytes "
                         f"unverified: {', '.join(missing)}")

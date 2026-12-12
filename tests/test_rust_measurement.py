@@ -575,6 +575,32 @@ def test_binary_provenance_covers_the_role_view_the_verified_read_execs(tmp_path
     assert len(facts["drift"]) == 1 and "mishe-role-view" in facts["drift"][0]
 
 
+def test_binary_provenance_follows_a_crate_path_dependency(tmp_path):
+    # role-view links ../mishe-records, so a records edit changes role-view's
+    # compiled bytes while rust/mishe-role-view itself is untouched. Comparing
+    # only the crate's own directory would report that install as clean.
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    for crate, manifest in (
+            ("mishe-records", "[package]\nname='mishe-records'\n"),
+            ("mishe-role-view",
+             "[package]\nname='mishe-role-view'\n"
+             "[dependencies]\nmishe-records = { path = \"../mishe-records\" }\n")):
+        (repo / "rust" / crate / "src").mkdir(parents=True)
+        (repo / "rust" / crate / "Cargo.toml").write_text(manifest)
+        (repo / "rust" / crate / "src" / "main.rs").write_text("fn main() {}\n")
+    _commit(repo, "role-view links records")
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    assert mod.binary_provenance(home, repo)["drift"] == []
+
+    (repo / "rust" / "mishe-records" / "src" / "lib.rs").write_text("pub fn f() {}\n")
+    _commit(repo, "records source after the install")
+    facts = mod.binary_provenance(home, repo)
+    role_view = [line for line in facts["drift"] if line.startswith("mishe-role-view:")]
+    assert len(role_view) == 1 and "mishe-records" in role_view[0]
+
+
 def test_binary_provenance_built_ahead_of_release_is_not_drift(tmp_path):
     # 2026-11-25: the network mind installed 0.2.0 from 79c137c4, which is newer than the
     # served release 1257eb25. The release carries nothing those bytes lack, so it is named,
