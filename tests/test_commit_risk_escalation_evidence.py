@@ -145,6 +145,17 @@ def test_paired_detail_does_not_hide_a_small_p_behind_one_floor(tmp_path):
     assert "one-sided p<0.001" in detail
 
 
+def test_paired_rows_are_split_by_the_criteria_text_that_offered_them(tmp_path):
+    # Pooling the two sides would mix two different questions: an offer from the old
+    # text and one from the 2026-12-12 text are not the same answer. One row each
+    # side, the old agreeing and the new disagreeing, must show as 1 of 1 and 0 of 1.
+    rows = [_escalation(at=check.CRITERIA_CHANGE - 1, final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE, final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "paired by offer text: old 1 of 1 agree, 2026-12-12 text 0 of 1 agree" in detail
+
+
 def test_bands_split_agreements_at_the_cut_with_the_exact_null():
     # Four pairs: the two low offers both miss, the two high offers both hit.
     # Given 2 agreements among 4 pairs and 2 high rows, P(both high agree) = 1/6.

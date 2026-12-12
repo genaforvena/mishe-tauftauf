@@ -36,6 +36,11 @@ BAND_CUT = 0.5
 # `commit_risk.THRESHOLD`: the score at or above which the model would decide
 # instead of escalating. Read as a second, actionable split, never moved here.
 GATE_CUT = 0.7
+# `commit_risk.CRITERIA` changed text on 2026-12-12 (fe7e5ebfe), first running in
+# release 385ae1456, delivered 1797047451.7955167 (work/releases/385ae145…json).
+# A paired row's offer came from the text live when the duty classified it, so the
+# two sides are reported apart: pooling them would silently mix two questions.
+CRITERIA_CHANGE = 1797047451.7955167
 OK, FAIL, UNKNOWN = 0, 2, 3
 
 
@@ -154,12 +159,13 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
     offer_probabilities: dict[str, list[float]] = {}
+    text_sides: dict[str, list[int]] = {"old": [0, 0], "new": [0, 0]}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
                          f"the proposed-label contract has not been exercised")
 
-    for row, _ in selected:
+    for row, at in selected:
         sha = str(row.get("sha", "<no sha>"))
         if row.get("label") is not None:
             return FAIL, f"{sha}: escalation row answers label={row['label']!r}; a mind must still decide it"
@@ -177,6 +183,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             proposed_labels.append(proposed)
             final_labels.append(final_label)
             hit = final_label == proposed
+            side = text_sides["new" if at >= CRITERIA_CHANGE else "old"]
+            side[0] += 1
+            side[1] += hit
             confidence = row.get("confidence")
             known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
             if known:
@@ -226,6 +235,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         majority_label, majority_hits = counts.most_common(1)[0]
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
+        old, new = text_sides["old"], text_sides["new"]
+        detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree, "
+                   f"2026-12-12 text {new[1]} of {new[0]} agree")
         # Raw agreement hides which offers minds accept: the same total can be one
         # reliable label and one that minds override. Each offer is reported with
         # its paired count so a weak criteria text is visible, not averaged away,
