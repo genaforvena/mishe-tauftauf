@@ -5,6 +5,7 @@ line, an unreadable reading or a stale file is missing evidence, not a quiet str
 """
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -74,6 +75,16 @@ def test_torn_line_is_unknown(tmp_path):
     assert len(loaded) == 1 and torn == 1
     code, _ = interval.judge(loaded, torn, 2.0)
     assert code == interval.UNKNOWN
+
+@pytest.mark.parametrize("field,value", [("io_avg10", "9.2"), ("available_kb", "24"), ("mem_avg10", True)])
+def test_a_non_numeric_reading_is_a_malformed_line_not_a_crash(tmp_path, field, value):
+    # A string or bool reading reached judge's comparisons and raised TypeError there, so the
+    # producer recorded "check exit 1" instead of the honest UNKNOWN the docstring promises.
+    path = tmp_path / "samples.jsonl"
+    path.write_text(json.dumps({"at": 1, "available_kb": 1, "io_avg10": 1.0, "mem_avg10": 0.1,
+                                field: value}) + "\n")
+    loaded, torn = interval.load_samples(str(path))
+    assert (loaded, torn) == ([], 1)
 
 
 def test_missing_file_is_unknown(tmp_path):

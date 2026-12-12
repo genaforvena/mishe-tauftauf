@@ -40,7 +40,13 @@ OK, RED, UNKNOWN = 0, 2, 3
 
 
 def load_samples(path: str) -> tuple[list[dict], int]:
-    """Return the complete sample rows and the count of malformed lines."""
+    """Return the complete sample rows and the count of malformed lines.
+
+    A line is complete only when every reading it carries is a number: `at` is
+    required, and available/io/mem must be numeric when present. A string reading
+    (`"io_avg10": "9.2"`) would otherwise reach `judge`'s comparisons and raise there,
+    so the check would exit on a traceback instead of saying UNKNOWN.
+    """
     rows, torn = [], 0
     try:
         with open(path, encoding="utf-8") as handle:
@@ -48,6 +54,10 @@ def load_samples(path: str) -> tuple[list[dict], int]:
                 try:
                     row = json.loads(line)
                     float(row["at"])
+                    for field in ("available_kb", "io_avg10", "mem_avg10"):
+                        value = row.get(field)
+                        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                            raise TypeError(f"{field} is not a number")
                 except (ValueError, KeyError, TypeError):
                     torn += 1
                     continue
