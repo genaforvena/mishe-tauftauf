@@ -179,7 +179,8 @@ agreement is not uniform across the offer, and the check line now prints it per 
 it to a hand tally: offered `ordinary`, 43 of 44 agree; offered `dispatch-path`, 9 of 11. Offered `routine`, 2 of 12
 agree, and offered `delivery-path`, 1 of 7: minds answered `ordinary` instead (9 of the 12 `routine` offers, 4 of the 7 `delivery-path` offers).
 Those counts are the 2026-12-11 reading of 75 paired rows, not current totals: later pairings moved them (see the readings by
-offer text below) while the per-offer pattern held. Each offer also shows the confidence range it was offered at, so a weak offer can be told apart from a
+offer text below) while the per-offer pattern held. Each offer also shows the confidence range it was offered
+at, so a weak offer can be told apart from a
 miscalibrated threshold: every paired offer sat between 0.16 and 0.85, and the `routine` (0.16-0.62) and
 `delivery-path` (0.18-0.64) offers that minds overrode were all below 0.7 and escalated by the threshold as designed.
 So the offer carries signal where it names product code or dispatch, and the residual's weak spot is over-calling a commit `routine` or
