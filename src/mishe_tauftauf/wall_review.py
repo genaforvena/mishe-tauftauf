@@ -125,12 +125,21 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
             probe = None
     if not probe:
         raise failure
-    from .codex_review import review as codex_review
+    from .codex_review import MAX_INPUT_CHARS, review as codex_review
     from .wall_patch import MAX_REVIEW_REQUEST_BYTES
-    size = len(json.dumps(request, ensure_ascii=False, allow_nan=False).encode())
+    # Two independent ceilings: bytes for the 2 MB stdin transport, characters for
+    # the CLI's own turn limit. A request inside the byte budget can still exceed
+    # the turn limit when the text carries multi-byte UTF-8 (docs, em dashes), and
+    # the CLI then refuses after a turn starts with only thread.started on stdout
+    # (measured 2026-12-12: 1,739,954 chars). Name whichever ceiling refuses.
+    encoded = json.dumps(request, ensure_ascii=False, allow_nan=False)
+    size = len(encoded.encode())
     if size > MAX_REVIEW_REQUEST_BYTES:
         raise RuntimeError(f"{failure}; codex fallback budget: request is {size} bytes, "
                            f"over the {MAX_REVIEW_REQUEST_BYTES}-byte codex input budget") from failure
+    if len(encoded) > MAX_INPUT_CHARS:
+        raise RuntimeError(f"{failure}; codex fallback budget: request is {len(encoded)} characters, "
+                           f"over the CLI turn limit of {MAX_INPUT_CHARS}") from failure
     answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS,
                           max_input_bytes=MAX_REVIEW_REQUEST_BYTES)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]

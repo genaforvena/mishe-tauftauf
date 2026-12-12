@@ -85,3 +85,25 @@ def test_patch_sized_request_reaches_codex_with_review_budget(tmp_path, monkeypa
     assert answer["results"][0]["verdict"] == "clear"
     assert seen["max_input_bytes"] == MAX_REVIEW_REQUEST_BYTES
     assert seen["probe"] == Path("/p/probe.json")
+
+
+def test_request_over_the_turn_limit_fails_closed_before_codex(tmp_path, monkeypatch):
+    """Inside the 1.75 MB byte budget but over the CLI's 1,048,576-character turn
+    limit: the CLI refuses after a turn starts (thread.started only), so the
+    fallback must name the ceiling instead of spending the call.
+
+    The byte budget is the looser ceiling (1,750,000 > 1,048,576), so plain
+    ASCII of 1.1 MB fits the transport and still exceeds the turn limit; this is
+    the ordinary shape, since multi-byte text only lowers the character count
+    for the same bytes.
+    """
+    from mishe_tauftauf.codex_review import MAX_INPUT_CHARS
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    called = []
+    monkeypatch.setattr(codex_review, "review", lambda *a, **k: called.append(1))
+    request = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * 1_100_000]})
+    with pytest.raises(RuntimeError) as caught:
+        wall_review.codex_fallback(request, tmp_path, FAILURE)
+    assert called == []
+    assert f"over the CLI turn limit of {MAX_INPUT_CHARS}" in str(caught.value)
+    assert caught.value.__cause__ is FAILURE
