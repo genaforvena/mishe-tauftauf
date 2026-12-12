@@ -215,16 +215,19 @@ rows a mind called `ordinary`, so those offers would clear 0.7 and be wrong with
 what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artifacts/commit-risk-*-20261212.json`.
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
-at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). On the 82 paired rows
-still carrying the old text, by `confidence`: a 0.4 cut would decide 55 and be wrong 11 (0.80 agree), 0.5
-decides 42 and is wrong 6 (0.86), 0.6 decides 24 and is wrong 4 (0.83), and 0.7 decides 1 and is wrong 0. The
-two rows on the new text are too few to read. So on the larger sample the ordering does reach 0.5-0.6: the
-six errors a 0.5 cut admits are five over-called `routine` or `delivery-path` offers on commits a mind called
-`ordinary` (two `routine` code-health/role-view test rows, `routine` 0.62 on the Inkling retire, `delivery-path`
-0.64 on the rust retire and 0.56 on the ci fold) and one `dispatch-path` 0.64 on `audio_hint`. None of them
-touches dispatch, delivery or locking, which is the failure a lower gate would make cheap; but six wrong of
-42 is not zero, and the docs' own rule is that a gate move needs the disagreements to cluster at the gate, not
-merely a good rate below it. 0.7 stays, and the reading is recorded here rather than acted on.
+at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). Every post-cutoff
+escalation with an offer is now paired (95 rows: 71 agree, 43.8 expected by chance, p<0.001; a constant
+`ordinary` would agree 69, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
+wrong 12 (0.81 agree), 0.5 decides 47 and is wrong 6 (0.87), 0.6 decides 28 and is wrong 4 (0.86), and 0.7
+decides 1 and is wrong 0. The two rows on the new text are too few to read. So the ordering does reach
+0.5-0.6, and the per-offer split says where the offer is weak: offered `ordinary` 53 of 55 agree,
+`dispatch-path` 13 of 16, `routine` 3 of 13 and `delivery-path` 1 of 10. The six errors a 0.5 cut admits are
+five over-called `routine` or `delivery-path` offers on commits a mind called `ordinary` (two `routine`
+code-health/role-view rows, `routine` 0.62 on the Inkling retire, `delivery-path` 0.64 on the rust retire and
+0.56 on the ci fold) and one `dispatch-path` 0.64 on `audio_hint`. None changes dispatch, delivery or
+locking, which is the failure a lower gate would make cheap; but six wrong of 47 is not zero, and a gate move
+needs the disagreements to cluster at the gate, not merely a good rate below it. 0.7 stays, and the reading
+is recorded here rather than acted on.
 
 One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
 probability on all 91 rows that carry probabilities (mean 0.48 against 0.58). Gating on the chosen probability
