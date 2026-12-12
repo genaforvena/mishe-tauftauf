@@ -193,6 +193,16 @@ one line to `SITE_HOME/push-hook.log`. It always exits 0, so a rejected push doe
 not fail the commit, but it is not silent: the log records `FAILED`, the exit
 code and captured output.
 
+The reader drops a prose line's tail past 150 characters, so a shipped page must be
+wrapped (`checks/shipped-book-line-cap.py`; CI runs it). A `pre-commit` hook,
+`tools/pre-commit-line-cap.sh` (installed by `tools/install-pre-commit-line-cap.sh`),
+runs the same check on the **staged** pages (`--staged` reads the index, not the
+working tree), so it refuses the commit that would carry a cut line and does not
+punish a peer's unstaged edit in the shared checkout. It warns and lets the commit
+through when the check cannot decide (exit 3), never silently passing a cut line;
+`--no-verify` or `core.hooksPath=/dev/null` skips it, and CI stays the
+authoritative gate.
+
 The `main-publication` duty (`checks/main-publication.py`, every 300 s, resolver
 genome) is the bounded fallback under it: it fetches and fast-forwards
 `origin/main` whenever that is a strict ancestor of local `main`, names how many

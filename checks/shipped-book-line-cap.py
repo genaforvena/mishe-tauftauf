@@ -72,15 +72,59 @@ def _tracked_markdown(repo: Path) -> list[str]:
     return sorted(files)
 
 
-def audit(repo: Path) -> dict:
-    """Find prose lines over the cap in the committed reader corpus."""
+def _pages(repo: Path, staged: bool) -> list[tuple[str, str]]:
+    """``(name, text)`` for each reader-corpus page, from the index or the working tree.
+
+    ``staged`` reads what ``git commit`` is about to record (``git ls-files --stage``
+    and ``git cat-file``), so a pre-commit gate judges the commit and not the tree:
+    a long line already wrapped but not yet re-added is still refused, and a
+    peer's unstaged edit is not.
+    """
+    if not staged:
+        out = []
+        for name in _tracked_markdown(repo):
+            try:
+                out.append((name, (repo / name).read_text(encoding="utf-8")))
+            except (OSError, UnicodeError) as exc:
+                raise ValueError(f"cannot read {name}: {exc}") from exc
+        return out
+    listing = subprocess.run([GIT, "-C", str(repo), "ls-files", "--stage", "-z", "--", *CORPUS],
+                             capture_output=True, text=True)
+    if listing.returncode:
+        raise ValueError(listing.stderr.strip() or "git ls-files --stage failed")
+    out = []
+    for entry in listing.stdout.split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        mode, blob, _stage = meta.split()
+        if not name.endswith(".md") or mode == "160000":  # a submodule is no page
+            continue
+        if blob.strip("0"):  # an all-zero id is a not-yet-populated entry
+            shown = subprocess.run([GIT, "-C", str(repo), "cat-file", "blob", blob],
+                                   capture_output=True)
+            if shown.returncode:
+                raise ValueError(f"cannot read staged {name}: "
+                                 f"{shown.stderr.decode('utf-8', 'replace').strip()}")
+            try:
+                out.append((name, shown.stdout.decode("utf-8")))
+            except UnicodeError as exc:
+                raise ValueError(f"cannot read staged {name}: {exc}") from exc
+        elif (repo / name).exists():  # intent-to-add: the content is the working file
+            try:
+                out.append((name, (repo / name).read_text(encoding="utf-8")))
+            except (OSError, UnicodeError) as exc:
+                raise ValueError(f"cannot read {name}: {exc}") from exc
+    if not out:
+        raise ValueError(f"no Markdown files staged under {', '.join(CORPUS)}")
+    return sorted(out)
+
+
+def audit(repo: Path, staged: bool = False) -> dict:
+    """Find prose lines over the cap in the committed (or staged) reader corpus."""
     findings: list[dict] = []
-    files = _tracked_markdown(repo)
-    for name in files:
-        try:
-            text = (repo / name).read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            raise ValueError(f"cannot read {name}: {exc}") from exc
+    pages = _pages(repo, staged)
+    for name, text in pages:
         in_fence = False
         for number, line in enumerate(text.splitlines(), 1):
             stripped = line.lstrip()
@@ -92,7 +136,7 @@ def audit(repo: Path) -> dict:
             width = len(LINK_TARGET.sub("]()", line))
             if width > CAP_CHARS:
                 findings.append({"file": name, "line": number, "chars": width})
-    return {"markdown_files": len(files), "cap": CAP_CHARS, "findings": findings}
+    return {"markdown_files": len(pages), "cap": CAP_CHARS, "findings": findings}
 
 
 def main(argv: list[str]) -> int:
@@ -102,11 +146,13 @@ def main(argv: list[str]) -> int:
                         help="site home (kept for the observer-checks runner contract)")
     parser.add_argument("--repo", type=Path, default=None,
                         help="reviewed repository; its tracked pages are read")
+    parser.add_argument("--staged", action="store_true",
+                        help="read the git index (what a commit records), not the working tree")
     args = parser.parse_args(argv)
     repo = (args.repo or Path(".")).resolve()
 
     try:
-        result = audit(repo)
+        result = audit(repo, staged=args.staged)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"UNKNOWN -- shipped-book line cap unavailable: {exc}")
         return 3
