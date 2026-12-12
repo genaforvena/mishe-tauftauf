@@ -132,7 +132,11 @@ same way. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
 A RED reason is a bounded text summary; a check that groups several failures can
-show more than one cause in that summary.
+show more than one cause in that summary. The dossier also shows the check's own
+raw output from `signals/NAME.detail`, but only when that file was written for the
+reading being shown: a leftover detail file from an earlier run (for example from
+a duty since renamed or removed) is reported as absent, not quoted as the current
+cause.
 
 The exact rule for each built-in signal is in [the reference for the eight built-in signals](reference-signals.md).
 
