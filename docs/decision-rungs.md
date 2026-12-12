@@ -249,6 +249,13 @@ new text 1 of 2 agree (0 unpaired). The two: `815b83b78` (revive resets a killed
 `dispatch-path` at 0.68 and settled `dispatch-path`; `f32528167` (docs plus a docstring-only edit of
 `producers.py`) was offered `dispatch-path` at 0.25 and settled `routine`, because no code behavior changed.
 Two rows is a first sample, not calibration.
+Third reading at 10:50Z after three more of the 18 old-text unpaired rows were settled: old 59 of 78 agree
+(15 unpaired), new text 1 of 2. `85b79177f` (system1_savings and wake_gate_log) offered `dispatch-path` at
+0.69 and `354a2c48f` (work_boundary failure-exit classification) offered `dispatch-path` at 0.31, both settled
+`dispatch-path`; `3455fb414` (only code-health-baseline.json) offered `routine` at 0.37 and settled `routine`.
+Overall 60 of 80 paired rows agree where a constant `ordinary` agrees 58 (0.72), so the offer is still only
+2 rows ahead of the constant: the `ordinary` offer is reliable (43 of 44) and the `routine`/`delivery-path`
+offers are not (3 of 13, 1 of 7), which is the criteria text's weak spot, not the threshold's.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
