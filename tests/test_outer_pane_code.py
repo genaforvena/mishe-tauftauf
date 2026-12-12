@@ -48,8 +48,9 @@ def write_scripts(tmp_path, pinned="pinned code", running="pinned code",
     return tmp_path
 
 
-def run_check(tmp_path, cwds, entries=(WINDOW,), rows=ROWS):
-    return check.evaluate(tmp_path, list(entries), [SCRIPT], rows, cwds, PIN)
+def run_check(tmp_path, cwds, entries=(WINDOW,), rows=ROWS, pin_age_s=None):
+    return check.evaluate(tmp_path, list(entries), [SCRIPT], rows, cwds, PIN,
+                          pin_age_s=pin_age_s)
 
 
 def release_cwd(tmp_path, name):
@@ -62,6 +63,27 @@ def test_a_pane_with_different_script_bytes_is_red(tmp_path):
     assert [sev for sev, _ in findings] == [2]
     assert OLD in findings[0][1] and PIN in findings[0][1]
     assert "respawn-pane" in findings[0][1]
+
+def test_pin_move_grace_holds_a_self_reexecing_map_pane(tmp_path):
+    # map_view.py re-execs in place on its next 30 s redraw; a sample inside
+    # the grace after a pin move must not RED a pane about to heal itself.
+    write_scripts(tmp_path, running="old code")
+    assert run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)},
+                     pin_age_s=check.PIN_MOVE_GRACE_S - 1) == []
+
+
+def test_pin_move_grace_expires_into_red(tmp_path):
+    write_scripts(tmp_path, running="old code")
+    findings = run_check(tmp_path, {"1234": release_cwd(tmp_path, OLD)},
+                         pin_age_s=check.PIN_MOVE_GRACE_S)
+    assert [sev for sev, _ in findings] == [2]
+
+
+def test_pin_move_grace_never_covers_an_off_release_map_pane(tmp_path):
+    write_scripts(tmp_path, running="old code", in_tree=True)
+    findings = run_check(tmp_path, {"1234": str(tmp_path / "repo")}, pin_age_s=0)
+    assert [sev for sev, _ in findings] == [2]
+    assert "outside the site's releases" in findings[0][1]
 
 
 def test_identical_bytes_in_an_old_release_are_green(tmp_path):

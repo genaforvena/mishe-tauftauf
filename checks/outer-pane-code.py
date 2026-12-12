@@ -21,6 +21,7 @@ import hashlib
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mishe_tauftauf.proc_table import (  # noqa: E402
@@ -32,6 +33,12 @@ from mishe_tauftauf.state_files import read_json  # noqa: E402
 
 SESSION = "plants"
 RELEASE_COMPANIONS = {"map_view.py": ("map_tiles.py",)}
+# Seconds after a pin move during which a self-reexecing companion pane
+# (map_view.py) may still be running its previous copy: the pane checks the
+# pin once per 30 s redraw and probes a changed copy (up to ~11 s) before
+# re-execing in place, so 60 s covers one full cycle. A mismatch still
+# present after the grace is a pane that cannot follow: RED as before.
+PIN_MOVE_GRACE_S = 60
 
 
 def views(repo: Path) -> list[str]:
@@ -74,9 +81,13 @@ def respawn_command(home: Path, pin_dir: Path, entry: dict, index: str) -> str:
 
 def evaluate(home: Path, entries: list[dict], view_names: list[str],
              pids: dict[str, list[tuple[str, str]]], cwds: dict[str, str],
-             pin: str) -> list[tuple[int, str]]:
+             pin: str, pin_age_s: float | None = None) -> list[tuple[int, str]]:
     """Return (severity, sentence) for each finding; ``pids`` maps window name to
-    (pane_index, pane_pid) rows already decoded by the boundary."""
+    (pane_index, pane_pid) rows already decoded by the boundary. ``pin_age_s``
+    is the pin symlink's age at sampling; a self-reexecing companion pane
+    (map_view.py) inside ``PIN_MOVE_GRACE_S`` of a pin move is not judged on a
+    content mismatch it is about to heal by re-exec, while a pane outside any
+    site release still fails at once."""
     findings: list[tuple[int, str]] = []
     release_dir = (home / "releases").resolve()
     pin_dir = release_dir / pin
@@ -115,12 +126,14 @@ def evaluate(home: Path, entries: list[dict], view_names: list[str],
                 findings.append((3, f"{name}: pane {pid} cwd {cwd} does not identify "
                                  "a site release root; cannot tell"))
                 continue
+            in_grace = (script in RELEASE_COMPANIONS and pin_age_s is not None
+                        and pin_age_s < PIN_MOVE_GRACE_S)
             for file, want in expected.items():
                 running = running_dir / "tools" / file
                 have = digest(running)
                 if have is None:
                     findings.append((3, f"{name}: pane {pid} code {running} unreadable; cannot tell"))
-                elif have != want:
+                elif have != want and not in_grace:
                     findings.append((2, f"{name}: pane {pid} runs tools/{file} from release "
                                      f"{running_dir.name}, which differs from pin {pin}; "
                                      f"respawn with: {respawn_command(home, pin_dir, entry, index)}"))
@@ -158,6 +171,11 @@ def main(argv=None) -> int:
         return 3
     if pin_dir.parent != release_dir or not pin_dir.is_dir() or release_names(str(pin_dir)) != [pin_dir.name]:
         print("outer-pane-code: pin does not name a site release directory; cannot tell", file=sys.stderr)
+        return 3
+    try:
+        pin_age_s = time.time() - (a.home / "runtime" / "current").lstat().st_mtime
+    except OSError as exc:
+        print(f"outer-pane-code: pin unreadable ({exc}); cannot tell", file=sys.stderr)
         return 3
 
     pids: dict[str, list[tuple[str, str]]] = {}
@@ -197,7 +215,8 @@ def main(argv=None) -> int:
 
     live_pids = [pid for rows in pids.values() for _, pid in rows]
     cwds = {pid: read_pane_cwd(pid) for pid in live_pids}
-    findings = evaluate(a.home, entries, view_names, pids, cwds, pin_dir.name)
+    findings = evaluate(a.home, entries, view_names, pids, cwds, pin_dir.name,
+                        pin_age_s=pin_age_s)
     for severity, text in findings:
         print(f"outer-pane-code: {text}", file=sys.stderr)
     if any(sev == 2 for sev, _ in findings):

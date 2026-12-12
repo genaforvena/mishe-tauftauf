@@ -1011,9 +1011,14 @@ The `senses-map` pane therefore heals itself on the next redraw after a pin
 move (at most one 30 s interval): `tools/map_view.py` watches the pinned
 `map_view.py`/`map_tiles.py`, probes a changed copy before touching the pane,
 and re-execs from the pinned release root, so its cwd keeps naming the code it
-runs. The duty above remains the backstop: it catches a pane that cannot
-follow (for example a refused copy), where RED with the respawn command is
-still the honest reading.
+runs. The duty samples the pin's age for this pane: within 60 s of a pin move
+(one redraw plus the probe) a content mismatch is not judged, because the pane
+is about to re-exec — measured 2026-12-12, when the 17:06Z sample RED at 10 s
+after the 17:05:56Z pin flip and the pane had already re-execed in place by
+17:07Z. Past that grace the duty remains the backstop: it catches a pane that
+cannot follow (for example a refused copy), where RED with the respawn command
+is still the honest reading. A pane outside any site release still REDs at
+once, grace or not.
 If tmux or the pane evidence is unreadable,
 the check exits 3 and the producer logs the reason without refreshing the last
 reading. That reading expires 900 seconds after the last successful poll, and
