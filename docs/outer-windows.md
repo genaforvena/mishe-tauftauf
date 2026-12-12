@@ -521,16 +521,22 @@ example,
 `phone history: Redmi10 current-to-unavailable 6 times in 7d; current 18% of 4506 samples`.
 Collector rows are samples, not continuous phone uptime; with no usable history
 the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under
-the `PHONES` heading, a `signal` line per phone that is not current gives the
-reason from the household-phones signal detail (for example the Redmi10 row age
-against its limit, and since commit ffeb860f the UTC time the phone last sent a
-row, such as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok
-prints no line unless its detail carries a note, in which case it prints
-`signal <body> ok, but <note>` (the Redmi10 case: fresh lux and battery while
-the Wi-Fi RSSI is not current, so the ok line is not presence evidence and the
-note says so; the GREEN verdict itself is unchanged), a body with no entry in
-the detail prints `signal <body> UNKNOWN (no entry in detail)`, and a missing or
-unreadable detail prints a `signal` line naming
+the `PHONES` heading, each phone gets at most one physical `signal` line: its
+fragments — a silent body app, an ok-but-note, or a non-ok reason — are joined
+with `; ` onto that one line and capped to fit the pane width, so a silent body
+app beside an ok sampler reads as one line (for example
+`signal note3 body app silent: <reason>; ok, but <note>`) and the pane-fit cut
+keeps both phones' heads instead of dropping the second phone behind the
+first's second line. A phone that is not current gives the reason from the
+household-phones signal detail (for example the Redmi10 row age against its
+limit, and since commit ffeb860f the UTC time the phone last sent a row, such
+as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok prints no
+line unless its detail carries a note, in which case its fragment reads
+`ok, but <note>` (the Redmi10 case: fresh lux and battery while the Wi-Fi RSSI
+is not current, so the ok is not presence evidence and the note says so; the
+GREEN verdict itself is unchanged), a body with no entry in the detail prints
+`signal <body> UNKNOWN (no entry in detail)`, and a missing or unreadable
+detail prints a `signal` line naming
 `household-phones detail: UNKNOWN (no readable detail)` (or
 `(malformed detail)`), never ok. The `night prior 21-05Z` line checks the
 assumed local-night window against measured living-room daylight and activity:
