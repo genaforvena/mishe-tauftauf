@@ -1920,3 +1920,53 @@ def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     joined = "\n".join(rows)
     assert "WI-FI QUALITY" in joined, rows
     assert "5 GHz 10.0% of attempts failed" in joined, rows
+
+
+def test_fit_pane_outage_cut_leaves_room_for_the_rows_below():
+    # Live 2026-12-12 11:32Z: a nine-episode OUTAGES list was trimmed one
+    # episode at a time, so it ate the whole overflow and the UPLINK, TCP
+    # RETRANS and sing-box LOG rows were cut instead; a rising drop counter
+    # or a tunnel error flood went unseen.
+    rows = _overfull_with_outages(40)
+    vpn_at = rows.index("  VPN           sing-box running")
+    rows[vpn_at:vpn_at] = [
+        "  UPLINK        eth0: rx errors 0, dropped 56972 (since router boot)",
+        "  TCP RETRANS   0.29% of TCP segments sent in the last hour were retransmissions",
+        "  sing-box LOG  170 error lines over the last 59 min",
+    ]
+    fitted = view._fit_pane(rows)
+    assert len(fitted) <= view.PANE_ROWS, fitted
+    joined = "\n".join(fitted)
+    for kept in ("  UPLINK", "  TCP RETRANS", "  sing-box LOG", "  (over the last"):
+        assert kept in joined, (kept, fitted)
+    episodes = [r for r in fitted if r.startswith("  DOWN ")]
+    assert episodes[-1] == "  DOWN 12-40 09:35Z to 09:45Z (10 min)", fitted
+
+
+def test_fit_pane_cuts_a_section_with_its_wrapped_rows():
+    # Live 2026-12-12 11:40Z: cutting by row left continuation rows behind
+    # ("TCP counters)", a stray sparkline, "marker and trip records)"), so the
+    # pane filled with orphaned detail and dropped EXIT NODE and the closing
+    # note instead. A section goes whole: its row and its wrapped rows.
+    rows = _overfull_with_outages(40)
+    vpn_at = rows.index("  VPN           sing-box running")
+    rows[vpn_at:vpn_at] = [
+        "  TCP RETRANS   0.29% of TCP segments sent in the last hour were " + "retransmissions " * 20,
+        "  HOST GUARD    TRIP RECORD 309 min ago, but the router was read 65 s ago " + "and more " * 20,
+    ]
+    fitted = view._fit_pane(rows)
+    assert len(fitted) <= view.PANE_ROWS, fitted
+    joined = "\n".join(fitted)
+    assert fitted[-1] == "  note: closing line", fitted
+    # No continuation without its section: every indented row follows a
+    # section row that is still there.
+    seen = set()
+    for r in fitted:
+        if r.startswith("  TCP RETRANS"):
+            seen.add("TCP RETRANS")
+        if r.startswith("  HOST GUARD"):
+            seen.add("HOST GUARD")
+        if r.startswith(" " * 16) and "retransmissions" in r:
+            assert "TCP RETRANS" in seen, fitted
+        if r.startswith(" " * 16) and "and more" in r:
+            assert "HOST GUARD" in seen, fitted
