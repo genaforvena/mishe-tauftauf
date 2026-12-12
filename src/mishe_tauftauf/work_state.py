@@ -134,9 +134,42 @@ def claims(home, *, now):
 
 
 def summary(home, role, *, now):
+    """The role's readiness as short lines: one per task, then peer claims.
+
+    The dossier prints this under "Work readiness and advisory claims" for a mind
+    starting a wake, so it is prose, not a Python dict dump: a finished task is one
+    line, a waiting one names its resolver and deadline, and an expired claim says
+    so instead of carrying an ``expired=False`` field nobody reads.
+    """
     record = load(home, role)
-    if record is None: return "Legacy work state (no sidecar)."
-    return str(record) + "\nAdvisory peer claims: " + str(claims(home, now=now))
+    if record is None:
+        return "Legacy work state (no sidecar)."
+    if record.get("error"):
+        lines = [f"UNKNOWN: {record['error']}; repair the sidecar before relying on it"]
+    else:
+        lines = []
+    for task in record.get("tasks") or []:
+        line = f"- {task.get('id')}: {task.get('state')} {task.get('deliverable') or ''}".rstrip()
+        wait = task.get("wait") or {}
+        if task.get("state") == "waiting":
+            line += f" (resolver {wait.get('resolver') or 'UNKNOWN'}"
+            deadline = wait.get("deadline")
+            if isinstance(deadline, (int, float)):
+                line += f" by {datetime.fromtimestamp(deadline, timezone.utc):%Y-%m-%dT%H:%MZ}"
+            if wait.get("evidence_needed"):
+                line += f"; needs {wait['evidence_needed']}"
+            line += ")"
+        lines.append(line)
+    found = claims(home, now=now)
+    if found:
+        lines.append("Advisory peer claims:")
+        for claim in found:
+            until = datetime.fromtimestamp(float(claim.get("expires") or 0), timezone.utc)
+            state = "expired" if claim.get("expired") else "live"
+            lines.append(f"- {claim.get('role')}: {claim.get('path')} ({state}, until {until:%Y-%m-%dT%H:%MZ})")
+    else:
+        lines.append("Advisory peer claims: none")
+    return "\n".join(lines)
 
 
 def incident_wait(home, role, incident, *, now, repo=None):
