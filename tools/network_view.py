@@ -3134,7 +3134,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
 
     # OUTAGES: the list is unbounded and the newest episodes and the span note
     # are what a reader looks for, so the oldest ones go first, half at a time;
-    # a named note replaces them.
+    # a named note replaces them and keeps the running count across passes.
+    cut_outages = 0
     while rows_left() > max_rows:
         s = next((i for i, (src, _) in enumerate(groups) if src.startswith("  OUTAGES")), None)
         e = next((i for i, (src, _) in enumerate(groups) if i > s and src.startswith("  WI-FI ")), None) if s is not None else None
@@ -3148,8 +3149,10 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         if len(episodes) <= 1:
             break
         episodes = episodes[(len(episodes) + 1) // 2:]
-        named = ["  ... older outage episodes cut to fit the pane",
-                 ["  ... older outage episodes cut to fit the pane"]]
+        cut_outages += len(kept) - len(episodes) - (1 if span else 0) - (1 if note else 0)
+        text = "  ... %d older outage episode%s cut to fit the pane" % (
+            cut_outages, "" if cut_outages == 1 else "s")
+        named = [text, [text]]
         groups = (groups[:s + 1] + [named] + episodes
                   + ([span] if span else []) + groups[e:])
 

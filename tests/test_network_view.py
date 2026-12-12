@@ -1912,6 +1912,14 @@ def test_fit_pane_keeps_the_newest_outage_episode():
     assert episodes[-1] == "  DOWN 12-40 09:35Z to 09:45Z (10 min)", rows
     assert "  DOWN 12-01 09:35Z to 09:45Z (10 min)" not in rows, rows
 
+def test_fit_pane_outage_cut_note_counts_the_episodes_it_dropped():
+    # Live 2026-12-12 13:42Z: the note said only "older outage episodes
+    # cut", so a reader could not tell two dropped episodes from twenty.
+    rows = view._fit_pane(_overfull_with_outages())
+    note = next(r for r in rows if "older outage episode" in r)
+    said = int(note.split()[1])
+    kept = len([r for r in rows if r.startswith("  DOWN ")])
+    assert said + kept == 40, (said, kept, rows)
 
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
