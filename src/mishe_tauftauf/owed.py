@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import intentions, signal_store, verdict_text
+from . import dispositions, intentions, signal_store, verdict_text
 from .state_files import read_json, write_json
 
 BUDGET_SIGNAL = "budget"
@@ -94,6 +94,23 @@ def _actionable(sig) -> bool:
     if sig.state != "OK":
         return True
     return verdict_text.verdict_word(sig.value) in ("RED", "UNKNOWN")
+
+
+def _verdict_covered(home, name, reading, last, *, now: float) -> bool:
+    """Whether an unexpired verdict-coverage answer damps this actionable state reading.
+
+    Opt-in through the disposition record (dispositions.COVERAGES): the answer covers the whole
+    verdict, not one incident. Only a repeat of the verdict word the resolver last saw is damped;
+    a new word still owes. A same-word RED with a worse measurement is damped too, which is the
+    tradeoff the record states.
+    """
+    if last is None:
+        return False
+    word = verdict_text.verdict_word(reading.value)
+    if not word or word != verdict_text.verdict_word(last[1]):
+        return False
+    record = dispositions.active(home, name, now=now)
+    return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")
 
 
 def _budget_gate(home, now: float, role: str) -> tuple[bool, str]:
@@ -177,9 +194,18 @@ def check(home, role: str, *, now: float) -> Snapshot:
                     reoffer = entry.get("reoffer")
                     same_fault = (last[1] == reading.value if state_wake
                                   else last[1:] == [reading.value, reading.reason]) if last is not None else False
-                    if actionable and reoffer and same_fault and now - last[0] < float(reoffer):
+                    inside_reoffer = (last is not None and bool(reoffer)
+                                      and now - last[0] < float(reoffer))
+                    # A resolver may answer a state signal for its whole verdict, not one incident
+                    # (dispositions COVERAGES): the answer then damps any repeat of the same verdict
+                    # word until it expires. Opt-in only: a same-word RED with a worse measurement is
+                    # hidden too, so the resolver who read the signal records that tradeoff itself.
+                    covered = (state_wake and actionable
+                               and _verdict_covered(home, name, reading, last, now=now))
+                    if actionable and (inside_reoffer and same_fault or covered):
                         snap.damped.append(name)
-                        snap.owed_at[name] = last
+                        if last is not None:
+                            snap.owed_at[name] = last
                         continue
                     snap.reasons.append(f"signal:{name}")
                     if actionable:

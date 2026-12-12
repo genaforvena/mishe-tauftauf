@@ -540,3 +540,68 @@ def test_a_state_wake_repeated_verdict_inside_reoffer_is_damped(tmp_path):
     assert snap.reasons == [] and snap.damped == ["gate"]
     store.observe(tmp_path, "gate", "RED", now=4000.0, source="t", reason="IO PSI 22")   # reoffer elapsed
     assert owed.check(tmp_path, "operator", now=4000.0).reasons == ["signal:gate"]
+
+
+def test_verdict_coverage_answer_damps_a_red_after_a_recovery(tmp_path):
+    """The real sequence: RED anchor, GREEN, RED an hour later, with a verdict-coverage answer active.
+
+    The reoffer damper compares with the last owed anchor and its window is the signal's reoffer, so
+    the second RED owed even though the resolver had answered the gate's whole verdict. An explicit
+    ``coverage="verdict"`` answer damps a repeat of the word it answered until it expires.
+    """
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t", reason="free 9781 MiB")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe(tmp_path, "gate", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=200.0), now=200.0)
+    dispositions.set_disposition(tmp_path, "gate", "known", "operator", "flaps on ordinary I/O",
+                                ttl=30 * 86400, now=250.0, coverage="verdict")
+    store.observe(tmp_path, "gate", "RED", now=5000.0, source="t", reason="free 9770 MiB")
+    snap = owed.check(tmp_path, "operator", now=5000.0)
+    assert snap.reasons == [] and snap.damped == ["gate"]
+
+
+def test_verdict_coverage_does_not_damp_a_new_verdict_word(tmp_path):
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    dispositions.set_disposition(tmp_path, "gate", "known", "operator", "answered RED",
+                                ttl=3600, now=150.0, coverage="verdict")
+    store.observe(tmp_path, "gate", "UNKNOWN: RED", now=5000.0, source="t")
+    snap = owed.check(tmp_path, "operator", now=5000.0)
+    assert snap.reasons == ["signal:gate"] and snap.damped == []
+
+
+def test_verdict_coverage_expires_with_its_answer(tmp_path):
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe(tmp_path, "gate", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=200.0), now=200.0)
+    dispositions.set_disposition(tmp_path, "gate", "known", "operator", "short answer", ttl=3600, now=250.0,
+                                coverage="verdict")
+    store.observe(tmp_path, "gate", "RED", now=3700.0, source="t", reason="free 100 MiB")
+    snap = owed.check(tmp_path, "operator", now=3700.0)      # reoffer window over, answer active
+    assert snap.reasons == [] and snap.damped == ["gate"]
+    owed.advance(tmp_path, "operator", snap, now=3700.0)
+    store.observe(tmp_path, "gate", "GREEN", now=3800.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=3800.0), now=3800.0)
+    store.observe(tmp_path, "gate", "RED", now=3900.0, source="t", reason="free 90 MiB")
+    later = owed.check(tmp_path, "operator", now=3900.0)     # answer expired at 3850
+    assert later.damped == [] and later.reasons == ["signal:gate"]
+
+
+def test_default_answer_does_not_damp_a_red_after_a_recovery(tmp_path):
+    """No coverage field: the answer is for one incident, and a RED after a GREEN is a new one."""
+    from mishe_tauftauf import dispositions
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe(tmp_path, "gate", "GREEN", now=200.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=200.0), now=200.0)
+    dispositions.set_disposition(tmp_path, "gate", "known", "operator", "one incident", ttl=3600, now=250.0)
+    store.observe(tmp_path, "gate", "RED", now=5000.0, source="t")
+    assert owed.check(tmp_path, "operator", now=5000.0).reasons == ["signal:gate"]

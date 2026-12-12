@@ -20,6 +20,12 @@ from pathlib import Path
 from .state_files import read_json as _load_json, write_json as _save_json
 
 KINDS = ("benign", "known", "parked")
+# What a known answer covers. The default answers one incident (a reading's turn, compared by
+# signal_store.turn_at). ``verdict`` is the explicit opt-in for a state signal whose verdict word
+# repeats while the measurement flaps: owed.check then damps a repeat of that word until the answer
+# expires, which also hides a same-word RED whose magnitude got worse. Only the resolver who read
+# the signal can weigh that, so it is recorded here, never inferred from the reading.
+COVERAGES = (None, "verdict")
 KEY_CHARS = frozenset(string.ascii_letters + string.digits + "._:-")
 # Re-send an unresolved finding after these ages (seconds since first seen).
 # The last step then repeats daily. Each step is addressed to a wider resolver.
@@ -39,7 +45,7 @@ def park(home, role, owner, evidence, *, ttl, now=None):
     return record
 
 
-def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=None):
+def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=None, coverage=None):
     """Record a resolver's answer. ``ttl`` (seconds) is required: no open-ended mutes."""
     prefix = "signal:"
     if key[:len(prefix)] == prefix:
@@ -51,6 +57,10 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
         raise ValueError(f"a signal's disposition key is its bare name, not {key!r}: use {key[len(prefix):]!r}")
     if kind not in KINDS:
         raise ValueError("kind must be one of " + ", ".join(KINDS))
+    if coverage not in COVERAGES:
+        raise ValueError("coverage must be absent or 'verdict'")
+    if coverage is not None and kind != "known":
+        raise ValueError("coverage belongs to a known answer: it narrows what a verdict repeat may damp")
     if not (owner and evidence):
         raise ValueError("owner and evidence are required")
     if not 0 < ttl <= 30 * 24 * 3600:
@@ -69,6 +79,8 @@ def set_disposition(home, key, kind, owner, evidence, *, ttl, now=None, role=Non
         raise ValueError("a parked: key is a parked record; an answer for a role uses its bare name")
     record = {"key": key, "kind": kind, "owner": owner, "evidence": evidence,
               "created": now, "recheck_at": now + ttl}
+    if coverage is not None:
+        record["coverage"] = coverage
     if role:
         record["role"] = role
     _save_json(_path(home, key), record)
@@ -105,6 +117,8 @@ def _well_formed(record) -> bool:
         value = record.get(f)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False
+    if record.get("coverage") not in COVERAGES:
+        return False
     if record["kind"] == "parked":
         role = record.get("role")
         if not isinstance(role, str) or not role or record["key"] != "parked:" + role:
@@ -183,7 +197,8 @@ def register(sub):
     def run(args):
         home = Path(args.home).resolve()
         if args.disposition_command == "set":
-            out = set_disposition(home, args.key, args.kind, args.owner, args.evidence, ttl=args.ttl_hours * 3600)
+            out = set_disposition(home, args.key, args.kind, args.owner, args.evidence, ttl=args.ttl_hours * 3600,
+                                  coverage=args.coverage)
         elif args.disposition_command == "park":
             out = park(home, args.role, args.owner, args.evidence, ttl=args.ttl_hours * 3600)
         elif args.disposition_command == "clear":
@@ -204,5 +219,8 @@ def register(sub):
         q.add_argument("--evidence", required=True)
         q.add_argument("--ttl-hours", type=float, required=True, help="when the answer expires and the finding returns")
         q.set_defaults(func=run)
+    p.add_argument("--coverage", choices=("verdict",), help="known only: also damp a repeat of the same "
+                   "verdict word on a wake_on=state signal until this answer expires (hides a worse "
+                   "measurement under the same word)")
     p = cmd.add_parser("clear"); p.add_argument("key"); p.set_defaults(func=run)
     p = cmd.add_parser("list"); p.set_defaults(func=run)

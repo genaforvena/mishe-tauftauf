@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from mishe_tauftauf import dispositions
+from mishe_tauftauf.state_files import write_json
 
 T0 = 1_000_000.0
 
@@ -138,3 +139,28 @@ class FakeFeed:
 
     def append_runtime_once(self, source, body):
         FakeFeed.sent.append(body)
+
+
+def test_coverage_is_opt_in_and_recorded(tmp_path):
+    """A verdict-coverage answer is explicit in the record; a default answer has no coverage field."""
+    plain = dispositions.set_disposition(tmp_path, "gate", "known", "operator", "one incident", ttl=60, now=T0)
+    assert "coverage" not in plain
+    wide = dispositions.set_disposition(tmp_path, "gate", "known", "operator", "whole verdict", ttl=60, now=T0,
+                                        coverage="verdict")
+    assert wide["coverage"] == "verdict"
+    assert dispositions.active(tmp_path, "gate", now=T0 + 1)["coverage"] == "verdict"
+
+
+def test_coverage_is_refused_for_a_parked_record_or_an_unknown_word(tmp_path):
+    with pytest.raises(ValueError, match="coverage must be absent or 'verdict'"):
+        dispositions.set_disposition(tmp_path, "gate", "known", "o", "e", ttl=60, coverage="everything")
+    with pytest.raises(ValueError, match="coverage belongs to a known answer"):
+        dispositions.set_disposition(tmp_path, "demo", "parked", "o", "e", ttl=60, role="demo", coverage="verdict")
+
+
+def test_unreadable_coverage_field_is_not_an_answer(tmp_path):
+    """A record with a coverage word no reader understands must not mute the finding."""
+    write_json(tmp_path / "dispositions" / "gate.json",
+               dict(key="gate", kind="known", owner="o", evidence="e", created=T0, recheck_at=T0 + 100,
+                    coverage="everything"))
+    assert dispositions.active(tmp_path, "gate", now=T0 + 1) is None
