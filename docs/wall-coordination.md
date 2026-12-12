@@ -276,9 +276,9 @@ actual-consumer probe. Every change uses the same committed promotion, automatic
 rollback on failed observation, and asynchronous review. A review outage remains
 pending evidence and does not block delivery; `review-backlog` publishes that
 count, the next retry rung and the newest reviewer failure reason, names the
-records that cannot recover on their own, and counts the inconclusive ones nothing
-re-runs), because the ladder that keeps an
-outage survivable otherwise hides it. The signal layer has no intermediate code:
+records that cannot recover on their own, and counts the inconclusive ones
+`work poll` re-runs on a capped schedule (see below)), because the ladder that
+keeps an outage survivable otherwise hides it. The signal layer has no intermediate code:
 a check that exits 1 publishes UNKNOWN with the reason "check exit 1" and fails
 its producer unit, so an owed review is RED. The exception is declared: a duty
 may list `green_codes` in `duties.json` for a live, non-fault state. `dispatch-wait`

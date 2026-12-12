@@ -197,17 +197,15 @@ boot-guard hold survive both and resume only through `hold off`.
   names `sha` and `previous` as commits the shared checkout still holds, not
   that its `source` directory exists, because `review()` re-materializes a
   pruned tree from Git. A record whose commits are gone is named as evidence
-  debt, the rest as re-runnable now. A re-materializable record with no armed
-  rung and no recorded `review_error` (measured 2026-12-09: 91 of 144
-  inconclusive records; the other 34 had a rung and 19 an error but no rung) is
-  listed but not re-armed by the work-poll scan, which only acts on a lost rung
-  or a `review_pending` record; re-running it is a manual
-  `mishe release review --id <record>`, and its queued earlier result is
-  archived rather than merged again. A manual re-run is not a fix for the
-  whole line: measured on one of the 91, the review ran and the reviewer
-  answered `unknown` again, so the record kept `review_state` inconclusive
-  with a new `review_error` and no rung, since a merged record is never
-  re-armed. The signal layer has no intermediate code,
+  debt, the rest as re-runnable now. `work poll` is the consumer that
+  re-runs those records: `schedule_inconclusive_reruns` arms at most three
+  per poll, oldest first, each record at most three scheduled attempts in
+  total, and pauses for a day after two consecutive `unknown` answers, so a
+  reviewer that keeps lacking evidence is not paid for repeatedly; a manual
+  `mishe release review --id <record>` still works, and its queued earlier
+  result is archived rather than merged again. The caps are the point: a
+  single re-run measured on 2026-12-09 answered `unknown` again, so the
+  record kept `review_state` inconclusive. The signal layer has no intermediate code,
   so the recovering queue is RED, not AMBER: an exit 1 publishes UNKNOWN with
   the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
   record that never delivered
