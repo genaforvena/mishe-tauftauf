@@ -241,16 +241,62 @@ def top_io(proc: str, before: dict, after: dict, sample_s: float) -> str:
     return line
 
 
-def _append_sample(path: str, available: int | None, io, mem) -> None:
+def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
+    """(rss_kb, pid, unit) for the largest resident-memory holders, largest first.
+
+    Only called when memory pressure is already elevated, so the scan happens on the
+    rare spike sample, never on every run. RSS comes from ``statm`` and the unit from
+    ``cgroup`` (the same reading the I/O attribution uses): the unit is what a person
+    can stop or move, the pid is one process inside it. An unreadable entry is skipped;
+    another user's process is not an error.
+    """
+    out: list[tuple[int, int, str]] = []
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    for name in names:
+        if not name.isdigit():
+            continue
+        base = os.path.join(proc, name)
+        try:
+            with open(os.path.join(base, "statm"), encoding="utf-8") as handle:
+                rss_kb = int(handle.read().split()[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
+        except (OSError, ValueError, IndexError):
+            continue
+        try:
+            with open(os.path.join(base, "cgroup"), encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        unit = "?"
+        for line in text.splitlines():
+            fields = line.strip().split(":", 2)
+            path = fields[2] if len(fields) == 3 else ""
+            for part in reversed(path.split("/")):
+                if part.endswith((".service", ".scope", ".slice")):
+                    unit = part
+                    break
+            if unit != "?":
+                break
+        out.append((rss_kb, int(name), unit))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
+
+def _append_sample(path: str, available: int | None, io, mem, holders: str = "") -> None:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
+    ``holders`` (``unit rss`` pairs) is recorded only when memory pressure is elevated:
+    the aggregate PSI number says a stall happened, not who was holding the memory, and
+    the retained samples are the only place a spike can be explained after the fact.
     Best effort: a samples file that cannot be read or written must not change the verdict,
     so a failure is silent and the detector still prints its reading.
     """
     now = time.time()
     row = json.dumps({"at": round(now, 1), "available_kb": available,
                       "io_avg10": None if io is None else round(io[0], 2),
-                      "mem_avg10": None if mem is None else round(mem[0], 2)},
+                      "mem_avg10": None if mem is None else round(mem[0], 2),
+                      "holders": holders},
                      sort_keys=True)
     try:
         kept = []
@@ -287,7 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
     if args.samples:
-        _append_sample(args.samples, available, io, mem)
+        holders = ""
+        if mem is not None and mem[0] >= MAX_MEMORY_AVG10:
+            holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
+                                for rss_kb, _, unit in top_memory(args.proc))
+        _append_sample(args.samples, available, io, mem, holders)
     attribution = ""
     code, line = _judge(available, io, mem)
     if code == RED and args.sample > 0:

@@ -1,6 +1,7 @@
 """The host load tripwire reads MemAvailable, IO PSI, and the Qwen memory-PSI trial limit."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().parent.parent / "checks" / "host-load-tripwire.py"
@@ -340,3 +341,39 @@ def test_unwritable_samples_path_does_not_change_the_verdict(tmp_path, capsys):
     blocked.mkdir()  # a directory cannot be replaced by a file
     assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(blocked)]) == tw.GREEN
     assert "host-load-tripwire: GREEN" in capsys.readouterr().out
+
+
+def fake_rss(proc, pid, rss_pages, cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service"):
+    base = Path(proc) / str(pid)
+    base.mkdir(exist_ok=True)
+    (base / "statm").write_text(f"{rss_pages} {rss_pages} 0 0 0 0 0\n")
+    (base / "cgroup").write_text(f"0::/{cgroup}\n")
+
+
+def test_top_memory_ranks_resident_holders_largest_first(tmp_path):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    fake_rss(tmp_path, 20, 1000 // page, cgroup="/mishe.slice/a.service")
+    fake_rss(tmp_path, 21, 5000 // page, cgroup="/mishe.slice/b.service")
+    assert tw.top_memory(str(tmp_path)) == [(5000, 21, "b.service"), (1000, 20, "a.service")]
+
+
+def test_top_memory_skips_an_unreadable_pid_and_counts_missing_cgroup_as_unknown(tmp_path):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    fake_rss(tmp_path, 20, 2000 // page)
+    (tmp_path / "20" / "cgroup").unlink()
+    (tmp_path / "21").mkdir()
+    assert tw.top_memory(str(tmp_path)) == [(2000, 20, "?")]
+
+
+def test_samples_record_memory_holders_only_on_an_elevated_reading(tmp_path):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    quiet = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=1.0)
+    fake_rss(quiet, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", quiet, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    loud = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(loud, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path)]) == tw.RED
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["holders"] == ""
+    assert rows[1]["holders"] == "mishe-wake@a.service 4 MB"
