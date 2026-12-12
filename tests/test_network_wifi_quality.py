@@ -67,6 +67,30 @@ def test_line_shows_since_boot_and_the_last_hour(tmp_path, monkeypatch):
     assert "1.0% last 49 min" in line, line
     assert "radio 61 C" in line and "read 60 s ago" in line, line
 
+def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
+    # rx_crc steps beside the tx counters: 1000 garbled of 10000 received frames in the hour
+    log = tmp_path / "router.jsonl"
+    import json
+    rows = [router_row(NOW - 3000, 5000, {"tx_ok": 100000, "tx_fail": 3000, "rx_ok": 90000, "rx_crc": 9000}),
+            router_row(NOW - 60, 7940, {"tx_ok": 160000, "tx_fail": 3600, "rx_ok": 99000, "rx_crc": 10000, "temp_c": 61})]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_quality_line(now=NOW)
+    assert "2.4 GHz" in line and "received garbled 10.0% last hour" in line, line
+    # the 5 GHz fixture band carries no rx counters: named UNKNOWN, never a quiet radio
+    assert "5 GHz" in line and "received garbled UNKNOWN" in line, line
+
+
+def test_received_garbled_is_unknown_after_a_reboot(tmp_path, monkeypatch):
+    log = tmp_path / "router.jsonl"
+    import json
+    rows = [router_row(NOW - 3000, 5000, {"tx_ok": 100000, "tx_fail": 3000, "rx_ok": 90000, "rx_crc": 9000}),
+            router_row(NOW - 60, 100, {"tx_ok": 1000, "tx_fail": 10, "rx_ok": 900, "rx_crc": 90, "temp_c": 61})]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(view, "ROUTER_LOG", log)
+    line = view.wifi_quality_line(now=NOW)
+    assert "received garbled UNKNOWN" in line, line
+
 
 def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, monkeypatch):
     log = tmp_path / "router.jsonl"

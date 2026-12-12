@@ -487,10 +487,17 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   one-band line; the same gap turns `network-wifi` UNKNOWN.
 - `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed since the router
   booted, the share that failed over the last hour (the difference between two recorded counter
-  reads, at least 10 minutes apart), and the driver's own error rate (`driver's error rate N%`, the
-  `PER` the driver prints after its fail counter) — then a short trailing line with the highest
-  radio temperature, the caveat below and the age of the reading, so no band line overflows the
-  pane. Read from the driver's own `iwpriv <radio> stat` counters. Attempts, not frames given up on:
+  reads, at least 10 minutes apart), the share of received frames that arrived garbled (bad CRC,
+  the driver's `Rx with CRC` counter) over the last hour from the same reads (`received garbled
+  N% last hour`, or UNKNOWN when the driver printed no rx counters or a reboot restarted them),
+  and the driver's own error rate (`driver's error rate N%`, the `PER` the driver prints after
+  its fail counter) — then a short trailing line with the highest radio temperature, the caveat
+  below and the age of the reading, so no band line overflows the pane. Read from the driver's own
+  `iwpriv <radio> stat` counters. On 2026-12-12, 479 recorded steps: on 2.4 GHz the garbled share
+  tracked the failed-attempt share (per-step correlation 0.45; median failed attempts 26.7% when
+  garbled was at least 50% against 19.4% at 20–50%), while 5 GHz received just as garbled (32%
+  lifetime) yet rarely failed to transmit — the two halves of a noisy radio, shown apart.
+  Attempts, not frames given up on:
   the driver counts each try, so the attempts share is "how often the radio had to send again or
   gave up" (the 2026-11-18 `iwpriv` experiment read 14.5% attempts against 3.3% PER on 2.4 GHz).
   The driver's PER is shown as the driver's own number because it cannot be reproduced from the

@@ -1437,6 +1437,37 @@ def _radio_fail_window(reads, band, lo, hi):
     return delta_fail, delta_tot, span
 
 
+def _radio_crc_window(reads, band, lo, hi):
+    """Received frames that arrived garbled (bad CRC) between the first and last read in [lo, hi].
+
+    Returns (garbled, received, span_seconds), or None when the window holds less than 10 min of
+    counters, a reboot restarted them, or the driver printed no rx counters. Garbled reception is
+    the other half of a noisy radio: the failed-attempt share counts what the router could not
+    send, this counts what arrived unreadable — on 2026-12-12 the two moved together on 2.4 GHz
+    (per-step correlation 0.45 over 479 recorded steps) while 5 GHz received just as garbled
+    (32% lifetime) yet rarely failed to transmit.
+    """
+    sel = [r for r in reads if lo <= r["ts"] <= hi and _radio_stats(r, band) is not None]
+    if len(sel) < 2:
+        return None
+    start = sel[0]
+    for prev, cur in zip(sel, sel[1:]):
+        if cur["uptime_s"] < prev["uptime_s"]:  # the router rebooted: counters restarted from zero
+            start = cur
+    end = sel[-1]
+    span = end["ts"] - start["ts"]
+    if span < 600:
+        return None
+    a, b = _radio_stats(start, band), _radio_stats(end, band)
+    crc_a, crc_b = a.get("rx_crc"), b.get("rx_crc")
+    ok_a, ok_b = a.get("rx_ok"), b.get("rx_ok")
+    if crc_a is None or crc_b is None or ok_a is None or ok_b is None:
+        return None
+    delta_crc, delta_ok = crc_b - crc_a, ok_b - ok_a
+    if delta_crc < 0 or delta_ok < 0 or delta_crc + delta_ok <= 0:
+        return None
+    return delta_crc, delta_crc + delta_ok, span
+
 def _hour_attempt_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
     """Share of failed transmit attempts in each completed clock hour, newest first; partial hours skipped.
 
@@ -1574,6 +1605,12 @@ def wifi_quality_line(now=None):
             text += f", {rate:.1f}% last {span / 60:.0f} min"
             text += wifi_usuality(rate, _hour_attempt_rates(reads, band, now), lifetime)
         per = stats.get("tx_per")
+        garbled = _radio_crc_window(reads, band, now - 3600, now)
+        if garbled is None:
+            text += "; received garbled UNKNOWN"
+        else:
+            crc, received, _span = garbled
+            text += f"; received garbled {100.0 * crc / received:.1f}% last hour"
         if isinstance(per, (int, float)):
             text += f"; driver's error rate {per:.1f}%"
             per_seen = True
