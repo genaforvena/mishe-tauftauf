@@ -109,6 +109,21 @@ def _append(path: Path, row: dict) -> None:
         handle.write(prefix + json.dumps(row, sort_keys=True) + "\n")
 
 
+def blocked_rows(home) -> list:
+    """The ``blocked`` rows of the wake-gate log: starts the plant-wide barrier refused.
+
+    A malformed or torn line is skipped by ``state_files.read_json_lines`` so it cannot hide
+    the rows after it; a row that is not a mapping is dropped here, since only its ``ts`` and
+    ``owner`` fields are read. An unreadable log raises ``OSError`` for the caller to report
+    as UNKNOWN rather than as an empty count.
+    """
+    path = log_path(home)
+    if not path.exists():
+        raise FileNotFoundError(path)
+    rows = state_files.read_json_lines(path)
+    return [row for row in rows if isinstance(row, dict) and row.get("kind") == "blocked"]
+
+
 def same_dossier_verdict(rows: list, role: str, digest: str) -> bool:
     """True when this role's last start had the same hash and that wake yielded verified.
 

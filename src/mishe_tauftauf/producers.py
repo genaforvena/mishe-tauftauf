@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import coverage_event, signal_store, units, wake_memory
+from . import coverage_event, signal_store, units, wake_gate_log, wake_memory
 from .core.dispatch_record import wake_key_opened_at
 from .core.state import DispatchStore
 from .engine_process import run_bounded
@@ -311,24 +311,16 @@ def blocked_starts(home, *, now: float, window: float = 2 * 3600) -> tuple[str, 
     on a spent account keeps its record open and freezes its peers until its
     budget or its resolver intervenes (finest-tunes trainer, 2026-12-12).
     """
-    import json
     store = DispatchStore(Path(home) / "dispatch")
     owners = {record.role for record in store.stale_open_records()}
     if not owners:
         return "GREEN", ""
     counts: dict[str, int] = {}
-    path = Path(home) / "decision-log" / "wake-gate.jsonl"
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        rows = wake_gate_log.blocked_rows(home)
     except OSError:
         return "UNKNOWN", "decision-log/wake-gate.jsonl unreadable; cannot count blocked starts"
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("kind") != "blocked":
-            continue
+    for row in rows:
         ts, owner = row.get("ts"), row.get("owner")
         if isinstance(ts, (int, float)) and now - ts <= window and owner in owners:
             counts[owner] = counts.get(owner, 0) + 1
