@@ -213,6 +213,16 @@ model 9/164 against rules 9/53; second half 15/96 against 42/218), so the pooled
 era's artefact either, but halved samples are expected to lose roughly sqrt(2) of z, and the first
 half sits below even that. Treat the pooled number as era-stable in sign, not yet as era-stable in
 strength.
+The strata themselves were then varied (2026-12-12; script `SITE_HOME/work/system1-20261212-ordinary-paths/mh.py`,
+artifact `SITE_HOME/artifacts/commit-risk-ordinary-paths-mh-20261212.txt`), because the production key caps the
+path count at 8 and pools a one-file and an eight-file commit of one label in a cell. Recomputing the same
+matched-fix comparison with exact path counts, with a size band (1-2, 3-4, 5+) or with the label alone leaves
+the gap in place: all labels read -3.43 under the production key, -3.37 with exact counts, -3.46 with the band
+and -1.97 with the label alone; on `ordinary` rows only they read -4.25, -4.25, -4.13 and -3.24. So the
+ordinary cells carry a gap stronger than the pooled number and path-count pooling is not what makes it.
+The exact-count ordinary cells keep the same direction as the pooled ones (two paths: model 4/94 against rules
+10/74; three paths: 7/60 against 17/49), and the model's `ordinary` rows are larger commits than the rules'
+(mean 3.19 against 2.44 paths), which the strata now hold fixed rather than assume.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
