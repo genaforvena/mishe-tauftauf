@@ -92,6 +92,16 @@ def test_engine_account_uses_remaining_and_keeps_its_own_provider():
     assert accounts["go-a"]["windows"]["7d"]["used"] == pytest.approx(0.75)
     assert accounts["go-a"]["state"] == "FRESH"
 
+def test_engine_account_reason_is_carried_into_the_published_row():
+    # A blocked account with no windows must still publish its cause, not bare UNREADABLE:
+    # otherwise every reader re-asks whether free quota is masked (operator, 2026-12-12).
+    s = {"accounts": {"go-a": {"provider": "opencode-go", "state": "UNKNOWN",
+           "reason": "no provider report; OMP credential block active; blocked until 2026-12-16T09:43:01Z",
+           "windows": {}}}}
+    row = bp.build_accounts(s, tap(), NOW)["go-a"]
+    assert row["state"] == "UNREADABLE"
+    assert "blocked until 2026-12-16" in row["reason"]
+
 
 def test_account_fetched_time_is_the_window_observation_and_the_top_level_at_is_never_used():
     # the collector writes the engine's fetched_at as the account observed_at; the top-level `at` is only collection time

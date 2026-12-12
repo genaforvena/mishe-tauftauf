@@ -84,7 +84,11 @@ def plant_rows(home: Path, now: float) -> list[str]:
                 w = wins[wname]
                 if isinstance(w, dict) and isinstance(w.get("used"), (int, float)):
                     bits.append(f"{wname} used {w['used']:.0%}")
-            rows.append(f"    {alias}: {acct.get('state') or 'UNKNOWN'}" + (f" ({', '.join(bits)})" if bits else ""))
+            # A bare UNREADABLE repeats a question a human must re-ask each wake ("is quota masked?").
+            # The producer now carries the source reason (blocked-until, no report); show it, truncated.
+            reason = acct.get("reason")
+            suffix = f" — {str(reason)[:90]}" if isinstance(reason, str) and reason else ""
+            rows.append(f"    {alias}: {acct.get('state') or 'UNKNOWN'}" + (f" ({', '.join(bits)})" if bits else "") + suffix)
     if sig is None:
         rows.append("  budget-free signal: UNKNOWN (signals/budget-free.json missing or unreadable)")
     else:

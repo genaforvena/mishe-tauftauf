@@ -209,6 +209,12 @@ def build_accounts(status: dict | None, tap, now: float, burn: dict | None = Non
         bad: list = []
         windows = engine_windows(row, now, bad)
         accounts[name] = {"provider": row.get("provider"), "windows": windows}
+        # Carry the source's own diagnosis (e.g. an OMP credential block with an until time) so a
+        # reader of budget.json can tell a blocked account from an unmeasured one; without it every
+        # consumer repeats bare "unreadable" and the question recurs (operator, 2026-12-12).
+        reason = row.get("reason")
+        if isinstance(reason, str) and reason:
+            accounts[name]["reason"] = reason[:200]
         if bad:
             accounts[name]["malformed"] = bad
     bad = []

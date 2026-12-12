@@ -49,3 +49,16 @@ def test_every_shown_plant_is_complete_and_omitted_are_named(monkeypatch, tmp_pa
     for header in headers:
         i = lines.index(header)
         assert any("budget-free signal:" in l for l in lines[i:i + 9])
+
+def test_unreadable_account_shows_its_reason(tmp_path):
+    home = tmp_path / "mishe"
+    (home / "engine").mkdir(parents=True)
+    (home / "signals").mkdir(parents=True)
+    budget = {"produced_at": 1_800_000_000, "accounts": {
+        "go-a": {"state": "UNREADABLE", "windows": {},
+                 "reason": "OMP credential block active; blocked until 2026-12-16T09:43:01Z"}}}
+    (home / "engine" / "budget.json").write_text(json.dumps(budget))
+    (home / "signals" / "budget-free.json").write_text(json.dumps({"value": "GREEN", "reason": "ok"}))
+    lines = view.plant_rows(home, 1_800_000_060)
+    go = next(l for l in lines if "go-a" in l)
+    assert "UNREADABLE" in go and "blocked until 2026-12-16" in go
