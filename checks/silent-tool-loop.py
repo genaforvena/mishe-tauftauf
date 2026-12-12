@@ -14,6 +14,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
 import time
 
@@ -23,6 +24,30 @@ MIN_QUIET_S = 600
 # writes on every tool call, so a stream untouched for 5 min has already ended
 # (cut or finished) and must not keep reading RED for hours.
 WINDOW_S = 300
+
+# A yield run inside a tool call's arguments, not as a top-level command
+# field. Same parsed-arguments rule as checks/wake-compaction-loop.py (2516f48):
+# raw stream text must never be matched, because the wake prompt itself
+# contains `mishe yield` and would call every wake yielded. Measured
+# 2026-12-12 over retained receipts: 1 of 2900 yielded streams still shows
+# >=60 trailing calls once its receipt is ignored, so the receipt usually
+# lands inside the 300 s window — but that one wake read RED while it was
+# yielding, and a slow receipt write keeps the window open.
+YIELD_ARG_RE = re.compile(r"mishe yield --(?:result|continue|again|when)")
+
+
+def _calls_yield(block):
+    """Return whether a tool call's parsed arguments run a `mishe yield` command."""
+    args = block.get("arguments")
+    if args is None:
+        args = block.get("input")
+    try:
+        text = json.dumps(args)
+    except (TypeError, ValueError):
+        text = repr(args)
+    return bool(YIELD_ARG_RE.search(text))
+
+
 TAIL_BYTES = 4 * 1024 * 1024
 
 
@@ -90,6 +115,11 @@ def trailing_loop(path):
                 first_call_ts = None
                 seen.clear()
             elif kind in ("toolCall", "tool_use"):
+                if _calls_yield(block):
+                    calls = 0
+                    first_call_ts = None
+                    seen.clear()
+                    continue
                 call_id = block.get("id")
                 if call_id is not None:
                     if call_id in seen:

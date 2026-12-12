@@ -102,6 +102,36 @@ def test_green_when_wake_yielded(tmp_path):
     assert state == "GREEN"
 
 
+def test_green_when_trailing_call_is_the_yield_itself(tmp_path):
+    # No receipt yet: the wake is between issuing `mishe yield` inside a bash
+    # heredoc and the receipt landing. The run must end at that call, not
+    # read RED while it yields (measured 2026-12-12: 1 of 2900 receipts).
+    home = tmp_path / "home"
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    records = [_assistant([_call()]) for _ in range(126)]
+    records.append(_assistant([{
+        "type": "toolCall", "id": "yield-1", "name": "bash",
+        "arguments": {"command": "cat > /tmp/wall.md <<'EOF'\ndone\nEOF\nmishe yield --result changed < /tmp/wall.md"},
+    }]))
+    _write(wakes / "wake-field-review-1.prompt.out.jsonl", records)
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "GREEN"
+
+
+def test_prompt_mentioning_yield_does_not_end_the_run(tmp_path):
+    # Raw text must never count: every wake prompt contains `mishe yield`.
+    home = tmp_path / "home"
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True)
+    records = [{"type": "message_end", "message": {"role": "user",
+                "content": [{"type": "text", "text": "run mishe yield --result changed"}]}}]
+    records += [_assistant([_call()]) for _ in range(126)]
+    _write(wakes / "wake-field-review-1.prompt.out.jsonl", records)
+    state, _, _ = stl.scan(str(home), now=time.time())
+    assert state == "RED"
+
+
 def test_short_loop_stays_green(tmp_path):
     home = _home_with_stream(tmp_path, 10)
     state, _, _ = stl.scan(str(home), now=time.time())
