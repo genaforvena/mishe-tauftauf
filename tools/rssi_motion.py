@@ -300,14 +300,19 @@ def run(site, log, now, vantage="redmi10"):
     out["state"] = out["house"]["state"]
     if age > STALE_S:
         out["state"] = "UNKNOWN"
-        out["reason"] = f"newest RSSI row is {round(age)} s old (limit {STALE_S} s); the result is not current"
+        out["reason"] = (f"{vantage} newest RSSI row is {round(age)} s old "
+                         f"(limit {STALE_S} s); the result is not current")
     return out
 
 
 def summary(res):
     h = res.get("house") or {}
+    vantage = res.get("vantage") or "redmi10"
+    # A stale vantage is UNKNOWN, but the reason now names the vantage: read alone (e.g. in a
+    # dossier) the old bare UNKNOWN named no vantage and dropped a live SIGNAL's numbers.
+    # The retained study still carries the verdict; summary stays UNKNOWN and honest.
     if res["state"] == "UNKNOWN" or "auc" not in h:
-        return f"rssi-motion: UNKNOWN {res.get('reason') or h.get('reason')}"
+        return f"rssi-motion: UNKNOWN ({vantage}) {res.get('reason') or h.get('reason')}"
     a, p = h["auc"], h["p_shift_null"][h["best_variance_feature"]]
     strat = h.get("stratified_by_hour") or {}
     strat_p = (strat.get("p_shift_null") or {}).get(h["best_variance_feature"])

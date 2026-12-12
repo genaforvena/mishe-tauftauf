@@ -221,13 +221,13 @@ def test_router_archive_keeps_each_poll_once_and_only_the_named_client(tmp_path)
 
 def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_phone_is_unknown():
     m = rm
-    phone = {"state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
+    phone = {"vantage": "redmi10", "state": "UNKNOWN", "reason": "newest RSSI row is 999 s old"}
     router = {"state": "SIGNAL", "house": {"auc": {"rssi_step": 0.6, "rssi_std": 0.64, "level_dev": 0.5},
                                            "p_shift_null": {"std": 0.04}, "best_variance_feature": "std",
                                            "stratified_by_hour": {"p_shift_null": {"std": 0.11}},
                                            "joined": 80, "active": 9}}
     line = m.aggregate_line({"redmi10": phone, "router-station": router})
-    assert line.startswith("rssi-motion: UNKNOWN newest RSSI row is 999 s old")
+    assert line.startswith("rssi-motion: UNKNOWN (redmi10) newest RSSI row is 999 s old")
     # The signal keeps only this line as the UNKNOWN cause, so the router verdict must carry its
     # evidence (auc, pooled and hour-stratified p, buckets), not just the word SIGNAL.
     assert ("| router-station vantage is current: rssi-motion: SIGNAL house auc step 0.6 std 0.64 "
@@ -242,8 +242,8 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
                                                stratified_by_hour={"p_shift_null": {"std": True}})}
     assert "hour-stratified p UNKNOWN" in m.summary(bool_p)
     # A router summary with no usable auc is named as UNKNOWN with its own reason, never as a verdict.
-    thin = {"state": "SIGNAL", "house": {"reason": "too few joined buckets"}}
-    assert "router-station vantage is current: rssi-motion: UNKNOWN too few joined buckets" in \
+    thin = {"vantage": "router-station", "state": "SIGNAL", "house": {"reason": "too few joined buckets"}}
+    assert "router-station vantage is current: rssi-motion: UNKNOWN (router-station) too few joined buckets" in \
         m.aggregate_line({"redmi10": phone, "router-station": thin})
     # when the phone vantage is current, the line is only its own summary
     fresh = dict(router, state="NO_SIGNAL")
@@ -251,4 +251,27 @@ def test_aggregate_line_names_the_current_router_verdict_with_its_numbers_when_p
     assert "router-station" not in m.aggregate_line({"redmi10": phone_ok, "router-station": fresh})
     # and when neither vantage is current, the phone reason stands alone
     dead = {"state": "UNKNOWN", "reason": "log missing"}
-    assert m.aggregate_line({"redmi10": phone, "router-station": dead}) == "rssi-motion: UNKNOWN newest RSSI row is 999 s old"
+    assert m.aggregate_line({"redmi10": phone, "router-station": dead}) == \
+        "rssi-motion: UNKNOWN (redmi10) newest RSSI row is 999 s old"
+
+def test_summary_names_the_stale_vantage_and_never_reads_as_fresh_signal():
+    m = rm
+    # The retained stale result carries a SIGNAL study, but the top-level state is UNKNOWN
+    # (the newest row passed STALE_S). The emitted line must name the vantage and stay UNKNOWN:
+    # a bare "newest RSSI row is ..." left a dossier reader unsure which vantage died, and a
+    # SIGNAL-flavoured line would read as current evidence when it is retained history.
+    stale = {"vantage": "redmi10", "state": "UNKNOWN",
+             "reason": "newest RSSI row is 999 s old (limit 21600 s); the result is not current",
+             "house": {"state": "SIGNAL", "auc": {"rssi_step": 0.6, "rssi_std": 0.64,
+                                                  "level_dev": 0.5}}}
+    line = m.summary(stale)
+    assert line.startswith("rssi-motion: UNKNOWN (redmi10)")
+    assert "SIGNAL" not in line
+    # A diagnostic reason that already names the vantage is not doubled.
+    named = {"vantage": "router-station", "state": "UNKNOWN",
+             "reason": "router-station newest RSSI row is 999 s old"}
+    assert m.summary(named) == ("rssi-motion: UNKNOWN (router-station) "
+                                "router-station newest RSSI row is 999 s old")
+    # Missing vantage key defaults to the phone vantage, never a bare UNKNOWN.
+    assert m.summary({"state": "UNKNOWN", "reason": "log missing"}) == \
+        "rssi-motion: UNKNOWN (redmi10) log missing"
