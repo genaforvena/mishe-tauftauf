@@ -571,12 +571,16 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   which is the cut note's insertion point: blanks carry no reading, and on 2026-12-12 12:22Z
   five of them survived while eleven sections (UPLINK, WAN LINK, TCP RETRANS, …) were cut,
   so a rising drop counter hid behind whitespace. Then the ranked detail goes in a fixed
-  order, each section whole with its wrapped continuation rows: the recorded-clients read,
-  the DEVICE PING trend, the router load; then SPEED/UPLOAD/PAPERVPN END; then the router
+  order, each section whole with its wrapped continuation rows: the recorded-clients read
+  and the router load; then SPEED/UPLOAD/PAPERVPN END; then the router
   counters (the padded `ROUTER` row, UPLINK, WAN LINK, UPLINK RATE, TCP RETRANS — not the
   ROUTER AND LOCAL LINK heading or ROUTER LOAD, whose single-space prefixes once matched
-  the looser rank); then VPN, HOST GUARD and sing-box LOG. What is cut is named in one pane
-  line before the closing note. The WI-FI block (a band whose row was cut would look calm
+  the looser rank); then VPN, HOST GUARD and sing-box LOG; and DEVICE PING last, because
+  an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
+  line over 120 columns is shortened to one row at the last `;` or `,` before column 118,
+  but the `; read N min ago` tail is kept and marked `(trend cut)`, so a truncated line
+  still shows how fresh the silence is instead of reading like a current failure.
+  What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the EXIT NODE line and the closing note are never cut, and
   the cut note takes a row of its own first (on 2026-12-12 the insert pushed the closing
   note off the pane). Before 2026-12-12 the cut kept rows and dropped their continuations,
