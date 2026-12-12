@@ -342,8 +342,8 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
     ``holders`` is recorded only on an elevated reading: the top resident-memory units
-    when memory PSI is at the trip threshold, else the top block-I/O units when the
-    reading was RED (the I/O window was sampled anyway). The aggregate PSI number says
+    when memory PSI is at the trip threshold and/or the top block-I/O units when I/O is
+    above its limit, joined by ``"; "`` when both trip. The aggregate PSI number says
     a stall happened, not who held the resource, and the retained samples are the only
     place a spike can be explained after the fact.
     Best effort: a samples file that cannot be read or written must not change the verdict,
@@ -409,14 +409,19 @@ def main(argv: list[str] | None = None) -> int:
             code, line = _judge(available, io, mem)
             memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
             attribution = top_io(args.proc, before, after, args.sample)
-            if args.samples:
+            # Record I/O holders only when I/O itself tripped the stored reading: a
+            # memory-only RED (2026-12-12 16:18Z, memory avg10 64-90 while IO stayed
+            # at 1-7) still samples the I/O window, and unconditionally storing its
+            # result suppressed the memory holders below, leaving the spike unexplained.
+            if args.samples and io is not None and io[0] > MAX_IO_AVG10:
                 holders = io_holders(args.proc, before, after)
     if args.samples:
         # The holders describe the same moment as the readings stored beside them, so the
         # memory scan runs after the window too, never on a quiet sample.
-        if not holders and memory_holders:
-            holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
-                                for rss_kb, _, unit in top_memory(args.proc))
+        if memory_holders:
+            memory_holders_str = "; ".join(f"{unit} {rss_kb // 1024} MB"
+                                           for rss_kb, _, unit in top_memory(args.proc))
+            holders = "; ".join(part for part in (memory_holders_str, holders) if part)
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         _append_sample(args.samples, available, io, mem, holders,

@@ -485,3 +485,38 @@ def test_samples_record_memory_holders_only_on_an_elevated_reading(tmp_path):
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == ""
     assert rows[1]["holders"] == "mishe-wake@a.service 4 MB"
+
+def test_samples_record_memory_holders_on_memory_only_red_despite_io_movement(tmp_path, monkeypatch):
+    # 2026-12-12 16:18Z: memory avg10 64-90 with IO at 1-7. The RED window still
+    # sampled I/O, and its holders suppressed the memory attribution, leaving
+    # the spike's cause unrecorded. Memory holders must survive io movement.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 7.0, mem_avg10=64.0)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@io-heavy.service")
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@mem-heavy.service")
+    before_io = tw.process_io(proc)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@io-heavy.service", write_bytes=200 << 20)
+    samples = iter([before_io, tw.process_io(proc)])
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["holders"] == "mishe-wake@mem-heavy.service 4 MB"
+
+
+def test_samples_record_both_holders_when_memory_and_io_both_trip(tmp_path, monkeypatch):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0, mem_avg10=64.0)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@io-heavy.service")
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@mem-heavy.service")
+    before_io = tw.process_io(proc)
+    fake_pid(proc, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@io-heavy.service", write_bytes=200 << 20)
+    samples = iter([before_io, tw.process_io(proc)])
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
+    monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["holders"] == (
+        "mishe-wake@mem-heavy.service 4 MB; io mishe-wake@io-heavy.service 200 MB")
