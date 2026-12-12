@@ -1,0 +1,51 @@
+"""The fleet window must never show a plant cut off mid-block."""
+import importlib.util
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("fleet_view_under_test", REPO / "tools" / "fleet_view.py")
+view = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(view)
+
+
+def _site(tmp_path, name, accounts=5):
+    home = tmp_path / name
+    (home / "engine").mkdir(parents=True)
+    (home / "signals").mkdir(parents=True)
+    budget = {
+        "produced_at": 1_800_000_000,
+        "accounts": {f"a{i}": {"state": "FRESH", "windows": {"5h": {"used": 0.1}}} for i in range(accounts)},
+    }
+    (home / "engine" / "budget.json").write_text(json.dumps(budget))
+    (home / "signals" / "budget-free.json").write_text(json.dumps({"value": "GREEN", "reason": "ok"}))
+    return home
+
+
+def _run(monkeypatch, tmp_path, capsys, names):
+    home = _site(tmp_path, "mishe")
+    others = {n: _site(tmp_path, n) for n in names}
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
+    monkeypatch.setattr(view.plant_lock if hasattr(view, "plant_lock") else __import__("mishe_tauftauf.plant_lock", fromlist=["plant_lock"]), "registry", lambda unit_dir: {n: {"home": str(h)} for n, h in others.items()})
+    monkeypatch.setattr(view.plant_lock if hasattr(view, "plant_lock") else __import__("mishe_tauftauf.plant_lock", fromlist=["plant_lock"]), "site_prefix", lambda h: "mishe")
+    monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fleet.json").write_text(json.dumps({"plants": list(names)}))
+    assert view.main() == 0
+    return capsys.readouterr().out.splitlines()
+
+
+def test_every_shown_plant_is_complete_and_omitted_are_named(monkeypatch, tmp_path, capsys):
+    names = [f"plant{i}" for i in range(8)]  # 9 plants x 8-line blocks > 41 rows
+    lines = _run(monkeypatch, tmp_path, capsys, names)
+    assert len(lines) <= view.MAX_ROWS
+    assert all(len(l) <= view.MAX_COLS for l in lines)
+    # Last plant header shown must be followed by its budget-free line.
+    shown = [l.split()[0] for l in lines if l and not l[0].isspace() and "more plant" not in l and "FLEET" not in l and "UNKNOWN" not in l]
+    omitted_line = next(l for l in lines if "more plant(s) omitted" in l)
+    omitted = [n.strip() for n in omitted_line.split(":", 1)[1].split(",")]
+    assert shown + omitted == ["mishe"] + names
+    headers = [l for l in lines if l.startswith("plant") or l.startswith("mishe")]
+    for header in headers:
+        i = lines.index(header)
+        assert any("budget-free signal:" in l for l in lines[i:i + 9])

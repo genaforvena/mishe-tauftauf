@@ -113,31 +113,34 @@ def main(argv=None) -> int:
         registry = plant_lock.registry(unit_dir)
     except Exception as exc:  # unreadable registry is UNKNOWN, never an empty fleet shown as calm
         out.append(f"plant registry: UNKNOWN ({exc})")
-    if not registry:
+        registry = None
+    if registry == {}:
         out.append("plant registry: UNKNOWN (no plants bound in the unit directory)")
 
     own_prefix = plant_lock.site_prefix(home) or "mishe"
     plants = [(own_prefix, home, True)]
-    for name in sorted(registry):
-        if name == own_prefix:
-            continue
-        bound = registry.get(name) or {}
-        h = bound.get("home") if isinstance(bound, dict) else None
-        if h:
-            plants.append((name, Path(h), name in mirrored))
+    if registry:
+        for name in sorted(registry):
+            if name == own_prefix:
+                continue
+            bound = registry.get(name) or {}
+            h = bound.get("home") if isinstance(bound, dict) else None
+            if h:
+                plants.append((name, Path(h), name in mirrored))
 
-    shown = 0
-    for name, h, is_mirrored in plants:
-        if shown >= MAX_ROWS - 6:
-            out.append("  ... (more plants than fit; run tools/fleet_view.py for the rest)")
-            break
+    for idx, (name, h, is_mirrored) in enumerate(plants):
         tag = "" if is_mirrored else "  NOT in fleet.json mirror list"
         exists = h.is_dir()
-        out.append(f"{name}  ({h}){tag}" if exists else f"{name}  ({h})  UNKNOWN (site missing)")
-        if exists:
-            out.extend(plant_rows(h, now))
-        shown += 1
-        out.append("")
+        header = f"{name}  ({h}){tag}" if exists else f"{name}  ({h})  UNKNOWN (site missing)"
+        block = [header] + (plant_rows(h, now) if exists else []) + [""]
+        # Never show a plant cut mid-block: the block fits whole, or it (and
+        # every plant after it) is replaced by one line naming what is omitted.
+        omitted = len(plants) - idx
+        if len(out) + len(block) > MAX_ROWS:
+            names = ", ".join(n for n, _, _ in plants[idx:])
+            out.append(line(f"... {omitted} more plant(s) omitted to fit this window: {names}"))
+            break
+        out.extend(block)
 
     for row in [line(r) for r in out[:MAX_ROWS]]:
         print(row)
