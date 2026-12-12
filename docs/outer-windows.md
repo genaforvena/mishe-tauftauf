@@ -533,28 +533,33 @@ stale or failed router sample, a malformed router row, or an unresolved address 
 claim. An attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 
-The `camera supply 7d` line answers a different question from both of those: how many frames each
-room's camera actually delivered over the trailing week, from the retained hourly feature store
-([Household feature store](household-features.md)) and only a bounded tail of it. A frame age says
-when the newest picture arrived and the attempt line says how the newest try ended, so a camera
-that fails for hours every day still looks like a momentary fault; this line names a room that
-delivered fewer than half its expected captures as `a standing gap, not one failed attempt`. Each
-room is counted twice, once for the night band (22-09Z, printed in the line as `night 22-09Z`) and
-once for the day, so a room at 43% overall is not read as equally broken around the clock: the
-bedroom, for example, can read `bedroom (night) 15%` against `bedroom (day) 69%`. That band is a
-fixed hour split, not the map's night prior window (21-05Z), and the line does not claim why the
-night share is lower; the attempt records only say the host did not answer. A band below half is
-named as a standing gap; the overall share is not printed, since it is the bands' sum.
+The `camera supply 7d` line answers a different question from both of those: what share of each
+room's recorded capture attempts produced a usable frame over the trailing week. It reads the
+retained hourly feature store ([Household feature store](household-features.md)) and only a bounded
+tail of it. A frame age says when the newest picture arrived and the attempt line says how the
+newest try ended, so a camera that fails for hours every day still looks like a momentary fault;
+this line names a room whose delivered share is below half as `a standing gap, not one failed
+attempt`. Each room is counted twice, once for the night band (22-09Z, printed in the line as
+`night 22-09Z`) and once for the day, so a room at 43% overall is not read as equally broken around
+the clock: the bedroom, for example, can read `bedroom (night) 15%` against `bedroom (day) 69%`.
+That band is a fixed hour split, not the map's night prior window (21-05Z), and the line does not
+claim why the night share is lower; the attempt records only say the host did not answer. A named
+band reports delivered captures out of recorded attempts, for example
+`bedroom (night) captured 44 of 220 recorded attempts (20%)`; the percentage summaries use the
+same denominator. A band below half is named as a standing gap; the overall share is not printed,
+since it is the bands' sum.
 A day band that is above half but below 75% is also named, in a trailing
 `day bands short of 75%: bedroom (day) captured 831 of 1120 (74%), all 289 lost frames unavailable`
 clause, because a 74% day share beside a 15% night share would otherwise read as healthy when most
-of its frames were still lost. That clause repeats the band's count and loss split; it is not the
+of its recorded attempts did not produce a usable frame. That clause repeats the band's delivered
+count and loss split; its total is still recorded attempts, though the compact output omits that
+label there. It is not the
 standing-gap claim, and a day band at or above 75% adds nothing.
-A named band also says why its frames were lost: `all N lost frames unavailable` means the camera
-or its host did not answer (reachability), `all N lost frames blind` means the lens saw nothing
-usable (aim, cover, darkness), and a mixture reads `lost N unavailable + M blind`. The two point at
-different repairs, so a gap without the split would leave a reader unable to tell an unreachable
-camera from a covered lens. Both
+A named band also says why attempts failed to produce a usable frame:
+`all N lost frames unavailable` means the camera or its host did not answer (reachability),
+`all N lost frames blind` means the lens saw nothing usable (aim, cover, darkness), and a mixture
+reads `lost N unavailable + M blind`. The two point at different repairs, so a gap without the
+split would leave a reader unable to tell an unreachable camera from a covered lens. Both
 loss reasons are also shown as counts in the percentage summary when a band is above the gap threshold
 but still has losses, in the same `+`-joined form as a named band's mixture: `bedroom (day) 70% (307
 unavailable)` when every lost frame was unavailable, or `bedroom (day) 70% (52 unavailable + 26 blind)`
