@@ -237,7 +237,6 @@ def test_resume_owed_refused_start_is_not_recorded_so_the_next_arm_retries(tmp_p
 
 
 def test_systemd_starter_reports_refusal_as_false(monkeypatch):
-    import subprocess
     class Done:
         returncode = 1
         stderr = "Start request repeated too quickly."
@@ -420,7 +419,6 @@ def test_run_wake_successor_start_goes_through_the_ledger(tmp_path):
 def test_the_starter_names_the_sites_own_wake_unit(tmp_path, monkeypatch):
     # A constant mishe-wake@ made a sibling fork of the runtime start OUR wakes
     # (doctor RED 2026-12-12). The site comes from the binding the units export.
-    import subprocess
     seen = {}
 
     class Done:
