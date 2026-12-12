@@ -9,9 +9,12 @@ The built-in signals are easy to misread from their names alone:
   grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
   and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
   bounds every route; an open wake inside the bound is GREEN.
-- `blocked-starts` measures what an open dispatch costs the *other* roles: RED names the role whose stale open record (open, and the role not
+- `blocked-starts` measures what an open dispatch costs when a start is barred by its
+  key (since 2026-12-12 an open record bars only its own role's next dispatch and any
+  start reusing its key, not every other role — see [reference turns](reference-turns.md)): RED names the role whose
+  stale open record (open, and the role not
   running) refused the most peer wake starts in the last two hours. Those starts are recorded as `blocked` rows in `decision-log/wake-gate.jsonl`,
-  written by the wake before it does anything else, so a plant frozen behind one unstartable role shows as wasted slots rather than only as an
+  written by the wake before it does anything else, so repeated key clashes show as wasted slots rather than only as an
   aged record. The record's own age is the `dispatch` signal's finding; this one counts the peers' lost starts. UNKNOWN when the log cannot be read.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
   newest finished run decides; if no run has finished yet, the standing result stays.

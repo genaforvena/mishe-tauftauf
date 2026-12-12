@@ -300,16 +300,16 @@ def dispatch(home, *, now: float, max_open: float | None = None) -> tuple[str, s
 
 
 def blocked_starts(home, *, now: float, window: float = 2 * 3600) -> tuple[str, str]:
-    """RED when a stale open record has held peers' wake starts, naming the owner.
+    """RED when a stale open record has barred peers' wake starts by key clash, naming the owner.
 
-    A role whose dispatch is open and not running blocks every other role's start
-    (``wake.run_wake``).  The record's own age is already covered by the ``dispatch``
-    producer; what that cannot see is the cost to peers: starts that were consumed
-    and did no work.  The count comes from ``decision-log/wake-gate.jsonl``
-    (``blocked`` rows), which the wake writes before anything else, so a frozen
-    plant is visible without parsing journal text.  A role that failed to start
-    on a spent account keeps its record open and freezes its peers until its
-    budget or its resolver intervenes (finest-tunes trainer, 2026-12-12).
+    Since 2026-12-12 an open record bars only its own role's next dispatch and any
+    start reusing its key (``wake.run_wake``); other roles proceed. The record's own
+    age is already covered by the ``dispatch`` producer; what that cannot see is the
+    cost of repeated key clashes: starts that were consumed and did no work. The
+    count comes from ``decision-log/wake-gate.jsonl`` (``blocked`` rows), which the
+    wake writes before anything else. A role that failed to start on a spent account
+    keeps its record open; before 2026-12-12 that froze every peer, now only starts
+    reusing its key are lost (finest-tunes trainer, 2026-12-12).
     """
     store = DispatchStore(Path(home) / "dispatch")
     owners = {record.role for record in store.stale_open_records()}
