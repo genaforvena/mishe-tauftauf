@@ -2660,3 +2660,40 @@ alternated.
 
 Next seam: the per-reference `fstatat`/`pread` cost (10.138) under a
 quiet-host profile, or another measured seam from a low-involuntary-switch run.
+
+### 10.149 The covering index ships: paired warm A/B is outside the earlier overlap (2026-12-12)
+
+Question: does `verified_cover (digest, ino, size, ctime_ns, mtime_ns,
+verified_at, kind)` created in `Store::open` pay, superseding 10.137's
+"do not add" (n=2 warm, overlapping) and 10.138's "index alone is not worth
+its insert cost" (n=3, still overlapping)? Method: snapshot
+`/mnt/mishe-scratch/rust-plan-ab-20261212/` (tape 281,910,852 B, store
+549,445,632 B, 174,095 rows), installed `mishe-role-view` `c5a6143b`, two
+hardlinked homes differing only by the index (`EXPLAIN`: `SCAN verified`
+vs `SCAN verified USING COVERING INDEX verified_cover`), absolute paths,
+2-CPU/2 GB systemd scope, warm-up then 5 paired runs with arm order
+alternated, memory PSI ~0, involuntary switches 5-74.
+
+- Differential contract held every run: `view_digest=51e0d985c806ea12`,
+  `decisions=198433/0/114145`, RSS ~44.2 MB both arms.
+- Plain CPU-s (user+sys): 1.45, 1.46, 1.66, 1.81, 1.64 (mean 1.60;
+  verify_ns 1117/1117/1268/1403/1282 ms). Cover: 1.20, 1.20, 1.41, 1.68,
+  1.60 (mean 1.42; verify_ns 886/892/1033/1228/1187 ms). Cover is lower in
+  all 5 pairs, mean -0.18 CPU-s (~11%) and -.23 s verify. The cut wake's
+  first A/B files were invalid (relative `--home`, exit 1, 0.00 CPU-s);
+  this wake discarded them and re-ran absolute.
+- Costs: one-time build on a 174k-row copy measured 14.8 s wall / 0.49
+  CPU-s; the new binary's first run on the plain home took 20.5 s wall
+  (verify 19.7 s, IO-bound) then 1.44 CPU-s warm with the plan flipped.
+  A 2,000-row insert probe was IO-dominated and inverted (plain 15.1 s vs
+  cover 8.3 s), so no steady-state insert penalty is established; warm
+  flushes insert ~0 rows. Creation failure is tolerated (`.ok()`), so a
+  locked/read-only store keeps the plain scan.
+- Ship: `CREATE INDEX IF NOT EXISTS verified_cover ...` in `Store::open`
+  after the `kind` migration. Crate rebuilt offline in a capped scope;
+  `cargo test` for `mishe-records` 3 passed. Committed, not yet installed
+  or live-observed: delivery + a live consumer run with `COVERING INDEX`
+  plan and the same digest close it.
+
+Next seam: unchanged from 10.148 — the per-reference `fstatat` cost
+(10.138-10.140 refuted its cheap replacements) under a quiet-host profile.

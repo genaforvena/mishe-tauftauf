@@ -74,6 +74,17 @@ impl Store {
             if c.prepare("SELECT kind FROM verified LIMIT 0").is_err() {
                 c.execute("ALTER TABLE verified ADD COLUMN kind TEXT", []).ok()?;
             }
+            // Covering index for the `load` scan (plan 10.149): the scan selects
+            // only these columns, so the planner can answer it from the index
+            // instead of walking payload pages. Creation failure (locked,
+            // read-only, disk) must not disable the store: the plain scan
+            // stays correct, just slower.
+            c.execute(
+                "CREATE INDEX IF NOT EXISTS verified_cover ON verified \
+                 (digest, ino, size, ctime_ns, mtime_ns, verified_at, kind)",
+                [],
+            )
+            .ok();
             Some(c)
         });
         Store { connection, rows: None }
