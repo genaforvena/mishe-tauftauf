@@ -239,13 +239,15 @@ row's prior fitted only on earlier rows (0.202 model, 0.200 global prefix consta
 blend; artifact `SITE_HOME/artifacts/commit-risk-causal-offer-score-20261212.txt`, script
 `SITE_HOME/work/field-review-20261212-causal-offer/measure.py`), so the loss is not an artifact of fitting the constant on the
 rows it scores. The label is still informative in rank, but how much of that is rank and how much is the common label: the mind's
-final label is the model's second choice on 18 of its 26 disagreements, so top-2 contains it on 93 of 101, against a
-shuffled-final null mean of 77.3 (one-sided permutation p<0.0001). The null matters because 14 of
+final label is the model's second choice on 18 of its 26 disagreements, so top-2 contains it on 93 of 101 (recomputed here
+2026-12-12: shuffled finals give a mean of 77.3 top-2 hits over 20,000 permutations, none reaching 93, one-sided p<0.0001;
+the exact expectation is the same 77.3). The null matters because 14 of
 those 18 rescues are the label `ordinary`, which a constant answer already gets: the implementable rule
 "second choice if it is `ordinary`, else top-1" agrees 77 of 101 (null p 0.0001) against top-1's 75
 (p<0.0001) and the constant's 73 (p 1.0 by construction), so rank buys 2 rows over top-1 and 4 over
 the constant, not 18. Script `SITE_HOME/work/system1-20261212-rank/measure.py`, artifact
-`SITE_HOME/artifacts/commit-risk-rank-20261212.txt`.
+`SITE_HOME/artifacts/commit-risk-rank-20261212.txt` (the top-2 null above is not in that artifact: it was recomputed for
+this passage, seed 0, finals shuffled across rows with each row keeping its own probability vector).
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
 label instead: of the 373 scored escalation rows, a mind-settled `ordinary` was followed 4 of 48, `dispatch-path` 2 of 9, and unsettled rows

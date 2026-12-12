@@ -299,7 +299,10 @@ also refreshes the cached line; a failed one keeps the older number.
   not a network fault" verdict is never shown: no line claims "not a network
   fault" without evidence the counters are moving. When the pane cuts this long
   line it cuts at a whole clause boundary and keeps the read age, never
-  mid-parenthesis. A missing or unreadable reading, a
+  mid-parenthesis. Loss rides that first clause, before either trend clause: because the
+  pane cuts at whole `;` clauses, a loss printed after the trends was cut away on the live
+  pane (2026-12-12 21:25Z), so any cut that keeps the first clause keeps the loss with it.
+  A missing or unreadable reading, a
   timestamp more than five seconds in the future,
   or a reading older than 15 minutes also shows UNKNOWN. Readings older than 15 minutes are marked STALE.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history
