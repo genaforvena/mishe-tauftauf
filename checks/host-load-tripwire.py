@@ -164,7 +164,14 @@ def _judge(available: int | None, io: tuple[float, float] | None,
     if reasons:
         evidence = f"{summary}; " if summary else ""
         unreadable = f"; unreadable: {', '.join(missing)}" if missing else ""
-        return RED, f"RED {'; '.join(reasons)} ({evidence.rstrip('; ')}{unreadable})"
+        # A PSI trip with ample MemAvailable is a reclaim/IO burst (fan-out over a
+        # cgroup MemoryHigh, measured 2026-12-12: RED samples min 17.1 GB free),
+        # not host exhaustion. Say so in the verdict: the reader must not have to
+        # open the retained samples to tell the two apart. Unreadable headroom
+        # gets no label — UNKNOWN stays UNKNOWN.
+        label = ("pressure-only (headroom intact): "
+                 if available is not None and available >= MIN_AVAILABLE_KB else "")
+        return RED, f"RED {label}{'; '.join(reasons)} ({evidence.rstrip('; ')}{unreadable})"
     if missing:
         details = f" ({summary})" if summary else ""
         return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)}{details}"

@@ -58,6 +58,28 @@ def test_memory_psi_below_trial_limit_is_green(tmp_path):
     assert code == tw.GREEN
     assert "memory PSI some avg10 9.99" in line
 
+def test_pressure_red_with_ample_available_is_labelled_pressure_only(tmp_path):
+    # 2026-12-12 retained samples: every RED sample had >= 17.1 GB free, so the
+    # verdict must say headroom is intact and the trip is a PSI burst, without
+    # the reader opening host-load-samples.jsonl. The verdict stays RED.
+    code, line = tw.verdict(fake_proc(tmp_path, 24 * 1024 * 1024, 0.5, mem_avg10=10.0))
+    assert code == tw.RED
+    assert line.startswith("RED pressure-only (headroom intact): memory PSI")
+
+
+def test_low_available_memory_red_is_not_labelled_pressure_only(tmp_path):
+    code, line = tw.verdict(fake_proc(tmp_path, int(5.5 * 1024 * 1024), 2.0, mem_avg10=0.0))
+    assert code == tw.RED
+    assert "pressure-only" not in line
+
+
+def test_pressure_red_with_unreadable_available_is_not_labelled_pressure_only(tmp_path):
+    # Unreadable headroom is UNKNOWN evidence: no label may claim it intact.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.5, mem_avg10=10.05)
+    (tmp_path / "meminfo").unlink()
+    code, line = tw.verdict(proc)
+    assert code == tw.RED
+    assert "pressure-only" not in line
 
 def test_low_available_memory_is_red_even_with_zero_memory_psi(tmp_path):
     # The 06:59Z trip: memory PSI ~0, MemAvailable 8.6 GB. 8.6 GB is above 6 GB, so IO must carry it;
