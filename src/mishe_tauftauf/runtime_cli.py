@@ -337,10 +337,12 @@ def run(args) -> int:
             release_promotion.merge_reviews(home)
             skipped = []
             rearmed = release_promotion.rearm_lost_review_retries(home, skipped=skipped)
+            rerun = release_promotion.schedule_inconclusive_reruns(home, skipped=skipped)
             work_state.sweep(home, repo=args.repo, now=now)
             print("work watches checked" +
                   (f"; re-armed {len(rearmed)} lost review retries" if rearmed else "") +
-                  (f"; skipped {len(skipped)} review retries on a busy lock" if skipped else ""))
+                  (f"; skipped {len(skipped)} review retries on a busy lock" if skipped else "") +
+                  (f"; scheduled {len(rerun)} inconclusive review rerun(s)" if rerun else ""))
             return 0
         if args.work_command == "check":
             from . import work_receipts, work_boundary

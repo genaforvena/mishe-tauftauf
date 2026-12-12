@@ -195,7 +195,13 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             # grown (147 -> 148) and an explicit re-run of 7fd9252b, with the
             # same request, answered unknown again. "re-runnable now" read as
             # "being retried", so the line says what is actually missing.
-            lines.append(f"re-runnable but unscheduled: {len(rerunnable)} release(s) still name commits the checkout holds; no consumer re-runs them")
+            # A scheduled re-run (`work poll` arms capped inconclusive
+            # re-runs via `schedule_inconclusive_reruns`): name the claim so
+            # "unscheduled" never describes a record already in flight.
+            claimed = [r for r in rerunnable if isinstance(r.get("review_rerun"), dict)]
+            if claimed:
+                lines.append(f"re-run scheduled: {len(claimed)} release(s) have an inconclusive re-run claimed by the work poll")
+            lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts, paused after two consecutive unknown answers")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")

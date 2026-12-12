@@ -230,5 +230,5 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
         path.write_text(json.dumps(body))
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
-    assert any('re-runnable but unscheduled: 1 release(s)' in line for line in lines), lines
+    assert any('re-runnable, capped re-run scheduled by work poll: 1 release(s)' in line for line in lines), lines
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines

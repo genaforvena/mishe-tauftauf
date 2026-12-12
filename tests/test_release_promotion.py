@@ -922,6 +922,80 @@ def test_a_worse_review_rerun_does_not_erase_a_finding(tree,monkeypatch):
     assert record["review_state"]=="action-needed" and record["review"]==finding
 
 
+def _inconclusive_record(home, identity, sha, previous, *, at, rerun=None):
+    body = dict(id=identity, sha=sha, previous=previous, phase="delivered",
+                owner="docs", source=str(home), paths=["docs/page.md"],
+                check=dict(output="pass"), review_pending=False,
+                review_state="inconclusive", delivered_at=at,
+                review=dict(clear=False, response=dict(results=[dict(id="PATCH", verdict="unknown")])))
+    if rerun is not None:
+        body["review_rerun"] = rerun
+    write_json(p.record_path(home, identity), body)
+    return body
+
+
+def test_inconclusive_rerun_scan_arms_capped_oldest_first_and_claims(tree, monkeypatch):
+    repo, _beside, old, sha = tree
+    home = repo / ".site"; home.mkdir()
+    (home / "work/reviews").mkdir(parents=True, exist_ok=True)
+    calls = []
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(p.subprocess, "run", fake_run)
+    # Four candidates, newest first on disk; the scan takes oldest first, cap 3.
+    for i, at in enumerate((400.0, 300.0, 200.0, 100.0)):
+        _inconclusive_record(home, f"inc-{i}", sha, old, at=at)
+    _inconclusive_record(home, "inc-claimed", sha, old, at=50.0, rerun={"scheduled_at": 1.0, "attempt": 1})
+    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 10_000.0, live_units={})
+    assert armed == ["inc-3", "inc-2", "inc-1"], armed
+    assert len([c for c in calls if c[0] == "systemd-run"]) == 3
+    assert read_json(p.record_path(home, "inc-3"))["review_rerun"]["attempt"] == 1
+    assert "review_rerun" not in read_json(p.record_path(home, "inc-0"))
+    # A second poll arms the one remaining unclaimed candidate (cap per poll).
+    calls.clear()
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 10_001.0, live_units={}) == ["inc-0"]
+
+
+def test_inconclusive_rerun_scan_respects_attempt_cap_and_pause(tree, monkeypatch):
+    repo, _beside, old, sha = tree
+    home = repo / ".site"; home.mkdir()
+    (home / "work/reviews").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    _inconclusive_record(home, "inc-a", sha, old, at=100.0)
+    _inconclusive_record(home, "inc-b", sha, old, at=200.0)
+    # inc-a already spent its three attempts; only inc-b is armed.
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {"inc-a": 3}, "unknown_streak": 0, "paused_until": 0.0})
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_000.0, live_units={}) == ["inc-b"]
+    # Two consecutive unknown answers pause the scan for a day.
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 5_001.0, live_units={}) == []
+    p._record_inconclusive_rerun_outcome(home, "inc-b", "inconclusive", clock=lambda: 5_010.0)
+    p._record_inconclusive_rerun_outcome(home, "inc-b", "inconclusive", clock=lambda: 5_020.0)
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == 5_020.0 + p.INCONCLUSIVE_RERUN_PAUSE_S
+    body = read_json(p.record_path(home, "inc-b"))
+    body.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-b"), body)
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 6_000.0, live_units={}) == []
+    # After the pause the scan resumes (attempts still under the cap).
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: ledger["paused_until"] + 1, live_units={}) == ["inc-b"]
+
+
+def test_merged_inconclusive_rerun_consumes_the_claim(tree, monkeypatch):
+    repo, home, old, sha = tree
+    _inconclusive_record(home, "inc-merge", sha, old, at=100.0,
+                         rerun={"scheduled_at": 1.0, "attempt": 1})
+    write_json(home / "work/reviews" / "inc-merge.result.json", dict(
+        id="inc-merge", merged=False,
+        result=dict(review=dict(clear=False, response=dict(results=[dict(id="PATCH", verdict="unknown")])))))
+    p.merge_reviews(home)
+    record = read_json(p.record_path(home, "inc-merge"))
+    assert record["review_state"] == "inconclusive" and "review_rerun" not in record
+    assert p._inconclusive_rerun_ledger(home)["attempts"] == {"inc-merge": 1}
+
+
 def test_suspicious_review_raises_the_fix_revert_obligation(tree,monkeypatch):
     from mishe_tauftauf import failure, intentions
     repo,home,old,sha=tree

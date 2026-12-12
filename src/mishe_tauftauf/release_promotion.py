@@ -1249,6 +1249,168 @@ def _rearm_scan(home, *, clock, live_units, stop, skipped):
         armed.append(identity)
     return armed
 
+INCONCLUSIVE_RERUN_MAX_PER_POLL = 3
+"""Inconclusive re-runs one ``work poll`` may arm."""
+
+INCONCLUSIVE_RERUN_MAX_ATTEMPTS = 3
+"""Re-runs one inconclusive record receives before it stops being scheduled."""
+
+INCONCLUSIVE_RERUN_PAUSE_UNKNOWN = 2
+"""Consecutive unknown re-run answers that pause the scan."""
+
+INCONCLUSIVE_RERUN_PAUSE_S = 24 * 3600
+"""How long two consecutive unknown answers pause inconclusive re-runs."""
+
+
+def _inconclusive_rerun_ledger(home):
+    """The durable attempt ledger for scheduled inconclusive re-runs.
+
+    Merged inconclusive records carry no retry state, so the scan needs its
+    own bounded memory or a later poll would burn the same record again.
+    Missing or malformed content reads as an empty ledger; the consequence is
+    at most one extra bounded attempt, never an unbounded loop here.
+    """
+    path = Path(home) / "work" / "reviews" / "inconclusive-reruns.json"
+    body = read_json(path)
+    ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0}
+    if isinstance(body, dict):
+        if isinstance(body.get("attempts"), dict):
+            ledger["attempts"] = {str(k): int(v) for k, v in body["attempts"].items()
+                                  if isinstance(v, (int, float)) and v > 0}
+        if isinstance(body.get("unknown_streak"), (int, float)):
+            ledger["unknown_streak"] = int(body["unknown_streak"])
+        if isinstance(body.get("paused_until"), (int, float)):
+            ledger["paused_until"] = float(body["paused_until"])
+    return ledger
+
+
+def _save_inconclusive_rerun_ledger(home, ledger):
+    path = Path(home) / "work" / "reviews" / "inconclusive-reruns.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, ledger)
+
+
+def _record_inconclusive_rerun_outcome(home, identity, verdict, *, clock=time.time):
+    """Count one scheduled inconclusive re-run answer in the ledger.
+
+    An unknown answer advances the consecutive-unknown streak; reaching
+    ``INCONCLUSIVE_RERUN_PAUSE_UNKNOWN`` pauses the scan so a population
+    that keeps answering unknown is not re-burned every poll. Any settling
+    verdict (clear or action-needed) resets the streak.
+    """
+    ledger = _inconclusive_rerun_ledger(home)
+    ledger["attempts"][identity] = ledger["attempts"].get(identity, 0) + 1
+    if verdict == "inconclusive":
+        ledger["unknown_streak"] += 1
+        if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
+            ledger["paused_until"] = clock() + INCONCLUSIVE_RERUN_PAUSE_S
+            ledger["unknown_streak"] = 0
+    else:
+        ledger["unknown_streak"] = 0
+    _save_inconclusive_rerun_ledger(home, ledger)
+    return ledger["attempts"][identity]
+
+
+def _commits_present(home, record):
+    """Whether both reviewed commits still exist in the shared checkout.
+
+    ``review()`` re-materializes missing trees from Git, so commit presence
+    is the re-runnability criterion the backlog check reports.
+    """
+    repo = _review_repository(home)
+    for sha in (record.get("sha"), record.get("previous")):
+        if not isinstance(sha, str) or not sha:
+            return False
+        try:
+            result = subprocess.run(["git", "-C", str(repo), "cat-file", "-e", sha + "^{commit}"],
+                                    capture_output=True)
+        except OSError:
+            return False
+        if result is None or result.returncode != 0:
+            return False
+    return True
+
+
+def schedule_inconclusive_reruns(home, *, clock=time.time,
+                                 per_poll=INCONCLUSIVE_RERUN_MAX_PER_POLL,
+                                 max_attempts=INCONCLUSIVE_RERUN_MAX_ATTEMPTS,
+                                 live_units=None, skipped=None):
+    """Arm a bounded number of inconclusive re-runs, oldest first.
+
+    An inconclusive verdict merged with ``review_pending`` false, so the
+    retry ladder never revisits it and nothing scheduled a re-run (measured
+    2026-12-12: 158 re-runnable records, backlog RED on them alone). This
+    scan is that consumer: ``work poll`` calls it every couple of minutes.
+    It arms at most ``per_poll`` runs due immediately, each record at most
+    ``max_attempts`` scheduled runs in total, skips a record with a live
+    retry unit or a scheduled-but-unmerged re-run, and stops entirely while
+    the ledger's pause (two consecutive unknown answers) is in force, so a
+    reviewer that keeps lacking evidence is not paid for repeatedly.
+
+    Returns the identities armed. ``skipped`` collects identities a busy
+    delivery lock held off, mirroring ``rearm_lost_review_retries``.
+    """
+    try:
+        with review_records_lock(home):
+            return _schedule_inconclusive_reruns(home, clock=clock, per_poll=per_poll,
+                                                  max_attempts=max_attempts,
+                                                  live_units=live_units, skipped=skipped)
+    except DeliveryBusy:
+        return []
+
+
+def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_units, skipped):
+    ledger = _inconclusive_rerun_ledger(home)
+    if clock() < ledger["paused_until"]:
+        return []
+    live = units.live_review_retry_units() if live_units is None else live_units
+    live_shas = frozenset(live)
+    candidates = []
+    for path in sorted((Path(home) / "work" / "releases").glob("*.json")):
+        try:
+            record = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not record or record.get("phase") != "delivered":
+            continue
+        if record.get("review_pending") is not False or record.get("review_state") != "inconclusive":
+            continue
+        identity = _identity(record)
+        if identity is None or isinstance(record.get("review_rerun"), dict):
+            continue
+        if ledger["attempts"].get(identity, 0) >= max_attempts:
+            continue
+        if (record.get("sha") or "")[:12] in live_shas:
+            continue
+        if not _commits_present(home, record):
+            continue
+        when = record.get("delivered_at") or record.get("created_at") or 0
+        candidates.append((when if isinstance(when, (int, float)) else 0,
+                           record.get("sha") or "", path, identity))
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    armed = []
+    for _when, _sha, path, identity in candidates[:per_poll]:
+        try:
+            with delivery_lock(home, shared=True):
+                current = read_json(path)
+                if not current or current.get("review_state") != "inconclusive":
+                    continue
+                if isinstance(current.get("review_rerun"), dict):
+                    continue
+                current = dict(current)
+                current["review_rerun"] = {"scheduled_at": clock(),
+                                           "attempt": ledger["attempts"].get(identity, 0) + 1}
+                schedule_review_retry(home, current, due=clock() + 1)
+                write_json(path, current)
+        except DeliveryBusy:
+            if skipped is not None:
+                skipped.append(identity)
+            continue
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        armed.append(identity)
+    return armed
+
 
 def _stop_timers(names):
     """Stop the named transient timers; already-elapsed ones make this a no-op."""
@@ -1769,9 +1931,19 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                                 default_notify(home, current["owner"], f"Release {outcome['id']}: review finding; decide fix/revert within six hours. Evidence: {path}")
                             except (OSError, RuntimeError, ValueError) as exc:
                                 current["review_notice_error"] = str(exc)
+                        if isinstance(current.get("review_rerun"), dict):
+                            _record_inconclusive_rerun_outcome(home, outcome["id"], review_state)
+                            current.pop("review_rerun", None)
                     elif "review_error" in result:
                         current["review_error"] = result["review_error"]
                         schedule_review_retry_if_needed(home, current)
+                    elif "review" in result and isinstance(current.get("review_rerun"), dict):
+                        # A scheduled inconclusive re-run that did not improve
+                        # the verdict: consume the claim (the scan arms the
+                        # next bounded attempt, if any) and count the answer.
+                        current.pop("review_rerun", None)
+                        _record_inconclusive_rerun_outcome(
+                            home, outcome["id"], merged_review_state(result["review"]))
                     write_json(path, current)
                     shared_path = review_queue_path(home, current)
                     shared = read_json(shared_path)
