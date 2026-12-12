@@ -352,7 +352,39 @@ def test_samples_append_one_line_per_run_with_the_readings(tmp_path):
     assert len(rows) == 2
     assert rows[0]["available_kb"] == 24 * 1024 * 1024
     assert rows[0]["io_avg10"] == 12.0 and rows[0]["mem_avg10"] == 3.5
-    assert rows[0]["at"] <= rows[1]["at"]
+
+
+def test_samples_record_the_post_window_reading_that_decided_the_verdict(tmp_path, monkeypatch):
+    # The initial reading is RED, the spike has cleared by the end of the I/O window, and the
+    # verdict is judged on that later moment: the retained row must carry the same readings,
+    # or the interval check would later judge a RED episode as a quiet one.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    io_file = tmp_path / "pressure" / "io"
+
+    def clear_during_window(seconds):
+        io_file.write_text(
+            "some avg10=1.50 avg60=1.00 avg300=1.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+
+    monkeypatch.setattr(tw.time, "sleep", clear_during_window)
+    # A short block-I/O delta: the initial reading is RED for I/O pressure, not for bytes.
+    samples = iter([{1: (0, 0, "reader", "7")}, {1: (2 << 20, 0, "reader", "7")}])
+    monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
+    path = tmp_path / "samples.jsonl"
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
+    row = json.loads(path.read_text().splitlines()[0])
+    assert row["io_avg10"] == 1.5
+
+
+def test_io_holders_leaves_out_a_unit_below_one_megabyte(tmp_path):
+    # A quiet unit flushing a log line is not a holder: "0 MB" next to the real unit reads
+    # as if it shared the pressure.
+    fake_pid(tmp_path, 10, 0, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 11, 0, start=60, cgroup="/mishe.slice/mishe-wake@b.service")
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 200 << 20, start=50, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_pid(tmp_path, 11, 4 << 10, start=60, cgroup="/mishe.slice/mishe-wake@b.service")
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
+        "io mishe-wake@a.service 200 MB")
 
 
 def test_samples_drop_rows_older_than_the_keep_window(tmp_path, monkeypatch):

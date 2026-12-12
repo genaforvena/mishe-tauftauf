@@ -247,10 +247,13 @@ def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
     The retained sample row is the only place a spike can be explained after the fact
     (the journal line is rotated away), and the unit, not the pid, is what a person can
     stop or move. Ranked by read plus write bytes like ``top_io``; prefixed ``io`` so a
-    reader never confuses it with the memory holders. Empty when nothing moved or
+    reader never confuses it with the memory holders. A unit below 1 MB is left out: a
+    quiet service flushing a log line is not a holder, and a row of ``0 MB`` names next
+    to the real one reads as if it shared the pressure. Empty when nothing moved or
     nothing is comparable.
     """
-    units = unit_totals(proc, io_deltas(before, after))[:limit]
+    units = [(total, unit) for total, unit in unit_totals(proc, io_deltas(before, after))
+             if total >= 1048576][:limit]
     return "io " + ", ".join(f"{unit} {total / 1048576:.0f} MB" for total, unit in units) if units else ""
 
 
@@ -334,8 +337,6 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "")
         pass
 
 
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--proc", default="/proc")
@@ -348,11 +349,9 @@ def main(argv: list[str] | None = None) -> int:
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
     holders = ""
-    if args.samples and mem is not None and mem[0] >= MAX_MEMORY_AVG10:
-        holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
-                            for rss_kb, _, unit in top_memory(args.proc))
     attribution = ""
     code, line = _judge(available, io, mem)
+    memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
     if code == RED and args.sample > 0:
         # Sample first, then re-read the pressure: a reading taken before the window
         # describes a moment the named reader may not have been running (the 2026-12-10
@@ -361,12 +360,22 @@ def main(argv: list[str] | None = None) -> int:
         if before:
             time.sleep(args.sample)
             after = process_io(args.proc)
-            io = read_some(args.proc, "io")
-            code, line = _judge(read_available_kb(args.proc), io, read_some(args.proc, "memory"))
+            # Keep the post-window readings: they are what the verdict is judged on, and
+            # the retained interval sample must agree with it (a spike seen only inside
+            # the window would otherwise be stored as a quiet row).
+            available, io, mem = (read_available_kb(args.proc), read_some(args.proc, "io"),
+                                  read_some(args.proc, "memory"))
+            code, line = _judge(available, io, mem)
+            memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
             attribution = top_io(args.proc, before, after, args.sample)
-            if args.samples and not holders:
+            if args.samples:
                 holders = io_holders(args.proc, before, after)
     if args.samples:
+        # The holders describe the same moment as the readings stored beside them, so the
+        # memory scan runs after the window too, never on a quiet sample.
+        if not holders and memory_holders:
+            holders = "; ".join(f"{unit} {rss_kb // 1024} MB"
+                                for rss_kb, _, unit in top_memory(args.proc))
         _append_sample(args.samples, available, io, mem, holders)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
