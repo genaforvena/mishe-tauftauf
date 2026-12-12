@@ -68,6 +68,24 @@ def test_gap_in_observation_restarts_the_run():
     assert blind is False
 
 
+def test_continuity_gap_follows_the_rooms_own_cadence():
+    # the bedroom Mac is due every 240 s: a 180 s bound would break every dark run at its
+    # first step back (0 blind bedroom rows in 12060), so the bound follows the observed step
+    bedroom = [{"captured_at_epoch_s": 1000.0 + i * 260.0} for i in range(20)]
+    assert hc.continuity_gap(bedroom) == 520.0
+    webcam = [{"captured_at_epoch_s": 1000.0 + i * 45.0} for i in range(20)]
+    assert hc.continuity_gap(webcam) == hc.BLIND_MAX_GAP_S
+    assert hc.continuity_gap([]) == hc.BLIND_MAX_GAP_S
+
+
+def test_slow_room_dark_run_is_blind_at_its_own_cadence():
+    # six dark frames 260 s apart: not continuous at 180 s, continuous at the room's bound
+    hist = _run(1000.0, 6, 1.0, 0.0, step=260.0)
+    t = 1000.0 + 6 * 260.0
+    assert hc.decide_blind(hist, t, [1] * 48, 1.0)[0] is False
+    assert hc.decide_blind(hist, t, [1] * 48, 1.0, hc.continuity_gap(hist))[0] is True
+
+
 def test_rows_without_dark_flat_break_the_run():
     # rows written before this rule carry no dark_flat field: they cannot prove persistence
     hist = [dict(r, dark_flat=None) for r in _run(1000.0, 6, 1.0, 0.0)]

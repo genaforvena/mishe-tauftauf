@@ -37,7 +37,8 @@ BLIND_DARK_LUMA = 4.0           # a covered lens reads near-black; a dusk living
 BLIND_DARK_STDEV = 3.0          # ... with almost no structure
 BLIND_RUN_SAMPLES = 5           # the dark-and-flat condition must hold for this many consecutive samples
 BLIND_RUN_MIN_S = 300.0         # ... spanning at least this long
-BLIND_MAX_GAP_S = 180.0         # a gap longer than this means the run was not observed continuously
+BLIND_MAX_GAP_S = 180.0         # floor for a gap that means the run was not observed continuously
+BLIND_GAP_PERIODS = 2           # ... but a room sampled every 240 s steps 240 s between frames
 
 
 def load_camsig():
@@ -59,11 +60,30 @@ def dark_flat(grid: list[int], mean_luma: float) -> bool:
     return mean_luma < BLIND_DARK_LUMA and frame_stdev(grid) < BLIND_DARK_STDEV
 
 
-def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: float) -> tuple[bool, str]:
+def continuity_gap(history: list[dict]) -> float:
+    """The largest step still counted as continuous observation for this room.
+
+    A fixed 180 s bound silently excluded every bedroom sample: the Mac camera is due every
+    240 s (duties.json), so each dark run broke on its first step back and the bedroom lens was
+    never classified blind (0 blind rows in 12060, against 27 in the living room). The bound
+    follows the room's own observed cadence (median step of its recent rows, times
+    BLIND_GAP_PERIODS), with BLIND_MAX_GAP_S as the floor for a fast webcam and for thin history.
+    A missing or unusable timestamp is skipped; no usable step keeps the floor.
+    """
+    times = sorted(r["captured_at_epoch_s"] for r in history
+                   if isinstance(r.get("captured_at_epoch_s"), (int, float)))
+    steps = [b - a for a, b in zip(times, times[1:]) if b > a]
+    if not steps:
+        return BLIND_MAX_GAP_S
+    return max(BLIND_MAX_GAP_S, statistics.median(steps) * BLIND_GAP_PERIODS)
+
+
+def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: float,
+                 max_gap_s: float = BLIND_MAX_GAP_S) -> tuple[bool, str]:
     """Return (blind, reason). history is this room's earlier rows, oldest first; a row
     carries dark_flat True only if its own frame was a dark-flat candidate. The frame is
-    blind only when the candidate run is continuous (no gap over BLIND_MAX_GAP_S) and
-    reaches BLIND_RUN_SAMPLES samples spanning BLIND_RUN_MIN_S. Pure."""
+    blind only when the candidate run is continuous (no gap over max_gap_s, the room's own
+    continuity bound) and reaches BLIND_RUN_SAMPLES samples spanning BLIND_RUN_MIN_S. Pure."""
     if not dark_flat(grid, mean_luma):
         return False, ""
     start, count = t, 1
@@ -72,7 +92,7 @@ def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: floa
         rt = row.get("captured_at_epoch_s")
         if row.get("dark_flat") is not True or not isinstance(rt, (int, float)):
             break
-        if prev_t - rt > BLIND_MAX_GAP_S:
+        if prev_t - rt > max_gap_s:
             break
         start, count, prev_t = rt, count + 1, rt
     span = t - start
@@ -132,7 +152,8 @@ def cmd_camera(args) -> int:
         if row.get("status") == "ok":
             history = load_room_history(args.site, args.room)
             row["dark_flat"] = dark_flat(row["grid"], row["mean_luma"])
-            blind, reason = decide_blind(history, row["captured_at_epoch_s"], row["grid"], row["mean_luma"])
+            blind, reason = decide_blind(history, row["captured_at_epoch_s"], row["grid"],
+                                         row["mean_luma"], continuity_gap(history))
             if blind:
                 row = {k: v for k, v in row.items() if k not in ("grid",)}
                 row.update(status="blind", reason=reason)
