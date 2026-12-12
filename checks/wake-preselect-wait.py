@@ -52,6 +52,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 WINDOW_S = 24 * 3600.0
+WAKE_HARD_CAP_S = 30 * 60
 TAIL_BYTES = 8_000_000
 MIN_PAIRED = 20
 RECENT_N = 100
@@ -174,6 +175,73 @@ def _percentile(sorted_waits: list[float], q: float) -> float:
     return sorted_waits[index]
 
 
+def _wake_spans(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[float, float]]:
+    """[first-select, outcome] spans of every wake that ran in the window.
+
+    The slot is held from the first ``select``/``none`` row to the ``outcome``
+    row. A missing outcome is evidence of a running wake only within the
+    engine's 30-minute hard cap; older unpaired selects are incomplete history.
+    """
+    first: dict[str, float] = {}
+    outcome_at: dict[str, float] = {}
+    for row in events:
+        if not isinstance(row, dict):
+            continue
+        wake = row.get("wake")
+        event = row.get("event")
+        at = _at_seconds(row)
+        if not isinstance(wake, str) or at is None or _epoch(wake) is None:
+            continue
+        if event == "outcome":
+            outcome_at.setdefault(wake, at)
+        elif event in ("select", "none"):
+            first.setdefault(wake, at)
+    spans = []
+    window_start = now - window_s
+    for wake, start in first.items():
+        outcome = outcome_at.get(wake)
+        if outcome is None and now - start > WAKE_HARD_CAP_S:
+            continue
+        end = min(outcome if outcome is not None else now, now)
+        clipped_start = max(start, window_start)
+        if end > clipped_start:
+            spans.append((clipped_start, end))
+    return spans
+
+
+def _mean_concurrent(spans: list[tuple[float, float]], now: float,
+                     window_s: float = WINDOW_S) -> float:
+    """Mean number of wakes running at once over the whole window."""
+    return sum(end - start for start, end in spans) / window_s
+
+
+def _slot_busy_share(spans: list[tuple[float, float]], now: float, slot_max: int,
+                     window_s: float = WINDOW_S) -> float:
+    """Fraction of the window with all ``slot_max`` slots held."""
+    start = now - window_s
+    points = sorted((at, delta) for left, right in spans
+                    for at, delta in ((left, 1), (right, -1)))
+    full = 0.0
+    last = start
+    running = 0
+    index = 0
+    while index < len(points):
+        event_at = points[index][0]
+        at = min(max(event_at, start), now)
+        if running >= slot_max:
+            full += at - last
+        delta = 0
+        while index < len(points) and points[index][0] == event_at:
+            delta += points[index][1]
+            index += 1
+        running += delta
+        last = at
+    if last < now:
+        if running >= slot_max:
+            full += now - last
+    return full / window_s
+
+
 def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     """Return (exit_code, message lines) for the ledger under ``home``."""
     ledger = home / "engine" / "routing-ledger.jsonl"
@@ -207,6 +275,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     slot_max = _slot_max(home)
     full = [wait for _role, wait, holders, _at in paired if holders >= slot_max]
     free = [wait for _role, wait, holders, _at in paired if holders < slot_max]
+    spans = _wake_spans(events, now)
+    busy = _slot_busy_share(spans, now, slot_max)
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
@@ -217,6 +287,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"{sum(1 for w in full if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
         f"slot-free: {len(free)} wake(s), "
         f"{sum(1 for w in free if w >= LONG_S)} waited >= {LONG_S:.0f} s",
+        f"slots busy {busy:.0%} of the window (mean {_mean_concurrent(spans, now):.1f} "
+        f"of {slot_max} running at once)",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail
