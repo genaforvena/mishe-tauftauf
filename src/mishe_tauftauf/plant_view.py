@@ -320,7 +320,7 @@ def _verdict(home, role, now) -> str:
         if not rows:
             return 'Verdict: GREEN — every subscribed signal is GREEN'
         _, name, value, reason = sorted(rows)[0]
-        why = readable_detail(reason, 90) if reason else 'no cause recorded in the signal'
+        why = readable_detail(reason, 90) if reason else 'no cause was recorded when this state was set'
         more = f'; {len(rows) - 1} more not GREEN' if len(rows) > 1 else ''
         return cut(f'Verdict: {safe(value)} — {safe(name)}: {why}{more}', 2 * LINE)
     except (OSError, ValueError, TypeError, KeyError) as exc:

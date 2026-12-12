@@ -135,6 +135,13 @@ boot-guard hold survive both and resume only through `hold off`.
   included: an age, a count, or a reading flipping from `-0.4` to `0.4` is the same cause,
   while a different word or a sign that is not in front of a number (`x - y` vs `x - z`)
   is a new one.
+  `mishe signal run` exits 0 whenever the check was observed — GREEN, a declared RED, a
+  declared unknown or green code — and 2 only when it could not observe: an undeclared
+  exit, a missing binary or a timeout, which sets the signal UNKNOWN and routes it to
+  the resolver. A declared RED is therefore a successful run, not a failed command: read
+  the verdict in `mishe signal show NAME` or the `Verdict:` line of `mishe view ROLE`,
+  and expect subscribers to wake on the change. A RED check that prints nothing records
+  `check exited N with no output` as its reason; print a short cause line to say more.
 - **The Ilya Telegram bot:** an external host service (`ilya-telegram-bot.service`,
   working directory `~/finest-tunes`), not a Mishe unit. The `ilya-telegram-bot` duty
   reads its systemd state and poll-loop heartbeat, wakes health when either fails,

@@ -245,11 +245,17 @@ def _run(home, name: str, command: list, *, now: float, timeout: float, red_code
     # and the next run overwrites it, so a subscriber woken by the edge must be able to read why
     # here; without it the verdict line records no cause for the very state that needs one.
     reason = detail_brief(detail, REASON_MAX) if code != 0 else ""
+    detail_text = reason  # decoded cause text before any declared event line is removed
     # A check may declare its RED's identity (checks/signal-coverage.py: a set of stable causes, no ages).
     # A new identity under the same RED is an edge, so subscribers wake on a new cause, not on age.
     event = coverage_event.declared_event(name, detail) if code != 0 else None
     if event:
         reason = coverage_event.without_event(reason, event)
+    if code != 0 and not reason:
+        # A silent RED (or one whose only output was the declared event line) must still say why it
+        # is RED in the verdict line; an empty reason read as "no cause recorded" there. The text is
+        # stable per exit code, so it is not a new cause on the next identical run.
+        reason = f"check exited {code}" if detail_text else f"check exited {code} with no output"
     signal_store.observe(home, name, "GREEN" if code == 0 else "RED", now=now,
                          source=f"run:{command[0]}", event=event, reason=reason)
     return 0

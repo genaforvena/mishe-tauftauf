@@ -225,6 +225,28 @@ def test_red_codes_are_declared_per_producer(home):
     assert store.read(home, "devto", now=NOW).value == "RED"
 
 
+def test_a_silent_red_records_why_it_is_red(home):
+    # A check that exits its RED code without printing anything leaves no cause text; the
+    # recorded reason must still say what happened, not read as "no cause recorded".
+    assert producers.run(home, "devto", [PY, "-c", "import sys; sys.exit(7)"], now=NOW, timeout=10,
+                         red_codes=(7,)) == 0
+    signal = store.read(home, "devto", now=NOW)
+    assert signal.value == "RED" and signal.reason == "check exited 7 with no output"
+    # The same silent RED again is the same cause, not a new edge.
+    before = (home / "signals" / "devto.json").read_bytes()
+    assert producers.run(home, "devto", [PY, "-c", "import sys; sys.exit(7)"], now=NOW + 5, timeout=10,
+                         red_codes=(7,)) == 0
+    assert (home / "signals" / "devto.json").read_bytes() == before
+
+
+def test_a_red_with_output_keeps_the_checks_own_reason(home):
+    script = "print('weeds overgrown'); import sys; sys.exit(7)"
+    assert producers.run(home, "devto", [PY, "-c", script], now=NOW, timeout=10,
+                         red_codes=(7,)) == 0
+    signal = store.read(home, "devto", now=NOW)
+    assert signal.value == "RED" and signal.reason == "weeds overgrown"
+
+
 def test_declared_green_code_observes_green_and_the_unit_succeeds(home):
     # dispatch-wait AMBER (exit 1): a live state, not a fault. Before green_codes it failed the unit (exit 2),
     # and OnFailure raised the failed-service signal RED.
