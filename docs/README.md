@@ -31,6 +31,7 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Choose engines and accounts per role | [Engine routing](engine-routing.md) |
 | Read the pin-delivery signal runbook | [Pin-delivery runbook](pin-delivery-runbook.md) |
 | Investigate a boot-admission alert | [Boot admission](boot-admission.md) |
+| Read a field-review finding about an interrupted promotion | [An orphaned `activating` record](field-review-orphaned-promotion-record-20261210.md) |
 | Read where textual protocol interpretation belongs | [Protocol boundaries](protocol-boundaries.md) |
 | Read how forecasts about the house are written and scored | [House predictions](house-predictions.md) |
 | Read what the household feature store holds | [Household feature store](household-features.md) |
