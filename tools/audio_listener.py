@@ -616,7 +616,7 @@ def heartbeat(args: argparse.Namespace) -> int:
 
 
 HINT_FRESH_S = 150.0  # fallback bound for hint_reading when the caller passes no max_age
-HINT_MAX_AGE_S = 300.0  # the audio-hint-livingroom signal's own max_age: a row inside it is still an observation
+HINT_MAX_AGE_S = 150.0  # the audio-hint-livingroom signal's own max_age in duties.json: a row inside it is still an observation
 EXIT_HINT_UNKNOWN = 3  # the audio-hint-livingroom duty's declared UNKNOWN code
 
 
@@ -671,9 +671,9 @@ def hint_reading(row: dict | None, now: float,
 
     ``max_age`` is the freshness bound: the caller passes the signal's own max_age
     (``hint`` passes HINT_MAX_AGE_S) so the line's "s old" verdict and the signal's expiry
-    cannot disagree. The 150 s default was tighter than the 300 s registration: a real
-    stall between 150 s and 300 s read "last listener row N s old" while the signal was
-    still OK, and the reason a person saw changed at an invisible second bound.
+    cannot disagree. That registered bound is 150 s in ``duties.json`` for
+    ``audio-hint-livingroom`` (every 105 s); a wider bound here would let the
+    drop reason outlive the signal's expiry.
     """
     if row is None:
         return "UNKNOWN", "no listener row"

@@ -271,15 +271,18 @@ def test_hint_reading_observes_through_listener_rows_only(tmp_path):
     assert value == "UNKNOWN" and "household stop" in why and " s old" not in why
     # An expired suspension is not evidence: the age speaks again.
     assert "s old" in al.hint_reading(row, now, suspended_until=now - 1)[1]
-    # The freshness bound is the caller's: a row between the old 150 s default and the
-    # signal's 300 s max_age is still an observation, so the drop reason stays and only
-    # the age text changes past 300 s.
+    # The freshness bound is the caller's, and hint() passes HINT_MAX_AGE_S, which must
+    # equal the audio-hint-livingroom duty's registered max_age in duties.json: a wider
+    # bound would let the hint line call a row live after the signal itself expired.
+    duties = json.loads((Path(__file__).resolve().parents[1] / "duties.json").read_text())
+    hint_duty = next(d for d in duties["duties"] if d["name"] == "audio-hint-livingroom")
+    assert al.HINT_MAX_AGE_S == hint_duty["max_age"]
     row = {"mode": "listen", "t": now - 200, "status": "SILENT_OR_DROPPED",
            "gate": "DROP energy: silence (RMS 240 < threshold 300)"}
     assert "dropped as silence" in al.hint_reading(row, now, max_age=300)[1]
     assert "s old" in al.hint_reading(row, now, max_age=150)[1]
     assert "s old" in al.hint_reading(row, now, max_age=200 - 4)[1]
-    assert al.HINT_MAX_AGE_S >= 300
+    assert "s old" in al.hint_reading(row, now, max_age=al.HINT_MAX_AGE_S)[1]
     site = tmp_path
     path = ah.out_dir(site) / "audio.jsonl"
     path.write_text(
