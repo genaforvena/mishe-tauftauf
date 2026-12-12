@@ -559,6 +559,13 @@ impl Row {
         }
     }
 
+    fn push_control(&mut self, i: usize) {
+        // The view selects the whole control list, and it is never pruned, so
+        // each entry holds one reference for as long as the fold runs.
+        self.control.push(i);
+        self.hold(i);
+    }
+
     fn list(&mut self, which: List) -> &mut Vec<usize> {
         match which {
             List::Inbox => &mut self.inbox,
@@ -598,7 +605,7 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
         match obs_match(receipt) {
             Some(r) => {
                 if r == role {
-                    row.control.push(i);
+                    row.push_control(i);
                     kept = true;
                 }
             }
@@ -615,14 +622,14 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
                     None => true,
                 };
                 if keep {
-                    row.control.push(i);
+                    row.push_control(i);
                     kept = true;
                 }
                 if let Some((kind, _)) = control {
                     if kind == "yield" {
                         match parse_stamp(&e.timestamp) {
                             None => {
-                                row.control.push(i);
+                                row.push_control(i);
                                 kept = true;
                             }
                             Some(stamp) => {
@@ -645,7 +652,7 @@ fn fold_entry(row: &mut Row, e: Entry, i: usize, role: &str) {
         kept = true;
         match parse_stamp(&e.timestamp) {
             None => {
-                row.control.push(i);
+                row.push_control(i);
                 kept = true;
             }
             Some(stamp) => {
@@ -1128,5 +1135,28 @@ mod tests {
             let err = frame(bad_input).map(|_| ()).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         }
+    }
+
+    // A role's own yield stays in the view after a later role's yield replaces
+    // it as the newest: the control list is selected whole, and only the
+    // `yield` slot is pruned. Observed on a three-entry tape: the one-pass
+    // fold dropped entry 3 from health's view when docs yielded at entry 4,
+    // and migrate then read health's settled wake as an open dispatch
+    // (tests/test_migrate.py::test_a_settled_wake_leaves_no_dispatch...).
+    #[test]
+    fn a_replaced_yield_stays_in_the_control_view() {
+        let rows = [
+            ("seed", "seed wake health observation=1\nwoken", "2026-12-12T00:00:01Z"),
+            ("seed", "seed yield health wake=1 continue=1\nTurn settled (changed); notes", "2026-12-12T00:00:02Z"),
+            ("seed", "seed yield docs wake=2\nTurn settled (changed); notes", "2026-12-12T00:00:03Z"),
+        ];
+        let mut row = Row::default();
+        for (i, (source, body, stamp)) in rows.iter().enumerate() {
+            fold_entry(&mut row, Entry { sequence: i as u64 + 1, timestamp: stamp.to_string(),
+                                        source: source.to_string(), body: body.to_string() },
+                        i, "health");
+        }
+        assert_eq!(role_view(&row), vec![0, 1, 2]);
+        assert_eq!(row.yield_.as_ref().map(|item| item.2), Some(2));
     }
 }
