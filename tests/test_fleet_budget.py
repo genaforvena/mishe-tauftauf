@@ -187,7 +187,22 @@ def test_a_zero_window_carries_last_seen_so_it_is_not_read_as_idle(tmp_path):
     usage = fleet_budget.plant_usage(now, db_path=db, unit_dir=units)
     assert usage["by_plant"]["sib"] == {"tokens": 0, "requests": 0,
                                        "last_seen_at": int((now - 2 * 86400) * 1000)}
-    assert usage["last_seen_scan_rows"] == 1
+
+
+def test_last_seen_survives_a_stats_table_larger_than_one_capped_read(tmp_path):
+    # 10001 rows for another folder precede one old row for the plant: a newest-N scan would
+    # never reach it and read the plant as UNKNOWN, while the per-plant aggregate still does.
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    now = 1_800_000_000.0
+    floor = int((now - 40 * 86400) * 1000)
+    rows = [("-busy", floor + n, 1) for n in range(10001)]
+    rows.append(("-sib-elsewhere", floor, 7))
+    db = _stats_db(tmp_path, rows)
+    usage = fleet_budget.plant_usage(now, db_path=db, unit_dir=units)
+    assert usage["by_plant"]["sib"]["last_seen_at"] == floor
 
 
 def test_last_seen_is_absent_when_the_scan_cannot_read(tmp_path):

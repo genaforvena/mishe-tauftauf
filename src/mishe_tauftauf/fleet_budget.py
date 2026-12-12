@@ -138,34 +138,36 @@ def _by_plant(rows: dict, plants: dict) -> dict:
     return _bucket(rows, plants)
 
 
-SCAN_ROWS = stats_boundary.OUTPUT_LIMIT
 
-
-def _last_seen(plants: dict, db_path=None) -> tuple[dict, int, str | None]:
-    """({plant: newest stats timestamp ms}, rows scanned, error) over a bounded newest-first read.
+def _last_seen(plants: dict, now: float, db_path=None) -> tuple[dict, str | None]:
+    """({plant: newest stats timestamp ms}, error) over each plant's whole history.
 
     A plant whose 24 h window is zero is only *idle* if it has not run either; a plant with a
     recent row and a zero window means its spend sits under a folder no label maps (or in
     another stats home), which is a mapping finding, not an idle plant.  Ownership is decided
     per folder by ``_owner``, not from the window rows, so an empty window still ages the
-    plants that ran.  Absence from the scan is UNKNOWN, never idle: the scan is capped, so an
-    old row can fall out of it.
+    plants that ran.
+
+    Read as one folder-grouped aggregate, not a newest-N scan: this host wrote 931458 rows in
+    three months (10000 rows spanned 17 days on 2026-12-12), so any fixed row cap drops a
+    plant that ran between cap rows ago and now and reads it as UNKNOWN.  ``MAX(timestamp)``
+    grouped by folder is one row per distinct folder (17 on the real database, 1.6 s),
+    whatever the row count.  Absence from the result is UNKNOWN, never idle.
     """
     labels = _plant_prefixes(plants)
-    try:
-        result = stats_boundary.read_messages(db_path=db_path, limit=SCAN_ROWS)
-    except Exception as exc:  # the stats database is an external file; any failure is UNKNOWN, not idle
-        return {}, 0, f"{type(exc).__name__}: {exc}"
-    if result.get("error"):
-        return {}, 0, str(result["error"])
-    rows = result.get("rows") or []
     seen: dict = {}
-    for row in rows:
+    try:
+        result = stats_boundary.query(db_path=db_path, group_by=["folder"], newest=True)
+    except Exception as exc:  # the stats database is an external file; any failure is UNKNOWN, not idle
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.get("error"):
+        return {}, str(result["error"])
+    for row in result.get("rows") or []:
         plant = _owner(row.get("folder") or "", labels)
-        stamp = row.get("timestamp")
-        if plant and isinstance(stamp, int) and stamp > seen.get(plant, 0):
-            seen[plant] = stamp
-    return seen, len(rows), None
+        stamp = row.get("max_ts")
+        if plant and isinstance(stamp, int):
+            seen[plant] = max(seen.get(plant, 0), stamp)
+    return seen, None
 
 
 def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
@@ -187,12 +189,11 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
             for row in report.get("by_folder", [])}
     plants = plant_lock.registry(Path(unit_dir)) if unit_dir else {}
     by_plant = _bucket(rows, plants)
-    last_seen, scanned, error = _last_seen(plants, db_path=db_path)
+    last_seen, error = _last_seen(plants, now, db_path=db_path)
     for name, stamp in last_seen.items():
         if isinstance(by_plant.get(name), dict):
             by_plant[name]["last_seen_at"] = stamp
-    usage = {"window": USAGE_WINDOW, "observed_at": now, "by_plant": by_plant,
-             "last_seen_scan_rows": scanned}
+    usage = {"window": USAGE_WINDOW, "observed_at": now, "by_plant": by_plant}
     if error:
         usage["last_seen_error"] = error[:200]
     return usage

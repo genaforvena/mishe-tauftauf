@@ -150,6 +150,28 @@ def test_query_by_folder_plant_vs_all_plants(tmp_path):
     assert "/tmp/other" not in folders
 
 
+def test_query_newest_reports_the_last_row_per_folder(tmp_path):
+    # A caller asking when a plant last ran must not depend on a row cap: MAX(timestamp) is
+    # one aggregate row per folder, whatever the row count, so an old folder still answers.
+    db = tmp_path / "stats.db"
+    create_messages_db(db)
+    insert_row(db, folder="/home/p/mishe-a", timestamp=1_000)
+    insert_row(db, folder="/home/p/mishe-a", timestamp=9_000)
+    insert_row(db, folder="/home/p/mishe-b", timestamp=4_000)
+    result = stats_boundary.query(db_path=db, group_by=["folder"], newest=True)
+    assert result["error"] is None
+    newest = {r["folder"]: r["max_ts"] for r in result["rows"]}
+    assert newest == {"/home/p/mishe-a": 9_000, "/home/p/mishe-b": 4_000}
+
+
+def test_query_newest_is_absent_unless_requested(tmp_path):
+    db = tmp_path / "stats.db"
+    create_messages_db(db)
+    insert_row(db, folder="/home/p/mishe-a", timestamp=1_000)
+    result = stats_boundary.query(db_path=db, group_by=["folder"])
+    assert "max_ts" not in result["rows"][0]
+
+
 def test_window_1h_vs_24h(tmp_path):
     db = tmp_path / "stats.db"
     create_messages_db(db)

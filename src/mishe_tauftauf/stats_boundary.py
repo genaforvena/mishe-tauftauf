@@ -274,7 +274,8 @@ def _decode_agg_row(row: dict) -> dict:
     return out
 
 
-def query(db_path=None, since_ms=None, until_ms=None, group_by=None, provider=None, model=None, folder=None):
+def query(db_path=None, since_ms=None, until_ms=None, group_by=None, provider=None, model=None, folder=None,
+          newest=False):
     """Read-only aggregated query.
 
     Parameters:
@@ -283,6 +284,8 @@ def query(db_path=None, since_ms=None, until_ms=None, group_by=None, provider=No
       until_ms: exclusive upper bound.
       group_by: None or str or list of columns among provider,model,folder.
       provider/model/folder: optional filters (exact match, folder supports suffix LIKE).
+      newest: add ``MAX(timestamp) AS max_ts`` per group, so a caller asking when a folder
+        last ran gets one aggregate row instead of a capped newest-first scan.
 
     Returns:
       {rows: [decoded], error: None|str, db_mtime: int|None (ms), unpriced_requests: int}
@@ -333,6 +336,8 @@ def query(db_path=None, since_ms=None, until_ms=None, group_by=None, provider=No
         "SUM(premium_requests) AS sum_premium",
         "COUNT(*) AS requests",
     ]
+    if newest:
+        agg_cols.append("MAX(timestamp) AS max_ts")
     select_parts.extend(agg_cols)
     # also include failed count maybe
     # SELECT clause

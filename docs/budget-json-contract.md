@@ -323,13 +323,15 @@ only that file and computes nothing itself.
   to distinguish a subdirectory from a sibling checkout. Other unmatched folders stay
   visible under `unassigned`. Every registered plant is listed, so a
   sibling can see which plant burns a shared window; a zero window alone is not idleness.
-  `last_seen_at` (ms) is the plant's newest stats row in a bounded newest-first scan
-  (`last_seen_scan_rows`, capped at the boundary's output limit), so a plant that ran but
-  whose spend sits under a folder no label maps shows a zero window with a fresh
-  `last_seen_at`: that is a mapping finding, not an idle plant. A plant absent from the
-  scan has an UNKNOWN age (the scan is capped, an old row can fall out), never an implied
-  idle. A failed read is recorded as `error` (and `last_seen_error` for the scan), never as
-  an idle plant with zero use.
+  `last_seen_at` (ms) is the plant's newest stats row, read per plant with a folder-filtered
+  `MAX(timestamp)` aggregate (`stats_boundary.query(..., newest=True)`): one row per folder
+  whatever the table size, so a plant that ran but whose spend sits under a folder no label
+  maps shows a zero window with a fresh `last_seen_at`: that is a mapping finding, not an
+  idle plant. A row cap is not used for this because this host writes more rows per day than
+  one capped read holds (10000 rows spanned 17 days on 2026-12-12), which would silently drop
+  a plant that ran between cap rows ago and now. A plant absent from the aggregate has an
+  UNKNOWN age, never an implied idle. A failed read is recorded as `error` (and
+  `last_seen_error` for the age read), never as an idle plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
 
