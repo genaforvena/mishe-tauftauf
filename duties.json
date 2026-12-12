@@ -1892,6 +1892,30 @@
       "replaces": []
     },
     {
+      "name": "wake-preselect-wait",
+      "command": [
+        "{python}",
+        "{repo}/checks/wake-preselect-wait.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 600,
+      "timeout": 60,
+      "max_age": 1800,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "green_codes": [
+        1
+      ],
+      "resolver": "genome",
+      "covers": "wakes paired in the routing ledger (first select with a matching outcome) in the last 24 hours waited long between their wake key and that first select: GREEN while p90 is under 300 s, under a quarter of the last 100 paired waited at least 300 s and none waited 900 s; AMBER (exit 1, reads GREEN) at the measured 2026-12-12 baseline tail; RED (exit 2) only on worsening past that baseline -- any wait at least 1800 s, p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s; UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the window",
+      "replaces": []
+    },
+    {
       "name": "wake-compaction-loop",
       "command": [
         "{python}",
