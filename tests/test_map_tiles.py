@@ -77,7 +77,7 @@ def test_fresh_label_and_known_door_still_leave_confidence_low():
     model = _model(_state(FRESH_ILYA), floor=floor)
     assert model["confidence"]["level"] == "LOW"
     lines = [line.strip() for line in model["status"]]
-    assert any("door position known" in line and "people with a fresh label 1 of 3" in line for line in lines)
+    assert any("door known" in line and "people with a fresh label 1 of 3" in line for line in lines)
     assert "raise LOW: measure one room's width+depth (labels/doors don't matter)" in lines
 
 
@@ -88,7 +88,7 @@ def test_measured_room_size_raises_confidence_without_a_label_or_door():
     model = _model(_state({}), floor=floor)
     assert model["confidence"]["level"] == "MEDIUM"
     lines = [line.strip() for line in model["status"]]
-    assert any("rooms measured 1 of 2 (1 room size still assumed)" in line and "door position UNKNOWN" in line and "people with a fresh label 0 of 3" in line for line in lines)
+    assert any("rooms measured 1 of 2 (1 room size still assumed)" in line and "door UNKNOWN" in line and "people with a fresh label 0 of 3" in line for line in lines)
     assert ("measure 1 more room's width+depth to finish geometry "
             "(labels/doors don't matter)") in lines
     assert not any("raise LOW" in line for line in lines)
@@ -606,7 +606,7 @@ def test_peer_delivery_clause_names_offline_peer_without_claiming_why():
     obs = {"id": mt.PEER_DELIVERY_OBS, "state": "verified", "verdict": "peer-absent",
            "peer_online": False, "delivery_age_seconds": 500}
     assert mt.peer_delivery_clause(obs) == \
-        "; peer offline: not on the tailnet, or not reachable from here"
+        "; peer offline: off tailnet or unreachable"
 
 
 def test_peer_delivery_clause_is_empty_for_unknown_or_unusable_reading():
@@ -672,9 +672,8 @@ def test_spool_overflow_clause_names_phone_side_loss_with_its_time():
     clause = mt.spool_overflow_clause(obs)
     # The record is one moment, not a rate: it names when, and does not claim
     # the overflow caused the silence.
-    assert "phone spool overflowed at 12-09 14:35Z" in clause
-    assert "777032 rows dropped oldest-first" in clause
-    assert "not the cause of the silence" in clause
+    assert "spool lost 777032 rows 12-09 14:35Z" in clause
+    assert "oldest-first; not the cause" in clause
 
 
 def test_spool_overflow_clause_is_silent_without_a_usable_record():
@@ -897,7 +896,7 @@ def test_model_from_site_adds_phone_history_line(tmp_path):
             for i, s in enumerate(["ok", "stale", "ok"])]
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     model = mt.model_from_site(str(tmp_path / "absent"), NOW, phone_path=str(path))
-    assert any("Redmi10 went from current to unavailable 1 time in 7d" in s
+    assert any("Redmi10 current-to-unavailable 1 time in 7d" in s
                for s in model["status"])
     assert any("phone Redmi10" in s and "newest row" in s for s in model["status"])
 
@@ -2279,4 +2278,27 @@ def test_frame_fits_the_pane_and_keeps_the_tiles_and_legend():
     assert any("living room" in l for l in lines), lines
     assert any("cut to fit the pane" in l for l in lines), lines
     assert any(l.startswith("+-- legend") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+
+
+def test_frame_keeps_note3_silent_line_above_the_cut():
+    # Live 10:50Z: after shortening the phone clauses, the Note3 silent
+    # (RED) core line must survive the 41-row fit, not hide below the cut.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.2 days (light and RSSI)"},
+             "note3_sample_age_s": 240.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("night prior 21-05Z derived detail follows")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    text = mt.frame(model, NOW, color=False)
+    lines = text.splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("phone Note3 body app silent") for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines

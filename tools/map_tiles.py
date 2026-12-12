@@ -228,7 +228,7 @@ def peer_delivery_clause(obs):
         return ("; peer %s, no delivery for %s: present but not sending "
                 "(broken path and silent app both fit)" % (peer, _gap_text(age)))
     if verdict == "peer-absent":
-        return "; peer offline: not on the tailnet, or not reachable from here"
+        return "; peer offline: off tailnet or unreachable"
     if verdict == "delivering":
         return "; peer %s and delivering (%s ago)" % (peer, _gap_text(age))
     return ""
@@ -257,8 +257,7 @@ def spool_overflow_clause(obs):
         return ""
     when = datetime.datetime.fromtimestamp(
         collected, datetime.timezone.utc).strftime("%m-%d %H:%MZ")
-    return ("; phone spool overflowed at %s: %d rows dropped oldest-first "
-            "(phone-side loss; not the cause of the silence)" % (when, dropped))
+    return ("; spool lost %d rows %s (oldest-first; not the cause)" % (dropped, when))
 
 
 def read_phone_history(path):
@@ -1086,9 +1085,8 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     else:
         drops, fresh, total = stability
         drop_count = "%d time%s" % (drops, "" if drops == 1 else "s")
-        m["status"].append("phone history: Redmi10 went from current to unavailable %s in 7d; "
-                           "current in %d%% of %d collector samples "
-                           "(sample share, not elapsed time; bar = newest-row age only)"
+        m["status"].append("phone history: Redmi10 current-to-unavailable %s in 7d; "
+                           "current %d%% of %d samples"
                            % (drop_count, 100 * fresh // total, total))
     app = (phone or {}).get("note3_body_app") if phone else None
     if isinstance(app, dict) and app.get("status") in ("silent", "unknown"):
@@ -1149,7 +1147,7 @@ def _map_confidence(m, floor, state):
         hint = "all room sizes measured; labels/doors don't change the level"
     # 2 lines, not 4: the first three facts fit one pane row at MAX_WIDTH and
     # the old 4-line block was what the 41-row cut dropped below the fold.
-    why = ["rooms measured %d of %d (%s); door position %s; people with a fresh label %d of %d"
+    why = ["rooms measured %d of %d (%s); door %s; people with a fresh label %d of %d"
            % (measured, len(rooms), sizes, "known" if door_known else "UNKNOWN", fresh, len(PEOPLE)),
            hint]
     return {"level": level, "why": why}

@@ -490,8 +490,7 @@ before. The `phone history` line counts each transition from a `current` row to
 an `unavailable` row between consecutive collector samples in the trailing seven
 days, then gives the current share of those samples, not elapsed time. For
 example,
-`phone history: Redmi10 went from current to unavailable 6 times in 7d; current in 18% of 4506 collector samples (sample share, not elapsed time; bar
-= newest-row age only)`.
+`phone history: Redmi10 current-to-unavailable 6 times in 7d; current 18% of 4506 samples`.
 Collector rows are samples, not continuous phone uptime; with no usable history
 the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under
 the `PHONES` heading, a `signal` line per phone that is not current gives the
@@ -615,7 +614,7 @@ The same `phone Redmi10` line adds one clause about why the phone is silent,
 from the `peer-delivery` reading in `discovery/latest.json`; a *tailnet* is the
 private network of devices linked through Tailscale. It may say `peer online, no
 delivery for N: present but not sending (broken path and silent app both fit)`,
-`peer offline: not on the tailnet, or not reachable from here`, or `peer online
+`peer offline: off tailnet or unreachable`, or `peer online
 and delivering (N ago)`. It crosses the tailnet peer's control-plane presence
 with the time the delivery cursor last advanced, because row age alone cannot
 tell a phone that is off from one that is on but not sending. `peer online` is
@@ -624,8 +623,7 @@ devices are online), not proof this host can reach the phone's data path, so
 `present but not sending` leaves both a broken path and a silent app possible. A
 missing, unknown or unreadable reading adds no clause rather than guessing presence.
 
-The same line may add `phone spool overflowed at MM-DD HH:MMZ: N rows dropped
-oldest-first (phone-side loss; not the cause of the silence)`. The phone app
+The same line may add `spool lost N rows MM-DD HH:MMZ (oldest-first; not the cause)`. The phone app
 buffers observations in a bounded spool; when it fills, it discards the oldest
 rows and records how many. That record is the only evidence of loss on the
 phone's side: the host can count loss only after the phone numbers a row, and a
