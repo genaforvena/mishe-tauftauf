@@ -75,7 +75,9 @@ segment was dropped, naming the gate's own measured level after the colon (for e
 microphone: no analysed audio, so still UNKNOWN for a call, but not a stale-row reason.
 Only an analysed segment turns it GREEN. An old silent row reads as a
 stall by its age, unless an active household stop takes precedence and reports the
-suspension. This matters in a quiet room, where the newest row is a drop often
+suspension. The age bound is the hint signal's own `max_age` (300 s), not a second
+number in the tool, so the line's "s old" verdict and the signal's expiry agree. This
+matters in a quiet room, where the newest row is a drop often
 (2026-12-11 03:57Z: 65% of the last hour's segments were drops).
 
 The local suspension record also keeps the stop rule that fired: the recognized words for a

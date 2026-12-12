@@ -615,7 +615,8 @@ def heartbeat(args: argparse.Namespace) -> int:
     return {"GREEN": EXIT_GREEN, "RED": EXIT_RED}.get(value, EXIT_UNKNOWN)
 
 
-HINT_FRESH_S = 150.0  # the hint duty's max_age: a listener row older than this is not an observation
+HINT_FRESH_S = 150.0  # fallback bound for hint_reading when the caller passes no max_age
+HINT_MAX_AGE_S = 300.0  # the audio-hint-livingroom signal's own max_age: a row inside it is still an observation
 EXIT_HINT_UNKNOWN = 3  # the audio-hint-livingroom duty's declared UNKNOWN code
 
 
@@ -651,7 +652,8 @@ def last_listen_row(site: Path) -> dict | None:
 
 
 def hint_reading(row: dict | None, now: float,
-                 suspended_until: float | None = None) -> tuple[str, str]:
+                 suspended_until: float | None = None,
+                 max_age: float = HINT_FRESH_S) -> tuple[str, str]:
     """(GREEN|UNKNOWN, reason). The hint duty observes through the listener, not a second capture.
 
     A fresh SILENT_OR_DROPPED row says the listener was alive and the energy gate dropped a
@@ -666,6 +668,12 @@ def hint_reading(row: dict | None, now: float,
     holds, no capture runs, so a row's age is the suspension's doing, not a silent listener:
     the reason must say so instead of "last listener row N s old", which reads as a stall
     (2026-12-10 09:00Z: 456 s old while suspended until 09:49Z).
+
+    ``max_age`` is the freshness bound: the caller passes the signal's own max_age
+    (``hint`` passes HINT_MAX_AGE_S) so the line's "s old" verdict and the signal's expiry
+    cannot disagree. The 150 s default was tighter than the 300 s registration: a real
+    stall between 150 s and 300 s read "last listener row N s old" while the signal was
+    still OK, and the reason a person saw changed at an invisible second bound.
     """
     if row is None:
         return "UNKNOWN", "no listener row"
@@ -674,7 +682,7 @@ def hint_reading(row: dict | None, now: float,
     if suspended_until is not None and suspended_until > now:
         return "UNKNOWN", ("listener suspended by a household stop until %s: no capture"
                            % time.strftime("%H:%MZ", time.gmtime(suspended_until)))
-    if age > HINT_FRESH_S:
+    if age > max_age:
         return "UNKNOWN", f"last listener row {round(age)} s old"
     if status == "SILENT_OR_DROPPED":
         # Quote the row's own gate verdict (RMS against the threshold) so a person can tell a
@@ -693,7 +701,7 @@ def hint(args: argparse.Namespace) -> int:
     site = ah.site_home(args.site)
     now = time.time()
     row = last_listen_row(site)
-    value, why = hint_reading(row, now, ah.is_suspended(site, now))
+    value, why = hint_reading(row, now, ah.is_suspended(site, now), HINT_MAX_AGE_S)
     out = {"reading": value, "reason": why, "status": (row or {}).get("status")}
     print(json.dumps(out, sort_keys=True, ensure_ascii=False))
     return EXIT_GREEN if value == "GREEN" else EXIT_HINT_UNKNOWN
