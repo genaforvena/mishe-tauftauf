@@ -1334,3 +1334,27 @@ def test_text_around_us_unknown_line_names_the_digest_signal(tmp_path, monkeypat
     monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
     lines = hv.text_around_us_lines(now, 60)
     assert any("DIGEST: UNKNOWN" in l and "text-around-us-delivery" in l for l in lines)
+
+
+def test_draw_fits_the_pane_without_dropping_the_tail(tmp_path, monkeypatch):
+    import json as _json
+    from mishe_tauftauf import text_around_us as tau
+    now = time.time()
+    rows = [{"epoch": now - 3600 + i, "t": "00:%02d:00" % (i % 60),
+             "text": "transcript line %d with several words to wrap around" % i}
+            for i in range(40)]
+    p = tau._day_path(tmp_path, tau.day_of(now))
+    p.parent.mkdir(parents=True)
+    p.write_text("\n".join(_json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "CAMERAS", {})
+    monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")
+    out = hv.draw(max_rows=hv.MAX_ROWS)
+    lines = out.splitlines()
+    assert len(lines) <= hv.MAX_ROWS, lines
+    assert all(len(l) <= hv.MAX_COLS for l in lines), [len(l) for l in lines]
+    assert any("PATTERNS:" in l for l in lines), lines
+    assert any("WHERE IS ILYA:" in l for l in lines), lines
+    assert "MISHE SENSES" in lines[0], lines
+    # A cut must be named, never silent: transcript omission or backstop cut line.
+    assert any("cut to fit the pane" in l or "not shown to fit the pane" in l for l in lines), lines

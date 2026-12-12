@@ -12,9 +12,10 @@ import importlib.util
 import json
 import os
 import shutil
-import subprocess
 import socket
+import subprocess
 import sys
+import textwrap
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +56,7 @@ STAMP = None
 DRAW_EVERY = 10
 SHADES = " .:-=+*#%@"
 SPARK = "▁▂▃▄▅▆▇█"
+MAX_ROWS, MAX_COLS = 41, 170
 
 spec = importlib.util.spec_from_file_location("camsig", Path(__file__).with_name("camera_signature.py"))
 camsig = importlib.util.module_from_spec(spec)
@@ -1066,12 +1068,19 @@ def wrap_text(text, width):
     return lines or [""]
 
 
-def text_around_us_lines(now, width):
+def text_around_us_lines(now, width, max_rows=None):
     """Rolling tail of today's transcript, newest last, read-only from the private store.
 
     The text stays on this screen: nothing is copied, logged or kept here. An absent
     store reads "no transcript yet" and an absent or stale listener heartbeat reads
     its UNKNOWN state, so an unwritten day never looks like a silent house.
+
+    ``max_rows`` budgets the drawn transcript rows (header lines included): the
+    41-row pane must keep the sections after this one (DAYLIGHT/RHYTHM and the
+    WHERE IS ILYA/MAP/PATTERNS tail) visible, so a full day's tail is shown as its
+    newest fitting rows plus one omission line naming the hidden count. Rows are
+    never cut mid-transcript-line: a wrapped row that does not fit whole is dropped
+    from the older end. With no budget the historical newest-30 tail is shown.
     """
     out = ["  " + audio_listener_line(now).strip(), digest_line(now)]
     try:
@@ -1086,13 +1095,39 @@ def text_around_us_lines(now, width):
     if not rows:
         out.append("  no transcript yet")
         return out
+    tail = rows[-TEXT_AROUND_US_TAIL:]
     out.append("  today: %d lines kept (tail %d)" % (len(rows), min(len(rows), TEXT_AROUND_US_TAIL)))
-    for r in rows[-TEXT_AROUND_US_TAIL:]:
+    body_lines: list[str] = []
+    line_spans: list[tuple[int, int]] = []  # (start, end) row-index span per transcript line
+    for r in tail:
         stamp = str(r.get("t", "?"))
         body = wrap_text(r.get("text", ""), max(10, width - 12))
-        out.append("  %sZ  %s" % (stamp, body[0]))
-        out += ["  " + " " * 9 + b for b in body[1:]]
-    return out
+        start = len(body_lines)
+        body_lines.append("  %sZ  %s" % (stamp, body[0]))
+        body_lines += ["  " + " " * 9 + b for b in body[1:]]
+        line_spans.append((start, len(body_lines)))
+    header_n = len(out)
+    if max_rows is None:
+        return out + body_lines
+    budget = max(0, max_rows - header_n)
+    # Reserve one row for the omission line when anything would be hidden.
+    keep = budget - 1 if len(body_lines) > budget else budget
+    shown = body_lines
+    if len(body_lines) > keep:
+        shown = []
+        for start, end in reversed(line_spans):
+            span = body_lines[start:end]
+            if len(span) > keep:
+                continue
+            shown = span + shown
+            keep -= len(span)
+            if keep <= 0:
+                break
+        hidden = len(body_lines) - len(shown)
+        if hidden:
+            shown.append("  ... %d more transcript line(s) not shown to fit the pane; "
+                         "today: %d lines kept (newest fitting above)" % (hidden, len(rows)))
+    return out + shown
 
 
 def digest_line(now):
@@ -1370,8 +1405,138 @@ def side_by_side(a, b, gap=2):
     return [x + " " * gap + y for x, y in zip(a, b)]
 
 
-def draw():
-    cols = shutil.get_terminal_size((120, 40)).columns
+
+def _pane_rows():
+    """Rows this frame may use: the live terminal height minus its final newline,
+    capped at the 41-row contract; redirected output uses the 41-row cap."""
+    if not sys.stdout.isatty():
+        return MAX_ROWS
+    try:
+        rows = shutil.get_terminal_size((120, 40)).lines
+    except OSError:
+        rows = 0
+    return min(MAX_ROWS, max(1, rows - 1)) if rows else MAX_ROWS
+def _fit_lines(lines, max_rows):
+    """Wrap long lines to MAX_COLS and fit the row cap, preserving head and tail.
+
+    Long diagnostic lines (e.g. a RHYTHM paragraph) wrap onto continuation rows
+    instead of running past 170 cols; a row that overflows still wraps words whole.
+    On overflow the expendable middle is the TEXT AROUND US transcript body (the
+    bounded change above already budgets it; this is the backstop when head+tail
+    alone exceed the pane): cut those rows first, keeping the section header and
+    one omission line, and only then fall back to a head/tail cut around the gap.
+    """
+    rows: list[str] = []
+    for row in lines:
+        if len(row) <= MAX_COLS:
+            rows.append(row)
+        else:
+            rows.extend(textwrap.wrap(row, width=MAX_COLS, subsequent_indent="    ",
+                                      break_long_words=False, break_on_hyphens=False)
+                        or [row[:MAX_COLS]])
+    if len(rows) <= max_rows:
+        return rows
+    # Shrink the expendable middles first, keeping every section header: the
+    # transcript body (except its LISTENER/DIGEST/'today:' header rows), then
+    # the SIGNAL VALIDITY detail rows, then the redmi10 daily-shape rows.
+    # Each shrink replaces the dropped span with one named omission line, so
+    # a cut is visible in the pane -- and the closing DAYLIGHT..PATTERNS tail
+    # survives even when head+tail alone exceed the cap (live frame was ~52
+    # rows before the transcript, 92 with it).
+    def _span(start_pred, end_pred):
+        s = next((i for i, r in enumerate(rows) if start_pred(r)), None)
+        if s is None:
+            return None
+        e = next((i for i, r in enumerate(rows)
+                  if i > s and end_pred(r)), None)
+        return (s, e) if e is not None else None
+
+    def _shrink(span, keep_head, label, keep_tail=0):
+        nonlocal rows
+        if span is None:
+            return False
+        s, e = span
+        end_keep = e - keep_tail if keep_tail else e
+        dropped = max(0, end_keep - (s + keep_head))
+        if dropped <= 0:
+            return False
+        note = ("  ... %d more %s cut to fit the pane" % (dropped, label))[:MAX_COLS]
+        rows = rows[:s + keep_head] + [note] + rows[end_keep:e] + rows[e:]
+        return True
+
+    # (start_pred, end_pred, label, keep_head, keep_tail) per pass; the
+    # transcript keeps its newest line (keep_tail=2: line + blank) at every pass.
+    spans = [
+        (lambda r: r.startswith("TEXT AROUND US"),
+         lambda r: r.startswith("DAYLIGHT, RHYTHM"), "transcript line(s)", 4, 2),
+        (lambda r: r.startswith("SIGNAL VALIDITY"),
+         lambda r: r.startswith("SOUND, VOICE"), "signal-validity line(s)", 1, 0),
+        (lambda r: "daily shape by UTC hour" in r,
+         lambda r: r.startswith("  position of phones"), "daily-shape line(s)", 1, 0),
+        (lambda r: r.startswith("  signal"),
+         lambda r: r.startswith("  phone bodies"), "phone-signal line(s)", 1, 0),
+        (lambda r: "heard in the last 10 min" in r,
+         lambda r: r.startswith("  VOICE clone"), "sound-detail line(s)", 1, 0),
+        (lambda r: r.startswith("  redmi10  acceleration"),
+         lambda r: "daily shape by UTC hour" in r, "phone-detail line(s)", 1, 0),
+    ]
+    for start_pred, end_pred, label, keep_head, keep_tail in spans:
+        if len(rows) <= max_rows:
+            break
+        _shrink(_span(start_pred, end_pred), keep_head, label, keep_tail=keep_tail)
+    if len(rows) > max_rows:
+        # Deeper pass: transcript header rows only (newest line still kept).
+        _shrink(_span(lambda r: r.startswith("TEXT AROUND US"),
+                      lambda r: r.startswith("DAYLIGHT, RHYTHM")), 1, "transcript line(s)", keep_tail=2)
+    if len(rows) > max_rows:
+        # Collapse consecutive blank rows (the frame carries several); no
+        # content line is lost and no omission note is needed for a blank.
+        collapsed: list[str] = []
+        for r in rows:
+            if r == "" and collapsed and collapsed[-1] == "":
+                continue
+            collapsed.append(r)
+        rows = collapsed
+    # Fallback: keep the head through the transcript's kept newest line and
+    # the DAYLIGHT..PATTERNS tail; trim daylight room rows first, then middle
+    # rows, with one named cut line.
+    tail_at = next((i for i, r in enumerate(rows)
+                    if r.startswith("DAYLIGHT, RHYTHM")), None)
+    if tail_at is not None:
+        tail = rows[tail_at:]
+        note_at = next((i for i, r in enumerate(rows)
+                        if "transcript line(s) cut" in r), None)
+        head = rows[:(note_at + 2) if note_at is not None else tail_at]
+        def _protected(r):
+            return ("camera dark" in r or "no ok frame" in r
+                    or "hours 00Z..23Z" in r)
+        while len(head) + len(tail) > max_rows - 1 and len(tail) > 6:
+            drop = next((i for i in range(1, len(tail))
+                         if not _protected(tail[i])
+                         and not tail[i].startswith(("  RHYTHM", "WHERE IS", "PATTERNS"))), None)
+            if drop is None:
+                break
+            tail = tail[:drop] + tail[drop + 1:]
+        while len(head) + len(tail) > max_rows - 1 and len(head) > 1:
+            head = head[:-1]
+        if len(head) + 1 + len(tail) <= max_rows:
+            cut = len(rows) - len(head) - len(tail)
+            note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
+                    "DAYLIGHT and the closing lines are below)" % cut)[:MAX_COLS]
+            return head + [note] + tail
+        return (head + tail)[:max_rows]
+    tail_n = min(12, max(1, max_rows - 2))
+    head_n = max(1, max_rows - 1 - tail_n)
+    cut = len(rows) - head_n - tail_n
+    note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
+            "DAYLIGHT and the closing lines are below)" % cut)[:MAX_COLS]
+    return rows[:head_n] + [note] + rows[-tail_n:]
+
+
+def draw(max_rows=None):
+    if max_rows is None:
+        max_rows = _pane_rows()
+    cols = min(MAX_COLS, shutil.get_terminal_size((120, 40)).columns)
     half = max(34, min(46, (cols - 4) // 2))
     out = [f"MISHE SENSES  {time.strftime('%H:%M:%S', time.gmtime())}Z   household brief boundaries: "
            "derived numbers only, frames deleted, UNKNOWN when unvalidated", ""]
@@ -1471,7 +1636,14 @@ def draw():
     out += voice_lines()
     out += note3_lines(now)
     out.append("TEXT AROUND US (host screen only; read-only tail of today's private transcript)")
-    out += text_around_us_lines(now, cols)
+    # Budget the transcript from what remains: everything already drawn plus the
+    # fixed tail below it (blank, DAYLIGHT header, daylight/rhythm rows, blank,
+    # WHERE IS ILYA, MAP EVIDENCE, optional hint, PATTERNS). Estimate the tail
+    # from the actual daylight/rhythm lines so a long RHYTHM cannot starve it.
+    _tail_preview = daylight_lines(now) + rhythm_lines(now)
+    _tail_n = 2 + len(_tail_preview) + 4
+    _transcript_budget = max(6, max_rows - len(out) - _tail_n)
+    out += text_around_us_lines(now, cols, max_rows=_transcript_budget)
     out.append("")
     out.append("DAYLIGHT, RHYTHM (camera source; all retained days; not validated)")
     out += daylight_lines(now)
@@ -1489,7 +1661,7 @@ def draw():
         out.append(f"  hint only: most recent motion in the {best[0]} camera (index {best[1]}), "
                    "which does not say who")
     out.append("PATTERNS: collecting (signatures.jsonl); none claimed yet.  BRUNO: no observation yet.")
-    return "\n".join(out) + "\n"
+    return "\n".join(_fit_lines(out, max_rows)) + "\n"
 
 
 def main():
