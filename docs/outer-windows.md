@@ -568,7 +568,10 @@ the router's view of the host's Wi-Fi association, not a reachability test: meas
 failed and ping/ssh to its address got no ARP answer. This clue appears only when the attempt
 address resolves to a host name and the router sample is current and readable. A missing,
 stale or failed router sample, a malformed router row, or an unresolved address adds no Wi-Fi
-claim. An attempt older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
+claim. A failed attempt also names `last usable image <age> ago` from the newest bedroom
+`ok` row in that same tail, so the outage length is readable on the attempt line itself;
+when that row is absent or unreadable the clause is omitted, never guessed. An attempt
+older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 
 The `camera supply 7d` line answers a different question from both of those: what share of each

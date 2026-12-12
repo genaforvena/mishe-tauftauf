@@ -750,7 +750,9 @@ def camera_attempt_line(site, now):
     if offset and lines:
         lines = lines[1:]  # the first line may begin in the middle of a JSON record
     row = None
-    for raw in reversed(lines):
+    row_idx = None
+    for idx in range(len(lines) - 1, -1, -1):
+        raw = lines[idx]
         if not raw.strip():
             continue
         try:
@@ -760,7 +762,7 @@ def camera_attempt_line(site, now):
         if not isinstance(candidate, dict):
             return "latest bedroom camera attempt UNKNOWN (recent attempt record malformed)"
         if candidate.get("room") == "bedroom":
-            row = candidate
+            row, row_idx = candidate, idx
             break
         if candidate.get("room") not in ("living room", "bedroom"):
             return "latest bedroom camera attempt UNKNOWN (recent attempt room unknown)"
@@ -823,7 +825,46 @@ def camera_attempt_line(site, now):
                 result += ", but that listing does not prove it answers"
         else:
             result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
+    last_usable = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
+    if last_usable is not None:
+        result += "; last usable image %s ago" % _age_text(last_usable)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
+
+
+def _last_usable_bedroom_age(lines, before_idx, now):
+    """Age now of the newest bedroom ok row before lines[before_idx], or None.
+
+    Scans only the bounded tail already read. Any unreadable or malformed
+    bedroom record, or a missing/non-finite stamp, fails closed to None: the
+    attempt line then omits the clause rather than guessing an age.
+    """
+    for idx in range(before_idx - 1, -1, -1):
+        raw = lines[idx]
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not isinstance(candidate, dict):
+            return None
+        if candidate.get("room") != "bedroom":
+            continue
+        if candidate.get("status") != "ok":
+            continue
+        stamp = candidate.get("captured_at_epoch_s")
+        if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+            return None
+        try:
+            stamp = float(stamp)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(stamp):
+            return None
+        return max(0.0, now.timestamp() - stamp)
+    return None
+
+
 
 
 def _parse(text):

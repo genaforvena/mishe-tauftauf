@@ -320,8 +320,26 @@ def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp
 
     line = mt.camera_attempt_line(str(tmp_path), now)
 
-    assert line == "latest bedroom camera attempt 70 s ago: UNKNOWN (Mac connection unavailable)"
+    assert line == ("latest bedroom camera attempt 70 s ago: UNKNOWN "
+                    "(Mac connection unavailable; last usable image 8 h ago)")
     assert "192.168.8.214" not in line
+
+def test_camera_attempt_line_omits_last_usable_when_prior_ok_is_unreadable(tmp_path):
+    import json
+
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "captured_at_epoch_s": "soon"},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "reason": "scp: Connection closed to 192.168.8.214",
+         "captured_at_epoch_s": now.timestamp() - 70},
+    ]
+    log.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert line == "latest bedroom camera attempt 70 s ago: UNKNOWN (Mac connection unavailable)"
+    assert "last usable" not in line
 
 
 def test_camera_attempt_line_marks_old_success_unknown_now(tmp_path):
