@@ -361,9 +361,10 @@ def test_arm_consumer_caps_each_call_to_the_remaining_budget(monkeypatch):
     monkeypatch.setattr(wb.subprocess, "check_output", fake_output)
     monkeypatch.setattr(wb.subprocess, "run", fake_run)
     wb.invoke_arm_consumer(expected, deadline=2.0)
-    assert len(prop_timeouts) == 6 and len(start_timeouts) == 1
+    # 6 props + reset-failed + start (8264e0beb): both subprocess.run calls are deadline-capped.
+    assert len(prop_timeouts) == 6 and len(start_timeouts) == 2
     assert all(0 < t < 10 for t in prop_timeouts), prop_timeouts
-    assert 0 < start_timeouts[0] < 60, start_timeouts
+    assert all(0 < t < 60 for t in start_timeouts), start_timeouts
 
 
 def test_arm_consumer_fails_closed_when_success_lands_after_the_budget(monkeypatch):
@@ -390,9 +391,9 @@ def test_arm_consumer_fails_closed_when_success_lands_after_the_budget(monkeypat
     monkeypatch.setattr(wb, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(wb.subprocess, "check_output", fake_output)
     monkeypatch.setattr(wb.subprocess, "run", fake_run)
-    # 6 props + 1 start, 0.25 s each: the last call ends exactly at the 1.75 s budget.
+    # 6 props + reset-failed + start (8264e0beb), 0.25 s each: the last call ends exactly at the 2.0 s budget.
     with pytest.raises(po.ObserverDeadlineExceeded, match="arm consumer"):
-        wb.invoke_arm_consumer(expected, deadline=1.75)
+        wb.invoke_arm_consumer(expected, deadline=2.0)
 
 
 def test_observe_fails_closed_when_future_check_returns_after_the_budget(tmp_path, monkeypatch):
