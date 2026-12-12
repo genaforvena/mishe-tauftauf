@@ -2598,3 +2598,39 @@ The role-view performance conclusion is unchanged: the removed pass costs
 about 0.03 s inside a ~1.5 CPU-s read, while paired whole-read CPU remains
 within run spread. This is a structural improvement, not a measured speedup;
 the next ranked seam still needs a quiet-host profile.
+
+### 10.147 Record verification is the live cost: the store load, not the fold (2026-12-12)
+
+Question: which seam is the most costly in the live role read, measured on the
+pin? Method: the installed `mishe-role-view` (`f0007eda`, source `1f4457d1`) on
+the live tape and live records home, `--timings` and `/usr/bin/time` beside it,
+repeated; the decision counters cross-checked against `entries=`.
+
+- Fold alone (no `--home`): user 0.22-0.32 s. With `--home`: user 0.89-1.30 s,
+  sys 0.49-0.75 s. The verify phase is 1.15-3.01 s of phase time in the split
+  runs, against 0.12-0.16 s fold and 0.7-1.4 ms digest. Verification, not
+  framing or folding, is what the live read spends its CPU on.
+- Every reference hits: 174,079 distinct cited digests, 174,079 store rows, all
+  within `VERIFIED_MAX_AGE`, 200 sampled identities all matching the live files.
+  The split is stable at `decisions=198417/0/114079` (V/N/S) once the store is
+  warm; an early read showed `198414/3/114078` while rows sealed a moment before
+  were still being inserted by the flush, so the counters are store state, not
+  a nondeterminism in the fold.
+- The store load dominates the verify phase. `store::Store::load` scans the
+  whole `verified` table into a `HashMap<[u8;32], Raw>` on first miss-less use;
+  at 174,079 rows the 549 MB store takes seconds in Rust and ~6.5 s through
+  Python's sqlite on a copy. Column selection changes the cost by several times
+  (`digest` alone 0.30 s, `digest`+`kind` 2.0 s, full identity row 6.5 s on the
+  same copy), so the load pays for the wide identity columns of every row even
+  though only the cited digests are looked up.
+
+Limits: the host is under the plant's 4.5-CPU quota with involuntary switches
+20-305 per run, so wall and even phase times vary; the CPU-s figures above are
+the stable part. The Python sqlite numbers are a proxy for the Rust load's
+query shape, not the Rust load itself. RSS is 44.1 MB in every run, unchanged.
+
+Next measurement, not yet done: an A/B of `load()` against a lazy
+per-digest lookup (or a narrower covering index) on the same tape, with the
+view digest and decision split as the differential contract. The host gate for
+any local build is still 8 GiB free with pressure near zero; at 02:47Z it had
+861 MiB free and 22 GiB available.
