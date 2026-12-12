@@ -517,11 +517,15 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   per-minute spark once 40 minutes of the hour carry lines. When one error kind or one
   destination is at least half the hour's lines it is named after the count
   (`mostly dial timeout (1,144 of 1,327) to 45.15.184.29:443`), so a flood says what it is,
-  not only how many lines it made; a spread-out hour names neither. The span named is only the time the
-  newest stored line reaches, so an hour with no stored line says `over the last 0 s`, not a calm
-  hour. `STALE` when the collector has not succeeded for 15 minutes, `UNKNOWN` when no log exists
-  yet. The VPN line says the tunnel process and link are up and whether they carried bytes; this
-  line says whether the tunnel's own dials are failing, which those counters cannot show.
+  not only how many lines it made; a spread-out hour names neither. When the lines that name an
+  outbound are at least half the hour, it adds how many went through the tunnel and how many were
+  direct dials (`1 tunnel, 2 direct (of 3 that name an outbound)`): a failing proxy transport and a
+  failing direct dial are different problems, and the error text alone cannot tell them apart. The
+  span named is only the time the newest stored line reaches, so an hour with no stored line says
+  `over the last 0 s`, not a calm hour. `STALE` when the collector has not succeeded for 15
+  minutes, `UNKNOWN` when no log exists yet. The VPN line says the tunnel process and link are up
+  and whether they carried bytes; this line says whether the tunnel's own dials are failing,
+  which those counters cannot show.
 
 ## Limits
 

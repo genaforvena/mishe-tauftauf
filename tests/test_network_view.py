@@ -1744,3 +1744,34 @@ def test_singbox_line_names_no_destination_when_the_flood_is_spread_out(tmp_path
     text = view.singbox_line(now=now, path=log, status_path=status)
     after_log = text.split("stored since the log began")[1]
     assert "mostly" not in after_log and " to " not in after_log
+
+
+def test_singbox_line_separates_the_tunnel_from_direct_dials(tmp_path):
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    minute = now - 30 * 60
+    log.write_text(
+        f"{stamp(minute)} x sing-box[1]: ERROR[1] open connection to 144.225.67.22:443 using outbound/vless[proxy]: connection reset by peer\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[2] open connection to 45.15.184.29:443 using outbound/direct[direct]: dial tcp 45.15.184.29:443: i/o timeout\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[3] open connection to 45.15.184.29:443 using outbound/direct[direct]: dial tcp 45.15.184.29:443: i/o timeout\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[4] report handshake success: connection refused\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "1 tunnel, 2 direct (of 3 that name an outbound)" in text
+
+
+def test_singbox_line_names_no_outbound_split_when_untagged_lines_dominate(tmp_path):
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    minute = now - 30 * 60
+    log.write_text(
+        f"{stamp(minute)} x sing-box[1]: ERROR[1] open connection to 1.1.1.1:443 using outbound/direct[direct]: i/o timeout\n"
+        + "".join(f"{stamp(minute)} x sing-box[1]: ERROR[{n}] report handshake success: connection refused\n"
+                  for n in range(2, 5)))
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "name an outbound" not in text

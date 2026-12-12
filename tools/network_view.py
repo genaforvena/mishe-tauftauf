@@ -2721,6 +2721,19 @@ def _singbox_dest(text):
     return token if host and port.isdigit() else None
 
 
+def _singbox_outbound(text):
+    """Which outbound a sing-box line names: 'proxy', 'direct', or None when it names neither.
+
+    This is the only thing in the log that separates "the tunnel is failing" from "the tunnel is
+    fine and a direct dial is failing": both kinds carry the same error text.
+    """
+    if "outbound/vless" in text:
+        return "proxy"
+    if "outbound/direct" in text:
+        return "direct"
+    return None
+
+
 def _singbox_kind(text):
     """The short kind of one sing-box log line, in the log's own wording."""
     if "i/o timeout" in text:
@@ -2733,18 +2746,21 @@ def _singbox_kind(text):
 
 
 def _singbox_counts(now, path=None, minutes=60):
-    """Per-minute counts of sing-box log lines for the last `minutes`, oldest first, and the lines read.
+    """Per-minute counts of sing-box log lines for the last `minutes`, oldest first, and the totals.
 
     Every line the collector stored already starts with its UTC stamp, so the minutes come from the
     lines themselves; a minute with no line is a zero only when the log covers it, which the caller
     decides from the newest stamp. Unstamped or unparseable lines are skipped, never counted as calm.
     `kinds` counts the hour's lines by `_singbox_kind` and `dests` by `_singbox_dest`: a flood is
-    named by what it is, not only by how many lines it made.
+    named by what it is, not only by how many lines it made. `outbounds` counts the hour's lines by
+    `_singbox_outbound` (a line naming neither outbound is not counted): the tunnel's own failures
+    and a direct dial's failures are different problems and must not share one number.
     """
     path = path or SINGBOX_LOG
     counts = [0] * minutes
     kinds = {}
     dests = {}
+    outbounds = {}
     total = 0
     newest = None
     try:
@@ -2767,11 +2783,14 @@ def _singbox_counts(now, path=None, minutes=60):
                     dest = _singbox_dest(line)
                     if dest is not None:
                         dests[dest] = dests.get(dest, 0) + 1
+                    outbound = _singbox_outbound(line)
+                    if outbound is not None:
+                        outbounds[outbound] = outbounds.get(outbound, 0) + 1
     except FileNotFoundError:
-        return None, 0, None, {}, {}
+        return None, 0, None, {}, {}, {}
     except OSError:
-        return None, 0, None, {}, {}
-    return counts, total, newest, kinds, dests
+        return None, 0, None, {}, {}, {}
+    return counts, total, newest, kinds, dests, outbounds
 
 
 def singbox_line(now=None, path=None, status_path=None):
@@ -2786,7 +2805,7 @@ def singbox_line(now=None, path=None, status_path=None):
     """
     now = time.time() if now is None else now
     status_path = status_path or SINGBOX_STATUS
-    counts, total, newest, kinds, dests = _singbox_counts(now, path, minutes=60)
+    counts, total, newest, kinds, dests, outbounds = _singbox_counts(now, path, minutes=60)
     if counts is None:
         return "UNKNOWN (no sing-box log collected yet)"
     last_ok = None
@@ -2818,6 +2837,13 @@ def singbox_line(now=None, path=None, status_path=None):
         top_dest, dest_n = max(dests.items(), key=lambda kv: kv[1], default=(None, 0))
         if top_dest is not None and dest_n >= hour * SINGBOX_DOMINANT:
             line += f" to {top_dest}"
+        # Only outbound-tagged lines are counted, so the split is named only when it explains most
+        # of the hour; otherwise the untagged remainder would make "direct 130" look like all of it.
+        tagged = sum(outbounds.values())
+        proxy, direct = outbounds.get("proxy", 0), outbounds.get("direct", 0)
+        if tagged and tagged >= hour * SINGBOX_DOMINANT and (proxy or direct):
+            parts = ([f"{proxy} tunnel"] if proxy else []) + ([f"{direct} direct"] if direct else [])
+            line += f"; {', '.join(parts)} (of {tagged} that name an outbound)"
     peak = max(counts)
     if hour and peak and sum(1 for c in counts if c) >= SINGBOX_SPARK_MIN:
         line += f"; per minute {spark(counts, 40)}"
