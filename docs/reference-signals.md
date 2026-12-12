@@ -53,7 +53,8 @@ wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
 passed, until the re-arm becomes visible.
 
-This plant also declares two site-specific readings for load headroom:
+This plant also declares two site-specific readings for load headroom (site-specific
+meaning declared here in `duties.json`, not built into the program):
 
 `host-load-headroom` answers whether the host has room for one more large load
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
@@ -87,10 +88,12 @@ minutes, so a second reading judges a retained interval:
 the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
 (six hours kept) and is GREEN only when they cover 30 continuous minutes ending
 within five minutes of now, with no gap above five minutes and every sample
-below the same three trip thresholds. A gap, a torn line, an unreadable reading
-or a missing or stale file is UNKNOWN, never GREEN; one sample at a threshold
-is RED. So a fresh GREEN `host-load-headroom` with an UNKNOWN interval means the
-moment is quiet but the quiet stretch is not proven. Health resolves it too.
+below the same three trip thresholds. A gap, a torn line (not valid JSON, or a
+reading that is not a number, as a half-written or misquoted sample is), an
+unreadable reading or a missing or stale file is UNKNOWN, never GREEN; one
+sample at a threshold is RED. So a fresh GREEN `host-load-headroom` with an
+UNKNOWN interval means the moment is quiet but the quiet stretch is not proven.
+Health resolves it too.
 
 Each appended sample records the readings that decided the verdict (after the
 few-second I/O window when that attribution ran, so the retained row agrees with
