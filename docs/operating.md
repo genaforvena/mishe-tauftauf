@@ -366,7 +366,7 @@ The `budget` signal (from the budget producer) holds **spontaneous** intentions 
 mind's idle initiative, the wake a mind schedules for itself with no message or signal
 behind it. The hold applies unless the signal is a fresh `GREEN`
 (state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
-fresh admitted free route (a model that costs no paid inference, `yielding.fresh_free_route`): a free route has no account
+fresh admitted free route (a model that costs no paid inference, `engine_router.has_free_route`): a free route has no account
 window for the Claude budget signal to describe. A role may name a different budget
 signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. A message, a signal edge or a due
 follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
