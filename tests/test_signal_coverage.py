@@ -535,6 +535,26 @@ def test_owner_wake_ended_before_the_turn_does_not_attend(tmp_path, monkeypatch)
     assert code == 2
     assert any(c.startswith("unattended-red: doctor") for c in report["causes"])
 
+def test_owner_wake_across_incident_turn_attends_later_red_edge(tmp_path, monkeypatch):
+    """A RED run split by an UNKNOWN gap is one incident: a wake that crossed the
+    first RED attends the later re-observation too (turn_at), it is not unattended
+    again on the newest edge (household-phones / budget-codex, 2026-12-09)."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"doctor": register_entry(subscribers=("health",))})
+    first_red = NOW - 5000
+    gap = first_red + 300
+    later_red = NOW - 1200
+    observed(sigdir, "doctor", "RED", at=later_red, seen=NOW - 60)
+    (sigdir / "edges.jsonl").write_text("".join(
+        json.dumps(row) + "\n" for row in (
+            {"name": "doctor", "state": "OK", "value": "RED", "at": first_red},
+            {"name": "doctor", "state": "UNKNOWN", "value": None, "at": gap},
+            {"name": "doctor", "state": "OK", "value": "RED", "at": later_red})))
+    # The owner wake ran after the first RED but ended before the later edge.
+    wake_file(home, "health", first_red + 600, yield_at=first_red + 700)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert not any(c.startswith("unattended-red: doctor") for c in report["causes"])
+
 
 def test_fresh_red_inside_15_min_is_pending_not_unattended(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)

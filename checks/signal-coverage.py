@@ -474,11 +474,16 @@ def run(home: Path, now: float, *, repo: Path | None = None,
             if value == "RED" and now - observed_at > UNATTENDED_S:
                 # Ilya DM #303254: a RED nobody's wake has crossed since it turned is
                 # unattended, whatever its age — the parked/ignored bound below is for
-                # REDs a subscriber has already had the chance to see.
+                # REDs a subscriber has already had the chance to see. Attendance is
+                # measured from the incident's turn (turn_at), not the newest RED edge:
+                # an UNKNOWN gap inside one RED run keeps the first RED, and a wake
+                # across that turn attends the whole incident (household-phones /
+                # budget-codex, 2026-12-09; same comparison _dispositioned uses).
+                turn = _turn_at(sigdir, name, observed_at)
                 key = frozenset(owners)
                 if key not in wake_cache:
                     wake_cache[key] = _wake_intervals(Path(home) / "wakes", owners)
-                attended = _attended(wake_cache[key], owners, observed_at)
+                attended = _attended(wake_cache[key], owners, turn)
                 if attended is None:
                     counts["notes"].append(f"{name}: wake evidence unmeasured, "
                                            "attendance unknown")
@@ -486,7 +491,7 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     counts["unattended"] += 1
                     named = ", ".join(owners) or "health"
                     causes.append(f"unattended-red: {name} RED "
-                                  f"{(now - observed_at) / 60:.0f} min with no wake of "
+                                  f"{(now - turn) / 60:.0f} min with no wake of "
                                   f"owner {named} since it turned — wake {named} now")
                     identities.append(f"unattended-red:{name}")
                     continue
