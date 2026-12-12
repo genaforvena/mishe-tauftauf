@@ -13,8 +13,9 @@ release build is fsync-heavy and blocks root fsync for seconds while it runs
 is a separate writable filesystem (the same convention as ``operator/dual_probe.py``): the scratch
 overriding both.  The suite's own temp follows the same rule (``suite_temp``): it is exported as
 ``TMPDIR``, so pytest's per-run numbered base temp (``pytest-of-<user>/pytest-N``, with its own
-retention) lands on the scratch mount's short ``t`` directory, else the environment default, with
-``MISHE_TEST_TMPDIR`` overriding.  The suite runs with ``SUITE_WORKERS`` xdist workers (four); the temp must stay short
+retention) lands on a writable tmpfs's short ``t`` directory when there is one (``/dev/shm``), else the
+scratch mount or spare drive, else the environment default, with ``MISHE_TEST_TMPDIR`` overriding.  The
+suite runs with ``SUITE_WORKERS`` xdist workers (four); the temp must stay short
 enough for a worker's tmux socket (``check_worker_tmpdir``).  Exit status is the suite's, or 2
 when a build or the temp bound fails.
 """
@@ -32,6 +33,15 @@ SCRATCH_MOUNT = Path("/mnt/mishe-scratch")
 # absent, so pytest's tmp_path churn stays off the root filesystem (2026-11-26 health: a delivery run filled
 # /tmp/pytest-of-mesh-home on root while root free fell toward the guard's 10 GiB trip).
 SPARE_TMP_MOUNT = Path("/var/tmp")
+RAM_TMP_MOUNT = Path("/dev/shm")
+"""The tmpfs the suite's temp is preferred on when it is a writable tmpfs.
+
+Measured 2026-12-12: the feed tests append ~400 1 KB entries, and every append fsyncs the tape,
+the identity sqlite and the index file plus its directory. 400 appends took 40.4 s on the
+spare drive (101 ms each) and 0.68 s on tmpfs (1.7 ms each); ``tests/test_feed.py`` took
+222 s with ``TMPDIR`` on the spare drive and 6 s on tmpfs, both green. The suite's temp is
+one run's tree (pytest keeps its own numbered retention), a few hundred MB on a 16 GB tmpfs.
+"""
 SUITE_WORKERS = 4
 """Delivery-suite workers: CPUs are shared with live wake engines, so not ``-n auto``.
 
@@ -69,6 +79,13 @@ def spare_tmp_mount() -> Path | None:
     """The spare drive's temp mount when it is a separate, writable filesystem, else None."""
     if os.path.ismount(SPARE_TMP_MOUNT) and os.access(SPARE_TMP_MOUNT, os.W_OK):
         return SPARE_TMP_MOUNT
+    return None
+
+
+def ram_tmp_mount() -> Path | None:
+    """The RAM-backed temp mount when it is a writable tmpfs, else None."""
+    if os.path.ismount(RAM_TMP_MOUNT) and os.access(RAM_TMP_MOUNT, os.W_OK):
+        return RAM_TMP_MOUNT
     return None
 
 
@@ -127,10 +144,12 @@ def suite_temp() -> Path | None:
     suite runs are concurrent enough that pytest's own retention never fires,
     it accumulates (2026-11-16: every multi-second stall that day landed inside a
     moving-pin delivery, and ``/tmp`` held 14 GB of stale pytest runs).  Point
-    ``TMPDIR`` at the scratch mount, the same convention as the build cache; the
-    default is kept when there is no separate writable scratch filesystem.
+    ``TMPDIR`` at a writable tmpfs when there is one (the feed tests' per-append
+    fsyncs dominate otherwise: 222 s versus 6 s for ``tests/test_feed.py``,
+    measured 2026-12-12), else the scratch mount or spare drive, the same
+    convention as the build cache; the default is kept when neither is writable.
 
-    With xdist the temp path is part of every worker's tmux socket name, so the scratch
+    With xdist the temp path is part of every worker's tmux socket name, so the
     directory is deliberately one character (``t``): a 30-byte directory produced 117-byte
     sockets and broke two tmux tests at the 108-byte ``sun_path`` limit.
     The caller must set ``TMPDIR`` only and must *not* pass ``--basetemp``: an
@@ -142,8 +161,8 @@ def suite_temp() -> Path | None:
     override = os.environ.get("MISHE_TEST_TMPDIR")
     if override:
         return Path(override)
-    scratch = scratch_mount() or spare_tmp_mount()
-    return scratch / "t" if scratch is not None else None
+    mount = ram_tmp_mount() or scratch_mount() or spare_tmp_mount()
+    return mount / "t" if mount is not None else None
 
 
 def check_worker_tmpdir(temp: Path | None) -> None:

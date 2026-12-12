@@ -80,6 +80,13 @@ def test_suite_temp_env_override_wins(tmp_path, monkeypatch):
     assert dc.suite_temp() == tmp_path / "custom"
 
 
+def test_suite_temp_prefers_a_writable_ram_tmpfs(tmp_path, monkeypatch):
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SCRATCH_MOUNT))
+    monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
+
+
 def test_suite_temp_prefers_a_separate_writable_scratch_mount(tmp_path, monkeypatch):
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: p == dc.SCRATCH_MOUNT)
@@ -160,6 +167,7 @@ def test_the_suite_gets_our_tmpdir_but_no_fixed_basetemp(tmp_path, monkeypatch):
     monkeypatch.setattr(dc.subprocess, "run", fake_run)
     monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
     monkeypatch.setattr(dc, "scratch_mount", lambda: scratch)
+    monkeypatch.setattr(dc, "ram_tmp_mount", lambda: None)  # this test asserts the scratch fallback
     monkeypatch.setattr(dc, "MAX_WORKER_TMPDIR_LEN", 10000)  # this test mocks the suite, not path lengths
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
