@@ -187,12 +187,13 @@ can be seen to have landed, or to have not:
   own `HEAD` is unpushed, a pushed tip with no commit beyond the pin is skipped.
 - **Wakes**: one turn of a mind, started by a trigger only when something is
   owed. One wake per role runs at a time.
-- **Scoped author commits**: each mind commits only its own paths. The
-  checkout's post-commit hook (a git script that runs after each commit) pushes
-  them to `origin/main`.
-- **Genome checks**: Genome (the mind that pushes `main`) checks CI (the
-  automated build and test runs) and the live consumers (the installed services
-  that load the pinned release, the one version the services are pointed at).
+- **Scoped author commits**: each mind commits only its own paths on `main`.
+  The checkout's post-commit hook publishes each commit to `origin/main`; the
+  `main-publication` duty is the fallback if the hook misses one.
+- **Genome checks**: Genome checks CI (the automated build and test runs) and
+  the live consumers (the installed services that load the pinned release).
+  Authors make commits, the hook and duty publish them, and delivery separately
+  makes checked code the version the services run.
 
 "Mesh" is a hypothesis (a claim to test, not yet a finding) about that
 coordination, not a description of it. Read
