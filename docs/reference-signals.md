@@ -6,8 +6,12 @@ The built-in signals are easy to misread from their names alone:
 
 - `dispatch` (a wake's recorded start, defined under [minds and wakes](mesh.md#minds-and-wakes)) is RED when a wake stays open beyond the greater of the
   configured *hard cap* (the absolute ceiling on a run's length) and *soft deadline* (the time the engine is asked to finish by), plus five minutes of
-  grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`,
-  and a wake's real cap is the smaller of that and the table's top-level `hard_timeout_s`. The detector reads only the top-level value, because it
+  grace. `engine/routes.json` is the site's per-role table of the engines and models a wake may run on. Each route may carry its own `hard_timeout_s`;
+  a wake's candidate cap is the smaller of that and the table's top-level
+  `hard_timeout_s`, but it only extends a run past the soft deadline when it is
+  itself above that deadline — at or below it there is no hard cap and the run
+  is cut at the soft deadline (see [reference turns](reference-turns.md)). The
+  detector reads only the top-level value, because it
   bounds every route; an open wake inside the bound is GREEN.
 - `blocked-starts` measures what an open dispatch costs when a start is barred by its
   key (since 2026-12-12 an open record bars only its own role's next dispatch and any
