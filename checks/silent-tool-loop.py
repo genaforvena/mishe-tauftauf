@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Lead-time detector for silent tool loops in in-flight wakes.
 
-A wake that keeps calling tools without writing any assistant prose and without
-a yield burns its engine slot until the hard cap (wake-waste and route-burn only
-see that after the cut). This check reads the tail of each wake's engine stream
-(``wakes/<wake>.prompt.out.jsonl``) and reports a wake whose trailing run of
-tool calls has no prose and no yield receipt.
+A wake that repeats one exact tool call without writing assistant prose
+and without a yield burns its engine slot until the hard cap (wake-waste
+and route-burn only see that after the cut). This check reads the tail of
+each wake's engine stream (``wakes/<wake>.prompt.out.jsonl``) and reports
+a wake whose trailing silent run repeats one call at least MIN_REPEATS
+times. A long run of distinct calls is ordinary silent work, not a loop:
+measured 2026-12-12 over 3521 retained streams, 286 yielded wakes had
+>=60 distinct calls over >=600 s silent (pub's 112-call/1048 s run
+published and yielded), while no yielded wake repeated one call >=20
+times and 4 cut wakes did. Long distinct silent runs are covered by
+wake-compaction-loop instead.
 
-Usage: silent-tool-loop.py HOME [--min-calls N] [--min-quiet-s S] [--min-repeats N] [--window-s W]
+Usage: silent-tool-loop.py HOME [--min-repeats N] [--window-s W]
 Exit 0 GREEN (no loop), 1 RED (loop found), 2 UNKNOWN (cannot read).
 """
 import argparse
@@ -18,15 +24,15 @@ import re
 import sys
 import time
 
-MIN_CALLS = 60
+MIN_REPEATS = 20
 # A loop is the same exact call repeated. Measured 2026-12-12 over 1628
 # retained streams with tool records: the max multiplicity of one exact
 # (tool, args) call was 1 in 1095 streams, 2 in 391, 3-9 in ~130 and >=10 in 8.
 # Every >=10 stream was a real loop (`true` x100, `sed -i` x80); the highest
 # yielded wake was 13, so 20 leaves margin above ordinary repeated work
-# (rerunning one pytest command, re-reading one file).
-MIN_REPEATS = 20
-MIN_QUIET_S = 600
+# (rerunning one pytest command, re-reading one file). The 2026-12-12
+# corpus replay (3521 streams) confirmed it: 0 yielded wakes at >=20,
+# 4 cut wakes at >=20 (21x, 80x, 25x, 38x).
 # In flight means the engine stream is still being written. A silent tool loop
 # writes on every tool call, so a stream untouched for 5 min has already ended
 # (cut or finished) and must not keep reading RED for hours.
@@ -155,15 +161,12 @@ def trailing_loop(path):
     return calls, quiet_s, max_repeat, last_ts
 
 
-def _is_loop(calls, quiet_s, max_repeat, min_calls, min_quiet_s, min_repeats):
-    """A loop is many calls, or the same call repeated many times."""
-    if max_repeat >= min_repeats:
-        return True
-    return calls >= min_calls and (quiet_s is None or quiet_s >= min_quiet_s)
+def _is_loop(max_repeat, min_repeats):
+    """A loop is one exact call repeated at least ``min_repeats`` times."""
+    return max_repeat >= min_repeats
 
 
-def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S,
-         min_repeats=MIN_REPEATS, window_s=WINDOW_S):
+def scan(home, now=None, min_repeats=MIN_REPEATS, window_s=WINDOW_S):
     """Return (state, findings, unreadable). Findings are dicts per in-flight wake."""
     now = time.time() if now is None else now
     wakes_dir = os.path.join(home, "wakes")
@@ -183,7 +186,7 @@ def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S,
         except OSError as exc:
             unreadable.append(f"{base}: {exc}")
             continue
-        if _is_loop(calls, quiet_s, max_repeat, min_calls, min_quiet_s, min_repeats):
+        if _is_loop(max_repeat, min_repeats):
             findings.append({"wake": base, "calls": calls, "quiet_s": quiet_s,
                              "max_repeat": max_repeat})
     if unreadable and not findings:
@@ -194,8 +197,6 @@ def scan(home, now=None, min_calls=MIN_CALLS, min_quiet_s=MIN_QUIET_S,
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("home")
-    ap.add_argument("--min-calls", type=int, default=MIN_CALLS)
-    ap.add_argument("--min-quiet-s", type=float, default=MIN_QUIET_S)
     ap.add_argument("--min-repeats", type=int, default=MIN_REPEATS)
     ap.add_argument("--window-s", type=float, default=WINDOW_S)
     ap.add_argument("--file", help="scan one stream file instead of the home's wakes")
@@ -209,13 +210,12 @@ def main(argv=None):
             # FileNotFoundError exited 1 for a path that was simply wrong.
             print(f"silent-tool-loop: UNKNOWN cannot read {a.file}: {exc}")
             return 2
-        bad = _is_loop(calls, quiet_s, max_repeat, a.min_calls, a.min_quiet_s, a.min_repeats)
+        bad = _is_loop(max_repeat, a.min_repeats)
         print(f"silent-tool-loop: {'RED' if bad else 'GREEN'} calls={calls} "
               f"quiet_s={quiet_s} max_repeat={max_repeat}")
         return 1 if bad else 0
-    state, findings, unreadable = scan(a.home, min_calls=a.min_calls,
-                                       min_quiet_s=a.min_quiet_s,
-                                       min_repeats=a.min_repeats, window_s=a.window_s)
+    state, findings, unreadable = scan(a.home, min_repeats=a.min_repeats,
+                                       window_s=a.window_s)
     if state == "RED":
         parts = [f"{f['wake']} {f['calls']} tool calls, no prose for {f['quiet_s'] or 'unknown'}s, "
                  f"one call repeated {f['max_repeat']}x"

@@ -1955,7 +1955,7 @@
         2
       ],
       "resolver": "health",
-      "covers": "an in-flight wake whose trailing run of tool calls has no assistant prose: 60 calls since the last prose block and 600 s between the first and last of them, read from the bounded tail of the wake's engine stream, with a stream untouched for 5 min treated as ended. This is the early shape of a wake that burns its engine slot without yielding, which wake-waste and route-burn only see after the cut. RED names each wake with its call count and quiet seconds; GREEN when no in-flight stream has such a run; UNKNOWN when a stream cannot be read. Registered 2026-12-11: the check and its tests existed since 2026-12-09 but no duty ran it, so it could never fire.",
+      "covers": "an in-flight wake whose trailing silent run repeats one exact tool call at least 20 times, read from the bounded tail of the wake's engine stream, with a stream untouched for 5 min treated as ended. This is the early shape of a wake that burns its engine slot without yielding, which wake-waste and route-burn only see after the cut. A long run of distinct calls is ordinary silent work, not a loop (measured 2026-12-12 over 3521 streams: 286 yielded wakes had >=60 distinct calls silent >=600 s; 0 yielded wakes repeated one call >=20 times, 4 cut wakes did); long distinct silent runs are covered by wake-compaction-loop. RED names each wake with its call count, quiet seconds and repeat count; GREEN when no in-flight stream has such a run; UNKNOWN when a stream cannot be read. Registered 2026-12-11: the check and its tests existed since 2026-12-09 but no duty ran it, so it could never fire.",
       "replaces": []
     },
     {

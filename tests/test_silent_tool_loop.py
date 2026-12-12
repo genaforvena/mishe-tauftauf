@@ -193,13 +193,17 @@ def test_a_repeated_call_is_a_loop_even_below_the_call_threshold(tmp_path):
 
 
 def test_many_distinct_calls_are_not_a_loop(tmp_path):
-    # A long wake doing real work is many calls, each once; it must stay GREEN
-    # below the quiet-time threshold even past the old count tolerance.
+    # A long wake doing real work is many calls, each once. Measured
+    # 2026-12-12 over 3521 retained streams: 286 yielded wakes had >=60
+    # distinct calls silent >=600 s (pub 112 calls/1048 s published and
+    # yielded); the old count+quiet rule fired on all of them. Distinct
+    # silent work must stay GREEN; only a repeated call is a loop.
     p = tmp_path / "s.jsonl"
     _write(p, _distinct_calls(200))
     calls, _, max_repeat, _ = stl.trailing_loop(str(p))
     assert calls == 200
     assert max_repeat == 1
+    assert stl.main(["home", "--file", str(p)]) == 0
 
 
 def test_prose_resets_the_repeat_count(tmp_path):
