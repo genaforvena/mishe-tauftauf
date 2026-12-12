@@ -12,6 +12,27 @@ def test_failed_wake_goes_red_and_owes_the_resolver(tmp_path):
     assert sent and sent[0][0] == "health" and "mishe-wake@docs.service" in sent[0][1]
 
 
+def test_guard_tripped_failure_records_but_does_not_wake_the_resolver(tmp_path):
+    # 2026-12-12: gpu-free was condition-killed while the host guard was tripped and DM'd
+    # operator, then self-recovered. The RED signal and incident are still recorded (evidence
+    # is not narrowed); only the resolver wake is suppressed, because the guard's condition
+    # clears through its own rearm, not through any mind's repair.
+    sent = []
+    failure.report(tmp_path, "mishe-producer-gpu-free.service", now=NOW,
+                   notify=lambda *a: sent.append(a), guard_tripped=True)
+    sig = store.read(tmp_path, "failed-mishe-producer-gpu-free-service", now=NOW)
+    assert (sig.state, sig.value) == ("OK", "RED")
+    assert sent == []
+    assert (tmp_path / "work/incidents/failed-mishe-producer-gpu-free-service.json").is_file()
+
+
+def test_untripped_failure_still_wakes_the_resolver(tmp_path):
+    sent = []
+    failure.report(tmp_path, "mishe-producer-gpu-free.service", now=NOW,
+                   notify=lambda *a: sent.append(a), guard_tripped=False)
+    assert sent and "mishe-producer-gpu-free.service" in sent[0][1]
+
+
 def test_health_failing_is_routed_to_genome_not_itself(tmp_path):
     failure.report(tmp_path, "mishe-wake@health.service", now=NOW, notify=lambda *a: None)
     assert owed.check(tmp_path, "genome", now=NOW).reasons[0] == "inbox"

@@ -206,9 +206,20 @@ def default_notify(home, role: str, text: str) -> None:
                  wait=PUBLICATION_WAIT_SECONDS, on_wait=_warn_lock_wait)
 
 
-def report(home, unit: str, *, now: float, notify=None, signature="unit-failed") -> str:
+def report(home, unit: str, *, now: float, notify=None, signature="unit-failed", guard_tripped=None) -> str:
     home = Path(home)
     name, role = units.signal_name(unit), resolver_role(home, unit)
+    # A producer refused while the host guard is tripped was not refused by a fault anybody can
+    # repair through a wake: the guard's ConditionPathExists and ExecCondition admit guards the
+    # resolver may not touch, and the latch clears through the guard's own rearm. Recording the
+    # failure still writes the incident and the RED signal below, but the resolver is not woken
+    # for a condition that clears itself (2026-12-12: gpu-free condition-killed at 06:28Z during
+    # a trip DM'd operator, then self-recovered; operator wakes kept re-investigating transients).
+    # ``guard_tripped`` is injectable for tests; the default reads the latch beside the guard.
+    if guard_tripped is None:
+        from .plant_boot import TRIPPED_STATE
+        guard_tripped = TRIPPED_STATE.exists()
+    suppress_notice = bool(guard_tripped)
     from . import work_state, dispositions
     incident_path = home / "work/incidents" / f"{name}.json"
     accounting_error = None
@@ -266,7 +277,8 @@ def report(home, unit: str, *, now: float, notify=None, signature="unit-failed")
     signal_store.observe(home, name, "RED", now=now, source="mishe-failed")
     intentions.add(home, role, f"reoffer-{name}", note=f"{unit} is still failing; investigate or clear signal {name}",
                    due=now + REOFFER_SECONDS)
-    text = wall_text.FAILURE_NOTICE.format(unit=unit, name=name)
-    (notify or (lambda r, t: default_notify(home, r, t)))(role, text)
-    owed.touch_inbox(home, role)
+    if not suppress_notice:
+        text = wall_text.FAILURE_NOTICE.format(unit=unit, name=name)
+        (notify or (lambda r, t: default_notify(home, r, t)))(role, text)
+        owed.touch_inbox(home, role)
     return role
