@@ -2693,8 +2693,11 @@
         3
       ],
       "resolver": "operator",
+      "signal": {
+        "wake_on": "state"
+      },
       "replaces": [],
-      "covers": "free memory on the GPU against the 10 GiB Qwen4 load gate: RED below it and naming the largest compute holder, UNKNOWN when nvidia-smi is missing or fails (never GREEN). Added 2026-12-10: the gate was re-read by hand every wake while the finest-tunes plant held the card"
+      "covers": "free memory on the GPU against the 10 GiB Qwen4 load gate: RED below it and naming the largest compute holder, UNKNOWN when nvidia-smi is missing or fails (never GREEN). Added 2026-12-10: the gate was re-read by hand every wake while the finest-tunes plant held the card. wake_on=state (2026-12-12, same rule as large-load-gate): the reason is the measurement (a new free-MiB/pid each 2-min flap on an on-demand holder such as the voice daemon), so a repeated RED verdict inside the reoffer is one condition to consult at load time, not a new wake; the first RED and a stale/unreadable reading still wake the resolver, a fresh GREEN does not. Measured: 17 of the last 40 operator wakes were woken on gpu-free."
     },
     {
       "name": "large-load-gate",

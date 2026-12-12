@@ -59,7 +59,12 @@ does not wake. Inside a signal's reoffer, a repeated actionable reading is dampe
 of waking again: for a `state` signal the verdict word is what must repeat, so the large-load
 gate's flapping RED is one condition to consult even though each RED carries a new host-I/O
 measurement; a `change` signal keeps the stricter rule, where the same verdict with a new
-reason is a new fault and owes, and a GREEN recovery still wakes its resolver.
+reason is a new fault and owes, and a GREEN recovery still wakes its resolver. `gpu-free`
+is registered `state` for the same reason (2026-12-12): its reason is a new free-MiB/pid
+measurement on each flap of an on-demand holder, and 17 of the last 40 operator wakes were
+woken on it alone; the composite gate being damped did not help while its component still
+woke on every new reason. A first RED and a stale/unreadable reading still wake; a fresh
+GREEN does not.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
 RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
