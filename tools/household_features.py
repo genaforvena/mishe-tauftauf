@@ -109,9 +109,10 @@ def camera_features(rows):
     out = {}
     for room, items in by_room.items():
         items.sort(key=lambda x: x[0])
-        ok = [(t, r) for t, r in items if r.get("status") == "ok" and finite(r.get("mean_luma"))]
+        ok = [(t, r) for t, r in items if r.get("status") == "ok" and r.get("dark_flat") is not True and finite(r.get("mean_luma"))]
         feat = {"n": len(items), "blind": sum(1 for _, r in items if r.get("status") == "blind"),
-                "unavailable": sum(1 for _, r in items if r.get("status") == "unavailable")}
+                "unavailable": sum(1 for _, r in items if r.get("status") == "unavailable"),
+                "dark_flat": sum(1 for _, r in items if r.get("dark_flat") is True and r.get("status") == "ok")}
         if ok:
             lumas = [r["mean_luma"] for _, r in ok]
             feat.update(luma_mean=round(statistics.fmean(lumas), 2), luma_min=min(lumas), luma_max=max(lumas))

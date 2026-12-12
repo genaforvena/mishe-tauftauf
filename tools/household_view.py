@@ -153,7 +153,7 @@ def refresh(room, cam):
         cam["reading"] = {"status": "unavailable", "reason": "no duty row yet"}
         return
     cam["reading"] = mine[-1]
-    ok = [r for r in mine if r.get("status") == "ok"]
+    ok = [r for r in mine if r.get("status") == "ok" and r.get("dark_flat") is not True]
     # A long outage can fill the whole retained window, so no success survives in
     # mine; the last usable frame is then found by scanning the log backwards.
     cam["last_ok"] = None if ok else last_ok_stamp(LOG, room)
@@ -963,7 +963,7 @@ def last_ok_stamp(path, room):
                         row = json.loads(line)
                     except ValueError:
                         continue
-                    if row.get("room") == room and row.get("status") == "ok":
+                    if row.get("room") == room and row.get("status") == "ok" and row.get("dark_flat") is not True:
                         t = row.get("captured_at_epoch_s")
                         if isinstance(t, (int, float)):
                             return t
@@ -972,7 +972,7 @@ def last_ok_stamp(path, room):
             except ValueError:
                 return None
             t = row.get("captured_at_epoch_s")
-            if row.get("room") == room and row.get("status") == "ok" and isinstance(t, (int, float)):
+            if row.get("room") == room and row.get("status") == "ok" and row.get("dark_flat") is not True and isinstance(t, (int, float)):
                 return t
     except OSError:
         return None
@@ -1250,7 +1250,7 @@ def last_ok_by_room():
     """
     out = {}
     for room, cam in CAMERAS.items():
-        if any(r.get("status") == "ok" for r in cam.get("rows") or []):
+        if any(r.get("status") == "ok" and r.get("dark_flat") is not True for r in cam.get("rows") or []):
             continue
         out[room] = last_ok_stamp(LOG, room)
     return out
@@ -1274,7 +1274,7 @@ def camera_freshness_note(now, window_s=2 * 3600, last_ok=None):
     no_frame_rooms = 0
     for room, cam in CAMERAS.items():
         rows = cam.get("rows") or []
-        ok = [r for r in rows if r.get("status") == "ok" and isinstance(r.get("captured_at_epoch_s"), (int, float))]
+        ok = [r for r in rows if r.get("status") == "ok" and r.get("dark_flat") is not True and isinstance(r.get("captured_at_epoch_s"), (int, float))]
         if ok:
             ages.append(now - max(r["captured_at_epoch_s"] for r in ok))
         else:
@@ -1375,7 +1375,7 @@ def _last_ok_age(cam, now):
     ``last_ok`` (a reverse scan of the log) covers a window with no success at all.
     None when none holds a usable timestamp.
     """
-    stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if r.get("status") == "ok"]
+    stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if r.get("status") == "ok" and r.get("dark_flat") is not True]
     stamps += [r.get("captured_at_epoch_s") for r in cam.get("hist") or []]
     stamps += [cam.get("last_ok")]
     stamps = [t for t in stamps if isinstance(t, (int, float))]
@@ -1395,7 +1395,7 @@ def coverage_line(cam, now, window_s=24 * 3600):
             and now - r["captured_at_epoch_s"] <= window_s]
     if not rows:
         return None
-    ok = sum(1 for r in rows if r.get("status") == "ok")
+    ok = sum(1 for r in rows if r.get("status") == "ok" and r.get("dark_flat") is not True)
     share = 100.0 * ok / len(rows)
     span = max(r["captured_at_epoch_s"] for r in rows) - min(r["captured_at_epoch_s"] for r in rows)
     covered = _age_text(span)

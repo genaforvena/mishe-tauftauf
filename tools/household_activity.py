@@ -2,8 +2,9 @@
 """Household activity reading: camera change, lights, quiet blocks, rhythm and sound.
 
 Input : SITE/spatial/work/household/signatures.jsonl (ok rows: room, captured_at_epoch_s,
-        grid, mean_luma; no frames) and SITE/spatial/work/household/audio.jsonl
-        (rows: t, room, rms).
+        grid, mean_luma; no frames; rows flagged dark_flat are candidate-blind
+        frames and never usable, even before the blind run is confirmed) and
+        SITE/spatial/work/household/audio.jsonl (rows: t, room, rms).
 Output: SITE/spatial/work/household/activity.json, replaced atomically each run:
         rooms          15-min buckets per room: median frame-pair change (0-1) and mean luma
         summary        lights events, settled-for-night run, longest quiet block, rhythm
@@ -71,7 +72,7 @@ def read_jsonl(path: Path) -> list[dict]:
 def load_frames(rows: list[dict]) -> dict[str, list[dict]]:
     by_room: dict[str, list[dict]] = {room: [] for room in ROOMS}
     for row in rows:
-        if row.get("status") != "ok" or row.get("room") not in by_room:
+        if row.get("status") != "ok" or row.get("dark_flat") is True or row.get("room") not in by_room:
             continue
         if not isinstance(row.get("captured_at_epoch_s"), (int, float)) \
                 or not isinstance(row.get("mean_luma"), (int, float)) or not row.get("grid"):

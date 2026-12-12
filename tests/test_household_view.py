@@ -1432,3 +1432,13 @@ def test_room_box_shows_coverage_so_a_fresh_frame_cannot_hide_a_dark_night(monke
     cam = {"rows": rows, "hist": [frame], "dist": [], "reading": frame}
     lines = hv.room_box("bedroom", cam, 70)
     assert any("seen 1 of 4 frames (25%)" in l for l in lines), lines
+
+def test_coverage_and_last_ok_age_exclude_dark_flat_ok():
+    now = 1_800_000_000.0
+    cam = {"rows": [
+        {"status": "ok", "dark_flat": False, "captured_at_epoch_s": now - 3600},
+        {"status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 60},
+        {"status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 30},
+    ], "hist": [], "last_ok": None}
+    assert hv.coverage_line(cam, now) == "seen 1 of 3 frames (33%) over the last 59 min"
+    assert hv._last_ok_age(cam, now) == 3600.0

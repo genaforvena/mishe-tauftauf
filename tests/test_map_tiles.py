@@ -354,6 +354,20 @@ def test_camera_attempt_line_marks_old_success_unknown_now(tmp_path):
     assert mt.camera_attempt_line(str(tmp_path), now) == (
         "latest bedroom camera attempt 8 h ago: UNKNOWN (last result: image captured)")
 
+def test_camera_attempt_line_blind_names_last_non_dark_usable(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": now.timestamp() - 5400},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt 60 s ago: frame marked blind; last usable image 90 min ago")
+
 
 
 def _attempt_site(tmp_path, now, router=None):

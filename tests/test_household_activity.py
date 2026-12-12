@@ -309,3 +309,12 @@ def test_per_room_newest_frame_stamp_is_null_when_a_room_has_no_usable_frames():
     report = ha.build(lr, [], now=float(T0))
     assert report["newest_frame_by_room"]["bedroom"] is None
     assert report["newest_frame_by_room"]["living room"] == report["newest_frame_utc"]
+
+def test_dark_flat_ok_frames_are_never_usable_activity():
+    rows = _frames("bedroom", T0, T0 + 600, lambda t: 0.0, moving_at=lambda t: False)
+    for r in rows:
+        r["dark_flat"] = True
+    assert ha.load_frames(rows) == {"living room": [], "bedroom": []}
+    report = ha.build(_frames("living room", T0, T0 + 300, lambda t: 40, moving_at=lambda t: False) + rows, [], now=float(T0 + 600))
+    assert "bedroom" not in report["rooms"]
+    assert report["newest_frame_by_room"]["bedroom"] is None

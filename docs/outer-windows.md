@@ -594,8 +594,10 @@ failed and ping/ssh to its address got no ARP answer. This clue appears only whe
 address resolves to a host name and the router sample is current and readable. A missing,
 stale or failed router sample, a malformed router row, or an unresolved address adds no Wi-Fi
 claim. A failed attempt also names `last usable image <age> ago` from the newest bedroom
-`ok` row in that same tail, so the outage length is readable on the attempt line itself;
-when that row is absent or unreadable the clause is omitted, never guessed. An attempt
+`ok`, non-`dark_flat` row in that same tail, so the outage length is readable on the attempt line itself;
+when that row is absent or unreadable the clause is omitted, never guessed. A blind attempt
+names the same clause (`frame marked blind; last usable image …`): a `dark_flat` frame inside
+the run that later confirms blind was never a usable image, so it cannot reset that age. An attempt
 older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 

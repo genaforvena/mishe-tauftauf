@@ -876,7 +876,11 @@ def camera_attempt_line(site, now):
     if status == "ok":
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "blind":
-        return "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+        text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+        last_usable = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
+        if last_usable is not None:
+            text += "; last usable image %s ago" % _age_text(last_usable)
+        return text
 
     wifi = _camera_host_wifi(site, row, now)
     if wifi is not None:
@@ -903,7 +907,7 @@ def camera_attempt_line(site, now):
 
 
 def _last_usable_bedroom_age(lines, before_idx, now):
-    """Age now of the newest bedroom ok row before lines[before_idx], or None.
+    """Age now of the newest bedroom ok, non-dark-flat row before lines[before_idx], or None.
 
     Scans only the bounded tail already read. Any unreadable or malformed
     bedroom record, or a missing/non-finite stamp, fails closed to None: the
@@ -921,7 +925,7 @@ def _last_usable_bedroom_age(lines, before_idx, now):
             return None
         if candidate.get("room") != "bedroom":
             continue
-        if candidate.get("status") != "ok":
+        if candidate.get("status") != "ok" or candidate.get("dark_flat") is True:
             continue
         stamp = candidate.get("captured_at_epoch_s")
         if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):

@@ -153,3 +153,12 @@ def test_retention_apply_refuses_the_feature_store_under_every_spelling(tmp_path
         assert ra.main(["--home", str(tmp_path), "--class", name, "--apply"]) == 2, name
         assert "not a retention class" in capsys.readouterr().out
     assert (tmp_path / "features" / "house-hourly.jsonl").read_text() == "{}\n"
+
+def test_camera_features_exclude_dark_flat_ok_from_luma_and_motion_but_count_it():
+    rows = [(0.0, {**sig(0, 80.0, [80, 80]), "dark_flat": False}),
+            (60.0, {**sig(60, 0.0, [0, 0]), "dark_flat": True}),
+            (120.0, {**sig(120, 82.0, [82, 82]), "dark_flat": False})]
+    feat = hf.camera_features(rows)["living room"]
+    assert feat["dark_flat"] == 1
+    assert feat["luma_mean"] == 81.0 and feat["luma_min"] == 80.0
+    assert feat["motion"] == round(2 / 255, 5)
