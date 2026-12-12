@@ -157,10 +157,12 @@ has its own retry ladder and is not a cause of `delivery-busy`. When the site's
 `patch-review.json` names a `codex_probe_report` (or `MISHE_WALL_CODEX_PROBE` is
 set), `wall_review` retries that one patch through the codex reader after the
 claude reader fails; a complete codex answer counts, while any `unknown` row
-re-raises the claude failure and the record stays `review_pending`. A request
-over the codex input budget (120000 bytes) is not sent to codex at all: the
-claude failure is re-raised with the request's byte count and the budget, so
-the error names the size rather than an all-unknown codex answer.
+re-raises the claude failure and the record stays `review_pending`. Draft-review requests retain the 120000-byte Codex checker limit. Patch
+fallback uses the patch request's separate 1,750,000-byte bound. It passes the
+complete request to the Codex reader without truncation; a request over that
+bound re-raises the Claude failure with its byte count and budget. An unknown
+Codex result also keeps the record `review_pending` and re-raises the Claude
+failure.
 
 
 ## When a delivery check times out

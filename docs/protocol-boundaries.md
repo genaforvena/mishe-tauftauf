@@ -148,9 +148,11 @@ symbol excerpts; each omission is named in `omitted_over_limit` and makes
 `context_complete` false, so the review stays inconclusive rather than claiming
 complete evidence. The
 `wall_patch.recovery_context` adds a third source to the same request: the
-modules a release's retained `observe_argv` and `revert_argv` run (`-m NAME`,
-or the `mishe_tauftauf` imports of `-c CODE`), whole rather than windowed, at
-most four of them. The recovery evidence names those commands, and a reviewer
+modules named by a release's retained recovery commands (`-m NAME`, or the
+`mishe_tauftauf` imports of `-c CODE`), whole rather than windowed, at most
+four of them. It reads both the nested `recovery.observation_argv` and
+`recovery.revert_argv` shape and the older top-level `observe_argv` and
+`revert_argv` shape. The recovery evidence names those commands, and a reviewer
 cannot check a recovery claim about code it is never shown: of 178 retained
 `unknown` verdicts, 81 said the recovery path could not be verified. A module
 the reviewed tree lacks is named `recovery:<module>` in `unresolved`, never
