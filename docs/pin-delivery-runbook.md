@@ -163,10 +163,15 @@ complete request to the Codex reader without truncation; a request over that
 bound re-raises the Claude failure with its byte count and budget. The CLI also
 refuses a request over its own 1,048,576-character turn limit, which the byte
 bound does not imply (a request under the byte bound can still exceed the turn
-limit), so the fallback checks both ceilings and names whichever refuses, before
-the call. An unknown
-Codex result also keeps the record `review_pending` and re-raises the Claude
-failure.
+limit). For that second ceiling the fallback first shrinks optional context
+instead of refusing: it drops context modules (least-recent first), then the
+described-path entries (unchanged files supplied only for traceability, with an
+empty diff), naming each in `omitted_over_limit` and marking the request
+incomplete. Changed-file diffs, test output and recovery evidence are never
+dropped; if the request still exceeds the limit with nothing optional left, the
+fallback names the ceiling and re-raises the Claude failure before the call. An
+unknown Codex result also keeps the record `review_pending` and re-raises the
+Claude failure.
 
 
 ## When a delivery check times out
