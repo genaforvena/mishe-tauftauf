@@ -2263,3 +2263,25 @@ def test_model_from_site_adds_vantage_line(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 25, 150)])
     model = mt.model_from_site(str(tmp_path), NOW)
     assert any(s.startswith("rssi vantages:") for s in model["status"])
+
+
+def test_frame_fits_the_pane_and_keeps_the_tiles_and_legend():
+    # Live 2026-12-12 09:47Z: the frame was 83 rows, so the tile map scrolled
+    # off the 42-row pane and only the status tail was visible. The frame now
+    # fits 41 rows with the tiles, the core status and the legend intact, and
+    # the derived-detail cut named in the pane.
+    model = _model(_state(FRESH_ILYA), phone={"age_s": 5.0, "status": "ok",
+                                              "collector_t": NOW.timestamp() - 10})
+    for i in range(30):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    # derived lines in the live frame follow the core status; mirror that by
+    # inserting them after the night-prior marker the fit looks for.
+    model["status"].insert(3, "night prior 21-05Z derived detail follows")
+    text = mt.frame(model, NOW, color=False)
+    lines = text.splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert all(len(l) <= mt.MAX_WIDTH for l in lines), lines
+    assert lines[0].startswith("SENSES MAP"), lines
+    assert any("living room" in l for l in lines), lines
+    assert any("cut to fit the pane" in l for l in lines), lines
+    assert any(l.startswith("+-- legend") for l in lines), lines

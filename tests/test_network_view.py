@@ -1857,3 +1857,26 @@ def test_singbox_line_names_no_outbound_split_when_untagged_lines_dominate(tmp_p
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
     assert "name an outbound" not in text
+
+
+def test_draw_fits_the_pane_and_keeps_the_verdict(monkeypatch):
+    # Live 2026-12-12 09:47Z: the frame was 58 rows with a 560-column DEVICE
+    # PING line, so the HOME INTERNET verdict scrolled off the 42-row pane.
+    monkeypatch.setattr(view, "wifi_line", lambda: "6 clients; read 1 s ago")
+    monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
+    monkeypatch.setattr(view, "devices_line", lambda now=None: "dev " + "x " * 300)
+    drawn = view.draw().splitlines()
+    assert len(drawn) <= view.PANE_ROWS, drawn
+    assert all(len(l) <= view.PANE_COLS for l in drawn), [len(l) for l in drawn]
+    assert any("HOME INTERNET:" in l for l in drawn), drawn
+    assert drawn[0].startswith("MISHE NETWORK"), drawn
+    assert any("cut to fit the pane" in l for l in drawn), drawn
+
+
+def test_fit_pane_wraps_and_names_the_cut():
+    rows = view._fit_pane(["  HOME INTERNET: OK"] + ["  detail %d %s" % (i, "word " * 60) for i in range(60)]
+                          + ["  note: closing line"])
+    assert len(rows) <= view.PANE_ROWS, rows
+    assert rows[0] == "  HOME INTERNET: OK"
+    assert rows[-1] == "  note: closing line"
+    assert any("cut to fit the pane" in l for l in rows), rows

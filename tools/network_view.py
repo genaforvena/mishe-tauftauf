@@ -3017,7 +3017,126 @@ def draw():
     out.append("")
     out.append("  note: pings to public addresses are not used: the router answers them itself,")
     out.append("  so they look fast even when the internet is down. Internet checks are secure page loads.")
-    return "\n".join(out)
+    return "\n".join(_fit_pane(out))
+
+
+PANE_ROWS, PANE_COLS = 41, 192  # the live outer pane (192x42); keep the HOME INTERNET verdict in view
+
+
+def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
+    """Fit one frame to the pane: wrap long lines, then shrink expendable detail.
+
+    The frame grew past the pane (58 rows, a 560-column DEVICE PING line at
+    2026-12-12 09:47Z), so its head -- the HOME INTERNET verdict -- scrolled
+    off and only the tail was visible. Long lines wrap onto indented
+    continuations instead of clipping. Row overflow is cut from the
+    expendable detail in order (the DEVICE PING day-trend/hour-rhythm clauses
+    are the longest single line; the OUTAGES list can grow without bound),
+    each cut named in the pane, keeping the header, the verdict and the
+    closing note. Only then does a head/tail cut around one named line apply.
+    """
+    rows = []
+    for row in lines:
+        # A line already labelled (e.g. WI-FI overflow, SLOW SINCE) keeps its shape.
+        if len(row) <= max_cols:
+            rows.append(row)
+        else:
+            indent = " " * (len(row) - len(row.lstrip()) or 2)
+            rows.extend(textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
+                                      break_long_words=False, break_on_hyphens=False)
+                        or [row[:max_cols]])
+    if len(rows) <= max_rows:
+        return rows
+
+    def _cut(start_pred, end_pred, keep_head, label):
+        nonlocal rows
+        s = next((i for i, r in enumerate(rows) if start_pred(r)), None)
+        if s is None:
+            return False
+        e = next((i for i, r in enumerate(rows) if i > s and end_pred(r)), None)
+        if e is None:
+            return False
+        dropped = e - (s + keep_head)
+        if dropped <= 0:
+            return False
+        note = "  ... %d more %s cut to fit the pane" % (dropped, label)
+        rows = rows[:s + keep_head] + [note] + rows[e:]
+        return True
+
+    # DEVICE PING: keep the newest-reading clauses, drop the day trend and the
+    # per-hour rhythm strip (the longest single line in the frame).
+    _cut(lambda r: r.startswith("  DEVICE PING"), lambda r: r.startswith("  VPN"), 1,
+         "device-ping detail line(s)")
+    # A DEVICE PING first line can still carry the day-trend + hour-rhythm
+    # clauses (hundreds of columns before wrapping); wrapping alone spends
+    # rows. The newest reading keeps its first clause; the rest is named.
+    for i, r in enumerate(rows):
+        if r.startswith("  DEVICE PING") and len(r) > 120:
+            cut_at = max(r.rfind(";", 0, 118), r.rfind(",", 0, 118))
+            rows[i] = (r[:cut_at + 1] if cut_at > 40 else r[:117].rstrip()) + " …"
+            break
+    # OUTAGES: keep header + newest 3 episodes + span note; the list is unbounded.
+    while len(rows) > max_rows:
+        s = next((i for i, r in enumerate(rows) if r.startswith("  OUTAGES")), None)
+        e = next((i for i, r in enumerate(rows) if i > s and r.startswith("  WI-FI ")) ) if s is not None else None
+        # Need at least 7 rows in the span: header + 3 kept + note + span-note
+        # + WI-FI keeps the replacement strictly shorter (no-progress guard).
+        if s is None or e is None or e - s <= 6:
+            break
+        before = len(rows)
+        rows = (rows[:s + 4]
+                + ["  ... older outage episodes cut to fit the pane"]
+                + rows[e - 1:])
+        if len(rows) >= before:
+            break
+    # RECORDED 5-MIN .. DEVICE PING detail (client trends, frozen counters,
+    # per-device trends/rhythm): the expendable middle. Keep WI-FI, WI-FI RADIO /
+    # QUALITY and ROUTER/UPLINK/WAN LINK above, and VPN..EXIT below; name the cut.
+    _cut(lambda r: r.startswith("  RECORDED 5-MIN"), lambda r: r.startswith("  VPN"), 0,
+         "recorded-clients/device-ping line(s)")
+    # ROUTER LOAD is single-line detail after WAN LINK; cut it alone if the
+    # frame still overflows (keeps WI-FI..WAN LINK and the VPN tail).
+    _cut(lambda r: r.startswith("  ROUTER LOAD"), lambda r: r.startswith("  DEVICE PING"), 0,
+         "router-load line(s)")
+    # Collapse consecutive blanks; no content lost, no note needed.
+    collapsed = []
+    for r in rows:
+        if r == "" and collapsed and collapsed[-1] == "":
+            continue
+        collapsed.append(r)
+    rows = collapsed
+    if len(rows) <= max_rows:
+        return rows
+    # Fallback: head through the verdict + tail (closing note and the VPN /
+    # HOST GUARD / sing-box / EXIT NODE lines), one named cut. Keep the tail
+    # anchored at the VPN line when present so the cut stays above it. The
+    # head never ends before the OUTAGES span-note / WI-FI block: those are
+    # blamed-or-fine readings a reader looks for, so the fallback cut moves
+    # below them (the WI-FI rows themselves are expendable detail only after
+    # this named cut, and the tests pin them visible).
+    tail_at = next((i for i, r in enumerate(rows) if r.startswith("  VPN")), None)
+    tail = rows[tail_at:] if tail_at is not None else rows[-8:]
+    wifi_at = next((i for i, r in enumerate(rows) if r.startswith("  WI-FI ")), None)
+    if wifi_at is not None:
+        head_n = wifi_at + 3  # WI-FI row(s) + next line; cut starts below it
+    else:
+        head_n = max(1, max_rows - 1 - len(tail))
+    head = rows[:head_n]
+    if len(head) + 1 + len(tail) > max_rows:
+        # Shrink the tail's longest detail (sing-box sparkline) rather than the head.
+        while len(head) + 1 + len(tail) > max_rows and len(tail) > 4:
+            # Drop the sing-box sparkline continuation (the row after the
+            # sing-box LOG line), never the EXIT NODE / note tail.
+            drop = next((i for i, r in enumerate(tail)
+                         if i > 0 and not r.startswith(("  EXIT NODE", "  note:"))), None)
+            if drop is None:
+                break
+            tail = tail[:drop] + tail[drop + 1:]
+        if len(head) + 1 + len(tail) > max_rows:
+            head = head[:max(1, max_rows - 1 - len(tail))]
+    cut = len(rows) - len(head) - len(tail)
+    note = "  ... %d more lines cut to fit the pane (detail above; verdict and closing note kept)" % cut
+    return head + [note[:max_cols]] + tail
 
 
 def render_frame():

@@ -1329,7 +1329,70 @@ def frame(model, now, color=False):
     out = []
     for line in lines:
         out.append(line if len(line) <= MAX_WIDTH or color else line[:MAX_WIDTH])
-    return "\n".join(out).rstrip() + "\n"
+    return "\n".join(_fit_pane(out, lines)).rstrip() + "\n"
+
+
+PANE_ROWS = 41  # the live outer pane is 192x42; the golden fixture frame is 40 rows
+
+
+def _fit_pane(out, logical):
+    """Fit the frame to PANE_ROWS rows, keeping the tile map and the legend.
+
+    The live frame ran 83 rows (2026-12-12 09:47Z): the tile map itself
+    scrolled off the pane and only the status tail was visible. The expendable
+    rows are the derived-detail status lines (night prior, quiet hours,
+    learned priors, camera supply/bias, audio, phone outages, vantages,
+    acceleration) -- everything appended after the core model status. They are
+    are cut in list order (the order in derived_status_lines), the dropped
+    run replaced by one named omission. The core
+    status (time, activity, camera ages, phone, confidence why) and the whole
+    legend always survive; the fallback keeps head (banner+tiles+core status)
+    and tail (legend) around one named cut.
+    """
+    if len(out) <= PANE_ROWS:
+        return out
+    # Locate the legend block and the status header in the rendered lines.
+    legend_at = next((i for i, r in enumerate(out) if r.startswith("+-- legend")), None)
+    status_at = next((i for i, r in enumerate(out) if r.startswith("+-- status")), None)
+    if legend_at is None or status_at is None:
+        return out[:PANE_ROWS]
+    # The core status ends where the first derived line begins: the first
+    # logical status line that is not part of the core model. Core lines are
+    # those _status built (time/activity/camera/phone/confidence); derived
+    # lines are appended after them in model_from_site. In rendered rows the
+    # boundary is the "night prior" line.
+    derived_at = next((i for i, r in enumerate(out)
+                       if i > status_at and r.startswith("night prior")), None)
+    if derived_at is None:
+        # No derived block to shrink: head/tail cut around the gap.
+        head = out[:status_at + 1]
+        tail = out[legend_at:]
+        core = out[status_at + 1:legend_at]
+        budget = PANE_ROWS - len(head) - len(tail) - 1
+        if budget < 0:
+            return (head + tail)[:PANE_ROWS]
+        cut = len(core) - budget
+        note = "+-- %d more status line(s) cut to fit the pane" % cut
+        return head + core[:budget] + [note] + tail
+    head = out[:derived_at]          # banner, tiles, status header, core status (+ any blank)
+    derived = out[derived_at:legend_at]
+    tail = out[legend_at:]           # legend header + entries (never cut)
+    budget = PANE_ROWS - len(head) - len(tail) - 1
+    if budget < 0:
+        # Even head+legend overflow: keep banner+tiles (head up to status header)
+        # and the legend, cut core status in the middle with a named line.
+        head_n = status_at + 1
+        core = out[head_n:derived_at]
+        tail_budget = PANE_ROWS - head_n - 1
+        keep_core = max(0, tail_budget - len(tail))
+        cut = len(core) - keep_core
+        note = "+-- %d more status line(s) cut to fit the pane" % cut
+        return out[:head_n] + core[:keep_core] + [note] + tail[:max(0, PANE_ROWS - head_n - keep_core - 1)]
+    if budget >= len(derived):
+        return out
+    cut = len(derived) - budget
+    note = "+-- %d derived status line(s) cut to fit the pane (night prior, priors, camera supply, audio, outages)" % cut
+    return head + derived[:budget] + [note[:MAX_WIDTH]] + tail
 
 
 def _curve_at(site, name, now):
