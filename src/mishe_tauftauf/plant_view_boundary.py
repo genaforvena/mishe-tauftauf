@@ -115,23 +115,51 @@ def _codex_item(kind: str, item) -> str:
     raise ValueError(f'codex item type {what!r} is not decoded')
 
 
-def _collapse_repeated_results(lines: list[str], finished_outputs: set[int]) -> list[str]:
-    """Count identical finished results separated only by tool calls, in display order."""
-    rendered: list[str] = []
-    last_result = None
+def _line_of(text: str) -> str:
+    """A result's own text, without the label and the engine's trailing newline, for deciding a repeat."""
+    for label in TOOL_LABELS:
+        if text.startswith(label):
+            text = text[len(label):]
+            break
+    return text.strip()
+
+
+def _collapse_repeated_results(lines: list[str], finished_outputs: set[int],
+                               call_at: dict[int, str | None]) -> list[str]:
+    """Count repeated finished results of one call.
+
+    With call ids, a call's results are grouped by call, not by adjacency: parallel calls finish out
+    of order and can land between one call's own repeats. Two equal results from different calls (two
+    scans both printing GREEN) are different work, not one result printed twice.
+    A stream with no call ids is rendered serially, so there only an adjacent repeat is counted, as before.
+    """
+    rendered = list(lines)
+    counted: dict[str, tuple[int, int]] = {}  # call id -> (slot, times seen)
+    last_anon = None  # (slot, result text, times seen, index of the previous finished output)
     for index, line in enumerate(lines):
-        if index in finished_outputs:
-            if last_result is not None and last_result[1] == line:
-                position, _, count = last_result
+        if index not in finished_outputs:
+            continue
+        text = _line_of(line)
+        call = call_at.get(index)
+        if call is None:
+            between = lines[last_anon[3] + 1:index] if last_anon else []
+            if (last_anon is not None and last_anon[1] == text
+                    and all(s.startswith('[tool ') and not s.startswith(TOOL_LABELS) for s in between)):
+                slot, _, count, _ = last_anon
                 count += 1
-                rendered[position] = f'{line} (repeated {count} times)'
-                last_result = (position, line, count)
-                continue
-            last_result = (len(rendered), line, 1)
-        elif not line.startswith('[tool ') or line.startswith(TOOL_LABELS):
-            last_result = None
-        rendered.append(line)
-    return rendered
+                rendered[slot] = f'{line} (repeated {count} times)'
+                last_anon = (slot, text, count, index)
+                rendered[index] = ''
+            else:
+                last_anon = (index, text, 1, index)
+        else:
+            slot, count = counted.get(call, (index, 0))
+            count += 1
+            counted[call] = (slot, count)
+            if slot != index:
+                rendered[slot] = f'{line} (repeated {count} times)'
+                rendered[index] = ''
+    return [line for position, line in enumerate(rendered) if line or not lines[position]]
 
 
 def stream_text(text: str) -> str:
@@ -140,6 +168,7 @@ def stream_text(text: str) -> str:
     # Parallel calls can interleave their updates. Older streams without call IDs
     # share the None slot, which preserves their serial rendering.
     pending_outputs: dict[str | None, int] = {}
+    call_of_output: dict[str | None, str | None] = {}  # a finished output's call, so equal results of different calls stay distinct
     finished_outputs: set[int] = set()
     # Pure bookkeeping of the OMP stream, never shown; agent start/end stay visible as the bounds of the run.
     quiet = {'session', 'turn_start', 'turn_end', 'message_start', 'tool_stream_update', 'thinking_level_changed'}
@@ -200,6 +229,7 @@ def stream_text(text: str) -> str:
                     # result. Those updates will share a new slot.
                     pending_outputs.pop(call_id, None)
                     finished_outputs.add(position)
+                    call_of_output[position] = call_id
                 else:
                     pending_outputs[call_id] = position
             elif kind == 'auto_retry_start':
@@ -228,7 +258,7 @@ def stream_text(text: str) -> str:
             out.append('UNKNOWN stream record: ' + str(exc) + '; raw: ' + line)
     if pending:
         out.append('[assistant] ' + pending)
-    return '\n'.join(_collapse_repeated_results(out, finished_outputs)) or '[waiting for stream events]'
+    return '\n'.join(_collapse_repeated_results(out, finished_outputs, call_of_output)) or '[waiting for stream events]'
 
 
 def progress_text(path: Path) -> str:

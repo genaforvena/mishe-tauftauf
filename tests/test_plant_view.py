@@ -429,6 +429,29 @@ def test_a_streamed_result_repeats_by_its_finished_text_not_its_updates(tmp_path
     assert again.count('[tool output]') == 2 and '(repeated' not in again
 
 
+
+def test_parallel_calls_with_equal_output_are_not_counted_as_one_repeat():
+    # wake-pub-1797049103339836830: two parallel scans of different drafts both printed GREEN, and the
+    # collapse hid the second behind "(repeated 2 times)" as if one call had printed twice.
+    from mishe_tauftauf.plant_view_boundary import stream_text
+
+    def start(call_id, command):
+        return {'type': 'tool_execution_start', 'toolCallId': call_id, 'toolName': 'bash', 'args': {'command': command}}
+
+    def end(call_id, body):
+        return {'type': 'tool_execution_end', 'toolCallId': call_id, 'toolName': 'bash',
+                'result': {'content': [{'type': 'text', 'text': body}]}}
+
+    events = [start('a', 'scan draft-a'), start('b', 'scan draft-b'), end('a', 'GREEN'), end('b', 'GREEN')]
+    text = stream_text('\n'.join(json.dumps(e) for e in events))
+    assert text.count('[tool output] GREEN') == 2 and '(repeated' not in text
+    # The same call finishing twice with the same text is still one result printed twice, even with
+    # another parallel call's output in between.
+    events = [start('a', 'scan draft-a'), start('b', 'scan draft-b'), end('a', 'GREEN'), end('b', 'GREEN'), end('a', 'GREEN')]
+    text = stream_text('\n'.join(json.dumps(e) for e in events))
+    assert text.count('[tool output] GREEN') == 2 and '(repeated 2 times)' in text
+
+
 def test_unchanged_panes_print_identical_text_between_refreshes(tmp_path):
     # An identical text is not redrawn; a text that changed every 5 s once filled tmux scrollback until OOM.
     settled_wake(tmp_path)
