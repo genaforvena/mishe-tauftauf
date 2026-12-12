@@ -333,3 +333,34 @@ def test_sparse_hours_do_not_invent_a_usual(tmp_path, monkeypatch):
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).splitlines()[0]
     assert "no usual yet" in line, line
+
+
+def rx_history(now, hours, share, step=300):
+    """Router reads whose 2.4 GHz receive counters arrive `share(t, now)` of frames garbled."""
+    rows, rx = [], {"rx_ok": 0, "rx_crc": 0}
+    t, uptime = now - hours * 3600, 100000.0
+    while t <= now:
+        received = 1000
+        bad = int(received * share(t, now))
+        rx["rx_ok"] += received - bad
+        rx["rx_crc"] += bad
+        rows.append(router_row(t, uptime, dict(rx, tx_ok=100000, tx_fail=100), {"tx_ok": 1000, "tx_fail": 0}))
+        t += step
+        uptime += step
+    return rows
+
+
+def test_a_garbled_hour_is_named_against_its_own_usual(tmp_path, monkeypatch):
+    # ten hours arriving 5% garbled, the last 65 min 30%: the share alone hid this behind a bare number
+    rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.30 if t >= now - 3900 else 0.05)
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "received garbled 30.0% last hour" in line, line
+    assert "much worse than usual" in line and "(usual 5.0%)" in line, line
+
+
+def test_an_ordinary_garbled_hour_says_about_usual(tmp_path, monkeypatch):
+    rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.32)
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert "about usual" in line.split("received garbled")[1], line

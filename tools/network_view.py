@@ -1550,27 +1550,37 @@ def _radio_crc_window(reads, band, lo, hi):
         return None
     return delta_crc, delta_crc + delta_ok, span
 
-def _hour_attempt_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
-    """Share of failed transmit attempts in each completed clock hour, newest first; partial hours skipped.
+def _hour_rates(reads, band, now, window, hours=WIFI_USUAL_HOURS):
+    """A band's share in each completed clock hour, newest first; partial hours skipped.
 
-    Preserve holes as None so an unknown hour cannot join two separate runs. Require coverage
-    across most of each hour and no 15-minute hole between reads (the producer runs every five).
+    ``window`` is the counter pair to read: ``_radio_fail_window`` for failed transmit attempts,
+    ``_radio_crc_window`` for received frames that arrived garbled. Preserve holes as None so an
+    unknown hour cannot join two separate runs. Require coverage across most of each hour and no
+    15-minute hole between reads (the producer runs every five).
     """
     base = int(now // 3600) * 3600
     rates = []
     for hour in range(1, hours + 1):
         hi = base - (hour - 1) * 3600
-        got = _radio_fail_window(reads, band, hi - 3600, hi)
+        got = window(reads, band, hi - 3600, hi)
         samples = [r for r in reads if hi - 3600 <= r["ts"] <= hi
                    and _radio_stats(r, band) is not None]
         covered = (got is not None and got[2] >= 3000
                    and all(b["ts"] - a["ts"] <= 900 for a, b in zip(samples, samples[1:])))
         if covered:
-            fails, sends, _span = got
-            rates.append(100.0 * fails / sends)
+            part, whole, _span = got
+            rates.append(100.0 * part / whole)
         else:
             rates.append(None)
     return rates
+
+
+def _hour_attempt_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
+    return _hour_rates(reads, band, now, _radio_fail_window, hours)
+
+
+def _hour_crc_rates(reads, band, now, hours=WIFI_USUAL_HOURS):
+    return _hour_rates(reads, band, now, _radio_crc_window, hours)
 
 
 def _wifi_severity(rate, usual):
@@ -1692,7 +1702,11 @@ def wifi_quality_line(now=None):
             text += "; received garbled UNKNOWN"
         else:
             crc, received, _span = garbled
-            text += f"; received garbled {100.0 * crc / received:.1f}% last hour"
+            share = 100.0 * crc / received
+            lifetime_rx = 100.0 * stats["rx_crc"] / (stats["rx_crc"] + stats["rx_ok"]) \
+                if stats.get("rx_crc") is not None and stats.get("rx_ok") else None
+            text += f"; received garbled {share:.1f}% last hour"
+            text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
         if isinstance(per, (int, float)):
             text += f"; driver's error rate {per:.1f}%"
             per_seen = True

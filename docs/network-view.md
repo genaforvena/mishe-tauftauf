@@ -526,7 +526,11 @@ also refreshes the cached line; a failed one keeps the older number.
   booted, the share that failed over the last hour (the difference between two recorded counter
   reads, at least 10 minutes apart), the share of received frames that arrived garbled (bad CRC,
   the driver's `Rx with CRC` counter) over the last hour from the same reads (`received garbled
-  N% last hour`, or UNKNOWN when the driver printed no rx counters or a reboot restarted them),
+  N% last hour`, or UNKNOWN when the driver printed no rx counters or a reboot restarted them).
+  The garbled share gets the same usual comparison as the attempts share (the median of the last
+  24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
+  hour reads `worse than usual for at least 3 h (usual 26.4%)` instead of a bare number that
+  looks the same every hour,
   and the driver's own error rate (`driver's error rate N%`, the `PER` the driver prints after
   its fail counter) — then a short trailing line with the highest radio temperature, the caveat
   below and the age of the reading, so no band line overflows the pane. Read from the driver's own
