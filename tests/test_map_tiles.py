@@ -1523,6 +1523,32 @@ def test_learned_day_prior_line_separates_hours_that_can_drive_a_night_guess(tmp
     assert "adopted; 4 hours usable, 2 drive a guess" in line
 
 
+def test_learned_day_prior_line_says_when_the_margin_is_unconfirmed(tmp_path):
+    """A pooled Brier margin that does not survive day clustering is not a shape proof.
+
+    The living room's night gate is adopted on the pooled score, but night hours
+    cluster by date and the paired margin can be insignificant (live 2026-12-12:
+    t -1.26 over 37 dates). The line still reports the adoption; it must also say
+    the margin is unconfirmed, and stay silent when the gate carries no clustered
+    evidence (older artifacts never scored it).
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    gate = {"adopted": True, "heldout_n": 200, "heldout_days": 30,
+            "clustered_mean": -0.0127, "clustered_t": -1.26, "clustered_significant": False}
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {"12": {"heldout_n": 30, "heldout_days": 30,
+                               "beats_hand_set": True, "p_active": 0.9}},
+        "night_gate": gate}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert "adopted; 1 hours usable" in line
+    assert line.endswith("not significant once night hours are clustered by date (t -1.26)")
+    gate.pop("clustered_significant")
+    path.write_text(json.dumps(doc))
+    assert "clustered" not in mt.learned_day_prior_line(site, NOW)
+
+
 def test_learned_day_prior_line_fails_closed(tmp_path):
     """A gate that is not adopted, or missing counts, never credits a learned guess."""
     site, path = _priors_site(tmp_path)

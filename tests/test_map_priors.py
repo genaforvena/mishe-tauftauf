@@ -291,3 +291,30 @@ def test_dates_without_two_training_hours_have_no_heldout_evidence(tmp_path):
     assert night["adopted"] is False
     assert night["heldout_n"] == 0 and night["heldout_days"] == 0
     assert "hand-set" in night["reason"]
+
+
+def test_clustered_margin_is_recorded_and_a_level_win_is_not_significant(tmp_path):
+    # Every night hour is equally active: the per-hour prior is one flat rate, so
+    # its pooled margin over the base rate is a level coincidence, not an hour
+    # shape. Night hours cluster by date, so the margin is scored per date; a
+    # level-only prior must not read as a clustered-significant hour shape.
+    rows = [_row(day, h, 0.9) for day in range(20) for h in (21, 22, 23, 0)]
+    out = _build(tmp_path, rows)
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["adopted"] is True
+    # The learned and base predictions coincide here, so every paired difference
+    # is 0: the mean is recorded, the spread is 0 and no t can claim a win.
+    assert night["clustered_mean"] == 0.0 and night["clustered_se"] == 0.0
+    assert night["clustered_t"] is None
+    assert night["clustered_significant"] is False
+
+
+def test_clustered_margin_reads_significant_for_a_real_hour_shape(tmp_path):
+    rows = []
+    for day in range(20):
+        rows += [_row(day, 21, 0.9), _row(day, 22, 0.9),
+                 _row(day, 23, 0.001), _row(day, 0, 0.001)]
+    out = _build(tmp_path, rows)
+    night = out["rooms"]["bedroom"]["night_gate"]
+    assert night["clustered_mean"] < 0
+    assert night["clustered_significant"] is True

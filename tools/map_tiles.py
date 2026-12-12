@@ -2034,6 +2034,24 @@ def _night_unavailable_share(doc):
     return ", %d%% of camera-night hours unavailable" % round(100 * lost / total)
 
 
+def _clustered_clause(gate):
+    """Say when a night-gate Brier margin does not survive day clustering, or "".
+
+    Night hours are not independent rows: each UTC date contributes a cluster, and a
+    pooled Brier margin can be carried by a few high-residual days. The learner
+    scores the paired per-hour difference per date and records the t of those date
+    means (``clustered_t``, one-sided toward the learned prior). A margin that is not
+    significant is still named as a win, but the reader is told it is unconfirmed;
+    a gate without the field keeps the older wording, since its margin was never
+    clustered.
+    """
+    if not isinstance(gate, dict) or gate.get("clustered_significant") is not False:
+        return ""
+    t = gate.get("clustered_t")
+    return (", but the margin is not significant once night hours are clustered by date"
+            " (t %s)" % ("UNKNOWN" if not _num(t) else "%.2f" % t))
+
+
 def learned_prior_brier_line(site, now):
     """Name the held-out accuracy gate the count line cannot fit; fail closed.
 
@@ -2075,7 +2093,7 @@ def learned_prior_brier_line(site, now):
                 "not the base rate: level, not hour shape" % (prefix, learned, hand, base))
     if _num(base):
         return ("%s: %.3f vs hand-set %.3f, night base %.3f — beats both on held-out "
-                "night hours" % (prefix, learned, hand, base))
+                "night hours%s" % (prefix, learned, hand, base, _clustered_clause(night)))
     return ("%s: %.3f vs hand-set %.3f — learned more accurate on held-out night hours"
             % (prefix, learned, hand))
 
@@ -2144,9 +2162,9 @@ def learned_day_prior_line(site, now):
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (held-out hour/day counts missing)"
     return ("%s: adopted; %d hours usable, %d drive a guess "
-            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)"
+            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)%s"
             % (prefix, usable, driving, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
-               aggregate, aggregate_days))
+               aggregate, aggregate_days, _clustered_clause(gate)))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly

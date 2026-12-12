@@ -255,6 +255,28 @@ def _learn_room(series, now):
         night_doc["reason"] = (
             "learned hour prior beats hand-set %.1f and the night base rate on held-out night hours"
             % HAND_NIGHT)
+    # A pooled Brier margin can be carried by a few high-residual days, and night
+    # hours are not independent rows: each date contributes a cluster. Score the
+    # paired per-hour difference (learned minus base, both from the same fold)
+    # averaged per date, then a one-sample t of those date means. The sign-flip
+    # permutation is exact for small date counts; t is reported because it is
+    # the number a reader can recompute. The margin is "significant" only when
+    # the clustered mean is on the learned side and |t| clears 2.
+    pairs_by_day = {}
+    for t, pred, base, y in held:
+        pairs_by_day.setdefault(t.date(), []).append((pred - y) ** 2 - (base - y) ** 2)
+    day_means = [sum(v) / len(v) for _, v in sorted(pairs_by_day.items())]
+    if len(day_means) >= 2:
+        clustered_mean = sum(day_means) / len(day_means)
+        clustered_se = statistics.stdev(day_means) / len(day_means) ** 0.5
+        # Every date agreeing exactly (se 0) is perfect separation, not a missing
+        # number: the mean itself is the evidence and the sign decides the side.
+        clustered_t = clustered_mean / clustered_se if clustered_se else None
+        night_doc.update(clustered_mean=round(clustered_mean, 4),
+                         clustered_se=round(clustered_se, 4),
+                         clustered_t=round(clustered_t, 2) if clustered_t is not None else None,
+                         clustered_significant=bool(
+                             clustered_mean < 0 and (clustered_t is None or abs(clustered_t) >= 2)))
     return room, night_doc, stats
 
 
