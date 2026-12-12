@@ -468,6 +468,21 @@ blocked (0.257), and 47 ended rows that never settled (44 `unknown`, 2 `failed`,
 older. A rule that read the pooled 0.257, or a role's lifetime 0.0, as a stable skip rate would be reading a composition that has already changed,
 and a rule that read only the recent 1.0 would be reading five wakes. No rule: the recent deep population is too small, and the only near-zero
 per-role rates are old rows of roles whose recent wakes are all productive.
+Re-read 2026-12-12 21:03Z on the whole ledger (15,298 starts), settled ends only
+(`SITE_HOME/work/system1-wake-20261212-2051-runs.py`): run 2 is 167 of 452 changed or blocked (0.37),
+run 3 48 of 154 (0.31), run 4-5 6,769 of 13,881 (0.49) and run 6+ 19 of 74 (0.26). The pooled
+same-dossier rate (0.34 over 800) is below the different-dossier rate (0.49 over 13,762), but the
+rate does not fall with the run, so a run-length skip is still not supported. The one sharp split
+the ledger does show is not a dossier rule: a same-dossier wake whose role's previous wake
+yielded `verified` changes or blocks 55 of 462 times (0.12), against 2,148 of 6,903 (0.31) for a
+verified-preceding wake whose dossier differs. The `verified` predecessor is the discriminator:
+after a `changed` wake the next wake changes 0.66, after `blocked` 0.75. Splitting the verified
+same-dossier group by idle gap does not find a dead band: under 2 h it is 34 of 287 (0.12) and
+2-6 h 21 of 175 (0.12), but only 13 different-dossier wakes followed a verified one 6-12 h later
+(6 changed, 0.46), so the long-gap side is too small to read.
+`same_dossier_as_last` already requires that `verified` predecessor, so this is the existing
+System 0 verdict's measured value, not a new rule: it is a third of the base rate, and still not
+near zero.
 
 Any future live gate needs three escapes: force a wake if a role has had none for more than 3 hours; a human DM or a RED signal always wakes; the gate
 disables itself if the changed-rate among wakes still running falls below the ungated baseline. Wake dispatch is high-impact, so a gate also needs a
