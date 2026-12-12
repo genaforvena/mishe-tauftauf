@@ -227,6 +227,21 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/fleet_budget\.py\Z")),
     ("ordinary", re.compile(r"^rust/mishe-role-view/src/main\.rs\Z")),
     ("delivery-path", re.compile(r"^src/mishe_tauftauf/page_paths_text\.py\Z")),
+    # Two exact files from the 2026-12-12 replay (508 decided rows over 434 paths):
+    #   src/mishe_tauftauf/retention_text.py: 3 unanimous `ordinary` model answers,
+    #     1 newly settled, 0 disagreements, 0 System 0 flips. A pure text-boundary
+    #     decoder (basenames, protected-name checks) beside the already-ruled
+    #     wall_text.py; site_retention.py acts on its answers and keeps the risk.
+    #   tools/fleet_view.py: 3 unanimous `ordinary` answers, 2 newly settled,
+    #     0 disagreements, 0 flips. A read-only terminal view over sibling plants'
+    #     mirrored budgets; it writes nothing and touches no router, guard, pin
+    #     or wake state, like the already-ruled fleet_budget.py it displays.
+    # Exact files, not families: a mixed path set with dispatch or delivery code
+    # still escalates. The replay's other candidates stay with the model:
+    # commit_risk.py and ci.yml carry escape refusals / below-threshold conflicts
+    # and non-additive diffs, and Cargo.lock settles nothing prospectively.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/retention_text\.py\Z")),
+    ("ordinary", re.compile(r"^tools/fleet_view\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

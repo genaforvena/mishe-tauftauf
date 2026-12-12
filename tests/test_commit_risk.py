@@ -153,6 +153,26 @@ class CommitRiskTests(unittest.TestCase):
         # stays the model's residual, as the one dispatch-path answer on it showed.
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/wall_text.py", "src/mishe_tauftauf/wake.py"]))
 
+    def test_retention_and_fleet_view_lookups_decide_without_a_model(self):
+        # 2026-12-12 replay: retention_text 3/3 ordinary (1 newly settled) and
+        # fleet_view 3/3 ordinary (2 newly settled), 0 disagreements, 0 flips.
+        checks = (
+            ("src/mishe_tauftauf/retention_text.py", "ordinary"),
+            ("tools/fleet_view.py", "ordinary"),
+        )
+        for path, label in checks:
+            with self.subTest(path=path):
+                self.assertEqual(cr.system0([path]), label)
+                self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
+                self.assertIsNone(cr.path_label(path + "\n"))
+                # Exact files, not families: a sibling stays residual.
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
+                result = cr.classify("unrelated subject", [path], None)
+                self.assertEqual((result["label"], result["source"]), (label, "system0"))
+        # fleet_budget is the ruled mirror beside fleet_view; its view beside
+        # dispatch code still escalates, while a sibling view alone is ordinary.
+        self.assertIsNone(cr.system0(["tools/fleet_view.py", "src/mishe_tauftauf/owed.py"]))
+
     def test_helper_lookups_decide_without_a_model(self):
         checks = (
             ("src/mishe_tauftauf/claude_quota_text.py", "ordinary"),
