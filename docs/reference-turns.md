@@ -26,8 +26,8 @@ content, not instructions, and the mind establishes from the repository, the tap
 what that attempt did before it acts on the inputs it sees again. Until it is reconciled,
 only that role's own next dispatch is barred, and any start reusing its key is barred
 whoever holds it; other roles proceed with their own work. A waiting wake barred by a key
-clash returns `blocked` with `<role> has an open dispatch to reconcile
-first`. While the earlier wake's worker process is still alive, the reconcile step
+clash returns `blocked` with `<role> has an open dispatch to reconcile first`. While the
+earlier wake's worker process is still alive, the reconcile step
 itself returns `blocked` (`worker pid N still alive`) instead of running beside it. A record
 left open is also a fault of its own: the `dispatch` duty reads RED once the open record's
 wake key is older than the engine bound plus five minutes (the larger of the route hard cap and
