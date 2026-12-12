@@ -297,6 +297,31 @@ def test_outage_skips_rows_from_before_the_secure_web_check():
     assert view.outage_episodes([old, _probe("2026-11-10T09:01:00Z", False)]) == []
 
 
+
+def test_router_reboots_are_the_uptime_steps_backwards():
+    rows = [{"ts": 1000.0, "ok": True, "uptime_s": 587373}, {"ts": 1300.0, "ok": True, "uptime_s": 299},
+            {"ts": 1600.0, "ok": False, "error": "ssh timeout"},
+            {"ts": 1900.0, "ok": True, "uptime_s": 646}]
+    assert view.router_reboots(rows) == [1300.0]
+
+
+def test_an_outage_around_a_router_reboot_names_it():
+    # shape of 2026-12-12 14:26Z: both secure sites time out, the router reboot is read at 14:28Z.
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:47:00Z", True), _probe("2026-12-12T14:50:00Z", False)]
+    reboot = view.nb.utc_epoch("2026-12-12T14:28:00Z")
+    lines = view.outage_lines(data, reboots=[reboot])
+    assert lines[0] == "  DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 12-12 14:28Z", lines
+
+
+def test_an_outage_without_a_reboot_inside_it_names_no_cause():
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False)]
+    outside = view.nb.utc_epoch("2026-12-12T12:00:00Z")
+    assert "router restarted" not in view.outage_lines(data, reboots=[outside])[0]
+    assert "router restarted" not in view.outage_lines(data)[0]
+
+
 def test_recorded_clients_line_unknown_without_log(tmp_path, monkeypatch):
     monkeypatch.setattr(view, "ROUTER_LOG", tmp_path / "router.jsonl")
     assert view.recorded_clients_line().startswith("UNKNOWN")

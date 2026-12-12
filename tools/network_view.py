@@ -385,10 +385,34 @@ def covered(seconds):
     return f"{seconds / 86400:.1f} days"
 
 
-def outage_lines(data, paused=None):
+ROUTER_POLL_S = 300  # the router producer runs every 5 min: a reboot shows in the first read after it
+
+
+def router_reboots(rows_=None):
+    """Epoch times when the router restarted, from its recorded uptime going backwards, oldest first.
+
+    A read whose uptime is lower than the previous good read's means the router rebooted between
+    the two (the same reset the counter windows handle). The reads are 5 minutes apart, so each
+    stamp is the later read's time: a lower bound of when the router came back.
+    """
+    rows_ = router_rows() if rows_ is None else rows_
+    out, prev = [], None
+    for r in rows_:
+        uptime = r.get("uptime_s")
+        if not r.get("ok") or not isinstance(uptime, (int, float)):
+            continue
+        if prev is not None and uptime < prev:
+            out.append(r["ts"])
+        prev = uptime
+    return out
+
+
+def outage_lines(data, paused=None, reboots=None):
     """The outage list for the window: when the home internet was DOWN in the probes we hold.
 
     `paused(a, b)` names a containment pause that explains a silence (see containment_pause).
+    `reboots` are the router restart times (see router_reboots); a reboot inside an episode is
+    named on its line, because "the router restarted" is the cause a reader looks for first.
     """
     seen = [r for r in data if "internet" in r and r.get("at")]
     if not seen:
@@ -402,17 +426,25 @@ def outage_lines(data, paused=None):
     gaps = probe_gaps(seen, paused)
     if not episodes and not gaps:
         return [f"  none {span}"]
+    reboots = [b for b in (reboots or []) if b]
     timed = []
     for start, end in episodes:
+        a = nb.utc_epoch(start)
+        by = nb.utc_epoch(end) if end is not None else nb.utc_epoch(last)
+        # A restart explains an episode when it happened inside it; the read that shows it comes
+        # up to one poll later than the reboot itself, so the window is widened by that poll.
+        inside = [b for b in reboots if a is not None and by is not None and a <= b <= by + ROUTER_POLL_S]
+        why = (f"; router restarted at {at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(inside[0])))}"
+               if inside else "")
         if end is None:
-            timed.append((nb.utc_epoch(start), f"  DOWN since {at_short(start)}, still down at the last probe"))
+            timed.append((a, f"  DOWN since {at_short(start)}, still down at the last probe{why}"))
         else:
             # always dated: a same-day clock range without the date reads as today's outage
             same_day = at_short(start)[:5] == at_short(end)[:5]
             when = (f"{at_short(start)} to {end[11:16]}Z" if same_day
                     else f"{at_short(start)} to {at_short(end)}")
-            mins = (nb.utc_epoch(end) - nb.utc_epoch(start)) / 60
-            timed.append((nb.utc_epoch(start), f"  DOWN {when} ({mins:.0f} min)"))
+            mins = (by - a) / 60
+            timed.append((a, f"  DOWN {when} ({mins:.0f} min){why}"))
     timed.extend(gaps)
     out = [line for _, line in sorted(timed, key=lambda item: item[0] or 0)]
     return out + [f"  ({span})"]
@@ -3036,7 +3068,7 @@ def draw():
                + "   (router eth0 ping, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
-    out.extend(outage_lines(data, containment_pause))
+    out.extend(outage_lines(data, containment_pause, router_reboots()))
     # A long device name or several weak clients must not wrap the row and push the frame's header
     # off the pane; wifi_pane_rows moves the overflow to an indented continuation row.
     wifi_note = f"   (read-only; weak below {WEAK_WIFI_DBM} dBm; names recorded)"
