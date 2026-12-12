@@ -52,8 +52,10 @@ _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
 _transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None}
 TRANSFER_EVERY_S = 900  # one bounded pair per quarter hour: two 1 MB downloads, never a loop
 TRANSFER_MAX_AGE_S = 3600  # a reading older than this is named with its age, never as "now"
+TRANSFER_DOWN_EVERY_S = 180  # during a DOWN verdict a fresh pair is forced at most this often, not every redraw
 TRANSFER_BYTES = 1_000_000
 TRANSFER_COLLAPSE_RATIO = 4  # the tunnel this many times slower than the direct path is a collapse
+_transfer_down = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None, "tunnel": None, "direct": None, "clause": None}
 WEAK_WIFI_DBM = -75
 WEAK_WIFI_NAMES = 3      # at most this many weak devices are named on the WI-FI line
 REPO = Path(__file__).resolve().parent.parent
@@ -2850,38 +2852,86 @@ def transfer_text(tunnel, direct):
     return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown}x slower{verdict}"
 
 
-def transfer_line(now=None, text_fn=None):
+def _run_transfer(text_fn):
+    """One bounded transfer pair read from the router, or (None, None) when the read itself failed."""
+    try:
+        if text_fn is None:
+            r = subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", TRANSFER_CMD],
+                capture_output=True, text=True, timeout=60)
+            text = r.stdout
+        else:
+            text = text_fn(TRANSFER_CMD)
+        return transfer_rates(text)
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+
+
+def _store_transfer(store, tunnel, direct, now):
+    """Record one transfer attempt in `store`: a measured pair becomes its text, a total failure only marks it."""
+    if tunnel is None and direct is None:
+        store["failed_at"] = now
+    else:
+        store["text"], store["read_at"], store["failed_at"] = transfer_text(tunnel, direct), now, None
+
+
+def down_check_clause(tunnel, direct):
+    """Plain words for one transfer pair measured while the verdict is DOWN.
+
+    Only a measured per-path result names a leg: a direct download that arrived beside a tunnel
+    download that did not is the tunnel leg not answering, and the mirror image is the direct
+    WAN leg. Both paths measured names no leg (a collapse ratio is already in the line's text),
+    and neither measured cannot tell tunnel from ISP — failed or short reads are None, never zero.
+    """
+    if tunnel is not None and direct is not None:
+        return (f"tunnel {tunnel:.2f} MB/s, direct {direct:.1f} MB/s both measured,"
+                " so this check alone does not name a leg")
+    if direct is not None:
+        return f"direct {direct:.1f} MB/s measured, tunnel UNKNOWN, so the tunnel leg is the one not answering"
+    if tunnel is not None:
+        return f"tunnel {tunnel:.2f} MB/s measured, direct UNKNOWN, so the direct WAN leg is the one not answering"
+    return "neither path measured, so this check cannot tell tunnel from ISP"
+
+
+def transfer_line(now=None, text_fn=None, down=False):
     """TUNNEL TRANSFER: one bounded 1 MB download each way, cached for TRANSFER_EVERY_S.
 
     Read-only on the router. `text_fn` runs the ssh read (injected in tests). The age is that of
     the last measured reading; a failed retry keeps the older number but marks it FAILED, so a dead
     probe never looks like a fresh calm rate, and the cache keeps a failed read too so a dead ssh
     path is not retried every redraw.
+
+    While `verdict` is DOWN the quarter-hour cache cannot tell tunnel from ISP in the moment, so
+    a fresh bounded pair is forced at most every TRANSFER_DOWN_EVERY_S (`_transfer_down` keeps
+    that attempt's own clause apart from the cached line, and a measured pair also refreshes the
+    cached line). A DOWN clause names a leg only from measured per-path results (see
+    `down_check_clause`); an unmeasured pair says it cannot tell.
     """
     now = time.time() if now is None else now
-    if now - _transfer["at"] >= TRANSFER_EVERY_S:
+    if down and now - _transfer_down["at"] >= TRANSFER_DOWN_EVERY_S:
+        _transfer_down["at"] = now
+        tunnel, direct = _run_transfer(text_fn)
+        _store_transfer(_transfer_down, tunnel, direct, now)
+        _transfer_down["tunnel"], _transfer_down["direct"] = tunnel, direct
+        _transfer_down["clause"] = down_check_clause(tunnel, direct)
+        if tunnel is not None or direct is not None:
+            _transfer["at"] = now
+            _store_transfer(_transfer, tunnel, direct, now)
+    elif not down and now - _transfer["at"] >= TRANSFER_EVERY_S:
         _transfer["at"] = now
-        try:
-            if text_fn is None:
-                r = subprocess.run(
-                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "router", TRANSFER_CMD],
-                    capture_output=True, text=True, timeout=60)
-                text = r.stdout
-            else:
-                text = text_fn(TRANSFER_CMD)
-            tunnel, direct = transfer_rates(text)
-        except (OSError, subprocess.SubprocessError):
-            tunnel, direct = None, None
-        if tunnel is None and direct is None:
-            _transfer["failed_at"] = now
-        else:
-            _transfer["text"], _transfer["read_at"], _transfer["failed_at"] = transfer_text(tunnel, direct), now, None
+        tunnel, direct = _run_transfer(text_fn)
+        _store_transfer(_transfer, tunnel, direct, now)
     if _transfer["text"] is None:
-        return "UNKNOWN (no transfer measured)"
-    age_s = now - _transfer["read_at"]
-    failed = "  FAILED RETRY" if _transfer.get("failed_at") is not None else ""
-    stale = "  STALE" if age_s > TRANSFER_MAX_AGE_S else ""
-    return f"{_transfer['text']} ({int(age_s)} s ago){failed}{stale}"
+        base = "UNKNOWN (no transfer measured)"
+    else:
+        age_s = now - _transfer["read_at"]
+        failed = "  FAILED RETRY" if _transfer.get("failed_at") is not None else ""
+        stale = "  STALE" if age_s > TRANSFER_MAX_AGE_S else ""
+        base = f"{_transfer['text']} ({int(age_s)} s ago){failed}{stale}"
+    if down and _transfer_down.get("clause"):
+        down_age = int(now - _transfer_down["at"])
+        base += f"; during DOWN checked {down_age} s ago: {_transfer_down['clause']}"
+    return base
 
 SINGBOX_LOG = SITE / "analysis" / "router-singbox-stream.log"
 SINGBOX_STATUS = SITE / "analysis" / "router-singbox-stream.status.json"
@@ -3169,7 +3219,7 @@ def draw():
     out.append(dns_line(data))
     out.append(host_busy_line(data))
     out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
-    out.append("  TUNNEL TRANSFER  " + transfer_line() + "   (read-only; 1 MB each way)")
+    out.append("  TUNNEL TRANSFER  " + transfer_line(down=verdict(last, a).startswith("DOWN")) + "   (read-only; 1 MB each way)")
     # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
     slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
     out.append("  SLOW SINCE    " + slow_rows[0])

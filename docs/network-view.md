@@ -144,7 +144,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   tunnel carries little data. `COLLAPSE` appears when the tunnel is at least four times slower
   than the direct path. A failed read is never a rate: a failed retry keeps the last number but
   marks it `FAILED RETRY` with the age of the last good read, and a reading older than an hour is
-  `STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero.
+`STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero. While the
+`HOME INTERNET` verdict is DOWN the 15-minute cache cannot tell tunnel from ISP in the moment, so a
+fresh bounded pair is forced at most every 3 min and the line appends `during DOWN checked N s ago:`
+plus what that pair measured: a direct download beside a missing tunnel download names the tunnel
+leg as the one not answering (and the mirror image names the direct WAN leg), both paths measured
+names no leg, and neither measured says the check cannot tell tunnel from ISP. A measured DOWN pair
+also refreshes the cached line; a failed one keeps the older number.
 - `PAPERVPN END`: the newest round-trip time from the router to the PaperVPN endpoint, per
   endpoint address, from `network/endpoint-rtt.jsonl` (one row per probe: `at`, `target`,
   `from`, `avg_ms`, `loss`, `packets`). Each address shows its average, loss and age; an address

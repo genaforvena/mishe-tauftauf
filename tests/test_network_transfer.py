@@ -64,6 +64,7 @@ def test_one_missing_path_is_named():
 
 def _reset():
     view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None)
+    view._transfer_down.update(at=0.0, text=None, read_at=0.0, failed_at=None, tunnel=None, direct=None, clause=None)
 
 
 def test_failed_read_is_cached_and_not_retried():
@@ -101,3 +102,60 @@ def test_reading_goes_stale_after_the_max_age():
 
     line = view.transfer_line(NOW + view.TRANSFER_MAX_AGE_S + 1, text_fn=boom)
     assert "STALE" in line and "FAILED RETRY" in line and "COLLAPSE" in line
+
+
+def test_down_forces_fresh_check_inside_the_quarter_hour():
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=500_000, direct=20_000_000)
+
+    view.transfer_line(NOW, text_fn=read)
+    line = view.transfer_line(NOW + 60, text_fn=read, down=True)
+    assert len(calls) == 2  # DOWN forced a fresh pair well inside TRANSFER_EVERY_S
+    assert "during DOWN checked 0 s ago" in line
+
+
+def test_down_check_is_bounded_not_per_redraw():
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=None, direct=20_000_000)
+
+    view.transfer_line(NOW, text_fn=read, down=True)
+    view.transfer_line(NOW + 60, text_fn=read, down=True)
+    assert len(calls) == 1  # the 180 s DOWN cadence still bounds the reads
+    line = view.transfer_line(NOW + view.TRANSFER_DOWN_EVERY_S + 1, text_fn=read, down=True)
+    assert len(calls) == 2
+    assert "tunnel leg is the one not answering" in line
+
+
+def test_down_clause_names_only_what_was_measured():
+    assert "tunnel leg is the one not answering" in view.down_check_clause(None, 20.0)
+    assert "direct WAN leg is the one not answering" in view.down_check_clause(0.5, None)
+    assert "does not name a leg" in view.down_check_clause(0.5, 20.0)
+    assert "cannot tell tunnel from ISP" in view.down_check_clause(None, None)
+
+
+def test_down_check_with_nothing_measured_says_it_cannot_tell():
+    _reset()
+
+    def boom(cmd):
+        raise OSError("ssh down")
+
+    line = view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000))
+    assert "UNKNOWN" not in line.split(";")[0]
+    line = view.transfer_line(NOW + 60, text_fn=boom, down=True)
+    assert "cannot tell tunnel from ISP" in line
+    assert line.startswith("tunnel 0.50 MB/s")  # the cached number is kept, not replaced by a failure
+
+
+def test_down_clause_disappears_when_not_down():
+    _reset()
+    view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=None, direct=20_000_000), down=True)
+    line = view.transfer_line(NOW + 60, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000))
+    assert "during DOWN" not in line
