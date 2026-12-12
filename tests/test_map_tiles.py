@@ -1644,8 +1644,8 @@ def _supply_site(tmp_path, hours, bedroom=(10, 4), living=(10, 0), bedroom_night
 def test_camera_supply_names_a_standing_bedroom_gap(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 8), living=(10, 0))
     line = mt.camera_supply_line(site, NOW)
-    assert "bedroom (day) captured 52 of 260 frames (20%)" in line
-    assert "bedroom (night) captured 44 of 220 frames (20%)" in line
+    assert "bedroom (day) captured 52 of 260 recorded attempts (20%)" in line
+    assert "bedroom (night) captured 44 of 220 recorded attempts (20%)" in line
     assert "standing gap, not one failed attempt" in line
     assert "living room (day) 100%" in line
     assert "48 hours read" in line
@@ -1682,6 +1682,7 @@ def test_camera_supply_quiet_when_every_room_delivers(tmp_path):
     line = mt.camera_supply_line(site, NOW)
     assert "bedroom (day) 100%, bedroom (night) 100%" in line
     assert "living room (day) 100%, living room (night) 100%" in line
+    assert "of recorded capture attempts" in line
     assert "standing gap" not in line
 
 

@@ -2034,9 +2034,9 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
                 label, cap, exp, pct, _lost_text(lost_un, lost_bl))
                 for label, pct, cap, exp, lost_un, lost_bl in short))
     if not gaps:
-        return "%s: %s of expected frames; every room above the %d%% threshold%s%s" % (
+        return "%s: %s of recorded capture attempts; every room above the %d%% threshold%s%s" % (
             prefix, ", ".join(parts), CAMERA_SUPPLY_GAP_PCT, coverage, short_text)
-    named = "; ".join("%s captured %d of %d frames (%d%%)%s" % (
+    named = "; ".join("%s captured %d of %d recorded attempts (%d%%)%s" % (
         label, cap, exp, pct, _lost_text(lost_un, lost_bl))
         for label, pct, cap, exp, lost_un, lost_bl in gaps)
     return "%s: %s — a standing gap, not one failed attempt; %s%s%s" % (
