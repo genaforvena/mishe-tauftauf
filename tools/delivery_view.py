@@ -100,6 +100,16 @@ def quiet_poll_s(record: dict) -> float:
     value = record.get("quiet_poll_s")
     return value if type(value) in (int, float) and value > 0 else FENCE_HOLD_S
 
+
+def effective_patience_s(record: dict) -> float:
+    """Patience this fence actually used: 0 when the poll was skipped at >=3 holders
+    (``lock_wait.quiet_poll_skipped``, 2026-12-12), else ``quiet_poll_s``. A skipped
+    fence that drains in 60 s is a hold-wait, not a polled gap."""
+    lock_wait = record.get("lock_wait")
+    if isinstance(lock_wait, dict) and lock_wait.get("quiet_poll_skipped") is True:
+        return 0.0
+    return quiet_poll_s(record)
+
 RECENT_N = 10
 """How many newest delivered promotions get a stage mean beside the window's mean.
 
@@ -228,7 +238,7 @@ def fence_modes(delivered: list[dict]) -> dict[str, list[float]]:
             continue
         if seconds < FENCE_QUIET_S:
             out["quiet"].append(seconds)
-        elif seconds < quiet_poll_s(record):
+        elif seconds < effective_patience_s(record):
             out["polled"].append(seconds)
         else:
             out["hold"].append(seconds)
@@ -252,7 +262,7 @@ def poll_wake_starts(delivered: list[dict], starts: list[float],
             seconds = stages(record)["wake_wait_s"]
             if seconds is None:
                 continue
-            patience = quiet_poll_s(record)
+            patience = effective_patience_s(record)
             if seconds < patience:
                 continue
             ws, ac = record.get("waiting_since"), record.get("activation_started_at")
@@ -325,13 +335,13 @@ def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str,
     distinct: list[int] = []
     for rec in delivered:
         fence = stages(rec)["wake_wait_s"]
-        if fence is None or fence < quiet_poll_s(rec):
+        if fence is None or fence < effective_patience_s(rec):
             continue
         ws, ac = rec.get("waiting_since"), rec.get("activation_started_at")
         if not (isinstance(ws, (int, float)) and isinstance(ac, (int, float)) and ac > ws):
             continue
         holders: set[str] = set()
-        poll_end = ws + quiet_poll_s(rec)
+        poll_end = ws + effective_patience_s(rec)
         for wake, role, key, a, b in spans:
             overlap = min(ac, b) - max(ws, a)
             if overlap <= 0:
@@ -386,12 +396,12 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
     unmeasured = 0
     for rec in delivered:
         fence = stages(rec)["wake_wait_s"]
-        if fence is None or fence < quiet_poll_s(rec):
+        if fence is None or fence < effective_patience_s(rec):
             continue
         ws, ac = rec.get("waiting_since"), rec.get("activation_started_at")
         if not (isinstance(ws, (int, float)) and isinstance(ac, (int, float)) and ac > ws):
             continue
-        patience = quiet_poll_s(rec)
+        patience = effective_patience_s(rec)
         poll_end = ws + patience
         rows: list[dict] = []
         for wake, role, key, a, b in spans:
@@ -1060,7 +1070,7 @@ def render(home: Path, repo: Path, window_s: float, now: float, *, max_rows: int
                 fence = stages(rec)["wake_wait_s"]
                 if fence is None:
                     continue
-                patience = quiet_poll_s(rec)
+                patience = effective_patience_s(rec)
                 if fence < patience:
                     continue
                 ws, ac = rec.get("waiting_since"), rec.get("activation_started_at")

@@ -174,6 +174,19 @@ def test_fence_modes_use_each_records_patience_not_one_constant():
     assert modes == {"quiet": [], "polled": [119.0, 590.0], "hold": [120.0]}
 
 
+def test_fence_modes_treat_a_skipped_poll_as_a_hold_wait():
+    # 2026-12-12: at >=3 holders the poll is skipped, so a 60 s drain is a
+    # hold-wait, not a polled gap; a sub-second fence still reads quiet.
+    skipped = {"lock_wait": {"quiet_poll_skipped": True, "quiet_poll_skip_holders": 5}}
+    modes = view.fence_modes([
+        record(quiet_poll_s=120, waiting_since=2000.0, activation_started_at=2060.0, **skipped),
+        record(quiet_poll_s=120, waiting_since=3000.0, activation_started_at=3120.0),
+    ])
+    assert modes == {"quiet": [], "polled": [], "hold": [60.0, 120.0]}
+    assert view.effective_patience_s(record(quiet_poll_s=120, **skipped)) == 0.0
+    assert view.effective_patience_s(record(quiet_poll_s=120)) == 120.0
+
+
 def test_legacy_unknown_recovery_keeps_its_reason_and_stage_unknown(monkeypatch, tmp_path):
     rolled = record(phase="UNKNOWN", delivered_at=None, reviewed_at=None,
                     failure="functional probe failed: old consumer invocations remain",

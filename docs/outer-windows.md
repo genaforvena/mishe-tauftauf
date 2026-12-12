@@ -68,7 +68,9 @@ the path. It excludes `delivery-busy` admission refusals, which never acquired t
 Look for an UNKNOWN record inside the gap before blaming a failed attempt.
 The `waiting for wakes (fence)` row is broken out below into quiet gaps (under a second),
 polled fences where the gap fell inside the quiet poll, and hold-waits that wait for a
-running wake to release the shared dispatch lock. The overlap, wake-start and
+running wake to release the shared dispatch lock. A fence whose poll was skipped
+because three or more wakes held the lock at the first refusal counts as a
+hold-wait however short its drain was, not as a polled gap. The overlap, wake-start and
 holder-attribution lines divide those hold-waits by which wakes held the lock. The `holder end`
 line splits the same overlap by how each holder ended: `yielded`, `timeout`, or the recorded
 outcome verbatim, with `UNKNOWN` where the ledger has none. A fence the routing ledger cannot
