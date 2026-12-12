@@ -3181,14 +3181,38 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     if cut:
         note = "  ... %d line(s) cut to fit the pane: %s" % (
             len(cut), ", ".join(_cut_label(r) for r in cut))
-        groups.insert(max(0, len(groups) - 1), [note, [note[:max_cols]]])
+        # The note takes a row, so one more goes: the ranks and the fallback
+        # above stopped at exactly max_rows, and a bare insert pushed the last
+        # row -- the closing note, or the note itself when a queue of wrapped
+        # sections left nothing cuttable -- off the end of the pane.
+        def spare(r):
+            # The header, the verdict, the Wi-Fi block, EXIT NODE and the
+            # closing note are the frame's contract; everything else goes.
+            return not r.strip() or r.startswith(
+                ("MISHE NETWORK", "  HOME INTERNET", "  WI-FI ", "  EXIT NODE", "  note: "))
+        while rows_left() >= max_rows and len(groups) > 4:
+            src = drop(lambda r: not spare(r) and not r.startswith(" " * 16))
+            if src is None:
+                src = drop(lambda r: not spare(r))
+            if src is None:
+                break
+            cut.append(src)
+        # Before the closing note, not before the last group.
+        at = next((i for i in range(len(groups) - 1, 0, -1)
+                   if groups[i][0] == "" and i + 1 < len(groups)), len(groups) - 1)
+        groups.insert(at, [note, [note[:max_cols]]])
     # Collapse consecutive blanks; no content lost, no note needed.
     collapsed = []
     for r in flat():
         if r == "" and collapsed and collapsed[-1] == "":
             continue
         collapsed.append(r)
-    return collapsed[:max_rows]
+    out = collapsed[:max_rows]
+    if out and collapsed[-1] not in out:
+        # Last resort: protected rows alone filled the pane, so the slice cut
+        # the closing note. It is the pane's contract; it takes the last row.
+        out[-1] = collapsed[-1]
+    return out
 
 
 def render_frame():

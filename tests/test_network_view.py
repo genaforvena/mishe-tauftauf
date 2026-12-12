@@ -1969,3 +1969,16 @@ def test_fit_pane_cuts_a_section_with_its_wrapped_rows():
             assert "TCP RETRANS" in seen, fitted
         if r.startswith(" " * 16) and "and more" in r:
             assert "HOST GUARD" in seen, fitted
+
+
+def test_fit_pane_keeps_the_closing_note_under_the_cut_name():
+    # Live 2026-12-12: a long queue of wrapped sections filled the pane and
+    # the cut note, inserted before the last group, took the closing note's
+    # row: the pane ended on "... 57 line(s) cut" and lost the note's caveat.
+    rows = (["  HOME INTERNET: OK"]
+            + ["  ZZZ queue%d  " % i + "x " * 120 for i in range(40)]
+            + ["  EXIT NODE     via x.example", "  note: closing line"])
+    fitted = view._fit_pane(rows)
+    assert len(fitted) <= view.PANE_ROWS, fitted
+    assert any("cut to fit the pane" in r for r in fitted), fitted
+    assert fitted[-1] == "  note: closing line", fitted
