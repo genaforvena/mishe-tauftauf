@@ -187,9 +187,16 @@ Repeated on code-shared paths on 2026-12-12 (script `SITE_HOME/work/system1-2026
 carries no paths) and the shared paths are split. Of 2,698 scored rows / 355 followed, 168 share only `docs/` and 54 only `docs/`, `tests/` or
 `checks/`. On `system1_savings`' own population (2,324 rules and model rows, escalations excluded) the path-stratified z is -2.95 on all follows,
 -1.06 keeping code-shared follows and +1.54 keeping only follows that share a non-docs/tests/checks path: the path-only gap is mostly docs churn.
-With the label as a second stratum it weakens but survives: -3.39 / -2.54 / -2.22, each with one-sided permutation p 0.0005 (2,000 label
-shuffles, seed 0). The mind rung stays indistinguishable from both (-1.02..+0.75 in every view). So the model's lower follow rate at fixed path
-count and label is not explained by docs fixes alone, while the headline path-only number is.
+That restricts to `system1_savings`' population (docs wake 2026-12-12, script
+`SITE_HOME/work/docs-20261212-code-strata-check/measure_restricted.py`): those three numbers
+reproduce exactly, but they are not the cited artifact's population. The artifact stratifies every
+labelled row, so mind-settled escalations sit on the rules side; on the restricted population the
+label-stratified z is -3.78 / -2.75 / -2.56 (24 path x label strata), in the same direction and
+stronger. With the label as a second stratum on the cited artifact's population it weakens but
+survives: -3.39 / -2.54 / -2.22, each with one-sided permutation p 0.0005 (2,000 label shuffles,
+seed 0). The mind rung stays indistinguishable from both (-1.02..+0.75 in every view). So the
+model's lower follow rate at fixed path count and label is not explained by docs fixes alone, while
+the headline path-only number is.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
