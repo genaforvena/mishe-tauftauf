@@ -175,10 +175,16 @@ boot-guard hold survive both and resume only through `hold off`.
   - UNKNOWN when there is no promotion record, unreadable or unorderable promotion evidence, or when the pointer is unusable
     (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
   - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
-- **Pin lag:** `checks/pin-lag.py` reads the pin and local `main`. The oldest commit not yet in the pinned release sets the colour: GREEN under 60
-  min, AMBER up to 3 h, RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of HEAD. While a promotion is still running for this
-  HEAD (a `work/releases` record in a non-terminal phase, no older than `--red-age`), a lag is progress and reads GREEN with the run's stage named; a
-  promotion that outlives `--red-age` still reads RED. It also prints the last delivery stage and failure from the newest run log.
+- **Pin lag:** `checks/pin-lag.py` reads the pin and `main` in the clone that
+  holds the pin SHA — the site clone, or, for a plant pinned from another
+  repository, the pin's own worktree's clone. The oldest commit not yet in
+  the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
+  RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of
+  HEAD. While a promotion is still running for this HEAD (a `work/releases`
+  record in a non-terminal phase, no older than `--red-age`), a lag is
+  progress and reads GREEN with the run's stage named; a promotion that
+  outlives `--red-age` still reads RED. It also prints the last delivery
+  stage and failure from the newest run log.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
   records: GREEN when every delivered release's review merged, and RED once any
