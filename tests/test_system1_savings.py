@@ -741,6 +741,28 @@ def test_repo_change_classes_count_missing_readings_and_commits_as_unattributed(
     assert classes["code"]["ended"] == 0
 
 
+def test_repo_change_classes_need_one_commit_across_co_fired_signals(tmp_path):
+    # A start can wake on two repo-change signals; one settled reading beside an unsettled one
+    # (or two different commits) is not deterministic attribution, so it stays UNKNOWN.
+    repo, (code_sha,) = _git_repo(tmp_path, [("src/mishe_tauftauf/x.py", "code")])
+    same = _repo_change_wake("same", code_sha, "changed")
+    same[0]["reasons"] = ["signal:repo-change-system1", "signal:repo-change-pub"]
+    same[0]["signal_readings"]["readings"]["repo-change-pub"] = {
+        "rev": 1, "value": code_sha[:12], "event": code_sha}
+    half = _repo_change_wake("half", code_sha, "changed")
+    half[0]["reasons"] = ["signal:repo-change-system1", "signal:repo-change-pub"]
+    half[0]["signal_readings"]["unsettled"] = ["repo-change-pub"]
+    split = _repo_change_wake("split", code_sha, "verified")
+    split[0]["reasons"] = ["signal:repo-change-system1", "signal:repo-change-pub"]
+    split[0]["signal_readings"]["readings"]["repo-change-pub"] = {
+        "rev": 1, "value": "e" * 12, "event": "e" * 40}
+    _write_rows(tmp_path, same + half + split)
+    _budget(tmp_path)
+    classes = s.measure(tmp_path, now=NOW, repo=repo)["repo_change_classes"]
+    assert classes["code"] == {"ended": 1, "settled": 1, "changed": 1, "changed_rate": 1.0}
+    assert classes["unattributed"]["ended"] == 2
+
+
 def test_repo_change_classes_without_a_repo_stay_unattributed(tmp_path):
     repo, (code_sha,) = _git_repo(tmp_path, [("src/mishe_tauftauf/x.py", "code")])
     _write_rows(tmp_path, _repo_change_wake("code-1", code_sha, "changed"))

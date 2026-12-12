@@ -115,23 +115,30 @@ def _repo_change_classes(ended, *, repo: Path | None) -> dict:
     Each start's ``signal_readings`` holds the repo-change signal's value (event = full SHA) as it
     was at wake start, so the class is read from that commit, not from the newest commit at the
     time -- wake intervals overlap and that inference is not deterministic attribution. A start
-    without the field (older rows), with an unsettled reading, without an event SHA or whose
-    commit cannot be read is counted once under ``unattributed`` with its end result, never
-    guessed. ``changed_rate`` is per class over settled ends only.
+    without the field (older rows), with an unsettled reading, without an event SHA, whose
+    repo-change readings name two different commits, or whose commit cannot be read is counted
+    once under ``unattributed`` with its end result, never guessed. ``changed_rate`` is per class
+    over settled ends only.
     """
     counts: dict[str, Counter] = defaultdict(Counter)
     classes: dict[str, str | None] = {}
     for start, end in ended:
-        name = next(iter(_signal_names(start) & set(REPO_CHANGE_SIGNALS)), None)
-        if name is None:
+        names = _signal_names(start) & set(REPO_CHANGE_SIGNALS)
+        if not names:
             continue
+        klass = None
         result = end.get("result")
         settled = end.get("state") == "yielded" and result in yielding.RESULTS
-        readings = start.get("signal_readings")
-        readings = readings.get("readings") if isinstance(readings, dict) else None
-        reading = readings.get(name) if isinstance(readings, dict) else None
-        sha = reading.get("event") if isinstance(reading, dict) else None
-        klass = None
+        snapshot = start.get("signal_readings")
+        snapshot = snapshot if isinstance(snapshot, dict) else {}
+        readings = snapshot.get("readings")
+        readings = readings if isinstance(readings, dict) else {}
+        unsettled = set(snapshot.get("unsettled") or ())
+        events = {n: readings[n].get("event") for n in names
+                  if n not in unsettled and isinstance(readings.get(n), dict)}
+        sha = None
+        if len(events) == len(names) and len(set(events.values())) == 1:
+            sha = next(iter(events.values()))
         if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) and repo is not None:
             if sha not in classes:
                 classes[sha] = _path_class(_commit_paths(repo, sha))

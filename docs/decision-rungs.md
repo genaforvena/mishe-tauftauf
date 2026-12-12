@@ -440,11 +440,13 @@ wake's start row recorded, not by the newest commit when the wake began: wake in
 so the newest commit is not deterministic attribution. `code` is a commit touching a path a rung
 or risk decision can depend on (the producer's code areas, minus its docs/tests/checks-only rule),
 `docs` a commit of only `docs/`, `tests/` and `checks/` paths, `other` anything else. A start row
-without the recorded reading (rows written before 2026-12-11), an unsettled reading, or a commit
-git cannot read is counted once under `unattributed` with its end result, never guessed; with
-`--repo` omitted every repo-change wake is unattributed. The live ledger has no rows with the
-field yet, so the classes stay empty until new wakes are recorded: read them as UNKNOWN, not as
-a zero rate.
+without the recorded reading (rows written before 2026-12-11), an unsettled reading, a commit
+git cannot read, or repo-change readings that name two different commits is counted once under
+`unattributed` with its end result, never guessed; a wake co-fired on two repo-change signals is
+attributed only when they agree on one commit. With `--repo` omitted every repo-change wake is
+unattributed. The `system1-savings` duty passes `--repo`, and the first start rows with the field
+were written 2026-12-11 23:55Z: until those wakes settle the classes stay empty and every older
+wake is unattributed. Read an empty class as UNKNOWN, not as a zero rate.
 
 `projected_skip` counts every ended same-dossier wake in the window, but a gate is
 not allowed to skip all of them: the escapes required above force a wake when a
