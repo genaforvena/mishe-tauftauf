@@ -70,5 +70,8 @@ journal line showing 2a85a8d1 completed activation and recorded it elsewhere.
 - The 04:57 trip was one of many `sustained resource pressure` trips; the count
   of trips keeps the oom_kill counter of the plants slice at 1 and is not itself
   evidence of a fault in this promotion.
-- `docs/pin-delivery-runbook.md` describes the delivery-busy record; it has no
-  section for an orphaned `activating` record.
+- `docs/pin-delivery-runbook.md` now has a section for an orphaned `activating`
+  record ("When a release record is orphaned `activating`", added 2026-12-10
+  11:59Z, after this finding): what the check reports for one, how to confirm
+  the pin separately, and how to replay the guard on a past record without
+  touching the site.
