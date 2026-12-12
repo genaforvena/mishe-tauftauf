@@ -337,9 +337,9 @@ def test_captured_unreachable_mac_record_exits_unknown(tmp_path, monkeypatch):
     import subprocess as sp
     camsig = hc.load_camsig()
 
-    def scp_refused(args, check=False, **kwargs):
-        if check:  # the first scp is check=True; ssh's rm cleanup is not and returns quietly
-            raise sp.CalledProcessError(255, args)
+    def scp_refused(args, **kwargs):
+        if args[0] == "scp":  # upload carries no check=True now; its rc becomes the reason
+            return sp.CompletedProcess(args, 255, "", "Connection closed")
         return sp.CompletedProcess(args, 255, "", "")
 
     monkeypatch.setattr(camsig.subprocess, "run", scp_refused)
@@ -350,6 +350,8 @@ def test_captured_unreachable_mac_record_exits_unknown(tmp_path, monkeypatch):
     assert hc.main(["camera", "--room", "bedroom", "--source", "mac", "--site", str(tmp_path)]) == 4
     row = json.loads((tmp_path / "spatial/work/household/signatures.jsonl").read_text().splitlines()[-1])
     assert row["reason_code"] == "mac_unreachable" and "grid" not in row
+    assert row["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214"
+    assert "mac_camera_snap" not in row["reason"] and row["failure_stage"] == "upload"
 
 
 def test_webcam_held_on_every_attempt_exits_unknown_not_a_crash(tmp_path, monkeypatch):

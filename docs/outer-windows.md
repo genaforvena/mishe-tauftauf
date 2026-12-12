@@ -556,7 +556,10 @@ so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Withi
 900-second freshness window it prints the attempt's age and result: `image captured` for a
 success, `frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
 as `Mac connection unavailable` for a failure; raw log text like addresses or paths never
-reaches the pane. For `Mac connection unavailable`, a fresh successful router client list
+reaches the pane. The retained failure row itself names only the stage, exit and host
+(`scp exited 255 to ilya@192.168.8.214` at upload): the attempt line reads that host
+address for its Wi-Fi/ARP clause, so the host stays while the full scp command — pin
+path included — never enters the reason. For `Mac connection unavailable`, a fresh successful router client list
 (at most 15 minutes old) adds whether the target host is still listed on Wi-Fi or is absent.
 When it is still listed, the line also reads the local neighbour table for the attempt's own
 address and says which it is: `answered a network probe (it is reachable, so why the capture

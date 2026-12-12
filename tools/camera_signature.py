@@ -336,14 +336,27 @@ def _capture_mac(out: Path, host: str) -> None:
     def run_stage(stage: str, command: list[str], **kwargs):
         try:
             return subprocess.run(command, **kwargs)
+        except subprocess.TimeoutExpired as exc:
+            # Preserve which boundary failed, without dumping the full command (its
+            # string form names the pin-local swift source path, which says nothing
+            # to a reader and pushed the host out of the 300-char reason budget).
+            raise DeviceUnreachable(
+                f"{stage}: {command[0]} timed out after {exc.timeout}s to {host}", stage=stage) from exc
+        except subprocess.CalledProcessError as exc:
+            raise DeviceUnreachable(
+                f"{stage}: {command[0]} exited {exc.returncode} to {host}", stage=stage) from exc
         except subprocess.SubprocessError as exc:
-            # Preserve which boundary failed. A transfer timeout and a remote
-            # capture timeout have different implications for reachability.
-            raise DeviceUnreachable(f"{stage}: {type(exc).__name__}: {exc}", stage=stage) from exc
+            raise DeviceUnreachable(f"{stage}: {type(exc).__name__} to {host}", stage=stage) from exc
 
     try:
-        run_stage("upload", ["scp", "-q", "-o", "BatchMode=yes", str(SWIFT_SOURCE),
-                             f"{host}:{remote}.swift"], check=True, timeout=30)
+        uploaded = run_stage("upload", ["scp", "-q", "-o", "BatchMode=yes", str(SWIFT_SOURCE),
+                             f"{host}:{remote}.swift"], capture_output=True, text=True, timeout=30)
+        if uploaded.returncode != 0:
+            # Without check=True: CalledProcessError's string dumps the whole scp
+            # command (pin path included) and truncated at 300 chars, leaving the
+            # signal detail as unreadable JSON. The stage + exit + host carry the fact.
+            raise DeviceUnreachable(
+                f"upload: scp exited {uploaded.returncode} to {host}", stage="upload")
         run = run_stage(
             "remote_capture",
             [*ssh, f"cd /tmp && swiftc {remote}.swift -o {remote} && {remote} {remote}.jpg"],

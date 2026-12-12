@@ -217,6 +217,36 @@ def test_unreachable_mac_carries_reason_code(monkeypatch):
     assert "grid" not in out
 
 
+def test_upload_scp_failure_names_stage_exit_and_host_not_the_command(monkeypatch):
+    # 2026-12-12 live bedroom detail: check=True's CalledProcessError dumped the whole
+    # scp command (pin-local swift path) and truncated at 300 chars mid-word; the map
+    # also regex-reads the host IP from this reason for its Wi-Fi/ARP clause.
+    def scp_refused(args, **kwargs):
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 255, "", "Connection closed")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", scp_refused)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["reason_code"] == "mac_unreachable" and out["failure_stage"] == "upload"
+    assert out["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214"
+    assert "mac_camera_snap" not in out["reason"] and "releases" not in out["reason"]
+    assert "192.168.8.214" in out["reason"]
+
+
+def test_upload_timeout_names_stage_and_host_not_the_command(monkeypatch):
+    def scp_times_out(args, **kwargs):
+        if args[0] == "scp":
+            raise subprocess.TimeoutExpired(args, 30)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", scp_times_out)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["reason_code"] == "mac_unreachable" and out["failure_stage"] == "upload"
+    assert out["reason"] == "DeviceUnreachable: upload: scp timed out after 30s to ilya@192.168.8.214"
+    assert "mac_camera_snap" not in out["reason"]
+
+
 def test_missing_remote_frame_after_successful_capture_is_not_unreachable(monkeypatch):
     # 2026-12-04: final scp reported the expected JPEG absent after the remote command returned 0.
 
@@ -239,6 +269,8 @@ def test_remote_capture_failure_is_not_unreachable(monkeypatch):
     # The Mac answered and its swiftc/capture failed (rc 1): a crash, no reachability code.
 
     def remote_fails(args, **kwargs):
+        if args[0] == "scp":  # upload must pass for the capture stage to be reached
+            return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 1, "", "swiftc: error")
 
     monkeypatch.setattr(cam.subprocess, "run", remote_fails)
@@ -250,6 +282,8 @@ def test_remote_capture_failure_reason_keeps_the_mac_stderr(monkeypatch):
     # 2026-11-26: rc=2 with no stderr in the reason left the RED unit undiagnosable; the tail must survive.
 
     def remote_fails(args, **kwargs):
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 2, "", "a\nb\nerror: camera busy\n")
 
     monkeypatch.setattr(cam.subprocess, "run", remote_fails)
@@ -297,6 +331,8 @@ def test_remote_capture_failure_with_empty_stderr_keeps_the_stdout_tail(monkeypa
     # 2026-11-27: rc=2 with empty stderr gave "rc=2" alone; the Mac's stdout tail must carry the reason.
 
     def remote_fails(args, **kwargs):
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 2, "camera refused: no permission\n", "")
 
     monkeypatch.setattr(cam.subprocess, "run", remote_fails)
@@ -310,6 +346,8 @@ def test_mac_without_camera_device_is_no_camera_not_a_crash(monkeypatch):
     # Device-side missing input carries its own code so the collector exits UNKNOWN, not a crash.
 
     def no_device(args, **kwargs):
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 0, "", "")
         return subprocess.CompletedProcess(args, 2, "", "nodevice\n")
 
     monkeypatch.setattr(cam.subprocess, "run", no_device)
