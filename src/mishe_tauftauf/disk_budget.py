@@ -112,7 +112,10 @@ def read(home, *, now: float, scratch: str = "/var/tmp") -> tuple[str, str]:
     if sizes["releases"] > RELEASES_LIMIT:
         spare, dirty = spare_releases(home)
         if dirty:
-            detail = (f"{len(dirty)} dirty spare release(s) beyond keep={RELEASES_KEEP}")
+            oldest = min(dirty, key=lambda p: p.stat().st_mtime)
+            age_d = max(0, int((now - oldest.stat().st_mtime) // 86400))
+            detail = (f"{len(dirty)} dirty spare release(s) beyond keep={RELEASES_KEEP}; "
+                      f"oldest {oldest.name[:8]} dirty {age_d}d — disposition: land or discard its patch in analysis/health/dirty-spares-*, then prune")
         else:
             detail = (f"pruned beyond keep={RELEASES_KEEP}")
         problems.append(f"releases {sizes['releases'] / GIB:.1f} GiB > "
