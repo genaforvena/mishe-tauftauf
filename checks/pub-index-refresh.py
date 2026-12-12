@@ -11,16 +11,20 @@ about 82 KB to 1.2 KB and only the two structural failures in
 ``pub-index-self-claims`` showed it.
 
 This tool builds the next body from the live page and the live account
-instead of from a note:
+instead of from a note. Two modes, both writing a file and never publishing:
 
-* every published post missing from the list is appended (in date order);
-* one correction notice is prepended with the counts read from the account;
-* nothing else in the page is touched.
+* the index mode (default): every published post missing from the list is
+  appended (in date order) and one correction notice is prepended with the
+  counts read from the account; nothing else in the page is touched;
+* ``--page-id ID``: one dated notice is prepended to any count page, carrying
+  the account's published count and its newest post.  ``devto-count-parity``
+  reads the first "the account now holds N published posts" sentence in the
+  page body, so a page kept current by hand (the duration page 4894878 has no
+  other tool) can be refreshed without editing 58 KB of body by hand.
 
-It writes the result to a file and never publishes.  ``--dry-run`` prints the
-notice and the number of entries it would add.  The counts it states come
-from the same readers as ``pub-index-self-claims.py``: the same module is
-imported, so the two cannot disagree about what a comment is.
+The counts it states come from the same readers as
+``pub-index-self-claims.py``: the same module is imported, so the two cannot
+disagree about what a comment is.
 """
 from __future__ import annotations
 
@@ -97,6 +101,45 @@ def conversation_lines(articles: list[dict], threads: dict[str, int]) -> list[st
     rows = [(readers, a) for readers, a in rows if readers]
     rows.sort(key=lambda row: (-row[0], row[1].get("url") or ""))
     return [conversation_entry(a, readers) for readers, a in rows]
+
+
+
+STATEMENT = re.compile(r"account now holds\D{0,8}(\d+)\s+published posts")
+"""The count sentence ``devto-count-parity`` reads: the first one is current."""
+
+
+def account_statement(articles: list[dict], stamp: str) -> str:
+    """One dated notice stating the account's count and its newest post.
+
+    The sentence begins exactly as ``devto-count-parity`` reads it
+    (``The account now holds N published posts``), so a page refreshed here
+    and read there cannot disagree about the count.
+    """
+    published = [a for a in articles if a.get("published")]
+    if not published:
+        raise ValueError("the account reports no published articles")
+    newest = max(published, key=lambda a: a.get("published_at") or "")
+    return (
+        "> **Correction, %s (account reading).** The account now holds "
+        "**%d published posts** (%d distinct titles; read from the account list at "
+        "this time). The newest is [%s](%s). This page's records are unchanged; "
+        "only this notice is new."
+        % (stamp, len(published), len({a.get("title") for a in published}),
+           newest.get("title"), newest.get("url")))
+
+
+def refresh_page(page: str, articles: list[dict], stamp: str) -> str:
+    """The page body with one current notice prepended, nothing else changed.
+
+    A PUT replaces the whole body, so the notice is prepended to the live
+    body rather than written from a note: the records and the earlier
+    notices survive byte for byte.
+    """
+    line = account_statement(articles, stamp)
+    if page.startswith("---\n") and "\n---\n" in page:
+        end = page.index("\n---\n") + len("\n---\n")
+        return page[:end] + "\n" + line + "\n\n" + page[end:].lstrip("\n")
+    return line + "\n\n" + page
 
 
 def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
@@ -189,6 +232,19 @@ def _self_test() -> int:
     untouched, _ = rebuild(page, articles, counts, "2026-01-05")
     checks.append(page.split("**Conversations")[1]
                   == untouched.split("**Conversations")[1])
+    # Page mode: one notice, prepended, and the rest of the body unchanged.
+    refreshed = refresh_page(page, articles, "2026-01-05 00:00Z")
+    checks += [
+        STATEMENT.search(refreshed) is not None
+        and int(STATEMENT.search(refreshed).group(1)) == 3,
+        refreshed.index("Correction, 2026-01-05 00:00Z") < refreshed.index("Correction, older"),
+        "[Three](https://dev.to/u/three)" in refreshed,
+        refreshed.split("Correction, older", 1)[1]
+        == page.split("Correction, older", 1)[1],
+        refreshed.startswith('---\ntitle: "Every post"\n---\n\n> **Correction'),
+        refresh_page("- 2026-01-01 — [One](https://dev.to/u/one) — tag\n",
+                     articles, "2026-01-05").startswith("> **Correction, 2026-01-05"),
+    ]
     for number, ok in enumerate(checks):
         if not ok:
             print("self-test FAILED at check %d" % number)
@@ -204,7 +260,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--env", help="the credentials file carrying DEVTO_API_KEY")
     parser.add_argument("--index-id", type=int, default=4893597,
                         help="the index page (default 4893597)")
-    parser.add_argument("--out", help="where to write the next page body")
+    parser.add_argument("--page-id", type=int, default=None,
+                        help="refresh this count page instead of the index: one "
+                             "dated notice stating the account's count, prepended "
+                             "to its live body (e.g. 4894878, the duration page)")
     parser.add_argument("--stamp", default=None,
                         help="the date or reading name the notice carries "
                              "(default: the current UTC reading; 'latest' hides age)")
@@ -226,19 +285,26 @@ def main(argv: list[str] | None = None) -> int:
         if not published:
             raise ValueError("the account reports no published articles")
         rows = {str(a["id"]): a for a in articles}
-        page = m.read_article(base, key, args.index_id, rows.get(str(args.index_id)))
-        body = page.get("body_markdown")
-        if not isinstance(body, str):
-            raise ValueError("the index page carries no body")
-        threads, total, reader, people = m.read_threads(
-            base, key, published, {m.USER})
-        bodies = {str(a["id"]): m.read_article(base, key, a["id"], a).get(
-            "body_markdown") or "" for a in published}
-        counts = {"threads": len(threads), "total": total, "reader": reader,
-                  "people": people,
-                  "first": m.count_notices(bodies, 1),
-                  "three": m.count_notices(bodies, 3)}
-        text, added = rebuild(body, articles, counts, args.stamp, threads)
+        if args.page_id is not None:
+            page = m.read_article(base, key, args.page_id, rows.get(str(args.page_id)))
+            body = page.get("body_markdown")
+            if not isinstance(body, str) or not body:
+                raise ValueError("page %d carries no body" % args.page_id)
+            text, added = refresh_page(body, articles, args.stamp), 0
+        else:
+            page = m.read_article(base, key, args.index_id, rows.get(str(args.index_id)))
+            body = page.get("body_markdown")
+            if not isinstance(body, str):
+                raise ValueError("the index page carries no body")
+            threads, total, reader, people = m.read_threads(
+                base, key, published, {m.USER})
+            bodies = {str(a["id"]): m.read_article(base, key, a["id"], a).get(
+                "body_markdown") or "" for a in published}
+            counts = {"threads": len(threads), "total": total, "reader": reader,
+                      "people": people,
+                      "first": m.count_notices(bodies, 1),
+                      "three": m.count_notices(bodies, 3)}
+            text, added = rebuild(body, articles, counts, args.stamp, threads)
     except Exception as error:
         print("UNKNOWN: the page could not be rebuilt (%s)" % error)
         return 3

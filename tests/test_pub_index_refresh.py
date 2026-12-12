@@ -166,3 +166,51 @@ def test_page_without_conversation_list_is_refused_when_threads_are_given():
     except ValueError:
         return
     raise AssertionError("a page with no conversation list must be refused")
+
+
+def test_page_refresh_states_the_count_parity_reads():
+    # Mutation: reword the sentence -> devto-count-parity's regex no longer
+    # finds the current count and the page silently reads as stale.
+    text = refresh.refresh_page(PAGE, ARTICLES, "2026-01-05 00:00Z")
+    found = refresh.STATEMENT.findall(text)
+    assert found and int(found[0]) == 3
+
+
+def test_page_refresh_keeps_every_older_line():
+    # Mutation: rebuild the page from the account instead of prepending to the
+    # live body -> the records and the notice trail are lost (2026-12-11).
+    text = refresh.refresh_page(PAGE, ARTICLES, "2026-01-05 00:00Z")
+    assert text.split("Correction, older", 1)[1] == PAGE.split(
+        "Correction, older", 1)[1]
+
+
+def test_page_refresh_notice_comes_before_the_older_ones():
+    # Mutation: append the notice -> parity reads the older count as current.
+    text = refresh.refresh_page(PAGE, ARTICLES, "2026-01-05 00:00Z")
+    assert text.index("Correction, 2026-01-05") < text.index("Correction, older")
+
+
+def test_page_refresh_names_the_newest_post_not_a_draft():
+    # Mutation: take the first published article, or every article -> the
+    # notice points a reader at an older post or at an unpublished draft.
+    text = refresh.refresh_page(PAGE, ARTICLES, "2026-01-05 00:00Z")
+    assert "[Three](https://dev.to/u/three)" in text
+    assert "Draft" not in text
+
+
+def test_page_refresh_keeps_front_matter_first():
+    # Mutation: always prepend -> the notice lands above the page's title.
+    page = '---\ntitle: "Duration"\ntags: a, b\n---\n\n> **Correction, older.** x\n'
+    text = refresh.refresh_page(page, ARTICLES, "2026-01-05 00:00Z")
+    assert text.startswith('---\ntitle: "Duration"\ntags: a, b\n---\n\n> **Correction, 2026-01-05')
+    assert text.count("Correction, older") == 1
+
+
+def test_page_refresh_refuses_an_account_with_nothing_published():
+    # Mutation: state 0 posts -> the notice claims an empty account as current.
+    articles = [a for a in ARTICLES if not a["published"]]
+    try:
+        refresh.refresh_page(PAGE, articles, "2026-01-05 00:00Z")
+    except ValueError:
+        return
+    raise AssertionError("an empty account must be refused, not stated as 0")
