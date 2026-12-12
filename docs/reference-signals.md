@@ -78,7 +78,13 @@ ten-second half-life average, so it lingers after the load stops and misses a
 two-second spike, while `avg60` far below it means a fading burst and `avg60`
 near or above it means pressure still holding or rising. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
-unreadable one. When the initial reading is RED and a process sample is
+unreadable one. A PSI trip with `MemAvailable` still at or above 6 GB reads
+`RED pressure-only (headroom intact):` — a reclaim/IO burst (wake fan-out over a
+cgroup `MemoryHigh`, measured 2026-12-12: RED samples all had 17 GB or more free),
+not host exhaustion. The verdict stays RED; only the words change, so a reader
+need not open the retained samples to tell the two apart. A low-available or
+unreadable-available RED gets no label — unreadable headroom is UNKNOWN evidence.
+When the initial reading is RED and a process sample is
 available, it samples per-process block I/O from `/proc/<pid>/io` for a few
 seconds, then re-reads pressure to decide whether RED still holds. It names the
 top process by read plus write bytes (a writer counts, not only a reader), then
