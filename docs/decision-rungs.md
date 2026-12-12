@@ -254,9 +254,10 @@ rows a mind called `ordinary`, so those offers would clear 0.7 and be wrong with
 what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artifacts/commit-risk-*-20261212.json`.
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
-at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). Every post-cutoff
-escalation with an offer is now paired (101 rows: 75 agree, 47.4 expected by chance, p<0.001; a constant
-`ordinary` would agree 73, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
+at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). At that reading every post-cutoff
+escalation with an offer was paired (101 rows: 75 agree, 47.4 expected by chance, p<0.001; a constant
+`ordinary` would agree 73, 0.73); three newer new-text rows have since escalated unpaired, so the live
+check now reads 101 paired of 104 with offers. By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
 wrong 12 (0.81 agree), 0.5 decides 47 and is wrong 6 (0.87), 0.6 decides 28 and is wrong 4 (0.86), and 0.7
 decides 1 and is wrong 0. Against a constant `ordinary` on the same rows the offer is ahead at every cut
 (wrong 14, 8, 5 and 1), but only by 2, 2, 1 and 1 rows: the ordering is real and the offer's edge over always
@@ -273,7 +274,7 @@ is recorded here rather than acted on.
 One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
 probability on every row that carries both (101 today, mean 0.48 against 0.58). Gating at 0.7 on the chosen
 probability instead would have decided 22 paired rows rather than 1, agreeing with a mind 18 times against
-57 of 78 below (one-sided p 0.30, no accuracy gain measured). No gate change was made on that evidence.
+57 of 79 below (one-sided p 0.266, no accuracy gain measured). No gate change was made on that evidence.
 
 The check also reports the chosen option's own probability beside `confidence`, because the two
 scales disagree and a high-probability override is invisible in a confidence line that tops out at 0.73.
@@ -289,8 +290,8 @@ sample.
 The check also splits each band at the gate itself, 0.7, because a 0.5 cut is a reading
 cut chosen to keep both bands populated while 0.7 is where a score would start deciding.
 On today's pairs, by chosen probability, 18 of 22 at 0.7 or above agree and 57 of 79
-below (one-sided p 0.30), and by confidence 1 of 1 above agrees and 74 of 100 below
-(p 0.75). So the ordering at 0.5 does not survive to the gate: the rows a probability
+below (one-sided p 0.266), and by confidence 1 of 1 above agrees and 74 of 100 below
+(p 0.743). So the ordering at 0.5 does not survive to the gate: the rows a probability
 gate would decide agree no better than the ones it would still escalate, and the sample
 above 0.7 is 22 rows (1 by confidence). That is evidence against gating on probability
 at 0.7 as much as it is against 0.7 on confidence; neither moves on it.
