@@ -57,7 +57,14 @@ REPEAT_FRACTION = 0.3
 # step-5-preview (1 of 2), while no yielded wake on any engine did (64 checked). The earlier
 # inkling-only gate hid 12 of those 17 tool-only cuts from the one duty that reads live streams.
 
+# A yield may be a top-level command field (synthetic test lines) or hidden inside a tool
+# call's arguments (a bash call running `mishe wall write && mishe yield --result changed`), and
+# JSON escapes the quotes and newlines around it. Measured 2026-12-12: the strict
+# `"command":"...` form alone missed 1254 streams that carry a yield receipt, so real yields read
+# as "no yield command seen". Tool arguments are matched parsed, never as raw text: the wake
+# prompt itself contains the word `mishe yield`, so a raw-text match would call every wake yielded.
 YIELD_RE = re.compile(r'"command":"[^"]*mishe yield --(?:result|continue|again|when)')
+YIELD_ARG_RE = re.compile(r'mishe yield --(?:result|continue|again|when)')
 LENGTH_TURN_RE = re.compile(r'^\{"type":"turn_end".*"stopReason":"length"')
 COMPACT_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"context-full"')
 HANDOFF_RE = re.compile(r'^\{"type":"auto_compaction_start".*"action":"handoff"')
@@ -88,6 +95,18 @@ def _signature(block):
         return (block.get("name"), json.dumps(args, sort_keys=True))
     except (TypeError, ValueError):
         return (block.get("name"), repr(args))
+
+
+def _calls_yield(block):
+    """Return whether a tool call's parsed arguments run a `mishe yield` command."""
+    args = block.get("arguments")
+    if args is None:
+        args = block.get("input")
+    try:
+        text = json.dumps(args)
+    except (TypeError, ValueError):
+        text = repr(args)
+    return bool(YIELD_ARG_RE.search(text))
 
 
 def scan(path):
@@ -142,6 +161,8 @@ def scan(path):
                         if isinstance(block.get("text"), str):
                             prose_chars += len(block["text"])
                         elif block.get("type") in ("toolCall", "tool_use"):
+                            if not yielded and _calls_yield(block):
+                                yielded = True
                             signature = _signature(block)
                             if signature in seen_calls:
                                 repeated_calls += 1

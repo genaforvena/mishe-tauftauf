@@ -407,6 +407,37 @@ def test_running_length_recovery_give_up_without_yield_is_red(wakes):
     assert "1 length-recovery give-up(s)" in message
 
 
+def test_yield_hidden_in_a_bash_tool_call_counts_as_a_yield(wakes):
+    # Real wakes run the yield inside a bash call's arguments (a wall heredoc then the command),
+    # not as a top-level "command" field. Measured 2026-12-12: 1254 streams carried a yield
+    # receipt that the strict field form never matched, so a running wake read as unyielded.
+    module = load()
+    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    command = ("cat > /tmp/w.md <<'EOF'\nwall text\nEOF\n"
+               "mishe wall write --owner health --file /tmp/w.md && "
+               "mishe yield --result changed --again 1h < /tmp/w.md")
+    call = json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "name": "bash", "arguments": {"command": command}}]}},
+        separators=(",", ":")) + "\n"
+    write_wake(wakes, started_ns, "health", call, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "long-running wake" not in message
+
+
+def test_wake_prompt_mentioning_yield_is_not_a_yield(wakes):
+    # The prompt itself instructs `mishe yield`; only a tool call's parsed arguments count, so a
+    # long silent wake that merely re-read its instructions is still warned.
+    module = load()
+    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    read = ('{"type":"message_end","message":{"role":"assistant","content":'
+            '[{"type":"toolCall","name":"read","arguments":{"path":"prompt.md"}}]}}\n')
+    write_wake(wakes, started_ns, "health", read, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
+    assert "long-running wake" in message
+
+
 def test_finished_length_recovery_give_up_is_observed_not_red(wakes):
     module = load()
     path = write_wake(wakes, "781", "senses", GAVE_UP, age_s=module.ACTIVE_S + 600)
