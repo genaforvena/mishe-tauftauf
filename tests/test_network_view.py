@@ -1982,3 +1982,22 @@ def test_fit_pane_keeps_the_closing_note_under_the_cut_name():
     assert len(fitted) <= view.PANE_ROWS, fitted
     assert any("cut to fit the pane" in r for r in fitted), fitted
     assert fitted[-1] == "  note: closing line", fitted
+
+
+def test_fit_pane_spends_blank_separators_before_a_section():
+    # Live 2026-12-12 12:22Z: five blank separator rows survived while eleven
+    # sections (UPLINK, WAN LINK, TCP RETRANS, ...) were cut, so a rising WAN
+    # drop counter hid behind whitespace. Blanks carry no reading.
+    rows = ["  HOME INTERNET: OK"]
+    for i in range(30):
+        rows += ["", "  section%d    reading %d" % (i, i)]
+    rows += ["", "  EXIT NODE     via x.example", "  note: closing line"]
+    fitted = view._fit_pane(rows)
+    assert len(fitted) <= view.PANE_ROWS, fitted
+    # The invariant: a blank may stay only while no section was cut. Blanks go
+    # first, so a blank beyond the one before the closing note means every
+    # section fit.
+    kept = sum(1 for r in fitted if r.startswith("  section"))
+    blanks = sum(1 for r in fitted if r == "")
+    assert kept == 30 or blanks <= 1, fitted
+    assert fitted[-1] == "  note: closing line", fitted

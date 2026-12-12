@@ -3068,7 +3068,7 @@ _CUT_RANK = (
     # tunnel's process list and log. Each cut takes the section's row with
     # every wrapped continuation, so no band, unit or sparkline is left behind.
     ("  SPEED ", "  UPLOAD ", "  PAPERVPN END"),
-    ("  ROUTER ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS"),
+    ("  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS"),
     ("  VPN ", "  HOST GUARD", "  sing-box LOG"),
 )
 
@@ -3152,6 +3152,18 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                  ["  ... older outage episodes cut to fit the pane"]]
         groups = (groups[:s + 1] + [named] + episodes
                   + ([span] if span else []) + groups[e:])
+
+    # Blank separator rows carry no reading. Live 2026-12-12 12:22Z: five of
+    # them occupied rows while eleven sections (UPLINK, WAN LINK, TCP RETRANS,
+    # ...) were cut, so a rising drop counter could hide behind whitespace.
+    # Keep only the blank before the closing note (the cut note's insertion
+    # point); every other blank goes before any section does.
+    while rows_left() > max_rows and len(groups) > 4:
+        last_blank = max((i for i, (src, _) in enumerate(groups) if src == ""), default=None)
+        i = next((i for i, (src, _) in enumerate(groups) if src == "" and i != last_blank), None)
+        if i is None:
+            break
+        groups = groups[:i] + groups[i + 1:]
 
     # Then the ranked detail (_CUT_RANK), group by group, each section whole
     # (its row and wrapped continuations): a cut never leaves a band, a unit or
