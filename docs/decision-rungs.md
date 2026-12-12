@@ -540,9 +540,9 @@ The skip bands and the deep split read two different populations, and the latest
 `bands` keeps only a start whose `same_dossier_as_last` is true (the previous wake of the role yielded
 `verified`), because that is the population a skip rule would act on. `settled_runs` keeps every deep run of
 an unchanged dossier, whether or not the previous wake verified, because a run-length rule acts on the run.
-On the 2026-12-12 ledger the difference is large, not a rounding: of 107 deep starts inside the 3 h idle
-escape, 58 carry the verified predecessor (5 changed, 0.09) and 49 do not (16 settled, 14 changed, 0.88; 33
-unsettled). So the deep band is not near zero on either reading: 0.09 for the skip-eligible
+On the 2026-12-12 ledger the difference is large, not a rounding: of 123 deep starts inside the 3 h idle
+escape, 58 carry the verified predecessor (5 changed, 0.09; one more never settled) and 64 do not (16
+settled, 14 changed, 0.88; 48 unsettled). So the deep band is not near zero on either reading: 0.09 for the skip-eligible
 question, and 19 of 74 settled (0.26, upper bound 0.35) for the whole run, which is not below the
 0.311 verified-predecessor baseline (one-sided p 0.19). The earlier sentence that the deep band is
 "much higher than the pooled figure" holds only for the second, and quoting one as the run-length
@@ -573,7 +573,7 @@ Re-read 2026-12-12 22:07Z on the whole ledger (15,352 starts), settled ends only
 idle escape already applied) run 2 is 28 of 229 changed or blocked (0.12), run 3 13 of 98 (0.13),
 run 4 6 of 49 (0.12), run 5 3 of 23 (0.13) and run 6+ 5 of 58 (0.09, exact one-sided 95% upper
 bound 0.17). A script that counted every settled run, without the report's 3 h escape, reads
-0.37, 0.31, 0.49 and 0.26 instead: most repeats follow a `verified` wake, which is itself less
+0.37, 0.31, 0.30, 0.33 and 0.26 instead: most repeats follow a `verified` wake, which is itself less
 likely to be followed by a change, so a pooled run band mixes up to four different compositions
 and cannot answer a run-length question. Within the eligible population the rate is flat from
 run 2 to run 5 (0.12-0.13) and does not fall with the run. The deep band's 0.09 does not separate
