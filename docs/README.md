@@ -39,3 +39,11 @@ The book behind the [README](../README.md). Start with the first two rows if you
 | Read the Rust runtime migration plan | [Rust runtime migration plan](rust-runtime-migration-plan.md) |
 | Read the root-drive migration plan | [Root-drive migration plan](root-fs-migration-plan.md) |
 | Read what the license covers and how the project is versioned | [Licensing and releases](licensing.md) |
+
+Four more pages exist only in a working checkout and are not shipped, because
+`.gitignore` excludes them: `how-it-works.md` (the runtime behind a wake),
+`recovery.md` (a wake that ended without a yield, a stuck unit),
+`agent-step-experiments.md` (the retired internal agent loop and what remains of
+it) and `decision-models.md` (candidate models for residual judgment, researched
+2026-10-07). A clone does not have them, so this index does not link them; open
+them in the checkout that has them.
