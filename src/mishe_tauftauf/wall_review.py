@@ -100,15 +100,19 @@ PATCH_INSTRUCTIONS = (
 
 
 def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
-    """Drop optional context modules until the request fits the CLI turn limit.
+    """Drop optional context until the request fits the CLI turn limit.
 
     Mirrors ``wall_patch._bounded_review_request``'s optional-context drop:
     pop ``context_modules.modules`` entries (least-recent first), naming each
-    in ``omitted_over_limit``, and mark ``context_complete`` false. The patch
-    itself (files, diffs, test output) is mandatory and never dropped, so a
-    request still over the limit with no modules left returns ``None`` and
-    the caller fails closed naming the ceiling. ``input_hash`` is recomputed
-    over the shrunk body exactly as the builder computes it.
+    in ``omitted_over_limit``, and mark ``context_complete`` false. Then drop
+    the described-path entries: unchanged files the builder handed over only
+    so a page's rules could be traced to code they do not change, named by
+    path in ``omitted_over_limit`` when the builder's byte budget already
+    needed the room. The changed files' diffs, test output and recovery
+    evidence are mandatory and never dropped, so a request still over the
+    limit returns ``None`` and the caller fails closed naming the ceiling.
+    ``input_hash`` is recomputed over the shrunk body exactly as the builder
+    computes it.
     """
     import copy
     import hashlib
@@ -122,17 +126,32 @@ def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
         return None
     omitted = modules.setdefault("omitted_over_limit", [])
     budget = modules.get("budget")
+
+    def fits():
+        shrunk["context"]["context_complete"] = False
+        shrunk["input_hash"] = hashlib.sha256(json.dumps(patch, sort_keys=True).encode()).hexdigest()
+        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
+            modules["omitted_over_limit"] = sorted(set(omitted))
+            return True
+        return False
+
     while modules["modules"]:
         label, _ = modules["modules"].popitem()
         if isinstance(budget, dict):
             budget.pop(label, None)
         omitted.append(label)
-        shrunk["context"]["context_complete"] = False
-        body = json.dumps(patch, sort_keys=True)
-        shrunk["input_hash"] = hashlib.sha256(body.encode()).hexdigest()
-        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
-            modules["omitted_over_limit"] = sorted(set(omitted))
+        if fits():
             return shrunk
+    files = patch.get("files")
+    if isinstance(files, dict):
+        # A described path is an unchanged entry: before, runtime_before and
+        # after are the same bytes, so its source_diff is empty.
+        for path in sorted(name for name, entry in files.items()
+                           if isinstance(entry, dict) and not entry.get("source_diff")):
+            del files[path]
+            omitted.append(path)
+            if fits():
+                return shrunk
     return None
 
 
@@ -159,10 +178,15 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     fit the transport and still exceed the turn limit (measured 2026-12-12:
     release 1c0811d07958 at 1,727,779 chars; every fallback then failed
     closed and the backlog ladder waited for the claude quota reset).
-    Before failing, drop optional context modules the same way the builder
-    does, recompute ``input_hash``, and let codex_review accept the named
-    incompleteness for this call only; the unknown verdict still fails
-    closed, so a shrunk request the reader cannot judge settles nothing.
+    Before failing, drop optional context (modules, then described-path
+    entries) the same way the builder does, recompute ``input_hash``, and let
+    codex_review accept the named incompleteness for this call only; the
+    unknown verdict still fails closed, so a shrunk request the reader cannot
+    judge settles nothing. The modules alone were not enough for release
+    301f5ba493d8 (rebuilt 2026-12-12: 1,744,337 chars, floor with every
+    module dropped 1,065,065): its 11 described-path entries are 182,492
+    chars, and dropping them reached codex at 882,185 chars with a concrete
+    suspicious verdict.
     """
     probe = os.environ.get("MISHE_WALL_CODEX_PROBE")
     if not probe and home is not None and (home / "patch-review.json").exists():

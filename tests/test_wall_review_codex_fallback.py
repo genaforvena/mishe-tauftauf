@@ -176,3 +176,69 @@ def test_shrunk_request_unknown_verdict_still_fails_closed(tmp_path, monkeypatch
     assert "codex fallback unknown" in str(caught.value)
     assert "insufficient context" in str(caught.value)
     assert caught.value.__cause__ is FAILURE
+
+
+def _modules_insufficient_request(described_chars):
+    """Modules cannot fit it alone: the mandatory files plus one described-path
+    entry exceed the turn limit, so only dropping that entry reaches the limit."""
+    files = {"changed.py": {"source_diff": "d" * 950_000}}
+    files.update({f"described{i}.py": {"source_diff": "", "after_text": "x" * described_chars}
+                  for i in range(2)})
+    return {"version": 1, "input_hash": "h1",
+            "questions": [{"id": "PATCH", "question": "q"}],
+            "context": {"context_complete": True,
+                        "evidence_references": ["exact scoped patch bytes and test result"],
+                        "patch": {"files": files,
+                                  "context_modules": {"modules": {"mod.py": "m" * 40_000},
+                                                      "omitted_over_limit": [], "truncated": False,
+                                                      "unresolved": [], "budget": {"mod.py": 40_000}}}}}
+
+
+def test_described_path_entries_are_dropped_when_modules_alone_cannot_fit(tmp_path, monkeypatch):
+    """Measured 2026-12-12: release 301f5ba493d8's request was 1,744,337 chars
+    and its mandatory floor with every module dropped was still 1,065,065,
+    over the 1,048,576 turn limit; its 11 described-path entries (182,492
+    chars) were the next optional weight. Dropping them reached codex at
+    882,185 chars with a concrete suspicious verdict, so the fallback must
+    try them instead of failing closed while they remain.
+    """
+    from mishe_tauftauf.codex_review import MAX_INPUT_CHARS
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    seen = {}
+
+    def fake_review(request, probe_path=None, instruction_text=None, max_input_bytes=None,
+                    allow_incomplete_context=False, **_):
+        seen.update(request=request, chars=len(json.dumps(request, ensure_ascii=False)),
+                    allow=allow_incomplete_context)
+        return {"version": 1, "input_hash": request["input_hash"],
+                "results": [{"id": "PATCH", "verdict": "suspicious", "reason": "concrete", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    request = _modules_insufficient_request(60_000)
+    assert len(json.dumps(request)) > MAX_INPUT_CHARS
+    answer = wall_review.codex_fallback(request, tmp_path, FAILURE)
+    assert answer["results"][0]["verdict"] == "suspicious"
+    assert seen["chars"] <= MAX_INPUT_CHARS
+    assert seen["allow"] is True
+    patch = seen["request"]["context"]["patch"]
+    # The changed file's diff is mandatory and stays.
+    assert "changed.py" in patch["files"]
+    omitted = patch["context_modules"]["omitted_over_limit"]
+    assert "mod.py" in omitted
+    assert [p for p in omitted if p.startswith("described")]
+    for path in (p for p in omitted if p.startswith("described")):
+        assert path not in patch["files"]
+    assert seen["request"]["input_hash"] != "h1"
+
+
+def test_request_over_the_limit_after_described_paths_fails_closed(tmp_path, monkeypatch):
+    """When even the changed-file evidence alone is over the limit, the
+    fallback still fails closed naming the ceiling instead of calling codex."""
+    monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
+    called = []
+    monkeypatch.setattr(codex_review, "review", lambda *a, **k: called.append(1))
+    big = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * 1_100_000]})
+    with pytest.raises(RuntimeError) as caught:
+        wall_review.codex_fallback(big, tmp_path, FAILURE)
+    assert called == []
+    assert "no optional context left to drop" in str(caught.value)
