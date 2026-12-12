@@ -1459,12 +1459,58 @@ def _fit_pane(out, logical):
         return out[:head_n] + kept + tail[:max(0, PANE_ROWS - head_n - len(kept))]
     if budget >= len(derived):
         return out
-    cut = len(derived) - budget
+    # Sensor-validity lines (vantages, bedroom attempt) outrank the daily
+    # patterns. Live 16:19Z the budget was 3 rows: vantages alone (3 wrapped
+    # rows) consumed it, so the attempt line never showed even after being
+    # promoted second. Reserve the attempt block whole first (1 row when
+    # captured, a few when failing with its cause clauses), then vantages
+    # rows in order up to the budget, then remaining blocks whole. Splitting
+    # vantages tail loses its last clause; losing the attempt line loses the
+    # camera verdict entirely, so the attempt block wins the reserve.
+    def _block_at(rows, start):
+        block = [rows[start]]
+        j = start + 1
+        while j < len(rows) and rows[j].startswith("    "):
+            block.append(rows[j])
+            j += 1
+        return block
+    attempt_at = next((i for i, r in enumerate(derived)
+                       if r.startswith("latest bedroom camera attempt")), None)
+    shown = []
+    if attempt_at is not None:
+        block = _block_at(derived, attempt_at)
+        # Keep the attempt whole when it fits; if its wrapped block alone
+        # exceeds the budget, keep its first row (verdict + age) rather
+        # than losing the line entirely to the vantages prefix.
+        shown = list(block[:budget]) if budget > 0 else []
+    room = budget - len(shown)
+    # Fill vantages first (next validity line), in row order, then the
+    # remaining derived blocks whole in order.
+    rest = [r for i, r in enumerate(derived)
+            if attempt_at is None or not (attempt_at <= i < attempt_at + len(_block_at(derived, attempt_at)))]
+    vantage_at = next((i for i, r in enumerate(rest) if r.startswith("rssi vantages")), None)
+    if vantage_at is not None and room > 0:
+        vlen = len(_block_at(rest, vantage_at))
+        take = rest[vantage_at:vantage_at + min(room, vlen)]
+        shown.extend(take)
+        room -= len(take)
+        rest = rest[:vantage_at] + rest[vantage_at + vlen:]
+    j = 0
+    while j < len(rest) and room > 0:
+        block = _block_at(rest, j)
+        if len(block) > room:
+            break
+        shown.extend(block)
+        room -= len(block)
+        j += len(block)
+    if len(shown) > budget:
+        shown = derived[:budget]
+    cut = len(derived) - len(shown)
     # The named list must fit MAX_WIDTH whole: at 102 chars the old list
     # ("... audio, outages") was clipped mid-parenthetical and the reader
     # never learned the end of it (2026-12-12 live pane).
     note = "+-- %d derived status line(s) cut to fit the pane (night prior, priors, cameras, audio, phones)" % cut
-    return head + derived[:budget] + [note[:MAX_WIDTH]] + tail
+    return head + shown + [note[:MAX_WIDTH]] + tail
 
 
 def _curve_at(site, name, now):
@@ -2467,11 +2513,15 @@ def hint_count_clause(path, now):
 def derived_status_lines(site, state, now):
     """The derived status lines both the saved map twin and the terminal view draw."""
     # Sensor validity first: which vantage is answering decides whether the
-    # RSSI evidence above means anything, so this line survives the pane cut
-    # ahead of the daily-pattern notes (2026-12-12: it sat 12th, invisibly
-    # cut, while the stale Redmi core line showed).
+    # RSSI evidence above means anything, and whether the bedroom camera
+    # attempts are landing decides whether the camera ages above mean
+    # anything. Both outrank the daily-pattern notes in the pane cut, or the
+    # cut hides exactly the evidence that would interpret the core lines
+    # (2026-12-12: vantages sat 12th, attempt line 10th, both invisible while
+    # their core UNKNOWNs showed).
     return [
         vantage_freshness_clause(site, now),
+        camera_attempt_line(site, now),
         night_prior_line(site, state, now),
         bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
@@ -2480,7 +2530,6 @@ def derived_status_lines(site, state, now):
         camera_room_bias_line(site, now),
         camera_supply_line(site, now),
         camera_supply_recent_line(site, now),
-        camera_attempt_line(site, now),
         audio_room_line(site, now),
         phone_outage_line(site, now),
         phone_accel_line(site, now),

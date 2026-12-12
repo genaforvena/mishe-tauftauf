@@ -2347,6 +2347,32 @@ def test_frame_keeps_rssi_vantages_line_above_the_cut():
     assert any("router-station current" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
 
+def test_frame_keeps_bedroom_attempt_line_above_the_cut():
+    # Live 2026-12-12 16:19Z: derived budget was 3 rows and the 3-row
+    # vantages line consumed it, so the bedroom attempt line (the evidence
+    # for the core camera ages) never showed in the 41-row pane, even after
+    # promotion to second. The attempt block is now reserved whole above
+    # the cut; vantages fills the remaining rows in order.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.4 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    model = mt.build_model(FLOOR, None, _state(FRESH_ILYA), None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale (68.7h ago) (< 60s bound); fresh at poll in 38% of 4273 rows (median 7 h; 0% last hour); router-station current (139s ago) (< 330s bound); fresh at poll in 92% of 4273 rows (median 2 min; 95% last hour)")
+    model["status"].append("latest bedroom camera attempt 11 s ago: UNKNOWN (Mac connection unavailable during source upload; last usable image 49 min ago)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any(l.startswith("rssi vantages:") for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+
 
 def test_derived_cut_note_names_every_section_without_clipping():
     # Live 13:28Z: the note read "... audio, outage" -- clipped at MAX_WIDTH,
