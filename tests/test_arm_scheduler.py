@@ -235,6 +235,49 @@ def test_concurrent_rearms_serialise_so_no_arm_cancels_its_peer(monkeypatch, tmp
     assert [name for name, _ in mutating] == sorted(name for name, _ in mutating)
     assert {name for name, _ in mutating} == {"a", "b"}
 
+
+def test_a_lock_timeout_with_a_timer_already_covering_the_target_is_not_a_failure(monkeypatch, tmp_path):
+    """2026-12-12 18:44Z: producers failed on next-due.lock while peers handed it to each other.
+
+    The signal was already written and only this re-arm failed. When a pending timer already fires
+    no later than the target, the arm that won the lock did the same job, so the timeout is not a
+    unit failure. Without such a timer the timeout must still raise.
+    """
+    import time
+    lock = tmp_path / "next-due.lock"
+    holder = lock.open("a+")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    monkeypatch.setattr(arm, "LOCK_WAIT_SECONDS", 0.3)
+    target = time.time() + 600
+    covered = _listing(_row(30, "mishe-next-due-local-aaaa1111.timer"))
+    listed = [""]
+    peer_arms = [True]
+    listings = [0]
+
+    def run(argv, **kwargs):
+        # A peer arms while this waiter sleeps on the lock: the pre-lock listing is empty and
+        # only a listing read after the wait sees the peer's timer.
+        if argv[:3] == ["systemctl", "--user", "list-units"]:
+            listings[0] += 1
+            if peer_arms[0] and listings[0] > 1:
+                listed[0] = covered
+        return TimerListing(listed[0])(argv, **kwargs)
+
+    monkeypatch.setattr(arm.subprocess, "run", run)
+    try:
+        # No timer at first, a covering one by the time the wait times out: not a failure.
+        arm.systemd_scheduler(target, command=["python", "due"], lock=lock)
+        peer_arms[0] = False
+        listed[0] = ""
+        try:
+            arm.systemd_scheduler(target, command=["python", "due"], lock=lock)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("an uncovered lock timeout must still fail the arm")
+    finally:
+        holder.close()
+
 def test_wedged_replacement_lock_fails_fast_with_diagnostic(monkeypatch, tmp_path):
     """A dead holder must not kill every arming producer at systemd's 60 s start timeout."""
     lock = tmp_path / "next-due.lock"

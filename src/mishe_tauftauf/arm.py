@@ -139,6 +139,18 @@ def _armed_by_this_release(timers: list[str], root: str) -> bool:
     """
     return units.timers_run_release(timers, root)
 
+def _already_armed(base: str, pending: list[str], when: float | None, root: str) -> bool:
+    """True when a pending timer of this plant already fires no later than ``when``.
+
+    The no-op decision of :func:`systemd_scheduler`, also its answer after a lock timeout: a peer's
+    arm is as good as this one, so a waiter that lost the lock changed nothing if this holds.
+    ``pending`` is the caller's listing so the decision costs no extra systemctl query.
+    """
+    if when is None or not pending:
+        return False
+    earliest = _pending_next_instant(base)
+    return earliest is not None and earliest <= when + 1.0 and _armed_by_this_release(pending, root)
+
 
 def pin_source(home) -> str:
     """The source a new timer must run: the pin's, never the calling release's.
@@ -181,41 +193,46 @@ def systemd_scheduler(epoch: float | None, *, command: list[str],
     # waiters time out at LOCK_WAIT_SECONDS (17 "arming skipped" in 24 h on 2026-12-07). The lock
     # still serialises the mutations and the decision is rechecked under it.
     pending = _pending_timers(base)
-    if when is not None and pending:
-        earliest = _pending_next_instant(base)
-        if (earliest is not None and earliest <= when + 1.0
-                and _armed_by_this_release(pending, root)):
-            return
-    with replacement_lock(lock):
-        pending = _pending_timers(base)
-        # Rechecked under the lock: a peer may have armed while this arm waited.
-        if when is not None and pending:
-            earliest = _pending_next_instant(base)
-            if (earliest is not None and earliest <= when + 1.0
-                    and _armed_by_this_release(pending, root)):
+    if _already_armed(base, pending, when, root):
+        return
+    try:
+        with replacement_lock(lock):
+            pending = _pending_timers(base)
+            # Rechecked under the lock: a peer may have armed while this arm waited.
+            if _already_armed(base, pending, when, root):
                 return
-        for timer in pending:
-            subprocess.run(["systemctl", "--user", "stop", timer],
-                           check=False, capture_output=True)
-        if when is None:
+            for timer in pending:
+                subprocess.run(["systemctl", "--user", "stop", timer],
+                               check=False, capture_output=True)
+            if when is None:
+                return
+            moment = datetime.fromtimestamp(when, timezone.utc)
+            # A fresh name lets the due service re-arm while its own unit is still running.
+            unit = f"{base}-{uuid.uuid4().hex[:12]}"
+            # oneshot, not systemd-run's default simple: the consumer fence fails closed on any
+            # active non-oneshot consumer, and a due handler caught mid-run rolled back the
+            # 2026-11-16 04:36Z promotion ("unbounded pinned consumer: mishe-next-due-...").
+            result = subprocess.run(["systemd-run", "--user", f"--unit={unit}",
+                                     "--service-type=oneshot",
+                                     "--slice=mishe-plants.slice",
+                                     "--setenv=PYTHONPATH=" + root,
+                                     f"--on-calendar={moment:%Y-%m-%d %H:%M:%S} UTC",
+                                     "--timer-property=AccuracySec=1s", "--collect", *command],
+                                    capture_output=True)
+            # The manager error text is the only way to diagnose a refused arm (DM 299366):
+            # without it a failed arm looks like a generic producer failure.
+            if result.returncode != 0:
+                raise RuntimeError(f"systemd-run rc={result.returncode} unit={unit}: {units.manager_error(result)}")
+    except TimeoutError:
+        # 2026-12-12 18:44Z: two producers failed with "next-due lock held after 20.0s" while
+        # ordinary arms (produce ci, signal run local-engine-probe/omp-db/view-window-coverage)
+        # handed the lock to each other; no single holder was wedged. The signal was already
+        # written, so only this re-arm failed. A peer's arm is as good as this one: when a
+        # pending timer already fires no later than the target, the timeout changed nothing.
+        # Otherwise it is a real failure and stays visible.
+        if _already_armed(base, _pending_timers(base), when, root):
             return
-        moment = datetime.fromtimestamp(when, timezone.utc)
-        # A fresh name lets the due service re-arm while its own unit is still running.
-        unit = f"{base}-{uuid.uuid4().hex[:12]}"
-        # oneshot, not systemd-run's default simple: the consumer fence fails closed on any
-        # active non-oneshot consumer, and a due handler caught mid-run rolled back the
-        # 2026-11-16 04:36Z promotion ("unbounded pinned consumer: mishe-next-due-...").
-        result = subprocess.run(["systemd-run", "--user", f"--unit={unit}",
-                                 "--service-type=oneshot",
-                                 "--slice=mishe-plants.slice",
-                                 "--setenv=PYTHONPATH=" + root,
-                                 f"--on-calendar={moment:%Y-%m-%d %H:%M:%S} UTC",
-                                 "--timer-property=AccuracySec=1s", "--collect", *command],
-                                capture_output=True)
-        # The manager error text is the only way to diagnose a refused arm (DM 299366):
-        # without it a failed arm looks like a generic producer failure.
-        if result.returncode != 0:
-            raise RuntimeError(f"systemd-run rc={result.returncode} unit={unit}: {units.manager_error(result)}")
+        raise
 
 
 def arm(home, *, scheduler) -> float | None:
