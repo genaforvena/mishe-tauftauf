@@ -386,14 +386,17 @@ def covered(seconds):
 
 
 ROUTER_POLL_S = 300  # the router producer runs every 5 min: a reboot shows in the first read after it
+PROBE_GRACE_S = 240  # one probe interval: a DOWN probe this soon after the router's return is still the boot's tail
+REBOOT_UNEXPLAINED_S = 600  # DOWN probes this long after the router was back are not explained by the reboot
 
 
 def router_reboots(rows_=None):
-    """Epoch times when the router restarted, from its recorded uptime going backwards, oldest first.
+    """(reboot time, router-back time) epochs, oldest first, from the router's recorded uptime.
 
     A read whose uptime is lower than the previous good read's means the router rebooted between
-    the two (the same reset the counter windows handle). The reads are 5 minutes apart, so each
-    stamp is the later read's time: a lower bound of when the router came back.
+    the two (the same reset the counter windows handle). The reads are 5 minutes apart, so the
+    reboot is stamped at the later read's time and the router's return at `later - uptime`: the
+    2026-12-12 reboot read 299 s uptime at 14:28:54Z, so the router was back about 14:23:55Z.
     """
     rows_ = router_rows() if rows_ is None else rows_
     out, prev = [], None
@@ -402,17 +405,27 @@ def router_reboots(rows_=None):
         if not r.get("ok") or not isinstance(uptime, (int, float)):
             continue
         if prev is not None and uptime < prev:
-            out.append(r["ts"])
+            out.append((r["ts"], r["ts"] - uptime))
         prev = uptime
     return out
+
+
+def _reboot_stamp(reboot):
+    """`(epoch, back)` for one reboot entry: a bare epoch (older callers) or a (reboot, back) pair."""
+    if isinstance(reboot, (tuple, list)):
+        return reboot[0], reboot[1]
+    return reboot, reboot
 
 
 def outage_lines(data, paused=None, reboots=None):
     """The outage list for the window: when the home internet was DOWN in the probes we hold.
 
     `paused(a, b)` names a containment pause that explains a silence (see containment_pause).
-    `reboots` are the router restart times (see router_reboots); a reboot inside an episode is
-    named on its line, because "the router restarted" is the cause a reader looks for first.
+    `reboots` are the router restarts (see router_reboots); a reboot inside an episode is named on
+    its line, because "the router restarted" is the cause a reader looks for first. When the probes
+    stay DOWN well after the router was back, the line says the reboot does not explain all of it,
+    so a reader is not left to assume it did (the 2026-12-12 14:26-14:50Z episode: WAN up and a
+    DHCP lease at 14:28Z, secure pages timing out until 14:50Z).
     """
     seen = [r for r in data if "internet" in r and r.get("at")]
     if not seen:
@@ -426,16 +439,30 @@ def outage_lines(data, paused=None, reboots=None):
     gaps = probe_gaps(seen, paused)
     if not episodes and not gaps:
         return [f"  none {span}"]
-    reboots = [b for b in (reboots or []) if b]
+    reboots = [pair for pair in (_reboot_stamp(b) for b in (reboots or []) if b) if pair[0]]
     timed = []
     for start, end in episodes:
         a = nb.utc_epoch(start)
         by = nb.utc_epoch(end) if end is not None else nb.utc_epoch(last)
         # A restart explains an episode when it happened inside it; the read that shows it comes
         # up to one poll later than the reboot itself, so the window is widened by that poll.
-        inside = [b for b in reboots if a is not None and by is not None and a <= b <= by + ROUTER_POLL_S]
-        why = (f"; router restarted at {at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(inside[0])))}"
+        inside = [(b, back) for b, back in reboots
+                  if a is not None and by is not None and a <= b <= by + ROUTER_POLL_S]
+        why = (f"; router restarted at {at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(inside[0][0])))}"
                if inside else "")
+        # The router was back at `back`, but probes past it stayed DOWN: name the part the reboot
+        # leaves unexplained rather than letting the whole episode read as caused by it.
+        back = inside[0][1] if inside else None
+        check = (back + REBOOT_UNEXPLAINED_S) if back is not None else None
+        if check is not None and by is not None and by > check:
+            rest = [t for t in (nb.utc_epoch(r["at"]) for r in seen)
+                    if t is not None and check < t < by]
+            if rest:
+                # dated: the last DOWN probe's own time is the evidence a reader can check against
+                # the probe log
+                last_down = at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(max(rest))))
+                why += (f"; but a probe was still DOWN at {last_down}, {covered(max(rest) - back)} after"
+                        " the router was back, so the reboot does not explain all of it")
         if end is None:
             timed.append((a, f"  DOWN since {at_short(start)}, still down at the last probe{why}"))
         else:

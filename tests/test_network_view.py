@@ -302,16 +302,29 @@ def test_router_reboots_are_the_uptime_steps_backwards():
     rows = [{"ts": 1000.0, "ok": True, "uptime_s": 587373}, {"ts": 1300.0, "ok": True, "uptime_s": 299},
             {"ts": 1600.0, "ok": False, "error": "ssh timeout"},
             {"ts": 1900.0, "ok": True, "uptime_s": 646}]
-    assert view.router_reboots(rows) == [1300.0]
+    # (read that showed the restart, when the router was back = read - its uptime)
+    assert view.router_reboots(rows) == [(1300.0, 1001.0)]
 
 
 def test_an_outage_around_a_router_reboot_names_it():
-    # shape of 2026-12-12 14:26Z: both secure sites time out, the router reboot is read at 14:28Z.
+    # shape of 2026-12-12 14:26Z: both secure sites time out, the router reboot is read at 14:28Z
+    # (299 s uptime, so it was back about 14:24Z) and the probes answer again at 14:50Z.
     data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
             _probe("2026-12-12T14:47:00Z", True), _probe("2026-12-12T14:50:00Z", False)]
-    reboot = view.nb.utc_epoch("2026-12-12T14:28:00Z")
+    reboot = (view.nb.utc_epoch("2026-12-12T14:28:00Z"), view.nb.utc_epoch("2026-12-12T14:24:00Z"))
     lines = view.outage_lines(data, reboots=[reboot])
-    assert lines[0] == "  DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 12-12 14:28Z", lines
+    assert lines[0] == ("  DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 12-12 14:28Z; "
+                        "but a probe was still DOWN at 12-12 14:47Z, 23 min after the router was back, "
+                        "so the reboot does not explain all of it"), lines
+
+
+def test_an_outage_that_ends_soon_after_the_reboot_is_not_called_unexplained():
+    # the router was back at 14:24Z and the probes answer again at 14:27Z: the reboot is the story
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:27:00Z", False)]
+    reboot = (view.nb.utc_epoch("2026-12-12T14:28:00Z"), view.nb.utc_epoch("2026-12-12T14:24:00Z"))
+    lines = view.outage_lines(data, reboots=[reboot])
+    assert lines[0] == "  DOWN 12-12 14:26Z to 14:27Z (1 min); router restarted at 12-12 14:28Z", lines
 
 
 def test_an_outage_without_a_reboot_inside_it_names_no_cause():

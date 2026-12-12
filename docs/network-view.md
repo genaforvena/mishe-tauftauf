@@ -191,8 +191,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   says "still down at the last probe" instead of inventing an end. When the router's recorded uptime
   steps backwards inside an outage (a reboot, read at most one 5-minute poll later), the line names it
   (`DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 12-12 14:28Z`): the restart is the cause a
-  reader looks for first, and it is a cause, not the whole story -- the internet can stay down after
-  the router is back. A reboot outside every episode names no cause. The view reads the last 1440 probe
+  reader looks for first, and it is a cause, not the whole story. The stamp is the read that showed the
+  restart, up to one poll after it; the router's own return is that read minus its uptime. When a probe
+  was still DOWN more than ten minutes after the router was back, the line says so with that probe's
+  time (`...; but a probe was still DOWN at 12-12 14:47Z, 23 min after the router was back, so the reboot
+  does not explain all of it`), because the 2026-12-12 episode kept timing out on secure pages for 22
+  minutes after the router had WAN up and a DHCP lease (see `network/outage-2026-12-12-1426-diagnosis.md`).
+  A reboot outside every episode names no cause. The view reads the last 1440 probe
   rows (`rows()`), which at the current cadence is a few days, and the span line states that length.
 - `WAN LINK`: the WAN device's negotiated speed and duplex from the router's own
   `/sys/class/net` files, plus how many times the cable's carrier dropped since the router booted
