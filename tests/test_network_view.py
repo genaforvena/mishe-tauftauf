@@ -334,6 +334,49 @@ def test_an_outage_without_a_reboot_inside_it_names_no_cause():
     assert "router restarted" not in view.outage_lines(data, reboots=[outside])[0]
     assert "router restarted" not in view.outage_lines(data)[0]
 
+def _singbox_log(tmp_path, proxy_n, direct_n, at="2026-12-12T14:30:00Z", ep="179.255.188.206"):
+    log = tmp_path / "stream.log"
+    lines = ([f"{at} x sing-box[8239]: ERROR[0113] [1 5.0s] connection: open connection "
+              f"to 1.2.3.4:443 using outbound/vless[proxy]: dial tcp {ep}:443: i/o timeout\n"] * proxy_n
+             + [f"{at} x sing-box[8239]: ERROR[0113] [1 5.0s] connection: open connection "
+                f"to 1.2.3.4:443 using outbound/direct[direct]: dial tcp 8.8.8.8:443: i/o timeout\n"] * direct_n)
+    log.write_text("".join(lines))
+    return log
+
+
+def test_outage_names_the_tunnel_leg_when_its_dials_timed_out(tmp_path):
+    # 2026-12-12 14:26-14:50Z: 854 proxy dial timeouts to 179.255.188.206, no direct ones
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False)]
+    fn = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 0))
+    line = view.outage_lines(data, singbox=fn)[0]
+    assert "30 tunnel dial timeouts reaching its server (179.255.188.206)" in line, line
+    assert "not reaching the server (the server or the path to it)" in line, line
+    assert "not a direct-WAN failure" in line, line
+
+
+def test_outage_names_the_direct_leg_when_its_dials_timed_out(tmp_path):
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False)]
+    fn = view.make_singbox_outage_fn(_singbox_log(tmp_path, 0, 25))
+    line = view.outage_lines(data, singbox=fn)[0]
+    assert "25 direct dial timeouts and 0 tunnel" in line, line
+    assert "the failing leg was the direct WAN, not the tunnel" in line, line
+
+
+def test_outage_singbox_clause_stays_silent_without_a_dominant_leg(tmp_path):
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False)]
+    mixed = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 30))
+    assert "sing-box logged" not in view.outage_lines(data, singbox=mixed)[0]
+    few = view.make_singbox_outage_fn(_singbox_log(tmp_path, 5, 0))
+    assert "sing-box logged" not in view.outage_lines(data, singbox=few)[0]
+    missing = view.make_singbox_outage_fn(tmp_path / "nope.log")
+    assert "sing-box logged" not in view.outage_lines(data, singbox=missing)[0]
+    # timeouts outside the episode window do not name it either
+    outside = view.make_singbox_outage_fn(_singbox_log(tmp_path, 30, 0, at="2026-12-12T15:30:00Z"))
+    assert "sing-box logged" not in view.outage_lines(data, singbox=outside)[0]
+
 
 def test_recorded_clients_line_unknown_without_log(tmp_path, monkeypatch):
     monkeypatch.setattr(view, "ROUTER_LOG", tmp_path / "router.jsonl")

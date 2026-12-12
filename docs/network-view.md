@@ -197,6 +197,16 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   time (`...; but a probe was still DOWN at 12-12 14:47Z, 23 min after the router was back, so the reboot
   does not explain all of it`), because the 2026-12-12 episode kept timing out on secure pages for 22
   minutes after the router had WAN up and a DHCP lease (see `network/outage-2026-12-12-1426-diagnosis.md`).
+  The line also names the failing leg when sing-box's own collected log proves one: with at least
+  20 dial timeouts on one outbound and at least ten times the other inside the episode, it says
+  `sing-box logged N tunnel dial timeouts reaching its server (179.255.188.206) and 0 direct dial
+  timeouts inside it, so tunnel dials were not reaching the server (the server or the path to it),
+  not a direct-WAN failure` — the 2026-12-12 14:26-14:50Z episode reads 778 such proxy dial timeouts
+  inside the probed window (854 in the log from 14:26:03Z, before the first DOWN probe) and no direct
+  ones, and the new sing-box pid at 14:50Z matches the probes recovering. The tunnel
+  wording never claims the server itself is down, since the ISP path to it times out the same way;
+  a direct-dominated episode says the failing leg was the direct WAN instead. Mixed or few
+  timeouts, timeouts outside the episode, or a missing log name nothing.
   A reboot outside every episode names no cause. The view reads the last 1440 probe
   rows (`rows()`), which at the current cadence is a few days, and the span line states that length.
 - `WAN LINK`: the WAN device's negotiated speed and duplex from the router's own

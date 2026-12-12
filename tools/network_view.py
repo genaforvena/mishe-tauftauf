@@ -417,7 +417,7 @@ def _reboot_stamp(reboot):
     return reboot, reboot
 
 
-def outage_lines(data, paused=None, reboots=None):
+def outage_lines(data, paused=None, reboots=None, singbox=None):
     """The outage list for the window: when the home internet was DOWN in the probes we hold.
 
     `paused(a, b)` names a containment pause that explains a silence (see containment_pause).
@@ -425,7 +425,8 @@ def outage_lines(data, paused=None, reboots=None):
     its line, because "the router restarted" is the cause a reader looks for first. When the probes
     stay DOWN well after the router was back, the line says the reboot does not explain all of it,
     so a reader is not left to assume it did (the 2026-12-12 14:26-14:50Z episode: WAN up and a
-    DHCP lease at 14:28Z, secure pages timing out until 14:50Z).
+    DHCP lease at 14:28Z, secure pages timing out until 14:50Z). `singbox(a, b)` names which
+    outbound's dials timed out inside an episode, when the log proves one leg dominated.
     """
     seen = [r for r in data if "internet" in r and r.get("at")]
     if not seen:
@@ -463,6 +464,8 @@ def outage_lines(data, paused=None, reboots=None):
                 last_down = at_short(time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(max(rest))))
                 why += (f"; but a probe was still DOWN at {last_down}, {covered(max(rest) - back)} after"
                         " the router was back, so the reboot does not explain all of it")
+        if singbox is not None and a is not None and by is not None:
+            why += singbox(a, by)
         if end is None:
             timed.append((a, f"  DOWN since {at_short(start)}, still down at the last probe{why}"))
         else:
@@ -2896,6 +2899,79 @@ def _singbox_outbound(text):
         return "direct"
     return None
 
+SINGBOX_OUTAGE_MIN = 20      # timed-out dials on one leg before an episode names it
+SINGBOX_OUTAGE_DOMINANCE = 10  # ... and that leg at least this many times the other leg
+
+
+def _singbox_proxy_ep(text):
+    """The ip:port a sing-box proxy dial names after "dial tcp", or None."""
+    at = text.rfind("dial tcp ")
+    if at < 0:
+        return None
+    token = text[at + len("dial tcp "):].split(":", 1)[0].strip()
+    return token or None
+
+
+def make_singbox_outage_fn(path=None):
+    """(a, b) -> clause naming the leg whose dials timed out in [a, b], or "".
+
+    One scan of the collected log at draw time: timeouts by outbound with
+    their stamps, then bisect per episode. A leg is named only with at
+    least SINGBOX_OUTAGE_MIN timeouts and SINGBOX_OUTAGE_DOMINANCE times
+    the other leg, so a handful of timeouts on both sides stays unnamed.
+    A tunnel clause says its dials were not reaching the server, never
+    that the server itself is down: the ISP path to it looks the same.
+    """
+    import bisect as _bisect
+    from collections import Counter as _Counter
+    path = path or SINGBOX_LOG
+    proxy, direct, proxy_eps = [], [], []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "i/o timeout" not in line:
+                    continue
+                out = _singbox_outbound(line)
+                if out is None:
+                    continue
+                stamp = line[:20]
+                try:
+                    t = nb.utc_epoch(stamp) if stamp.endswith("Z") else None
+                except (ValueError, TypeError):
+                    t = None
+                if t is None:
+                    continue
+                if out == "proxy":
+                    proxy.append(t)
+                    proxy_eps.append((t, _singbox_proxy_ep(line)))
+                else:
+                    direct.append(t)
+    except OSError:
+        return lambda a, b: ""
+    proxy.sort()
+    direct.sort()
+    proxy_eps.sort(key=lambda item: item[0])
+
+    def clause(a, b):
+        def count(times):
+            return _bisect.bisect_right(times, b) - _bisect.bisect_left(times, a)
+        np_, nd = count(proxy), count(direct)
+        if np_ >= SINGBOX_OUTAGE_MIN and np_ >= SINGBOX_OUTAGE_DOMINANCE * max(nd, 1):
+            eps = _Counter(ep for t, ep in proxy_eps
+                           if a <= t <= b and ep)
+            ep_txt = f" ({eps.most_common(1)[0][0]})" if eps else ""
+            return (f"; sing-box logged {np_} tunnel dial timeouts reaching its server{ep_txt}"
+                    f" and {nd} direct dial timeouts inside it, so tunnel dials were"
+                    " not reaching the server (the server or the path to it),"
+                    " not a direct-WAN failure")
+        if nd >= SINGBOX_OUTAGE_MIN and nd >= SINGBOX_OUTAGE_DOMINANCE * max(np_, 1):
+            return (f"; sing-box logged {nd} direct dial timeouts and {np_} tunnel"
+                    " dial timeouts inside it, so the failing leg was the direct"
+                    " WAN, not the tunnel")
+        return ""
+
+    return clause
+
 
 def _singbox_kind(text):
     """The short kind of one sing-box log line, in the log's own wording."""
@@ -3095,7 +3171,7 @@ def draw():
                + "   (router eth0 ping, read-only)")
     out.append("")
     out.append("  OUTAGES (home internet DOWN, from the probes)")
-    out.extend(outage_lines(data, containment_pause, router_reboots()))
+    out.extend(outage_lines(data, containment_pause, router_reboots(), singbox=make_singbox_outage_fn()))
     # A long device name or several weak clients must not wrap the row and push the frame's header
     # off the pane; wifi_pane_rows moves the overflow to an indented continuation row.
     wifi_note = f"   (read-only; weak below {WEAK_WIFI_DBM} dBm; names recorded)"
