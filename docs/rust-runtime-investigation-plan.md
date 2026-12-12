@@ -2634,3 +2634,29 @@ per-digest lookup (or a narrower covering index) on the same tape, with the
 view digest and decision split as the differential contract. The host gate for
 any local build is still 8 GiB free with pressure near zero; at 02:47Z it had
 861 MiB free and 22 GiB available.
+
+### 10.148 The lazy per-digest store lookup is refuted by a paired A/B (2026-12-12)
+
+Question 10.147 left open: is `store::Store::load`'s whole-table scan beaten by
+a lazy per-digest query on the live tape? Method: exact-input snapshot under
+`/mnt/mishe-scratch/rust-plan-ab-20261212/` (tape sha256 `425fcced…`, store
+sha256 `605b52b9…`, records dir copied complete), the installed
+`mishe-role-view` `f0007eda` (scan arm) against a lazy-arm build of the same
+source with `lookup` doing one indexed `digest=?1` query per reference, both
+run in their own 2-CPU/2 GB scope, five paired warm repeats with arm order
+alternated.
+
+- Differential contract held: `view_digest=51e0d985c806ea12` identical in all
+  ten runs; decisions settled to `198433/0/114145` once the store warmed (the
+  first snapshot run read `24338/174095/114145` while the flush was still
+  inserting rows, the same store-state artifact 10.147 saw live).
+- Scan arm CPU-s (user+sys): 1.64, 1.47, 1.41, 1.47, 1.37; RSS 44.2 MB.
+- Lazy arm CPU-s: 2.42, 2.41, 2.49, 2.28, 2.33; RSS 10.3 MB.
+- Lazy is ~0.9 CPU-s (about 60%) slower, matching CONTRACT.md's 2026-12-11
+  query-shape numbers (198,283 random lookups 1.0-1.2 CPU-s versus one scan
+  0.77-0.83). The whole-table scan is the correct shape; the lazy arm is
+  refuted, no commit. RSS drops 34 MB but CPU is the live cost (10.147), so
+  the scan stays.
+
+Next seam: the per-reference `fstatat`/`pread` cost (10.138) under a
+quiet-host profile, or another measured seam from a low-involuntary-switch run.
