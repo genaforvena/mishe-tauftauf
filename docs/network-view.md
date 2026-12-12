@@ -601,9 +601,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   ROUTER AND LOCAL LINK heading or ROUTER LOAD, whose single-space prefixes once matched
   the looser rank); then VPN, HOST GUARD and sing-box LOG; and DEVICE PING last, because
   an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
-  line over 120 columns is shortened to one row at the last `;` or `,` before column 118,
-  but the `; read N min ago` tail is kept and marked `(trend cut)`, so a truncated line
-  still shows how fresh the silence is instead of reading like a current failure.
+  line over 120 columns is shortened to one row at a whole clause boundary — as many
+  leading `;`-separated clauses (followed only at parenthesis depth 0, so never
+  mid-parenthesis) as fit the pane width — falling back to the last `;` or `,` before
+  column 118 only when no whole clause fits; the `; read N min ago` tail is kept and
+  marked `(trend cut)`, so a truncated line still shows how fresh the silence is instead
+  of reading like a current failure.
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the EXIT NODE line and the closing note are never cut, and
   the cut note takes a row of its own first (on 2026-12-12 the insert pushed the closing
