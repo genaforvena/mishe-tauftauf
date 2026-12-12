@@ -91,6 +91,25 @@ def pinned_sha(home: Path) -> tuple[str | None, str]:
         return None, f"pin does not name a full commit: {target[:40]}"
     return target, ""
 
+def source_repo(home: Path, repo: Path) -> Path:
+    """The clone that holds the pin SHA.
+
+    The site clone (``home.parent``) for a single-repo plant. For a plant
+    pinned from another repository (tgft: pin is a main-repo commit, site
+    checkout is finest-tunes), the pin's own worktree names that clone via
+    ``--git-common-dir``; reading lag in the site clone only ever answered
+    UNKNOWN ("pin is not a commit in this clone").
+    """
+    pin, _ = pinned_sha(home)
+    if not pin:
+        return repo
+    if git(repo, "cat-file", "-e", f"{pin}^{{commit}}")[0] == 0:
+        return repo
+    code, common = git(home / "runtime" / "current", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code != 0 or not common.strip():
+        return repo
+    return Path(common.strip()).parent
+
 
 def newest_run_log(delivery: Path) -> Path | None:
     logs = sorted(delivery.glob("deliver-run-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -195,7 +214,7 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
 
 
 def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: float = RED_AGE_S) -> tuple[int, list[str]]:
-    repo = home.parent
+    repo = source_repo(home, home.parent)
     code, head = git(repo, "rev-parse", "HEAD")
     if code != 0:
         return 3, [f"cannot read local HEAD: {head[:120]}"]

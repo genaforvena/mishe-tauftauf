@@ -166,15 +166,27 @@ def source_repo(home: Path, repo: Path, override: Path | None = None) -> Path:
 
     For the main site that is ``repo`` itself. For a plant whose pin is a
     commit of another repository (tgft: pin from main, units and state in
-    finest-tunes), the caller names it with ``--source-repo``: tgft's release
-    tree is a plain copy with no gitdir, so nothing on disk derives it, and
-    guessing from a sibling layout would silently promote the wrong repo.
+    finest-tunes), ``--source-repo`` still wins; otherwise the pin's own
+    git worktree names it. ``git -C <pin> rev-parse --git-common-dir``
+    points at the repository that actually holds the pin SHA, so a pin
+    that is not a commit in the site clone is read there, never guessed
+    from a sibling layout. A checkout with no such pin keeps ``repo``;
+    the caller then reads HEAD in the site clone as before.
     Head, settle and ancestry are read there; ``repo`` keeps naming the site
     checkout for state, logs and the promoter.
     """
     if override is not None:
         return Path(override)
-    return repo
+    pin = pin_sha(Path(home))
+    if not pin:
+        return repo
+    if _git(repo, "cat-file", "-e", f"{pin}^{{commit}}").returncode == 0:
+        return repo
+    release = Path(home) / "runtime" / "current"
+    common = _git(release, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common.returncode != 0 or not common.stdout.strip():
+        return repo
+    return Path(common.stdout.strip()).parent
 
 
 def _running(cmd: list) -> bool:
@@ -271,6 +283,13 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
         return 0
     src_repo = source_repo(home, repo, source_override)
     pin = pin_sha(home)
+    # A pin that is not a commit in the source clone can never be promoted safely:
+    # TARGET_SHA would name a foreign HEAD the promoter cannot resolve (tgft 19:13Z:
+    # fa5f0784 from finest-tunes, promoter fatal invalid reference). Refuse loudly
+    # instead of launching; the pin's own clone is named by source_repo above.
+    if pin and src_repo == Path(repo) and _git(src_repo, "cat-file", "-e", f"{pin}^{{commit}}").returncode != 0:
+        _log(f"pin {pin[:8]} is not a commit in {src_repo}: not promoting its HEAD")
+        return 3
     head = _git(src_repo, "rev-parse", "HEAD").stdout.strip()
     # Promote only commits origin/main holds. The promotion takes the shared checkout's HEAD, so an
     # unpushed commit whose push is then rejected leaves the pin naming a commit main never contained

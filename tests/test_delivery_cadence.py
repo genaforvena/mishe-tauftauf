@@ -110,6 +110,8 @@ def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, 
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -161,6 +163,8 @@ def test_missing_delivery_launcher_reports_unknown_and_does_not_suppress_retry(m
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -174,6 +178,8 @@ def test_failed_delivery_launcher_reports_unknown(monkeypatch, tmp_path):
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -187,6 +193,8 @@ def test_uncertain_launch_remains_unknown_during_retry_bound(monkeypatch, tmp_pa
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -201,6 +209,8 @@ def test_timed_out_launcher_preserves_uncertain_attempt(monkeypatch, tmp_path):
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -218,6 +228,8 @@ def test_successful_launcher_records_started_attempt(monkeypatch, tmp_path):
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -232,6 +244,8 @@ def test_launcher_is_handed_the_checked_head_as_target(monkeypatch, tmp_path):
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     seen = {}
@@ -250,6 +264,8 @@ def test_run_retries_a_delivery_busy_refusal_only_once(monkeypatch, tmp_path, ca
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
         out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
         return subprocess.CompletedProcess(args, 0, out, "")
     monkeypatch.setattr(cadence, "_git", fake_git)
@@ -426,3 +442,39 @@ def test_source_repo_override_names_the_sha_checkout(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     assert cadence.source_repo(home, site, main) == main
     assert cadence.source_repo(home, site) == site
+
+def test_run_refuses_a_pin_foreign_to_the_source_clone(monkeypatch, tmp_path, capsys):
+    # tgft 19:13Z: pin 95773640 is a main-repo commit, site clone is finest-tunes.
+    # Without a derivation the cadence promoted finest-tunes HEAD fa5f0784 and the
+    # promoter died on an invalid reference. It must refuse (UNKNOWN), never launch.
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "source_repo", lambda home, repo, override=None: repo)
+    def fake_git(repo, *args):
+        if args[:2] == ("cat-file", "-e"):
+            return subprocess.CompletedProcess(args, 128, "", "not a commit")
+        return subprocess.CompletedProcess(args, 0, HEAD + "\n", "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: launched.append(a))
+    assert cadence.run(tmp_path, tmp_path, now=10000) == 3
+    assert launched == []
+    assert "is not a commit" in capsys.readouterr().out
+
+
+def test_source_repo_derives_the_pin_clone_from_its_common_dir(monkeypatch, tmp_path):
+    # A pin that is not in the site clone: the pin worktree's --git-common-dir
+    # names the repository that holds it (tgft pin is a worktree of main).
+    site = tmp_path / "finest"; site.mkdir()
+    main_git = tmp_path / "main" / ".git"; main_git.mkdir(parents=True)
+    home = tmp_path / "home"; home.mkdir()
+    monkeypatch.setattr(cadence, "pin_sha", lambda h: PIN)
+    def fake_git(repo, *args):
+        if args[:2] == ("cat-file", "-e"):
+            return subprocess.CompletedProcess(args, 128, "", "")
+        if "--git-common-dir" in args:
+            return subprocess.CompletedProcess(args, 0, str(main_git) + "\n", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    assert cadence.source_repo(home, site) == tmp_path / "main"

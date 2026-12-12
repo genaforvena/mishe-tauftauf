@@ -198,3 +198,25 @@ def test_a_check_mutated_record_names_the_failure_and_is_not_in_flight(tmp_path)
 def test_in_flight_names_the_stage_of_a_live_record(tmp_path):
     write_live_record(tmp_path, 'waiting-for-wakes', created_at=1000.0, sha='a' * 40)
     assert lag.in_flight(tmp_path, 1100.0) == ('activate', 'a' * 40)
+
+
+def test_a_plant_pinned_from_another_clone_measures_that_clone(tmp_path):
+    # tgft: pin is a main-repo commit, site home sits in the finest-tunes clone.
+    # Reading lag in home.parent only ever returned UNKNOWN ("pin is not a commit
+    # in this clone"); the pin worktree's common dir names the clone to read.
+    (tmp_path / "main-side").mkdir(parents=True, exist_ok=True)
+    main_repo, _, shas = make_repo(tmp_path / "main-side", [NOW - 3000, NOW - 1800])
+    site = tmp_path / "finest"
+    site.mkdir()
+    subprocess.run(["git", "-C", str(site), "init", "-q", "-b", "main"], check=True)
+    home = site / ".mishe-tauftauf"
+    (home / "runtime").mkdir(parents=True)
+    release = tmp_path / "releases" / shas[0]
+    release.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(main_repo), "worktree", "add", "-q", "--detach", str(release), shas[0]], check=True)
+    link = home / "runtime" / "current"
+    link.symlink_to(release)
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any("is not a commit in this clone" not in ln for ln in detail), detail
+    assert any(f"pin {shas[0][:8]} trails HEAD" in ln for ln in detail), detail
