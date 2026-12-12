@@ -201,6 +201,21 @@ label instead: of the 345 scored escalation rows, a mind-settled `dispatch-path`
 28 of 310. A threshold calibrated on mind agreement would calibrate the offer against a mind, not against a measured consequence; the
 outcome table is in `system1_savings`' `rules.outcomes` block, keyed `source:label`.
 
+The criteria text was then measured, not guessed. On 2026-12-12 the 19 paired rows that offered `routine` or
+`delivery-path` were replayed twice with the same state: the offer repeated itself on 18 of 19 rows (16 exactly
+as recorded), so the weak offers are stable, not noise. Two candidate texts were run over the same rows. The
+kept text says `routine` is every path under docs, tests or checks (or a static baseline or config), that
+`delivery-path` is the behaviour and not a view or report of it, and that `ordinary` is product code outside
+those. It agreed with the mind's final label on 8 of 19 rows against 3 for the old text (6 moved toward the
+mind, 1 away). It also raised the confidence of several overrides: `routine` is now offered at 0.85-1.0 on
+rows a mind called `ordinary`, so those offers would clear 0.7 and be wrong with high confidence, which is
+what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artifacts/commit-risk-*-20261212.json`.
+
+One more measured fact: the threshold gates the service's `confidence`, which is below the chosen option's
+probability on all 91 rows that carry probabilities (mean 0.48 against 0.58). Gating on the chosen probability
+instead would have decided 15 paired rows rather than 1, agreeing with a mind 12 times against 44 of 60 below
+(one-sided Fisher p 0.43, no accuracy gain measured). No gate change was made on that evidence.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.

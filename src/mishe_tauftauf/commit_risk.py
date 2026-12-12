@@ -36,10 +36,17 @@ THRESHOLD = 0.7
 INSTRUCTIONS = ("Classify a git commit by the risk class of the code it changes. Pick exactly one label "
                 "from the criteria. The state gives the commit subject and the changed paths only.")
 CRITERIA = {
-    "routine": "changes only docs, tests or observation code; no effect on dispatch, delivery or locking",
-    "delivery-path": "changes release, promotion, pin, delivery, heal or rollback behaviour",
+    # Text measured 2026-12-12 on the 19 paired rows that offered routine or delivery-path
+    # (artifacts in SITE_HOME): naming docs/tests/checks as the whole of routine, and saying
+    # delivery-path is the behaviour and not a view of it, moved 6 offers toward the minds'
+    # labels and 1 away, where the previous text agreed on 3 of 19 and the new text on 8.
+    "routine": "every changed path is under docs/, tests/, checks/ or is a static baseline or "
+               "config file; nothing else changes behaviour, so there is no dispatch, delivery or locking effect",
+    "delivery-path": "changes release, promotion, pin, delivery, heal or rollback behaviour itself, "
+                     "not a view or report of it",
     "dispatch-path": "changes wake admission, scheduling, locking, authorization or failure routing",
-    "ordinary": "changes ordinary product code (budget, reporting, text, units, tools) with no effect on dispatch, delivery or locking",
+    "ordinary": "changes product code, helpers, tools or configuration outside docs, tests and checks "
+                "with no effect on dispatch, delivery or locking",
 }
 MAX_STATE_CHARS = 2000
 
