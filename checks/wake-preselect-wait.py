@@ -25,6 +25,13 @@ worsening past the 2026-12-12 baseline (above), not on the baseline itself:
 the baseline tail is a standing condition awaiting a scheduler decision, and
 re-waking its resolver hourly for it would hide a real worsening.
 
+The detail also splits the tail by whether the wake queued slot-full: a wake
+whose key epoch fell inside at least ``wake-concurrency.json`` max other
+wakes' [select, outcome) spans. Measured 2026-12-12 13:35Z (586 paired):
+slot-full wakes were 310 with 105 waiting >= 300 s; slot-free wakes were 276
+with 21 waiting >= 300 s (those named at-capacity/cooling in their trail).
+The split is reporting only; it does not change any verdict threshold.
+
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes
   waited at least 300 s, and none waited at least 900 s.
 * AMBER (1): p90 reaches 300 s, or at least a quarter of the last 100 paired
@@ -93,12 +100,27 @@ def _at_seconds(row: dict) -> float | None:
 def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> list[tuple[str, float]]:
     """(role, pre-select wait seconds) for paired wakes in the window.
 
+    Kept for callers that need only the aggregate; see ``paired_waits_detailed``.
+    """
+    return [(role, wait) for role, wait, _kept, _at in paired_waits_detailed(events, now, window_s)]
+
+
+def paired_waits_detailed(
+    events: list[dict], now: float, window_s: float = WINDOW_S
+) -> list[tuple[str, float, float, float]]:
+    """(role, wait, slot_holders_at_key, select_at) for paired wakes in the window.
+
     A wake pairs when its first ``select``/``none`` row and an ``outcome``
     row share its key; the wait is first-select time minus the key epoch.
     Negative waits (clock skew of a second or two) clamp to zero.
+
+    ``slot_holders_at_key`` counts paired wakes of the window whose
+    [first-select, outcome] span covers this wake's key epoch: the wakes
+    already holding supervisor slots when this wake queued. A count at the
+    site's ``wake-concurrency.json`` max means the wait began slot-full.
     """
     first: dict[str, tuple[str, float]] = {}
-    outcome_wakes: set[str] = set()
+    outcome_at: dict[str, float] = {}
     for row in events:
         if not isinstance(row, dict):
             continue
@@ -106,23 +128,43 @@ def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> 
         if not isinstance(wake, str):
             continue
         event = row.get("event")
+        at = _at_seconds(row)
         if event == "outcome":
-            outcome_wakes.add(wake)
+            if at is not None and wake not in outcome_at:
+                outcome_at[wake] = at
         elif event in ("select", "none") and wake not in first:
             parsed = _epoch(wake)
-            at = _at_seconds(row)
             if parsed is not None and at is not None:
                 first[wake] = (parsed[0], at)
-    waits = []
+    paired = []
     for wake, (role, at) in first.items():
-        if wake not in outcome_wakes:
+        if wake not in outcome_at:
             continue
         if at <= now - window_s:
             continue
         key_epoch = _epoch(wake)[1]
-        waits.append((role, max(0.0, at - key_epoch), at))
-    waits.sort(key=lambda item: item[2])
-    return [(role, wait) for role, wait, _at in waits]
+        paired.append((role, max(0.0, at - key_epoch), key_epoch, at, outcome_at[wake]))
+    spans = [(at, outcome) for _role, _wait, _key, at, outcome in paired]
+    detailed = []
+    for role, wait, key_epoch, at, _outcome in paired:
+        holders = sum(1 for start, end in spans if start <= key_epoch < end)
+        detailed.append((role, wait, float(holders), at))
+    detailed.sort(key=lambda item: item[3])
+    return detailed
+
+def _slot_max(home: Path) -> int:
+    """Supervisor slot cap from ``wake-concurrency.json``; absent/malformed reads 5.
+
+    Mirrors ``DispatchStore.max_concurrent``'s range (1..8) but defaults to the
+    measured site value (5 on 2026-12-12) rather than the store's fail-closed 1:
+    this is a reporting split of an observed tail, not an admission decision, so
+    a missing file should not reclassify every wait as slot-full.
+    """
+    try:
+        value = json.loads((home / "wake-concurrency.json").read_text(encoding="utf-8")).get("max")
+    except (OSError, ValueError, AttributeError):
+        return 5
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 8 else 5
 
 
 def _percentile(sorted_waits: list[float], q: float) -> float:
@@ -147,27 +189,34 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
             continue
         if isinstance(row, dict):
             events.append(row)
-    paired = paired_waits(events, now)
+    paired = paired_waits_detailed(events, now)
     if len(paired) < MIN_PAIRED:
         return 3, [
             f"wake-preselect-wait UNKNOWN: only {len(paired)} paired wake(s) in the last 24 h "
             f"(need {MIN_PAIRED}); ledger tail had {len(events)} usable row(s)"
         ]
-    waits = sorted(wait for _role, wait in paired)
+    waits = sorted(wait for _role, wait, _holders, _at in paired)
     recent = paired[-RECENT_N:]
-    recent_waits = [wait for _role, wait in recent]
+    recent_waits = [wait for _role, wait, _holders, _at in recent]
     long_recent = sum(1 for wait in recent_waits if wait >= LONG_S)
     red_recent = sum(1 for wait in recent_waits if wait >= RED_S)
-    worst_role, worst_wait = max(paired, key=lambda item: item[1])
+    worst_role = max(paired, key=lambda item: item[1])[0]
     share = long_recent / len(recent_waits) if recent_waits else 0.0
     red_share = red_recent / len(recent_waits) if recent_waits else 0.0
     p90 = _percentile(waits, 0.9)
+    slot_max = _slot_max(home)
+    full = [wait for _role, wait, holders, _at in paired if holders >= slot_max]
+    free = [wait for _role, wait, holders, _at in paired if holders < slot_max]
     detail = [
         f"paired wakes in last 24 h: {len(paired)}",
         f"pre-select wait p50 {_percentile(waits, 0.5):.0f} s, "
         f"p90 {p90:.0f} s, max {waits[-1]:.0f} s ({worst_role})",
         f"last {len(recent_waits)} paired: {long_recent} waited >= {LONG_S:.0f} s ({share:.0%}), "
         f"{red_recent} waited >= {RED_S:.0f} s ({red_share:.0%})",
+        f"slot-full at key (max {slot_max}): {len(full)} wake(s), "
+        f"{sum(1 for w in full if w >= LONG_S)} waited >= {LONG_S:.0f} s; "
+        f"slot-free: {len(free)} wake(s), "
+        f"{sum(1 for w in free if w >= LONG_S)} waited >= {LONG_S:.0f} s",
     ]
     if waits[-1] >= RED_MAX_S or p90 >= RED_S or red_share >= RED_SHARE:
         return 2, ["wake-preselect-wait RED: pre-select waits worsened past the 2026-12-12 baseline"] + detail

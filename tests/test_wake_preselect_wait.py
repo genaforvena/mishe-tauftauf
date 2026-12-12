@@ -110,3 +110,24 @@ def test_paired_waits_uses_first_select_only(pw):
     ]
     paired = pw.paired_waits(events, NOW)
     assert paired == [("docs", 100.0)]
+
+
+def test_slot_full_split_counts_holders_at_key(pw):
+    # Five holders select at NOW-2000 and finish at NOW-100; a sixth wake keyed
+    # at NOW-1900 selecting at NOW-1500 waited 400 s slot-full, while a seventh
+    # keyed after the holders finished waits short slot-free.
+    events = []
+    for i in range(5):
+        wake = f"wake-docs-{int((NOW - 2000) * 1e9) - i}"
+        events.append({"event": "select", "wake": wake, "at": _iso(NOW - 2000)})
+        events.append({"event": "outcome", "wake": wake, "at": _iso(NOW - 100)})
+    full_wake = f"wake-genome-{int((NOW - 1900) * 1e9)}"
+    events.append({"event": "select", "wake": full_wake, "at": _iso(NOW - 1500)})
+    events.append({"event": "outcome", "wake": full_wake, "at": _iso(NOW - 1400)})
+    free_wake = f"wake-health-{int((NOW - 50) * 1e9)}"
+    events.append({"event": "select", "wake": free_wake, "at": _iso(NOW - 40)})
+    events.append({"event": "outcome", "wake": free_wake, "at": _iso(NOW - 10)})
+    detailed = pw.paired_waits_detailed(events, NOW)
+    by_role = {role: (wait, holders) for role, wait, holders, _at in detailed}
+    assert by_role["genome"] == (400.0, 5.0)
+    assert by_role["health"] == (10.0, 0.0)
