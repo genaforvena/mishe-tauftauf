@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mishe_tauftauf import release_promotion as p
 from mishe_tauftauf.state_files import read_json, write_json
+from mishe_tauftauf import engine_router
 
 
 def git(repo, *args):
@@ -2432,7 +2433,10 @@ def test_the_activation_hold_outlasts_the_wake_hard_cap(tree):
     assert p.activation_hold_s(home) == 4200 + p.QUIET_POLL_S
 
 
-def test_the_activation_hold_falls_back_when_the_route_table_is_unreadable(tree):
+def test_the_activation_hold_falls_back_when_the_route_table_is_unreadable(tree, monkeypatch):
+    # The reader retries an undecodable table for ROUTE_TORN_READ_RETRY_S (30 s) because humans and
+    # minds edit it in place; this test asserts the fallback, not the wait, so shorten the retry.
+    monkeypatch.setattr(engine_router, "ROUTE_TORN_READ_RETRY_S", 0.2)
     repo, home, old, sha = tree
     (home / "engine").mkdir()
     (home / "engine" / "routes.json").write_text('{"version": 1, "roles": {,}}')
