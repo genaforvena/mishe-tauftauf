@@ -2541,3 +2541,30 @@ probe beside it (a 64 KiB zeroed buffer per record read is ~3-4 us warm, i.e.
 ~0.1 CPU-s over ~30k reads) is likewise inside the run spread and was not
 pursued. Both remain documented negatives; the next ranked seam still needs a
 profile at low involuntary switches.
+### 10.145 The view is built in one pass; the second read of the tape is gone (2026-12-12, commit d67980a3a)
+
+Hypothesis: the fold already knows which indices the view selects, so the
+second pass over the whole tape (to recover ~2,165 view entries' bodies for
+the digest and `--view`) is avoidable by retaining them as the fold goes.
+`Row` now reference-counts each selected index (control, inbox and recent
+rings, sources map, yield) and keeps the entry; ring eviction and a
+source/yield replacement release their last reference. The view is the held
+keys in sorted (tape) order, and `frame_one_with`'s body-skipping path, its
+test and `--timings`' `second_pass_ns` field are retired.
+
+Verified on the immutable tape copy (`profile-20261211-0459/chat.log`, sha256
+`fb577ebb...`) against the live home in a 2-CPU/4 GB scope: stdout is
+byte-identical to the installed `193960db` (`41310eb4...`, fold line
+`view_digest=836a047bd0caa273 verified=198283 decisions=198283/0/113565`),
+crate tests 5 passed, `tests/test_feed.py` 57 passed against the new binary.
+`--timings`: second pass 155 ms -> 0, fold 100 -> 128 ms (retention
+bookkeeping), digest 0.76 -> 0.76 ms.
+
+Limits: whole-read CPU-s stayed inside the run spread (host CPU PSI 29 this
+wake; paired repeats OLD 1.63/1.79/1.68 against NEW 1.63/1.93/1.57), so this
+is a structural saving of ~0.03 s of a ~1.5 CPU-s read, not a measured slice:
+the one repeat with the phase timings shows where it went, not how much it is
+worth. RSS is unchanged (44.1 MB both arms) because the retained entries are
+the few thousand the second pass kept anyway. The committed binary is not
+installed yet; after the ordinary promotion it needs an install and a live
+observation, which is the next step.
