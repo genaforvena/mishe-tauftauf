@@ -214,13 +214,13 @@ final labels are themselves mostly `ordinary`. The evidence check now prints tha
 permutation null, so a small p is read as "not noise", never as "skill".
 
 Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
-times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on the 100 paired rows of 2026-12-12 it is 32 of 50
-against 43 of 50 (p 0.010), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
-(p 0.23) and is now 49 of 69 against 26 of 31 (p 0.13); above 0.7 there is one paired row. A sweep of the same 100 rows puts the best
-separation at the 0.5 cut itself: p is 0.057 at 0.4, 0.017 at 0.45, 0.010 at 0.5, 0.093 at 0.55, 0.13 at 0.6, 0.064 at 0.65 and
-0.75 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
+times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on the 101 paired rows of 2026-12-12 it is 32 of 51
+against 43 of 50 (p 0.007), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
+(p 0.23) and is now 49 of 70 against 26 of 31 (p 0.11); above 0.7 there is one paired row. A sweep of the same rows puts the best
+separation at the 0.5 cut itself: p is 0.074 at 0.4, 0.011 at 0.45, 0.007 at 0.5, 0.074 at 0.55, 0.11 at 0.6, 0.057 at 0.65 and
+0.74 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
 escalation, so every band is below 0.7 by construction. The band p is not the offer beating a constant: the check now prints, beside
-each cut, how often a constant answer to the majority final label would agree. On the 100 paired rows that is 33 below 0.5 against the
+each cut, how often a constant answer to the majority final label would agree. On the 101 paired rows that is 33 below 0.5 against the
 offer's 32, and 40 at or above against 43: the offer trails the constant by one row below the cut and leads it by three above. At
 the 0.7 gate cut below it the offer agrees 74 against the constant's 73, and above it 1 against 0. A caution on
 reading the number as calibration: the service's
@@ -228,8 +228,9 @@ reading the number as calibration: the service's
 at confidence 0.66, another `routine` 0.33 at 0.16), so it is a summary to validate, not a calibrated score.
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
-label instead: of the 345 scored escalation rows, a mind-settled `dispatch-path` was followed 2 of 6, `ordinary` 3 of 27, and unsettled rows
-28 of 310. A threshold calibrated on mind agreement would calibrate the offer against a mind, not against a measured consequence; the
+label instead: of the 373 scored escalation rows, a mind-settled `ordinary` was followed 4 of 48, `dispatch-path` 2 of 9, and unsettled rows
+28 of 312 (re-read 2026-12-12 20:35Z from the ledger). A threshold calibrated on mind agreement would calibrate the offer against a mind,
+not against a measured consequence; the
 outcome table is in `system1_savings`' `rules.outcomes` block, keyed `source:label`.
 
 The criteria text was then measured, not guessed. On 2026-12-12 the 19 paired rows that offered `routine` or
@@ -244,14 +245,14 @@ what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artif
 
 The threshold itself was then read against the paired labels, split by criteria text (2026-12-12; script kept
 at `SITE_HOME/work/system1-20261212-signal/measure.py`, so the table can be re-run). Every post-cutoff
-escalation with an offer is now paired (100 rows: 75 agree, 47.6 expected by chance, p<0.001; a constant
+escalation with an offer is now paired (101 rows: 75 agree, 47.4 expected by chance, p<0.001; a constant
 `ordinary` would agree 73, 0.73). By `confidence` on the 93 old-text pairs: a 0.4 cut would decide 64 and be
 wrong 12 (0.81 agree), 0.5 decides 47 and is wrong 6 (0.87), 0.6 decides 28 and is wrong 4 (0.86), and 0.7
 decides 1 and is wrong 0. Against a constant `ordinary` on the same rows the offer is ahead at every cut
 (wrong 14, 8, 5 and 1), but only by 2, 2, 1 and 1 rows: the ordering is real and the offer's edge over always
-naming the common label is small. The seven rows on the new text are too few to read. So the ordering does reach
+naming the common label is small. The eight rows on the new text are too few to read. So the ordering does reach
 0.5-0.6, and the per-offer split says where the offer is weak: offered `ordinary` 57 of 60 agree,
-`dispatch-path` 13 of 16, `routine` 3 of 13 and `delivery-path` 1 of 10. The six errors a 0.5 cut admits are
+`dispatch-path` 13 of 17, `routine` 3 of 13 and `delivery-path` 1 of 10. The six errors a 0.5 cut admits are
 five over-called `routine` or `delivery-path` offers on commits a mind called `ordinary` (two `routine`
 code-health/role-view rows, `routine` 0.62 on the Inkling retire, `delivery-path` 0.64 on the rust retire and
 0.56 on the ci fold) and one `dispatch-path` 0.64 on `audio_hint`. None changes dispatch, delivery or
@@ -305,7 +306,7 @@ Fifth reading at 17:48Z, after pairing the three rows that had since escalated: 
 new text 5 of 7 agree (0 unpaired) — `7894b1ef6` (`ordinary` 0.34, audio-hint pin chaining) and `053f72e6a`
 (`ordinary` 0.65, codex-review character ceiling) agreed, and `8247fc482` (`ordinary` 0.66, the staged line-cap
 gate over checks/tests/tools/docs) was settled `routine`, the same over-called-ordinary-on-a-routine-shaped-commit
-error in reverse. Overall 75 of 100 paired rows agree where a constant `ordinary` agrees 73 (0.73), so the offer is still only
+error in reverse. Overall 75 of 101 paired rows agree where a constant `ordinary` agrees 73 (0.72), so the offer is still only
 2 rows ahead of the constant: the `ordinary` offer is reliable (57 of 60) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10).
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
