@@ -39,7 +39,11 @@ def _mail(home, start):
     key = (str(home), start)
     cached = _MAIL_CACHE.get(key)
     if cached is None or cached[0] != signature:
-        entries = Feed(home).view_entries(start=start)
+        # Presentation only: the pane shows these bodies as text and never
+        # consumes a cited record, so the child-spawning verification pass
+        # (0.1 s on the first record-bearing window, per pane per append)
+        # buys nothing here. plant-cpu-throttle, 2026-12-12.
+        entries = Feed(home).view_entries(start=start, verify_records=False)
         if len(_MAIL_CACHE) >= 16:
             _MAIL_CACHE.clear()
         _MAIL_CACHE[key] = (signature, entries)

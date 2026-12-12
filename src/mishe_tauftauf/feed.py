@@ -1611,11 +1611,16 @@ class Feed:
                 _ENTRIES_CACHE.pop(str(self.path), None)
         return list(view)
 
-    def view_entries(self, *, start: int = 1, limit: int = 200) -> list[FeedEntry]:
+    def view_entries(self, *, start: int = 1, limit: int = 200, verify_records: bool = True) -> list[FeedEntry]:
         """Bounded indexed presentation read; never rebuild or publish an index.
 
         Missing/stale checkpoints are unavailable evidence. The canonical writer
         repairs its own index; a presentation must not mutate evidence to read it.
+
+        ``verify_records=False`` serves plain bodies without spawning the
+        ``mishe-records`` child, for the one presentation caller (plant_view's
+        mail lines) that shows the body text and never consumes the cited
+        record. The default keeps full verification for every other reader.
         """
         if start < 1 or not 0 < limit <= 1000:
             raise ValueError("view range must be positive and limited to 1000 entries")
@@ -1635,7 +1640,8 @@ class Feed:
             data = handle.read(end - offset)
         entries = [entry for entry in parse_feed(data, start_sequence=first, home=self.home)
                    if start <= entry.sequence <= target]
-        self._verify_records(entries)
+        if verify_records:
+            self._verify_records(entries)
         return entries
 
     def entries(self, *, start: int = 1, limit: int | None = None,

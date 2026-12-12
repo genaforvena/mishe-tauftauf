@@ -180,3 +180,17 @@ def test_record_verifier_writes_every_marker_layout(tmp_path):
     entries = [FeedEntry(n, 'time', 'seed', body, tmp_path) for n, body in enumerate(bodies, 1)]
     verifier.verify(entries)
     assert [entry.sequence for entry in written] == [1, 2, 3]
+
+
+def test_view_entries_verification_is_opt_in_for_presentation(tmp_path):
+    # The pane mail read shows bodies as text only; it must not pay for the
+    # child-spawning verification pass on every chat.log append (the
+    # plant-cpu-throttle view-host load). The default read still verifies.
+    from mishe_tauftauf.plant_view import _mail_lines
+    feed = Feed(tmp_path)
+    feed.append_record('health', '[dm] to=genome\nsee the checked result', {'ok': True})
+    assert 'checked result' in feed.view_entries(start=1)[0].body
+    assert 'checked result' in feed.view_entries(start=1, verify_records=False)[0].body
+    lines = _mail_lines(tmp_path, 'genome', 1)
+    assert lines[0].startswith('Unread mail for genome: 1')
+    assert 'checked result' in lines[1]
