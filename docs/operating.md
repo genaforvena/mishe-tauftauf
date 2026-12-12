@@ -352,7 +352,11 @@ behind it. The hold applies unless the signal is a fresh `GREEN`
 fresh admitted free route (a model that costs no paid inference, `yielding.fresh_free_route`): a free route has no account
 window for the Claude budget signal to describe. A role may name a different budget
 signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. A message, a signal edge or a due
-follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`).
+follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
+tag in the dossier names the reading that held it beside it, such as
+`intention:idle (budget is STALE 87%)` or `intention:idle (budget is RED 100%; no
+free route has a slot)`, so a spent window and an unobserved one read
+differently instead of both appearing as a bare hold.
 
 ## Source and local state
 
