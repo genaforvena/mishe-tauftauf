@@ -488,24 +488,31 @@ def vantage_freshness_clause(site, now, window_s=None):
             else:
                 age = max(0, newest[1] + now_s - newest[0])
                 if age < bound:
-                    current = "current (%.0fs ago)" % age
+                    current = "current %.0fs" % age
                 elif age < 3600:
-                    current = "stale (%.0fs ago)" % age
+                    current = "stale %.0fs" % age
                 else:
-                    current = "stale (%.1fh ago)" % (age / 3600)
+                    current = "stale %.1fh" % (age / 3600)
             total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
                 parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no age)"
                              % (v, current, total))
             else:
+                # One parenthetical per vantage, leading with the hourly
+                # coverage: the old "; fresh at poll in N% of M rows (median
+                # ...; K% last hour)" form repeated "of M rows" twice and
+                # wrapped to 3 rows at live widths, so the 2-row pane cut lost
+                # the router's "last hour" clause (2026-12-12 17:37Z). The
+                # coverage is the read-time fact (how much of the last hour a
+                # source younger than the bound covered); the poll share and
+                # median follow as the poll-time view.
                 fresh = sum(1 for a in ages if a < bound)
-                share = "%s %s (< %ds bound); fresh at poll in %d%% of %d rows" % (
-                    v, current, bound, 100 * fresh // total, total)
-                if missing.get(v):
-                    share += " (%d rows with no age)" % missing[v]
-                share += " (median %s" % _age_text(statistics.median(ages))
                 cov = _fresh_coverage(sources.get(v, ()), bound, now_s)
-                share += "; %d%% last hour)" % int(100 * (cov or 0.0))
+                share = "%s %s (%ds bound): %d%% last hour, %d%% fresh" % (
+                    v, current, bound, int(100 * (cov or 0.0)), 100 * fresh // total)
+                if missing.get(v):
+                    share += " (%d no age)" % missing[v]
+                share += ", median %s" % _age_text(statistics.median(ages))
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 

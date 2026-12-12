@@ -698,33 +698,30 @@ The map draws a `rssi vantages` line first among the derived status lines, direc
 core status: which vantage is answering decides whether the RSSI evidence means anything, so
 sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
 12th of 13 derived lines and was cut invisibly while the stale Redmi core line showed). It shows
-each vantage's latest state and age, then its fresh-row share over the same seven days, judged
-against that reader's own staleness bound, with the median age of those rows and the share of
-the last hour the vantage was fresh: `redmi10 current (N s ago) (< 60s bound); fresh at poll in
-N% of M rows (median A; N% last hour); router-station current (N s ago) (< 330s bound); fresh
-at poll in N% of M rows (K rows with no age) (median A; N% last hour)`. The no-age suffix
-appears only for a vantage that has such rows. The latest age
+each vantage's latest state and age, then its hourly fresh coverage over the same seven days,
+its fresh-row share, judged against that reader's own staleness bound, and the median age of
+those rows: `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
+router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no age), median 2 min`.
+The no-age suffix appears only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
-it. The line names them as well, as in `fresh at poll (<330s) in 92% of 4272 rows (143 rows with
-no age)`: 92% is of all attempts, answered and failed together, so the named count shows how
-much of the miss is failed polls rather than old rows. The two shares answer different questions.
-`fresh at poll` counts the age each row recorded when it was written, so it says how many polls
+it. The named no-age count shows how much of the miss is failed polls rather than old rows:
+`92% fresh (143 no age)` is of all attempts, answered and failed together. The two shares answer different questions.
+The `fresh` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits
-in the file. The `of last hour fresh` share is time-weighted over the trailing hour: each
+in the file. The `last hour` share is time-weighted over the trailing hour: each
 numeric row contributes `[source, source+bound)`, where the source time is the row time
 minus its recorded age, duplicate polls of one source collapse, and the union is clipped to
 the hour. On 2026-12-12 between 09:07Z and 09:24Z the router-station read
-`fresh at poll (<330s) in 92%` over 7 days while a read-time row count over the same window
+`92% fresh (330s bound)` over 7 days while a read-time row count over the same window
 read only 0% still fresh, because most of its rows were hours old: a 330 s bound against
 7 days of rows floors near 0% even when healthy, hiding a genuine lull. Recomputed over the
 last hour instead, router-station covered 96% of the hour (sources about 321 s apart,
 median), so that morning was the poll race, not a lull; the redmi10 covered 0%. The median age is what the share alone cannot say: the
 router-station bound is under two of its polls (about 5.6 min apart, measured on the retained
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
-`fresh at poll (<330s) in 95% of 4139 rows (median age 3 min)` while also reading `latest stale
-(449s ago)`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
+`92% fresh (330s bound), median 2 min` while also reading `stale 449s`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
 against a bound, the median says how old a typical row is, and the hourly share says how much
 of the last hour the vantage actually answered. A flat phone `UNKNOWN` is often one
 vantage going stale
