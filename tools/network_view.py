@@ -1198,18 +1198,22 @@ def devices_line(now=None):
             if steady is None:
                 plain += (f", {result['steady_avg_ms']:.0f} ms avg when spaced out"
                           f" (burst up to {result['steady_max_ms']:.0f} ms)")
-                trend = device_steady_trend_text(rows, name, now)
-                if trend:
-                    plain += f"; {trend}"
             else:
                 # A spaced pass that did not answer is a reading we do not have, never a fast link.
                 plain += f", steady pass {steady} (UNKNOWN)"
                 unknown = True
-            # Add day trend if we have enough day-scale data
+            # Loss rides the first clause, before both trend clauses: the pane cuts
+            # DEVICE PING at whole `;` clauses, and live 2026-12-12 21:25Z a loss after
+            # the trends (~245 of 484 chars) never showed on the pane.
+            plain += f", {result['loss_pct']:.0f}% loss"
+            if steady is None:
+                trend = device_steady_trend_text(rows, name, now)
+                if trend:
+                    plain += f"; {trend}"
             day_trend = device_day_trend_text(rows, name, now)
             if day_trend:
                 plain += f"; {day_trend}"
-            parts.append(plain + f", {result['loss_pct']:.0f}% loss")
+            parts.append(plain)
     status = "UNKNOWN: " if unknown else ""
     history = [h for name in sorted(devices)
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]

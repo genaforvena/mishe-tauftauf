@@ -2164,3 +2164,17 @@ def test_fit_pane_cuts_device_ping_last():
     fitted = view._fit_pane(rows)
     assert len(fitted) <= view.PANE_ROWS, fitted
     assert any(r.startswith("  DEVICE PING") and "iMac-Rozalia" in r for r in fitted), fitted
+
+def test_fit_pane_device_ping_cut_keeps_loss():
+    # Live 2026-12-12 21:25Z: loss was glued after the day trend at char ~245 of a
+    # 484-char line, past the clause cut, so the pane never showed it while healthy.
+    row = ("  DEVICE PING   iMac-Rozalia 117 ms burst avg, 31 ms avg when spaced out "
+           "(burst up to 198 ms), 0% loss; "
+           "spaced trend x (3 of the last 17 readings, max 33 ms); "
+           "day trend y (typical 22 ms, recent 21 ms, about usual over 24 h); "
+           "iMac-Rozalia silent in 3 runs over the last 24 h; "
+           "iMac-Rozalia: answers by UTC hour, last 24h (00 to 23): x; read 2 min ago")
+    fitted = view._fit_pane([row, "  HOME INTERNET: OK", "  note: closing line"], max_rows=10)
+    device_row = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert "0% loss" in device_row, device_row
+    assert "read 2 min ago" in device_row, device_row
