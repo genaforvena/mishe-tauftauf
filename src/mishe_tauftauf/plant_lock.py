@@ -64,9 +64,9 @@ def prefix_for(home: Path, unit_dir: Path | None = None) -> str | None:
         return recorded
     if unit_dir is None:
         return None
-    home = str(Path(home).resolve())
+    resolved = str(Path(home).resolve())
     for prefix, entry in registry(Path(unit_dir)).items():
-        if isinstance(entry, dict) and entry.get("home") and str(Path(entry["home"]).resolve()) == home:
+        if isinstance(entry, dict) and entry.get("home") and str(Path(entry["home"]).resolve()) == resolved:
             return prefix
     return None
 
