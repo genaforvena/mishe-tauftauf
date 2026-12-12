@@ -390,6 +390,11 @@ checkout its whole history would otherwise read as commits ahead, but none of it
 rebind work. A target thousands of commits ahead is a decision for its owner. A git
 failure prints UNKNOWN for the distance, never a partial figure.
 Read a superseded row like a refusal (below) and never expect it to run.
+When the consumer refuses a request because the pin moved, it checks ancestry once more:
+a request whose target is already an ancestor of the installed pin is recorded failed
+with no message to its author and no resuming of owed wakes, since the moving-pin path
+already delivered those bytes (34 of 42 failed requests by 2026-12-12). A stale target
+that is not in the pin still fails loudly: it notifies its author and resumes.
 
 An interrupted request retains UNKNOWN and its admission record. Do not replay
 it or remove admission because its parent PID died: child activation processes
