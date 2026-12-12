@@ -316,8 +316,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `5.4x usual 70 ms`. The absolute SLOW verdict only names a lookup over 500 ms, while the cold
   lookup sat at ~380 ms (about 5x the ~70 ms usual) for minutes on 2026-12-10 and ~366 ms for
   three hours on 12-09; the relative note makes those visible. It is descriptive: it says the
-  resolver leg is slower than its own usual, not why. To stay inside the 172-column pane the
-  explanation shortens (and then the sparkline) before the note is ever dropped.
+  resolver leg is slower than its own usual, not why. The line keeps its own 172-column budget
+  (inside the 192-column pane): the explanation shortens (and then the sparkline) before the
+  note is ever dropped.
 - `WHERE TIME GOES`: of the page-load time just above, three disjoint phases that add up to it for
   the newest probe only: reaching the site (`time_connect`), the secure handshake
   (`time_appconnect` minus `time_connect`), and the rest of the page (`time_total` minus

@@ -4,7 +4,8 @@ Read-only tmux windows in the outer `plants` session. Each is a `tools/*_view.py
 except `budget`, whose renderer lives in the site (`SITE_HOME/operator/budget/`, gitignored, not in git):
 plain words first (state, why it matters, next action), numbers second, UNKNOWN when not measured.
 Each must stay dependency-free so Mishe still works with the window closed, and must fit the
-pane it draws in: 41 rows, and 170 columns for the health view, which is the widest.
+pane it draws in: 41 rows and 192 columns in the live `plants` session (measured 2026-12-12); the
+views keep their own narrower text widths, such as the health view's 170 columns, well inside it.
 
 Terms used below:
 
