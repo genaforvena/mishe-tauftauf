@@ -391,6 +391,11 @@ def retire(home, name: str, *, now: float, reason: str) -> list:
     the history (the reason is kept there). Refuses an empty reason. Subscribers must be checked by
     the caller: a retired name is no longer readable, and its unit's failure hook must not depend on it.
 
+    The files are the reading's own (``.json``, ``.seen``, ``.ran``, ``.detail``, ``.cause``) and the
+    unit's ``.memory.json`` record: that is the memory floor the last run left under, not a reading,
+    and nothing reads it once the unit is gone. Leaving it made a retired name still show files in
+    ``ls SITE_HOME/signals/`` that no command accounts for (2026-12-12, gardener-weeds).
+
     Also removes the failure incident ``work/incidents/NAME.json`` when one exists: it belongs to the
     record, and a name registered again later must start a new incident (count 1, a fresh first_seen)
     instead of inheriting the retired one's history. It is archived under ``work/incidents/retired/``
@@ -413,7 +418,7 @@ def retire(home, name: str, *, now: float, reason: str) -> list:
                         "event": None, "at": float(now), "source": "retire", "rev": rev(home, name) + 1})
     del reg[name]
     write_json(_dir(home) / "registry.json", reg)
-    for suffix in (".json", ".seen", ".ran", ".detail", ".cause"):
+    for suffix in (".json", ".seen", ".ran", ".detail", ".cause", ".memory.json"):
         (_dir(home) / f"{name}{suffix}").unlink(missing_ok=True)
     incident = Path(home) / "work" / "incidents" / f"{name}.json"
     if incident.exists():

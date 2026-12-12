@@ -191,6 +191,15 @@ def test_retire_removes_registration_and_files_and_keeps_reason_in_history(home,
         store.observe(home, "ci", "GREEN", now=1200.0, source="t")
 
 
+def test_retire_removes_the_unit_memory_record_not_only_the_reading(home, tmp_path):
+    # 2026-12-12: after retiring gardener-weeds, ls still showed gardener-weeds.memory.json,
+    # which no command accounts for; a newcomer had to guess whether to delete it.
+    store.observe(home, "ci", "GREEN", now=1000.0, source="t")
+    (tmp_path / "signals" / "ci.memory.json").write_text('{"unit": "mishe-producer-ci.service"}')
+    store.retire(home, "ci", now=1100.0, reason="experiment closed")
+    assert not (tmp_path / "signals" / "ci.memory.json").exists()
+
+
 def test_retire_keeps_the_reason_as_given(home, tmp_path):
     store.observe(home, "ci", "GREEN", now=1000.0, source="t")
     store.retire(home, "ci", now=1100.0, reason="  experiment closed\n")

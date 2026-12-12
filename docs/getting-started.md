@@ -73,11 +73,15 @@ its own (the site this repository is developed in also declares `field-review`, 
 `rust-plan`, `steward`, `network`, `system1`, `operator` and `novice`, and keeps the starter
 `witness`, `discover` and `research-methods` charters).
 
-To drop a role, delete `SITE_HOME/charters/ROLE.md`: a role is seated only while
-its charter exists, and the next `mishe sync` removes its wake units. Retire any
-signal that should go with `mishe signal retire NAME --reason "..."`, which also
-regenerates the units that watched it. Retiring removes the signal's registration
-and stored reading, not its check: a check script is a file outside the site's
+To drop a role, first retire any signal that should go with it, then delete its
+charter: `mishe signal retire NAME --reason "..."` regenerates the units that
+watched the signal, so run it while the role is still seated. A role is seated
+only while `SITE_HOME/charters/ROLE.md` exists, and the next `mishe sync` after
+deleting it removes its wake units.
+
+Retiring removes the signal's registration, its stored reading and the unit's
+memory record (`NAME.memory.json`, the memory floor its last run left under);
+it does not remove the check: a check script is a file outside the site's
 signal directory (a duty runs one from the repository checkout or the release,
 at an absolute path), so "remove the check" means deleting that script and the
 files it reads or writes, once nothing else uses them. A name a duty or
