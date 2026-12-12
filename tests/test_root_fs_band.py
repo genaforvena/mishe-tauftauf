@@ -506,6 +506,21 @@ def test_reclaim_bracket_without_counters_is_missing_baseline_not_reset():
     assert "counter reset" not in lines[0]
 
 
+def test_reclaim_ignores_counter_less_rows_from_another_writer():
+    # 2026-12-12: another plant's probe on this host logs counter-less swap rows every 10 s,
+    # interleaved with ours. The newest row in the window was often one of those, so a real
+    # reclaim total printed as "counter reset" on most runs. The bracket is the newest row
+    # that carries the counters.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 10, pgscan_direct=100, pgmajfault=7),
+             _swap(NOW - 5, pgscan_direct=160, pgmajfault=9),
+             _swap(NOW - 2)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert "reclaim across" in lines[0] and "(pages): direct scan 60" in lines[0]
+    assert "counter reset" not in lines[0]
+
+
 def test_reclaim_at_probes_prints_the_direct_scan_rate_bracketing_each_probe():
     # 2026-12-11: the band's reclaim total could not say whether reclaim caused the probes.
     # Each 1 s+ probe is now bracketed by its nearest counted swap samples.

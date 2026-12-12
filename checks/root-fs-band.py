@@ -182,15 +182,20 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     Unmeasured when no sample brackets the window, or when the samples carry no counter
     (older probe rows): a missing reading is never zero.
     """
+    # Another plant's probe on this host writes counter-less swap rows (only pswpin/pswpout)
+    # every 10 s, interleaved with ours: the newest row in the window was often one of those,
+    # and bracketing on it read a real reclaim total as a counter reset. Prefer the newest
+    # row that carries the counters; when none does, the old messages still say why.
     swaps = sorted((r for r in records if r.get("event") == "swap"
                     and isinstance(r.get("at"), (int, float))), key=lambda r: r["at"])
     lo, hi = now - stall.RATE_WINDOW_S, now
     left = [r for r in swaps if r["at"] <= lo]
     right = [r for r in swaps if r["at"] <= hi]
-    newest = right[-1] if right else None
-    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
-            or now - newest["at"] > stall.SWAP_BRACKET_S:
+    if not left or not right or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+            or now - right[-1]["at"] > stall.SWAP_BRACKET_S:
         return "; reclaim across band: unmeasured (no bracketing samples)"
+    counted = [r for r in right if any(k in r for k in VMSTAT_KEYS)]
+    newest = counted[-1] if counted else right[-1]
     if not any(k in left[-1] or k in newest for k in VMSTAT_KEYS):
         return "; reclaim across band: unmeasured (samples carry no vmstat counters)"
     d = _vmstat_delta(left[-1], newest)
