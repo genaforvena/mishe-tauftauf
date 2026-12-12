@@ -245,7 +245,7 @@ boot-guard hold survive both and resume only through `hold off`.
   each run decides from the window. Exit 0 is not
   rising, 2 is rising, 3 is undecidable (no readable local root probe record, or
   a stale one). The resolver is `health`.
-  The swap sample the probe writes every 10 s also carries the kernel's
+  The probe's slow-probe swap samples also carry the kernel's
   reclaim counters (`pgscan`/`pgsteal` for direct and kswapd, `pgmajfault`,
   `workingset_refault_anon` and `_file`) beside `pswpin`/`pswpout`, so a stall
   can be read against reclaim thrashing and refaults, not only against swap
