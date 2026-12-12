@@ -91,7 +91,7 @@ names ending in `-free` in `health/engine-roster-health.json`. This is a label i
 installed catalog. Verify actual pricing, quotas, data handling and tool support before
 trying a model. The listing cannot authorize inference or change a route.
 
-The steward initiative runs `python checks/model_opportunities.py SITE_HOME`.
+The steward initiative runs `python3 checks/model_opportunities.py SITE_HOME`.
 Exit 1 identifies listings outside the active and retired rosters that need review.
 Exit 0 means no outstanding listings. Exit 3 means unknown, including a partial provider
 table or a sample older than 30 minutes. The roster and initiative checks each run
