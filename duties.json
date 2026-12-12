@@ -657,7 +657,9 @@
         "{python}",
         "{repo}/checks/host-load-tripwire.py",
         "--samples",
-        "{home}/health/host-load-samples.jsonl"
+        "{home}/health/host-load-samples.jsonl",
+        "--cgroup-root",
+        "/sys/fs/cgroup"
       ],
       "every": 120,
       "timeout": 30,

@@ -145,6 +145,16 @@ not who held the resource; without the holders a spike can only be seen, not
 explained, after the fact, because the journal line rotates away. On a quiet
 sample the holder list is empty and no process scan runs.
 
+When memory PSI trips, the sample also names the top six cgroup slices by
+their own `memory.pressure` `some avg10` (`slices <path> <value>, ...`), read
+from `/sys/fs/cgroup` (the duty passes `--cgroup-root`).  The host aggregate
+alone cannot say whether our plant or a neighbour caused the stall: on
+2026-12-12 the host read 30-90 while `mishe-plants.slice` read 0 and another
+plant's `gk-plants.slice`, capped at 3 GB, read 50 under its own `MemoryHigh`.
+Only `.slice` cgroups are listed; a service inherits its slices' numbers and
+would repeat one stall at every level.  A slice with no stall ranks last and
+is cut by the limit, so absence means quiet, not unreadable.
+
 Every sample also records host CPU PSI (`some` and `full avg10`), and CPU never
 changes the verdict. `some` counts any runnable task waiting for a CPU while
 `full` counts only moments when every runnable task was stalled; on an

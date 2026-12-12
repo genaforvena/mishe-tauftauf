@@ -555,3 +555,52 @@ def test_samples_record_both_holders_when_memory_and_io_both_trip(tmp_path, monk
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == (
         "mishe-wake@mem-heavy.service 4 MB; io mishe-wake@io-heavy.service 200 MB")
+
+
+def fake_slice(root, path, avg10):
+    base = Path(root) / path
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "memory.pressure").write_text(
+        f"some avg10={avg10:.2f} avg60=0.00 avg300=0.00 total=1\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+    return base
+
+
+def test_cgroup_pressure_ranks_slices_and_ignores_services(tmp_path):
+    # 2026-12-12: host memory PSI 30-90 while mishe-plants.slice read 0 and another
+    # plant's capped slice read 50. Only slice cgroups name the stall's holder, because
+    # a service cgroup inherits its parent's numbers and would list one stall many times.
+    fake_slice(tmp_path, "user.slice/mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(tmp_path, "user.slice/gk.slice/gk-plants.slice", 50.45)
+    fake_slice(tmp_path, "user.slice/gk.slice/gk-plants.slice/gk-wake@oracle.service", 50.45)
+    assert tw.cgroup_pressure(str(tmp_path)) == [
+        (50.45, "user.slice/gk.slice/gk-plants.slice"),
+        (0.0, "user.slice/mishe.slice/mishe-plants.slice"),
+    ]
+
+
+def test_cgroup_pressure_skips_an_unreadable_slice(tmp_path):
+    fake_slice(tmp_path, "a.slice", 12.0)
+    (tmp_path / "b.slice").mkdir()
+    assert tw.cgroup_pressure(str(tmp_path)) == [(12.0, "a.slice")]
+
+
+def test_samples_record_slice_pressure_only_on_a_memory_trip(tmp_path):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(root, "gk.slice/gk-plants.slice", 50.45)
+    quiet = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=1.0)
+    fake_rss(quiet, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", quiet, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    loud = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(loud, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[0]["holders"] == ""
+    assert rows[1]["holders"] == (
+        "mishe-wake@a.service 4 MB; slices gk.slice/gk-plants.slice 50.45, "
+        "mishe.slice/mishe-plants.slice 0")

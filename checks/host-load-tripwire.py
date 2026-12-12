@@ -412,6 +412,36 @@ def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
+def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]:
+    """(`memory.pressure` some avg10, cgroup path) for the slices under ``cgroup_root``.
+
+    The host aggregate says a stall happened, not who caused it: on 2026-12-12 the host
+    read memory PSI 30-90 while ``mishe-plants.slice`` read 0.00 and ``gk-plants.slice``
+    (another plant, capped at 3G) read 50, so a neighbour's reclaim under its own
+    ``MemoryHigh`` was the stall. Reading each slice's own ``memory.pressure`` names the
+    holder in the same numbers the verdict uses, for the reader who must decide whether
+    our load or a neighbour's is the cause. Only directories ending in ``.slice`` are
+    read: a service cgroup inherits the stall into its slices, so reading it would list
+    one stall at every level. The walk descends through non-slice directories
+    (``user@1000.service``) because the plant slices live below them. A slice with no
+    stall ranks last and is cut by ``limit``: absent means quiet, not unreadable. A
+    cgroup whose file cannot be read is left out, and the caller keeps what it got.
+    """
+    out: list[tuple[float, str]] = []
+    for dirpath, _, _ in os.walk(cgroup_root):
+        if dirpath == cgroup_root or not dirpath.endswith(".slice"):
+            continue
+        try:
+            with open(os.path.join(dirpath, "memory.pressure"), encoding="utf-8") as handle:
+                first = handle.readline()
+            fields = dict(part.split("=", 1) for part in first.split() if "=" in part)
+            value = float(fields["avg10"])
+        except (OSError, ValueError, KeyError):
+            continue
+        out.append((value, os.path.relpath(dirpath, cgroup_root)))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
+
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
                    cpu: tuple[float, float] | None = None) -> None:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
@@ -460,6 +490,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="seconds between the two I/O counters (0 disables attribution)")
     parser.add_argument("--samples", default=None,
                         help="append one interval sample line here (kept for 6 h)")
+    parser.add_argument("--cgroup-root", default=None,
+                        help="cgroup v2 mount; when given, a memory trip also records slice pressure")
     args = parser.parse_args(argv)
     available = read_available_kb(args.proc)
     io = read_some(args.proc, "io")
@@ -496,7 +528,11 @@ def main(argv: list[str] | None = None) -> int:
         if memory_holders:
             memory_holders_str = "; ".join(f"{unit} {rss_kb // 1024} MB"
                                            for rss_kb, _, unit in top_memory(args.proc))
-            holders = "; ".join(part for part in (memory_holders_str, holders) if part)
+            slices_str = ""
+            if args.cgroup_root:
+                slices_str = "slices " + ", ".join(f"{path} {value:g}"
+                                                   for value, path in cgroup_pressure(args.cgroup_root))
+            holders = "; ".join(part for part in (memory_holders_str, slices_str, holders) if part)
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         _append_sample(args.samples, available, io, mem, holders,
