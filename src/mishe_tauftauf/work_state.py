@@ -149,7 +149,8 @@ def summary(home, role, *, now):
     else:
         lines = []
     for task in record.get("tasks") or []:
-        line = f"- {task.get('id')}: {task.get('state')} {task.get('deliverable') or ''}".rstrip()
+        deliverable = task.get("deliverable")
+        line = f"- {task.get('id')}: {task.get('state')}" + (f" {deliverable}" if deliverable else "")
         wait = task.get("wait") or {}
         if task.get("state") == "waiting":
             line += f" (resolver {wait.get('resolver') or 'UNKNOWN'}"
