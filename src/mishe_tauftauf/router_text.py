@@ -265,7 +265,7 @@ def decode_events(text: str):
 def go_free_listings(stdout: str) -> list[str] | None:
     """Decode a complete Go table. A name is a discovery hint, never a price."""
     expected = None
-    names = set()
+    names: set[str] = set()
     for line in stdout.splitlines():
         heading = re.fullmatch(r"opencode-go \(([0-9]+)\)", line.strip())
         if heading:
