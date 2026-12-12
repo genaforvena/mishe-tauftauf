@@ -54,6 +54,8 @@ research/field-review/__pycache__/
 /experiments/
 /.qwen/
 /operator/
+/notes/
+/uv.lock
 
 # Test scratch: a bare `env PYTHONPATH=src .venv/bin/pytest -q` in the checkout
 # root (the documented HEAD test command, see conftest.py) leaves pytest's
