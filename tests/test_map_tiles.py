@@ -147,8 +147,8 @@ def test_guess_line_names_label_room_and_calls_weight_unvalidated():
                     "guess": {"room": "bedroom", "confidence": 0.4}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert "I Ilya: guess bedroom (weight 40%, not a probability); last label bedroom 203.8h ago" in text
-    assert "R Rozalia: guess bedroom (weight 40%, not a probability); last label kitchen_stall 203.7h ago" in text
+    assert "I Ilya: guess bedroom (40% unvalidated); last label bedroom 203.8h ago" in text
+    assert "R Rozalia: guess bedroom (40% unvalidated); last label kitchen_stall 203.7h ago" in text
     assert "(label 203.7 h old)" not in text  # the age no longer floats unlabelled
     assert "best guess bedroom" not in text  # the old per-person wording is gone (map header may still say "best guess")
 
@@ -164,7 +164,7 @@ def test_guess_line_fails_closed_on_missing_or_malformed_label():
     ]
     for marker in markers:
         text = mt.frame(_model(_state({"ilya": marker})), NOW)
-        assert "I Ilya: guess bedroom (weight 40%, not a probability); last label UNKNOWN" in text
+        assert "I Ilya: guess bedroom (40% unvalidated); last label UNKNOWN" in text
         assert "last label bedroom" not in text
 
 
@@ -186,7 +186,7 @@ def test_guess_line_dates_the_last_label_beside_the_guess_room():
                  "guess": {"room": "bedroom", "confidence": 0.4}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert "last label bedroom on 2026-11-11, 8.5d ago" in text
+    assert "last label bedroom 2026-11-11, 8.5d ago" in text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
 

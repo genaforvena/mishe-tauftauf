@@ -1179,7 +1179,11 @@ def _person_line(person, m):
     name = NAMES[person]
     date, age = _label_parts(mk)
     if date is not None and age is not None:
-        dated = guess_when = "on %s, %.1fd ago" % (date, age / 24.0)
+        dated = "on %s, %.1fd ago" % (date, age / 24.0)
+        # No "on" before the date in the guess clause: at MAX_WIDTH that word is
+        # the difference between a guess legend line that fits one pane row and
+        # one that wraps (a wrap cost the RSSI status line its row in the cut).
+        guess_when = "%s, %.1fd ago" % (date, age / 24.0)
     elif age is not None:
         dated = "%s h old" % age
         guess_when = "%.1fh ago" % age
@@ -1199,7 +1203,7 @@ def _person_line(person, m):
             last = "; last label UNKNOWN"
         else:
             last = "; last label %s %s" % (label_room, guess_when)
-        return "%s %s: guess %s (weight %d%%, not a probability)%s" % (
+        return "%s %s: guess %s (%d%% unvalidated)%s" % (
             LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
             round(g.get("confidence", 0) * 100), last)
     if kind == "ghost":
@@ -1321,9 +1325,12 @@ def frame(model, now, color=False):
     """The whole frame: banner, map, legend and status strip, every line at most MAX_WIDTH."""
     lines = ["SENSES MAP  apartment, best guess (%s)" % now.strftime("%H:%MZ")]
     lines.extend(model.get("banner") or [])
-    lines.append("")
-    lines.extend(map_rows(model, color))
-    lines.append("")
+    mrows = map_rows(model, color)
+    while mrows and not mrows[0].strip():
+        mrows.pop(0)
+    while mrows and not mrows[-1].strip():
+        mrows.pop()
+    lines.extend(mrows)
     lines.append("+-- status " + "-" * 60)
     for s in model["status"]:
         lines.extend(textwrap.wrap(s, MAX_WIDTH - 4, subsequent_indent="    ") or [""])
