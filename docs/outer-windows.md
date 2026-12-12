@@ -37,7 +37,7 @@ Terms used below:
 | --- | --- | --- | --- |
 | health | tools/health_view.py | steward | verdict of the tending pass (guard, units, wakes, signals, delivery); its OBSERVER block shows the tending pass's observer section unfiltered, and prints `UNKNOWN` with no other claim when that pass printed no observer section |
 | senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below; the transcript tail is capped with a named omission, long lines wrap instead of clipping, and the DAYLIGHT/closing tail is never cut to fit the 41-row pane |
-| senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first; the frame fits the 41-row pane (tiles, core status and legend kept; derived-detail status lines cut with a named omission) |
+| senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first; the frame fits the 41-row pane (tiles, core status, legend and `map confidence` kept; a middle cut in core status or derived-detail lines is named in place) |
 | network | tools/network_view.py | network | home network and connection; the frame fits the 41-row pane (HOME INTERNET verdict, WI-FI block and closing note kept; long lines wrap instead of clipping, and the DEVICE PING / recorded-clients / outages detail is cut with a named omission) |
 | delivery | tools/delivery_view.py (looped each minute by the window command) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
@@ -470,12 +470,14 @@ its footer line only says `activity UNKNOWN`. So `historical`
 means "no recent usable camera data", never "the room is empty". A healthy
 camera can read an 18-minute-old bucket at a draw just before the next bucket
 completes — bucket cadence, not a camera failure. The shared `camera frame` line
-reports the producer's shared frame timestamp, but the renderer labels it
-`one room only; see each room below`; it is not room-specific camera health and
-must not be read as evidence for both rooms. Per-room `last usable ... frame`
-lines appear when the producer supplies room-specific stamps; a supplied but
-undated or malformed room stamp reads `UNKNOWN`. The shared line reads
-`camera frame UNKNOWN` when its own timestamp is absent or invalid. These frame
+reports the producer's shared frame timestamp, and the renderer labels it
+`one room only`; it is not room-specific camera health and must not be read as
+evidence for both rooms. When the producer supplies per-room stamps, their ages
+ride on that same shared line as `last usable: living-room 50 s, bedroom 3 h`
+(only stamped rooms are listed; a supplied but undated or malformed room stamp
+reads `UNKNOWN` there); without any room stamps the line reads `one room only;
+see activity below`. The shared line reads `camera frame UNKNOWN` when its own
+timestamp is absent or invalid. These frame
 ages are separate from per-room activity freshness and the 30-minute render
 staleness above. In each person's evidence phrase, `camera busiest room` cites
 the room with the highest current activity and the age of its newest usable
@@ -528,7 +530,7 @@ rooms. The leave-one-out count against the majority baseline is what says
 whether the feature places anyone at all; a missing phone table or stale live
 vector reads `rssi UNKNOWN`, never a guess.
 The tile map also carries a `latest bedroom camera attempt` line, kept separate from the
-`last usable bedroom frame` age: the frame line says when the last usable picture arrived,
+per-room `last usable` ages on the shared `camera frame` line: those ages say when the last usable picture arrived,
 the attempt line says how the newest capture attempt ended. It reads only a bounded 64 KiB
 tail of the derived `signatures.jsonl` status log — never frame grids or camera content —
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Within the
@@ -586,8 +588,8 @@ entry for a room is UNKNOWN by the store's own rule, not a failure, so one room'
 another room's share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
 store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below a day of rows, or
 `UNKNOWN (feature store tail does not reach a week back)` when the bounded tail cannot cover the
-window, rather than printing a percentage from partial data. The per-room `last usable ... frame`
-ages and the `activity` lines in the same pane are per-room camera health; this line is supply.
+window, rather than printing a percentage from partial data. The per-room `last usable` ages
+on the shared frame line and the `activity` lines in the same pane are per-room camera health; this line is supply.
 The line's last clause is a coverage count, not a camera share: `168 hours read` when the store has
 a row for every hour of the window, or `8 hours have no hourly store row (160/168 hours read)` when
 whole hours are absent from the store file. An absent hour is missing evidence, so it lowers no
@@ -640,6 +642,10 @@ position is reported beside it but does not change the level. While LOW, the las
 that gate instead of promising a change that cannot follow. Once MEDIUM, the block counts the
 room sizes still assumed and asks for their measurement without promising a higher level;
 with every drawn room measured it says so. There is no HIGH verdict.
+The block is the last core status lines, so when head plus legend alone would overflow the
+41-row pane the cut keeps the head of core status plus this `map confidence` block and names
+the middle cut, rather than first-lines-only, which dropped confidence (and the RSSI/Note3
+lines below it) below the fold.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
