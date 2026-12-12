@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import engine_boundary, proc_table
+from .core.dispatch_record import process_group_members
 from .engine_errors import EngineNotStarted, EngineTimeout
 
 IDLE_GAP_S = 300.0
@@ -67,18 +68,38 @@ POLL_S = 5.0
 
 
 def _kill_group(process: subprocess.Popen) -> None:
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+    """TERM the whole group, then KILL it if any member is still live.
+
+    The leader exiting does not mean the group is empty: a descendant that
+    ignores SIGTERM (or is slow to be scheduled) would survive a wait keyed
+    only on the leader, and write its marker after the cut. Poll the
+    group's live members from procfs; KILL as soon as grace expires with
+    anyone left, return early when group empties.
+    """
+    for sig, grace in ((signal.SIGTERM, 2.0), (signal.SIGKILL, 5.0)):
         try:
             os.killpg(process.pid, sig)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             return
-        try:
-            process.wait(timeout=2 if sig == signal.SIGTERM else 5)
-            if sig == signal.SIGTERM:
-                continue        # leader exited; still sweep stragglers with KILL
-            return
-        except subprocess.TimeoutExpired:
+        if not Path("/proc").is_dir():
+            try:
+                process.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                if sig == signal.SIGTERM:
+                    continue
+                return
             continue
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            try:
+                process.wait(timeout=0)
+            except subprocess.TimeoutExpired:
+                pass
+            if not process_group_members(process.pid):
+                return
+            time.sleep(0.05)
 
 
 def _descendants(root: int) -> set[int] | None:

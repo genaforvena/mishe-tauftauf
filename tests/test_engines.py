@@ -21,16 +21,31 @@ def test_exit_code_is_returned(tmp_path):
 
 
 def test_timeout_kills_the_whole_process_group(tmp_path):
+    # Both parent and grandchild ignore SIGTERM, so only the KILL sweep of a
+    # member-checked group kill can stop them; the grandchild's long timer
+    # leaves a wide window, so a survivor would write the marker long after
+    # the cut instead of racing a 1.5s timer (2026-12-12: delivery failed
+    # here when the leader-keyed TERM wait left a slow grandchild alive).
     marker = tmp_path / "child-alive"
     child = tmp_path / "child.py"
-    child.write_text(f"import time, pathlib\ntime.sleep(1.5)\npathlib.Path({str(marker)!r}).write_text('x')\n")
+    child.write_text(
+        "import signal, time, pathlib\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "time.sleep(30)\n"
+        f"pathlib.Path({str(marker)!r}).write_text('x')\n"
+    )
     parent = tmp_path / "parent.py"
-    parent.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, {str(child)!r}])\ntime.sleep(60)\n")
+    parent.write_text(
+        "import signal, subprocess, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"subprocess.Popen([sys.executable, {str(child)!r}])\n"
+        "time.sleep(60)\n"
+    )
     with pytest.raises(wake.EngineTimeout):
         proc.run_bounded([sys.executable, str(parent)], env=dict(os.environ), cwd=tmp_path,
                          timeout=0.5, stdout_to=tmp_path / "out")
-    time.sleep(2.0)
-    assert not marker.exists()          # grandchild died with the group
+    time.sleep(1.0)
+    assert not marker.exists()          # grandchild died with the group (KILL sweep)
 
 
 def test_claude_command_is_headless_bounded_and_unpersisted(tmp_path):
