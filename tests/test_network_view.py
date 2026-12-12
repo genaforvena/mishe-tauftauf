@@ -1054,6 +1054,25 @@ def _evening_rows(now, evening_ms, tonight_ms, other_ms=300.0):
     return rows
 
 
+def _uneven_evening_rows(now, evening_ms, busy_ms, busy_copies=8):
+    """Evenings at `evening_ms`, except one hour that is both slower and far more often sampled.
+
+    A pooled median counts rows, so an hour holding most of the pool's samples sets it even when
+    every other hour disagrees; the hourly-median baseline counts each hour once.
+    """
+    rows = []
+    for i in range(3 * 424):
+        t = now - (3 * 424 - 1 - i) * 204
+        hour = time.gmtime(t).tm_hour
+        ms = busy_ms if hour == 19 else (evening_ms if hour in range(18, 21) else 300.0)
+        rows.append({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)),
+                     "internet": {name: {"ok": True, "total_ms": ms}
+                                  for name in ("gstatic", "cloudflare")}})
+        if hour == 19:
+            rows.extend(dict(rows[-1]) for _ in range(busy_copies))  # the slow hour measured far more often
+    return rows
+
+
 def test_ordinary_evening_is_about_usual_for_the_evening(monkeypatch):
     # Evenings run structurally elevated (the retained rows' evening median is about 1.3x the
     # pooled day median), so the pooled baseline read "slower than usual" on every ordinary
@@ -1066,6 +1085,16 @@ def test_ordinary_evening_is_about_usual_for_the_evening(monkeypatch):
     assert "typical 480 ms" in line and "of evenings" in line and "about usual" in line
     assert "slower than usual" not in line
     assert view.headline_state("OK", rows, now=now) == "OK"
+
+
+def test_evening_baseline_counts_each_hour_once(monkeypatch):
+    # One busy hour sampled twice as often must not drag the evening's typical: the baseline is the
+    # median of the hours' own medians, so two of three ordinary hours decide it.
+    now = 1_795_113_900  # 2025-11-19T19:30:00Z, inside the evening phase
+    monkeypatch.setattr(time, "time", lambda: now)
+    rows = _uneven_evening_rows(now, evening_ms=480.0, busy_ms=900.0)
+    facts = view.usuality_facts(rows, now=now)
+    assert facts["clock_base"] == 480.0
 
 
 def test_slow_evening_flags_against_the_evenings_own_baseline(monkeypatch):

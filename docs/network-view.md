@@ -443,8 +443,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   typical is phase matched: during the busy hours (16–20 UTC, where pages run structurally
   elevated — on the 2026-11-20 17:20Z loaded window the 16/17/18h web medians were 609/671/562 ms
   against about 350 ms overnight) it is the median of the retained busy-hour samples with the newest
-  60 of them left out, labelled `of evenings`, so an ordinary peak hour no longer reads `slower than
-  usual` against a baseline biased low by the quiet hours; the headline then says `for the evening`.
+  60 of them left out, then the median of each clock hour's own median (hours with at least three
+  samples; at least three such hours, else the plain pooled median), labelled `of evenings`, so an
+  ordinary peak hour no longer reads `slower than
+  usual` against a baseline biased low by the quiet hours, and one hour sampled far more often
+  (a busy hour whose slow probes mostly succeed while others fail) cannot set it alone; the
+  headline then says `for the evening`.
   Outside those hours,
   or without enough evening samples, it is the median of the last day's samples with the last
   `USUAL_EXCLUDE` (60) samples left out, labelled `of samples`, so a spike cannot inflate its own

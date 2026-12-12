@@ -2119,6 +2119,10 @@ def _clock_web_median(data, hours):
     multi-day phase dip can pull it for as long as those rows are retained, which is the same
     exposure the handshake hour medians already carry. The newest `USUAL_EXCLUDE` phase samples
     are dropped, so tonight's own slowdown cannot calibrate itself: the pool is earlier evenings.
+    The typical is the median of the pool's hourly medians (each hour with at least three samples,
+    and at least three such hours, else the pooled median): hours differ in sample count only
+    because a busy hour's slow probes can fail and leave fewer rows, and a pooled median then
+    weights each hour by its survivors.
     """
     samples = []
     for row in data:
@@ -2138,7 +2142,13 @@ def _clock_web_median(data, hours):
     pool = samples[:-USUAL_EXCLUDE]
     if len(pool) < PHASE_BASELINE_MIN:
         return None, len(pool), None
-    return statistics.median([v for _, v in pool]), len(pool), _sample_span([t for t, _ in pool])
+
+    by_hour = {}
+    for t, v in pool:
+        by_hour.setdefault(time.gmtime(t).tm_hour, []).append(v)
+    hourly = [statistics.median(v) for v in by_hour.values() if len(v) >= 3]
+    typical = statistics.median(hourly) if len(hourly) >= 3 else statistics.median([v for _, v in pool])
+    return typical, len(pool), _sample_span([t for t, _ in pool])
 
 
 def _lookup_part(row):
