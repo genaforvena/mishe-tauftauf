@@ -234,7 +234,11 @@ Scored by Brier loss (lower is better; artifact `SITE_HOME/artifacts/commit-risk
 `SITE_HOME/work/system1-20261212-offer-score/measure.py`), neither is: on the 101 paired rows the `confidence` scores 0.248 and
 the chosen option's probability 0.202, both worse than one global constant (0.191), and a leave-one-out per-offer constant
 (always answering the offered label's usual outcome) scores 0.104. Blending the chosen probability toward that constant gets
-monotonically worse as the model's weight rises (0.104 at 0, 0.124 at 0.5, 0.202 at 1). The label is still informative in
+monotonically worse as the model's weight rises (0.104 at 0, 0.124 at 0.5, 0.202 at 1). The same sign holds causally, with each
+row's prior fitted only on earlier rows (0.202 model, 0.200 global prefix constant, 0.117 per-offer prefix prior, 0.129 half
+blend; artifact `SITE_HOME/artifacts/commit-risk-causal-offer-score-20261212.txt`, script
+`SITE_HOME/work/field-review-20261212-causal-offer/measure.py`), so the loss is not an artifact of fitting the constant on the
+rows it scores. The label is still informative in
 rank: the mind's final label is the model's second choice on 18 of its 26 disagreements, so top-2 contains it on 93 of 101.
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
