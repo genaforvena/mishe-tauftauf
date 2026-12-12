@@ -669,6 +669,42 @@ def _fmt_decisions(counts) -> str:
 
 CALM_PSI_BAR = 10.0
 USER_TIME_GAP_BAR = 0.20
+# Comparable-pair tape growth (plan 10.153): the role-view fold counts one
+# decision per framed tape entry, so V/N/S move on every sample as the tape
+# appends and the store flushes; exact equality can never pair two hourly
+# samples. A pair is comparable when the earlier reading's tape did not grow
+# by more than this fraction, V did not move by more than the V fraction, and
+# N moved by at most DECISION_N_TOLERANCE -- a store rebuild (N 17 -> 10916
+# on 2026-12-03) is a different workload, not growth, and stays excluded.
+DECISION_GROWTH_BAR = 0.001
+DECISION_V_BAR = 0.0005
+DECISION_N_TOLERANCE = 2
+
+
+def _decisions_comparable(first: dict, second: dict) -> bool:
+    """Whether two readings verified near-identical tape state (plan 10.153).
+
+    Both readings must carry finite V/N/S counts. Comparable means the tape
+    grew by at most DECISION_GROWTH_BAR of the first reading's total, V moved
+    by at most DECISION_V_BAR of that total, N moved by at most
+    DECISION_N_TOLERANCE, and S did not shrink by more than that tolerance.
+    Identical counts are comparable; a large N jump is a store rebuild and is
+    not.
+    """
+    for decisions in (first, second):
+        if not all(_finite_number(decisions.get(name)) for name in ("V", "N", "S")):
+            return False
+    total = first["V"] + first["N"] + first["S"]
+    if total <= 0:
+        return False
+    grown = second["V"] + second["N"] + second["S"] - total
+    if abs(grown) > DECISION_GROWTH_BAR * total:
+        return False
+    if abs(second["V"] - first["V"]) > DECISION_V_BAR * total:
+        return False
+    if abs(second["N"] - first["N"]) > DECISION_N_TOLERANCE:
+        return False
+    return second["S"] >= first["S"] - DECISION_N_TOLERANCE
 
 def _median(values: list[float]) -> float:
     ordered = sorted(values)
@@ -810,8 +846,11 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                 a, b = _role_reading(first, role), _role_reading(second, role)
                 if not a or not b or not _calm(a) or not _calm(b):
                     continue
-                decisions = a.get("record_decisions")
-                if not isinstance(decisions, dict) or decisions != b.get("record_decisions"):
+                first_decisions, second_decisions = (a.get("record_decisions"),
+                                                     b.get("record_decisions"))
+                if not isinstance(first_decisions, dict) or not isinstance(second_decisions, dict):
+                    continue
+                if not _decisions_comparable(first_decisions, second_decisions):
                     continue
                 child_a, child_b = _fold_child_of(first), _fold_child_of(second)
                 if child_a is None or child_a != child_b:
@@ -857,11 +896,16 @@ def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
 
 
 def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> dict:
-    """Open only on a calm, same-pin, equal-decision pair over the 20% bar."""
+    """Open only on a calm, same-pin, comparable pair over the 20% bar.
+
+    Comparable is `_decisions_comparable` (plan 10.153): near-identical tape
+    state within the growth bar, not exact V/N/S equality, which a growing
+    tape never repeats.
+    """
     gaps, max_psi = _calm_pair_gaps(rows, _pin_of)
     state = _pair_state(
         gaps, key_name="pin",
-        no_pair_reason="no calm same-pin equal-decision pair in retained history",
+        no_pair_reason="no calm same-pin comparable pair in retained history",
         history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "pin")
     return state
@@ -881,7 +925,7 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     gaps, max_psi = _calm_pair_gaps(rows, _fold_child_digest_of)
     state = _pair_state(
         gaps, key_name="fold_child_digest",
-        no_pair_reason=("no calm equal-decision pair under one installed "
+        no_pair_reason=("no calm comparable pair under one installed "
                         "fold-child digest in retained history"),
         history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "fold_child_digest")

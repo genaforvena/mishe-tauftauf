@@ -162,6 +162,48 @@ def test_pairs_never_compare_across_fold_child_eras():
     assert mod.digest_pair_state(rows)["pairs"] == 0
 
 
+def test_pair_compares_role_view_samples_across_small_tape_growth():
+    # Plan 10.153: the role-view fold counts one decision per framed tape
+    # entry, so V/N/S move on every hourly sample as the tape appends; exact
+    # equality paired 0 of 33 role-view rows. Small growth within the bar is
+    # the same workload and must pair.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-12-12T11:00:00Z", "pin-a", 1.0,
+                           decisions={"V": 198439, "N": 0, "S": 114218},
+                           digest="rv1", child="mishe-role-view"),
+            _calm_pair_row("2026-12-12T12:00:00Z", "pin-b", 1.3,
+                           decisions={"V": 198445, "N": 1, "S": 114240},
+                           digest="rv1", child="mishe-role-view")]
+    state = mod.digest_pair_state(rows)
+    assert state["state"] == "open"
+    assert state["pairs"] == 1
+    assert state["max_user_gap"] == pytest.approx(0.3 / 1.3)
+
+
+def test_pair_refuses_a_store_rebuild_jump():
+    # Plan 10.153: N 17 -> 10916 (2026-12-03, senses user 1.183 -> 2.413 s) is
+    # a rebuilt store, a different workload. Total growth alone is ~0 because
+    # V falls as N rises, so N must be bounded itself.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-12-03T15:00:00Z", "same-pin", 1.183,
+                           decisions={"V": 197805, "N": 17, "S": 0}),
+            _calm_pair_row("2026-12-03T17:00:00Z", "same-pin", 2.413,
+                           decisions={"V": 186909, "N": 10916, "S": 0})]
+    assert mod.calm_pair_state(rows)["state"] == "unknown"
+    assert mod.calm_pair_state(rows)["pairs"] == 0
+
+
+def test_pair_refuses_growth_past_the_bar():
+    # Plan 10.153: growth past DECISION_GROWTH_BAR of the earlier total is a
+    # different tape size, not noise around the same one.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-12-12T11:00:00Z", "same-pin", 1.0,
+                           decisions={"V": 1000, "N": 0, "S": 1000}),
+            _calm_pair_row("2026-12-12T12:00:00Z", "same-pin", 2.0,
+                           decisions={"V": 1000, "N": 0, "S": 1100})]
+    assert mod.calm_pair_state(rows)["state"] == "unknown"
+
+
 @pytest.mark.parametrize("rows", [
     [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0),
      _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 2.0)],

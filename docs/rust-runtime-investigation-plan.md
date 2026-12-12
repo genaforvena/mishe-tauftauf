@@ -2792,3 +2792,53 @@ and memory PSI near zero.
 
 Next seam: unchanged from 10.151 — the fold/verify split under a quiet host,
 or the first calm same-decision pair under role-view `0e4595e2`.
+
+### 10.153 Comparable means near-identical tape state, not exact V/N/S (2026-12-12)
+
+10.152 left "the first calm same-decision pair under role-view `0e4595e2`" as
+a sampling gap. Mining the retained history (606 samples) showed it is
+structural, in the pairing rule itself: `_calm_pair_gaps` required exact
+`record_decisions` equality, but the role-view fold counts one decision per
+framed tape entry (`rust/mishe-role-view/src/main.rs:898-929`), so V/N/S move
+on every hourly sample as the tape appends and the store flushes. In the
+retained role-view rows (33 since 2026-12-10) senses produced 30 distinct
+decision tuples and genome 32, with one duplicate pair on 2026-12-10 whose
+rows carry no fold-child digest and so never grouped. No pair could ever
+form under the shipped bytes, exactly as 10.152 found for the wrong child.
+The records era paired only because that child summed the records drain over
+a still-open store (S pinned at 0 in 179 of 200 retained rows) while the tape
+was comparatively still.
+
+Fix: `_decisions_comparable` replaces exact equality in `checks/rust-measurement.py`.
+A pair is comparable when both readings carry finite V/N/S, the tape grew by
+at most 0.1% of the earlier total, V moved by at most 0.05% of that total, N
+moved by at most 2, and S did not shrink by more than 2. The bounds come from
+the retained data, not convenience: hourly role-view growth is 16-220
+decisions on ~312k (0.005-0.07%) with |dV| <= 6 typically, while the excluded
+counterexample is a store rebuild (2026-12-03 senses, N 17 -> 10916 with V
+falling in compensation, user 1.183 -> 2.413 s): total growth alone would
+admit it, so N is bounded itself. Three new tests pin the rule: a role-view
+pair across small growth forms and opens, a store-rebuild jump never pairs,
+and growth past the bar never pairs.
+
+Replay over the 606 retained samples (site-local
+`artifacts/rust-plan-20261107/profile-20261212d/replay-10153.json`): calm pair
+still closed, largest gap 16.0% (unchanged verdict, now over 7 pairs instead
+of 2, median 9.7%); digest pair still open, largest gap 29.4% over 36 pairs
+instead of 23.0% over 15, median 9.7% instead of 8.1%. The wider net found
+more records-era noise above the bar, not a new regression under current
+bytes: every qualifying pair is still records-era, and role-view pairs under
+`0e4595e2` remain zero because the three retained samples (11:12Z calm,
+12:14Z and 15:17Z at cpu PSI 10.4-11.85) fail the calm bar — the pair rule was
+the binding constraint, the calm bar is the remaining one. Checks:
+`tests/test_rust_measurement.py` 62 passed (three new), parsing check PASS.
+
+The quiet-host `--timings` verify split from 10.151 still did not run this
+wake: at 17:33-17:36Z cpu PSI some avg10 read 3.0-10.3 and io PSI 14.7-30.3,
+so the sample stays UNKNOWN; trigger unchanged — a window with cpu, memory
+and io PSI near zero. The first role-view pair is now a matter of that same
+quiet window producing two adjacent calm samples under one digest, not of
+the detector reading the wrong child or demanding a frozen tape.
+
+Next seam: unchanged — the fold/verify split under a quiet host, with the
+pair diagnostic now able to see the role-view era when it arrives.
