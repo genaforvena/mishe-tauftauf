@@ -109,8 +109,20 @@ boot-guard hold survive both and resume only through `hold off`.
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
   `SITE_HOME/producers.json` instead. A producer runs with `SITE_HOME` as its working
-  directory, so use absolute paths for the check script and for files it reads. For
-  example, register a signal and run a local check whose exit 1 means RED:
+  directory, so use absolute paths for the check script and for files it reads: a
+  relative path to a file resolves inside `SITE_HOME`, not inside your checkout,
+  and a test like `[ -e weeds.txt ]` then reads GREEN for a file that is absent
+  there — while the weeds.txt in your checkout sits unwatched. For
+  example, register a signal and run a local check whose exit 1 means RED (the
+  check script itself tests the absolute path of the file it watches, here
+  `/absolute/path/to/weeds.txt`):
+
+  ```sh
+  # /absolute/path/weeds-check.sh
+  #!/bin/sh
+  if [ -e /absolute/path/to/weeds.txt ]; then echo "weeds.txt exists"; exit 1; fi
+  echo "no weeds.txt"
+  ```
 
   ```sh
   mishe signal register gardener-weeds --max-age 900 --subscribers health
