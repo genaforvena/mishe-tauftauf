@@ -35,7 +35,9 @@ account, and each covers a gap the others cannot:
   from the detector's own per-post reader counts (biggest first, so the order
   and the counts cannot drift from what the check validates), prepends one
   notice with the account's counts (read through the detector above, so the
-  two cannot disagree), and changes nothing else. Without a threads reading
+  two cannot disagree; the notice is dated from the current UTC clock by
+  default, and `--stamp` overrides that reading — an undated `latest` stamp
+  hid how old the counts above it were), and changes nothing else. Without a threads reading
   the conversation list is left as it was. An update built from a note instead
   of the live page PUT 1.2 KB over the 82 KB page on 2026-12-11; the tool
   exists so the base is always the live body.

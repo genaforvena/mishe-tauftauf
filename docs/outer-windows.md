@@ -205,6 +205,20 @@ between checkpoints. `commits_observed` are not counted as attributed work.
 `wake-wait-stall` reads a bounded tail of the retained stream, not only `wait` tool events: a hard-cap wake cut during a foreground `bash sleep` that
 was still pending or aborted is reported too, naming the sleep command and its stated intent. A sleep that finished, and other foreground commands,
 stay GREEN. This is how a wake that spent its slot polling a fence shows up; the named command and intent point to the cause, not just a job list.
+`wake-preselect-wait` measures a different wait: the gap between a wake key's
+minting (CLI start) and its first routing-ledger `select`. That gap is slot
+claim plus candidate capacity, spent before any engine time. Over the recent 800
+paired wakes at 2026-12-12 it was p50 59 s and p90 514 s (181 at least 300 s, 13
+at least 900 s), while select-to-outcome minus engine time was about zero, so
+queueing hides here, not after selection. The detector runs every 600 s over
+paired wakes (first `select` with a matching outcome) in the last 24 hours: GREEN
+when p90 is under 300 s, under a quarter of the last 100 paired waited at least
+300 s and none waited 900 s; AMBER (exit 1, which reads GREEN on the bus) at that
+measured baseline tail; RED only on worsening past it — any wait at least 1800 s,
+p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s;
+UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
+window. Raising the slot count or a per-model cap is a scheduler decision; this
+signal only keeps the tail visible until that decision is evidence-based.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
 unless there is a confirmed discard. A confirmed discard stays RED and the output
