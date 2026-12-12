@@ -43,7 +43,7 @@ def test_arm_never_reuses_the_running_due_service_name(monkeypatch):
     monkeypatch.setattr(arm.subprocess, "run", fake)
     arm.systemd_scheduler(2_000_000_000.0, command=["python", "due"])
     unit = next(a for c in fake.calls if c[0] == "systemd-run" for a in c if a.startswith("--unit="))
-    assert unit != f"--unit={arm.TIMER_UNIT}"
+    assert unit != f"--unit={arm.timer_base(None)}"
 
 
 def test_earlier_pending_timers_are_stopped_before_rearm(monkeypatch):
@@ -546,6 +546,10 @@ def test_the_timer_base_carries_the_sites_own_prefix(tmp_path):
     assert arm.timer_base(tmp_path).startswith("tgft-next-due-")
     (tmp_path / "plant.json").write_text('{"prefix": "mishe"}', encoding="utf-8")
     assert arm.timer_base(tmp_path).startswith("mishe-next-due-")
+    # The base is derived, never the module's main-plant name: a constant kept tgft
+    # arming mishe-next-due-* in mishe-plants.slice (doctor RED, 2026-12-12).
+    assert not hasattr(arm, "TIMER_UNIT")
+    assert arm.timer_base(None) == "mishe-next-due-local"
 
 def test_pending_timers_include_the_legacy_mishe_base_for_the_same_home_tag(monkeypatch):
     """A pre-prefix pin armed ``mishe-next-due-<tgft-tag>-*``; the tgft arm must stop it.

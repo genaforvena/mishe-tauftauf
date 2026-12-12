@@ -20,11 +20,9 @@ from datetime import datetime, timezone
 from . import intentions, lock_text, signal_store, units
 from .timestamp_text import decode_listed_next_instants
 
-TIMER_UNIT = "mishe-next-due"
-# An arm without --home cannot attribute a tagged timer to a plant. Its own namespace
-# keeps the pending glob from matching - and stopping - another plant's tagged timer.
-
-UNTAGGED_BASE = f"{TIMER_UNIT}-local"
+# Only a home-less arm has no site to name: its base stays in the main namespace so the
+# pending glob cannot match - and stop - another plant's tagged timer.
+UNTAGGED_BASE = "mishe-next-due-local"
 # A wedged holder used to block every arming producer until systemd's 60 s start timeout killed it
 # (2026-11-30 13:07Z: vpn, wifi, probe-shape, device-reach and singbox-stream all Result=timeout
 # after their probes had finished GREEN). Wait long enough for a normal replacement, then fail with
@@ -37,9 +35,10 @@ def timer_base(home: str | Path | None) -> str:
     """Unit base shared by the scheduler and the detector for the resolved site home.
 
     The base is named with the SITE's unit prefix (``mishe`` here, ``tgft`` at
-    finest-tunes), not a constant: a plant's scheduler units are its own. A constant
-    ``mishe-`` base made a sibling fork of this runtime arm timers in our namespace
-    (doctor, 2026-12-12). An unreadable prefix keeps the main plant's name.
+    finest-tunes), never a module constant: a plant's scheduler units are its own, and a
+    constant base kept tgft arming ``mishe-next-due-*`` in our slice even after the
+    prefix was resolved elsewhere (doctor, 2026-12-12). An unreadable prefix keeps the
+    main plant's name.
     """
     if home is None:
         return UNTAGGED_BASE
