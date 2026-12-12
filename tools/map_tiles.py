@@ -1419,7 +1419,10 @@ def _fit_pane(out, logical):
     if budget >= len(derived):
         return out
     cut = len(derived) - budget
-    note = "+-- %d derived status line(s) cut to fit the pane (night prior, priors, camera supply, audio, outages)" % cut
+    # The named list must fit MAX_WIDTH whole: at 102 chars the old list
+    # ("... audio, outages") was clipped mid-parenthetical and the reader
+    # never learned the end of it (2026-12-12 live pane).
+    note = "+-- %d derived status line(s) cut to fit the pane (night prior, priors, cameras, audio, phones)" % cut
     return head + derived[:budget] + [note[:MAX_WIDTH]] + tail
 
 

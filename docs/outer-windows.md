@@ -658,6 +658,10 @@ The block is the last core status lines, so when head plus legend alone would ov
 41-row pane the cut keeps the head of core status plus this `map confidence` block and names
 the middle cut, rather than first-lines-only, which dropped confidence (and the RSSI/Note3
 lines below it) below the fold.
+The derived-detail cut is named too: `+-- N derived status line(s) cut to fit the pane (night
+prior, priors, cameras, audio, phones)`. The list must fit the pane width whole; until
+2026-12-12 it read `... audio, outages` at 102 columns, so the pane clipped it mid-list and a
+reader never saw the end of it. A test pins the full list and its width.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,

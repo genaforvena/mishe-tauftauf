@@ -2328,3 +2328,19 @@ def test_frame_keeps_rssi_vantages_line_above_the_cut():
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any("router-station current" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
+
+
+def test_derived_cut_note_names_every_section_without_clipping():
+    # Live 13:28Z: the note read "... audio, outage" -- clipped at MAX_WIDTH,
+    # so the reader never learned the end of the named list. The note must
+    # fit whole, and it must still name the sections the cut hides.
+    model = _model(_state(FRESH_ILYA), phone={"age_s": 5.0, "status": "ok",
+                                              "collector_t": NOW.timestamp() - 10})
+    model["status"].append("rssi vantages: derived detail follows")
+    for i in range(30):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    notes = [l for l in lines if "derived status line(s) cut" in l]
+    assert len(notes) == 1, lines
+    assert notes[0].endswith("(night prior, priors, cameras, audio, phones)"), notes
+    assert len(notes[0]) <= mt.MAX_WIDTH, notes
