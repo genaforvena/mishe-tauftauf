@@ -146,8 +146,27 @@ and within the two-path stratum 0.19 against 0.09 (z-score 2.3), below the
 6.1 overall z-score (not 5.7, and the two-path stratum is not flat); escalation rows (no label) sit below their stratum base. A 60 s window
 flattens every label to 0.00, so
 the proxy tracks ordinary churn on popular paths, not same-minute coupling, and a per-path popularity
-expectation leaves `dispatch-path` about twice the residual without explaining it. The rate does not depend on
-whether a path rule or the model chose the label. Because the fix/revert proxy counts a later fix on the same paths, it needs a control:
+expectation leaves `dispatch-path` about twice the residual without explaining it. The rung comparison is the
+rate not depending on whether a path rule or the model chose the label. `system1_savings._rung_strata`
+stratifies by changed-path count alone and reads z -2.91 on 2,300 rows (live
+`python3 -m mishe_tauftauf.system1_savings`): the model's rows were followed *less* than
+a path rule's rows of the same path count. That is composition, not a rung verdict, because
+the label mix differs inside a path stratum: on one-path rows the model labelled 16 commits
+`ordinary` and the rules 1,089 `routine`, and `routine` is followed at 0.12 while
+`dispatch-path` is followed at 0.29. Adding the label as a second stratum (Mantel-Haenszel,
+8 path strata become 26 path x label strata) moves the same comparison to z -3.46, and a
+permutation of source across the 2,301 labelled rows (2,000 shuffles, seed 0) gives p 0.0005:
+the model decided fewer followed commits than rules of the same path count and label, and
+the gap is not a label mix. The cells that carry it are `ordinary` ones (model 4/112
+against rules 20/115 on two-path rows, 8/62 against 18/66 on three-path rows); the
+`dispatch-path` cells agree (model 0.29, rules 0.29 overall). The mind rung is not
+distinguishable from either: paired escalations read z -0.71 against the rules and
++0.36 against the model, on 61 rows, so they separate nothing. The proxy still measures
+fix-ups, not classification correctness, so this is a reason to look at the model's
+`ordinary` calls, not to move the threshold. Script
+`SITE_HOME/work/field-review-20261212-rung-strata/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-rung-strata-20261212.txt`.
+Because the fix/revert proxy counts a later fix on the same paths, it needs a control:
 `src/mishe_tauftauf/commit_risk_outcomes.py` counts how often any later commit within 72 h touches the same paths
 (`same_commit_measure`; the unrestricted any-time, either-direction share among scored rows is 0.992 and is not
 this control). Measured 2026-12-12 on the
