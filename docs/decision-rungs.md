@@ -554,18 +554,28 @@ blocked (0.257), and 47 ended rows that never settled (44 `unknown`, 2 `failed`,
 older. A rule that read the pooled 0.257, or a role's lifetime 0.0, as a stable skip rate would be reading a composition that has already changed,
 and a rule that read only the recent 1.0 would be reading five wakes. No rule: the recent deep population is too small, and the only near-zero
 per-role rates are old rows of roles whose recent wakes are all productive.
-Re-read 2026-12-12 21:03Z on the whole ledger (15,298 starts), settled ends only
-(`SITE_HOME/work/system1-wake-20261212-2051-runs.py`): run 2 is 167 of 452 changed or blocked (0.37),
-run 3 48 of 154 (0.31), run 4-5 6,769 of 13,881 (0.49) and run 6+ 19 of 74 (0.26). The pooled
-same-dossier rate (0.34 over 800) is below the different-dossier rate (0.49 over 13,762), but the
-rate does not fall with the run, so a run-length skip is still not supported. The one sharp split
-the ledger does show is not a dossier rule: a same-dossier wake whose role's previous wake
-yielded `verified` changes or blocks 55 of 462 times (0.12), against 2,148 of 6,903 (0.31) for a
-verified-preceding wake whose dossier differs. The `verified` predecessor is the discriminator:
-after a `changed` wake the next wake changes 0.66, after `blocked` 0.75. Splitting the verified
-same-dossier group by idle gap does not find a dead band: under 2 h it is 34 of 287 (0.12) and
-2-6 h 21 of 175 (0.12), but only 13 different-dossier wakes followed a verified one 6-12 h later
-(6 changed, 0.46), so the long-gap side is too small to read.
+Re-read 2026-12-12 22:07Z on the whole ledger (15,352 starts), settled ends only
+(`SITE_HOME/work/system1-20261212-deep-runs/measure.py`, artifact
+`SITE_HOME/artifacts/wake-deep-runs-20261212.txt`): over skip-eligible same-dossier wakes (the 3 h
+idle escape already applied) run 2 is 28 of 229 changed or blocked (0.12), run 3 13 of 98 (0.13),
+run 4 6 of 49 (0.12), run 5 3 of 23 (0.13) and run 6+ 5 of 58 (0.09, exact one-sided 95% upper
+bound 0.17). A script that counted every settled run, without the report's 3 h escape, reads
+0.37, 0.31, 0.49 and 0.26 instead: most repeats follow a `verified` wake, which is itself less
+likely to be followed by a change, so a pooled run band mixes up to four different compositions
+and cannot answer a run-length question. Within the eligible population the rate is flat from
+run 2 to run 5 (0.12-0.13) and does not fall with the run. The deep band's 0.09 does not separate
+from the eligible shallow bands either (0.125 over 399; one-sided exact p 0.25): it is below the
+verified-predecessor baseline of a different-dossier wake (0.311, p < 0.001), but that baseline
+answers a different question, so it is not evidence for a run-length cut. Its bound 0.17 is not
+near zero, and the 58 wakes are `operator` 0 of 27, `pub` 1 of 17, and 4 of 14 spread over six
+roles, so one role's old quiet run would not be a skip rate.
+The one sharp split the ledger does show is not a dossier rule: a same-dossier wake
+whose role's previous wake yielded `verified` changes or blocks 55 of 462 times (0.12), against
+2,151 of 6,908 (0.31) for a verified-preceding wake whose dossier differs. The `verified`
+predecessor is the discriminator: after a `changed` wake the next wake changes 0.66, after
+`blocked` 0.75. Splitting the verified same-dossier group by idle gap does not find a dead band:
+under 2 h it is 34 of 287 (0.12) and 2-6 h 21 of 175 (0.12), but only 13 different-dossier wakes
+followed a verified one 6-12 h later (6 changed, 0.46), so the long-gap side is too small to read.
 `same_dossier_as_last` already requires that `verified` predecessor, so this is the existing
 System 0 verdict's measured value, not a new rule: it is a third of the base rate, and still not
 near zero.
