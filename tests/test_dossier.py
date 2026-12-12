@@ -286,6 +286,40 @@ def test_signals_section_counts_reds_and_their_ages(tmp_path):
     assert "quiet" not in out[out.index("- reds:"):]
 
 
+def test_detail_file_older_than_the_reading_is_not_shown_as_the_current_cause(tmp_path):
+    """A detail file left by an earlier run must not read as this reading's cause.
+
+    engine-routing (2026-12-12): a Dec 3 detail file about a deleted check was shown under a
+    reading written that morning, so a reader chased a failure that had ended long ago.
+    """
+    import os
+    from mishe_tauftauf import signal_store
+    signal_store.register(tmp_path, "window", max_age=900, subscribers=["genome"])
+    signal_store.observe(tmp_path, "window", "RED", now=10, source="fixture")
+    (tmp_path / "signals").mkdir(exist_ok=True)
+    detail = tmp_path / "signals/window.detail"
+    detail.write_text("python3: can't open file 'checks/engine-routing.py'\n")
+    os.utime(detail, (1.0, 1.0))              # the detail predates the reading at 10
+    snap = owed.Snapshot(signal_revs={"window": 1})
+    out = dossier.build(tmp_path, "genome", snap, key="k", now=200, mail=[])
+    assert "engine-routing.py" not in out
+    assert "the detail file predates this reading" in out
+
+
+def test_detail_written_for_this_reading_is_shown(tmp_path):
+    import os
+    from mishe_tauftauf import signal_store
+    signal_store.register(tmp_path, "window", max_age=900, subscribers=["genome"])
+    signal_store.observe(tmp_path, "window", "RED", now=200, source="fixture")
+    (tmp_path / "signals").mkdir(exist_ok=True)
+    detail = tmp_path / "signals/window.detail"
+    detail.write_text("network-care: pid 2936 reused\n")
+    os.utime(detail, (199.0, 199.0))          # written just before the reading was stamped
+    snap = owed.Snapshot(signal_revs={"window": 1})
+    out = dossier.build(tmp_path, "genome", snap, key="k", now=200, mail=[])
+    assert "network-care: pid 2936 reused" in out
+
+
 def test_detail_is_bounded_to_its_tail(tmp_path):
     from mishe_tauftauf import owed, signal_store
     signal_store.register(tmp_path, "noisy", max_age=900, subscribers=["genome"])

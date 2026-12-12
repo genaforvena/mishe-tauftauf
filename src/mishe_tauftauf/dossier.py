@@ -49,6 +49,13 @@ def work_context(rows):
 
 
 DETAIL_SHOWN_CHARS = 1200
+DETAIL_SLOP_S = 5.0
+"""Seconds of slack between the reading's stamp and the detail file's mtime.
+
+A producer writes the detail file and then stamps the reading, so the detail is normally a
+moment older than the reading it explains. The slack covers that ordering and the clock
+resolution of the two writes; anything older is residue from an earlier run.
+"""
 
 
 def _detail_lines(home, name: str, sig) -> list[str]:
@@ -56,10 +63,24 @@ def _detail_lines(home, name: str, sig) -> list[str]:
 
     The producer writes signals/<name>.detail on every non-GREEN run; the bounded tail is shown verbatim so a
     woken mind reads the check's own words rather than only the one-line reason.
+
+    Only a detail file written for this reading is shown. A detail file left behind by an earlier run
+    (a duty that was renamed or removed) reads as the current cause when it is days old, so a reader
+    would chase a failure that ended long ago (engine-routing, 2026-12-12: a Dec 3 detail file was
+    shown under a reading written that morning).
     """
     if sig.state == signal_store.OK and sig.value == "GREEN":
         return []
-    lines = state_files.read_detail_lines(Path(home) / "signals" / f"{name}.detail", DETAIL_SHOWN_CHARS)
+    path = Path(home) / "signals" / f"{name}.detail"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return []
+    observed_at = sig.observed_at
+    if isinstance(observed_at, (int, float)) and not isinstance(observed_at, bool):
+        if mtime + DETAIL_SLOP_S < observed_at:
+            return ["  raw output: (none — the detail file predates this reading)"]
+    lines = state_files.read_detail_lines(path, DETAIL_SHOWN_CHARS)
     if not lines:
         return []
     return ["  raw output:", *[f"    {line}" for line in lines]]
