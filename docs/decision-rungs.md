@@ -478,8 +478,10 @@ so they are read as a growing sample, never as the rung's rate. Read 2026-12-11 
 `system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349).
 The pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -2.76 over
 2,233 scored rows (2026-12-12, `rules.rung_strata` in the live report): the model's rows were
-followed *less* than a path rule's rows of the same path count. That sign holds at every bucket
-cut tried (`z` -2.42 to -2.76), with any one stratum dropped (-2.13 to -3.03) and within the
+followed *less* than a path rule's rows of the same path count. The sign holds at bucket caps of three
+paths and above (`z` -2.04 at a cap of 3, -2.70 to -2.77 at caps of 4 to 10, -2.72 uncapped; recomputed
+2026-12-12), weaker at a cap of 2 (`z` -0.26, where one- and two-path rows pool together), with any one
+stratum dropped (-2.13 to -3.03) and within the
 `ordinary` label alone (-4.38 on 464 rows), so no single stratum carries it. The raw rates above
 are a composition, not a comparison: the follow rate rises with the path count (one path 0.12,
 two 0.09, three to five 0.19, six or more 0.37) and the model only sees mixed-path residual
