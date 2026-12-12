@@ -1158,6 +1158,44 @@ def test_usuality_marks_a_stale_last_probe():
     assert "STALE" in view.usuality_line(rows)
 
 
+def _host_rows(n_busy, n_calm, busy_ms, calm_ms):
+    """Probe rows with a CPU-wait reading, the busy one newest (the line reads the newest row).
+
+    The newest busy row carries a slow page, which is what makes the line ask the question at all;
+    the recorded rows around it are what it answers with."""
+    rows = []
+    for i in range(n_busy + n_calm):
+        busy = i >= n_calm
+        ms = busy_ms if busy else calm_ms
+        rows.append({"host": {"cpu_some10": 80.0 if busy else 5.0, "io_some10": 1.0},
+                     "internet": {"gstatic": {"ok": True, "total_ms": ms}}})
+    return rows
+
+
+def test_host_busy_blames_the_host_only_when_busy_probes_really_are_slower():
+    line = view.host_busy_line(_host_rows(40, 200, 1800.0, 300.0))
+    assert "SLOW HERE: busy host, pages 1800 ms vs 300 ms calm, likely this machine" in line
+
+
+def test_host_busy_does_not_blame_the_host_when_busy_probes_are_no_slower():
+    # The newest page is slow, so the line asks; the busy-host median is not above the calm one.
+    rows = _host_rows(40, 200, 700.0, 840.0)
+    rows[-1]["internet"]["gstatic"]["total_ms"] = 1600.0
+    line = view.host_busy_line(rows)
+    assert "SLOW HERE: busy host, but pages 700 ms vs 840 ms calm, so not the host alone" in line
+
+
+def test_host_busy_says_it_cannot_tell_with_too_few_busy_probes():
+    line = view.host_busy_line(_host_rows(5, 200, 1800.0, 300.0))
+    assert "too few busy probes to tell if it is the cause" in line
+
+
+def test_host_busy_stays_quiet_on_a_fast_probe():
+    line = view.host_busy_line(_host_rows(40, 200, 300.0, 300.0))
+    assert "SLOW HERE" not in line
+    assert "CPU waiting" in line
+
+
 def test_headline_names_a_sustained_slowdown_without_changing_the_verdict(monkeypatch):
     # Pinned outside the evening hours and with the clock frozen: during them the typical is the
     # evening's own and the headline adds "for the evening" (its own test below). `age` reads the

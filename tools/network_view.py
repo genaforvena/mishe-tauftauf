@@ -43,6 +43,10 @@ USUAL_RECENT = 10          # "now" is the median of the last ten web samples
 USUAL_EXCLUDE = 60         # keep recent samples out of the baseline so a spike cannot inflate it
 USUAL_BUCKETS = 40         # width of the trend sparkline
 PHASE_HISTORY_ROWS = 10000 # about 21 days at the current probe cadence; bounded history for handshake context
+HOST_SLOW_MIN_SAMPLES = 20  # busy-host samples needed before "slow pages here" is more than a guess
+HOST_SLOW_RATIO = 2.0       # a busy-host median this many times the calm-host median is a real rise
+HOST_SLOW_COLD_MIN = 60     # calm-host samples the comparison needs; fewer and it says it cannot tell
+HOST_BUSY_MIN = 50         # CPU wait from which the host counts as busy for that comparison
 _router = {"at": 0.0, "text": None, "read_at": 0.0}
 _wifi = {"at": 0.0, "text": None, "weak": False, "held": False}
 _transfer = {"at": 0.0, "text": None, "read_at": 0.0, "failed_at": None}
@@ -1856,9 +1860,33 @@ def host_busy_line(data):
     io_txt = f", disk/IO waiting {io_:.0f}%" if io_ is not None else ", disk/IO UNKNOWN"
     text = f"CPU waiting {cpu:.0f}% of the time{io_txt}"
     best = min((v for v in (web_ms(last, n) for n in last.get("internet") or {}) if v is not None), default=None)
-    if best is not None and best > SLOW_WEB_MS and cpu >= 50:
-        text += "; SLOW HERE: busy host, so slow pages are likely this machine, not the uplink"
+    if best is not None and best > SLOW_WEB_MS and cpu >= HOST_BUSY_MIN:
+        text += host_slow_phrase(data)
     return f"  HOST BUSY     {text} ({stamp})"
+
+
+def host_slow_phrase(data):
+    """Whether this busy, slow probe is the host's doing or a coincidence, in one short clause.
+
+    One slow probe beside a busy host proves nothing: any uplink slowdown has the same shape. The
+    recorded rows can separate them by comparing the median page time of busy-host probes with
+    calm-host ones, and only a clear rise (HOST_SLOW_RATIO) blames the host. A thin history says
+    it cannot tell yet; a flat one says so plainly rather than implying the uplink.
+    """
+    busy, calm = [], []
+    for r in data:
+        host = r.get("host")
+        cpu = host.get("cpu_some10") if isinstance(host, dict) else None
+        best_ = min((v for v in (web_ms(r, n) for n in r.get("internet") or {}) if v is not None), default=None)
+        if cpu is None or best_ is None:
+            continue
+        (busy if cpu >= HOST_BUSY_MIN else calm).append(best_)
+    if len(busy) < HOST_SLOW_MIN_SAMPLES or len(calm) < HOST_SLOW_COLD_MIN:
+        return "; SLOW HERE: busy host, but too few busy probes to tell if it is the cause"
+    busy_med, calm_med = statistics.median(busy), statistics.median(calm)
+    if calm_med > 0 and busy_med >= HOST_SLOW_RATIO * calm_med:
+        return f"; SLOW HERE: busy host, pages {busy_med:.0f} ms vs {calm_med:.0f} ms calm, likely this machine"
+    return f"; SLOW HERE: busy host, but pages {busy_med:.0f} ms vs {calm_med:.0f} ms calm, so not the host alone"
 
 
 def dns_line(data):

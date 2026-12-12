@@ -239,9 +239,12 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
 - `HOST BUSY` reports how busy this machine was when the newest probe ran: the kernel's CPU and
   disk/IO pressure (the share of time tasks waited, from `/proc/pressure`, as in `network-probe`
   0.2.0 rows). When CPU waiting is 50% or more and the best web check took over 1.5 s, it adds
-  `SLOW HERE: busy host, so slow pages are likely this machine, not the uplink`. A probe older than
-  0.2.0 carries no host reading, so the line says UNKNOWN for CPU rather than zero. The line shows
-  UNKNOWN when no probe row exists yet.
+  one of `SLOW HERE: busy host, pages N ms vs M ms calm, likely this machine` or `... but pages N ms
+  vs M ms calm, so not the host alone`, decided by the recorded rows: the median page time of all
+  busy-host probes against the calm-host ones (at least 20 busy and 60 calm, a rise of 2x or more
+  blames the host), so one slow probe beside a busy host is never enough; with too few busy probes
+  the line says it cannot tell yet. A probe older than 0.2.0 carries no host reading, so the line
+  says UNKNOWN for CPU rather than zero. The line shows UNKNOWN when no probe row exists yet.
 - `DEVICE PING` shows each named household device's two ping shapes and loss, along with the age
   of the newest reading in `network/devices.jsonl`. Each run sends five echoes back to back
   (the burst, which carries the loss check) and then forty more, one every quarter second
