@@ -489,6 +489,13 @@ A module consumer (`-m mishe_tauftauf`) resolves its code through `PYTHONPATH` a
 inventory and fails the future-pin check whether the unit is queued or active. Direct-script units (`python3 -I <script>`) are legitimately unpinned
 and stay out of that gate; so are release-scoped review runs.
 
+The inventory is the site's own: `consumer_fence.inventory` enumerates
+`<prefix>-*.service` and active `<prefix>-*.timer` for the prefix bound to that
+home (`plant_lock.prefix_for`, `mishe` for the main plant), not a hardcoded
+`mishe-*` glob. A second plant's promotion therefore sees its own consumers, and
+a legacy `mishe-next-due-<tag>` timer armed by a pre-prefix pin is exactly the
+wrong-pin consumer the future check exists to catch (tgft, 2026-12-12).
+
 After every delivery, compare the units' `PYTHONPATH` with `runtime/current`: it
 should resolve to the release just delivered. A GREEN test or doctor does not prove
 that consumers use the intended release. Preserve protected host guards and limits.

@@ -224,8 +224,11 @@ file, so on a new machine it reads UNKNOWN/RED rather than GREEN.
   needs it.
 - The prefix is not only the generated unit files': the runtime names the units it
   starts and its due-time timers with it too (a second plant's wake request starts
-  `<prefix>-wake@ROLE`, its scheduler arms `<prefix>-next-due-*`). A site whose
-  `plant.json` says `tgft` never touches `mishe-` units.
+  `<prefix>-wake@ROLE`, its scheduler arms `<prefix>-next-due-*`). One residue can still
+  carry the main plant's name: a due timer armed by a pin that predates per-plant naming
+  is `mishe-next-due-<tag>`, and the pin's consumer inventory would judge it a wrong-pin
+  consumer of that site's promotion. The scheduler therefore stops that legacy timer for
+  its own home tag on re-arm, so it cannot outlive the next one (tgft, 2026-12-12).
 - `mishe plants` lists the bindings in the unit directory and reports a
   bound plant whose units name another site; `mishe plants --adopt` binds
   unbound prefixes whose units agree on one site. `doctor` also goes RED on
