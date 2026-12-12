@@ -775,6 +775,34 @@ class RoutedEngine:
         return choose(self.role, ranked, status, _load_state(self.home)["cooling"], now_ms,
                       running=running, credential_ok=self._credential_ok, retired=retired_keys(routes))
 
+    def cooling_reset(self, *, now: float) -> float | None:
+        """The latest cooling end among this role's candidates, or None.
+
+        A candidate cooling for at most the longest self-computed window
+        (rate-limit doubling, bounded by the route table's
+        ``max_rate_limit_cool_off_s``) is an ordinary retry, so the normal
+        recheck stays. Longer means a provider-stated reset was trusted,
+        and waiting for it is honest. ``wake.py`` calls this through the
+        engine object: importing the router from wake would be a cycle,
+        and a function-level import there runs under the dispatch lock.
+        """
+        try:
+            cooling = _load_state(self.home)["cooling"]
+        except (OSError, ValueError):
+            return None
+        ends = []
+        for cand in self.candidates:
+            key = candidate_key(cand)
+            until = max((v for v in (cooling.get(key), cooling.get(role_key(self.role, key)))
+                         if isinstance(v, (int, float))), default=None)
+            ends.append(until)
+        if not ends or any(end is None or end <= now * 1000 for end in ends):
+            return None
+        latest = max(end for end in ends if end is not None) / 1000
+        if latest - now <= self.rate_limit_cool_off_ms_max / 1000:
+            return None
+        return latest
+
     def _build(self, cand: dict):
         from .engine_claude import ClaudeEngine
         from .engine_omp import OmpEngine

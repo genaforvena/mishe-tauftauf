@@ -110,38 +110,33 @@ def _defer_unavailable_engine(home, role: str, engine, *, now: float,
     decision = engine.admission(now=now, spontaneous_only=spontaneous_only)
     if decision["candidate"] is not None:
         return None
-    reset = _cooling_reset(home, role, engine, now=now)
+    reset = _cooling_reset(engine, now=now)
     if reset is not None:
         _arm_model_wait(home, role, now=now, due=reset, preserve_earlier=False)
     else:
         _arm_model_wait(home, role, now=now)
     return WakeResult("waiting", MODEL_WAIT_DETAIL)
 
+def _cooling_reset(engine, *, now: float) -> float | None:
+    """The provider-stated cooling reset to wait for, bounded, or None.
 
-def _cooling_reset(home, role: str, engine, *, now: float) -> float | None:
-    """The latest cooling end among the candidates, when every unselected one is cooling past a backoff.
-
-    A candidate cooling for at most the longest self-computed window (rate-limit doubling,
-    bounded by MAX_RATE_LIMIT_COOL_OFF_S) is an ordinary retry, so the normal recheck stays.
-    Longer means a provider-stated reset was trusted, and waiting for it is honest.
+    Reads through the routed engine, which owns the routing state; wake
+    stays import-free of the router (a module-level import would cycle,
+    and a function-level one runs under the dispatch lock). Bounded by
+    QUOTA_WAIT_MAX_SECONDS here, where the wait itself is armed.
     """
-    from . import engine_router        # imports wake at module level, so this import stays local
+    reset = getattr(engine, "cooling_reset", None)
+    if reset is None:
+        return None
     try:
-        cooling = engine_router._load_state(home)["cooling"]
-    except (OSError, ValueError):
+        latest = reset(now=now)
+    except (OSError, ValueError, AttributeError):
         return None
-    ends = []
-    for cand in getattr(engine, "candidates", []) or []:
-        key = engine_router.candidate_key(cand)
-        until = max((v for v in (cooling.get(key), cooling.get(engine_router.role_key(role, key)))
-                     if isinstance(v, (int, float))), default=None)
-        ends.append(until)
-    if not ends or any(end is None or end <= now * 1000 for end in ends):
+    if not isinstance(latest, (int, float)):
         return None
-    latest = max(end for end in ends if end is not None) / 1000
-    if latest - now <= engine_router.MAX_RATE_LIMIT_COOL_OFF_S:
-        return None
-    return min(latest, now + QUOTA_WAIT_MAX_SECONDS)
+    return min(float(latest), now + QUOTA_WAIT_MAX_SECONDS)
+
+
 
 
 def _model_wait_pending(home, roles) -> bool:
