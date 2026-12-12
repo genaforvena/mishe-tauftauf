@@ -17,6 +17,16 @@ The interval is GREEN only when:
 A missing field (an unreadable /proc reading at sample time) is UNKNOWN, never GREEN.
 A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
 
+The limits bite differently, and the retained series says so: over the 161 samples
+of 2026-12-12 13:39-19:43Z, MemAvailable never fell below 17.5 GB (median 22), yet
+memory PSI reached 10 or more in 28 samples. Replaying the file from each sample
+in turn: 160 windows, of which 21 were GREEN, 77 RED on IO PSI, 51 RED on memory
+PSI, none RED on MemAvailable and 12 UNKNOWN. A memory-PSI RED with tens of GB
+free is reclaim/IO pressure under a cgroup `MemoryHigh` (what
+`host-load-headroom` labels "pressure-only"), not host exhaustion; this check
+keeps it RED because the 2026-12-11 Qwen4 retry reached 10.05 with only 3.9 GB
+available and the gate exists to protect that load.
+
 Exit status:
   0  a complete below-threshold interval of WINDOW_S is retained
   2  the interval contains a sample at or above a trip threshold
