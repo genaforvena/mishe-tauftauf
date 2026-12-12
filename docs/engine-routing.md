@@ -72,6 +72,14 @@ every few minutes just to fail again (2026-12-12: a weekly-limit account was
 re-dispatched every ~2.5 min while the router had already cooled it for the
 trusted reset).
 
+A role absent from the route table keeps using its
+`SITE_HOME/engines/ROLE.json` engine, but an already-armed
+`engine-wait` still holds it: a quota refusal on that legacy engine
+arms the wait to the provider reset (capped at one day, or 1800 s
+when no reset is stated), and a later trigger before that due time
+returns `waiting` without calling the spent engine again. Once the
+wait is due, the intention clears and the engine runs as before.
+
 The wake-start record is written only after that selection, so the wakes window never announces
 a started wake with an unknown model.
 
