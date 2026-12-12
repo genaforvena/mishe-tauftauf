@@ -518,6 +518,12 @@ CONTAINMENT_SKIP = "ConditionPathExists=!/var/lib/mishe-containment/tripped"
 # Every network producer is skipped by the same containment guard, so a gap in any reading
 # (probe, router, wifi, uplink, ...) is explained by the same skip lines.
 NETWORK_UNIT_PREFIX = "mishe-producer-network-"
+# The transfer pair is the one reading that goes out to the router on every redraw, so a person
+# watching the pane was waiting on it. Keep the last measured text and skip the ssh until it is
+# due (TRANSFER_EVERY_S, or TRANSFER_DOWN_EVERY_S during DOWN): the age shown is the reading's own,
+# so a quiet redraw names how old the number is instead of pretending it was just measured.
+TRANSFER_REDRAW_MIN_S = 5  # a redraw inside this window of the last try reuses it, never a loop
+_transfer_attempted_at = [0.0]
 _pause_cache = {}
 
 
@@ -2934,9 +2940,16 @@ def transfer_line(now=None, text_fn=None, down=False):
     that attempt's own clause apart from the cached line, and a measured pair also refreshes the
     cached line). A DOWN clause names a leg only from measured per-path results (see
     `down_check_clause`); an unmeasured pair says it cannot tell.
+
+    A redraw within TRANSFER_REDRAW_MIN_S of the last try reuses it whatever the cache says: the
+    view redraws every few seconds and this is the only reading that leaves the host, so an
+    expired cache must not turn each redraw into a fresh ssh wait.
     """
     now = time.time() if now is None else now
-    if down and now - _transfer_down["at"] >= TRANSFER_DOWN_EVERY_S:
+    if now - _transfer_attempted_at[0] < TRANSFER_REDRAW_MIN_S:
+        pass  # reuse the last attempt's numbers and DOWN clause; their ages say how old
+    elif down and now - _transfer_down["at"] >= TRANSFER_DOWN_EVERY_S:
+        _transfer_attempted_at[0] = now
         _transfer_down["at"] = now
         tunnel, direct = _run_transfer(text_fn)
         _store_transfer(_transfer_down, tunnel, direct, now)
@@ -2946,6 +2959,7 @@ def transfer_line(now=None, text_fn=None, down=False):
             _transfer["at"] = now
             _store_transfer(_transfer, tunnel, direct, now)
     elif not down and now - _transfer["at"] >= TRANSFER_EVERY_S:
+        _transfer_attempted_at[0] = now
         _transfer["at"] = now
         tunnel, direct = _run_transfer(text_fn)
         _store_transfer(_transfer, tunnel, direct, now)

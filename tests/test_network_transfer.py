@@ -64,6 +64,7 @@ def test_one_missing_path_is_named():
 
 def _reset():
     view._transfer.update(at=0.0, text=None, read_at=0.0, failed_at=None)
+    view._transfer_attempted_at[0] = 0.0
     view._transfer_down.update(at=0.0, text=None, read_at=0.0, failed_at=None, tunnel=None, direct=None, clause=None)
 
 
@@ -159,3 +160,22 @@ def test_down_clause_disappears_when_not_down():
     view.transfer_line(NOW, text_fn=lambda cmd: _read(tunnel=None, direct=20_000_000), down=True)
     line = view.transfer_line(NOW + 60, text_fn=lambda cmd: _read(tunnel=500_000, direct=20_000_000))
     assert "during DOWN" not in line
+
+
+def test_a_redraw_moments_later_reuses_the_last_pair():
+    # The view redraws every few seconds; the transfer pair is the only reading that leaves the
+    # host, so an expired quarter-hour cache must not turn each redraw into a fresh ssh wait.
+    _reset()
+    calls = []
+
+    def read(cmd):
+        calls.append(cmd)
+        return _read(tunnel=500_000, direct=20_000_000)
+
+    view.transfer_line(NOW, text_fn=read)
+    view._transfer["at"] = 0.0  # the quarter-hour cache is due, but the last try is 3 s old
+    line = view.transfer_line(NOW + 3, text_fn=read)
+    assert len(calls) == 1
+    assert "(3 s ago)" in line  # the reading's own age, never a fresh-looking number
+    view.transfer_line(NOW + view.TRANSFER_REDRAW_MIN_S + 1, text_fn=read)
+    assert len(calls) == 2

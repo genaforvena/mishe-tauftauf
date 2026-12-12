@@ -152,12 +152,29 @@ def decode_wifi_radio(lines):
     return info if any(v is not None for v in info.values()) else None
 
 
+_EPOCH_CACHE = {}
+_EPOCH_CACHE_MAX = 4 * 65536
+
+
 def utc_epoch(stamp):
-    """'2026-11-10T09:49:30Z' or '2026-11-10T09:49Z' -> epoch seconds."""
+    """'2026-11-10T09:49:30Z' or '2026-11-10T09:49Z' -> epoch seconds.
+
+    Cached: the log and probe readers call this once per stored line and the same
+    second repeats across lines, so a full sing-box log (155k lines, 85k distinct
+    stamps) turned one window draw into ~1.5 s of strptime. A stamp is a fixed
+    point in time, so a hit is exact; the cache is bounded and cleared whole.
+    """
+    hit = _EPOCH_CACHE.get(stamp)
+    if hit is not None:
+        return hit
     import calendar
     for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%MZ"):
         try:
-            return calendar.timegm(time.strptime(stamp, fmt))
+            out = calendar.timegm(time.strptime(stamp, fmt))
+            if len(_EPOCH_CACHE) >= _EPOCH_CACHE_MAX:
+                _EPOCH_CACHE.clear()
+            _EPOCH_CACHE[stamp] = out
+            return out
         except (TypeError, ValueError):
             continue
     raise ValueError(f"unreadable UTC stamp: {stamp!r}")
