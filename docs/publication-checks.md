@@ -65,6 +65,15 @@ stayed GREEN. An account that cannot be read is UNKNOWN, never a
 pass. Both Python checks take `--env` with the credentials file as an absolute
 path and `--self-test` for their own controlled failure.
 
+`checks/pub-plant-state-claims.py` (duty `pub-plant-state-claims`, hourly)
+checks figures in published posts that name readings of the plant itself,
+including the release-to-checkout gap and selected ledger and installed-unit
+counts. A correction notice or an explicitly dated reading is history, not a
+claim about today, except that "read again on" a date matching the run date is
+live. Figures about the frozen retired repository are checked only when the
+post names that tree in the sentence, clause, paragraph or section. A mismatch
+is RED; if a reading cannot be made, the result is UNKNOWN, never a pass.
+
 Without configuration, substantial JSON objects or arrays in new text (by breadth, depth or nesting; trivial literals pass as prose) and text with no
 readable words are rejected, but
 semantic questions remain explicitly **untested**. This bootstrap mode establishes
