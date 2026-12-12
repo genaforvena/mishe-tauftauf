@@ -160,7 +160,11 @@ claude reader fails; a complete codex answer counts, while any `unknown` row
 re-raises the claude failure and the record stays `review_pending`. Draft-review requests retain the 120000-byte Codex checker limit. Patch
 fallback uses the patch request's separate 1,750,000-byte bound. It passes the
 complete request to the Codex reader without truncation; a request over that
-bound re-raises the Claude failure with its byte count and budget. An unknown
+bound re-raises the Claude failure with its byte count and budget. The CLI also
+refuses a request over its own 1,048,576-character turn limit, which the byte
+bound does not imply (a request under the byte bound can still exceed the turn
+limit), so the fallback checks both ceilings and names whichever refuses, before
+the call. An unknown
 Codex result also keeps the record `review_pending` and re-raises the Claude
 failure.
 
