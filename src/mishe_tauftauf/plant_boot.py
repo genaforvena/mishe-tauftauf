@@ -20,6 +20,24 @@ INNER_TMUX_SLICE = 'mishe-plants.slice'
 
 Placed under a bare mishe.slice it reads uncontained to the session-stability sense.
 """
+TRIPPED_STATE = Path('/var/lib/mishe-containment/tripped')
+
+
+def wait_for_guard_rearm(*, timeout=600, interval=5):
+    """Wait while the host guard holds its latch, instead of dying on it.
+
+    At boot the inner tmux is launched unconditionally; a tripped guard
+    SIGKILLs that scope and the UI unit fails, leaving no views until a
+    human or revive restarts it (2026-12-11: plant-mishe-ui failed 1 s
+    after boot). The UI is presentation only, so it waits for the latch to
+    clear (revive rearms) and then proceeds, bounded by timeout.
+    """
+    deadline = time.monotonic() + timeout
+    while TRIPPED_STATE.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f'guard still tripped after {timeout} s; views deferred to revive')
+        time.sleep(interval)
+    return True
 
 
 def inner_launch_argv(home, artifact):
@@ -192,6 +210,7 @@ def main():
         print(setup(inner, config['session'], args.home, config['active'] + config['resting'],
                     view_command=[sys.executable, str(args.artifact / 'view-host.py')]))
     else:
+        wait_for_guard_rearm()
         subprocess.run(inner_launch_argv(args.home, args.artifact), check=True, timeout=30)
         print(layout(args.home, args.artifact, outer=outer, inner=inner, inner_setup=False))
 

@@ -96,14 +96,21 @@ def restore_arguments(argv=None):
     return parser.parse_args(argv)
 
 
-def view_argv(view_command=None):
-    """Program prefix for a view pane, with PYTHONPATH pinned to this checkout.
+def view_argv(view_command=None, home=None):
+    """Program prefix for a view pane, with PYTHONPATH and the site home pinned.
 
     The pane must not inherit PYTHONPATH from the tmux server environment, which can
     point at an old release (observed 2026-11-08: plant_view ran an April-era runtime/src).
+    It must also not inherit a missing or foreign site home: feed resolution needs
+    MISHE_SEED_HOME (or MISHE_TAPE_BIN) to find this plant's mishe-tape, and a pane
+    started plainly (auto rtail rebuild, 2026-12-11) rendered UNKNOWN for lack of it.
     """
     program = list(view_command) if view_command else [sys.executable, '-m', 'mishe_tauftauf.plant_view']
-    return ['env', 'PYTHONPATH=' + str(Path(__file__).resolve().parents[1]), *program]
+    assignments = ['PYTHONPATH=' + str(Path(__file__).resolve().parents[1])]
+    if home is not None:
+        assignments.append('MISHE_SEED_HOME=' + str(Path(home).resolve()))
+        assignments.append('MISHE_TAPE_BIN=' + str(Path(home).resolve() / 'bin' / 'mishe-tape'))
+    return ['env', *assignments, *program]
 
 
 def setup(socket: str, session: str, home: Path, roles, *, command=None, view_command=None):
@@ -132,9 +139,11 @@ def setup(socket: str, session: str, home: Path, roles, *, command=None, view_co
                  and len(tmux('list-panes', '-t', target, '-F', '#{pane_id}').splitlines()) == 1)
         if exists and marker not in (role, 'bootstrap') and not adopt:
             raise ValueError(f'window {target} is not an owned view; reconcile it explicitly')
-        base = command or [*view_argv(view_command), '--home', str(home.resolve()), '--role', role, '--follow']
+        base = command or [*view_argv(view_command, home), '--home', str(home.resolve()), '--role', role, '--follow']
         chat = ['tail', '-n', '100', '-F', '--', str(home.resolve() / 'chat.log')]
         tape = command or ['env', 'PYTHONPATH=' + str(Path(__file__).resolve().parents[1]),
+                           'MISHE_SEED_HOME=' + str(home.resolve()),
+                           'MISHE_TAPE_BIN=' + str(home.resolve() / 'bin' / 'mishe-tape'),
                            sys.executable, '-m', 'mishe_tauftauf.plant_tape',
                            '--home', str(home.resolve()), '--tape', role, '--follow']
         top = shlex.join(chat if role == 'chat' else tape if role in ('git', 'wakes') else base)

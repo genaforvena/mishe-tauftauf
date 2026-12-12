@@ -148,6 +148,29 @@ def test_stale_checker_stops_workload_even_with_a_wedged_transition_lock(tmp_pat
         guard.main()
 
 
+def test_check_during_boot_grace_never_trips_on_absent_sentinel(tmp_path, monkeypatch, capsys):
+    # 2026-12-11 reboot: OnBootSec=10 fired before user@1000 existed,
+    # tripped the guard on a sentinel that had never run, and SIGKILLed
+    # plant-mishe-ui mid-launch. Inside the grace window an absent/stale
+    # sentinel is "not yet up", never a trip; past it, the trip is unchanged.
+    state, run = tmp_path / "state", tmp_path / "run"
+    state.mkdir(); run.mkdir()
+    config = tmp_path / "config.json"
+    guard.atomic(config, dict(user="test", uid=1000, cgroup=str(tmp_path / "cg"), units=[], limits={str(tmp_path / "cg"): {"memory.max": 1}}))
+    for name, value in (("STATE", state), ("RUN", run), ("CONFIG", config)):
+        monkeypatch.setattr(guard, name, value)
+    monkeypatch.setattr("sys.argv", ["guard", "check"])
+    stopped = []
+    monkeypatch.setattr(guard, "stop", lambda config: stopped.append(True))
+    monkeypatch.setattr(guard, "boot_uptime_seconds", lambda: 12.0)
+    assert guard.main() == 0
+    assert "boot_grace_seconds" in capsys.readouterr().out
+    assert stopped == [] and not (state / "tripped").exists() and not (state / "emergency").exists()
+    monkeypatch.setattr(guard, "boot_uptime_seconds", lambda: 9999.0)
+    assert guard.main() == 1
+    assert stopped == [True] and (state / "tripped").exists()
+
+
 def test_failed_trip_persistence_still_stops_workload(tmp_path, monkeypatch):
     state, run = tmp_path / "state", tmp_path / "run"
     state.mkdir(); run.mkdir()

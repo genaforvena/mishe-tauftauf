@@ -28,6 +28,19 @@ RUN = Path("/run/mishe-containment")
 CONFIG = Path("/etc/mishe-containment.json")
 MAX_AGE = 20
 STABLE_SECONDS = 120
+#: After a reboot the user manager may not exist yet when the external
+#: check first runs (OnBootSec=10). Status written before this boot is not
+#: evidence the sentinel is wedged now, so the check waits out this grace
+#: instead of tripping on a sentinel that has not had a chance to write.
+BOOT_GRACE_SECONDS = 180
+
+
+def boot_uptime_seconds():
+    """Seconds since boot from /proc/uptime; past the grace when unreadable."""
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return BOOT_GRACE_SECONDS + 1
 #: How long the protected session must read as missing before the plant is
 #: stopped.  The observation reads tmux and then /proc for each pane's pid, so
 #: a process that exits between those reads makes one sample unusable while
@@ -1139,6 +1152,15 @@ def main():
             healthy = status["state"] in {"READY", "TRIPPED"} and 0 <= time.time() - status["at"] <= MAX_AGE
         except (OSError, ValueError, KeyError, TypeError):
             healthy = False
+        if not healthy and args.action == "check":
+            # Boot race: /run is fresh, so any status predates this boot or
+            # is absent while user@1000 (and the sentinel it starts) is still
+#: coming up. Only a sentinel that stays silent this long after boot — or
+            # one that goes stale mid-boot-cycle — trips here.
+            uptime = boot_uptime_seconds()
+            if uptime < BOOT_GRACE_SECONDS:
+                print(json.dumps(dict(boot_grace_seconds=BOOT_GRACE_SECONDS, uptime_seconds=round(uptime, 1), healthy=False)))
+                return 0
         if args.action == "trip" or not healthy:
             why = "external sentinel missing/stale/failed" if args.action == "check" else "explicit stop"
             receipts = stop(config)
