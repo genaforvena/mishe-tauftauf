@@ -2041,8 +2041,10 @@ def learned_prior_brier_line(site, now):
     hour-information competitor: a per-hour prior that only matches one night rate
     is a level, not a rhythm. When the cell carries the base-rate score, a win over
     the hand-set value that loses to (or ties) the base rate is said to be the
-    level, not the hour shape. An artifact without that field keeps the older
-    hand-set wording: its shape was never scored.
+    level, not the hour shape, and a loss to the hand-set value still prints the
+    base rate so the reader can see which of the three scores is best. An
+    artifact without that field keeps the older hand-set wording: its shape was
+    never scored.
     """
     prefix = "learned Brier (bedroom)"
     doc, problem = _priors_artifact(site, now)
@@ -2057,8 +2059,14 @@ def learned_prior_brier_line(site, now):
         return prefix + " UNKNOWN (held-out Brier scores missing)"
     base = night.get("brier_night_base") if isinstance(night, dict) else None
     if learned > hand:
-        return ("%s: %.3f vs hand-set %.3f — learned less accurate, hand-set kept"
-                % (prefix, learned, hand))
+        # Losing to the hand-set constant does not say which of the three is
+        # best: a learned prior can lose to the constant and still beat the
+        # no-hour base rate, or lose to both. The base is the competitor that
+        # decides what a reader should take from the refusal (live 2026-12-12:
+        # learned 0.227, hand-set 0.222, base 0.216).
+        scores = ("%.3f vs hand-set %.3f" % (learned, hand)
+                  + (", night base %.3f" % base if _num(base) else ""))
+        return "%s: %s — learned less accurate, hand-set kept" % (prefix, scores)
     if learned == hand:
         return ("%s: %.3f vs hand-set %.3f — equal on held-out night hours, hand-set kept"
                 % (prefix, learned, hand))

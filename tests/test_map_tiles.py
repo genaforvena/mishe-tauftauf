@@ -1380,6 +1380,24 @@ def test_learned_brier_line_names_a_shape_win_over_the_base_rate(tmp_path):
                     "beats both on held-out night hours")
 
 
+def test_learned_brier_line_prints_the_base_rate_when_learned_loses(tmp_path):
+    """A refusal must still say which of the three scores is best.
+
+    Live 2026-12-12: learned 0.227, hand-set 0.222, base 0.216. The line named
+    only the first two, so a reader could not tell that the no-hour rate was
+    the best of the three -- the constant was kept, but not because it was the
+    strongest evidence.
+    """
+    site, path = _priors_site(tmp_path, largest=25, days=25, adopted=False, aggregate=80)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["bedroom"]["night_gate"].update(
+        brier_learned=0.2268, brier_hand_set=0.2215, brier_night_base=0.2163)
+    path.write_text(json.dumps(doc))
+    assert mt.learned_prior_brier_line(site, NOW) == (
+        "learned Brier (bedroom): 0.227 vs hand-set 0.222, night base 0.216 — "
+        "learned less accurate, hand-set kept")
+
+
 def test_learned_brier_line_fails_closed_on_missing_or_non_numeric_scores(tmp_path):
     site, path = _priors_site(tmp_path)
     assert "UNKNOWN" in mt.learned_prior_brier_line(site, NOW)  # fixture has no scores

@@ -969,7 +969,10 @@ the adoption test, not proof of an hour shape: a flat per-hour prior can win on 
 alone. The artifact also carries `brier_night_base`, the score of one night rate fitted per fold
 on the training side; when it is present the line prints it (`… vs hand-set 0.244, night base
 0.220 — beats both on held-out night hours`) and calls a win over the constant that does not
-beat the base rate `level, not hour shape`. An artifact without that field keeps the hand-set
+beat the base rate `level, not hour shape`. A loss to the constant still prints the base rate
+when the artifact carries it (`… 0.227 vs hand-set 0.222, night base 0.216 — learned less
+accurate, hand-set kept`): losing says only that the constant is kept, not which of the three
+scores is best. An artifact without that field keeps the hand-set
 wording: its shape was never scored. The line reads the same fresh, validated artifact as the
 count line, from the same room's own gate, and reads `UNKNOWN` when either Brier score is
 missing or not a number; it does not change the renderer or the gate.
