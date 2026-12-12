@@ -335,9 +335,10 @@ missing — that gap is recorded, and it asks nobody to repair what the reviewer
 never alleged; it stays owed, and `work poll` is the consumer that re-runs it:
 `schedule_inconclusive_reruns` arms at most three re-runs per poll, oldest
 first, each record at most three attempts, pausing for a day after two
-consecutive `unknown` answers, so a reviewer that keeps lacking evidence is
-not paid for repeatedly). The review reads the scoped release diff for concrete
-source defects; it is evidence after the pin has moved, never a gate that holds it.
+consecutive `unknown` answers (an errored re-run counts as one), so a reviewer
+that keeps lacking evidence is not paid for repeatedly). The review reads the
+scoped release diff for concrete source defects; it is evidence after the pin
+has moved, never a gate that holds it.
 Telling the owner is a secondary effect: when the intention or the chat tape
 fails, the record still keeps the verdict and carries `review_notice_error`, so
 an unavailable tape cannot turn a named defect into silence.

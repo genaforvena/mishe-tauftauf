@@ -206,7 +206,8 @@ boot-guard hold survive both and resume only through `hold off`.
   debt, the rest as re-runnable now. `work poll` is the consumer that
   re-runs those records: `schedule_inconclusive_reruns` arms at most three
   per poll, oldest first, each record at most three scheduled attempts in
-  total, and pauses for a day after two consecutive `unknown` answers, so a
+  total, and pauses for a day after two consecutive `unknown` answers (an
+  errored re-run counts as one: the reviewer refused rather than judged), so a
   reviewer that keeps lacking evidence is not paid for repeatedly; a manual
   `mishe release review --id <record>` still works, and its queued earlier
   result is archived rather than merged again. The caps are the point: a

@@ -996,6 +996,36 @@ def test_merged_inconclusive_rerun_consumes_the_claim(tree, monkeypatch):
     assert p._inconclusive_rerun_ledger(home)["attempts"] == {"inc-merge": 1}
 
 
+def test_errored_inconclusive_rerun_is_counted_and_releases_the_claim(tree, monkeypatch):
+    # Measured 2026-12-12: nine armed re-runs answered with the reviewer quota
+    # error, merge_review recorded the error but left review_rerun set and the
+    # ledger empty, so no pause ever engaged and the scan could not re-arm the
+    # record. An error is an unknown answer to the same question.
+    repo, home, old, sha = tree
+    _inconclusive_record(home, "inc-err", sha, old, at=100.0,
+                         rerun={"scheduled_at": 1.0, "attempt": 1})
+    body = read_json(p.record_path(home, "inc-err"))
+    body["review_pending"] = True
+    write_json(p.record_path(home, "inc-err"), body)
+    write_json(home / "work/reviews" / "inc-err.result.json", dict(
+        id="inc-err", merged=False, result=dict(review_error="reviewer quota spent")))
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: None)
+    p.merge_reviews(home)
+    record = read_json(p.record_path(home, "inc-err"))
+    assert "review_rerun" not in record
+    assert record["review_error"] == "reviewer quota spent"
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["attempts"] == {"inc-err": 1} and ledger["unknown_streak"] == 1
+    # A second errored re-run reaches the pause threshold.
+    body = read_json(p.record_path(home, "inc-err"))
+    body["review_rerun"] = {"scheduled_at": 2.0, "attempt": 2}
+    write_json(p.record_path(home, "inc-err"), body)
+    write_json(home / "work/reviews" / "inc-err.result.json", dict(
+        id="inc-err", merged=False, result=dict(review_error="reviewer quota spent")))
+    p.merge_reviews(home)
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] > 0
+
+
 def test_suspicious_review_raises_the_fix_revert_obligation(tree,monkeypatch):
     from mishe_tauftauf import failure, intentions
     repo,home,old,sha=tree

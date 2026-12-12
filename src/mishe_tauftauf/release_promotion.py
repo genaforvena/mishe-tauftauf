@@ -1936,6 +1936,19 @@ def merge_review(home, queued, *, sleep=time.sleep, clock=time.monotonic,
                             current.pop("review_rerun", None)
                     elif "review_error" in result:
                         current["review_error"] = result["review_error"]
+                        if isinstance(current.get("review_rerun"), dict):
+                            # The re-run answered with an error, not a verdict:
+                            # count it as an unknown answer so a refusing
+                            # provider pauses the scan instead of being paid for
+                            # once per record and poll (2026-12-12: nine armed
+                            # re-runs all hit the spent weekly quota and left the
+                            # ledger empty, so no pause ever engaged). The claim
+                            # is released; the retry ladder owns the next
+                            # attempt and the scan skips a record whose retry
+                            # unit is live, so no review is duplicated.
+                            current.pop("review_rerun", None)
+                            _record_inconclusive_rerun_outcome(
+                                home, outcome["id"], "inconclusive")
                         schedule_review_retry_if_needed(home, current)
                     elif "review" in result and isinstance(current.get("review_rerun"), dict):
                         # A scheduled inconclusive re-run that did not improve
