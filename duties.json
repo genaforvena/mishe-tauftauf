@@ -2671,6 +2671,27 @@
       "resolver": "operator",
       "replaces": [],
       "covers": "free memory on the GPU against the 10 GiB Qwen4 load gate: RED below it and naming the largest compute holder, UNKNOWN when nvidia-smi is missing or fails (never GREEN). Added 2026-12-10: the gate was re-read by hand every wake while the finest-tunes plant held the card"
+    },
+    {
+      "name": "large-load-gate",
+      "command": [
+        "{python}",
+        "{repo}/checks/large-load-gate.py",
+        "--samples",
+        "{home}/health/host-load-samples.jsonl"
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "operator",
+      "replaces": [],
+      "covers": "the whole large-local-model load gate as one reading: GREEN only when gpu-free is GREEN (10 GiB free), host-load-interval is GREEN (a retained 30-minute below-threshold interval, memory PSI avg10 < 10 included) and the host guard trip latch is absent, all judged in the same run by loading the two component checks beside it; RED when a component is RED or the guard is tripped, UNKNOWN when a component cannot decide and none is RED. Added 2026-12-12 so the gate is one signal instead of two signals ANDed by hand each wake at different freshness (that wake: interval GREEN 12:00Z while gpu-free RED 11:58Z, both GREEN five minutes later). The component duties keep running and naming causes; GREEN here is the gate, not the load's other preconditions"
     }
   ],
   "retired": [

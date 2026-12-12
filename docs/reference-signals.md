@@ -135,3 +135,17 @@ gate is a signal instead of a command re-run by hand each wake: on 2026-12-10 th
 card showed 7,103 MiB free of 12,288 MiB while another plant's training server
 held 4,800 MiB. Operator resolves it, and its two-minute period with five-minute
 `max_age` means a stopped producer reads UNKNOWN rather than passing.
+
+`large-load-gate` is the whole question in one reading, so a load decision
+never ANDs the parts by hand. `checks/large-load-gate.py` (every five
+minutes) loads `checks/gpu-free.py` and `checks/host-load-interval.py`
+beside itself — the thresholds stay owned by those checks — and is GREEN
+only when both are GREEN in the same run and the host guard's trip latch
+is absent (read only, never written). A RED part or a tripped guard is
+RED, named first; an UNKNOWN part with no RED is UNKNOWN, never GREEN.
+On 2026-12-12 the parts disagreed across freshness (interval GREEN at
+12:00Z while `gpu-free` was RED at 11:58Z because an on-demand voice
+service held the GPU, both GREEN five minutes later): that is the
+reassembly this signal removes. GREEN here is the gate, not the load's
+other preconditions (the trial's RAM cap and the loading wrapper's own
+refusal limits still apply). Operator resolves it.
