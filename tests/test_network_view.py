@@ -1836,6 +1836,40 @@ def test_a_gap_with_no_pause_on_record_stays_plain_unknown():
     assert view.outage_lines(data)[0].endswith("UNKNOWN, not calm")
     assert view.outage_lines(data, paused=lambda x, y: None)[0].endswith("UNKNOWN, not calm")
 
+def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknown():
+    # A cold draw used to ask the journal once per gap, serially (~0.4 s each in the live pane).
+    # The gaps are known upfront, so the lookups overlap; a lookup that raises is no pause
+    # (UNKNOWN), never an exception out of the outage list.
+    import threading
+    times = ["2026-11-10T10:00:00Z", "2026-11-10T10:03:00Z", "2026-11-10T11:03:00Z",
+             "2026-11-10T11:06:00Z", "2026-11-10T12:06:00Z", "2026-11-10T12:09:00Z",
+             "2026-11-10T13:09:00Z"]
+    data = [_probe(at, False) for at in times]
+    lock = threading.Lock()
+    inflight = {"now": 0, "max": 0}
+
+    def paused(a, b):
+        with lock:
+            inflight["now"] += 1
+            inflight["max"] = max(inflight["max"], inflight["now"])
+        time.sleep(0.3)
+        with lock:
+            inflight["now"] -= 1
+        return None
+
+    start = time.time()
+    gaps = view.probe_gaps(data, paused)
+    elapsed = time.time() - start
+    assert len(gaps) == 3 and all(line.endswith("UNKNOWN, not calm") for _, line in gaps), gaps
+    assert inflight["max"] >= 2, inflight
+    assert elapsed < 0.85, elapsed  # serial would be ~0.9 s of sleeps alone
+
+    def boom(a, b):
+        raise RuntimeError("journal gone")
+
+    gaps = view.probe_gaps(data, boom)
+    assert len(gaps) == 3 and all(line.endswith("UNKNOWN, not calm") for _, line in gaps), gaps
+
 
 def test_containment_pause_reads_the_skip_lines_of_the_network_producers(monkeypatch):
     journal = "\n".join([

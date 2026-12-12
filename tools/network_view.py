@@ -6,6 +6,7 @@ a few facts from the router over ssh (never writes there).  Anything not measure
 is shown as UNKNOWN.  The network mind improves this file.
 """
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
@@ -484,7 +485,6 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
 
 PROBE_GAP_S = 900  # the probe runs every 3 min; a silence this long is a gap, never a calm stretch
 
-
 def probe_gaps(seen, paused=None):
     """(epoch, line) for each silence of more than PROBE_GAP_S between two secure-web probe rows.
 
@@ -493,20 +493,38 @@ def probe_gaps(seen, paused=None):
     `paused(a, b)` returns (start_epoch, end_epoch) of a host containment pause inside the gap, the
     line names that pause: the producers were held back by the guard, not by the router or probe.
     """
-    gaps = []
+    spans = []
     for before, after in zip(seen, seen[1:]):
         try:
             a, b = nb.utc_epoch(before["at"]), nb.utc_epoch(after["at"])
         except ValueError:
             continue
         if a is not None and b is not None and b - a > PROBE_GAP_S:
-            span = f"{at_short(before['at'])} to {at_short(after['at'])} ({(b - a) / 60:.0f} min)"
-            pause = paused(a, b) if paused is not None else None
-            if pause:
-                gaps.append((a, f"  NO PROBES {span}: host paused by containment trip "
-                                f"{hhmm(pause[0])}Z to {hhmm(pause[1])}Z, UNKNOWN not calm"))
-            else:
-                gaps.append((a, f"  NO PROBES {span}: UNKNOWN, not calm"))
+            spans.append((before, after, a, b))
+    # A cold draw asked the journal once per gap, serially (~0.4 s each). The gaps are known
+    # before any line is drawn, so look them up concurrently: a bounded pool, and each lookup
+    # releases the GIL waiting on its subprocess. A lookup that raises is no pause (UNKNOWN),
+    # exactly as a failed serial read was; containment_pause itself already never raises.
+    pauses = {}
+    if paused is not None and spans:
+        def _lookup(item):
+            index, span = item
+            try:
+                return index, paused(span[2], span[3])
+            except Exception:  # noqa: BLE001 - one bad lookup must not blank the outage list
+                return index, None
+        with ThreadPoolExecutor(max_workers=min(len(spans), 8)) as pool:
+            for index, pause in pool.map(_lookup, enumerate(spans)):
+                pauses[index] = pause
+    gaps = []
+    for index, (before, after, a, b) in enumerate(spans):
+        span_txt = f"{at_short(before['at'])} to {at_short(after['at'])} ({(b - a) / 60:.0f} min)"
+        pause = pauses.get(index)
+        if pause:
+            gaps.append((a, f"  NO PROBES {span_txt}: host paused by containment trip "
+                            f"{hhmm(pause[0])}Z to {hhmm(pause[1])}Z, UNKNOWN not calm"))
+        else:
+            gaps.append((a, f"  NO PROBES {span_txt}: UNKNOWN, not calm"))
     return gaps
 
 
