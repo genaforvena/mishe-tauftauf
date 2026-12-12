@@ -126,6 +126,22 @@ def test_the_gate_ignores_a_path_explicitly_relative_to_the_site_home(tmp_path):
     result = run_check(tmp_path, repo=REPO)
     assert result.returncode == 0, result.stdout + result.stderr
 
+def test_the_gate_ignores_a_site_home_prefixed_path(tmp_path):
+    """`SITE_HOME/...` names the site root by its env name, not a clone file.
+
+    Reproduces CI run 49029363655: a "was read" sentence citing
+    `SITE_HOME/artifacts/commit-risk-offer-overcall-20261212.txt` was flagged
+    only because `.gitignore` excludes any `artifacts/` segment.
+    """
+    make_tree(tmp_path, {
+        "docs/decision-rungs.md":
+            "How much was read on 2026-12-12 over the paired rows (script "
+            "`SITE_HOME/work/system1-20261212-offer-cut/variants.py`, artifact "
+            "`SITE_HOME/artifacts/commit-risk-offer-overcall-20261212.txt`).\n",
+    })
+    result = run_check(tmp_path, repo=REPO)
+    assert result.returncode == 0, result.stdout + result.stderr
+
 
 def test_the_gate_still_reports_other_paths_in_the_same_sentence(tmp_path):
     make_tree(tmp_path, {

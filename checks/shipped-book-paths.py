@@ -49,6 +49,14 @@ carve-out the gate failed a true sentence in ``docs/decision-rungs.md``
 ("its log stays at … and read by nobody for dispatch"), because the word
 "read" there is not a directive at all (CI run 44231575915).
 
+A path prefixed ``SITE_HOME/`` names the planted site's root directly, the
+same runtime namespace as ``.mishe-*/`` under its environment-variable name.
+That prefix is exempt wherever it appears: the site root is gitignored by
+definition, so a clone never contains such a path, and flagging it would
+punish correct prose naming a runtime artifact (CI run 49029363655:
+``docs/decision-runs.md`` citing a ``SITE_HOME/artifacts/…txt`` reading,
+matched only because ``.gitignore`` excludes any ``artifacts/`` segment).
+
 A path immediately followed by "in the site home" also names a runtime file.
 That qualifier applies only to that path. Other paths in the same sentence
 still need to be present in the clone if the prose directs the reader to them.
@@ -95,6 +103,8 @@ GIT = "/usr/bin/git"
 # contain.
 SITE_NAMESPACE = re.compile(r"^\.mishe-[A-Za-z0-9_.-]+/")
 SITE_HOME_QUALIFIER = re.compile(r"\s+in\s+the\s+site\s+home\b", re.IGNORECASE)
+# The site-root prefix: `SITE_HOME/...` names the planted site directly.
+SITE_HOME_PREFIX = "SITE_HOME/"
 # A path-shaped span: a relative path ending in a known file extension.
 PATH = re.compile(r"^([A-Za-z0-9_.\-/]+\.(?:md|py|json|yml|yaml|txt|ts|toml|sh|sqlite3|jsonl))$")
 # The verbs that turn a mention into a directive.
@@ -172,7 +182,8 @@ def audit(tree: Path, repo: Path) -> dict:
                 target = match.group(1)
                 if target.startswith("/") or ".." in target or " " in target:
                     continue
-                if SITE_NAMESPACE.match(target) or SITE_HOME_QUALIFIER.match(sentence, span.end()):
+                if (SITE_NAMESPACE.match(target) or target.startswith(SITE_HOME_PREFIX)
+                        or SITE_HOME_QUALIFIER.match(sentence, span.end())):
                     continue
                 if (path.parent / target).exists() or (tree / target).exists():
                     continue
