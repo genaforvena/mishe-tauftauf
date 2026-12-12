@@ -356,6 +356,9 @@ def wake_key(path: Path) -> str:
     return path.name.partition('.')[0]
 
 
+_WAKE_LISTING = {}
+
+
 def wake_outputs(directory, role: str):
     """(stat, path) of the role's retained wake outputs, matched by file name.
 
@@ -364,15 +367,35 @@ def wake_outputs(directory, role: str):
     that the largest idle CPU user on the plant (plant-cpu-throttle, 2026-12-11 23:38Z:
     view-host 1.4 cpu). Deciding what a retained file name means is a boundary rule, so the
     match lives here; the caller only sorts and reads the mtimes.
+
+    The name match is memoised per process on the directory's own (mtime_ns, size): a
+    create or unlink changes both, so a new or removed wake is never masked, while an
+    idle poll of an unchanged directory costs one stat instead of a 37k-entry scan
+    (measured 0.035 s per idle poll, 70 panes). The stats are kept in the memo and are
+    the ones taken when the directory last changed; a caller that needs a file's
+    current mtime reads it from the path (``plant_view._wake_outputs`` does for the
+    printed set, and a settled wake's mtime only matters once it is new).
     """
     directory = Path(directory)
     prefix = f'wake-{role}-'
     try:
+        stamp = directory.stat()
+    except OSError:
+        return []
+    key = (str(directory), prefix, stamp.st_mtime_ns, stamp.st_size)
+    cached = _WAKE_LISTING.get(key)
+    if cached is not None:
+        return cached
+    try:
         with os.scandir(directory) as entries:
-            return [(entry.stat(), directory / entry.name) for entry in entries
+            rows = [(entry.stat(), directory / entry.name) for entry in entries
                     if entry.name.startswith(prefix) and '.prompt.out.' in entry.name]
     except OSError:
         return []
+    if len(_WAKE_LISTING) >= 8:
+        _WAKE_LISTING.clear()
+    _WAKE_LISTING[key] = rows
+    return rows
 
 
 #: The retained record names the wakes pane reads, and the kind each one is.

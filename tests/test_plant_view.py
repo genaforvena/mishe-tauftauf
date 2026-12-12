@@ -523,6 +523,31 @@ def test_running_wake_is_announced_once_then_printed_when_it_settles(tmp_path):
     assert 'final answer' in done and 'half written' not in done
 
 
+def test_an_idle_log_poll_rescans_the_wake_directory_only_when_it_changes(tmp_path):
+    # 37k retained wakes x 70 panes: a full scan per idle 5 s poll was the plant's largest idle CPU user.
+    from mishe_tauftauf import plant_view_boundary as boundary
+    for n in range(3):
+        wake_file(tmp_path, f'wake-genome-{n}', start=T0 + 100 * n, end=T0 + 100 * n + 30, text=f'answer {n}')
+    scans = []
+    real = boundary.os.scandir
+    def counting(path):
+        scans.append(boundary.Path(path))
+        return real(path)
+    boundary.os.scandir = counting
+    try:
+        view.log_step(tmp_path, 'genome', T0 + 400)
+        first = scans.count(tmp_path / 'wakes')
+        assert first >= 1                                       # the first poll reads the directory
+        assert view.log_step(tmp_path, 'genome', T0 + 405) == []
+        assert scans.count(tmp_path / 'wakes') == first         # an unchanged directory: no second scan
+        wake_file(tmp_path, 'wake-genome-3', start=T0 + 500, end=T0 + 530, text='answer 3')
+        dispatch_state(tmp_path, 'wake-genome-3', 'completed')
+        assert 'answer 3' in '\n'.join(view.log_step(tmp_path, 'genome', T0 + 600))
+        assert scans.count(tmp_path / 'wakes') > first          # a new wake is never masked by the memo
+    finally:
+        boundary.os.scandir = real
+
+
 
 def test_running_wake_waits_for_its_own_model_before_announcement(tmp_path):
     import json
