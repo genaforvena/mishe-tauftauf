@@ -22,7 +22,7 @@ def _site(tmp_path, name, accounts=5):
     return home
 
 
-def _run(monkeypatch, tmp_path, capsys, names):
+def _run(monkeypatch, tmp_path, capsys, names, argv=()):
     home = _site(tmp_path, "mishe")
     others = {n: _site(tmp_path, n) for n in names}
     monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
@@ -31,13 +31,13 @@ def _run(monkeypatch, tmp_path, capsys, names):
     monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "fleet.json").write_text(json.dumps({"plants": list(names)}))
-    assert view.main() == 0
+    assert view.main(argv) == 0
     return capsys.readouterr().out.splitlines()
 
 
 def test_every_shown_plant_is_complete_and_omitted_are_named(monkeypatch, tmp_path, capsys):
     names = [f"plant{i}" for i in range(8)]  # 9 plants x 8-line blocks > 41 rows
-    lines = _run(monkeypatch, tmp_path, capsys, names)
+    lines = _run(monkeypatch, tmp_path, capsys, names, ["--details"])
     assert len(lines) <= view.MAX_ROWS
     assert all(len(l) <= view.MAX_COLS for l in lines)
     # Last plant header shown must be followed by its budget-free line.
@@ -62,3 +62,23 @@ def test_unreadable_account_shows_its_reason(tmp_path):
     lines = view.plant_rows(home, 1_800_000_060)
     go = next(l for l in lines if "go-a" in l)
     assert "UNREADABLE" in go and "blocked until 2026-12-16" in go
+
+
+def test_shared_accounts_leave_room_for_every_site(monkeypatch, tmp_path, capsys):
+    names = [f"plant{i}" for i in range(6)]
+    lines = _run(monkeypatch, tmp_path, capsys, names)
+    assert sum("a0: FRESH" in row for row in lines) == 1
+    assert sum("budget-free signal: UNKNOWN" in row for row in lines) == 7
+    assert all(any(row.startswith(name + " ") for row in lines) for name in names)
+    assert len(lines) <= view.MAX_ROWS
+
+
+def test_signal_uses_latest_reason_and_expires(tmp_path):
+    home = _site(tmp_path, "mishe")
+    store = view.signal_store
+    now = 1_800_000_060
+    store.register(home, "budget-free", max_age=900, subscribers=(), wake_on="state", now=now)
+    for offset, reason in enumerate(("seven routes", "three routes")):
+        store.observe(home, "budget-free", "GREEN", now=now + offset, source="fleet-budget", reason=reason)
+    assert "GREEN (three routes)" in view.plant_rows(home, now + 2)[-1]
+    assert "UNKNOWN" in view.plant_rows(home, now + 902)[-1]

@@ -16,9 +16,7 @@ outside that list is shown as NOT MIRRORED so the gap is visible, not hidden.
 
 Home resolution mirrors the other outer views: ``MISHE_TAUFTAUF_HOME`` /
 ``MISHE_SEED_HOME`` env, else ``.mishe-tauftauf`` relative to the cwd (the
-window command runs from the checkout). The unit directory is
-``$XDG_RUNTIME_DIR/systemd/user`` or ``~/.config/systemd/user``; override with
-``--unit-dir``. At most 41 rows by 170 columns, like the other windows.
+window command runs from the checkout). The unit directory is ``~/.config/systemd/user``. At most 41 rows by 170 columns, like the other windows.
 """
 from __future__ import annotations
 
@@ -28,6 +26,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from mishe_tauftauf import plant_view_boundary, signal_store  # noqa: E402
 from mishe_tauftauf.state_files import read_json as _boundary_read_json  # noqa: E402
 
 MAX_ROWS, MAX_COLS = 41, 170
@@ -54,13 +53,12 @@ def fmt_age(now: float, ts) -> str:
 
 
 def line(text: str) -> str:
-    return text[:MAX_COLS]
+    return "".join(c if c.isprintable() else "?" for c in text)[:MAX_COLS]
 
 
-def plant_rows(home: Path, now: float) -> list[str]:
+def plant_rows(home: Path, now: float, *, accounts_detail=True) -> list[str]:
     """Rows for one plant site: budget copy state, budget-free signal, home path."""
     budget = read_json(home / "engine" / "budget.json")
-    sig = read_json(home / "signals" / "budget-free.json")
     rows: list[str] = []
     if budget is None:
         rows.append("  budget: UNKNOWN (engine/budget.json missing or unreadable)")
@@ -71,14 +69,17 @@ def plant_rows(home: Path, now: float) -> list[str]:
         copied = fleet.get("copied_at")
         fresh = isinstance(produced, (int, float)) and 0 <= now - produced <= STALE_S
         state = "FRESH" if fresh else "STALE"
-        rows.append(
-            f"  budget: {state} (produced {fmt_age(now, produced)}; "
-            f"copied {fmt_age(now, copied)} from {src})"
-        )
-        accounts = budget.get("accounts") or {}
+        if not isinstance(produced, (int, float)) or not 0 < produced <= now:
+            state = "UNKNOWN"
+        origin = f"copied {fmt_age(now, copied)} from {src}" if fleet else "local"
+        rows.append(f"  budget: {state} (produced {fmt_age(now, produced)}, {origin})")
+        accounts = budget.get("accounts") if accounts_detail else {}
+        if not isinstance(accounts, dict):
+            rows.append("    accounts UNKNOWN")
+            accounts = {}
         for alias in sorted(a for a in accounts if isinstance(accounts[a], dict)):
             acct = accounts[alias]
-            wins = acct.get("windows") or {}
+            wins = acct["windows"] if isinstance(acct.get("windows"), dict) else {}
             bits = []
             for wname in sorted(wins):
                 w = wins[wname]
@@ -89,25 +90,26 @@ def plant_rows(home: Path, now: float) -> list[str]:
             reason = acct.get("reason")
             suffix = f" — {str(reason)[:90]}" if isinstance(reason, str) and reason else ""
             rows.append(f"    {alias}: {acct.get('state') or 'UNKNOWN'}" + (f" ({', '.join(bits)})" if bits else "") + suffix)
-    if sig is None:
-        rows.append("  budget-free signal: UNKNOWN (signals/budget-free.json missing or unreadable)")
-    else:
-        val = sig.get("value") or sig.get("state") or "UNKNOWN"
-        rows.append(f"  budget-free signal: {val} ({str(sig.get('reason') or sig.get('cause') or '')[:80]})")
+    try:
+        sig = signal_store.read(home, "budget-free", now=now)
+        val = sig.value if sig.state == signal_store.OK and sig.value else "UNKNOWN"
+        rows.append(f"  budget-free signal: {val} ({str(sig.reason or '')[:100]})")
+    except (OSError, ValueError, KeyError, TypeError):
+        rows.append("  budget-free signal: UNKNOWN (registration or reading unavailable)")
     return rows
 
 
 def main(argv=None) -> int:
     from mishe_tauftauf import plant_lock
 
+    args = plant_view_boundary.fleet_arguments(argv)
     home = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
     unit_dir = Path.home() / ".config" / "systemd" / "user"
     now = time.time()
 
-
     out: list[str] = []
     out.append("FLEET — sibling plants on this host and the shared budget they run on")
-    out.append("")
+    out.append("  Shared accounts appear under the first plant. Use --details for sibling accounts." if not args.details else "")
 
     fleet_cfg = read_json(Path(".") / "fleet.json") or read_json(home.parent / "fleet.json") or {}
     mirrored = set(fleet_cfg.get("plants") or [])
@@ -136,11 +138,11 @@ def main(argv=None) -> int:
         tag = "" if is_mirrored else "  NOT in fleet.json mirror list"
         exists = h.is_dir()
         header = f"{name}  ({h}){tag}" if exists else f"{name}  ({h})  UNKNOWN (site missing)"
-        block = [header] + (plant_rows(h, now) if exists else []) + [""]
+        block = [header] + (plant_rows(h, now, accounts_detail=idx == 0 or args.details) if exists else []) + [""]
         # Never show a plant cut mid-block: the block fits whole, or it (and
         # every plant after it) is replaced by one line naming what is omitted.
         omitted = len(plants) - idx
-        if len(out) + len(block) > MAX_ROWS:
+        if len(out) + len(block) + int(omitted > 1) > MAX_ROWS:
             names = ", ".join(n for n, _, _ in plants[idx:])
             out.append(line(f"... {omitted} more plant(s) omitted to fit this window: {names}"))
             break

@@ -7,6 +7,12 @@ Each must stay dependency-free so Mishe still works with the window closed, and 
 pane it draws in: 41 rows and 192 columns in the live `plants` session (measured 2026-12-12); the
 views keep their own narrower text widths, such as the health view's 170 columns, well inside it.
 
+In the outer `plants` session, use `fleet` to compare registered sites and `budget` for the
+shared subscriptions. Run `python3 tools/fleet_view.py --details` from the checkout to
+include individual account rows in each plant block. Use the named plant window for its
+role panes and commands. Window numbers can change. A tab is a connection to a session,
+so its presence alone tells you nothing about budget sharing or recent work.
+
 Terms used below:
 
 - **plants session**: the tmux session named `plants` that holds the outer windows. A **window** is one tab in it; a window can hold several **panes**
@@ -43,7 +49,7 @@ Terms used below:
 | wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
-| fleet | tools/fleet_view.py (looped each minute by the window command) | steward | plant-wide: this plant first, then every sibling plant in the plant registry, with the shared budget copy each runs on (how fresh it is, and where it was copied from) and its `budget-free` signal; a sibling not on the mirror list is shown as NOT MIRRORED, and stale or missing evidence reads UNKNOWN. Each plant's block fits whole or is replaced by one line naming the omitted plants, so no plant is shown cut mid-block |
+| fleet | tools/fleet_view.py (every minute) | steward | Shared accounts appear once under the local plant. Each registered plant keeps its own budget age, copy source and free-route reading. Unregistered or expired signals show UNKNOWN. Plants outside the mirror list are marked. The last line names plants whose whole block cannot fit. |
 | gk, tgft, bssh, rtail | tmux attach to each sibling plant's inner session | steward | sibling-plant attach windows (not views): the resident plant stays on its own tmux server; these windows attach to it. Registered with their live attach commands so the restorer recreates them; see `operator/window-registry.json` in the site home |
 
 The delivery window summarizes how long commits waited for their promotion to start. The

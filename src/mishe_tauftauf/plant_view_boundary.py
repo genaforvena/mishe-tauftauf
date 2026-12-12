@@ -13,6 +13,12 @@ import subprocess
 from pathlib import Path
 
 
+def fleet_arguments(argv=None):
+    parser = argparse.ArgumentParser(description="Show plant budgets and free routes.")
+    parser.add_argument("--details", action="store_true", help="include each sibling's account rows")
+    return parser.parse_args(argv)
+
+
 def safe(text: object) -> str:
     return ''.join(c if c in '\n\t' or c.isprintable() else '?' for c in str(text))
 
