@@ -205,8 +205,7 @@ def test_associated_silent_device_with_frozen_counters_is_linked(monkeypatch, tm
     monkeypatch.setattr(view, "router_rows", lambda: reads)
     line = view.devices_line(now=now)
     assert "iMac-Rozalia not answering the LAN (no ARP answer), still on Wi-Fi" in line
-    assert "counters unchanged over the last 6 reads" in line
-    assert "(associated but not answering; a sleeping device or a dead link can look like this)" in line
+    assert "still on Wi-Fi (associated; counters unchanged, asleep or dead link)" in line
     assert "not a network fault" not in line
     assert line.startswith("UNKNOWN")
 
@@ -219,7 +218,7 @@ def test_associated_silent_device_without_frozen_counters_is_not_linked(monkeypa
     ])
     monkeypatch.setattr(view, "router_rows", lambda: [])
     line = view.devices_line(now=now)
-    assert "still on Wi-Fi (associated but not answering; no router counters to tell a sleeping device from a dead link)" in line
+    assert "still on Wi-Fi (associated but silent; asleep or dead link unknown)" in line
     assert "counters unchanged" not in line
     assert "not a network fault" not in line
     assert "sleeping device looks like this" not in line

@@ -2147,6 +2147,10 @@ def test_fit_pane_device_ping_truncation_keeps_read_age():
     assert "DEVICE PING" in joined and "iMac-Rozalia" in joined, fitted
     assert "read 3 min ago" in joined, fitted
     assert "(trend cut)" in joined, fitted
+    # Live 2026-12-12 20:59Z: the comma cut left "…still on Wi-Fi (associated but not
+    # answerin…", mid-parenthesis. The cut must land on a clause boundary.
+    device_row = next(r for r in fitted if r.startswith("  DEVICE PING"))
+    assert device_row.count("(") == device_row.count(")"), device_row
 
 
 def test_fit_pane_cuts_device_ping_last():

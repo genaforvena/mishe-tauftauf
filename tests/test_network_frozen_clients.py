@@ -61,6 +61,22 @@ def test_a_client_that_changed_once_is_not_frozen():
     assert view.frozen_clients(rows) == []
 
 
+
+def test_own_counters_frozen_even_when_nobody_moved():
+    # Live 2026-12-12 20:57Z: iMac 144/144/-25 unchanged while the whole house was steady
+    # enough that the recorded-clients test (which needs another client to move) hid it.
+    rows = [read(i, [client("imac", 144.0, 144.0, -25), client("ipad", 86.0, 172.0, -34)])
+            for i in range(view.FROZEN_READS)]
+    assert view.frozen_clients(rows) == []
+    assert view.frozen_clients(rows, require_moving_other=False) == ["imac", "ipad"]
+
+
+def test_signal_wobble_does_not_unfreeze_own_counters():
+    rows = [read(i, [client("imac", 144.0, 144.0, -26 if i == 0 else -25),
+                     client("ipad", 80.0 + i, 60.0, -33)])
+            for i in range(view.FROZEN_READS)]
+    assert view.frozen_clients(rows, require_moving_other=False) == ["imac"]
+
 def test_recorded_line_names_the_frozen_client(monkeypatch):
     rows = [read(1000 + i, [client("iMac-Rozalia", 144.0, 130.0, -29), client("iPad", 80.0 + i, 60.0, -33)])
             for i in range(view.FROZEN_READS)]

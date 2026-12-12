@@ -282,16 +282,17 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   dropped ARP. A poll the router skipped for its own load limit (`ok: false`, no client list)
   does not count as a read: the listing just before it still decides, and its age is measured
   from its own timestamp. A device that is still associated on Wi-Fi also gets
-  `still on Wi-Fi` on the same line, and, when its router counters have not
-  moved over the last six reads, gets
-  `router counters unchanged over the last 6 reads (associated but not answering; a sleeping device or a dead link can look like this)`.
-  Frozen counters cannot separate a sleeping device from a dead link, so that
-  case stays neutral. An associated silent device whose counters have not been
-  seen frozen gets
-  `(associated but not answering; no router counters to tell a sleeping device from a dead link)`.
-  The "sleeping device, not a network fault" verdict is not shown until a
-  per-device check can prove its counters are moving; no line claims "not a
-  network fault" without that evidence. A missing or unreadable reading, a
+  `still on Wi-Fi` on the same line. When that device's own rx/tx rates have not
+  moved over the last six good reads — a one-step dBm wobble does not reset them,
+  and no other client needs to have moved — it gets
+  `(associated; counters unchanged, asleep or dead link)`. Unchanged rates cannot
+  separate a sleeping device from a dead link, so that case stays neutral. An
+  associated silent device whose own rates have not been seen frozen gets
+  `(associated but silent; asleep or dead link unknown)`. The "sleeping device,
+  not a network fault" verdict is never shown: no line claims "not a network
+  fault" without evidence the counters are moving. When the pane cuts this long
+  line it cuts at a whole clause boundary and keeps the read age, never
+  mid-parenthesis. A missing or unreadable reading, a
   timestamp more than five seconds in the future,
   or a reading older than 15 minutes also shows UNKNOWN. Readings older than 15 minutes are marked STALE.
   A device that failed to answer in consecutive samples during the last 24 hours also gets a history

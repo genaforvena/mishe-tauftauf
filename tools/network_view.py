@@ -735,20 +735,30 @@ def router_rows():
 FROZEN_READS = 6  # a client identical across this many good reads is worth a look
 
 
-def frozen_clients(rows_, reads=FROZEN_READS):
+def frozen_clients(rows_, reads=FROZEN_READS, require_moving_other=True):
     """Names listed by the router whose rx, tx and signal did not change across the last `reads`
-    good reads, while at least one other client did. A stable link can look like this, so it is an
-    observation for the wall, not a verdict; an idle or dead client shows the same numbers."""
+    good reads. With `require_moving_other` (the recorded-clients observation), at least one other
+    client must also have moved, so a quiet house is not flagged. Without it (the DEVICE PING
+    clause), a device's own unchanged counters are evidence on their own: a sleeping device's
+    numbers stop while the house carries on, and a house where nobody moved that half hour must
+    not hide that. A stable link can look like this, so it is an observation, not a verdict."""
     good = [r for r in rows_ if r.get("ok") and r.get("clients")][-reads:]
     if len(good) < reads:
         return []
     def key(c):
-        return (c.get("rx"), c.get("tx"), c.get("dbm"))
+        # Rates only for the own-counters test: -25 vs -26 dBm is one step of signal wobble on
+        # a sleeping radio and must not reset the frozen evidence (live 2026-12-12: 144/144
+        # since 18:46Z, dbm -26 then -25). The recorded-clients observation keeps dbm, since
+        # there every client steady is the signal.
+        fields = ("rx", "tx") if not require_moving_other else ("rx", "tx", "dbm")
+        return tuple(c.get(f) for f in fields)
     seen = {}
     for r in good:
         for c in r["clients"]:
             seen.setdefault(c.get("name", "?"), []).append(key(c))
     same = [n for n, ks in seen.items() if len(ks) == reads and len(set(ks)) == 1]
+    if not require_moving_other:
+        return sorted(same)
     moving = [n for n, ks in seen.items() if len(set(ks)) > 1]
     return sorted(same) if moving else []
 
@@ -1154,24 +1164,28 @@ def devices_line(now=None):
         return f"UNKNOWN ({problem})"
 
     parts = []
-    unknown = False
     try:
-        frozen = set(frozen_clients(router_rows()))
+        frozen = set(frozen_clients(router_rows(), require_moving_other=False))
     except Exception:  # the router log is optional here; a missing read just adds no link
         frozen = set()
+    unknown = False
     for name, result in sorted(devices.items()):
         problem = nb.device_ping_plain_problem(result)
         if problem:
             if isinstance(result, dict) and result.get("wifi") == "ASSOCIATED":
                 # "still on Wi-Fi" comes from device_ping_plain_problem; only the counters are added here.
                 if name in frozen:
-                    # Frozen counters cannot tell a sleeping device from a dead link: stay neutral.
-                    problem += (f", router counters unchanged over the last {FROZEN_READS} reads"
-                                " (associated but not answering; a sleeping device or a dead link"
-                                " can look like this)")
+                    # The device's own unchanged counters are the evidence, whether or not
+                    # another client moved in the same window: live 2026-12-12 20:57Z the iMac
+                    # sat at 144/144/-25 for six reads while its window still held one -26,
+                    # and the stricter recorded-clients test hid that. Keep the clause short:
+                    # the pane cuts DEVICE PING at col 118, so a plain verdict must fit before
+                    # it or "asleep or dead link" is truncated away (live 20:59Z).
+                    problem += " (associated; counters unchanged, asleep or dead link)"
                 else:
-                    # Only frozen-free counters prove movement; without a frozen read this stays neutral.
-                    problem += " (associated but not answering; no router counters to tell a sleeping device from a dead link)"
+                    # No unchanged counters to show (none recorded, or the device's moved):
+                    # stay neutral rather than guessing sleep vs dead link.
+                    problem += " (associated but silent; asleep or dead link unknown)"
             parts.append(f"{name} {problem}")
             unknown = True
         else:
@@ -3262,7 +3276,26 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             at = row.find(" min ago", semi) if semi >= 0 else -1
             if at > semi:
                 tail = row[semi:at + len(" min ago")]
-            cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
+            # Cut at a clause boundary, never mid-parenthesis: live 2026-12-12
+            # 20:59Z the comma cut left "…still on Wi-Fi (associated but not
+            # answerin…". Clauses are separated by "; " at paren depth 0, with
+            # the read-age tail last. Keep as many whole leading clauses as
+            # fit the pane width, then the tail.
+            depth = 0
+            bounds = []
+            for i, ch in enumerate(row):
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth = max(0, depth - 1)
+                elif ch == ";" and depth == 0:
+                    bounds.append(i)
+            cut_at = -1
+            for b in bounds:
+                if b + 1 <= max_cols - len(tail) - len(" … (trend cut)"):
+                    cut_at = b
+            if cut_at <= 40:
+                cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
             head = (row[:cut_at + 1] if cut_at > 40 else row[:117].rstrip())
             row = head + (" …" if not tail else f" …{tail} (trend cut)")
         if len(row) <= max_cols:
