@@ -154,6 +154,10 @@ def _source_drift(repo: Path, pin: str, source: str, crate: str) -> tuple[bool, 
     ahead = _git(repo, "merge-base", "--is-ancestor", pin, source)
     if ahead.returncode == 0:
         return False, None  # source newer than the release: nothing it lacks
+    base = _git(repo, "merge-base", pin, source)
+    if base.returncode != 0 and _shallow_hides(repo, pin, source):
+        return False, (f"cannot tell whether {source[:8]} predates {pin[:8]}: a shallow "
+                       f"clone hides their shared history")
     roots = crate_source_roots(repo, crate)
     diff = _git(repo, "diff", "--quiet", source, pin, "--",
                 *(path for root in roots for path in _crate_pathspec(root)))
@@ -164,6 +168,26 @@ def _source_drift(repo: Path, pin: str, source: str, crate: str) -> tuple[bool, 
         return False, (f"cannot compare {source[:8]}..{pin[:8]}: "
                        f"{(diff.stderr or diff.stdout).strip()[:200]}")
     return False, None
+
+
+def _shallow_hides(repo: Path, pin: str, source: str) -> bool:
+    """Whether a shallow graft boundary, not real history, explains a failed merge-base.
+
+    A shallow clone cuts history at the commits named in ``.git/shallow``, so two
+    tips with a shared ancestor can still report none when that ancestor is not
+    fetched. A grafted commit reachable from either tip means the clone is
+    truncated below it, and the answer is unknown rather than absent.
+    """
+    shallow = _git(repo, "rev-parse", "--is-shallow-repository").stdout.strip()
+    if shallow != "true":
+        return False
+    grafts = _git(repo, "rev-parse", "--git-path", "shallow").stdout.strip()
+    try:
+        commits = Path(repo, grafts).read_text().split()
+    except OSError:
+        return False
+    return any(_git(repo, "merge-base", "--is-ancestor", commit, tip).returncode == 0
+               for commit in commits for tip in (source, pin))
 
 
 def _crate_pathspec(crate: str) -> str:

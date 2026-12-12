@@ -4583,3 +4583,27 @@ now. Promoted components keep the pointer as their authority: a component
 release is checked against its own manifest, not against `runtime/current`,
 because `docs/component-deploy.md` makes the pointer authoritative once it
 exists.
+
+### 10.80 A shallow clone's graft is not "no common ancestor" (2026-12-12)
+
+`_source_drift` treats a successful `merge-base --is-ancestor <pin> <install>` as
+"the install is newer, nothing to compare". When that fails it ran
+`git diff --quiet <install> <pin>`. The shared checkout is a shallow clone
+(`.git/shallow` grafts at `96f3ddf94`, 2026-11-10), and in a shallow clone
+`merge-base` reports two tips as unrelated whenever their common ancestor is
+below the graft even though it exists in the real history. The diff then
+compares two branches that never diverged there and can name drift that is not
+there. Live probe on pin `a256ce7b0`: the retired `mishe-tape-facts` install
+`0c0d7e6e` has no visible ancestor in either direction, and the diff against
+`a256ce7b0` reports `D rust/mishe-tape-facts/...` (the crate was retired at
+`1593187fc`), so an install that merely predates the graft would be called
+drift. No live RED today: every checked install is after the boundary.
+
+The fix (`_shallow_hides`) reads `.git/shallow` and says the ancestry is
+UNKNOWN, not absent, when a grafted commit is reachable from either tip; the
+run then reports "cannot tell whether X predates Y: a shallow clone hides their
+shared history" instead of a drift verdict. With the full history present the
+same comparison still reports a real drift, and
+`test_shallow_clone_hides_ancestry_instead_of_inventing_drift` pins both halves
+(depth-1 clone: no drift, named UNKNOWN; full clone: drift). A deeper fetch
+(`git fetch --unshallow`) removes the limit entirely.

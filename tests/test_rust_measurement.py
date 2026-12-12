@@ -1025,3 +1025,39 @@ def test_cache_state_none_is_unknown_not_hit():
     assert check._cache_state(None) == "UNKNOWN"
     assert check._cache_state(True) == "MISS"
     assert check._cache_state(False) == "hit"
+
+
+def test_shallow_clone_hides_ancestry_instead_of_inventing_drift(tmp_path):
+    # The live clone is shallow (.git/shallow grafts at the Nov 10 boundary), so an
+    # install whose commit sits beyond that boundary reports no merge-base even
+    # though it shares history with the pin. The diff that followed compared
+    # unrelated branches and named drift (2026-12-12: tape-facts install
+    # 0c0d7e6e against pin a256ce7b0, where the crate was already retired).
+    # A real drift the clone can see must still be reported through the same path.
+    mod = check_module()
+    origin = tmp_path / "origin"
+    crate = origin / "rust" / "mishe-tape"
+    (crate / "src").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text("[package]\nname='mishe-tape'\n")
+    (crate / "src" / "main.rs").write_text("fn main() {}\n")
+    subprocess.run(["git", "-C", str(origin), "init", "-q", "-b", "main"], check=True)
+    _commit(origin, "base")
+    subprocess.run(["git", "-C", str(origin), "checkout", "-qb", "install"], check=True)
+    (crate / "src" / "main.rs").write_text("fn main() { installed() }\n")
+    install = _commit(origin, "install source")
+    subprocess.run(["git", "-C", str(origin), "checkout", "-q", "main"], check=True)
+    (crate / "src" / "main.rs").write_text("fn main() { later() }\n")
+    pin = _commit(origin, "pin source")
+    clone = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-single-branch",
+                    origin.as_uri(), str(clone)], check=True)
+    assert subprocess.run(["git", "-C", str(clone), "merge-base", pin, install],
+                          capture_output=True).returncode != 0  # the graft hides the base
+
+    drift, why = mod._source_drift(clone, pin, install, "mishe-tape")
+    assert drift is False and why is not None and "shallow" in why, (drift, why)
+
+    # The guard must not swallow a drift it can actually see: with the full
+    # history present, the same install still reports the changed source.
+    drift, why = mod._source_drift(origin, pin, install, "mishe-tape")
+    assert drift is True and "mishe-tape source differs" in why, (drift, why)
