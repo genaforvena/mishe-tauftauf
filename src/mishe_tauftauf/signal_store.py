@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .live_signal import OK, STALE, UNKNOWN, Signal
 from .space_text import nonblank
-from .state_files import read_json, write_json
+from .state_files import detail_brief, read_json, write_json
 
 _NAME_OK = set("abcdefghijklmnopqrstuvwxyz0123456789-_")
 
@@ -432,6 +432,33 @@ def _is_expired(seen: float, now: float, max_age: float) -> bool:
     return now - seen > max_age
 
 
+DETAIL_REASON_MAX = 1200
+"""Bound for an expiry reason quoted from the check's own detail (producers.REASON_MAX)."""
+
+
+def _ran_at(home, name: str) -> float | None:
+    try:
+        return (_dir(home) / f"{name}.ran").stat().st_mtime_ns / 1e9
+    except FileNotFoundError:
+        return None
+
+
+def _declared_unknown_reason(home, name: str, *, now: float, max_age: float) -> str | None:
+    """The check's own cause when its producer ran within max_age but left ``.seen`` ageing.
+
+    A declared-unknown exit is a live producer saying its input is stale or missing; it touches
+    ``.ran`` and writes ``.detail``, never ``.seen``. When the last GREEN then expires, the plain
+    "expired after ...s without observation" erases that neighbour reason and wakes a subscriber
+    with text that reads as a dead producer (2026-12-12: audio-hint-livingroom, listener alive
+    and dropping quiet segments, producer ran 30 s before the sweep). Quote the detail only while
+    the beat is fresh: a stale beat is a producer that stopped, and the plain text is the truth.
+    """
+    ran = _ran_at(home, name)
+    if ran is None or now - ran > max_age or now - ran < 0:
+        return None
+    return detail_brief(_dir(home) / f"{name}.detail", DETAIL_REASON_MAX) or None
+
+
 def read(home, name: str, *, now: float) -> Signal:
     """The current reading. Missing, corrupt or expired input is UNKNOWN.
 
@@ -448,7 +475,9 @@ def read(home, name: str, *, now: float) -> Signal:
         return Signal(None, data.get("observed_at"), name, data.get("state") or UNKNOWN,
                       data.get("reason") or "")
     if _is_expired(seen, now, max_age):
-        return Signal(None, seen, name, UNKNOWN, f"expired after {max_age:g}s (age {now - seen:.1f}s)")
+        reason = (_declared_unknown_reason(home, name, now=now, max_age=max_age)
+                  or f"expired after {max_age:g}s (age {now - seen:.1f}s)")
+        return Signal(None, seen, name, UNKNOWN, reason)
     reason = _cause(home, name)
     if reason is None:
         reason = data.get("reason") or ""
@@ -481,8 +510,10 @@ def expire(home, *, now: float) -> list[str]:
             continue
         max_age = entry["max_age"]
         if _is_expired(seen, now, max_age):
+            reason = (_declared_unknown_reason(home, name, now=now, max_age=max_age)
+                      or f"expired after {max_age:g}s without observation")
             _store(home, name, value=None, state=UNKNOWN, at=now, source=data.get("source") or name,
-                   reason=f"expired after {max_age:g}s without observation")
+                   reason=reason)
             changed.append(name)
     if stamped:
         write_json(_dir(home) / "registry.json", reg)

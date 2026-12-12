@@ -48,6 +48,34 @@ def test_expire_turns_a_stale_green_unknown_on_disk_once(home):
     assert recorded["state"] == UNKNOWN
     assert recorded["reason"] == "expired after 30s without observation"
 
+def _declared_unknown(home, *, ran_at):
+    """A producer that ran at ``ran_at`` and declared its input unknown (detail written, .seen untouched)."""
+    import os
+    ran = home / "signals" / "probe-sig.ran"
+    ran.touch()
+    os.utime(ran, ns=(int(ran_at * 1e9), int(ran_at * 1e9)))
+    (home / "signals" / "probe-sig.detail").write_text(
+        '{"reading": "UNKNOWN", "reason": "listener alive, newest segment dropped as silence (RMS 280 < threshold 300)"}\n')
+
+
+def test_expiry_quotes_the_checks_cause_while_its_beat_is_fresh(home):
+    # audio-hint-livingroom 2026-12-12: GREEN, then declared-unknown runs that leave .seen ageing;
+    # the sweep must carry the check's own reason, not the generic expiry text.
+    store.observe(home, "probe-sig", "GREEN", now=NOW, source="unit")
+    _declared_unknown(home, ran_at=NOW + 25)
+    assert store.read(home, "probe-sig", now=NOW + 31).reason.startswith('{"reading": "UNKNOWN"')
+    assert store.expire(home, now=NOW + 31) == ["probe-sig"]
+    assert "RMS 280" in store.recorded(home, "probe-sig")["reason"]
+
+
+def test_expiry_keeps_the_plain_text_when_the_beat_is_stale(home):
+    # A dead producer: its last beat is as old as the reading, so the plain expiry text is the truth.
+    store.observe(home, "probe-sig", "GREEN", now=NOW, source="unit")
+    _declared_unknown(home, ran_at=NOW)
+    assert store.read(home, "probe-sig", now=NOW + 31).reason.startswith("expired after 30s")
+    assert store.expire(home, now=NOW + 31) == ["probe-sig"]
+    assert store.recorded(home, "probe-sig")["reason"] == "expired after 30s without observation"
+
 
 def test_failed_observation_is_unknown_now_and_does_not_refresh_freshness(home):
     store.observe(home, "probe-sig", "was-fresh", now=NOW, source="unit")

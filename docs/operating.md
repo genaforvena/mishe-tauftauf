@@ -131,8 +131,11 @@ boot-guard hold survive both and resume only through `hold off`.
   that exit leaves the signal to age to UNKNOWN and the run still succeeds.
   An UNKNOWN signal then carries the check's own reason (its brief detail) rather than
   the stale "expired after ..." text, and an unchanged cause does not rewrite it or wake
-  subscribers again; only a change in the cause itself does. Numbers are ignored, sign
-  included: an age, a count, or a reading flipping from `-0.4` to `0.4` is the same cause,
+  subscribers again; only a change in the cause itself does. When the last GREEN then ages out,
+  the expiry carries that same detail while the producer's cadence beat is still fresh, so a
+  live producer naming a quiet input does not read as "no observation"; only a beat as old as
+  the reading keeps the plain expiry text. Numbers are ignored, sign included: an age, a count,
+  or a reading flipping from `-0.4` to `0.4` is the same cause,
   while a different word or a sign that is not in front of a number (`x - y` vs `x - z`)
   is a new one.
   `mishe signal run` exits 0 whenever the check was observed — GREEN, a declared RED, a
