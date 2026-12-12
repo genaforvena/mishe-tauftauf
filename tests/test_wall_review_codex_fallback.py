@@ -53,12 +53,35 @@ def test_claude_prompt_text_is_unchanged_prefix():
 
 
 def test_oversize_request_fails_closed_with_budget_reason(tmp_path, monkeypatch):
+    from mishe_tauftauf.wall_patch import MAX_REVIEW_REQUEST_BYTES
     monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
     called = []
     monkeypatch.setattr(codex_review, "review", lambda *a, **k: called.append(1))
-    big = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * 130_000]})
+    big = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * (MAX_REVIEW_REQUEST_BYTES + 1)]})
     with pytest.raises(RuntimeError) as caught:
         wall_review.codex_fallback(big, tmp_path, FAILURE)
     assert called == []
     assert "codex input budget" in str(caught.value)
     assert caught.value.__cause__ is FAILURE
+
+
+def test_patch_sized_request_reaches_codex_with_review_budget(tmp_path, monkeypatch):
+    """A request over the 120 KB draft-checker cap but under the review-request
+    bound must reach the codex reader with that bound, not fail closed here.
+    Measured 2026-12-12: the newest release's 6 KB diff rode in a 976 KB
+    request, so the fallback was unreachable for ordinary patches."""
+    from mishe_tauftauf.wall_patch import MAX_REVIEW_REQUEST_BYTES
+    monkeypatch.delenv("MISHE_WALL_CODEX_PROBE", raising=False)
+    (tmp_path / "patch-review.json").write_text(json.dumps({"codex_probe_report": "/p/probe.json"}))
+    seen = {}
+
+    def fake_review(request, probe_path=None, instruction_text=None, max_input_bytes=None, **_):
+        seen.update(probe=probe_path, max_input_bytes=max_input_bytes)
+        return {"version": 1, "input_hash": "h1", "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}
+
+    monkeypatch.setattr(codex_review, "review", fake_review)
+    big = dict(REQUEST, context={"context_complete": True, "evidence_references": ["x" * 200_000]})
+    answer = wall_review.codex_fallback(big, tmp_path, FAILURE)
+    assert answer["results"][0]["verdict"] == "clear"
+    assert seen["max_input_bytes"] == MAX_REVIEW_REQUEST_BYTES
+    assert seen["probe"] == Path("/p/probe.json")

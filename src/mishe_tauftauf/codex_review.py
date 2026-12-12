@@ -155,11 +155,11 @@ def _capability(probe_path, cli):
     return {'cli_sha256':probe['cli_sha256'],'probe_sha256':hashlib.sha256(Path(probe_path).read_bytes()).hexdigest(),'boundary':'read-only OS sandbox and disabled execution host, not empty tool catalog'}
 
 
-def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS):
+def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=INSTRUCTIONS, max_input_bytes=MAX_INPUT_BYTES):
     unknown={'version':1,'input_hash':request.get('input_hash',''),'results':[{'id':q['id'],'verdict':'unknown','reason':'Checker unavailable.','evidence':[]} for q in request.get('questions',[])]}
     try:
         encoded=json.dumps(request,ensure_ascii=False,allow_nan=False).encode()
-        if len(encoded)>MAX_INPUT_BYTES:raise ValueError('complete request exceeds checker input budget; no truncation permitted')
+        if len(encoded)>max_input_bytes:raise ValueError('complete request exceeds checker input budget; no truncation permitted')
         if not isinstance(timeout,(int,float)) or isinstance(timeout,bool) or not 0<timeout<=300:raise ValueError('timeout must be finite and in (0,300]')
         for question in request['questions']:
             ep=_episode(request,question)

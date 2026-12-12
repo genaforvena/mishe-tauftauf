@@ -106,6 +106,15 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     ``SITE/patch-review.json`` (a checked read-only probe; see codex_review).
     Only a complete answer counts: any unknown row re-raises the claude failure,
     so an unavailable reader still fails closed and is never recorded as clear.
+
+    Patch requests are built to ``MAX_REVIEW_REQUEST_BYTES`` (1.75 MB) by
+    ``wall_patch._bounded_review_request``; the draft-checker 120 KB cap in
+    codex_review does not fit that shape (measured 2026-12-12: a 6 KB diff
+    rode in a 976 KB request). The local CLI takes its prompt on stdin via a
+    temp file with a 2 MB transport budget, and a 340 KB request was measured
+    returning a schema-valid answer, so this path passes the review-request
+    budget explicitly instead of the checker default. Nothing is truncated:
+    an over-budget request still fails closed here with the reason named.
     """
     probe = os.environ.get("MISHE_WALL_CODEX_PROBE")
     if not probe and home is not None and (home / "patch-review.json").exists():
@@ -116,14 +125,14 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
             probe = None
     if not probe:
         raise failure
-    from .codex_review import MAX_INPUT_BYTES, review as codex_review
+    from .codex_review import review as codex_review
+    from .wall_patch import MAX_REVIEW_REQUEST_BYTES
     size = len(json.dumps(request, ensure_ascii=False, allow_nan=False).encode())
-    if size > MAX_INPUT_BYTES:
-        # codex_review never truncates; say why the second reader cannot run
-        # instead of letting it return an opaque all-unknown answer.
+    if size > MAX_REVIEW_REQUEST_BYTES:
         raise RuntimeError(f"{failure}; codex fallback budget: request is {size} bytes, "
-                           f"over the {MAX_INPUT_BYTES}-byte codex input budget") from failure
-    answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS)
+                           f"over the {MAX_REVIEW_REQUEST_BYTES}-byte codex input budget") from failure
+    answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS,
+                          max_input_bytes=MAX_REVIEW_REQUEST_BYTES)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]
     if unknown:
         raise RuntimeError(f"{failure}; codex fallback unknown: "
