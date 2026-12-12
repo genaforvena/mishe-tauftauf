@@ -2178,9 +2178,10 @@ def test_vantage_freshness_clause_names_each_vantage(tmp_path):
         _rssi_row(t - 60, 25, 150),
     ])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh (<60s) in 66% of 3 rows "
-                    "(median age 30 s); router-station latest current (210s ago); fresh (<330s) in "
-                    "100% of 3 rows (median age 2 min)")
+    assert line == ("rssi vantages: redmi10 latest stale (85s ago); fresh at poll (<60s) in 66% of "
+                    "3 rows (median age 30 s; 0% still fresh now); router-station latest current "
+                    "(210s ago); fresh at poll (<330s) in 100% of 3 rows (median age 2 min; 33% "
+                    "still fresh now)")
 
 
 def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
@@ -2188,9 +2189,10 @@ def test_vantage_freshness_judges_each_vantage_by_its_own_bound(tmp_path):
     t = NOW.timestamp()
     _write_rssi_history(tmp_path, [_rssi_row(t - 60, 61, 200), _rssi_row(t - 60, 30, 331)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh (<60s) in 50% of 2 rows "
-                    "(median age 45 s); router-station latest stale (391s ago); fresh (<330s) in "
-                    "50% of 2 rows (median age 4 min)")
+    assert line == ("rssi vantages: redmi10 latest stale (90s ago); fresh at poll (<60s) in 50% of "
+                    "2 rows (median age 45 s; 0% still fresh now); router-station latest stale "
+                    "(391s ago); fresh at poll (<330s) in 50% of 2 rows (median age 4 min; 50% "
+                    "still fresh now)")
 
 
 def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
@@ -2202,7 +2204,8 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
-    assert "router-station latest UNKNOWN; fresh (<330s) in 50% of 2 rows (1 rows with no age) (median age 2 min)" in line
+    assert ("router-station latest UNKNOWN; fresh at poll (<330s) in 50% of 2 rows (1 rows with "
+            "no age) (median age 2 min; 50% still fresh now)") in line
     assert "redmi10 latest current" in line
 
 
@@ -2213,8 +2216,19 @@ def test_vantage_median_age_shows_typical_age_beside_the_share(tmp_path):
     _write_rssi_history(tmp_path, [_rssi_row(t - 600, 40, 170), _rssi_row(t - 300, 45, 175),
                                    _rssi_row(t - 60, 50, 180)])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert ("router-station latest current (240s ago); fresh (<330s) in 100% of 3 rows "
-            "(median age 2 min)") in line
+    assert ("router-station latest current (240s ago); fresh at poll (<330s) in 100% of 3 rows "
+            "(median age 2 min; 33% still fresh now)") in line
+
+
+def test_vantage_share_is_at_poll_while_still_fresh_ages_rows(tmp_path):
+    # Same ages, written at different times: the poll-time share cannot tell them
+    # apart, the still-fresh share must. A row written 10 min ago with a 30 s age
+    # was fresh when written and is not fresh now.
+    t = NOW.timestamp()
+    _write_rssi_history(tmp_path, [_rssi_row(t - 600, 30, 100), _rssi_row(t - 60, 30, 100)])
+    line = mt.vantage_freshness_clause(str(tmp_path), NOW)
+    assert "redmi10" in line and "fresh at poll (<60s) in 100% of 2 rows" in line
+    assert "50% still fresh now" in line
 
 
 def test_vantage_freshness_clause_fails_closed(tmp_path):
@@ -2236,7 +2250,7 @@ def test_vantage_freshness_clause_missing_vantage_is_unknown(tmp_path):
     _write_rssi_history(tmp_path, [{"at": at, "vantages": [
         {"vantage": "redmi10", "rssi": -50, "rssi_age_s": 30}]}])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "redmi10 latest stale (90s ago); fresh (<60s) in 100% of 1 rows" in line
+    assert "redmi10 latest stale (90s ago); fresh at poll (<60s) in 100% of 1 rows" in line
     assert "router-station UNKNOWN (no rows)" in line
 
 

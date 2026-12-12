@@ -35,7 +35,7 @@ Terms used below:
 | window | tool | owner | purpose |
 | --- | --- | --- | --- |
 | health | tools/health_view.py | steward | verdict of the tending pass (guard, units, wakes, signals, delivery); its OBSERVER block shows the tending pass's observer section unfiltered, and prints `UNKNOWN` with no other claim when that pass printed no observer section |
-| senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below |
+| senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below; the transcript tail is capped with a named omission, long lines wrap instead of clipping, and the DAYLIGHT/closing tail is never cut to fit the 41-row pane |
 | senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first |
 | network | tools/network_view.py | network | home network and connection |
 | delivery | tools/delivery_view.py (looped each minute by the window command) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
@@ -665,20 +665,29 @@ the only evidence, and they say nothing about where a person was.
 The map draws a `rssi vantages` line directly beneath the phone-outage line. It shows each
 vantage's latest state and age, then its fresh-row share over the same seven days, judged against
 that reader's own staleness bound, with the median age of those rows: `redmi10 latest current
-(N s ago); fresh (<60s) in N% of M rows (median age A); router-station latest current (N s ago);
-fresh (<330s) in N% of M rows (K rows with no age) (median age A)`. The no-age suffix appears
+(N s ago); fresh at poll (<60s) in N% of M rows (median age A; N% still fresh now);
+router-station latest current (N s ago); fresh at poll (<330s) in N% of M rows (K rows with no
+age) (median age A; N% still fresh now)`. The no-age suffix appears
 only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `latest UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
-it. The line names them as well, as in `fresh (<330s) in 92% of 4273 rows (143 rows with no
-age)`: 92% is of all attempts, answered and failed together, so the named count shows how
-much of the miss is failed polls rather than old rows. The median age is what the share alone cannot say: the
+it. The line names them as well, as in `fresh at poll (<330s) in 92% of 4272 rows (143 rows with
+no age)`: 92% is of all attempts, answered and failed together, so the named count shows how
+much of the miss is failed polls rather than old rows. The two shares answer different questions.
+`fresh at poll` counts the age each row recorded when it was written, so it says how many polls
+came back fresh, not how much of the retained history is fresh now: every row ages while it sits
+in the file, and a share counted at read time would read near 0 for any seven-day history. The
+`still fresh now` share counts each row's age at read time (recorded age plus the row's own age),
+so the gap between the two is the aging of the history: on 2026-12-12 the router-station read
+`fresh at poll (<330s) in 92%` while only 0% was still fresh now, because most of its rows were
+hours old. The median age is what the share alone cannot say: the
 router-station bound is under two of its polls (about 5.6 min apart, measured on the retained
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
-`fresh (<330s) in 95% of 4139 rows ... (median age 3 min)` while also reading `latest stale
+`fresh at poll (<330s) in 95% of 4139 rows (median age 3 min)` while also reading `latest stale
 (449s ago)`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
-against a bound, the median says how old a typical row is. A flat phone `UNKNOWN` is often one
+against a bound, the median says how old a typical row is, and the read-time share says how much
+of it still answers. A flat phone `UNKNOWN` is often one
 vantage going stale
 while the other stays fresh, so the clause shows the surviving evidence. A vantage with no rows
 reads `UNKNOWN (no rows)`; when

@@ -390,6 +390,14 @@ def vantage_freshness_clause(site, now, window_s=None):
     it: the fresh share alone mostly measures that race. Each share therefore also
     carries the median age of its numeric rows, so the typical age is read beside
     the share.
+
+    The share is counted from the age each row recorded when it was written, so
+    it says how many polls were fresh at poll time, not how much of the retained
+    history is fresh now: every row ages while it sits in the file. Counting it at
+    read time instead would read 0 for almost any vantage, since a 7-day history
+    is mostly old rows, and would hide the poll-time race it is meant to show.
+    A second share counts each row's age at read time (recorded age plus the
+    row's own age), so a reader sees how much of the history still answers now.
     """
     prefix = "rssi vantages"
     path = os.path.join(site, "senses", "map", "rssi-history.jsonl")
@@ -408,6 +416,7 @@ def vantage_freshness_clause(site, now, window_s=None):
     window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
     now_s = now.timestamp() if hasattr(now, "timestamp") else now
     per_vantage = {}
+    effective = {}
     missing = {}
     latest = {}
     for r in rows:
@@ -426,6 +435,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                     continue
                 if _num(age):
                     per_vantage.setdefault(v, []).append(age)
+                    effective.setdefault(v, []).append(age + now_s - ts)
                 else:
                     # A failed poll still counts as an attempt: dropping it would
                     # inflate the fresh share against a smaller denominator.
@@ -459,11 +469,13 @@ def vantage_freshness_clause(site, now, window_s=None):
                              % (v, current, total))
             else:
                 fresh = sum(1 for a in ages if a < bound)
-                share = "%s %s; fresh (<%ds) in %d%% of %d rows" % (
+                share = "%s %s; fresh at poll (<%ds) in %d%% of %d rows" % (
                     v, current, bound, 100 * fresh // total, total)
                 if missing.get(v):
                     share += " (%d rows with no age)" % missing[v]
-                share += " (median age %s)" % _age_text(statistics.median(ages))
+                share += " (median age %s" % _age_text(statistics.median(ages))
+                still = sum(1 for a in effective[v] if a < bound)
+                share += "; %d%% still fresh now)" % (100 * still // total)
                 parts.append(share)
     return prefix + ": " + "; ".join(parts)
 
