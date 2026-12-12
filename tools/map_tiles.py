@@ -404,6 +404,7 @@ def vantage_freshness_clause(site, now, window_s=None):
     window_s = PHONE_HISTORY_WINDOW_S if window_s is None else window_s
     now_s = now.timestamp() if hasattr(now, "timestamp") else now
     per_vantage = {}
+    missing = {}
     latest = {}
     for r in rows:
         t = r.get("at")
@@ -421,6 +422,11 @@ def vantage_freshness_clause(site, now, window_s=None):
                     continue
                 if _num(age):
                     per_vantage.setdefault(v, []).append(age)
+                else:
+                    # A failed poll still counts as an attempt: dropping it would
+                    # inflate the fresh share against a smaller denominator.
+                    missing.setdefault(v, 0)
+                    missing[v] += 1
                 if v not in latest or ts >= latest[v][0]:
                     latest[v] = (ts, age)
     if not per_vantage and not latest:
@@ -447,8 +453,11 @@ def vantage_freshness_clause(site, now, window_s=None):
                 parts.append("%s %s; fresh share UNKNOWN (no numeric ages)" % (v, current))
             else:
                 fresh = sum(1 for a in ages if a < bound)
-                parts.append("%s %s; fresh (<%ds) in %d%% of %d rows" % (
-                    v, current, bound, 100 * fresh // len(ages), len(ages)))
+                share = "%s %s; fresh (<%ds) in %d%% of %d rows" % (
+                    v, current, bound, 100 * fresh // len(ages), len(ages))
+                if missing.get(v):
+                    share += " (%d rows with no age)" % missing[v]
+                parts.append(share)
     return prefix + ": " + "; ".join(parts)
 
 def phone_outage_line(site, now):

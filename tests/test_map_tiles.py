@@ -2199,7 +2199,7 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
                            {"vantage": "router-station", "rssi": "UNKNOWN", "rssi_age_s": None}]}
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
-    assert "router-station latest UNKNOWN; fresh (<330s) in 100% of 1 rows" in line
+    assert "router-station latest UNKNOWN; fresh (<330s) in 100% of 1 rows (1 rows with no age)" in line
     assert "redmi10 latest current" in line
 
 
