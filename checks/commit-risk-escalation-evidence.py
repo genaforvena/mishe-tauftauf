@@ -159,7 +159,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
     offer_probabilities: dict[str, list[float]] = {}
-    text_sides: dict[str, list[int]] = {"old": [0, 0], "new": [0, 0]}
+    # [paired, agree, unpaired]: an unpaired count keeps "no row yet" apart from
+    # "rows waiting for a mind", so "0 of 0" cannot read as measured agreement.
+    text_sides: dict[str, list[int]] = {"old": [0, 0, 0], "new": [0, 0, 0]}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -214,6 +216,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 offer_confidences.setdefault(proposed, []).append(float(confidence))
             if prob is not None:
                 offer_probabilities.setdefault(proposed, []).append(prob)
+        else:
+            text_sides["new" if at >= CRITERIA_CHANGE else "old"][2] += 1
 
     newest = max(at for _, at in selected)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
@@ -236,8 +240,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
         old, new = text_sides["old"], text_sides["new"]
-        detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree, "
-                   f"2026-12-12 text {new[1]} of {new[0]} agree")
+        detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree ({old[2]} unpaired), "
+                   f"2026-12-12 text {new[1]} of {new[0]} agree ({new[2]} unpaired)")
         # Raw agreement hides which offers minds accept: the same total can be one
         # reliable label and one that minds override. Each offer is reported with
         # its paired count so a weak criteria text is visible, not averaged away,

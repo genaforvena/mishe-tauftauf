@@ -239,10 +239,16 @@ at 0.7 as much as it is against 0.7 on confidence; neither moves on it.
 
 The new text first ran in release 385ae1456 (delivered 2026-12-12T03:50:51Z), so a paired escalation can now come
 from either text and pooling them would mix two questions. The check splits paired rows at that delivery time and
-prints `paired by offer text`. First reading at 2026-12-12 09:54Z: old 56 of 75 agree, new text 0 of 0. In the
+prints `paired by offer text`, with each side's still-unpaired count beside it so "no row yet" reads differently
+from "rows waiting for a mind". First reading at 2026-12-12 09:54Z: old 56 of 75 agree, new text 0 of 0. In the
 13 model-path rows after that delivery, 1 escalated (0.08) against 34 of 79 (0.43) in the 2.5 days before
 (one-sided Fisher p 0.015). That is a short window with no paired outcome yet, so it is a reason to keep
 measuring, not a calibration: the minds' agreement on the new text's offers is still unmeasured.
+Second reading at 10:22Z, after a mind settled the two post-change escalations: old 56 of 75 agree (18 unpaired),
+new text 1 of 2 agree (0 unpaired). The two: `815b83b78` (revive resets a killed failure report) was offered
+`dispatch-path` at 0.68 and settled `dispatch-path`; `f32528167` (docs plus a docstring-only edit of
+`producers.py`) was offered `dispatch-path` at 0.25 and settled `routine`, because no code behavior changed.
+Two rows is a first sample, not calibration.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not

@@ -153,7 +153,18 @@ def test_paired_rows_are_split_by_the_criteria_text_that_offered_them(tmp_path):
             _escalation(at=check.CRITERIA_CHANGE, final_label="ordinary")]
     code, detail = check.evaluate(_home(tmp_path, *rows))
     assert code == 0
-    assert "paired by offer text: old 1 of 1 agree, 2026-12-12 text 0 of 1 agree" in detail
+    assert "paired by offer text: old 1 of 1 agree (0 unpaired), 2026-12-12 text 0 of 1 agree (0 unpaired)" in detail
+
+
+def test_split_line_counts_unpaired_rows_so_zero_of_zero_is_not_agreement(tmp_path):
+    # An unpaired new-text row must show as pending, not vanish into "0 of 0 agree":
+    # the two readings support opposite decisions about the new criteria text.
+    rows = [_escalation(at=check.CRITERIA_CHANGE, final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE + 1),
+            _escalation(at=check.CRITERIA_CHANGE + 2)]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "2026-12-12 text 0 of 1 agree (2 unpaired)" in detail
 
 
 def test_bands_split_agreements_at_the_cut_with_the_exact_null():
