@@ -36,8 +36,10 @@ The built-in signals are easy to misread from their names alone:
   [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
 - `disk-budget` is GREEN while the disks Mishe needs have room and what it owns is within its limits. Every *producer* run (a timer-run command that
   writes its file) reclaims unreferenced release worktrees beyond the newest eight, well before the tree reaches 2 GiB; that ceiling is a RED alarm,
-  not the reclaim trigger. When releases alone breach the ceiling, the RED reason names the dirty spare releases beyond keep=8 that refuse removal
-  instead of claiming the tree was pruned; only a clean spare set reads "pruned beyond keep=8".
+  not the reclaim trigger. When releases alone breach the ceiling, the RED reason gives the
+  count of dirty spares beyond keep=8, the oldest spare's SHA prefix and age, and where to land
+  or discard its preserved patch before pruning. Only a clean spare set reads "pruned beyond
+  keep=8".
   An unreadable disk or size makes it UNKNOWN, never GREEN.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
