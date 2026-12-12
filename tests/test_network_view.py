@@ -765,6 +765,36 @@ def test_tcp_retrans_has_no_usual_without_three_complete_hours(tmp_path, monkeyp
     _write_reads(tmp_path, monkeypatch, _hourly_tcp_reads(now, [(1_000_000, 2_000)] * 2))
     assert ", no usual yet" in view.tcp_retrans_line(now)
 
+def test_tcp_retrans_names_a_client_coinciding_with_a_worse_hour(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    reads = _hourly_tcp_reads(now, [(100_000, 20_000)] + [(1_000_000, 100)] * 3)
+    for row in reads[-13:]:  # the newest (worse) hour only
+        row["clients"] = [{"name": "guest-laptop"}]
+    _write_reads(tmp_path, monkeypatch, reads)
+    line = view.tcp_retrans_line(now)
+    assert "worse than usual" in line
+    assert ", coinciding with guest-laptop present" in line
+
+
+def test_tcp_retrans_stays_bare_when_no_client_coincides(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    reads = _hourly_tcp_reads(now, [(100_000, 20_000)] + [(1_000_000, 100)] * 3)
+    for row in reads:  # present throughout: not an extra client for this hour
+        row["clients"] = [{"name": "guest-laptop"}]
+    _write_reads(tmp_path, monkeypatch, reads)
+    line = view.tcp_retrans_line(now)
+    assert "worse than usual" in line and "coinciding" not in line
+
+
+def test_tcp_retrans_stays_bare_on_a_calm_hour_with_a_new_client(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    reads = _hourly_tcp_reads(now, [(1_000_000, 2_000)] * 4)
+    for row in reads[-13:]:
+        row["clients"] = [{"name": "guest-laptop"}]
+    _write_reads(tmp_path, monkeypatch, reads)
+    line = view.tcp_retrans_line(now)
+    assert "about usual" in line and "coinciding" not in line
+
 
 def test_router_health_flags_the_self_limit(tmp_path, monkeypatch):
     now = 1_000_000.0

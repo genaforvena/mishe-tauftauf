@@ -225,9 +225,13 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   competing counters did not move with it: eth0 receive drops stayed at their usual
   ~355/hour, radio tx_fail/rx_crc steps were ordinary in both bands, tunnel byte volume
   was lower in the high hours than in the calm evening before, and the web probes were
-  faster then (median 365 ms, no failures) than in the calm hours (993 ms). That is one
-  episode, not a rule: the line stays a bare share until a second episode repeats the
-  coincidence, and the client is named here only as recorded in the router log.
+  faster then (median 365 ms, no failures) than in the calm hours (993 ms). On a `worse than
+  usual` hour the line now adds `coinciding with <name> present` when one recorded client name
+  appears in at least 80% of that hour's reads but in at most 20% of the reads in the six hours
+  before it: a coincidence recorded by the router, never a claim that the client caused the
+  retransmissions, and never on a calm hour. The brief recurrence at 04:48-04:53Z (two reads,
+  1.04% and 1.72%, with the same client present, and no other step over 0.5% since) is why the
+  wording is generic and threshold-based rather than naming that client or episode.
   The columns are matched by header name: the `Tcp:` header's own field is column 1, and a
   positional read once recorded `InSegs`/`OutSegs` as out/retransmissions. UNKNOWN with fewer than
   two reads in the hour, under 10 minutes of counters since a reboot or reset, or counters that did

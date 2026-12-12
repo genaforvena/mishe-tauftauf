@@ -1698,8 +1698,10 @@ def tcp_retrans_line(now=None):
     share_txt = f"{share:.0f}%" if share >= 1 else f"{share:.2g}%"
     ago = now - end["ts"]
     stale = "  STALE" if ago > STALE_ROUTER_S else ""
+    usuality = tcp_retrans_usuality(share, _hour_retrans_rates(reads, now))
+    coinciding = tcp_retrans_correlated_client(reads, start, end, usuality)
     return (f"{share_txt} of TCP segments sent in the last {span / 60:.0f} min were retransmissions "
-            f"({retrans} of {outs + retrans}){tcp_retrans_usuality(share, _hour_retrans_rates(reads, now))}; "
+            f"({retrans} of {outs + retrans}){usuality}{coinciding}; "
             f"read {ago:.0f} s ago{stale}")
 
 
@@ -1772,6 +1774,31 @@ def tcp_retrans_usuality(share, earlier):
     if share >= TCP_WORSE_RATIO * usual and share - usual >= TCP_WORSE_PP:
         return f", worse than usual (usual {usual:.2g}% over {len(known)} earlier hours)"
     return f", about usual ({usual:.2g}% over {len(known)} earlier hours)"
+
+def tcp_retrans_correlated_client(reads, start, end, usuality):
+    """Extra-client wording for a worse-than-usual retransmission hour, or "".
+
+    Only on a "worse than usual" hour: one client name present in at least 80% of the
+    shown span's reads but in at most 20% of the reads in the six hours before the
+    span. Client names are evidence recorded by the router, not a cause: this says
+    the high hour coincided with that client, never that it caused the retransmissions.
+    """
+    if "worse than usual" not in usuality:
+        return ""
+    span_reads = [r for r in reads if start["ts"] <= r["ts"] <= end["ts"]]
+    earlier_reads = [r for r in reads if end["ts"] - 6 * 3600 <= r["ts"] < start["ts"]]
+    if len(span_reads) < 3 or len(earlier_reads) < 3:
+        return ""
+    def present(rows_, name):
+        return sum(1 for r in rows_ if any(
+            isinstance(c, dict) and c.get("name") == name for c in (r.get("clients") or [])))
+    names = {c.get("name") for r in span_reads for c in (r.get("clients") or [])
+             if isinstance(c, dict) and c.get("name")}
+    for name in sorted(names):
+        in_span = present(span_reads, name)
+        if in_span / len(span_reads) >= 0.8 and present(earlier_reads, name) / len(earlier_reads) <= 0.2:
+            return f", coinciding with {name} present"
+    return ""
 
 
 def gateway_line(data):
