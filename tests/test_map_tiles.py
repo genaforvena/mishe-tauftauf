@@ -302,6 +302,21 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert "one room only" in frames[0] and "last usable:" in frames[0]
     assert "living-room 50 s" in frames[0] and "bedroom 3 h" in frames[0]
 
+def test_activity_line_marks_floor_luma_dim_from_mean_luma_without_flag():
+    # Live 2026-12-13 00:30Z: map-state.json written before the renderer learned
+    # the `dim` flag carries mean_luma 16.8 with no flag; the terminal view
+    # read the missing flag as "not dim" and printed a floor bucket as fresh
+    # stillness. Tiles now derive dim from mean_luma < DIM_LUMA as well.
+    rooms = {"living_room": {"last_usable_utc": "2026-11-13T23:48:00+00:00",
+                             "activity": 0.01, "mean_luma": 16.9},
+             "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00",
+                         "activity": 0.02, "mean_luma": 78.0}}
+    status = _model(_state(FRESH_ILYA, rooms=rooms))["status"]
+    living = [s for s in status if s.startswith("activity living")][0]
+    bedroom = [s for s in status if s.startswith("activity bedroom")][0]
+    assert "dim, motion unmeasurable" in living
+    assert "dim, motion unmeasurable" not in bedroom
+
 
 def test_camera_attempt_line_separates_latest_failure_from_last_usable_frame(tmp_path):
     import json

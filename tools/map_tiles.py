@@ -40,6 +40,7 @@ CHAR_PER_TILE = 2
 MAX_WIDTH = 100       # panes are 192 columns; the map never exceeds this
 STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
+DIM_LUMA = 20.0   # mirrors map_render.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismatch fails the check closed
 NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their curves about every 10 min
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
@@ -1151,7 +1152,10 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         if verdict is None:
             verdict = "" if age is None else (
                 " (fresh)" if age <= ACTIVITY_FRESH_S else " (stale)")
-        dim = " dim, motion unmeasurable" if a.get("dim") is True else ""
+        # dim from the renderer's flag, or from mean_luma when the state was written by older
+        # bytes that predate the flag (the terminal view must not read a floor bucket as still).
+        is_dim = a.get("dim") is True or (_num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)
+        dim = " dim, motion unmeasurable" if is_dim else ""
         act_lines.append("activity %-7s [%s] %s%s%s" % (
             "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict, dim))
     m["status"].extend(act_lines)
