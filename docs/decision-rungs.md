@@ -223,6 +223,14 @@ ordinary cells carry a gap stronger than the pooled number and path-count poolin
 The exact-count ordinary cells keep the same direction as the pooled ones (two paths: model 4/94 against rules
 10/74; three paths: 7/60 against 17/49), and the model's `ordinary` rows are larger commits than the rules'
 (mean 3.19 against 2.44 paths), which the strata now hold fixed rather than assume.
+Set against path popularity instead of path count (2026-12-13; script
+`SITE_HOME/work/system1-20261212-ordinary-paths/popularity.py`, artifact
+`SITE_HOME/artifacts/commit-risk-popularity-strata-20261213.txt`), the gap holds: stratifying by decile of the
+commit's summed per-path touch count crossed with the label gives z -2.48 on all labels (35 strata) and -2.54 on
+`ordinary` alone, against -2.00 label-only and -3.78 under the production path x label key on the same 2,333 rows.
+The direct per-commit exposure -- fix commits in the 72 h window touching one of its paths -- cannot be a
+stratifier: a row is followed exactly when that count is positive (0/2,011 followed at zero, 294/294 at one or
+more), so it carries no information beyond the outcome. Popularity does not remove the gap either.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
