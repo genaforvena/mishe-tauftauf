@@ -261,3 +261,19 @@ def test_transcribe_timeout_kills_the_whole_group_and_leaves_no_orphan(tmp_path,
         time.sleep(0.1)
     else:
         raise AssertionError("background child survived the timeout")
+
+
+def test_emit_trims_the_log_to_the_newest_whole_lines(tmp_path, monkeypatch):
+    import json
+    ah = load()
+    monkeypatch.setattr(ah, "AUDIO_KEEP_BYTES", 200)
+    site = tmp_path
+    path = ah.out_dir(site) / "audio.jsonl"
+    emitted = []
+    for i in range(40):
+        ah.emit(site, {"t": float(i), "status": "NO_SPEECH"})
+        emitted.append(len(json.dumps({"t": float(i), "status": "NO_SPEECH"}, sort_keys=True)) + 1)
+        # trimmed at 2x the bound: one row past it before the next emit trims again
+        assert path.stat().st_size < 2 * ah.AUDIO_KEEP_BYTES + emitted[-1]
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert 0 < len(rows) < 40 and rows[-1]["t"] == 39.0  # whole lines, newest kept

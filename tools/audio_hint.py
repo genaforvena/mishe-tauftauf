@@ -337,10 +337,44 @@ def window(args: argparse.Namespace) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+AUDIO_KEEP_BYTES = 32 << 20
+"""Retention for audio.jsonl: the newest 32 MiB, trimmed once the file reaches twice that.
+
+Nothing else prunes the log (one row per listen loop since 2026-11-07: 344k rows / 84 MB
+on 2026-12-13), while readers load it whole. 32 MiB is weeks of rows and far past every
+reader's need: the call watcher only acts on calls younger than 120 s, the activity report
+keeps hourly medians. Trimming at double the bound keeps the rewrite rare (one copy per
+32 MiB written) and the file bounded."""
+
+
+def trim(path: Path, keep: int | None = None) -> None:
+    """Keep the newest ``keep`` bytes of ``path`` (whole lines from the first kept line).
+
+    A reader may be mid-file: the file is replaced atomically, so a reader holding the old
+    inode finishes on the old content and the next open sees the trimmed file."""
+    keep = AUDIO_KEEP_BYTES if keep is None else keep
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return
+    if size < 2 * keep:
+        return
+    with path.open("rb") as fh:
+        fh.seek(size - keep)
+        data = fh.read()
+    first_end = data.find(b"\n")
+    data = data[first_end + 1:] if first_end >= 0 else data
+    tmp = path.with_name(path.name + ".trim")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 def emit(site: Path, row: dict) -> None:
     line = json.dumps(row, sort_keys=True)
-    with (out_dir(site) / "audio.jsonl").open("a") as fh:
+    path = out_dir(site) / "audio.jsonl"
+    with path.open("a") as fh:
         fh.write(line + "\n")
+    trim(path)
     print(line)
 
 

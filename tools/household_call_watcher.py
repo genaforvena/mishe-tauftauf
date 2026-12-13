@@ -161,12 +161,35 @@ def save_state(site: Path, state: dict) -> None:
     tmp.replace(p)
 
 
+TAIL_BYTES = 1 << 20
+"""Bytes of the newest audio rows a pass reads.
+
+The log only grows (audio_hint appends one row per listen loop, no retention):
+2026-12-13 it was 344k rows / 84 MB and a pass read every line to find the few
+new HINT rows. A call is only answerable while younger than CALL_MAX_AGE_S, so
+the newest rows are all a pass can act on; 1 MiB holds hours of rows at ~200
+bytes each, far past that bound even when another writer is mid-line."""
+
+
+def tail_lines(p: Path, limit: int | None = None) -> list[str]:
+    """The lines of the last ``limit`` bytes (default TAIL_BYTES); the first one is dropped unless it starts the file."""
+    limit = TAIL_BYTES if limit is None else limit
+    size = p.stat().st_size
+    with p.open("rb") as fh:
+        fh.seek(max(0, size - limit))
+        data = fh.read()
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if size > limit and lines:
+        lines = lines[1:]
+    return lines
+
+
 def rows(site: Path) -> list[dict]:
     p = site / WORK / AUDIO
     if not p.exists():
         return []
     out = []
-    for ln in ht.nonblank_lines(p.read_text(encoding="utf-8", errors="replace")):
+    for ln in ht.nonblank_lines("\n".join(tail_lines(p))):
         try:
             out.append(json.loads(ln))
         except ValueError:

@@ -216,3 +216,19 @@ def test_replay_skips_non_calls_and_counts_context(tmp_path, monkeypatch):
         json.dumps({"epoch": NOW - 20, "t": tau.hhmmss(NOW - 20), "text": "we were talking"}) + "\n",
         encoding="utf-8")
     assert cw.replay_text(site, "Миша, мы смотрим футбол.", now=NOW)[0]["context_rows"] == 1
+
+
+def test_rows_reads_only_the_tail_of_a_growing_log(tmp_path, monkeypatch):
+    site = _site(tmp_path)
+    old = [json.dumps({"status": "HINT", "t": 1.0, "text": "Миша, который час?"})]
+    _write_rows(site, [json.loads(old[0])])
+    newest = _hint(NOW - 5, "Миша, который час?")
+    path = site / resp.WORK / "audio.jsonl"
+    filler = "".join(json.dumps({"status": "NO_SPEECH", "t": float(i), "rms": 10.0}) + "\n" for i in range(20000))
+    path.write_text(filler + json.dumps(newest) + "\n")
+    monkeypatch.setattr(cw, "TAIL_BYTES", 4096)
+    got = cw.rows(site)
+    assert got[-1] == newest and len(got) < 20000
+    # a file smaller than the bound is read whole
+    monkeypatch.setattr(cw, "TAIL_BYTES", 1 << 20)
+    assert cw.rows(site)[0]["t"] == 0.0
