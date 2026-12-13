@@ -211,6 +211,14 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
             probe = None
     if not probe:
         raise failure
+    # The codex CLI is resolved by name against the caller's PATH (codex_review
+    # hashes ``shutil.which('codex')`` against the probe's CLI). A retry unit runs
+    # under the user manager, whose PATH lacks ``~/.local/bin``, so the reader
+    # was reported missing while the same probe still matched the installed CLI
+    # (measured 2026-12-13: "No such file or directory: '/home/mesh-home/codex'"
+    # on every retry, while /home/mesh-home/.local/bin/codex matched the probe).
+    # Name the installed CLI absolutely, the way the claude reader already does.
+    cli = shutil.which("codex") or str(Path.home() / ".local" / "bin" / "codex")
     from .codex_review import MAX_INPUT_CHARS, review as codex_review
     from .wall_patch import MAX_REVIEW_REQUEST_BYTES
     # Two independent ceilings: bytes for the 2 MB stdin transport, characters for
@@ -233,7 +241,7 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
         allow_incomplete = True
     answer = codex_review(request, probe_path=Path(probe), instruction_text=PATCH_INSTRUCTIONS,
                           max_input_bytes=MAX_REVIEW_REQUEST_BYTES,
-                          allow_incomplete_context=allow_incomplete)
+                          allow_incomplete_context=allow_incomplete, cli=cli)
     unknown = [row for row in answer.get("results", []) if row.get("verdict") == "unknown"]
     if unknown:
         raise RuntimeError(f"{failure}; codex fallback unknown: "
