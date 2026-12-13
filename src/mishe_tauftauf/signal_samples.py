@@ -58,8 +58,16 @@ def format_record(ts_ms: int, name: str, state: str, value: str, source: str) ->
 
 
 def append_samples(directory: Path, lines: list[str], *, max_segment_bytes: int = 4 << 20,
-                   keep_segments: int = 24, timeout_s: float = 10.0) -> int:
-    """Append a complete batch of formatted lines. Returns records written (0 for an empty batch)."""
+                   keep_segments: int = 24, timeout_s: float = 60.0) -> int:
+    """Append a complete batch of formatted lines. Returns records written (0 for an empty batch).
+
+    ``timeout_s`` is a bound on a hung child, not a latency budget: an append is
+    normally ~10 ms (p99 16 ms over 60 runs, 2026-12-13) but pays one fsync, and
+    under disk saturation the slice's write cap can queue it for seconds.  The
+    old 10 s bound fired 8 times since Dec 1 (memory-samples unit) while the
+    store stayed intact.  It sits under the producer unit's TimeoutStartSec=110
+    so a genuinely hung append still fails the unit with a named error.
+    """
     if not lines:
         return 0
     batch = "".join(lines)

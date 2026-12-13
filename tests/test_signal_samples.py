@@ -146,3 +146,24 @@ def test_empty_store_is_empty_result_not_error(tmp_path: Path) -> None:
 def test_missing_directory_is_unknown(tmp_path: Path) -> None:
     with pytest.raises(ss.SignalSampleUnknown):
         ss.read_samples(tmp_path / "absent")
+
+
+def test_hung_append_fails_bounded_as_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A child that never returns must end as a named UNKNOWN within timeout_s, not hang the unit.
+
+    A real process that sleeps far past the bound stands in for the binary: the
+    timeout path is the adapter's, and a short bound against the real binary
+    would race its ~10 ms run.  The default bound is 60 s (the producer unit's
+    TimeoutStartSec is 110 s); this passes its own small bound, so it checks the
+    path, not the length.
+    """
+    sleeper = tmp_path / "hang.sh"
+    sleeper.write_text("#!/bin/sh\nexec sleep 30\n")
+    sleeper.chmod(0o755)
+    monkeypatch.setenv("MISHE_SIGNAL_SAMPLE_BIN", str(sleeper))
+    with pytest.raises(ss.SignalSampleUnknown, match="append did not run"):
+        ss.append_samples(tmp_path / "samples",
+                          [ss.format_record(1_794_700_000_000, "a.b", "ok", "1", "s")],
+                          timeout_s=0.2, keep_segments=5)
+
+
