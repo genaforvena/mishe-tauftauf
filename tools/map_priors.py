@@ -128,7 +128,8 @@ def _room_series(rows, camera_room):
         # frames are the luma the producer kept: when every one is under
         # DARK_LUMA there was no usable frame, the same no-image reading the
         # explicit count gives. Live: 2026-12-12 21Z/22Z are the only two
-        # store hours ever written with luma_max < 4 and neither carries the key.
+        # store hours ever written with luma_max < 4 and neither carries the key;
+        # the next-lowest kept max is 4.67 (bedroom) and 15.33 (living room).
         if "dark_flat" not in cam and isinstance(cam.get("luma_max"), (int, float)) \
                 and cam["luma_max"] < DARK_LUMA:
             no_image = n_frames
