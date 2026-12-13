@@ -1905,6 +1905,52 @@ def test_a_failed_journal_read_is_no_pause_so_the_gap_stays_unknown(monkeypatch)
     assert view.containment_pause(1795536000, 1795540000) is None
 
 
+def _fresh_pause_state(monkeypatch, tmp_path):
+    """Point the pause cache at a temp file and forget every verdict."""
+    monkeypatch.setattr(view, "_PAUSE_FILE", tmp_path / "pause-cache.json")
+    view._pause_cache.clear()
+    view._pause_disk_loaded[0] = False
+
+
+def test_a_verified_pause_verdict_survives_a_cold_copy_without_re_reading_the_journal(monkeypatch, tmp_path):
+    journal = ("2026-11-24T16:14:04+00:00 mesh-home systemd[1116]: mishe-producer-network-probe.service - "
+               "Mishe producer network-probe was skipped because of an unmet condition check "
+               "(ConditionPathExists=!/var/lib/mishe-containment/tripped).")
+
+    class Run:
+        returncode = 0
+        stdout = journal
+
+    _fresh_pause_state(monkeypatch, tmp_path)
+    monkeypatch.setattr(view.subprocess, "run", lambda *args, **kwargs: Run())
+    a = view.nb.utc_epoch("2026-11-24T16:12:12Z")
+    b = view.nb.utc_epoch("2026-11-24T17:05:48Z")
+    start, _end = view.containment_pause(a, b)
+    assert view.hhmm(start) == "16:14"
+    # A cold copy (fresh in-memory cache, same file) must answer from disk and
+    # never call the journal again.
+    view._pause_cache.clear()
+    view._pause_disk_loaded[0] = False
+
+    def boom(*args, **kwargs):
+        raise AssertionError("journal re-read on a cold draw")
+
+    monkeypatch.setattr(view.subprocess, "run", boom)
+    start, _end = view.containment_pause(a, b)
+    assert view.hhmm(start) == "16:14"
+
+
+def test_a_failed_journal_read_is_not_persisted_as_a_pause_verdict(monkeypatch, tmp_path):
+    def boom(*args, **kwargs):
+        raise OSError("no journalctl")
+
+    _fresh_pause_state(monkeypatch, tmp_path)
+    monkeypatch.setattr(view.subprocess, "run", boom)
+    assert view.containment_pause(1795536000, 1795540000) is None
+    # Nothing verified, so nothing may be written for later copies to pin UNKNOWN.
+    assert not (tmp_path / "pause-cache.json").exists()
+
+
 def test_singbox_line_counts_only_stored_lines_in_the_last_hour(tmp_path):
     now = 1796814000  # 2026-12-09 11:00Z
     stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))

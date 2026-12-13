@@ -543,6 +543,40 @@ NETWORK_UNIT_PREFIX = "mishe-producer-network-"
 TRANSFER_REDRAW_MIN_S = 5  # a redraw inside this window of the last try reuses it, never a loop
 _transfer_attempted_at = [0.0]
 _pause_cache = {}
+_PAUSE_FILE = SITE / "network" / "pause-cache.json"
+_pause_disk_loaded = [False]
+
+
+def _pause_load():
+    """Load verdicts a previous copy verified from the journal, once per process.
+
+    Only verdicts stored by a *successful* journal read are ever written (see
+    containment_pause), so a verdict loaded here is as trustworthy as a fresh read:
+    a containment pause inside a closed [a, b] window is a historical fact, it does
+    not expire. A missing or malformed file is simply an empty cache.
+    """
+    if _pause_disk_loaded[0]:
+        return
+    _pause_disk_loaded[0] = True
+    try:
+        data = json.loads(_PAUSE_FILE.read_text())
+        for k, v in data.items():
+            a_s, b_s = k.split(",")
+            _pause_cache[(int(a_s), int(b_s))] = tuple(v) if v else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
+def _pause_store():
+    """Write the in-memory verdicts back, best-effort. A failed write loses only speed."""
+    try:
+        _PAUSE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _PAUSE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({f"{a},{b}": list(v) if v else None
+                                   for (a, b), v in _pause_cache.items()}))
+        tmp.replace(_PAUSE_FILE)
+    except OSError:
+        pass
 
 
 def containment_pause(a, b):
@@ -553,9 +587,11 @@ def containment_pause(a, b):
     timed-out read is None, so the gap stays plain UNKNOWN rather than being explained away.
     """
     key = (int(a), int(b))
+    _pause_load()
     if key in _pause_cache:
         return _pause_cache[key]
     found = None
+    verified = False
     try:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(a - 60))
         until = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(b + 60))
@@ -566,6 +602,7 @@ def containment_pause(a, b):
                               "--since", since, "--until", until, "--no-pager", "-o", "short-iso"],
                              capture_output=True, text=True, errors="replace", timeout=8)
         if run.returncode == 0:
+            verified = True
             for line in run.stdout.splitlines():
                 if CONTAINMENT_SKIP not in line or NETWORK_UNIT_PREFIX not in line:
                     continue
@@ -575,7 +612,11 @@ def containment_pause(a, b):
                 found = (stamp, stamp) if found is None else (found[0], stamp)
     except (OSError, subprocess.SubprocessError, ValueError):
         found = None
+    # Only a verdict the journal actually answered is persisted: a failed read
+    # returns None for this draw but must not pin UNKNOWN for every later copy.
     _pause_cache[key] = found
+    if verified:
+        _pause_store()
     return found
 
 
