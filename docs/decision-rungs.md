@@ -348,6 +348,15 @@ those. It agreed with the mind's final label on 8 of 19 rows against 3 for the o
 mind, 1 away). It also raised the confidence of several overrides: `routine` is now offered at 0.85-1.0 on
 rows a mind called `ordinary`, so those offers would clear 0.7 and be wrong with high confidence, which is
 what a threshold calibration needs to see. The artifacts are in `SITE_HOME/artifacts/commit-risk-*-20261212.json`.
+Split by criteria-text era on the live ledger (2026-12-13; script
+`SITE_HOME/work/system1-20261213-pairing-era/era_split.py`, artifact
+`SITE_HOME/artifacts/commit-risk-pairing-era-20261213.txt`), the pooled routine 3/13 and
+delivery-path 1/10 agreements are entirely the old text: all 93 old-text escalation rows are paired,
+and minds overrode 9 of 13 old `routine` offers and 5 of 10 old `delivery-path` offers to `ordinary`.
+Under the 2026-12-12 text, 8 rows are paired and none offered `routine` or `delivery-path` (ordinary
+4/5, dispatch-path 1/3), with 8 more unpaired. So the over-call has not recurred in paired rows, but
+there is no new-text routine/delivery pairing to confirm the fix either; the text change stays
+unproven on live rows, and no threshold move follows from it.
 How much of that over-call a rule could recover was read on 2026-12-12 over the 101 paired rows (script
 `SITE_HOME/work/system1-20261212-offer-cut/variants.py`, artifact
 `SITE_HOME/artifacts/commit-risk-offer-overcall-20261212.txt`). Of the 23 rows that offered `routine` or
