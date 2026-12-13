@@ -137,7 +137,11 @@ full wall; `mishe signal show NAME` prints one signal's stored reading).
 
 `mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
 state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet
-reads `UNKNOWN`; on a fresh site with no wakes it says so plainly.
+reads `UNKNOWN`; on a fresh site with no wakes it says so plainly (`no wakes recorded yet`).
+That is the complete answer there, not a missing command: the ledger only holds wakes that
+actually ran, and creating the first one means running a wake (a model call). A sandbox that
+forbids model calls cannot produce a past wake to show, so plan to read history only on a
+running plant. `mishe history` itself never starts a wake.
 
 
 `codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
@@ -306,7 +310,18 @@ last reading it acknowledged), so that role is owed a wake without anyone sendin
 a message. The first reading counts even when it is not OK: a failed read stores
 UNKNOWN and still moves the signal. A signal registered to wake on state only is
 an exception; it wakes its resolver only on an actionable reading (not OK, or a
-RED or UNKNOWN verdict). To create work by hand, for example:
+RED or UNKNOWN verdict).
+
+Two look-alike commands are easy to confuse here. `mishe due` is the scheduler's
+own timer pass: it expires silent signals and starts an owed role, then prints
+only the names of the signals it expired this pass — `[]` when it expired none.
+It does not list owed roles or unread mail, so an empty `[]` beside unread mail
+in `mishe view ROLE` is expected, not a contradiction. To see what a role has
+unseen, read `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`):
+its Unread mail count is the tape entries past that role's cursor, which is also
+the mail a wake for it would be handed. A role counts as owed when its inbox
+marker, a subscribed signal revision, or a due follow-up is newer than its
+cursor (`owed.check`). To create work by hand, for example:
 
 ```sh
 mishe wall dm --source docs --to genome --text "Please read the README and tell me what is unclear."

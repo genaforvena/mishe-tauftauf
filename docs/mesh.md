@@ -372,14 +372,17 @@ wake.
 
   Each line gives the start time, settlement state, yield result, trigger and detail. A wake
   with no settlement yet reads `UNKNOWN (no settlement recorded)`; that does not mean success.
-  On a fresh site with no wakes yet it says so plainly instead of failing. The entries come
-  from `SITE_HOME/decision-log/wake-gate.jsonl`, joined per wake by key. For captured engine
-  output, use the `wakes` window or `pane-logs/ROLE.log` when that operator log exists.
-  A read of the role's mail is logged separately in `decision-log/wake-mail.jsonl` as a
-  `mail-read` row (state `returned` or `failed`, with elapsed and CPU time). A read that
-  fails also leaves a pair of wake-gate rows, a start and an `unknown` end naming the raised
-  error, so `mishe history` shows that wake as UNKNOWN rather than claiming none ran; it
-  still reads only the wake-gate ledger and does not show the `mail-read` rows themselves.
+  On a fresh site with no wakes yet it says so plainly instead of failing — there is no past
+  wake to show until the first dispatch runs, and running one is a model call a sandbox may
+  forbid (see [getting started](getting-started.md)). `mishe history` never starts a wake.
+  The entries come from `SITE_HOME/decision-log/wake-gate.jsonl`, joined per wake by key.
+  For captured engine output, use the `wakes` window or `pane-logs/ROLE.log` when that
+  operator log exists. A read of the role's mail is logged separately in
+  `decision-log/wake-mail.jsonl` as a `mail-read` row (state `returned` or `failed`, with
+  elapsed and CPU time). A read that fails also leaves a pair of wake-gate rows, a start
+  and an `unknown` end naming the raised error, so `mishe history` shows that wake as
+  UNKNOWN rather than claiming none ran; it still reads only the wake-gate ledger and
+  does not show the `mail-read` rows themselves.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
   messages.
   - To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
