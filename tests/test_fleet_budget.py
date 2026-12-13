@@ -275,6 +275,19 @@ def test_a_sibling_pin_that_starts_our_units_is_a_carried_finding(tmp_path):
     copy = json.loads((sib / "engine" / "budget.json").read_text())
     assert "starts our mishe-* units" in copy["fleet"]["release_isolation"]
 
+def test_a_repaired_sibling_pin_stops_being_named(tmp_path):
+    # A finding is a reading of the pin now, not a record: once the sibling promotes a clean
+    # release the next mirror must drop it, or the copy keeps naming a fault that is gone.
+    repo, main, units, sib, _ = _world(tmp_path)
+    _colliding_release(sib)
+    assert "release isolation" in fleet_budget.publish(repo, main, units, now=NOW)["sib"]
+    clean = sib.parent / "clean"
+    (clean / "src" / "mishe_tauftauf").mkdir(parents=True)
+    (sib / "runtime" / "current").unlink()
+    (sib / "runtime" / "current").symlink_to(clean, target_is_directory=True)
+    assert fleet_budget.publish(repo, main, units, now=NOW + 300) == {"sib": "ok"}
+    assert "release_isolation" not in json.loads((sib / "engine" / "budget.json").read_text())["fleet"]
+
 
 def test_a_clean_sibling_pin_carries_no_finding(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path)
