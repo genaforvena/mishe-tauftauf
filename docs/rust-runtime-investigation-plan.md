@@ -3341,3 +3341,52 @@ exclusion); `tests/test_plant_view.py` 82 passed on HEAD `PYTHONPATH=src`;
 reviewer's remaining sites (`RENDERER_LINES`/`machine_syntax` bare `UNKNOWN`)
 classify rendered pane lines, not assistant blocks, and already exempt
 UNKNOWN lines as deliberate evidence — unchanged.
+
+### 10.166 The 08:33Z rust-measurement RED was a false positive on `examples/` (2026-12-13)
+
+The wake signal at 08:34Z read `RED installed Rust bytes do not match the
+release source: mishe-role-view: … source differs between install 5014c639
+and release dc356d20`. It was not drift.
+
+Cause: the pinned release's `_crate_pathspec` globbed every `.rs` file in a
+crate (`rust/<crate>/**/*.rs`), so the differential harnesses under
+`rust/mishe-records/examples/` (411adc0ff `lstrip`, 7a84844a2 `Lines`, both
+between install 5014c639 and pin dc356d209) counted as source the installed
+bytes lacked. Cargo compiles examples, benches and tests as separate targets
+never linked into the installed binary, so no compiled input had changed.
+Verified: `git diff 5014c639..dc356d209` over both crates' `src/`, manifests
+and `build.rs` is empty; only the two `examples/*.rs` files changed.
+`binary_provenance` with the fixed code returns `drift=[]` over all 8 crates
+against both the pin worktree and HEAD, digests unchanged.
+
+Fix already at HEAD: field-review 416da65d2 (08:35Z) narrows `_crate_pathspec`
+to `src/**/*.rs` + `src/*.rs` + manifests, with
+`test_binary_provenance_examples_change_is_not_drift` (passes on HEAD here;
+full file 66 passed). The live pin is still dc356d209, whose bundled checker
+uses the old broad glob — hence the 08:33:59Z hourly RED row (exit 2,
+`over=[]`, `disagree=[]`) while HEAD is clean. 06:31Z/07:32Z were
+`skipped`→UNKNOWN (IO pressure 11.74/30.35 over the 10 bar); 04:29Z/05:30Z
+were GREEN. So the false RED is one hourly sample; it clears when the pin
+passes 416da65d2 and the next run reads the narrowed code. No reinstall is
+needed or correct: the bytes were always built from current compiled inputs.
+
+Residual gap closed here: the narrowed pathspec dropped `rust-toolchain.toml`,
+which every crate carries pinning `channel = "1.97.0"` — a compiler bump
+alters the compiled bytes as surely as a `src/` edit. Added it to
+`SOURCE_NAMES` with `test_binary_provenance_toolchain_change_is_drift`; all
+per-crate files are byte-identical today (md5-verified), and `.cargo/config.toml`
+is root-level, so per-crate granularity remains right.
+
+Standing question: the role read stays the cheapest stable seam and stays
+closed — last GREEN samples (04:29Z/05:30Z) put the forced fold at
+~1.45/1.57 CPU-s (reader ~0.24 + `mishe-role-view` child ~1.2) vs the 5.0
+trigger, pair diagnostics closed. The 08:33Z fold numbers were not published
+(provenance RED short-circuits the summary); load 5.4–6.3, IO pressure the
+binding guard earlier. No seam reopens. Missing evidence: a post-416da65d2
+hourly sample on a quiet host — owned by the producer timer (~09:35Z next).
+
+What would change my mind: the pin passing 416da65d2 and the next sample still
+RED on drift, or a compiled-input diff the pathspec now misses (e.g. a bin/lib
+path or `include!`/`#[path]` file outside `src/` — none exist today; all 8
+crates use default `src/main.rs`, and role-view's only path dependency,
+`../mishe-records`, is already followed transitively).

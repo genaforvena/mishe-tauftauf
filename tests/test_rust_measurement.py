@@ -708,6 +708,19 @@ def test_binary_provenance_examples_change_is_not_drift(tmp_path):
     facts = mod.binary_provenance(home, repo)
     assert len(facts["drift"]) == 1 and "mishe-tape" in facts["drift"][0]
 
+def test_binary_provenance_toolchain_change_is_drift(tmp_path):
+    # A rust-toolchain.toml bump changes the compiler that built the bytes,
+    # so it must flag even with src/ untouched; the examples/ exemption must
+    # not swallow it (2026-12-13 follow-up to 416da65d2).
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    (repo / "rust" / "mishe-tape" / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "9.99.0"\n')
+    _commit(repo, "toolchain bump after the install")
+    facts = mod.binary_provenance(home, repo)
+    assert len(facts["drift"]) == 1 and "mishe-tape" in facts["drift"][0]
+
 def test_binary_provenance_covers_the_role_view_the_verified_read_execs(tmp_path):
     # Plan 10.141: the role-view fold is most of a verified role read, and it
     # was missing from the provenance map, so a drifted or broken role-view

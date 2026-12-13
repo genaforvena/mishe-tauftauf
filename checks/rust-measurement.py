@@ -106,8 +106,10 @@ CRATES = {
     "mishe-tape": "mishe-tape",
     "mishe-unit-paths": "mishe-unit-paths",
 }
-# Files whose change alters the compiled bytes or the dependency graph they fix.
-SOURCE_NAMES = ("Cargo.toml", "Cargo.lock", "build.rs")
+# Fingerprint: every per-crate rust-toolchain.toml currently pins the same
+# channel (md5-verified 2026-12-13), and .cargo/config.toml is root-level,
+# not per-crate, so per-crate SOURCE_NAMES is the right granularity here.
+SOURCE_NAMES = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml")
 # A crate's compiled bytes also change when a sibling it path-depends on changes:
 # role-view links ../mishe-records, so a records edit is role-view drift too.
 PATH_DEPENDENCY = re.compile(r'path\s*=\s*"(\.\./[^"]+)"')
