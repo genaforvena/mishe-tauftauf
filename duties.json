@@ -1473,7 +1473,7 @@
           "field-review"
         ]
       },
-      "covers": "expired open selects in the newest 2000 routing-ledger rows whose wake wrote no later row (a retry select, fallback or late outcome would explain them): wakes that died with no outcome, invisible to wake-waste/route-burn/wake-preselect-wait which key on outcome rows (2026-12-13: 96 of 100 expired selects); RED naming each wake with role/key/time, GREEN when none, UNKNOWN when ledger or routes unreadable; mirrors engine_router.unexplained_opens (own ceiling_s else site horizon, +120s grace)",
+      "covers": "expired open selects in the newest 2000 routing-ledger rows whose wake wrote no later row (a retry select, fallback or late outcome would explain them): wakes that died with no outcome, invisible to wake-waste/route-burn/wake-preselect-wait which key on outcome rows (2026-12-13: 96 of 100 expired selects); a select covered by a containment trip is explained (GREEN, named) rather than RED, while a select opened after the trip stays RED; RED naming each wake with role/key/time, GREEN when none, UNKNOWN when ledger or routes unreadable; mirrors engine_router.unexplained_opens (own ceiling_s else site horizon, +120s grace)",
       "replaces": []
     },
     {

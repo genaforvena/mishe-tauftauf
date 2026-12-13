@@ -90,20 +90,35 @@ def _tripped(state, at, reason="host filesystem probe unavailable"):
         json.dumps({"at": at, "reason": reason, "observation": {}}))
 
 
-def test_select_covered_by_a_trip_names_it_but_stays_red(tmp_path):
+def test_select_covered_by_a_trip_is_green_and_named(tmp_path):
     # 2026-12-13 live shape: the 02:05:21Z trip killed wakes whose selects opened
-    # 01:51:55-02:00:07Z. The select opens at 06:00, so a trip at 06:10 is inside
-    # its bound (horizon 3600 + grace) and explains it; the exit stays RED because
-    # the dispatch effect is still unknown.
+    # 01:51:55-02:00:07Z. The select opens at 02:00:07, so a trip at 02:05:21 is
+    # inside its bound (horizon 3600 + grace) and explains it: the wake was killed
+    # and could write no outcome row, so it is not an unexplained death.
     trip_at = 1797127521.2
     state = tmp_path / "containment"
     _tripped(state, trip_at)
     rows = [_select("killed", "2026-12-13T02:00:07Z")]
     code, line = check.evaluate(_site(tmp_path / "site", rows), trip_at + 4000,
                                containment_state=state)
-    assert code == 2 and "killed" in line
-    assert "killed by containment trip at 2026-12-13T02:05:21Z" in line
-    assert "host filesystem probe unavailable" in line
+    assert code == 0 and "GREEN" in line
+    assert "1 explained by a containment trip" in line
+    assert "killed by trip 2026-12-13T02:05:21Z" in line
+
+
+def test_trip_explains_only_the_selects_it_covers(tmp_path):
+    # One select inside the trip's window is explained; another opened after the
+    # trip is not, so the signal stays RED and names only the latter.
+    trip_at = 1797127521.2
+    state = tmp_path / "containment"
+    _tripped(state, trip_at)
+    rows = [
+        _select("killed", "2026-12-13T02:00:07Z"),
+        _select("after", "2026-12-13T03:30:00Z"),
+    ]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
+                               containment_state=state)
+    assert code == 2 and "after" in line and "killed by trip" not in line
 
 
 def test_trip_outside_the_select_window_is_not_named(tmp_path):

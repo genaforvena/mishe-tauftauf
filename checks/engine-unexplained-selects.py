@@ -15,10 +15,11 @@ own ``ceiling_s`` when present, else the site horizon, plus 120 s grace. Bounded
 the newest 2,000 ledger rows, the same tail the router scans: an expired select
 older than that tail is out of the observation window, not explained.
 When a containment trip on record happened while a reported select's attempt could
-still have been running, the line names that trip after the select: the host guard
-stopped the plant and SIGKILLed the wake, so no outcome row could ever appear. The
-annotation is evidence for a person disposing the signal; it never changes the exit
-code (2026-12-13: the 02:05:21Z trip explains all four reported wakes).
+still have been running, the trip explains it: the host guard stopped the plant and
+SIGKILLed the wake, so no outcome row could ever appear. An explained select is not
+counted RED (it still cannot be distinguished from one more wake killed in the same
+sweep, but the cause is known); the line names the trip and any unexplained selects
+(2026-12-13: the 02:05:21Z trip explains all four reported wakes).
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -74,8 +75,8 @@ def _trips(state: Path = CONTAINMENT_STATE) -> list:
     return trips
 
 
-def _trip_note(trips: list, opened_s: float, bound_s: float) -> str:
-    """The containment trip that explains this select, or '' when none does.
+def _trip_reason(trips: list, opened_s: float, bound_s: float) -> tuple[str, str]:
+    """(stamp, reason) for the containment trip that explains this select, or ('', '').
 
     A trip explains a select when it happened while that select's attempt could
     still have been running: after it opened and no later than its bound (the
@@ -84,9 +85,14 @@ def _trip_note(trips: list, opened_s: float, bound_s: float) -> str:
     """
     for at, reason in trips:
         if opened_s <= at <= opened_s + bound_s + GRACE_S + TRIP_SLACK_S:
-            return (f" (killed by containment trip at "
-                    f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}: {reason})")
-    return ""
+            return datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), reason
+    return "", ""
+
+
+def _trip_note(trips: list, opened_s: float, bound_s: float) -> str:
+    """The containment trip that explains this select as a parenthetical, or ''."""
+    stamp, reason = _trip_reason(trips, opened_s, bound_s)
+    return f" (killed by containment trip at {stamp}: {reason})" if stamp else ""
 
 
 def _num(value) -> bool:
@@ -143,19 +149,28 @@ def evaluate(home: Path, now_s: float, *,
             opens[(wake, event.get("key"))] = (at, event.get("ceiling_s"), event.get("role"))
         elif event.get("event") in ("outcome", "fallback"):
             opens.pop((wake, event.get("key")), None)
+    trips = _trips(containment_state)
     found = []
+    explained = []
     for (wake, key), (at, ceiling_s, role) in opens.items():
         bound = ceiling_s if _num(ceiling_s) and ceiling_s > 0 else horizon
         if now_s - at <= bound + GRACE_S:
             continue
         if latest_row_at.get(wake, at) > at:
             continue
+        stamp, reason = _trip_reason(trips, at, bound)
+        if stamp:
+            explained.append(f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
+                             f"role={role} wake={wake} by trip {stamp}")
+            continue
         found.append((at, role, key, wake, bound))
     found.sort(key=lambda row: row[0], reverse=True)
     if not found:
-        return GREEN, (f"engine-unexplained-selects: GREEN no expired open select "
-                       f"in the newest {TAIL_ROWS} ledger rows lacks a later wake row")
-    trips = _trips(containment_state)
+        line = (f"engine-unexplained-selects: GREEN no expired open select in the newest "
+                f"{TAIL_ROWS} ledger rows lacks a later wake row")
+        if explained:
+            line += f"; {len(explained)} explained by a containment trip: " + "; ".join(explained)
+        return GREEN, line
     shown = "; ".join(
         f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
         f"role={role} key={key} wake={wake}{_trip_note(trips, at, bound)}"
