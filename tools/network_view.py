@@ -3634,14 +3634,33 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 cut.append(src)
             if rows_left() <= max_rows:
                 break
-    # Whatever the ranks did not cover, drop from the middle: the head (the
-    # verdict) and the last rows (EXIT NODE, the closing note) stay.
+    # Whatever the ranks did not cover, drop from the middle-back: the head
+    # (the verdict) and the last rows (EXIT NODE, the closing note) stay, and
+    # SPEED/UPLOAD stay until everything else the middle can give is gone --
+    # live 2026-12-13 03:54Z the backward middle-drop ate SPEED, UPLOAD, the
+    # last probe line, the WI-FI block, OUTAGES and DOWN episodes, so the
+    # 80x24 pane showed neither speed nor Wi-Fi.
+    def _fallback_spare(r):
+        return (not r.strip() or r.startswith(
+            ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
+             "  WI-FI ", "  EXIT NODE", "  note: ")))
     while rows_left() > max_rows and len(groups) > 4:
         i = next((i for i in range(len(groups) - 2, 1, -1)
                   if groups[i][0].strip()
-                  and not groups[i][0].startswith("  EXIT NODE")
-                  and not groups[i][0].startswith("  note: ")),
+                  and not _fallback_spare(groups[i][0])),
                  None)
+        if i is None:
+            i = next((i for i in range(len(groups) - 2, 1, -1)
+                      if groups[i][0].strip()
+                      and groups[i][0].startswith(("  SPEED ", "  UPLOAD "))
+                      and (groups[i - 1][0].startswith("  UPLOAD ") if groups[i][0].startswith("  SPEED ") else True)),
+                     None)
+        if i is None:
+            i = next((i for i in range(len(groups) - 2, 1, -1)
+                      if groups[i][0].strip()
+                      and not groups[i][0].startswith("  EXIT NODE")
+                      and not groups[i][0].startswith("  note: ")),
+                     None)
         if i is None:
             break
         cut.append(groups[i][0])
@@ -3673,10 +3692,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # order (not frame order), or the front-most kept section -- SPEED,
         # near the top -- is dropped even though later groups rank lower.
         def spare(r):
-            # The header, the verdict, the Wi-Fi block, EXIT NODE and the
-            # closing note are the frame's contract; everything else goes.
+            # The header, the verdict, SPEED/UPLOAD, the Wi-Fi block,
+            # EXIT NODE and the closing note are the frame's contract;
+            # everything else goes first.
             return not r.strip() or r.startswith(
-                ("MISHE NETWORK", "  HOME INTERNET", "  WI-FI ", "  EXIT NODE", "  note: "))
+                ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
+                 "  WI-FI ", "  EXIT NODE", "  note: "))
         def _drop_for_note():
             for prefixes in _CUT_RANK:
                 for prefix in prefixes:
