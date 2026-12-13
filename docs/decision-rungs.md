@@ -510,7 +510,9 @@ for agreement. The fix-or-revert outcome on the 69 scored escalation rows that c
 followed (0.10), `routine` 2 of 11 (0.18), `dispatch-path` 2 of 9 (0.22), `delivery-path` 0 of 7.
 The `ordinary`+`dispatch-path` offers against the rest is a difference of -0.04 in followed rate
 (two-sided label-shuffled permutation p 0.70), and stratified by changed-path count the
-Mantel-Haenszel z is 0.94 (`rules.offer_strata` in the live report). The proxy is also a worse forecast
+Mantel-Haenszel z is 0.24 in the live report (`rules.offer_strata`, bucketed at eight paths
+and above) and 0.94 in the offline script above, which buckets at five — the same 69 rows,
+two bucketings, and neither separates the labels. The proxy is also a worse forecast
 of the offer than a constant: Brier 0.113 for the base rate against 0.302 for `1 - confidence`,
 0.220 for `1 -` the chosen probability and 0.123 for a leave-one-out per-offer constant. So the
 per-label split is a real agreement finding with no measured consequence yet, on a small

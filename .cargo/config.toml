@@ -2,13 +2,13 @@
 #
 # Root-filesystem writes from an in-tree `rust/<crate>/target` tripped
 # root-fs-stall on 2026-12-13 (witness DM: 201 MB written by example builds;
-# in-tree targets held 603 MB). Keep build output off the root LV:
-# MISHE_BUILD_CACHE wins, then the scratch mount when it is a writable
-# mountpoint, else the gitignored site cache — the same policy as
-# tools/delivery_check.py build_cache() and tools/install-rust-binaries.sh.
-# Those two pass an explicit --target-dir and therefore override this.
-# Cargo resolves relative paths in this file against the directory holding
-# .cargo/, i.e. the repo root, so the site-cache fallback lands in the
-# gitignored .mishe-tauftauf/ tree.
+# in-tree targets held 603 MB). Keep build output off the root LV: a bare
+# cargo build from any crate in this checkout uses the scratch default below.
+# This file has no fallback chain of its own — on a host without that mount a
+# bare build fails loudly here rather than recreating the in-tree dir. The
+# sanctioned paths (tools/delivery_check.py build_cache() and
+# tools/install-rust-binaries.sh) pass an explicit --target-dir and override
+# this; their policy is MISHE_BUILD_CACHE, then the scratch mount when it is a
+# writable mountpoint, else the gitignored site cache.
 [build]
 target-dir = "/mnt/mishe-scratch/mishe-cargo-target/default"
