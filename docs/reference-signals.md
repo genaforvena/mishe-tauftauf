@@ -31,7 +31,7 @@ The built-in signals are easy to misread from their names alone:
   writer is GREEN.
 - `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and
   distinct from a human hold) outlives its owner or a request is UNKNOWN. Otherwise it is GREEN.
-- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's stall measure for memory, PSI
+- `memory-samples` appends one store row per reading it can take, every three minutes: memory pressure (the kernel's Pressure Stall Information (PSI),
   avg10), anonymous memory (what programs hold for themselves, not reclaimable file cache), charged memory (page cache plus kernel slab, the kernel's
   own memory, from `/proc/meminfo`), the largest-resident process (its RSS in KiB, with `pid:<pid>:<name>` as the record's source, so a pressure spike
   can be attributed to who holds the memory) and the current and peak memory of the plant's tmux scope (the systemd group that holds the inner tmux
