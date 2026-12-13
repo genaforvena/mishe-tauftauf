@@ -34,16 +34,36 @@ def test_complete_below_threshold_interval_is_green():
     assert code == interval.OK
 
 
-@pytest.mark.parametrize("overrides", [
-    {"io_avg10": 15.5},
-    {"available_kb": 5 * 1024 * 1024},
-])
-def test_any_sample_at_a_trip_threshold_is_red(overrides):
+def test_a_sample_below_the_availability_limit_is_red():
     sample = rows()
-    sample[10].update(overrides)
+    sample[10].update({"available_kb": 5 * 1024 * 1024})
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED, line
 
+
+def test_one_io_burst_is_not_a_red_interval():
+    # 2026-12-12 evening: IO PSI avg10 over 15 in 30 samples, in runs of one to five
+    # (concurrent wake I/O across plants), held every 30-minute window RED under the
+    # per-sample rule while no window median exceeded 15.
+    sample = rows()
+    sample[10]["io_avg10"] = 28.0
+    code, _ = interval.judge(sample, 0, NOW)
+    assert code == interval.OK
+
+
+def test_sustained_io_above_fifteen_is_red():
+    code, line = interval.judge(rows(io_avg10=20.0), 0, NOW)
+    assert code == interval.RED and "median 20" in line, line
+
+
+def test_io_median_at_fifteen_is_green():
+    code, _ = interval.judge(rows(io_avg10=15.0), 0, NOW)
+    assert code == interval.OK
+
+
+def test_both_psi_medians_below_threshold_is_green():
+    code, _ = interval.judge(rows(io_avg10=15.0, mem_avg10=9.99), 0, NOW)
+    assert code == interval.OK
 
 def test_one_memory_psi_burst_is_not_a_red_interval():
     # 2026-12-12: a neighbour cgroup's ten-second reclaim burst (avg10 90) with 20 GB
@@ -59,7 +79,7 @@ def test_sustained_memory_psi_above_ten_is_red():
     assert code == interval.RED and "median 20" in line, line
 
 
-@pytest.mark.parametrize("overrides", [{"mem_avg10": 20.0}, {"io_avg10": 15.5}])
+@pytest.mark.parametrize("overrides", [{"mem_avg10": 20.0}, {"io_avg10": 20.0}])
 def test_a_psi_red_names_the_headroom_it_saw(overrides):
     # The tripwire's verdict already separates reclaim from exhaustion; the interval's
     # RED line must let a reader do the same without opening the retained samples.

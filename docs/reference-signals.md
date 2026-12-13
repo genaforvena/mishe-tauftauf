@@ -124,16 +124,22 @@ minutes, so a second reading judges a retained interval:
 the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
 (six hours kept) and is GREEN only when they cover 30 continuous minutes ending
 within five minutes of now, with no gap above five minutes, every sample
-`MemAvailable` at or above 6 GB and IO PSI `some avg10` at or below 15, and the
-window MEDIAN of memory PSI `some avg10` below 10. Memory PSI is judged on the
-median because one ten-second reclaim burst from a neighbour cgroup is not a
+`MemAvailable` at or above 6 GB, the window MEDIAN of IO PSI `some avg10` at
+or below 15, and the window MEDIAN of memory PSI `some avg10` below 10. Both
+PSI readings are judged on the median because one ten-second burst is not a
 30-minute stretch: over the six hours kept on 2026-12-12 evening memory PSI was
-at or above 10 in a third of the samples (nine bursts) while `MemAvailable` never
-fell below 17.5 GB, and it is uncorrelated with headroom or IO. A gap, a torn
+at or above 10 in a third of the samples (nine bursts) while `MemAvailable`
+never fell below 17.5 GB and it is uncorrelated with headroom or IO, and IO
+PSI was above 15 in 30 samples in runs of at most five (concurrent wake I/O
+across plants) while no window median exceeded 15; replaying that file, the
+per-sample IO rule left 26 GREEN windows of 148 where both-medians leaves 97,
+the rest RED on the memory median. `MemAvailable` keeps its per-sample limit:
+one sample below 6 GB is a host that is actually short. A gap, a torn
 line (not valid JSON, or a reading that is not a number, as a half-written or
 misquoted sample is), an unreadable reading or a missing or stale file is
-UNKNOWN, never GREEN; a sample at the `MemAvailable` or IO threshold is RED, as
-is a window whose median memory PSI is at or above 10. So a fresh GREEN
+UNKNOWN, never GREEN; a sample below the `MemAvailable` limit is RED, as
+is a window whose median IO PSI is above 15 or whose median memory PSI is at
+or above 10. So a fresh GREEN
 `host-load-headroom` with an UNKNOWN interval means the moment is quiet but the
 quiet stretch is not proven. Health resolves it too.
 

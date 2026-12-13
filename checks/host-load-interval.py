@@ -11,32 +11,36 @@ The interval is GREEN only when:
   * samples cover at least WINDOW_S of continuous time ending within STALE_S of now,
   * no two consecutive samples are further apart than MAX_GAP_S (a gap is missing
     evidence, not a quiet stretch),
-  * every sample has MemAvailable >= MIN_AVAILABLE_KB, IO PSI some avg10 <= MAX_IO_AVG10
-    and memory PSI some avg10 below MAX_MEM_AVG10 in the window median (a spike is not a stretch)
+  * every sample has MemAvailable >= MIN_AVAILABLE_KB, and the window medians of
+    IO PSI some avg10 and memory PSI some avg10 are at or below MAX_IO_AVG10 and
+    below MAX_MEM_AVG10 respectively (a spike is not a stretch)
 
 A missing field (an unreadable /proc reading at sample time) is UNKNOWN, never GREEN.
 A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
 
 The limits bite differently, and the retained series says so. Replayed over the
 six hours kept on 2026-12-12 evening, MemAvailable never fell below 17.4 GB
-(median 22) while memory PSI reached 10 in about a third of the samples, in nine
-separate bursts, and IO PSI exceeded 15 in about a fifth. Memory PSI is
-uncorrelated with headroom (Pearson -0.10) and with IO (0.01): it is a
-neighbour cgroup's reclaim under its own `MemoryHigh` (what
-`host-load-headroom` labels "pressure-only"), not host exhaustion. So a single
-memory-PSI sample is judged on the window median instead: one 10-second burst
-does not condemn a 30-minute stretch, sustained pressure does. IO and
-MemAvailable keep their per-sample limit. Replaying the file from each sample in
-turn, the per-sample rule gave 13 GREEN windows out of 148 (74 RED on memory
-PSI, 61 on IO); the median rule gives 31 GREEN (6 RED on memory, 111 on IO). The
-exact counts drift with the rolling file, so judge a fresh replay rather than
-trusting a number here. A memory-PSI RED still
-prints the median and the MemAvailable it saw, so a reader can tell reclaim from
-a memory-short host without opening the samples.
+(median 22), so it keeps its per-sample limit: one sample below 6 GB is a host
+that is actually short. The two PSI readings are bursts. Memory PSI reached
+10 in about a third of the samples, in separate bursts, and is uncorrelated
+with headroom (Pearson -0.12) and with IO (0.03): it is a neighbour cgroup's
+reclaim under its own `MemoryHigh` (what `host-load-headroom` labels
+"pressure-only"), not host exhaustion. IO PSI exceeded 15 in 30 samples, in
+17 runs of one to five samples (at most eight minutes), each naming concurrent
+wake I/O across plants; no 30-minute window's IO median exceeded 15 (max
+14.77). So both PSI readings are judged on the window median: one 10-second
+burst does not condemn a 30-minute stretch, sustained pressure does. Replaying
+the file from each sample in turn, IO per-sample with memory on the median
+gave 26 GREEN windows out of 148 (6 RED on memory, 116 on IO); judging both on
+the median gives 97 GREEN (51 RED on memory, none on IO — the memory median
+rule still bites). The exact counts drift with the rolling file, so judge a
+fresh replay rather than trusting a number here. A PSI RED still prints the
+median, the peak and the MemAvailable it saw, so a reader can tell reclaim
+from a memory-short host without opening the samples.
 
 Exit status:
   0  a complete below-threshold interval of WINDOW_S is retained
-  2  the interval contains a sample at or above a trip threshold
+  2  a sample is below the MemAvailable limit, or a PSI window median is at its trip threshold
   3  undecidable: file missing/stale, a gap, a torn or incomplete sample
 """
 from __future__ import annotations
@@ -112,9 +116,13 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
             return UNKNOWN, f"{stamp}: an unreadable /proc reading (available {available}, io {io}, mem {mem})"
         if available < MIN_AVAILABLE_KB:
             return RED, f"{stamp}: MemAvailable {available / 1048576:.1f} GB"
-        if io > MAX_IO_AVG10:
-            return RED, (f"{stamp}: IO PSI some avg10 {io} "
-                         f"(MemAvailable {available / 1048576:.1f} GB, pressure-only)")
+    median_io = statistics.median(row["io_avg10"] for row in window)
+    if median_io > MAX_IO_AVG10:
+        peak = max(window, key=lambda row: row["io_avg10"])
+        return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}: IO PSI some "
+                     f"avg10 median {median_io:g} in {WINDOW_S} s (peak {peak['io_avg10']} at "
+                     f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
+                     f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
     median_mem = statistics.median(row["mem_avg10"] for row in window)
     if median_mem >= MAX_MEM_AVG10:
         peak = max(window, key=lambda row: row["mem_avg10"])
@@ -124,7 +132,7 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
                      f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
     return OK, (f"{len(window)} samples over {newest - window[0]['at']:.0f} s, all below "
                 f"threshold (MemAvailable >= {MIN_AVAILABLE_KB // 1048576} GB, "
-                f"IO avg10 <= {MAX_IO_AVG10:g}, memory avg10 window median "
+                f"IO avg10 window median {median_io:g} <= {MAX_IO_AVG10:g}, memory avg10 window median "
                 f"{median_mem:g} < {MAX_MEM_AVG10:g})")
 
 
