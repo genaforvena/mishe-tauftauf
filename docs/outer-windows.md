@@ -1303,6 +1303,10 @@ house data, not a constant in the tool: `frame_label_tick.py` reads it from
 reads, so an address change is made in one place. When that file is missing,
 malformed or names no target for the room, the capture fails closed and is
 recorded as failed; it never falls back to a remembered address.
+Two spellings name the one living room, by sense. Camera frames, labels and
+`rooms.json` use `living room` (with the space); audio listener rows use
+`livingroom` (no space). Join rooms across the camera and audio senses by
+meaning, never by comparing the literal key.
 
 The floor plan (`SITE/senses/map/floorplan.json`, in the ignored site home, not in git) labels every value with where it
 came from. The file's own `provenance_kinds` key defines the five words:
