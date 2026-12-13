@@ -42,6 +42,7 @@ STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
 DIM_LUMA = 20.0   # mirrors map_render.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 DARK_LUMA = 4.0   # mirrors map_priors.DARK_LUMA / household_collector.BLIND_DARK_LUMA: no usable ok frame exists under it
+
 ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismatch fails the check closed
 NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their curves about every 10 min
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
@@ -111,6 +112,21 @@ CHARS = {
 
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _near_black_ok(row):
+    """True when an ok bedroom row carries no usable image: flagged dark_flat, or mean luma under DARK_LUMA.
+
+    dark_flat needs luma < DARK_LUMA AND stdev < 3, so a dawn frame at luma 2.3 with
+    stdev 3.06 flips the flag off while the room is still unreadable (live 2026-12-13
+    06:19Z). The map's own DARK_LUMA reading already says no usable ok frame exists
+    under 4; every "usable image" reader must apply it, or the attempt line says
+    5 min while the core camera line says 9 h for the same frame.
+    """
+    if row.get("dark_flat") is True:
+        return True
+    luma = row.get("mean_luma")
+    return _num(luma) and math.isfinite(float(luma)) and luma < DARK_LUMA
 
 
 def _tiles(m):
@@ -868,7 +884,7 @@ def camera_attempt_line(site, now):
     }.get(row.get("failure_stage"))
     if row.get("reason_code") == "mac_unreachable" and failure_stage:
         reason += " during " + failure_stage
-    if status == "ok" and row.get("dark_flat") is True:
+    if status == "ok" and _near_black_ok(row):
         result = "dark frame (not a usable image)"
     elif status == "ok":
         result = "image captured"
@@ -878,7 +894,7 @@ def camera_attempt_line(site, now):
         result = reason
     if age > CAMERA_ATTEMPT_FRESH_S:
         return "latest bedroom camera attempt %s ago: UNKNOWN (last result: %s)" % (age_text, result)
-    if status == "ok" and row.get("dark_flat") is not True:
+    if status == "ok" and not _near_black_ok(row):
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "ok":
         text = "latest bedroom camera attempt %s ago: dark frame (not a usable image)" % age_text
@@ -1035,7 +1051,7 @@ def _last_usable_bedroom_age(lines, before_idx, now):
             return None, False
         if candidate.get("room") != "bedroom":
             continue
-        if candidate.get("status") != "ok" or candidate.get("dark_flat") is True:
+        if candidate.get("status") != "ok" or _near_black_ok(candidate):
             continue
         stamp = candidate.get("captured_at_epoch_s")
         if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):

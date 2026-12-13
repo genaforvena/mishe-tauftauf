@@ -42,6 +42,7 @@ SETTLED_LUMA = 70.0
 SETTLED_MIN_S = 1800.0
 QUIET_BLOCK_MIN_S = 600.0
 NIGHT_MIN_S = 4 * 3600.0   # a dark run must be at least this long to count as the night
+DARK_LUMA = 4.0  # mirrors household_collector.BLIND_DARK_LUMA / map_tiles.DARK_LUMA: no usable ok frame under it; dark_flat also needs stdev < 3, so a luma-2.3 dawn frame otherwise feeds buckets and newest-frame stamps
 PROVISIONAL = "PROVISIONAL, NOT VALIDATED: compare with the household's own bed and wake times before use"
 
 
@@ -80,7 +81,8 @@ def load_frames(rows: list[dict]) -> dict[str, list[dict]]:
         if row.get("status") != "ok" or row.get("dark_flat") is True or row.get("room") not in by_room:
             continue
         if not isinstance(row.get("captured_at_epoch_s"), (int, float)) \
-                or not isinstance(row.get("mean_luma"), (int, float)) or not row.get("grid"):
+                or not isinstance(row.get("mean_luma"), (int, float)) or not row.get("grid") \
+                or row["mean_luma"] < DARK_LUMA:
             continue
         by_room[row["room"]].append(row)
     for frames in by_room.values():

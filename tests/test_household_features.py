@@ -162,3 +162,14 @@ def test_camera_features_exclude_dark_flat_ok_from_luma_and_motion_but_count_it(
     assert feat["dark_flat"] == 1
     assert feat["luma_mean"] == 81.0 and feat["luma_min"] == 80.0
     assert feat["motion"] == round(2 / 255, 5)
+
+def test_camera_features_count_near_black_ok_below_dark_luma_as_dark_flat():
+    # Live 2026-12-13 06:19Z: luma 2.29 with stdev 3.06 escapes dark_flat
+    # (which also needs stdev < 3) yet no usable frame exists under 4.
+    rows = [(0.0, {**sig(0, 80.0, [80, 80]), "dark_flat": False}),
+            (60.0, {**sig(60, 2.29, [0, 10]), "dark_flat": False}),
+            (120.0, {**sig(120, 82.0, [82, 82]), "dark_flat": False})]
+    feat = hf.camera_features(rows)["living room"]
+    assert feat["dark_flat"] == 1
+    assert feat["luma_mean"] == 81.0 and feat["luma_min"] == 80.0
+    assert feat["motion"] == round(2 / 255, 5)

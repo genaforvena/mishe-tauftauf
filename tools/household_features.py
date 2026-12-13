@@ -38,6 +38,7 @@ from pathlib import Path
 HOUR = 3600
 SOURCES = ("signatures", "phones", "audio")
 STORE_NAME = "house-hourly.jsonl"
+DARK_LUMA = 4.0  # mirrors household_collector.BLIND_DARK_LUMA / map_tiles.DARK_LUMA: no usable ok frame under it
 STATE_NAME = "house-hourly.state.json"
 
 
@@ -101,6 +102,16 @@ def quantile(values, q):
 
 
 def camera_features(rows):
+    def _usable_ok(r):
+        return r.get("status") == "ok" and r.get("dark_flat") is not True \
+            and finite(r.get("mean_luma")) and r["mean_luma"] >= DARK_LUMA
+
+    def _near_black_ok(r):
+        # dark_flat needs stdev < 3 too, so a luma-2.3 dawn frame with stdev 3.06
+        # escapes the flag while still unreadable (live 2026-12-13 06:19Z).
+        return r.get("status") == "ok" and (r.get("dark_flat") is True
+            or (finite(r.get("mean_luma")) and r["mean_luma"] < DARK_LUMA))
+
     by_room = {}
     for t, row in rows:
         room = row.get("room")
@@ -109,10 +120,10 @@ def camera_features(rows):
     out = {}
     for room, items in by_room.items():
         items.sort(key=lambda x: x[0])
-        ok = [(t, r) for t, r in items if r.get("status") == "ok" and r.get("dark_flat") is not True and finite(r.get("mean_luma"))]
+        ok = [(t, r) for t, r in items if _usable_ok(r)]
         feat = {"n": len(items), "blind": sum(1 for _, r in items if r.get("status") == "blind"),
                 "unavailable": sum(1 for _, r in items if r.get("status") == "unavailable"),
-                "dark_flat": sum(1 for _, r in items if r.get("dark_flat") is True and r.get("status") == "ok")}
+                "dark_flat": sum(1 for _, r in items if _near_black_ok(r))}
         if ok:
             lumas = [r["mean_luma"] for _, r in ok]
             feat.update(luma_mean=round(statistics.fmean(lumas), 2), luma_min=min(lumas), luma_max=max(lumas))

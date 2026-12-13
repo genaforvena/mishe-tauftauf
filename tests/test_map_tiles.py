@@ -494,6 +494,28 @@ def test_camera_attempt_line_dark_ok_frame_is_not_an_image_captured(tmp_path):
     assert line == ("latest bedroom camera attempt 2 min ago: dark frame (not a usable image) "
                     "for 2 min; last usable image 60 min ago"), line
 
+def test_camera_attempt_line_near_black_ok_frame_is_not_a_usable_image(tmp_path):
+    # Live 2026-12-13 06:19Z: a bedroom dawn frame at mean luma 2.29 with grid
+    # stdev 3.06 failed dark_flat (which also needs stdev < 3) and read ok, so
+    # the attempt line said "image captured" and "last usable image 5 min ago"
+    # while the core camera line said bedroom last usable 9 h ago. No usable ok
+    # frame exists under DARK_LUMA (4.0); the flag alone is not the gate.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 80.0,
+         "captured_at_epoch_s": now.timestamp() - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 2.29,
+         "captured_at_epoch_s": now.timestamp() - 300},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "image captured" not in line, line
+    assert "dark frame (not a usable image)" in line, line
+    assert "last usable image 60 min ago" in line, line
+
 def test_camera_attempt_line_stale_dark_frame_is_not_a_success(tmp_path):
     import json
     now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)

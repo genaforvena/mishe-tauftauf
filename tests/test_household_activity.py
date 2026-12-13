@@ -319,6 +319,17 @@ def test_dark_flat_ok_frames_are_never_usable_activity():
     assert "bedroom" not in report["rooms"]
     assert report["newest_frame_by_room"]["bedroom"] is None
 
+def test_near_black_ok_frames_below_dark_luma_are_never_usable_activity():
+    # Live 2026-12-13 06:19Z: bedroom dawn frame luma 2.29, stdev 3.06, so
+    # dark_flat (luma < 4 AND stdev < 3) was False and the frame fed buckets
+    # and the newest-frame stamp while the map read no usable image under 4.
+    rows = _frames("bedroom", T0, T0 + 600, lambda t: 2.29, moving_at=lambda t: False)
+    assert all(r.get("dark_flat") is not True for r in rows)
+    assert ha.load_frames(rows) == {"living room": [], "bedroom": []}
+    report = ha.build(_frames("living room", T0, T0 + 300, lambda t: 40, moving_at=lambda t: False) + rows, [], now=float(T0 + 600))
+    assert "bedroom" not in report["rooms"]
+    assert report["newest_frame_by_room"]["bedroom"] is None
+
 def test_dim_frames_never_certify_quiet_or_settled():
     # Retained bedroom dim mode (luma ~5, not dark_flat): pair change p99 2.6, so QUIET
     # held tautologically. A still dim stretch must not become settled/quiet evidence,

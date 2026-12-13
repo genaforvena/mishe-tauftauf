@@ -657,14 +657,18 @@ failed router sample, a malformed router row, or an unresolved address adds no
 Wi-Fi claim.
 
 A failed attempt also names `last usable image <age> ago` from the newest
-bedroom `ok`, non-`dark_flat` row in that same tail, so the outage length is
-readable on the attempt line itself; when that row is absent or unreadable the
-clause is omitted, never guessed. A blind attempt names the same clause
-(`frame marked blind for <age>; last usable image …`): a `dark_flat` frame
-inside the run that later confirms blind was never a usable image, so it cannot
-reset that age. When the blind run or the last usable row sits older than the
-bounded tail the attempt line reads, the age carries a `>` prefix: it is a
-lower bound measured from the tail's oldest row, never a shrunk exact age.
+bedroom `ok` row in that same tail that is neither `dark_flat` nor below the
+dark luma (mean luma under 4), so the outage length is readable on the attempt
+line itself; when that row is absent or unreadable the clause is omitted, never
+guessed. A blind attempt names the same clause (`frame marked blind for <age>;
+last usable image …`): a near-black frame inside the run that later confirms
+blind was never a usable image, so it cannot reset that age. `dark_flat` alone
+is not the gate — it also needs grid stdev under 3, so a dawn frame at luma 2.3
+with stdev 3.06 escapes the flag while still unreadable (live 2026-12-13
+06:19Z); the luma floor is applied everywhere a usable image is claimed.
+When the blind run or the last usable row sits older than the bounded tail the
+attempt line reads, the age carries a `>` prefix: it is a lower bound measured
+from the tail's oldest row, never a shrunk exact age.
 
 An attempt older than 900 seconds reads `UNKNOWN` with the last result named
 in parentheses, because an old success is not a current observation.
