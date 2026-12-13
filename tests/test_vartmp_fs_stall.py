@@ -76,3 +76,22 @@ def test_fully_tagged_stalls_carry_no_attribution_suffix():
     own = {"source": "/home/mesh-home/mishe-tauftauf/.mishe-tauftauf"}
     lines = mod.evaluate([row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04, **own)], NOW)[1]
     assert "untagged" not in lines[0]
+
+
+def test_stall_coinciding_with_scratch_stall_is_named_shared_disk():
+    # 2026-12-13 02:05:39: vartmp 6.82 s and scratch 6.82 s in the same second on nvme1n1p1.
+    records = [row(),
+               row(at=NOW - 60, event="slow", total=6.82, fsync=4.62, unlink=2.20, psi_io=61.4),
+               {"dir": "scratch", "at": NOW - 60.1, "event": "slow", "total": 6.82, "fsync": 4.62}]
+    code, lines = mod.evaluate(records, NOW)
+    assert code == 2
+    assert "1/1 coincide with a scratch stall (shared disk, not /var/tmp-local)" in lines[0]
+
+
+def test_stall_without_a_matching_scratch_stall_keeps_the_local_verdict():
+    records = [row(),
+               row(at=NOW - 60, event="slow", total=6.33, fsync=6.04),
+               {"dir": "scratch", "at": NOW - 600, "event": "slow", "total": 5.5, "fsync": 5.5}]
+    code, lines = mod.evaluate(records, NOW)
+    assert code == 2
+    assert "coincide" not in lines[0]

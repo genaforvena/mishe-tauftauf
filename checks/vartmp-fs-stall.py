@@ -19,6 +19,13 @@ the line says how many reports are untagged and the worst tagged one: on
 (nginx2root's copy) and only one episode from this plant's own probe. Untagged
 rows still time the same /var/tmp device, so they still count toward RED.
 
+The probe also times /mnt/mishe-scratch, and that directory is the same nvme1n1p1
+partition as /var/tmp. A stall both directories see in the same second is the shared
+disk waiting, not a /var/tmp-local cliff, so the verdict names how many reports
+matched a scratch stall. It stays RED either way: the containment guard probes
+/var/tmp and trips on the wait whatever queued it (2026-12-13: 4-6 s stalls with
+io_psi 43-61 while swap direct-reclaim counters climbed).
+
 Exit status:
   0  fresh /var/tmp probe history has no >=5 s sample in 24 h
   2  a /var/tmp probe took >=5 s in 24 h
@@ -43,6 +50,10 @@ STALE_S = 300.0
 STALL_S = 5.0
 OPS = ("create", "write", "fsync", "unlink")
 """Probe phases, in the order the probe runs them. 'op' is the one that took the most time."""
+PEER = "scratch"
+"""The other probe directory on the same disk; its stalls corroborate a shared-disk wait."""
+PEER_DELTA_S = 2.0
+"""Matches EPISODE_CLUSTER_S: one host-wide cliff reports within milliseconds from both probes."""
 
 
 def dominant_op(record: dict) -> tuple[str, float]:
@@ -78,6 +89,9 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     io = worst.get("psi_io")
     io_detail = f", io_psi {io:.2f}" if isinstance(io, (int, float)) else ""
     same_op = sum(1 for r in stalls if dominant_op(r)[0] == op)
+    peers = [r for r in records if r.get("dir") == PEER and r.get("event") == "slow"
+             and isinstance(r.get("at"), (int, float)) and now - r["at"] <= WINDOW_S]
+    shared = sum(1 for r in stalls if any(abs(r["at"] - p["at"]) <= PEER_DELTA_S for p in peers))
     untagged = sum(1 for r in stalls if not r.get("source"))
     tagged_worst = max((r for r in stalls if r.get("source")), key=lambda r: r.get("total") or 0, default=None)
     attribution = ""
@@ -85,6 +99,8 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
         attribution = f"; {untagged}/{len(stalls)} untagged (a pre-stamp probe script)"
         if tagged_worst is not None:
             attribution += f", worst tagged {tagged_worst['total']:g}s"
+    if shared:
+        attribution += f"; {shared}/{len(stalls)} coincide with a {PEER} stall (shared disk, not /var/tmp-local)"
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
                f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"]
@@ -97,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     paths = [Path(args.live_log), Path(args.home) / "operator" / "dual-probe.jsonl"]
     records = stall.load(paths, source=os.path.realpath(args.home), target=TARGET)
+    records += stall.load(paths, source=os.path.realpath(args.home), target=PEER)
     code, lines = evaluate(records, time.time())
     print({0: "OK", 2: "FAIL", 3: "UNKNOWN"}[code] + ": " + "; ".join(lines))
     return code
