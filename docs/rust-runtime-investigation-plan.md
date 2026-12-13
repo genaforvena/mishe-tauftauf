@@ -3390,3 +3390,41 @@ RED on drift, or a compiled-input diff the pathspec now misses (e.g. a bin/lib
 path or `include!`/`#[path]` file outside `src/` — none exist today; all 8
 crates use default `src/main.rs`, and role-view's only path dependency,
 `../mishe-records`, is already followed transitively).
+
+### 10.167 The `Lines` scan already beats memchr; the pathspec closure is verified (2026-12-13)
+
+Standing question: which seam is the most stable and costly by measured
+profile? A callgrind profile of the full verified role read (installed
+`mishe-role-view` 66af00aa, live tape 285 MB, genome, snapshot store and
+records from `/mnt/mishe-scratch/rust-plan-verify-20261213`) answered which:
+`Pass::entry` is 61.0% inclusive of the read and `pytxt::Lines::next` is
+40.5% of that total (3.61 G of 8.90 G instructions), the largest single
+cost. The store lookup is 11.5%, `addressed` 6.1%, framing 3.3%.
+
+The obvious cut -- scan the line with `memchr` instead of the byte loop --
+is refuted by measurement. `Lines::next` was rewritten to find candidate
+bytes with `memchr` passes (a `\n` search first, the rarer separators only
+when needed), keeping the exact boundary rules:
+
+- Unit test `lines_matches_python_splitlines` (16 boundary shapes) passes,
+  and all 10 A/B runs printed one identical output sha256, so the view is
+  byte-identical.
+- Callgrind inclusive: `Lines::next` 3.61 G -> 5.78 G instructions (+60%),
+  `Pass::entry` 61.0% -> 68.8% of the read. memchr itself is 5.56 G inside
+  Lines: on short lines the per-call AVX2 setup costs more than the byte
+  loop it replaces.
+- Interleaved wall-clock A/B on the same snapshot (6 pairs): OLD user
+  0.73-0.78 s, NEW 0.87-1.12 s; sys unchanged. The rewrite is slower, not
+  just instruction-heavier.
+
+Decision: reverted, no commit. The remaining Lines cost is the sequential
+boundary scan itself, which is already branch-predictable on `\n`-only
+bodies; no cheaper exact formulation was found. What would reopen it: a
+body set with long lines, where the vector scan could amortise, measured
+against this same snapshot.
+
+Also verified this wake (the pathspec question 10.166 left open): no
+`include_str!`/`include_bytes!`/`include!` exists anywhere under `rust/`,
+no non-`.rs` file lives under any `rust/*/src/`, and all 8 crates use the
+default `src/main.rs`, so the narrowed pathspec covers every compiled
+input today.
