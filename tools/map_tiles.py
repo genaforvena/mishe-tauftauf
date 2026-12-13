@@ -867,7 +867,9 @@ def camera_attempt_line(site, now):
     }.get(row.get("failure_stage"))
     if row.get("reason_code") == "mac_unreachable" and failure_stage:
         reason += " during " + failure_stage
-    if status == "ok":
+    if status == "ok" and row.get("dark_flat") is True:
+        result = "dark frame (not a usable image)"
+    elif status == "ok":
         result = "image captured"
     elif status == "blind":
         result = "frame marked blind"
@@ -875,8 +877,14 @@ def camera_attempt_line(site, now):
         result = reason
     if age > CAMERA_ATTEMPT_FRESH_S:
         return "latest bedroom camera attempt %s ago: UNKNOWN (last result: %s)" % (age_text, result)
-    if status == "ok":
+    if status == "ok" and row.get("dark_flat") is not True:
         return "latest bedroom camera attempt %s ago: image captured" % age_text
+    if status == "ok":
+        text = "latest bedroom camera attempt %s ago: dark frame (not a usable image)" % age_text
+        run_age, run_truncated = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
+        if run_age is not None:
+            text += " for %s%s" % (">" if run_truncated else "", _age_text(run_age))
+        return text + _last_usable_clause(lines, row_idx, now)
     if status == "blind":
         text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
         run_age, run_truncated = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
@@ -913,6 +921,24 @@ def camera_attempt_line(site, now):
     if last_usable is not None:
         result += "; last usable image %s%s ago" % (">" if _usable_truncated else "", _age_text(last_usable))
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
+
+def _last_usable_clause(lines, row_idx, now):
+    """`; last usable image <age> ago` from the bounded tail, or '' when unknown.
+
+    Shared by the blind and dark-frame attempt lines: a dark_flat row is never
+    a usable image, so neither line may let it reset the age. A truncated walk
+    (no usable row inside the tail) is a lower bound measured from the tail's
+    oldest row, printed with '>'; an unreadable record omits the clause.
+    """
+    last_usable, usable_truncated = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
+    if last_usable is not None:
+        return "; last usable image %s%s ago" % (">" if usable_truncated else "", _age_text(last_usable))
+    if usable_truncated:
+        oldest = _tail_oldest_stamp(lines)
+        if oldest is not None:
+            return "; last usable image >%s ago" % _age_text(now.timestamp() - oldest)
+    return ""
+
 
 def _blind_run_age(lines, before_idx, now):
     """(age, truncated) of the trailing dark_flat bedroom run ending at before_idx-1.

@@ -384,6 +384,34 @@ def test_camera_attempt_line_blind_names_last_non_dark_usable(tmp_path):
         "latest bedroom camera attempt 60 s ago: frame marked blind for 10 min; last usable image 90 min ago")
 
 
+def test_camera_attempt_line_dark_ok_frame_is_not_an_image_captured(tmp_path):
+    # Live 2026-12-13 02:16Z: four bedroom frames were recorded status ok with
+    # mean luma 0.0-0.54 (dark_flat) before the run was long enough to be
+    # declared blind. The supply line counts them as lost and the last-usable
+    # walk skips them, so the attempt line must not call them a captured image.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": now.timestamp() - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 120},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert line == ("latest bedroom camera attempt 2 min ago: dark frame (not a usable image) "
+                    "for 2 min; last usable image 60 min ago"), line
+
+def test_camera_attempt_line_stale_dark_frame_is_not_a_success(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"room": "bedroom", "status": "ok", "dark_flat": True,
+                              "captured_at_epoch_s": now.timestamp() - 8 * 3600}) + "\n")
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt 8 h ago: UNKNOWN (last result: dark frame (not a usable image))")
+
 def test_camera_attempt_line_blind_run_stops_at_gap_and_at_usable_row(tmp_path):
     # A gap larger than twice the run median breaks continuity (decide_blind):
     # older dark rows before the gap must not inflate the stated blind duration.

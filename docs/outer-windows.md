@@ -596,9 +596,13 @@ the attempt line says how the newest capture attempt ended. It reads only a boun
 tail of the derived `signatures.jsonl` status log — never frame grids or camera content —
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Within the
 900-second freshness window it prints the attempt's age and result: `image captured` for a
-success, `frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
+success, `dark frame (not a usable image)` for a frame that was captured but is near-black
+and flat (the producer still records it `ok` until the run is long enough to be declared
+blind, so calling it a capture would contradict the supply line and the last-usable age),
+`frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
 as `Mac connection unavailable` for a failure; raw log text like addresses or paths never
-reaches the pane. The retained failure row names the stage and the exit (or timeout), with
+reaches the pane. A dark frame names its run age and `last usable image` exactly as a blind
+one does. The retained failure row names the stage and the exit (or timeout), with
 the host address where the stage reached it (`scp exited 255 to ilya@192.168.8.214` at
 upload, but a bare `ssh exited 255` when the capture command never connected): the attempt
 line reads that host address for its Wi-Fi/ARP clause, so the host stays while the full
