@@ -96,6 +96,24 @@ def test_stall_without_a_matching_scratch_stall_keeps_the_local_verdict():
     assert code == 2
     assert "coincide" not in lines[0]
 
+def test_short_scratch_slow_probe_does_not_make_the_shared_disk_verdict():
+    # The probe logs "slow" at >=0.3s, so a 0.3s scratch blip overlapping a 6s
+    # /var/tmp stall must not read as definitively shared-disk; a >=1s overlap
+    # with a sub-stall scratch probe is partial corroboration only.
+    blip = [row(),
+            row(at=NOW - 60, event="slow", total=6.33, fsync=6.04),
+            {"dir": "scratch", "at": NOW - 60, "event": "slow", "total": 0.3, "fsync": 0.3}]
+    code, lines = mod.evaluate(blip, NOW)
+    assert code == 2
+    assert "coincide" not in lines[0] and "partial corroboration" not in lines[0]
+    shorter = [row(),
+               row(at=NOW - 60, event="slow", total=6.33, fsync=6.04),
+               {"dir": "scratch", "at": NOW - 59, "event": "slow", "total": 2.0, "fsync": 2.0}]
+    code, lines = mod.evaluate(shorter, NOW)
+    assert code == 2
+    assert "coincide with a scratch stall (shared disk" not in lines[0]
+    assert "1/1 overlap a shorter scratch slow probe (>=1s, below a full stall: partial corroboration only)" in lines[0]
+
 
 def swap(at, **kw):
     return {"event": "swap", "at": at, "pswpout": 1000, "pswpin": 500, **kw}

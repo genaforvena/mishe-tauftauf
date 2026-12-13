@@ -20,9 +20,11 @@ the line says how many reports are untagged and the worst tagged one: on
 rows still time the same /var/tmp device, so they still count toward RED.
 
 The probe also times /mnt/mishe-scratch, and that directory is the same nvme1n1p1
-partition as /var/tmp. A stall both directories see in the same second is the shared
-disk waiting, not a /var/tmp-local cliff, so the verdict names how many reports
-matched a scratch stall. It stays RED either way: the containment guard probes
+partition as /var/tmp. Coincidence is tiered by the peer interval, not its start:
+a scratch probe of stall length (>=5 s) overlapping a /var/tmp stall is the shared
+disk waiting; a shorter scratch slow probe (the log marks any probe >=0.3 s "slow")
+overlapping by >=1 s is partial corroboration only, and a 0.3 s scratch blip near
+a 6 s /var/tmp stall says nothing. It stays RED either way: the containment guard probes
 /var/tmp and trips on the wait whatever queued it (2026-12-13: 4-6 s stalls with
 io_psi 43-61 while swap direct-reclaim counters climbed).
 
@@ -98,9 +100,16 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     io = worst.get("psi_io")
     io_detail = f", io_psi {io:.2f}" if isinstance(io, (int, float)) else ""
     same_op = sum(1 for r in stalls if dominant_op(r)[0] == op)
+    def overlap(a: dict, b: dict) -> float:
+        lo = max(a["at"], b["at"])
+        hi = min(a["at"] + (a.get("total") or 0), b["at"] + (b.get("total") or 0))
+        return max(0.0, hi - lo)
     peers = [r for r in records if r.get("dir") == PEER and r.get("event") == "slow"
              and isinstance(r.get("at"), (int, float)) and now - r["at"] <= WINDOW_S]
-    shared = sum(1 for r in stalls if any(abs(r["at"] - p["at"]) <= PEER_DELTA_S for p in peers))
+    peers_full = [p for p in peers if (p.get("total") or 0) >= STALL_S]
+    shared = sum(1 for r in stalls if any(overlap(r, p) > 0 for p in peers_full))
+    partial = sum(1 for r in stalls if not any(overlap(r, p) > 0 for p in peers_full)
+                  and any(overlap(r, p) >= 1.0 for p in peers))
     untagged = sum(1 for r in stalls if not r.get("source"))
     tagged_worst = max((r for r in stalls if r.get("source")), key=lambda r: r.get("total") or 0, default=None)
     attribution = ""
@@ -110,6 +119,9 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
             attribution += f", worst tagged {tagged_worst['total']:g}s"
     if shared:
         attribution += f"; {shared}/{len(stalls)} coincide with a {PEER} stall (shared disk, not /var/tmp-local)"
+    if partial:
+        attribution += (f"; {partial}/{len(stalls)} overlap a shorter {PEER} slow probe (>=1s, "
+                        "below a full stall: partial corroboration only)")
     swap = stall.stall_span_swap(
         sorted((r for r in records if r.get("event") == "swap"
                 and isinstance(r.get("at"), (int, float)) and r["at"] <= now),

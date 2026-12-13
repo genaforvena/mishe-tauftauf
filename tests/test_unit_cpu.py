@@ -185,3 +185,20 @@ def test_snapshot_reads_every_unit_and_drops_only_unreadable_ones(tmp_path: Path
     assert units == {name: 100 + index for index, name in enumerate(names)}
     assert sorted(reads) == sorted([*names, "broken.service", "faulty.service"]), \
         "each unit read once, non-units never"
+
+def test_snapshot_is_none_when_every_listed_unit_fails_to_decode(tmp_path: Path) -> None:
+    # A whole-batch decoder failure returns all-None; converting that to an empty
+    # unit map would let an unchanged root counter reconcile to verified idle on
+    # attribution that was never measured. The snapshot must fail instead, while
+    # a genuinely unit-less slice still returns an empty map.
+    slice_path = tmp_path / unit_cpu.SLICE
+    _write_cpu(slice_path, 1_000)
+    _write_cpu(slice_path / "a.service", 100)
+    _write_cpu(slice_path / "b.service", 200)
+    with patch("mishe_tauftauf.unit_cpu.parse_cpu_stat_batch", return_value=[None, None]):
+        assert unit_cpu._snapshot(slice_path) is None
+    with patch("mishe_tauftauf.unit_cpu.parse_cpu_stat_batch", return_value=[]):
+        assert unit_cpu._snapshot(slice_path) is None
+    bare = tmp_path / "bare.slice"
+    _write_cpu(bare, 1_000)
+    assert unit_cpu._snapshot(bare) == (1_000, {})

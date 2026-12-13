@@ -57,9 +57,10 @@ def _usage(path: Path) -> int | None:
 
 def _snapshot(slice_path: Path) -> tuple[int, dict[str, int]] | None:
     """Slice usage_usec and each direct unit's usage_usec, or None when the slice is unreadable.
-
     The root counter is read before and after the unit listing and averaged, so both
     snapshots' roots are sampled at the same effective instant as their unit listings.
+    Units listed but none decoded also fails: attribution was attempted and lost.
+    A genuinely unit-less slice still returns an empty map.
     """
     root_first = _usage(slice_path)
     if root_first is None:
@@ -74,6 +75,11 @@ def _snapshot(slice_path: Path) -> tuple[int, dict[str, int]] | None:
     units = {name: decoded["usage_usec"]
              for name, decoded in zip(names, usages)
              if decoded is not None and "usage_usec" in decoded}
+    if names and not units:
+        # Every unit failed to decode (whole-batch decoder failure): an empty map
+        # here would reconcile trivially against an unchanged root and report
+        # verified idle on unmeasured attribution. Fail the snapshot instead.
+        return None
     root_second = _usage(slice_path)
     if root_second is None:
         return None
