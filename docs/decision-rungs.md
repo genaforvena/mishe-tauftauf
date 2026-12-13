@@ -881,6 +881,10 @@ attributed only when they agree on one commit. With `--repo` omitted every repo-
 unattributed. The `system1-savings` duty passes `--repo`, and the first start rows with the field
 were written 2026-12-11 23:55Z: until those wakes settle the classes stay empty and every older
 wake is unattributed. Read an empty class as UNKNOWN, not as a zero rate.
+Read 2026-12-13 13:10Z on the live ledger, the split is no longer empty: 225 code wakes (155 changed, 0.70),
+81 docs (67, 0.85), 2 other (2) and none unattributed. A code commit is a majority of system1 wakes and
+still does real work on seven in ten, so the code-only trigger is not a wake to skip; the docs class is
+higher, not lower.
 
 `projected_skip` counts every ended same-dossier wake in the window, but a gate is
 not allowed to skip all of them: the escapes required above force a wake when a
