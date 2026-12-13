@@ -661,9 +661,11 @@ def last_analysed_age(site: Path, now: float) -> float | None:
     A dropped-silence row says the newest segment was quiet, not that the listener
     stopped working. The two read the same in one line, so the gap since anything was
     analysed is the number that separates a single quiet segment from a long quiet
-    stretch. The walk stops at the first analysed row and reads a bounded tail only;
-    None means the window holds no analysed row, so the age is a lower bound and the
-    caller says so rather than printing the window's own length as the gap.
+    stretch. Two analysis workers append in completion order, so the newest analysed
+    segment is the greatest qualifying ``t`` in the tail, not the first qualifying row
+    seen backwards (an older segment can finish later). None means the window holds
+    no analysed row, so the age is a lower bound and the caller says so rather than
+    printing the window's own length as the gap.
     """
     path = ah.out_dir(site) / "audio.jsonl"
     if not path.exists():
@@ -677,7 +679,7 @@ def last_analysed_age(site: Path, now: float) -> float | None:
     if start:
         lines = lines[1:]  # the first line may begin mid-record
     newest = None
-    for line in reversed(lines):
+    for line in lines:
         try:
             row = json.loads(line)
         except ValueError:
@@ -687,9 +689,8 @@ def last_analysed_age(site: Path, now: float) -> float | None:
         if row.get("status") in (None, "UNKNOWN", "SUSPENDED", "SILENT_OR_DROPPED"):
             continue
         t = row.get("t")
-        if isinstance(t, (int, float)):
+        if isinstance(t, (int, float)) and (newest is None or t > newest):
             newest = t
-            break
     if newest is None:
         return None
     return min(max(0.0, now - newest), ANALYSED_GAP_CAP_S)
@@ -745,11 +746,14 @@ def hint(args: argparse.Namespace) -> int:
     site = ah.site_home(args.site)
     now = time.time()
     row = last_listen_row(site)
-    value, why = hint_reading(row, now, ah.is_suspended(site, now), HINT_MAX_AGE_S)
+    suspended_until = ah.is_suspended(site, now)
+    value, why = hint_reading(row, now, suspended_until, HINT_MAX_AGE_S)
     if value == "UNKNOWN" and (row or {}).get("status") == "SILENT_OR_DROPPED" \
-            and not why.endswith(" s old"):
+            and suspended_until is None and not why.endswith(" s old"):
         # The drop reason names the newest segment's level but not how long the listener
-        # has analysed nothing: one quiet segment and a quiet hour read the same.
+        # has analysed nothing: one quiet segment and a quiet hour read the same. While a
+        # household stop is active the suspended reason already explains the gap, so no
+        # analysed-age clause is appended (it would read as a stall the stop caused).
         gap = last_analysed_age(site, now)
         if gap is None:
             why += ("; no analysed segment in the last %d MB of the log"

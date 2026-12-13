@@ -340,6 +340,39 @@ def test_hint_names_the_gap_since_the_last_analysed_segment(tmp_path, capsys):
     path.write_text(json.dumps({"mode": "listen", "t": now - 5, "status": "NO_SPEECH"}) + "\n")
     assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_GREEN
 
+def test_last_analysed_age_is_newest_by_time_not_file_order(tmp_path):
+    # Review of f9f4cb187: two workers append in completion order, so an older
+    # analysed segment can be the last qualifying line. The age must read the
+    # greatest t (as last_listen_row does), not the first qualifying row backwards.
+    import json
+    import time as _t
+    now = _t.time()
+    path = ah.out_dir(tmp_path) / "audio.jsonl"
+    path.write_text(
+        json.dumps({"mode": "listen", "t": now - 300, "status": "NO_SPEECH"}) + "\n"
+        + json.dumps({"mode": "listen", "t": now - 1800, "status": "NO_HINT"}) + "\n")
+    assert al.last_analysed_age(tmp_path, now) == 300
+
+
+def test_hint_adds_no_gap_clause_during_a_household_stop(tmp_path, capsys):
+    # Review of f9f4cb187: while a household stop is active, hint_reading's
+    # suspended reason explains the gap; hint() must not append an analysed-age
+    # clause that reads as a stall the stop caused.
+    import json
+    import time as _t
+    now = _t.time()
+    path = ah.out_dir(tmp_path) / "audio.jsonl"
+    drop = {"mode": "listen", "status": "SILENT_OR_DROPPED",
+            "gate": "DROP energy: silence (RMS 262 < threshold 300)"}
+    path.write_text(
+        json.dumps({"mode": "listen", "t": now - 900, "status": "NO_SPEECH"}) + "\n"
+        + json.dumps(dict(drop, t=now - 5)) + "\n")
+    ah.write_suspend(tmp_path, 1.0, "test stop")
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    reason = json.loads(capsys.readouterr().out)["reason"]
+    assert "household stop" in reason
+    assert "last analysed" not in reason and "no analysed segment" not in reason
+
 
 def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     rows = []

@@ -1051,9 +1051,10 @@ lines from one shared builder, so a reader sees the same lines and the same
 fail-closed UNKNOWNs in both. The night prior that the map draws comes
 from `senses/map/priors.json` (written by `tools/map_priors.py`). An hour uses
 the learned value only when the prior file has a timezone-aware `generated_utc`
-no more than 48 hours old and not future-dated, the room's own `night_gate` is
-adopted, that hour has at least 20 held-out samples (`heldout_n >= 20`) from 20
-distinct dates, and the learned value beats the hand-set prior; otherwise the
+no more than 48 hours old and not future-dated, the gate for that hour's window
+is adopted (`night_gate` in 21-05Z, `day_gate` outside it), that hour has at
+least 20 held-out samples (`heldout_n >= 20`) from 20 distinct dates, and the
+learned value beats the hand-set prior; otherwise the
 map keeps the hand-set prior and its label says so (`hand-set prior`). The label
 includes the retained adoption reason when available, or names thin per-hour
 evidence and a held-out loss, so a reader can tell why a learned value was

@@ -73,18 +73,47 @@ def recovery_note(ev):
     return note
 
 
-def recurrence_note(events, key, now):
+def _is_loss(ev, home):
+    """Whether one non-yielded outcome row is a loss under evaluate's test.
+
+    A timeout always counts. A no-yield counts only with work evidence: a stream at
+    least MIN_STREAM_BYTES, or a shorter one with a completed tool (``short_stream_work``).
+    A short no-yield stream without work, or with incomplete evidence, is not a loss
+    (evaluate ignores it or reports it UNKNOWN-unclassified); counting it beside the
+    2 h window would inflate the recurrence beside the count it qualifies.
+    """
+    if ev["outcome"].startswith("timeout"):
+        return True, None, 0
+    try:
+        stream, size = stream_size(home, ev["wake"])
+    except OSError:
+        return False, None, 0
+    if size >= MIN_STREAM_BYTES:
+        return True, stream, size
+    try:
+        worked = short_stream_work(stream, ev["key"])
+    except OSError:
+        worked = None
+    return bool(worked), (stream if worked else None), size
+
+
+def recurrence_note(events, key, now, home):
     """Losses on ``key`` over RECURRENCE_S beside the 2 h count, or empty when there is one.
 
-    Same rows and the same loss test as the 2 h window, only a longer window: a timeout, or a
-    no-yield with work evidence, counts. It names how many roles they hit and how many ended
-    at the first-output bound, the classes a reader compares against the 2 h cool-off scope.
+    Same rows and the same loss test as the 2 h window (``_is_loss``), only a longer
+    window: a timeout, or a no-yield with work evidence, counts. It names how many
+    roles they hit and how many ended at the first-output bound, the classes a reader
+    compares against the 2 h cool-off scope. ``home`` is needed for the short-stream
+    work test, so the recurrence cannot be read from ledger rows alone.
     """
     losses, roles, first_output = 0, set(), 0
     for ev in events:
         if ev is None or ev["event"] != "outcome" or ev["key"] != key or ev["outcome"] == "yielded":
             continue
         if not 0 <= now - ev["at"] <= RECURRENCE_S:
+            continue
+        is_loss, _, _ = _is_loss(ev, home)
+        if not is_loss:
             continue
         losses += 1
         roles.add(ev["role"])
@@ -442,7 +471,7 @@ def evaluate(events, home, now):
         parts.append(f"{key}: {slot['count']} incident(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
                      + (f"; recovery: {slot['recovery']}" if slot["recovery"] else "")
-                     + recurrence_note(events, key, now))
+                     + recurrence_note(events, key, now, home))
     total = sum(s["count"] for _, s in ranked)
     if incidents:
         # A new discard has a later timestamp; expirations of older rows leave the newest untouched.

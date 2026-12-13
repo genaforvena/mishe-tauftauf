@@ -475,3 +475,28 @@ def test_one_loss_names_no_recurrence_and_an_old_loss_is_outside_24h(tmp_path):
     old = ev(key=GO, at=NOW - mod.RECURRENCE_S - 60, wake="old")
     _, msg, _ = mod.evaluate([old, ev(key=GO)], tmp_path, NOW)
     assert "loss(es) in 24 h" not in msg
+
+def test_short_no_yield_without_work_is_not_a_recurrence_loss(tmp_path):
+    # Review of f9f4cb187: one timeout plus one short no-yield stream with no
+    # completed tool reads as 1 incident in the 2 h window (evaluate excludes
+    # the second); the 24 h recurrence beside it must not report 2 losses.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "tiny.prompt.out.jsonl").write_text(
+        json.dumps({"type": "message_end", "message": {"content": [{"type": "text", "text": "hi"}]}}) + "\n"
+        + json.dumps({"type": "agent_end"}) + "\n"
+    )
+    events = [
+        ev(key=GO, wake="w0", at=NOW - 3600),
+        ev(key=GO, outcome="no yield (exit 0)", reason="", wake="tiny", at=NOW - 60),
+    ]
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 2 and "1 incident(s)" in msg
+    assert "loss(es) in 24 h" not in msg
+    # A short no-yield stream WITH a completed tool is a loss in both windows.
+    (tmp_path / "wakes" / "worked.prompt.out.jsonl").write_text(
+        json.dumps({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash"}) + "\n"
+    )
+    events[1] = ev(key=GO, outcome="no yield (exit 0)", reason="", wake="worked", at=NOW - 60)
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 2 and "2 incident(s)" in msg
+    assert "2 loss(es) in 24 h across 1 role(s)" in msg
