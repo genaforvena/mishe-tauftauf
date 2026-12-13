@@ -116,6 +116,26 @@ writer that spans the stall instead of whichever interval the worst probe happen
 """
 
 
+def writer_coverage(rows: list[dict]) -> tuple[int, float | None]:
+    """(rows carrying root_write_top, seconds their intervals span).
+
+    The probe records write deltas only on slow rows, so a quiet window has no
+    writer rows at all and a burst window's slow rows cover only the burst.
+    Naming the coverage keeps a sampled total from reading as a complete
+    120 s total. Each carried row's delta covers since the previous probe
+    (~1 s normally, the stall's own duration after a long probe); consecutive
+    carried rows within 10 s are one covered stretch, and a wider gap starts
+    a new stretch of 1 s, so sparse rows do not claim the gaps between them.
+    """
+    ats = sorted(r["at"] for r in rows if isinstance(r.get("root_write_top"), list))
+    if not ats:
+        return 0, None
+    covered = 1.0
+    for prev, at in zip(ats, ats[1:]):
+        gap = at - prev
+        covered += gap if gap <= 10 else 1.0
+    return len(ats), covered
+
 def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     """Which units wrote to the root drive around the stalls, and how dirty it was there.
 
@@ -144,7 +164,9 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     top = sorted((kv for kv in totals.items() if kv[1] > 0), key=lambda kv: (-kv[1], kv[0]))[:3]
     if top:
         named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top)
-        parts.append(f"root writers over {WRITER_ATTRIBUTION_S:.0f}s {named}")
+        carried, in_unit = writer_coverage(rows)
+        coverage = f" (slow rows {carried}/{len(rows)}" + (f", {in_unit:.0f}s of {WRITER_ATTRIBUTION_S:.0f}s covered)" if in_unit is not None else ")")
+        parts.append(f"root writers over {WRITER_ATTRIBUTION_S:.0f}s {named}{coverage}")
     procs: dict[int, float] = {}
     for row in rows:
         for item in row.get("root_write_procs") or []:

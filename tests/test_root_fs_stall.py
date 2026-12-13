@@ -484,6 +484,27 @@ def test_writer_totals_ignore_slow_rows_older_than_the_attribution_window():
     assert code == 2
     assert "mishe-wake@operator.service 1.0MB" in lines[0] and "old.service" not in lines[0]
 
+def test_writer_line_names_how_much_of_the_window_was_sampled():
+    # 2026-12-13 05:44Z: 295MB by pub over "120s" came from 6 slow rows spanning
+    # ~16s; the other ~104s had no writer sample, so the total reads sampled.
+    rows = [
+        rec(),
+        rec(event="slow", at=NOW - 76, total=6.0, root_write_top=[["mishe-wake@pub.service", 100_000_000]]),
+        rec(event="slow", at=NOW - 60, total=8.0, root_write_top=[["mishe-wake@pub.service", 195_000_000]]),
+        rec(event="slow", at=NOW - 59, total=1.0),
+    ]
+    code, lines = mod.evaluate(rows, NOW)
+    assert code == 2
+    assert "(slow rows 2/2, 2s of 120s covered)" in lines[0]
+
+
+def test_writer_coverage_joins_close_rows_and_not_distant_ones():
+    close = [{"at": 100.0, "root_write_top": []}, {"at": 104.0, "root_write_top": []}]
+    assert mod.writer_coverage(close) == (2, 5.0)
+    distant = [{"at": 100.0, "root_write_top": []}, {"at": 200.0, "root_write_top": []}]
+    assert mod.writer_coverage(distant) == (2, 2.0)
+    assert mod.writer_coverage([{"at": 1.0}]) == (0, None)
+
 
 def test_stall_line_omits_writer_detail_when_the_probe_did_not_record_it():
     # Older rows (and rows from a probe with the scan disabled) have neither field;

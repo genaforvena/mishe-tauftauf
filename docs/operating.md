@@ -280,10 +280,16 @@ boot-guard hold survive both and resume only through `hold off`.
     the window (`root writers across probes: ...`), summed over the window
     because one probe interval is one sample of a burst, and `(from N of M
     probes)` when only some rows carry the attribution; rows from before
-    the probe recorded it print `root writers: unmeasured`, not zero. A
-    named unit is a candidate writer, not proof of the delay's cause,
-    because page-cache writeback may happen after the process that dirtied
-    it has moved on;
+  the probe recorded it print `root writers: unmeasured`, not zero. A
+  named unit is a candidate writer, not proof of the delay's cause,
+  because page-cache writeback may happen after the process that dirtied
+  it has moved on. `root-fs-stall`'s writer line carries the same
+  coverage in seconds (`(slow rows N/M, Xs of 120s covered)`): the probe
+  records write deltas only on slow rows, so 295 MB over "120s" on
+  2026-12-13 came from 6 slow rows spanning ~16s with no quiet baseline
+  — every stall episode in the retained log shows a few hundred MB
+  writer while quiet probes carry no sample at all, which is sampling,
+  not by itself a cause.
   - swap-out and swap-in across the window, bracketed by the probes' swap
     samples, and the slice reclaim delta, whose samples may sit up to five
     minutes outside the window edges — the output gives the span between
