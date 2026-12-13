@@ -19,10 +19,16 @@ ONE_WRITE = "import time,sys\nprint('x'*100, flush=True)\ntime.sleep(60)\n"
 
 
 def test_a_growing_engine_outlives_the_soft_deadline(tmp_path: Path):
+    """The engine keeps growing, so the soft deadline does not cut it.
+
+    The idle gap is wider than the deadline on purpose: at the deadline the run has only just
+    produced its first output, and a gap no wider than the deadline would judge the interpreter's
+    own startup as idleness (CI run 49042238656, 3.10: "no output for 1s" at the 1s deadline).
+    """
     out = tmp_path / "stream"
     started = time.monotonic()
     code = proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
-                            timeout=1, stdout_to=out, hard_timeout=20, idle_gap=1.0)
+                            timeout=1, stdout_to=out, hard_timeout=20, idle_gap=5.0)
     assert code == 0
     assert time.monotonic() - started >= 1.0, "the run was cut at the soft deadline"
 
@@ -32,7 +38,7 @@ def test_an_idle_engine_is_cut_at_the_soft_deadline(tmp_path: Path):
     started = time.monotonic()
     with pytest.raises(EngineTimeout):
         proc.run_bounded([sys.executable, "-c", SILENT], env=dict(os.environ), cwd=tmp_path,
-                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0)
+                         timeout=1, stdout_to=out, hard_timeout=60, idle_gap=5.0)
     assert time.monotonic() - started < 30, "an idle engine kept the wake running"
 
 
