@@ -116,6 +116,39 @@ def test_a_run_at_the_cap_is_not_red(key, over):
     code, _ = interval.judge(sample, 0, NOW)
     assert code == interval.OK
 
+@pytest.mark.parametrize("key,over,low", [("mem_avg10", 10.0, 0.2), ("io_avg10", 16.0, 2.0)])
+def test_a_non_limit_sample_resets_the_run(key, over, low):
+    # A reader's reset sequence (five at the limit, one quiet, five at the
+    # limit): the quiet sample breaks the run, so the cap never sees six in
+    # a row and the window stays GREEN. Without the reset the ten high
+    # samples would trip it.
+    sample = rows()
+    for row, value in zip(sample[10:21], [over] * 5 + [low] + [over] * 5):
+        row[key] = value
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK, line
+
+
+def test_a_sample_above_the_memory_limit_counts_toward_the_run():
+    # A reader's comparison sequence: a trip sample at 20, above the memory
+    # limit of 10, counts toward the run (the hit is >=, not ==), so seven
+    # samples at or above 10 in a row trip the cap. An equality-only hit
+    # would split it into runs of two and four and stay GREEN.
+    sample = rows()
+    for row, value in zip(sample[10:17], [10.0, 10.0, 20.0, 10.0, 10.0, 10.0, 10.0]):
+        row["mem_avg10"] = value
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+
+
+def test_a_sample_at_the_io_limit_does_not_count_toward_the_run():
+    # The IO hit is strict (> 15, as its median is): six samples at exactly
+    # the limit are a run of nothing, unlike memory's >=.
+    sample = rows()
+    for row in sample[10:16]:
+        row["io_avg10"] = 15.0
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK, line
 
 def test_a_memory_short_red_names_availability_first():
     sample = rows()
