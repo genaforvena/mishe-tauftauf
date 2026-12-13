@@ -61,10 +61,14 @@ its own limit only when that role alone must be held back.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
 An open selection (a `select` with no matching `outcome` or `fallback`) counts
 towards the cap until it ages out. Since 2026-12-13 each `select` is stamped
-with its own ceiling — the smaller of the candidate's `hard_timeout_s` and the
+with the cut the attempt can actually reach — the larger of the soft-limited
+candidate timeout and the smaller of the candidate's `hard_timeout_s` and the
 site horizon — and expires at that ceiling plus 120 s of settling grace, so a
 wake that died with no outcome row holds its candidate only until its own cap
-would have cut it, not for the full site horizon. A legacy `select` with no
+would have cut it, not for the full site horizon. A cap below the soft deadline
+does not shorten the run (the engine is cut at the soft deadline), so it must
+not shorten the stamp either, or a still-running wake stops counting against
+`max_parallel` before it ends. A legacy `select` with no
 stamp expires at the site horizon (plus the same grace). Measured 2026-12-13
 over the full ledger: 12 of 436 blocker wakes never close, and per-ceiling
 expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials

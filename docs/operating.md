@@ -218,7 +218,10 @@ boot-guard hold survive both and resume only through `hold off`.
   settles it. For `inconclusive` records whose error names a spent provider
   window, the detail also counts them and names the earliest reset still ahead
   (since 2026-12-13: 105 of 158 carried the claude weekly limit; a past reset
-  is not reported). Such a record is re-runnable: `review()` re-runs it, and
+  is not reported). Each record's reset is read at its own review time, not
+  today: reading a dated reset already past at a later clock would advance it
+  to the next year and name a window a year late. A record with no review
+  time is read at the clock. Such a record is re-runnable: `review()` re-runs it, and
   `merge_review` adopts a later verdict only when it ranks no lower, so a
   re-run cannot erase a clear verdict or a finding. The line splits that debt
   by whether a re-run can rebuild the reviewed trees: it tests that the record
@@ -253,10 +256,14 @@ boot-guard hold survive both and resume only through `hold off`.
   without mixing it into root-drive measurements; it remains RED for 24 h after
   a >=5 s sample and UNKNOWN when its samples are missing or stale. It also
   reads the `/mnt/mishe-scratch` probe rows from the same log: that directory
-  is on the same `nvme1n1p1` partition as `/var/tmp`, so a stall both probes
-  saw within 2 s is named `N/M coincide with a scratch stall (shared disk,
-  not /var/tmp-local)`. The verdict stays RED either way — the guard probes
-  `/var/tmp` and trips on the wait whatever queued it.
+  is on the same `nvme1n1p1` partition as `/var/tmp`, so coincidence is tiered
+  by the peer interval, not its start. A scratch probe of stall length
+  (>=5 s) overlapping a `/var/tmp` stall is named `N/M coincide with a scratch
+  stall (shared disk, not /var/tmp-local)`; a shorter scratch slow probe
+  (the log marks any probe >=0.3 s `slow`) overlapping by >=1 s reads as
+  partial corroboration only, and a 0.3 s blip says nothing. The verdict
+  stays RED either way — the guard probes `/var/tmp` and trips on the wait
+  whatever queued it.
 - **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
   `root-fs-stall`, not a lead: a probe field that precedes a stall has not
   been found (2026-12-13: 0-1 band probes in the 10 min before each of 4
