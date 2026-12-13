@@ -17,6 +17,14 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.10", "3.12"]
+    # The repo-root .cargo/config.toml sends every cargo target dir to this
+    # plant's scratch mount (/mnt/mishe-scratch), which a CI runner does not
+    # have: run 49085308071 on ff5141a95 failed "failed to create directory
+    # /mnt/mishe-scratch/mishe-cargo-target: Permission denied". The runner's
+    # workspace is its own disk, so the job sets the target dir back inside it;
+    # CARGO_TARGET_DIR overrides config.toml's [build] target-dir.
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust-target
     steps:
       # The guard-activation tests compare the committed bytes of two named
       # commits and check that one descends from the other.  A default
@@ -36,7 +44,7 @@ jobs:
       - name: Build mishe-tape framer
         run: |
           cargo build --release --locked --manifest-path rust/mishe-tape/Cargo.toml
-          echo "MISHE_TAPE_BIN=$GITHUB_WORKSPACE/rust/mishe-tape/target/release/mishe-tape" >> "$GITHUB_ENV"
+          echo "MISHE_TAPE_BIN=$CARGO_TARGET_DIR/release/mishe-tape" >> "$GITHUB_ENV"
       # The network probe is a second Rust leaf with its own contract.  Its
       # Rust unit tests check the decoders (the gateway address, ping's loss
       # and RTT line, curl's timing line, the UTC calendar), and the Python
@@ -47,7 +55,7 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/mishe-network-probe/Cargo.toml
           cargo test --release --locked --manifest-path rust/mishe-network-probe/Cargo.toml
-          echo "MISHE_NETWORK_PROBE_BIN=$GITHUB_WORKSPACE/rust/mishe-network-probe/target/release/mishe-network-probe" >> "$GITHUB_ENV"
+          echo "MISHE_NETWORK_PROBE_BIN=$CARGO_TARGET_DIR/release/mishe-network-probe" >> "$GITHUB_ENV"
       # Since the slice-B cutover the feed verifies records through the mishe-records
       # binary and never falls back to Python, so a CI host with no site-local
       # $SITE/bin/mishe-records raises RecordsUnknown (fail-closed) and fails every
@@ -57,14 +65,14 @@ jobs:
       - name: Build mishe-records verifier
         run: |
           cargo build --release --locked --manifest-path rust/mishe-records/Cargo.toml
-          echo "MISHE_RECORDS_BIN=$GITHUB_WORKSPACE/rust/mishe-records/target/release/mishe-records" >> "$GITHUB_ENV"
+          echo "MISHE_RECORDS_BIN=$CARGO_TARGET_DIR/release/mishe-records" >> "$GITHUB_ENV"
       # The live role read folds through mishe-role-view (feed._role_view_binary fails
       # closed to RoleViewUnknown without an override).  Commit 741fca53c wired that read
       # without a CI build, so tests/test_feed.py failed on core (3.10) at 5f7b652a3.
       - name: Build mishe-role-view fold
         run: |
           cargo build --release --locked --manifest-path rust/mishe-role-view/Cargo.toml
-          echo "MISHE_ROLE_VIEW_BIN=$GITHUB_WORKSPACE/rust/mishe-role-view/target/release/mishe-role-view" >> "$GITHUB_ENV"
+          echo "MISHE_ROLE_VIEW_BIN=$CARGO_TARGET_DIR/release/mishe-role-view" >> "$GITHUB_ENV"
       - run: python tools/check_parsing.py
       - run: python tools/check_dangling.py
       - run: python checks/parsing-legacy-freeze.py
