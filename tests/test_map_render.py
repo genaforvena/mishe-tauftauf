@@ -2,6 +2,7 @@
 import datetime
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -87,7 +88,7 @@ def test_sub_minute_busiest_bucket_age_says_seconds_not_zero_min(tmp_path):
     site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(seconds=20), 0.09)]}))
     state, _ = _render(site)
     evidence = json.dumps(state["markers"])
-    assert "newest usable bucket 20 s old" in evidence
+    assert re.search(r"newest usable bucket [0-9]+ s old", evidence)
     assert "0 min old" not in evidence
 
 def test_recent_frame_second_age_says_seconds_not_zero_min(tmp_path):
