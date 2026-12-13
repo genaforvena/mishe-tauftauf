@@ -282,8 +282,11 @@ Starts are recorded under a shared lock in `wake-start-ledger.json` (site home):
 entry per role, the last start time the spacing reads, and a reservation written ahead
 of a request when a start is pending. It is spacing state, not a wake history:
 `mishe due` and every start path rewrite it, and `dispatch/` plus `wakes/` are where what a
-wake did is recorded. A producer that cannot get the ledger lock within 30 s stops with
-an error rather than hanging, and the role stays owed.
+wake did is recorded. A producer that cannot get the ledger lock within 30 s does not stop with an
+error: the contended step is reported and deferred — a start that could not be
+reserved is not requested, the role stays owed, and the next scheduler pass
+retries it; a start already requested keeps its write-ahead record for peers
+to space against, and a wake whose own start record is deferred still runs.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
