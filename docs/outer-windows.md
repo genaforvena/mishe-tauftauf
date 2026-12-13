@@ -600,8 +600,10 @@ withheld, rejected or stale learned value) reads
 `(40% unvalidated)`, so the legend names that provenance even when the
 `learned night prior` / `learned Brier` lines fall in the pane cut; a learned
 value in use, absent or malformed evidence keeps the plain form, never
-claiming hand-set without that witness, and a line that would exceed the pane
-width shortens to `(40% hand-set)` rather than wrapping.
+claiming hand-set without that witness. A line that would exceed the pane
+width first shortens `; last label` to `; label` (keeping both the hand-set
+provenance and `unvalidated`), and only if that still overflows shortens
+to `(40% hand-set)` rather than wrapping.
 
 A last label in a room the floorplan does not draw is named with
 `(not drawn on this map)` and gets no sprite, so a recorded place is never

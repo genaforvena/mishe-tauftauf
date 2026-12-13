@@ -1462,8 +1462,15 @@ def _person_line(person, m):
         # "40% unvalidated", and the derived rejection line sat in the pane
         # cut. The longer suffix must not wrap the legend line: at
         # MAX_WIDTH a wrap costs a pane row and evicts a reserved derived
-        # row, so an over-wide line falls back to the shorter "(40%
-        # hand-set)", which is still shorter than the old suffix.
+        # row, so an over-wide line first shortens "; last label" to
+        # "; label", and only if that still overflows falls back to the
+        # shorter "(40% hand-set)" suffix. Live 2026-12-13 05:07Z: both
+        # guesses carried the same hand-set-withheld evidence, yet Ilya
+        # read "(40% hand-set, unvalidated)" (95 chars) while Rozalia's
+        # kitchen_stall line (104 chars) silently dropped ", unvalidated"
+        # -- the same provenance read as validated for one person only
+        # because her label room is longer. Dropping "last" (5 chars)
+        # keeps both facts at 99 chars.
         evidence = g.get("evidence")
         suffix = ("hand-set, unvalidated"
                   if isinstance(evidence, str) and "hand-set prior" in evidence
@@ -1473,9 +1480,15 @@ def _person_line(person, m):
         line = "%s %s: guess %s (%d%% %s)%s" % (
             LETTER[person], name, guess_room, pct, suffix, last)
         if suffix != "unvalidated" and len(line) > MAX_WIDTH:
-            suffix = "hand-set"
+            # Cheaper shortening first: "; last label" -> "; label" keeps
+            # both provenance and unvalidated facts (live Rozalia 104->99).
+            short_last = last.replace("; last label", "; label", 1) if last.startswith("; last label") else last
             line = "%s %s: guess %s (%d%% %s)%s" % (
-                LETTER[person], name, guess_room, pct, suffix, last)
+                LETTER[person], name, guess_room, pct, suffix, short_last)
+            if len(line) > MAX_WIDTH:
+                suffix = "hand-set"
+                line = "%s %s: guess %s (%d%% %s)%s" % (
+                    LETTER[person], name, guess_room, pct, suffix, last)
         return line
     if kind == "ghost":
         when = "" if dated is None else " (label %s)" % dated

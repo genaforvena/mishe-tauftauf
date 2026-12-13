@@ -178,7 +178,8 @@ def test_guess_line_names_hand_set_when_evidence_proves_it():
     # or a malformed (non-string) evidence keeps the plain form: hand-set
     # is claimed only on that witness. The long suffix must never wrap the
     # legend line: at MAX_WIDTH a wrap evicts a reserved derived row, so a
-    # line that would overflow falls back to "(40% hand-set)".
+    # line that would overflow first shortens "; last label" to "; label"
+    # (keeping both facts), and only then falls back to "(40% hand-set)".
     evidence = ("night prior 21-05 UTC (assumed local night, bedroom; learned "
                 "camera-motion proxy, not occupancy; hand-set prior 0.4 "
                 "(learned hour prior does not beat hand-set 0.4 on held-out "
@@ -232,6 +233,27 @@ def test_guess_line_names_hand_set_when_evidence_proves_it():
     line = mt._person_line("ilya", wide)
     assert "(40% hand-set)" in line and ", unvalidated" not in line, line
     assert len(line) <= mt.MAX_WIDTH, line
+    # Live 2026-12-13 05:07Z: same hand-set evidence, guess living room.
+    # Ilya (bedroom label) fits at 95; Rozalia (kitchen_stall label) was
+    # 104 and silently dropped ", unvalidated" while Ilya kept it, so
+    # the same provenance read as validated for her alone. The cheaper
+    # shortening "; label" (not "; last label") fits her at 99 keeping
+    # both facts; the over-wide fallback above must still fire when
+    # even that is too long.
+    living = {
+        "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 759.0,
+                 "label_utc": "2026-11-11T13:39Z",
+                 "guess": {"room": "living_room", "confidence": 0.4,
+                           "evidence": evidence}},
+        "rozalia": {"room": "kitchen_stall", "confidence": "UNKNOWN", "age_h": 759.0,
+                    "label_utc": "2026-11-11T13:39Z",
+                    "guess": {"room": "living_room", "confidence": 0.4,
+                              "evidence": evidence}},
+    }
+    text = mt.frame(_model(_state(living)), NOW)
+    assert "I Ilya: guess living room (40% hand-set, unvalidated); last label bedroom 2026-11-11, 31.6d ago" in text
+    assert "R Rozalia: guess living room (40% hand-set, unvalidated); label kitchen_stall 2026-11-11, 31.6d ago" in text
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
 def test_ghost_line_dates_the_last_label_instead_of_opaque_hours():
     markers = {
