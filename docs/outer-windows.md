@@ -930,7 +930,10 @@ hourly living-room light and camera movement over the whole window. It reads
 `contains the darkest and quietest hour` when both fall inside 21-05Z (the
 darkest living-room hour is usually 03Z, inside the window); otherwise it prints
 `unvalidated` with the measured hours, the window means, and which hours fall
-outside. It prints `timing UNKNOWN` when either hourly curve is missing, older
+outside. The verdict parenthetical opens with `living room luma only`, because
+the luma curve is one camera's, and it is said first: the pane keeps this line's
+first wrapped row only, so a scope clause at the end was cut before a reader
+ever saw it. It prints `timing UNKNOWN` when either hourly curve is missing, older
 than 30 minutes, or has no hour in the window, and
 `UNKNOWN (renderer publishes a different window)` when a renderer marker carries
 a different sleep window — so no window is judged that nobody agreed on. The

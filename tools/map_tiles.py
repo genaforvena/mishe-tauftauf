@@ -1859,19 +1859,22 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # nights, so only the living room's luma curve is a night-long series.
         # Activity is pooled over every room the curve reports, so an hour fed by one room
         # alone is named: its depth may be that room's quiet, not the apartment's.
-        scope = " (luma from the living room camera only)"
-        rooms_at_quiet = act_rooms.get(quiet_h, frozenset())
-        if len(rooms_at_quiet) == 1:
-            scope += "; %02dZ activity from %s only" % (quiet_h, next(iter(rooms_at_quiet)))
+        # The scope is said at the head of the verdict parenthetical, before the window
+        # means: the pane reserves this line's first wrapped row only (3-row derived budget
+        # at the live 2026-12-13 03:34Z shape), and with the scope last that row was cut
+        # mid-parenthetical, so the reader never learned the luma is one camera's.
+        quiet_rooms = act_rooms.get(quiet_h, ())
+        quiet = "; %02dZ activity from %s only" % (quiet_h, next(iter(quiet_rooms))) \
+            if len(quiet_rooms) == 1 else ""
         # Count the scored window hours that rest on one room, so a reader sees how much of
         # the window's activity is one room's rather than the whole apartment's.
         one_room = [h for h in window if len(act_rooms.get(h, ())) == 1]
-        if one_room:
-            scope += ("; %d of %d scored window hours rest on one room only "
-                      "(their quiet may be that room's)" % (len(one_room), len(window)))
-        return (prefix + " contains the darkest and quietest hour (%02dZ, luma %.0f, activity %.3f; "
-                "window mean luma %.0f, activity %.3f)%s%s"
-                % (dark_h, lumas[dark_h], acts[dark_h], mean_l, mean_a, partial, scope))
+        window_scope = ("; %d of %d scored window hours rest on one room only "
+                        "(their quiet may be that room's)" % (len(one_room), len(window))) if one_room else ""
+        return (prefix + " contains the darkest and quietest hour (living room luma only; "
+                "%02dZ, luma %.0f, activity %.3f%s); window mean luma %.0f, activity %.3f%s%s"
+                % (dark_h, lumas[dark_h], acts[dark_h], quiet, mean_l, mean_a, window_scope,
+                   partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))

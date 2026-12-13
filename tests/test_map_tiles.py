@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import json
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -1174,13 +1175,21 @@ def test_night_prior_line_counts_a_dark_hour_inside_the_window():
     # 21-05Z: the window holds and must not be called unvalidated for its bright start.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "night prior 21-05Z contains the darkest and quietest hour (03Z" in line
+    assert "night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z" in line
     assert "window mean luma" in line
     # Only 21Z and 03Z are in both curves here; the line must say so rather than imply all 8.
     assert "(scored 2 of 8 window hours)" in line
     # Luma is the living-room camera's alone; the line must not read as the whole house.
-    assert "(luma from the living room camera only)" in line
+    assert "(living room luma only;" in line
 
+
+def test_night_prior_scope_survives_the_first_wrapped_row():
+    # The pane reserves only the night prior's FIRST wrapped row (3-row derived budget at
+    # the live 2026-12-13 03:34Z shape), so the one-camera scope must sit inside it.
+    daylight, activity = _night_curves()
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    first = textwrap.wrap(line, mt.MAX_WIDTH, subsequent_indent="  ")[0]
+    assert "living room luma only" in first
 
 
 def test_night_prior_line_names_an_hour_fed_by_one_room():
