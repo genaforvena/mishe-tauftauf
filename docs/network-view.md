@@ -566,8 +566,8 @@ also refreshes the cached line; a failed one keeps the older number.
   24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
   hour reads `worse than usual for at least 3 h (usual 26.4%)` instead of a bare number that
   looks the same every hour,
-  and the driver's own error rate (`driver's error rate N%`, the `PER` the driver prints after
-  its fail counter) — then a short trailing line with the highest radio temperature, the caveat
+  and the driver's transmit PER (`driver TX PER N%`, the `PER` the driver prints after its transmit
+  fail counter) — then a short trailing line with the highest radio temperature, the caveat
   below and the age of the reading, so no band line overflows the pane. Read from the driver's own
   `iwpriv <radio> stat` counters. On 2026-12-12, 479 recorded steps: on 2.4 GHz the garbled share
   tracked the failed-attempt share (per-step correlation 0.45; median failed attempts 26.7% when
@@ -579,11 +579,11 @@ also refreshes the cached line; a failed one keeps the older number.
   The driver's PER is shown as the driver's own number because it cannot be reproduced from the
   counters printed beside it — 14.5% failed attempts against PER 3.4% on 2.4 GHz, 6.2% against 0.1%
   on 5 GHz, and on the receive side 15.7% CRC errors against PER 0.7% — so its averaging window is
-  the driver's, not a period this line measured; the trailing line says `driver's error rate window
+  the driver's, not a period this line measured; the trailing line says `driver TX PER window
   not measured` instead of inventing one (the `since boot` wording of 2026-11-18 was withdrawn the
-  same day for that reason). The error-rate clause is a number when the
+  same day for that reason). The TX PER clause is a number when the
   newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver's
-  error rate UNKNOWN` when the newest read has no `tx_per` — a read written before that field
+  TX PER UNKNOWN` when the newest read has no `tx_per` — a read written before that field
   existed, or a driver that stopped printing it, is never shown as a quiet radio. UNKNOWN when the
   newest read carries no counters on any radio (a
   band whose counters are missing from the newest read is named "UNKNOWN (missing from the newest

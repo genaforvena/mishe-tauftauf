@@ -93,13 +93,14 @@ Terms used below:
 ## Next gaps, in order of value
 
 1. What the radio fail counter means, and when it deserves a threshold. The counters exist now
-   (`iwpriv <radio> stat`), and since 2026-11-18 the window shows the driver's own frame-error rate
-   next to the attempts share as `driver's error rate N%`, from `tx_per` on the newest recorded
-   read (the first such read is 2026-11-18 05:17Z; it is UNKNOWN before that field existed). The
+   (`iwpriv <radio> stat`), and since 2026-11-18 the window shows the driver's transmit PER
+   next to the attempts share as `driver TX PER N%`, from `tx_per` on the newest recorded
+   read (the first such read is 2026-11-18 05:17Z; it is UNKNOWN before that field existed). This
+   is a transmit metric; received CRC errors are shown separately. The
    number is the driver's, and its averaging window is not measured: it cannot be reproduced from
    the counters printed beside it, so no single denominator or factor explains it (2026-11-18:
    2.4 GHz read 14.5% failed attempts against PER 3.4%, 5 GHz 6.2% against 0.1%, receive-side CRC
-   15.7% against 0.7%). The trailing line therefore says `driver's error rate window not measured`;
+   15.7% against 0.7%). The trailing line therefore says `driver TX PER window not measured`;
    the "since boot" wording of 2026-11-18 was an inference and was withdrawn the same day. The
    attempts percentages were read directly from `iwpriv` in that experiment, not from a window
    reading. The window compares the last hour with the baseline from completed hours before the

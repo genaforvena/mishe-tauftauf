@@ -1989,10 +1989,10 @@ def wifi_quality_line(now=None):
             text += f"; received garbled {share:.1f}% last hour"
             text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
         if isinstance(per, (int, float)):
-            text += f"; driver's error rate {per:.1f}%"
+            text += f"; driver TX PER {per:.1f}%"
             per_seen = True
         else:
-            text += "; driver's error rate UNKNOWN"
+            text += "; driver TX PER UNKNOWN"
         parts.append(text)
     named = {radio.get("band") for radio in last["radios"] if isinstance(radio, dict)}
     for band in nb.EXPECTED_BANDS:
@@ -2004,7 +2004,7 @@ def wifi_quality_line(now=None):
     temps = [t for t in temps if isinstance(t, int)]
     tail = [f"radio {max(temps)} C" if temps else "radio temperature UNKNOWN"]
     if per_seen:
-        tail.append("driver's error rate window not measured")
+        tail.append("driver TX PER window not measured")
     tail.append(f"read {ago:.0f} s ago")
     return "\n".join(parts + ["; ".join(tail)])
 
