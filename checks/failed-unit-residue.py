@@ -229,10 +229,14 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
                        " (a timer starting faster than the run finishes, not a failing run)")
         causes.append(clause)
     if sites and (old or repeating):
-        tagged = ", ".join(f"{name} ({site})" for name, site in sorted(sites.items()) if site)
-        untagged = sorted(name for name, site in sites.items() if not site)
+        # Only the units the causes above blame: a failed unit that is fresh and not repeating
+        # is not residue, and naming its site read as if it were (measured 2026-12-13: 8 blamed,
+        # 5 more tagged).
+        blamed = [name for _, name in old] + [name for _, _, name in repeating]
+        tagged = ", ".join(f"{name} ({sites[name]})" for name in sorted(blamed) if sites.get(name))
         if tagged:
             causes.append(f"site of each failed unit: {tagged}")
+        untagged = sorted(name for name in blamed if not sites.get(name))
         if untagged:
             shown = ", ".join(untagged[:12])
             more = f" (+{len(untagged) - 12} more)" if len(untagged) > 12 else ""

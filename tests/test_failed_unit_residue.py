@@ -247,6 +247,22 @@ def test_unit_without_a_site_is_named_untagged_not_dropped(check):
     assert "gk-bot-watch.service" in line
     assert "site is unknown: gk-bot-watch.service" in line
 
+def test_only_the_blamed_units_are_tagged_with_a_site(check):
+    # 2026-12-13: a fresh, non-repeating failed unit was tagged with its site next to the
+    # repeating ones, so the line read as if 13 units were residue when 8 were.
+    listing = ("tgft-repeating.service loaded failed failed Producer\n"
+               "tgft-fresh.service loaded failed failed Producer\n")
+    stamps = {"tgft-repeating.service": str((9000 - 1) * 1_000_000),
+              "tgft-fresh.service": str((9000 - 1) * 1_000_000)}
+    journal = "1796750000 tgft-repeating.service: Failed with result 'exit-code'.\n" * 3
+    sites = {"tgft-repeating.service": "/home/me/finest-tunes/.mishe-tauftauf",
+             "tgft-fresh.service": "/home/me/finest-tunes/.mishe-tauftauf"}
+    run = fake_run(listing, stamps, journal=journal, sites=sites)
+    code, line = check.sample(run, uptime=9000, max_age=3600, site_home="/home/me/site")
+    assert code == 2
+    assert "tgft-repeating.service (/home/me/finest-tunes/.mishe-tauftauf)" in line
+    assert "tgft-fresh.service" not in line
+
 
 def test_without_site_home_the_line_is_unchanged(check):
     # No site configured: the check reads no Environment and adds no attribution.
