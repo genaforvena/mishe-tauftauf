@@ -2151,6 +2151,29 @@ def test_plant_prefix_probe_never_touches_the_main_probe(tmp_path, monkeypatch):
     assert not any("mishe-dual-probe" in c for c in calls)
 
 
+def test_installed_probe_still_activating_after_start_is_waited_out(tmp_path, monkeypatch):
+    # deliver-run-014834 (2026-12-13): `systemctl start` returned while the probe
+    # was still activating, and the immediate re-read failed the promotion.
+    unit_dir = tmp_path / "units"; unit_dir.mkdir(); durable = unit_dir / p.DUAL_PROBE; durable.write_text("unit")
+    _systemctl_recorder(monkeypatch, [dict(FragmentPath=str(durable), ActiveState="inactive"),
+                                      dict(FragmentPath=str(durable), ActiveState="activating", SubState="start"),
+                                      dict(FragmentPath=str(durable), ActiveState="active")])
+    monkeypatch.setattr(p.time, "sleep", lambda s: None)
+    assert _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir) == "installed"
+
+
+def test_installed_probe_never_active_fails_after_the_bound(tmp_path, monkeypatch):
+    unit_dir = tmp_path / "units"; unit_dir.mkdir(); durable = unit_dir / p.DUAL_PROBE; durable.write_text("unit")
+    clock = iter([0.0, 0.0, 91.0])
+    _systemctl_recorder(monkeypatch, [dict(FragmentPath=str(durable), ActiveState="inactive"),
+                                      dict(FragmentPath=str(durable), ActiveState="activating", SubState="start"),
+                                      dict(FragmentPath=str(durable), ActiveState="activating", SubState="start")])
+    monkeypatch.setattr(p.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(p.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="not running from its installed unit"):
+        _REAL_ENSURE_DUAL_PROBE(tmp_path, unit_dir)
+
+
 def test_plant_prefix_transient_is_named_for_its_plant(tmp_path, monkeypatch):
     unit_dir = tmp_path / "units"; unit_dir.mkdir()
     calls = _systemctl_recorder(monkeypatch, [dict(FragmentPath="", ActiveState="inactive")])

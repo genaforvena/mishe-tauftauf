@@ -536,9 +536,18 @@ def ensure_dual_probe(home, unit_dir=None, prefix=None):
             reload_units()
         subprocess.run(["systemctl", "--user", "enable", unit], check=True, capture_output=True, timeout=30)
         subprocess.run(["systemctl", "--user", "start", unit], check=True, capture_output=True, timeout=60)
-        fields = _probe_fields(prefix=prefix)
-        if fields.get("FragmentPath") != str(durable) or fields.get("ActiveState") != "active":
-            raise RuntimeError(f"root-fs probe not running from its installed unit: {fields}")
+        # `systemctl start` returns when the job is queued, and the probe's first
+        # sample takes seconds, so an immediate re-read saw activating/seconds
+        # ago and failed the promotion (deliver-run-014834, 2026-12-13). Wait
+        # for the installed fragment to become active within a bound.
+        deadline = time.monotonic() + 90
+        while True:
+            fields = _probe_fields(prefix=prefix)
+            if fields.get("FragmentPath") == str(durable) and fields.get("ActiveState") == "active":
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"root-fs probe not running from its installed unit: {fields}")
+            time.sleep(2)
         return "installed"
     if _probe_fields(prefix=prefix).get("ActiveState") != "active":
         script = Path(home) / "operator" / "dual_probe.py"
