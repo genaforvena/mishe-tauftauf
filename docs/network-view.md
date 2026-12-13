@@ -645,12 +645,14 @@ also refreshes the cached line; a failed one keeps the older number.
   shortened and marked `…`, instead of wrapping into two to five rows. Wrapping, not
   the ranked cut, was what still left SPEED and UPLOAD off the pane on 2026-12-13
   03:52Z. The shortening keeps the label and the first value with its unit
-  (`DNS lookup 59 ms`), then whole clauses with the ones carrying a number first,
-  then the start of one more clause only if it is mostly sparkline; a short age
-  clause (`; read 3 min ago`, `; sample 135 s old`) is kept last, so a shortened
-  reading neither looks complete nor looks current. A plain clause cut had kept the
+  (`DNS lookup 59 ms`), then the head's own remainder at a clause or word
+  boundary, then whole clauses with the ones carrying a number first; a repeated
+  clause is dropped rather than printed twice, and a short age clause
+  (`; read 3 min ago`, `; sample 135 s old`) is kept last, so a shortened reading
+  neither looks complete nor looks current. A plain clause cut had kept the
   leftmost text and dropped the value: on 2026-12-13 05:52Z `SPEED  DOWN …` showed no
-  Mbps and `DNS lookup` only its sparkline. In that narrow mode a heading whose
+  Mbps and `DNS lookup` only its sparkline; on 06:26Z the radio row printed the
+  2.4 GHz noise twice and lost the 5 GHz band. In that narrow mode a heading whose
   section was cut anyway and an outage episode's continuation rows go first
   (each episode keeps its first row),
   the trend rows (USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER) rank

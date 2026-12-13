@@ -2478,6 +2478,27 @@ def test_value_first_keeps_a_short_row_untouched():
     assert view._value_first(row, 80) == row
 
 
+def test_value_first_never_repeats_a_clause():
+    # Live 2026-12-13 06:26Z: both bands print ", noise -53 dBm", so the
+    # repeated clause was kept twice while the 5 GHz band's clause was dropped.
+    row = ("  WI-FI RADIO   2.4 GHz ch 2 (2.417 GHz), noise -53 dBm; "
+           "5 GHz ch 40 (5.2 GHz), noise -53 dBm; read 10 s ago"
+           "   (read-only iwinfo on the router)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.count("noise -53 dBm") == 1, short
+
+
+def test_value_first_keeps_the_value_when_the_head_alone_overflows():
+    # A long head (no clause before the value) must not lose the value: a bare
+    # word-boundary cut kept "0.07% of" without the minutes it covers.
+    row = ("  TCP RETRANS   0.07% of TCP segments sent in the last 57 min were "
+           "retransmissions (602 of 858497), about usual (0.056% over 6 earlier hours)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.startswith("  TCP RETRANS   0.07% of"), short
+
+
 def test_narrow_pane_shortens_rows_instead_of_wrapping():
     # Live 2026-12-13 03:52Z: wrapping 150-400 column rows into 2-5 rows each
     # left SPEED and UPLOAD cut on the 80x24 pane.

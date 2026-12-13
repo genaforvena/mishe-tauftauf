@@ -3396,7 +3396,8 @@ def draw():
     facts = usuality_facts(data)
     last = data[-1] if data else None
     a = age(last) if last else None
-    out = [f"MISHE NETWORK  {time.strftime('%H:%M:%SZ', time.gmtime())}   derived numbers only; UNKNOWN when not measured", ""]
+    # 79 columns at 80: the title is the frame's header and must not wrap.
+    out = [f"MISHE NETWORK  {time.strftime('%H:%M:%SZ', time.gmtime())}   derived numbers only; UNKNOWN if not measured", ""]
     sha, committed = VERSION
     committed_txt = f", committed {(time.time() - committed) / 3600:.1f} h ago" if committed else ""
     out.append(f"  view code {sha}{committed_txt}; this copy loaded {time.time() - STARTED:.0f} s ago")
@@ -3527,67 +3528,102 @@ def _value_first(row, max_cols):
         return _one_row(row, max_cols)
     cuts = bounds + [len(row)]
     clauses = [row[cuts[i]:cuts[i + 1]].strip() for i in range(len(bounds))]
-    # The age clause goes last: a web row's "sample 3 s old" is its freshness,
-    # and a clause that merely contains " old" is not the age.
+    # The age clause goes last: a web row's "sample 3 s old" is its freshness.
+    # Only a short trailing clause is the age: the speed line's "measured 4 h
+    # ago (5 MB download...)" is long, and on 2026-12-13 06:26Z the radio row's
+    # last clause ("read 26 s ago   (read-only iwinfo on the router)") was
+    # treated as the age and its leading ", noise -53 dBm" then printed twice.
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
-                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
-    # A short age clause becomes the tail; a long one (the speed line's
-    # "measured 4 h ago (5 MB download...)") stays an ordinary clause so its
-    # age is not dropped.
-    age = clauses[age_at] if age_at is not None and len(clauses[age_at]) + 4 <= max_cols // 2 else ""
+                   if (" ago" in clauses[i] or clauses[i].endswith(" old"))
+                   and len(clauses[i]) + 4 <= max_cols // 2), None)
+    age = clauses[age_at] if age_at is not None else ""
     rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
-    measured = [c for c in rest if any(ch.isdigit() for ch in c)]
     marker = " …"
     tail = f"; {age.lstrip(';,').strip()}" if age else ""
     budget = max_cols - len(marker) - len(tail)
     # The label and the first value+unit are the reading itself. The head keeps
     # its exact spacing (the rows are aligned columns), so it is taken verbatim
-    # while it fits; only an overflowing head is cut, at a word boundary after
+    # while it fits; only an overflowing head is cut, at a clause boundary after
     # the value.
     head = row[:bounds[0]].rstrip()
-    words = head.split()
-    num_at = next((i for i, w in enumerate(words) if any(ch.isdigit() for ch in w)), None)
-    core_n = min(len(words), num_at + 2) if num_at is not None else len(words)
-    core = " ".join(words[:core_n])
-    prefix_end = head.find(words[core_n - 1]) + len(words[core_n - 1]) if core_n else 0
+    rest_words = ""
     if len(head) <= budget:
-        core, rest_words = head, ""
-    elif prefix_end <= budget:
-        core, rest_words = head[:prefix_end], head[prefix_end:].strip()
+        core = head
     else:
-        core = head[:budget].rstrip()
-        if " " in core:
-            core = core[:core.rfind(" ")]
-        return (core.rstrip() + marker + tail)[:max_cols].rstrip()
+        # A head wider than the budget keeps its words through the first
+        # value and unit, then the clauses inside it that fit: a bare width
+        # cut kept "0.07% of …" without the minutes, and "failed in last 1 …"
+        # for 10.
+        # The unit ends the first value ("302 ms", "0.07% of"): the word after
+        # a number that is not a bare number, else the number's own word.
+        words = head.split()
+        num_at = next((i for i, w in enumerate(words) if any(ch.isdigit() for ch in w)), None)
+        unit_at = num_at
+        if num_at is not None and num_at + 1 < len(words) and words[num_at + 1].isalpha():
+            unit_at = num_at + 1
+        last = words[unit_at] if unit_at is not None else ""
+        keep = head[:head.find(last) + len(last)] if last else ""
+        if keep and len(keep) <= budget:
+            core = keep
+            # The head's own remainder is handled next as a clause: it can
+            # carry a reading ("failed in last 10: 0" after the sparkline).
+            rest_words = head[len(keep):].strip()
+        else:
+            core = head[:budget].rstrip()
+            if " " in core:
+                core = core[:core.rfind(" ")]
+            return (core.rstrip() + marker + tail)[:max_cols].rstrip()
     pieces, room = [], budget - len(core) - 2
-    # A clause carrying a number goes before the sparkline: the sparkline is a
-    # shape, the number is the reading. The sparkline itself goes in next only
-    # when it fits whole, or cut when it is a bar run (which may end anywhere).
-    for clause in measured:
-        if len(clause) + 2 <= room:
-            pieces.append(clause)
-            room -= len(clause) + 2
-    # The sparkline follows the head's value: its bars may end anywhere, so the
-    # bar run is what gets shortened, and the words after it ("failed in last
-    # 10: 0") are kept whole first -- a shape is not worth a reading.
+    # The head's own remainder comes next: a sparkline ("▇▇  failed in last
+    # 10: 0") or the rest of a reading ("TCP segments sent in the last 57 min
+    # were retransmissions"). A bar run is a shape and may be shortened; the
+    # words after it are kept whole first.
     if rest_words and room > 4:
         first, _, after = rest_words.partition(" ")
-        if all(ch in SPARK for ch in first):
-            if after and len(after) + 2 <= room:
-                pieces.append(first[:max(1, room - len(after) - 2)])
-                pieces.append(after)
+        bars, tail_words = first, after
+        while tail_words and all(ch in SPARK for ch in tail_words.split(" ")[0]):
+            word, _, tail_words = tail_words.partition(" ")
+            bars += " " + word
+        if bars and all(ch in SPARK for ch in bars.replace(" ", "")):
+            # A bar run may end anywhere, so it is what gets shortened; the
+            # words after it are kept whole first -- a shape is not a reading.
+            if tail_words and len(tail_words) + 2 <= room:
+                pieces.append(bars[:max(1, room - len(tail_words) - 2)])
+                pieces.append(tail_words)
                 room = 0
             else:
-                cut = first[:max(1, room - 1)]
+                cut = bars[:max(1, room - 1)]
                 pieces.append(cut)
                 room -= len(cut) + 2
-        elif len(rest_words) + 2 <= room:
-            pieces.append(rest_words)
-            room -= len(rest_words) + 2
-    # Then the remaining whole clauses: a clause cut mid-way can drop the
-    # number it exists to show ("failed in last 10:" without its 0).
-    for clause in rest:
-        if clause not in measured and len(clause) + 2 <= room:
+        else:
+            # Not a sparkline: the head's own remainder is the rest of a
+            # reading ("TCP segments sent in the last 57 min were
+            # retransmissions", "failed in last 10: 0"). Keep it whole, or cut
+            # it at a clause boundary or a word boundary, never mid-number: a
+            # plain width cut left "failed in last 1" for 10. Nothing follows
+            # it: a comma clause glued on read as "0.07% of, about usual".
+            inner = _clause_bounds(rest_words)
+            whole = rest_words if len(rest_words) + 2 <= room else ""
+            if not whole and inner:
+                fits = [i for i in inner if i + 1 <= room - 1]
+                whole = rest_words[:fits[-1] + 1].rstrip() if fits else ""
+            if not whole:
+                cut = rest_words[:max(0, room - 2)].rstrip()
+                whole = cut[:cut.rfind(" ")] if " " in cut else cut
+            if whole:
+                pieces.append(whole)
+                room = 0
+    # Then the whole clauses, the numbered ones first: a clause cut mid-way
+    # can drop the number it exists to show ("failed in last 10:" without its
+    # 0), and a repeat is dropped, never printed twice: two bands both print
+    # ", noise -53 dBm", and on 2026-12-13 06:26Z the row showed the 2.4 GHz
+    # noise twice while the 5 GHz band vanished.
+    seen = set()
+    for clause in sorted(rest, key=lambda c: not any(ch.isdigit() for ch in c)):
+        if clause in seen:
+            continue
+        seen.add(clause)
+        if len(clause) + 2 <= room:
             pieces.append(clause)
             room -= len(clause) + 2
     # Each clause kept its own leading separator ("; ", ", ") from the split,
