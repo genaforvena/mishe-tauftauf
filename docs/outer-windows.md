@@ -689,22 +689,27 @@ of its recorded attempts did not produce a usable frame. That clause repeats the
 count and loss split; its total is still recorded attempts, though the compact output omits that
 label there. It is not the
 standing-gap claim, and a day band at or above 75% adds nothing.
-A named band also says why attempts failed to produce a usable frame:
-`all N lost frames unavailable` means the camera or its host did not answer (reachability),
-`all N lost frames blind` means the lens saw nothing usable (aim, cover, darkness), and a mixture
-reads `lost N unavailable + M blind`. The two point at different repairs, so a gap without the
-split would leave a reader unable to tell an unreachable camera from a covered lens. Both
-loss reasons are also shown as counts in the percentage summary when a band is above the gap threshold
-but still has losses, in the same `+`-joined form as a named band's mixture: `bedroom (day) 70% (307
-unavailable)` when every lost frame was unavailable, or `bedroom (day) 70% (52 unavailable + 26 blind)`
-when both kinds were counted. This makes a partial loss visible without calling it a standing gap.
-All supply and loss counts come only from hours in which the room reported at all: an hour with no
+A named band also says why attempts failed to produce a usable frame: `all N lost frames unavailable`
+means the camera or its host did not answer (reachability), `all N lost frames blind` means the lens
+saw nothing usable (aim or cover), and `all N lost frames dark/flat` means captured frames were
+near-black and flat, so the producer excluded them from usable supply. Mixed reasons are joined with
+`+`, such as `lost N unavailable + M blind + K dark/flat`. These point to different repairs, so a gap
+without the loss split would leave a reader unable to tell an unreachable camera from unusable imagery.
+
+When a band is above the gap threshold but still has losses, its percentage summary also shows the
+loss counts in the same `+`-joined form: `bedroom (day) 70% (307 unavailable)` when every lost frame
+was unavailable, or `bedroom (day) 70% (52 unavailable + 26 blind)` when both kinds were counted.
+This makes partial loss visible without calling it a standing gap.
+
+All supply and loss counts come only from hours in which the room reported at all. An hour with no
 entry for a room is UNKNOWN by the store's own rule, not a failure, so one room's outage never lowers
-another room's share and a room that stops entirely is left to its frame age. It reads `UNKNOWN (hourly feature
-store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)` below a day of rows, or
-`UNKNOWN (feature store tail does not reach a week back)` when the bounded tail cannot cover the
-window, rather than printing a percentage from partial data. The per-room `last usable` ages
-on the shared frame line and the `activity` lines in the same pane are per-room camera health; this line is supply.
+another room's share and a room that stops entirely is left to its frame age. The line reads
+`UNKNOWN (hourly feature store unreadable)`, `UNKNOWN (only N retained hours in the trailing week)`
+below a day of rows, or `UNKNOWN (feature store tail does not reach a week back)` when the bounded tail
+cannot cover the window, rather than printing a percentage from partial data. The per-room `last
+usable` ages on the shared frame line and the `activity` lines in the same pane are per-room camera
+health; this line is supply.
+
 The line's last clause is a coverage count, not a camera share: `168 hours read` when the store has
 a row for every hour of the window, or `8 hours have no hourly store row (160/168 hours read)` when
 whole hours are absent from the store file. An absent hour is missing evidence, so it lowers no
