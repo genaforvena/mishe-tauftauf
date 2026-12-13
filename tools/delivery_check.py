@@ -200,12 +200,19 @@ def main() -> int:
                 sys.stderr.write(f"{built} is not an ELF binary; refusing to test against it\n")
                 return 2
             env[env_name(binary)] = str(built)
-    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-            "-n", str(SUITE_WORKERS), "--durations", str(SUITE_DURATIONS)]
     if temp is not None:
         temp.mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = str(temp)
-    argv.append("tests")
+    # faulthandler names the stage a timed-out run was in: the timeout kill keeps the
+    # partial output (release_promotion.run), but an xdist run buffers whole test files,
+    # so a hung file showed no progress line (dfb9f0be, 2026-12-12, twice at 1500 s).
+    # pytest's own faulthandler_timeout dumps every thread's stack into that output; the
+    # env-var form (PYTHONFAULTHANDLER_TIMEOUT) was tested and prints nothing on 3.12,
+    # while ``-o faulthandler_timeout=60`` printed the hung test's stack under ``-n 2``.
+    # 60 s is far above the slowest test (15 s), so only a real hang dumps.
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            "-o", "faulthandler_timeout=60",
+            "-n", str(SUITE_WORKERS), "--durations", str(SUITE_DURATIONS), "tests"]
     return subprocess.run(argv, env=env).returncode
 
 

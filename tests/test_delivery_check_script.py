@@ -207,6 +207,38 @@ def test_the_suite_records_per_test_durations(tmp_path, monkeypatch):
     assert seen["argv"][seen["argv"].index("-n") + 1] == str(dc.SUITE_WORKERS)
 
 
+def test_the_suite_dumps_stacks_of_a_hung_test(tmp_path, monkeypatch):
+    # The 2026-12-12 dfb9f0be timeouts kept no progress line: under xdist a whole test file's
+    # output is buffered, so nothing named the hung test. pytest's faulthandler_timeout dumps
+    # the running threads' stacks into that same output (measured: the hung test's frame under
+    # -n 2), and 60 s is well above the slowest test (15 s), so only a real hang dumps.
+    crate = tmp_path / "rust" / "tape"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\n')
+
+    def fake_build(crate_dir, target, cargo):
+        (target / "release").mkdir(parents=True)
+        (target / "release" / "mishe-tape").write_bytes(b"\x7fELF" + b"\0" * 8)
+
+    seen = {}
+
+    def fake_run(argv, env, **kwargs):
+        seen["argv"] = argv
+
+        class Done:
+            returncode = 0
+
+        return Done()
+
+    monkeypatch.setattr(dc, "build", fake_build)
+    monkeypatch.setattr(dc.subprocess, "run", fake_run)
+    monkeypatch.setattr(dc.Path, "cwd", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(dc, "scratch_mount", lambda: None)
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
+    assert dc.main() == 0
+    assert seen["argv"][seen["argv"].index("-o") + 1] == "faulthandler_timeout=60"
+
+
 def test_a_too_long_suite_tmpdir_fails_closed(tmp_path, monkeypatch, capsys):
     # A 30-byte scratch dir made 117-byte tmux sockets in the measured xdist run, past
     # the 108-byte sun_path limit. An override that cannot fit must fail before the suite.
