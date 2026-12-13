@@ -5,7 +5,7 @@ description: Use in a clone of mishe-tauftauf when someone names real work they 
 
 # Cultivate one responsibility
 
-This is the **full-core deployment** path, not `mishe-mishe-to-tauftauf`'s no-clone, disposable demonstration. The former grows around a named piece of real work; the latter must still be removable with `mishe burn`. Do not replace its mortality promise with this persistent core or run both boards on an existing mesh. An LTE installation is one possible deployment, not a prerequisite or a template to copy.
+This is the **full-core deployment** path, not `mishe-mishe-to-tauftauf`'s no-clone, disposable demonstration. The former grows around a named piece of real work; the latter is meant to be torn down and thrown away. Do not replace its mortality promise with this persistent core or run both boards on an existing mesh. An LTE installation is one possible deployment, not a prerequisite or a template to copy.
 
 ## 1. Contract before machinery
 
