@@ -1709,6 +1709,8 @@ def test_inbound_relay_activation_rollback_and_reapply_preserve_the_legacy_timer
 
     def run(argv, **kwargs):
         if argv[:2] == ["systemctl", "--user"]:
+            if "is-enabled" in argv:  # read-only probe, never a state change
+                return subprocess.CompletedProcess(argv, 1)
             pytest.fail(f"existing inbound timer enablement was changed: {argv}")
         return real_run(argv, **kwargs)
 
@@ -1909,7 +1911,7 @@ def test_activation_starts_new_owned_timer_without_enabling_old_triggers(tree,mo
     monkeypatch.setattr(p.subprocess,"run",record_systemctl)
     p.activate(home,repo,repo,sha)
     assert ["systemctl","--user","enable","--now","mishe-new.timer"] in calls
-    assert not any("mishe-existing.timer" in call for call in calls)
+    assert not any("mishe-existing.timer" in call and "enable" in call and "is-enabled" not in call for call in calls)
 
 
 def test_review_binding_rejects_different_committed_release_tree(tree):
@@ -2889,6 +2891,53 @@ def test_activate_restores_units_marker_when_sync_raises(tree,monkeypatch):
     with pytest.raises(RuntimeError):
         p.activate(home,repo,repo,sha)
     assert marker.read_text()=="installed"
+
+def _activate_with_absent_marker(tree, monkeypatch, *, sync, trigger_enabled):
+    repo, home, old, sha = tree
+    marker = home / "units-installed"
+    assert not marker.exists()
+    from mishe_tauftauf import runtime_cli
+    monkeypatch.setattr(p, "point", lambda h, s: None)
+    monkeypatch.setattr(p, "current_link", lambda h: home / "current")
+    monkeypatch.setattr(p, "_owned_trigger_enabled", lambda h: trigger_enabled)
+    monkeypatch.setattr(p, "reload_units", lambda: None)
+    monkeypatch.setattr(p, "ensure_dual_probe", lambda home: None)
+    monkeypatch.setattr(runtime_cli, "run_units", sync)
+    (home / "bin").mkdir(exist_ok=True)
+    for name in ("mishe", "mishe-tauftauf"):
+        wrapper = home / "bin" / name
+        wrapper.write_text("x"); wrapper.chmod(0o755)
+    from mishe_tauftauf.state_files import write_json
+    write_json(home / "coordination-mode.json", {})
+    return marker
+
+
+def test_activate_rewrites_absent_marker_after_successful_sync_when_trigger_enabled(tree, monkeypatch):
+    # regression (2026-12-13): the marker was already absent before the 09:03 promotion,
+    # so the finally-restore latched "absent" and disarmed next-due timers plant-wide.
+    # An enabled owned trigger after a successful sync proves the install claim.
+    repo, home, old, sha = tree
+    def ok_sync(args, h, t): pass
+    marker = _activate_with_absent_marker(tree, monkeypatch, sync=ok_sync, trigger_enabled=True)
+    p.activate(home, repo, repo, sha)
+    assert marker.read_text() == p.MARKER_TEXT
+
+
+def test_activate_keeps_absent_marker_when_no_trigger_enabled(tree, monkeypatch):
+    repo, home, old, sha = tree
+    def ok_sync(args, h, t): pass
+    marker = _activate_with_absent_marker(tree, monkeypatch, sync=ok_sync, trigger_enabled=False)
+    p.activate(home, repo, repo, sha)
+    assert not marker.exists()
+
+
+def test_activate_keeps_absent_marker_when_sync_raises(tree, monkeypatch):
+    repo, home, old, sha = tree
+    def failing_sync(args, h, t): raise RuntimeError("sync failed")
+    marker = _activate_with_absent_marker(tree, monkeypatch, sync=failing_sync, trigger_enabled=True)
+    with pytest.raises(RuntimeError):
+        p.activate(home, repo, repo, sha)
+    assert not marker.exists()
 
 
 def test_activate_syncs_with_the_sites_bound_prefix(tree,monkeypatch):

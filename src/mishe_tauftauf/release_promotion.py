@@ -494,6 +494,28 @@ def config_paths(home):
             *owned_runtime_units(home, unit_dir)]
 
 
+MARKER_TEXT = "units installed and enabled by mishe sync\n"
+"""The claim ``units.sync`` writes for an enabling sync (units.py)."""
+
+
+def _owned_trigger_enabled(home):
+    """True when any trigger unit this site owns is enabled in user systemd.
+
+    Best-effort: a failed probe reads as not-enabled, so the caller keeps the
+    absent-marker state instead of inventing an install claim.
+    """
+    for path in config_paths(home):
+        if path.suffix not in (".timer", ".path"):
+            continue
+        try:
+            done = subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", path.name],
+                                  capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if done is not None and getattr(done, "returncode", None) == 0:
+            return True
+    return False
+
 def reload_units(timeout=30):
     """daemon-reload; the observer passes the budget left, so 30 s is only the standalone ceiling."""
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, capture_output=True, timeout=timeout)
@@ -655,8 +677,10 @@ def activate(home, repo, source, sha, sync_repo=None):
     args = argparse.Namespace(command="sync", repo=sync_repo or repo, source_repo=source, pythonpath=str(stable/"src"),
         unit_dir=Path.home()/".config/systemd/user", prefix=prefix, no_slices=False,
         no_systemctl=False, no_enable=True, uninstall=False)
+    synced = False
     try:
         run_units(args, Path(home), time.time())
+        synced = True
         from .release_boundary import trigger_unit
         for path in config_paths(home):
             if path not in previous_paths and trigger_unit(path):
@@ -666,7 +690,14 @@ def activate(home, repo, source, sha, sync_repo=None):
     finally:
         # sync --no-enable unlinks the units-installed marker; restore it even when a step above raises,
         # or the marker stays gone (observed 2026-11-28: marker absent after a promotion).
-        wall_patch.restore(Path(home)/"units-installed", marker)
+        # A snapshot taken while the marker was already absent (the 2026-12-13 outage) must not
+        # latch the loss: after a *successful* sync, an enabled owned trigger proves the install
+        # claim, so rewrite the marker instead of restoring absent. On a raising sync the prior
+        # absent state is restored unchanged.
+        if synced and marker is None and not (home / "units-installed").exists() and _owned_trigger_enabled(home):
+            (home / "units-installed").write_text(MARKER_TEXT, encoding="utf-8")
+        else:
+            wall_patch.restore(Path(home) / "units-installed", marker)
     # No shell interpolation of paths: shlex is used only for the installed POSIX wrapper. Both operator wrapper names name the stable
     # path (the doctor checks bin/mishe-tauftauf; a stale pin there kept it RED after every earlier delivery).
     from .release_boundary import wrapper_text
