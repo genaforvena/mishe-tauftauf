@@ -613,7 +613,10 @@ currently healthy registered signals, printed as `expired-known-on-healthy-signa
 (the count `expired_healthy_dispositions`, up to eight names). It is a hygiene
 measurement, not a verdict: an expired answer never hides a RED or UNKNOWN
 finding, and unreadable disposition records surface as an UNKNOWN note instead of
-a count.
+a count. Yield settlement retires such a record on its own: when a subscribed
+signal carrying a known disposition reads GREEN or VERIFIED again, settle
+deletes the expired-disposition file (since 2026-12-13), so the count cannot
+accumulate residue; a still-RED signal keeps its disposition untouched.
 When the ignored cause names its owner, it does so precisely: a lapsed
 disposition whose author differs from the registered resolver reads
 `known disposition by AUTHOR (registered resolver RESOLVER) predates …`, so

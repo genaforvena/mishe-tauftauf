@@ -288,7 +288,9 @@ also refreshes the cached line; a failed one keeps the older number.
   printed apart and never averaged together, because on this LAN they disagree: measured on
   2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from the same device
   ran at a 0.9 ms median, since five echoes a second apart can land on one of the link's rare
-  multi-hundred-millisecond spikes. A spaced pass that did not answer is UNKNOWN on the line
+  multi-hundred-millisecond spikes. The parenthetical after the spaced average names that pass's own
+  maximum (`spaced out up to N ms`, from `steady_max_ms`; named `burst up to` before 2026-12-13, which
+  read as the burst's max). A spaced pass that did not answer is UNKNOWN on the line
   (`steady pass no reply`), never a fast average. The line shows UNKNOWN when a device did
   not answer or its result is unreadable, and names the affected device. When the reading's
   neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says

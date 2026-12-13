@@ -300,7 +300,12 @@ the account state, cut to 90 characters.
   an old value as either fresh or failed without also checking `produced_at` and the `unknowns`.
 - **Ledger counts** include every `outcome` event (`yielded`, `timeout`, `lost`, any
   other) and every `select` with no later `outcome` or `fallback` for the same wake, role and
-  candidate key is `pending` (UNKNOWN, never 0). A wake that times out or dies is counted, because that is where burn is
+  candidate key is `pending` (UNKNOWN, never 0), until the router's own bound expires it: a select
+  stamped with a ceiling stops counting at that ceiling, an unstamped one at the site horizon
+  (`hard_timeout_s` in `routes.json`), each plus the 120 s settling grace `engine_router` already
+  applies when deciding what is still running (since 2026-12-13; before it, an interrupted wake's
+  select never closed and read as load that did not exist — 105 open selects, 100 older than a day
+  that morning). A wake that times out or dies is counted, because that is where burn is
   highest.
 - **`per_mind`** is actual spend per role per model from the ledger, not a historic share
   estimate. It replaces the "historic 6h share" column of the pre-cutover `budget_view.window_models`,

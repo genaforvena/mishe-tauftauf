@@ -202,7 +202,11 @@ boot-guard hold survive both and resume only through `hold off`.
   HEAD. While a promotion is still running for this HEAD (a `work/releases`
   record in a non-terminal phase, no older than `--red-age`), a lag is
   progress and reads GREEN with the run's stage named; a promotion that
-  outlives `--red-age` still reads RED. It also prints the last delivery
+  outlives `--red-age` still reads RED. A sibling plant's promotion running on
+  the shared user manager explains the lag the same way (the cadence skips
+  while any plant's delivery unit runs): pin-lag reads that sibling's live
+  record under the same ancestor and age gate and names it `(sibling plant)`,
+  so a legitimate wait for the shared host does not AMBER here. It also prints the last delivery
   stage and failure from the newest run log.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those
