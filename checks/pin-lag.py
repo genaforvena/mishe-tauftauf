@@ -5,7 +5,8 @@ Reads the pin (readlink of SITE/runtime/current, no writes) and local main. The 
 time of the oldest commit on main that is not yet in the pinned release. It is GREEN under
 --green-age (default 60 min), AMBER up to --red-age (default 3 h), RED beyond that — except while
 a promotion is still running (a live work/releases record in a non-terminal phase that is moving
-this HEAD): then the lag is progress and reads GREEN with the run's stage, up to --red-age.
+this HEAD, or a sibling plant's such record while its delivery unit holds the shared host):
+then the lag is progress and reads GREEN with the run's stage, up to --red-age.
 
 It also reports the stage and last failure reason of the newest delivery run log, so a lagging pin
 says where it stopped instead of only that it lags. Stages: check, review, apply, verify.
@@ -212,6 +213,75 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
         return None
     return PHASE_STAGE.get(str(record.get("phase")), "unknown"), str(record.get("sha") or "")
 
+SIBLING_UNIT_GLOBS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
+"""Transient delivery units on the shared user manager; mirrors delivery-cadence's RUNNING_UNITS."""
+
+
+def _systemctl_show(unit: str, *props: str) -> dict[str, str]:
+    try:
+        done = subprocess.run(
+            ["systemctl", "--user", "show", unit, *(f"-p{p}" for p in props)],
+            capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if done.returncode != 0:
+        return {}
+    out: dict[str, str] = {}
+    for ln in done.stdout.splitlines():
+        if "=" in ln:
+            key, val = ln.split("=", 1)
+            out[key] = val
+    return out
+
+
+def sibling_homes() -> list[Path]:
+    """Site homes named by a running delivery unit's promote-head argv, deduplicated.
+
+    All plants share one user manager, and the cadence refuses to start beside any
+    sibling's check stage (memory PSI ~61 on 2026-12-12). A sibling unit's ExecStart
+    names ``<SITE>/operator/delivery/promote-head*.sh``; that SITE's live record is
+    the evidence this pin is legitimately waiting, not stalled.
+    """
+    try:
+        done = subprocess.run(
+            ["systemctl", "--user", "list-units", "--no-legend",
+             "--state=activating,active,running",
+             "--plain", "--no-ask-password", *SIBLING_UNIT_GLOBS],
+            capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if done.returncode != 0 or not done.stdout:
+        return []
+    homes: list[Path] = []
+    for ln in done.stdout.splitlines():
+        fields = ln.split()
+        if not fields:
+            continue
+        unit = fields[0]
+        if not unit.endswith(".service"):
+            continue
+        exec_start = _systemctl_show(unit, "ExecStart").get("ExecStart", "")
+        match = re.search(r"(/[^ \t]*?)/operator/delivery/promote-head[^ \t]*\.sh", exec_start)
+        if match:
+            home = Path(match.group(1))
+            if home not in homes:
+                homes.append(home)
+    return homes
+
+
+def sibling_in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, str] | None:
+    """A sibling plant's live record, or None. Same trust bar as ``in_flight``:
+    non-terminal phase and younger than ``red_age``; the caller still checks the
+    sha is an ancestor of this HEAD.
+    """
+    for sib in sibling_homes():
+        if sib == Path(home):
+            continue
+        flight = in_flight(sib, now, red_age)
+        if flight is not None:
+            return flight
+    return None
+
 
 def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: float = RED_AGE_S) -> tuple[int, list[str]]:
     repo = source_repo(home, home.parent)
@@ -241,6 +311,12 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
         f"last failure: {failure or 'none in newest run log'}",
     ]
     flight = in_flight(home, now, red_age)
+    sibling = False
+    if flight is None:
+        # A sibling plant's promotion holds the shared host: this pin cannot start
+        # (cadence skips), so its lag is waiting, not a stall. Same ancestor gate.
+        flight = sibling_in_flight(home, now, red_age)
+        sibling = flight is not None
     if flight is not None:
         fstage, fsha = flight
         # Only a run that is moving HEAD (or a commit on the way to it) explains this lag; a record
@@ -249,7 +325,8 @@ def evaluate(home: Path, now: float, green_age: float = GREEN_AGE_S, red_age: fl
                 or git(repo, "merge-base", "--is-ancestor", fsha, head)[0] != 0:
             flight = None
         else:
-            detail.insert(1, f"delivery in flight: {fstage} for {fsha[:8]}")
+            where = " (sibling plant)" if sibling else ""
+            detail.insert(1, f"delivery in flight: {fstage} for {fsha[:8]}{where}")
     if age > red_age:
         # Even a live delivery that has run past --red-age is worth waking a resolver: progress
         # that slow is the fault, not the lag it leaves behind.

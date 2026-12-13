@@ -220,3 +220,37 @@ def test_a_plant_pinned_from_another_clone_measures_that_clone(tmp_path):
     assert code == 1, detail
     assert any("is not a commit in this clone" not in ln for ln in detail), detail
     assert any(f"pin {shas[0][:8]} trails HEAD" in ln for ln in detail), detail
+
+
+# --- evaluate(): a sibling plant's promotion holds the shared host -----------------------------
+#
+# All plants share one user manager; the cadence skips while any plant's delivery unit runs
+# (2026-12-12 double-suite PSI). Measured 2026-12-13: tgft's check stage for 4185ef06 held
+# main's cadence ("admission held: skip") while main pin-lag AMBERed at 63 min with no
+# main record — a false wake for a legitimate wait.
+
+def test_a_sibling_promotion_in_flight_reads_green(tmp_path, monkeypatch):
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    sibling = tmp_path / "other-site"
+    write_live_record(sibling, 'checking', created_at=NOW - 600, sha=shas[1])
+    monkeypatch.setattr(lag, "sibling_homes", lambda: [sibling])
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 0, detail
+    assert any(ln.startswith(f'delivery in flight: check for {shas[1][:8]} (sibling plant)') for ln in detail), detail
+
+
+def test_a_sibling_record_outside_this_clone_does_not_mask_the_lag(tmp_path, monkeypatch):
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    sibling = tmp_path / "other-site"
+    write_live_record(sibling, 'checking', created_at=NOW - 600, sha='f' * 40)
+    monkeypatch.setattr(lag, "sibling_homes", lambda: [sibling])
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any('delivery in flight' in ln for ln in detail) is False, detail
+
+
+def test_no_sibling_unit_means_no_sibling_flight(monkeypatch):
+    monkeypatch.setattr(lag, "sibling_homes", lambda: [])
+    assert lag.sibling_in_flight(Path('/nonexistent'), NOW) is None
