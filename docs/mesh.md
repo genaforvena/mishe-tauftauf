@@ -105,7 +105,8 @@ open in any editor. A
 signal that drifts on every sample can instead wake its role only when the
 reading is not OK or its verdict is RED or UNKNOWN. A reading older than its
 declared age is `UNKNOWN`, not a pass. `mishe doctor` gives the operator one
-GREEN, RED or UNKNOWN reading over the installed units, the pin and wrapper, release
+GREEN, RED or UNKNOWN reading over the installed units, the pin and wrapper (the
+launcher the `mishe` command runs through), release
 promotion, each duty's resolver, the chat tape's records (the append-only message log, see
 below) and whether the site is kept out of Git. It is the first command to run when a
 signal is `UNKNOWN` (see [Operating](operating.md)).

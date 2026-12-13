@@ -205,7 +205,10 @@ boot-guard hold survive both and resume only through `hold off`.
   outlives `--red-age` still reads RED. A sibling plant's promotion running on
   the shared user manager explains the lag the same way (the cadence skips
   while any plant's delivery unit runs, and defers exactly one tick to a
-  longer-waiting trailing sibling — recorded in `delivery-cadence.fair` so the
+  longer-waiting trailing sibling (its pin behind the HEAD its own cadence
+  would promote — a served sibling's pin is its last-served commit, so
+  trailing is pin against that HEAD, never pin against last-served) —
+  recorded in `delivery-cadence.fair` so the
   same sibling serve defers it only once; unreadable sibling evidence never
   defers): pin-lag reads that sibling's live
   record under the same ancestor and age gate and names it `(sibling plant)`,
