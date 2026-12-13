@@ -354,6 +354,15 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `last_seen_error` for the age read), never as an idle plant with zero use.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
+  The mirrored signals beside the budget are the exception to read carefully: the
+  freshness stamp (`signals/NAME.seen`) is touched on every observation, but
+  `NAME.json` is rewritten only on an edge, so its `reason` is the cause of that edge.
+  A mirror can therefore read fresh while the text beside its value is old: at tgft
+  on 2026-12-13 `budget-free` showed the 06:53Z reason "7 of 7 free routes admit
+  work" with a 01:15Z stamp while the live reading was "6 of 7". The `.cause`
+  sidecar carries a refreshed cause when the producer wrote one; the value's age is
+  honest by `.seen`, its printed reason only as fresh as the newest of the edge and
+  that sidecar.
 
 ## `budget-consistency` check
 
