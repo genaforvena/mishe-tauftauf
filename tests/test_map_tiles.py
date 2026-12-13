@@ -360,7 +360,12 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     rooms = [s for s in status if s.startswith(("activity living", "activity bedroom"))]
     assert len(rooms) == 2
     assert all("camera" not in s for s in rooms)
-    notes = [s for s in status if s.startswith("activity age = ")]
+    # The explainer is a derived line now (2026-12-13): core status must not
+    # carry it, so its row funds the night-prior exposure reserve. It still
+    # exists exactly once, in derived_status_lines.
+    assert not [s for s in status if s.startswith("activity age = ")]
+    derived = mt.derived_status_lines("/nonexistent-site", state, NOW)
+    notes = [s for s in derived if s.startswith("activity age = ")]
     assert len(notes) == 1 and "15-min bucket" in notes[0] and "not camera health" in notes[0]
     frames = [s for s in status if s.startswith("camera frame ") and not s.endswith("(room-specific)")]
     assert len(frames) == 1 and "10 s old" in frames[0]
@@ -2867,9 +2872,9 @@ def test_derived_cut_note_names_every_section_without_clipping():
     for i in range(30):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     lines = mt.frame(model, NOW, color=False).splitlines()
-    notes = [l for l in lines if "derived status line(s) cut" in l]
+    notes = [l for l in lines if "derived lines cut" in l]
     assert len(notes) == 1, lines
-    assert notes[0].endswith("(night prior, priors, cameras, audio, phones)"), notes
+    assert notes[0].endswith("(night prior, priors, cameras, audio, phones, activity age)"), notes
     assert len(notes[0]) <= mt.MAX_WIDTH, notes
 
 def test_frame_keeps_night_prior_verdict_above_the_cut():
@@ -2907,4 +2912,40 @@ def test_frame_keeps_night_prior_verdict_above_the_cut():
     assert any(l.startswith("rssi vantages:") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert any(l.startswith("map confidence") for l in lines), lines
-    assert any("derived status line(s) cut" in l for l in lines), lines
+    assert any("derived lines cut" in l for l in lines), lines
+
+
+def test_frame_keeps_night_prior_exposure_row_above_the_cut():
+    # Live 2026-12-13 04:54Z: the "(pooled median; 91% of rows living room)"
+    # caveat wraps to the night-prior's SECOND row, but _fit_pane reserved
+    # only the first, so the 97f00ccea fix was invisible in the 41-row pane
+    # (budget 4: attempt 1 + vantages 2 + night 1). The activity-age
+    # explainer is demoted to derived (budget 5) and the night reserve
+    # takes 2 rows when the exposure clause is present; vantages tail and
+    # attempt line must still survive.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": ("rssi (Redmi10): UNKNOWN, redmi10 stale: newest RSSI row is "
+        "249995.4 s old after the 23.7 s phone clock lag (stale > 60 s); "
+        "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% of rows living room)); window mean luma 37, activity 0.003")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any("pooled median; 91% of rows living room" in l for l in lines), lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any("96% last hour" in l for l in lines), lines
+    assert any("derived lines cut" in l and "activity age" in l for l in lines), lines
+    assert not any(l.startswith("activity age = ") for l in lines), lines

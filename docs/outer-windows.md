@@ -765,14 +765,18 @@ The block is the last core status lines, so when head plus legend alone would ov
 41-row pane the cut keeps the head of core status plus this `map confidence` block and names
 the middle cut, rather than first-lines-only, which dropped confidence (and the RSSI/Note3
 lines below it) below the fold.
-The derived-detail cut is named too: `+-- N derived status line(s) cut to fit the pane (night
-prior, priors, cameras, audio, phones)`. The list must fit the pane width whole; until
+The derived-detail cut is named too: `+-- N derived lines cut to fit the pane (night
+prior, priors, cameras, audio, phones, activity age)`. The list must fit the pane width whole; until
 2026-12-12 it read `... audio, outages` at 102 columns, so the pane clipped it mid-list and a
 reader never saw the end of it. A test pins the full list and its width.
 
-The `night prior` verdict row is now reserved above that cut: its first
+The `night prior` verdict is reserved above that cut: its first
 wrapped row (the verdict and the darkest/quietest hour) is kept after the
-vantages, and only its window-mean/scope tail can fall to the named cut. It
+vantages, and when the pooled-exposure caveat wraps to its second row
+(live 2026-12-13, 91% living-room rows at 04Z) both rows are reserved.
+Its row is funded by the `activity age = ...` explainer, demoted from
+core status to a derived line (named in the cut list above); only the
+window-mean scope tail can still fall to the named cut. It
 stays in the cut list above because that tail is still cuttable.
 
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in

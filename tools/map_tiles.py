@@ -1301,7 +1301,10 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
                 parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
         m["status"].append("camera frame %s old (one room only); last usable: %s"
                            % (_age_text(frame_age), ", ".join(parts)))
-    m["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
+    # The bucket-age explainer ("activity age = ...") used to sit here as a
+    # core line; demoted to derived_status_lines (2026-12-13) so its row
+    # funds the night-prior exposure reserve in _fit_pane. Definitional
+    # text, also in docs/outer-windows.md; the cut note names it.
     if phone is None:
         m["status"].append("phone Redmi10 [%s] UNKNOWN (no phones row)" % _bar(None))
     else:
@@ -1731,14 +1734,26 @@ def _fit_pane(out, logical):
         shown.extend(take)
         room -= len(take)
     j = 0
-    # Reserve the night-prior verdict row after vantages: its first wrapped
-    # row carries the verdict; the rest stays in `rest` for the whole-block
-    # fill below and the named cut.
+    # Reserve the night-prior verdict after vantages. Its first wrapped
+    # row carries the verdict; when the pooled-exposure caveat is present
+    # it wraps to the second row (live 2026-12-13: "(pooled median; 91% of
+    # rows living room)" sat on row 2 while only row 1 was reserved, so
+    # the 97f00ccea fix was invisible in the pane). Reserve both rows in
+    # that case; the demoted activity-age explainer frees the head row
+    # that funds it (budget 4 -> 5 at the live shape: attempt 1 +
+    # vantages 2 + night 2). The vantages fill above must leave room for
+    # a 2-row night reserve when exposure is present.
     night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
+    night_rows = 0
+    if night_at is not None:
+        block = _block_at(rest, night_at)
+        night_rows = 2 if any("pooled median" in r for r in block) else 1
+        night_rows = min(night_rows, len(block))
     if night_at is not None and room > 0:
-        shown.append(rest[night_at])
-        room -= 1
-        rest = rest[:night_at] + rest[night_at + 1:]
+        take_night = min(night_rows, room)
+        shown.extend(rest[night_at:night_at + take_night])
+        room -= take_night
+        rest = rest[:night_at] + rest[night_at + take_night:]
     while j < len(rest) and room > 0:
         block = _block_at(rest, j)
         if len(block) > room:
@@ -1751,8 +1766,10 @@ def _fit_pane(out, logical):
     cut = len(derived) - len(shown)
     # The named list must fit MAX_WIDTH whole: at 102 chars the old list
     # ("... audio, outages") was clipped mid-parenthetical and the reader
-    # never learned the end of it (2026-12-12 live pane).
-    note = "+-- %d derived status line(s) cut to fit the pane (night prior, priors, cameras, audio, phones)" % cut
+    # never learned the end of it (2026-12-12 live pane). Cut counts are
+    # always 2-digit here (derived total < 100 rows), so the 100-char
+    # form below fits whole; keep it that way when adding sections.
+    note = "+-- %d derived lines cut to fit the pane (night prior, priors, cameras, audio, phones, activity age)" % cut
     return head + shown + [note[:MAX_WIDTH]] + tail
 
 
@@ -2867,6 +2884,7 @@ def derived_status_lines(site, state, now):
         vantage_freshness_clause(site, now),
         camera_attempt_line(site, now),
         night_prior_line(site, state, now),
+        "activity age = newest usable 15-min bucket; bar is bucket age, not camera health",
         bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
         learned_prior_brier_line(site, now),
