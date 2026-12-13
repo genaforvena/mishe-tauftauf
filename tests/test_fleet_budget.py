@@ -106,6 +106,18 @@ def test_unknown_source_signal_mirrors_as_unknown_not_green(tmp_path):
     sig = signal_store.read(sib, "budget-claude", now=NOW)
     assert sig.value is None and sig.state != signal_store.OK
 
+def test_a_mirrored_unknown_is_readable_so_the_hold_names_the_cause(tmp_path):
+    # observe_unknown leaves .seen alone by design (a failed check is not fresh evidence), but the
+    # mirror producer did read the source: without the refresh a sibling that never had an OK
+    # observation of this name has no .seen at all, and its hold reason reads "no readable
+    # observation" instead of the provider's cause (gk/tgft budget-opencode-go, 2026-12-13).
+    repo, main, units, sib, _ = _world(tmp_path)
+    signal_store.observe_unknown(main, "budget-claude", now=NOW - 1, source="t", reason="no collector")
+    fleet_budget.publish(repo, main, units, now=NOW)
+    sig = signal_store.read(sib, "budget-claude", now=NOW)
+    assert sig.value is None and sig.state != signal_store.OK
+    assert "no collector" in sig.reason
+
 
 def test_verdict_codes():
     assert fleet_budget.verdict({"a": "ok"})[0] == 0

@@ -230,11 +230,21 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
 
 
 def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str, max_age: float) -> None:
+    """Write one mirrored reading into a sibling, with the source's own value, cause and max_age.
+
+    A source failure mirrors as a *readable* UNKNOWN: ``observe_unknown`` leaves ``.seen`` alone
+    by design (a failed check is not evidence its input was fresh), but this producer did read
+    the source and is that evidence.  Without the refresh a sibling that never had an OK
+    observation of this name has no ``.seen`` at all and ``read`` answers "no readable
+    observation", losing the provider cause the mirror just wrote (2026-12-13: gk/tgft
+    budget-opencode-go).  The reading stays UNKNOWN either way: fail closed is unchanged.
+    """
     known = signal_store.registry(dst_home).get(name, {})
     if not known:
         signal_store.register(dst_home, name, max_age=max_age, subscribers=(), wake_on="state", now=now)
     if value is None:
         signal_store.observe_unknown(dst_home, name, now=now, source=SOURCE, reason=reason or "unknown at source")
+        signal_store.refresh(dst_home, name, now=now)
     else:
         signal_store.observe(dst_home, name, value, now=now, source=SOURCE, reason=reason)
 
