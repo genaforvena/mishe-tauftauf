@@ -2835,6 +2835,7 @@ def audio_room_line(site, now):
     stamps = []
     analysed_stamps = []
     dropped_stamps = []
+    dropped_levels = []
 
     for line in lines:
         try:
@@ -2860,6 +2861,8 @@ def audio_room_line(site, now):
                 oldest_analysed = t
         elif row.get("status") == "SILENT_OR_DROPPED":
             dropped_stamps.append(t)
+            if _num(row.get("rms")):
+                dropped_levels.append(row["rms"])
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
     age = None if newest is None else now.timestamp() - newest
@@ -2885,11 +2888,22 @@ def audio_room_line(site, now):
     # the last analysed row so "no speech" is bounded by analysed coverage.
     dropped = ""
     if newest_status == "SILENT_OR_DROPPED":
+        # The gate drops below RMS 300, and the living-room mic's own floor sits near that
+        # threshold (tail median 232 over 172 drops; daily medians 206-270). A bare "dropped as
+        # silence" reads as a quiet room, so quote the median dropped level: a level at the
+        # floor means the gate, not the room, decided this row.
+        level = ""
+        if dropped_levels:
+            ordered_levels = sorted(dropped_levels)
+            mid = len(ordered_levels) // 2
+            median = (ordered_levels[mid] if len(ordered_levels) % 2
+                      else (ordered_levels[mid - 1] + ordered_levels[mid]) / 2)
+            level = "; dropped rows here median RMS %d (gate 300)" % round(median)
         if newest_analysed is None:
-            dropped = "; newest segment dropped as silence, no analysed audio in tail"
+            dropped = "; newest segment dropped at the energy gate, no analysed audio in tail" + level
         else:
-            dropped = "; newest segment dropped as silence; last analysed %s ago" % _age_text(
-                max(0.0, now.timestamp() - newest_analysed))
+            dropped = "; newest segment dropped at the energy gate; last analysed %s ago%s" % (
+                _age_text(max(0.0, now.timestamp() - newest_analysed)), level)
     sparse = ""
     if speech is None and len(analysed_stamps) >= 2:
         ordered = sorted(analysed_stamps)

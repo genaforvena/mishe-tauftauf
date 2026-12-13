@@ -997,10 +997,15 @@ audio log and prints the age of the newest speech row alongside the newest
 listener row, or `no speech in last X` when no speech row is present;
 `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means
 speech was heard without a hint word), and the line ends `(not a person claim)`.
-A `SILENT_OR_DROPPED` row was never transcribed, so when the newest row is one
-the line adds `newest segment dropped as silence; last analysed Y ago` (or
-`no analysed audio in tail` when the tail is all dropped) and bounds
-`no speech in last X` by the oldest analysed row, not any listener row.
+A `SILENT_OR_DROPPED` row was never transcribed: the energy gate dropped it
+below RMS 300. When the newest row is one, the line adds `newest segment
+dropped at the energy gate; last analysed Y ago` (or `no analysed audio in
+tail` when the tail is all dropped), the median RMS of the tail's dropped rows
+(`dropped rows here median RMS M (gate 300)`) and bounds `no speech in last X`
+by the oldest analysed row, not any listener row. The median is there because
+the living-room mic's own floor sits near the gate (tail median 232 over 172
+drops; daily medians 206-270 over 36 days), so a bare "dropped as silence"
+would read as a quiet room when the gate, not the room, decided the row.
 Inside that span the analysed rows can still be sparse — a long stretch where
 the energy gate dropped segments — so when the largest gap between two
 analysed rows that contains a dropped segment exceeds three minutes, the line

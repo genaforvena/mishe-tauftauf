@@ -2628,7 +2628,7 @@ def test_audio_line_newest_dropped_names_last_analysed(tmp_path):
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
     assert "no speech in last 5 min" in line
     assert "listener row 5 s old" in line
-    assert "newest segment dropped as silence" in line
+    assert "newest segment dropped at the energy gate" in line
     assert "last analysed 5 min ago" in line
 
 
@@ -2637,7 +2637,7 @@ def test_audio_line_dropped_only_tail_says_no_analysed_audio(tmp_path):
     rows = [{"t": t - 60, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
             {"t": t - 5, "room": "livingroom", "status": "SILENT_OR_DROPPED"}]
     line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
-    assert "newest segment dropped as silence" in line
+    assert "newest segment dropped at the energy gate" in line
     assert "no analysed audio in tail" in line
     assert "last analysed" not in line
 
@@ -2672,6 +2672,24 @@ def test_audio_line_dense_analysed_and_listener_pause_stay_silent(tmp_path):
              {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
     line = mt.audio_room_line(_audio_site(tmp_path / "pause", pause), NOW)
     assert "analysed gap" not in line
+
+
+def test_audio_line_dropped_row_quotes_the_median_dropped_level(tmp_path):
+    # "Dropped as silence" read as a quiet room while the mic floor sits at the
+    # RMS 300 gate (tail median 232). The line names the median dropped level so
+    # a reader can tell a floor-level drop from a genuinely silent one.
+    t = NOW.timestamp()
+    rows = [{"t": t - 400, "room": "livingroom", "status": "NO_SPEECH", "rms": 900},
+            {"t": t - 300, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 210},
+            {"t": t - 200, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 240},
+            {"t": t - 100, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 270},
+            {"t": t - 5, "room": "livingroom", "status": "SILENT_OR_DROPPED", "rms": 250}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "dropped rows here median RMS 245 (gate 300)" in line
+    # A row without a level keeps the plain wording instead of an empty median.
+    bare = [{"t": t - 60, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 5, "room": "livingroom", "status": "SILENT_OR_DROPPED"}]
+    assert "median RMS" not in mt.audio_room_line(_audio_site(tmp_path / "bare", bare), NOW)
 
 def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
     t = NOW.timestamp()
