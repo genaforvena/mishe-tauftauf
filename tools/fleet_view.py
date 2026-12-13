@@ -66,6 +66,8 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     window.  A missing, errored or stale file reads UNKNOWN with the reason,
     never as a calm zero; a zero with a recent ``last_seen_at`` is shown as
     such, because spend under an unmapped folder is a mapping question.
+    A failed last-seen scan (``last_seen_error``) is shown too: without it a
+    zero reads as idle when the age evidence simply never arrived.
     """
     usage = read_json(home / "engine" / "plant-usage.json")
     if usage is None:
@@ -90,24 +92,33 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
             return None
         return f"{tokens:,.0f} tok / {requests:,.0f} req"
 
+    def _seen(row) -> str:
+        """`last run <age>` for a zero row with a fresh stamp, else ""."""
+        if not isinstance(row, dict) or row.get("tokens") != 0:
+            return ""
+        stamp = row.get("last_seen_at")
+        return f"; last run {fmt_age(now, stamp / 1000)}" if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) else ""
+
     own = _fmt(by_plant.get(name))
     if own is None:
         return [f"  usage {window}: UNKNOWN (no row for {name})"]
-    bits = [f"{name} {own}"]
-    own_row = by_plant[name] if isinstance(by_plant[name], dict) else {}
-    last_seen = own_row.get("last_seen_at")
-    if own_row.get("tokens") == 0 and isinstance(last_seen, (int, float)):
-        bits.append(f"last run {fmt_age(now, last_seen / 1000)}")
+    bits = [f"{name} {own}{_seen(by_plant[name])}"]
     others = []
     for plant in sorted(by_plant):
         if plant == name or plant == "unassigned":
             continue
         row = by_plant[plant]
         text = _fmt(row)
-        if text and isinstance(row, dict) and row.get("tokens"):
-            others.append((row["tokens"], f"{plant} {text}"))
-    others.sort(reverse=True)
+        if not text:
+            continue
+        seen = _seen(row)
+        if row.get("tokens") or seen:
+            others.append((row["tokens"], f"{plant} {text}{seen}"))
+    others.sort(key=lambda item: item[0], reverse=True)
     bits.extend(text for _, text in others)
+    seen_error = usage.get("last_seen_error")
+    if isinstance(seen_error, str) and seen_error:
+        bits.append(f"last_seen UNKNOWN ({seen_error[:80]})")
     unassigned = by_plant.get("unassigned")
     if isinstance(unassigned, dict) and unassigned:
         bits.append("unassigned " + ", ".join(sorted(unassigned)))

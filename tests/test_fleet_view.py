@@ -115,6 +115,27 @@ def test_usage_zero_with_last_seen_is_not_read_as_idle(tmp_path):
     assert rows == ["  usage 24h: mishe 0 tok / 0 req; last run 60 min ago"]
 
 
+def test_usage_sibling_zero_with_last_seen_stays_visible(tmp_path):
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now,
+        "by_plant": {
+            "mishe": {"tokens": 500, "requests": 2},
+            "gk": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 1800) * 1000)},
+            "tgft": {"tokens": 0, "requests": 0}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == ["  usage 24h: mishe 500 tok / 2 req; gk 0 tok / 0 req; last run 30 min ago"]
+
+
+def test_usage_failed_last_seen_scan_is_named_not_silent(tmp_path):
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now, "last_seen_error": "stats db locked",
+        "by_plant": {"mishe": {"tokens": 0, "requests": 0}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == ["  usage 24h: mishe 0 tok / 0 req; last_seen UNKNOWN (stats db locked)"]
+
+
 def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
     now = 1_800_000_060
     missing = _usage_site(tmp_path / "a", None)
