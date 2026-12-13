@@ -593,6 +593,19 @@ still decides each one. The residual counts come from the same pass as the settl
 passage's two rates can be checked against each other; the 2026-12-12 residual figure was read from
 a separate tally.
 
+Rechecked 2026-12-13 08:35Z on 381 scored escalation rows aged 72 h: the gap is not just unequal
+churn, but churn is part of the mechanism it is read through. Settled rows average 31.9 later
+commits touching their paths within the window against 14.5 for residual rows (five-churn-decile
+permutation p 0.0005, 2,000 shuffles), and the any-commit control is near-saturated in both
+groups (0.956 settled, 0.887 residual), so a settled row had more chances for a fix subject to
+match. Stratified by churn quintile x changed-path count the Mantel-Haenszel z is 4.18
+(permutation p 0.001, 2,000 shuffles) against the raw 3.45, so the gap survives the churn strata
+with its sign and roughly its size. What the strata cannot remove: settlement is exactly "a path
+rule covers this path set", so a settled row's paths are, by construction, paths the rules
+already cover, and no residual row shares its exact path set. The gap is evidence that the
+escalations left to minds are the ones on less-covered, less-churned paths; it does not yet
+show that a rule would have judged those commits better.
+
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a
 truncated tail that would push the choice back to a mind. Its System 0 decision
