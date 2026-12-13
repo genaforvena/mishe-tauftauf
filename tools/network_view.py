@@ -1788,14 +1788,12 @@ def _radio_fail_window(reads, band, lo, hi):
 
 
 def _radio_crc_window(reads, band, lo, hi):
-    """Received frames that arrived garbled (bad CRC) between the first and last read in [lo, hi].
+    """Driver RX-with-CRC share between the first and last read in [lo, hi].
 
     Returns (garbled, received, span_seconds), or None when the window holds less than 10 min of
-    counters, a reboot restarted them, or the driver printed no rx counters. Garbled reception is
-    the other half of a noisy radio: the failed-attempt share counts what the router could not
-    send, this counts what arrived unreadable — on 2026-12-12 the two moved together on 2.4 GHz
-    (per-step correlation 0.45 over 479 recorded steps) while 5 GHz received just as garbled
-    (32% lifetime) yet rarely failed to transmit.
+    counters, a reboot restarted them, or the driver printed no rx counters. This is a separate
+    receive-integrity symptom from the transmit-failure share; the counters alone do not identify
+    the cause of CRC failures or establish client impact.
     """
     sel = [r for r in reads if lo <= r["ts"] <= hi and _radio_stats(r, band) is not None]
     if len(sel) < 2:
@@ -1980,13 +1978,13 @@ def wifi_quality_line(now=None):
         per = stats.get("tx_per")
         garbled = _radio_crc_window(reads, band, now - 3600, now)
         if garbled is None:
-            text += "; received garbled UNKNOWN"
+            text += "; RX with CRC UNKNOWN"
         else:
             crc, received, _span = garbled
             share = 100.0 * crc / received
             lifetime_rx = 100.0 * stats["rx_crc"] / (stats["rx_crc"] + stats["rx_ok"]) \
                 if stats.get("rx_crc") is not None and stats.get("rx_ok") else None
-            text += f"; received garbled {share:.1f}% last hour"
+            text += f"; RX with CRC {share:.1f}% last hour"
             text += wifi_usuality(share, _hour_crc_rates(reads, band, now), lifetime_rx)
         if isinstance(per, (int, float)):
             text += f"; driver TX PER {per:.1f}%"

@@ -76,9 +76,9 @@ def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz" in line and "received garbled 10.0% last hour" in line, line
+    assert "2.4 GHz" in line and "RX with CRC 10.0% last hour" in line, line
     # the 5 GHz fixture band carries no rx counters: named UNKNOWN, never a quiet radio
-    assert "5 GHz" in line and "received garbled UNKNOWN" in line, line
+    assert "5 GHz" in line and "RX with CRC UNKNOWN" in line, line
 
 
 def test_received_garbled_is_unknown_after_a_reboot(tmp_path, monkeypatch):
@@ -89,7 +89,7 @@ def test_received_garbled_is_unknown_after_a_reboot(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "received garbled UNKNOWN" in line, line
+    assert "RX with CRC UNKNOWN" in line, line
 
 
 def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, monkeypatch):
@@ -360,7 +360,7 @@ def test_a_garbled_hour_is_named_against_its_own_usual(tmp_path, monkeypatch):
     rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.30 if t >= now - 3900 else 0.05)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "received garbled 30.0% last hour" in line, line
+    assert "RX with CRC 30.0% last hour" in line, line
     assert "much worse than usual" in line and "(usual 5.0%)" in line, line
 
 
@@ -368,4 +368,4 @@ def test_an_ordinary_garbled_hour_says_about_usual(tmp_path, monkeypatch):
     rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.32)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "about usual" in line.split("received garbled")[1], line
+    assert "about usual" in line.split("RX with CRC")[1], line

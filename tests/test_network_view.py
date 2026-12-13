@@ -2307,7 +2307,7 @@ def _overfull_with_outages(n=40):
             + episodes + [span]
             + ["  WI-FI         8 clients; read 1 s ago"]
             + ["  WI-FI RADIO   2.4 GHz ch 13; read 1 s ago",
-               "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; received garbled 40% last hour",
+               "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; RX with CRC 40% last hour",
                "                 5 GHz 10.0% of attempts failed; driver's error rate 0.8%",
                "                 radio 59 C; read 1 s ago"]
             + ["  VPN           sing-box running", "  note: closing line"])
