@@ -947,18 +947,15 @@ def test_inconclusive_rerun_scan_arms_capped_oldest_first_and_claims(tree, monke
     # Four candidates, newest first on disk; the scan takes oldest first, cap 3.
     for i, at in enumerate((400.0, 300.0, 200.0, 100.0)):
         _inconclusive_record(home, f"inc-{i}", sha, old, at=at)
-    _inconclusive_record(home, "inc-claimed", sha, old, at=50.0, rerun={"scheduled_at": 1.0, "attempt": 1})
-    # inc-claimed's unit is still live, so its claim is not released.
-    live = {sha[:12]: {"timers": (), "services": ("mishe-release-review-retry-unit.service",)}}
-    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 10_000.0, live_units=live)
+    _inconclusive_record(home, "inc-claimed", sha, old, at=50.0, rerun={"scheduled_at": 9_950.0, "attempt": 1})
+    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 10_000.0, live_units={})
     assert armed == ["inc-3", "inc-2", "inc-1"], armed
     assert len([c for c in calls if c[0] == "systemd-run"]) == 3
     assert read_json(p.record_path(home, "inc-3"))["review_rerun"]["attempt"] == 1
     assert "review_rerun" not in read_json(p.record_path(home, "inc-0"))
-    # A second poll with no live unit releases inc-claimed's stale claim and arms
-    # the oldest two records left, cap 3 (inc-claimed and inc-0).
+    # A second poll arms the one remaining unclaimed candidate (cap per poll).
     calls.clear()
-    assert p.schedule_inconclusive_reruns(home, clock=lambda: 10_001.0, live_units={}) == ["inc-claimed", "inc-0"]
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 10_001.0, live_units={}) == ["inc-0"]
 
 
 def test_inconclusive_rerun_claim_is_released_only_when_its_unit_is_gone(tree, monkeypatch):
