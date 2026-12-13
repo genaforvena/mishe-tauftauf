@@ -163,6 +163,11 @@ def first_frame_status(proc):
     "MISHE NETWORK" bytes approved a copy that drew only the error frame (2026-12-13 01:00Z:
     a mid-edit copy replaced the pane for a minute), so the two are told apart here, by the
     bytes actually drawn, within FIRST_FRAME_S.
+
+    A copy that exits is not judged by poll() alone: a fast copy can be reaped after writing
+    its frame but before the parent reads the pipe, and a poll-first check then called that
+    frame "none" (the one-frame test's race, seen in CI runs 49049833672..49050224203). The
+    pipe is drained first and the exit only ends the wait once it is empty.
     """
     deadline = time.time() + FIRST_FRAME_S
     buf = b""
@@ -173,18 +178,26 @@ def first_frame_status(proc):
             return "error", line
         if b"derived numbers only" in buf:
             return "ok", ""
-        if proc.poll() is not None:
-            return "none", ""
+        exited = proc.poll() is not None
         left = deadline - time.time()
-        if left <= 0:
+        if left <= 0 or (exited and _stdout_at_end(proc)):
             return "none", ""
-        ready, _, _ = select.select([proc.stdout], [], [], min(0.05, left))
+        ready, _, _ = select.select([proc.stdout], [], [], 0 if exited else min(0.05, left))
         if not ready:
             continue
         chunk = os.read(proc.stdout.fileno(), 4096)
         if not chunk:
             return "none", ""
         buf += chunk
+
+
+def _stdout_at_end(proc):
+    """Whether the exited copy's stdout holds nothing more to read."""
+    try:
+        ready, _, _ = select.select([proc.stdout], [], [], 0)
+        return not ready
+    except (OSError, ValueError):
+        return True
 
 
 def first_frame_seen(proc):

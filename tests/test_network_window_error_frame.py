@@ -81,13 +81,14 @@ def test_view_error_frame_carries_the_duty_marker(monkeypatch):
 class _FakeProc:
     """A launched copy whose stdout is a pipe pre-filled with one frame, still running."""
 
-    def __init__(self, frame: str):
+    def __init__(self, frame: str, exited: bool = False):
         self.stdout_r, self.stdout_w = __import__("os").pipe()
         __import__("os").write(self.stdout_w, frame.encode())
         self.stdout = __import__("os").fdopen(self.stdout_r, "rb", buffering=0)
+        self.exited = exited
 
     def poll(self):
-        return None
+        return 0 if self.exited else None
 
 
 def test_first_frame_status_distinguishes_error_from_healthy():
@@ -102,3 +103,14 @@ def test_first_frame_status_distinguishes_error_from_healthy():
     assert "WINDOW ERROR" in detail
     assert view.first_frame_seen(_FakeProc(ERROR_FRAME)) is False
     assert view.first_frame_seen(_FakeProc(healthy)) is True
+
+
+def test_a_frame_already_written_by_an_exited_copy_is_still_read():
+    # 2026-12-13: a copy that writes its frame and exits at once can be reaped before the
+    # parent reads the pipe. A poll-first check called that frame "none" and the copy was
+    # refused as exits-at-once (CI runs 49049833672..49050224203). The bytes in the pipe
+    # are what was drawn, so an exit only ends the wait once the pipe is empty.
+    healthy = "MISHE NETWORK  03:00:00Z   derived numbers only\n"
+    assert view.first_frame_status(_FakeProc(healthy, exited=True)) == ("ok", "")
+    assert view.first_frame_status(_FakeProc(ERROR_FRAME, exited=True))[0] == "error"
+    assert view.first_frame_status(_FakeProc("", exited=True)) == ("none", "")
