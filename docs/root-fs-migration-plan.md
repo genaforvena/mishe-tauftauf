@@ -128,6 +128,19 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   plant runs (~385M/10min measured 2026-11-17), so the quiesced delta inside
   the flip is smaller than this live measurement.
 
+## Measured 2026-12-13 12:53Z: plant swap is capped, so the fast swapfile mostly serves other tenants
+
+- `mishe-plants.slice` reads `memory.swap.max` 256 MiB with `memory.swap.current`
+  255.8 MiB and `memory.swap.events max 1109934 fail 1109934` (also sampled by the
+  root-fs-band check: "slice swap cap: 256MiB of 256MiB used (100%)"). At the same
+  moment `/proc/swaps` showed `/mnt/mishe-scratch/swap.img` 1,720,848 KiB used and
+  `/swap.img` 1,964 KiB, so the fast file's pages belong to other tenants under
+  user@1000, not to this plant.
+- Consequence for this plan: the fast swapfile cannot be this plant's headroom
+  beyond 256 MiB, and the 15:26Z/15:36Z routing measurements still stand for which
+  file receives what the plant does swap. Raising the slice cap is a host-containment
+  decision (protected drop-in), separate from the move.
+
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
 - Six `nice-19 cargo build --release` jobs from release `16df940c` started at
