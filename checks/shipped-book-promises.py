@@ -302,6 +302,18 @@ def audit(tree: Path, leaves: list[str]) -> dict:
                     item_end = next((offset for offset, indent, _ in items
                                      if offset >= end and indent < content_column), item_end)
                 stop = min(item_end, links[index + 1][0]) if index + 1 < len(links) else item_end
+                # A link binds only within its own sentence.  Without this
+                # bound a parenthetical "(see [page])" at the end of a
+                # sentence claimed every bare command-shaped word in the
+                # rest of the enclosing list item (`failed`, later
+                # `mishe feed`) as a promise of that page.  The item still
+                # ends the search, and a wrapped continuation with no
+                # sentence terminator between link and phrase still binds.
+                sentence_after = SENTENCE.search(segment, end)
+                if sentence_after is not None:
+                    stop = min(stop, sentence_after.start())
+                sentence_before = max(
+                    (m.end() for m in SENTENCE.finditer(segment[:start])), default=0)
                 promised: set[str] = set()
                 for span in INLINE_CODE.findall(segment[end:stop]):
                     promised |= named_commands(span, leaves)
@@ -312,7 +324,7 @@ def audit(tree: Path, leaves: list[str]) -> dict:
                 # table row's phrase cannot reach the next row's link.
                 before = (links[index - 1][1] if index > 0 else 0)
                 row_start = segment.rfind("\n", before, start) + 1
-                before = max(before, row_start, item_start)
+                before = max(before, row_start, item_start, sentence_before)
                 for phrase, command in CAPABILITY.items():
                     pattern = r"\b" + re.escape(phrase) + r"\b"
                     if re.search(pattern, segment[end:stop], re.IGNORECASE):

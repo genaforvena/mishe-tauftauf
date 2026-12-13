@@ -185,6 +185,25 @@ def test_the_gate_checks_a_promise_continued_within_a_list_item(tmp_path, contin
     assert "names `sync`" not in result.stdout
 
 
+
+def test_the_gate_ignores_a_command_in_a_later_sentence_of_the_same_item(tmp_path):
+    """A trailing parenthetical link does not claim later sentences.
+
+    Measured defect (2026-12-13): mesh.md's "(see [getting started])"
+    sentence was held to promise `failed` (a state word in a later
+    sentence) and `mishe feed` (a nested bullet), because the search ran
+    to the enclosing item's end.  A promise binds within its sentence.
+    """
+    make_tree(tmp_path, {
+        "docs/mesh.md":
+            "- History. It says so plainly (see [Getting started](getting-started.md)). "
+            "`mishe history` never starts a wake. A mail row reads `failed`. "
+            "  - `mishe feed` prints the tape.\n",
+        "docs/getting-started.md": "# Plant a site\n\nNothing here yet.\n",
+    })
+    result = run_check(tmp_path, REPO / "src")
+    assert result.returncode == 0, result.stdout + result.stderr
+
 def test_the_gate_ignores_a_link_to_a_page_the_tree_lacks(tmp_path):
     """An unreachable destination is the link gate's finding, not this one's.
 
