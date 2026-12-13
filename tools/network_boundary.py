@@ -12,6 +12,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+PAUSE_POOL_MAX = 8  # the journal (a subprocess doing file I/O) bounds pause-lookup concurrency, not the run count; see device_outage_phrase
 
 def decode_rows(text, limit=1440):
     out = []
@@ -657,7 +658,7 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
                 return paused(run[0], run[1]), False
             except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
                 return None, True
-        with ThreadPoolExecutor(max_workers=min(len(runs), 8)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(runs), PAUSE_POOL_MAX)) as pool:
             results = list(pool.map(_lookup, runs))
         unexplained = sum(1 for pause, bad in results if not pause and not bad)
         unchecked = sum(1 for _pause, bad in results if bad)

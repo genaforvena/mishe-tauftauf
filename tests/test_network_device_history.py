@@ -110,6 +110,33 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("1 not checked (pause lookup failed), UNKNOWN not calm", phrase)
         self.assertNotIn("with no containment trip logged", phrase)
 
+    def test_serial_and_parallel_pause_lookups_agree(self):
+        # The equivalence claim is checked by the suite, not by reasoning: forcing the
+        # pool to one worker must give the same phrase as the default pool, for both a
+        # verified-absence mix and a failed-lookup mix. A future change that alters
+        # failure aggregation in one path fails against the other.
+        rows = [
+            row(NOW - 20000, False), row(NOW - 19800, False), row(NOW - 19400, True),
+            row(NOW - 9000, False), row(NOW - 8800, False), row(NOW - 8600, True),
+            row(NOW - 1000, False), row(NOW - 800, False), row(NOW - 60, True),
+        ]
+
+        def mixed(a, b):
+            if a < NOW - 15000:
+                raise RuntimeError("journal gone")
+            return None
+
+        phrase_parallel = nb.device_outage_phrase(rows, NAME, NOW, paused=mixed)
+        saved = nb.PAUSE_POOL_MAX
+        try:
+            nb.PAUSE_POOL_MAX = 1
+            phrase_serial = nb.device_outage_phrase(rows, NAME, NOW, paused=mixed)
+        finally:
+            nb.PAUSE_POOL_MAX = saved
+        self.assertEqual(phrase_parallel, phrase_serial)
+        self.assertIn("2 with no containment trip logged", phrase_serial)
+        self.assertIn("1 not checked (pause lookup failed)", phrase_serial)
+
     def test_unreadable_or_future_rows_are_skipped(self):
         rows = [{"ts": "x", "devices": {NAME: {"ok": False}}}, row(NOW + 500, False), row(NOW - 60, True)]
         self.assertEqual(nb.device_outage_phrase(rows, NAME, NOW), "")

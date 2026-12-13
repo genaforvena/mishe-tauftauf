@@ -516,7 +516,7 @@ def probe_gaps(seen, paused=None):
                 return index, paused(span[2], span[3]), False
             except Exception:  # noqa: BLE001 - one bad lookup must not blank the outage list
                 return index, None, True
-        with ThreadPoolExecutor(max_workers=min(len(spans), 8)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(spans), nb.PAUSE_POOL_MAX)) as pool:
             for index, pause, bad in pool.map(_lookup, enumerate(spans)):
                 pauses[index] = pause
                 if bad:
