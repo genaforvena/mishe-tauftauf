@@ -1858,17 +1858,39 @@ def _wifi_severity(rate, usual):
     return 0
 
 
+def _rested_before(older, before):
+    """Whether enough of the hours behind a run sat at the baseline to call it the band's normal.
+
+    The baseline is the median of those hours, so half of them are at or under it by definition.
+    On a band that swings (5 GHz receive share, 2026-12-13: hours from 19% to 88%), the median
+    can be one quiet hour while the rest of the day runs far above it, and "much worse than
+    usual (usual 11.8%)" sends a reader to wait for a normal that never was. Require the
+    baseline to be the band's typical hour, not its quietest: at least half of the hours at or
+    under one severity step of it, and enough hours to have a median at all. A band that really
+    rested there clears that easily; a swinging band has one quiet hour among hours twice as
+    high.
+    """
+    if len(older) < WIFI_USUAL_MIN_HOURS:
+        return False
+    near = sum(1 for hour in older if not _wifi_severity(hour, before))
+    return near * 2 >= len(older)
+
+
 def _wifi_run_baseline(earlier, lifetime):
     """A 'usual' share the newest bad run cannot define, and how long that run is.
 
     A trailing median includes the very hours being flagged: once a bad run fills half the
     window the median becomes the bad rate and the flag quietly vanishes while the radio is
     still busy. Look for the longest newest run whose every hour is worse than the median of
-    the hours before it, and take that earlier median as the baseline. When no calm hour is
-    left in the window, use the lifetime since-boot share instead: thirteen days of counter
-    history cannot be captured by one bad day. Returns (baseline, run_hours, used_lifetime):
-    run_hours is the newest run's length, 0 when the baseline is the plain median. A hole breaks
-    the reported duration in the caller but must not hide a long bad run behind its own baseline.
+    the hours before it, and take that earlier median as the baseline -- but only when the
+    band really rested there: on a band whose hours swing from quiet to busy all day (5 GHz
+    receive share: 19-88% in 24 h) the median of the hours before a run is one quiet hour,
+    not a normal, and a run found behind it says nothing a reader can act on. When no calm
+    hour is left in the window, use the lifetime since-boot share instead: thirteen days of
+    counter history cannot be captured by one bad day. Returns (baseline, run_hours,
+    used_lifetime): run_hours is the newest run's length, 0 when the baseline is the plain
+    median. A hole breaks the reported duration in the caller but must not hide a long bad
+    run behind its own baseline.
     """
     known = [hour for hour in earlier if hour is not None]
     if len(known) < WIFI_USUAL_MIN_HOURS:
@@ -1879,6 +1901,8 @@ def _wifi_run_baseline(earlier, lifetime):
         older = known[split:]
         before = lifetime if split == n else statistics.median(older) if older else None
         if before is None or not all(_wifi_severity(h, before) for h in known[:split]):
+            continue
+        if split < n and not _rested_before(older, before):
             continue
         return before, split, split == n
     return statistics.median(known), 0, False

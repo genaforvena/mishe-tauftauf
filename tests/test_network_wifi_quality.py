@@ -271,11 +271,25 @@ def test_a_one_hour_worse_blip_has_no_duration(tmp_path, monkeypatch):
 
 def test_duration_counts_only_the_unbroken_run():
     # A calm hour inside the recent hours stops the count, even if older hours were bad.
-    assert view.wifi_usuality(25.0, [25.0, 25.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]) == \
+    assert view.wifi_usuality(25.0, [25.0, 25.0] + [5.0] * 15) == \
         ", much worse than usual for at least 2 h (usual 5.0%)"
     # A 'worse' hour counts a prior 'much worse' hour: the lower bar was cleared too.
-    assert view.wifi_usuality(11.0, [25.0, 11.0, 5.0, 5.0, 5.0]) == \
+    assert view.wifi_usuality(11.0, [25.0, 11.0] + [5.0] * 10) == \
         ", worse than usual for at least 2 h (usual 5.0%)"
+
+
+def test_a_run_beside_a_swinging_band_keeps_the_plain_median():
+    # Live 2026-12-13: 5 GHz receive share swung 19-88% all day, so the median of the hours
+    # before the run was one quiet hour (11.8%) and the line said "much worse than usual
+    # (usual 11.8%; the band has run above it for at least 20 h)" -- a normal the band never
+    # had. Only one of those 21 hours sat near 11.8%, so the run is not evidence of a change
+    # and the plain median is used instead.
+    earlier = [66.5, None, None, 73.0, 63.7, 82.7, 88.4, 54.9, 83.3, 42.5, 25.7, 22.7,
+               46.4, 19.4, 44.6, 25.4, 20.0, 19.4, 20.3, 35.0, 49.8, 42.9, 11.8, None]
+    assert not view._rested_before(sorted(h for h in earlier if h is not None), 11.8)
+    # The nearest run that does rest on its baseline is still reported with its length.
+    text = view.wifi_usuality(76.2, earlier, 32.0)
+    assert "run above it for at least 20 h" not in text, text
 
 
 def test_a_thirteen_hour_bad_run_does_not_become_its_own_usual():
