@@ -303,8 +303,12 @@ permutation null, so a small p is read as "not noise", never as "skill".
 
 Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
 times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on the 101 paired rows of 2026-12-12 it is 32 of 51
-against 43 of 50 (p 0.007), the figures the live check prints at the 0.5 cut. At a 0.6 cut the 2026-12-11 reading was 37 of 52 against 19 of 23
-(p 0.23) and is now 49 of 70 against 26 of 31 (p 0.11); above 0.7 there is one paired row. A sweep of the same rows puts the best
+against 43 of 50 (p 0.007), the figures the live check prints at the 0.5 cut. Those 0.5-cut figures are the same rows as a 0.6 cut by chosen
+probability, not by confidence: no paired row has chosen probability equal to confidence (mean gap 0.11), and the row set {confidence < 0.5} is
+exactly {chosen probability < 0.6} (51 rows), so re-reading the old sentence "at a 0.6 cut ... 43 of 50" as confidence mixed two scales. On the
+confidence scale a 0.6 cut is 49 of 70 against 26 of 31 (p 0.11); by chosen probability the 2026-12-11 reading
+was 37 of 52 against 19 of 23 (p 0.23) and is now 32 of 51 against 43 of 50. Above 0.7 there is one paired
+row. A sweep of the same rows puts the best
 separation at the 0.5 cut itself: p is 0.074 at 0.4, 0.011 at 0.45, 0.007 at 0.5, 0.074 at 0.55, 0.11 at 0.6, 0.057 at 0.65 and
 0.74 at 0.7 (recomputed with the check's own `_bands`), so none of these cuts recommends moving the gate: every model answer is an
 escalation, so every band is below 0.7 by construction. The band p is not the offer beating a constant: the check now prints, beside
