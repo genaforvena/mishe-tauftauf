@@ -418,6 +418,48 @@ def test_camera_attempt_line_blind_omits_run_age_when_run_unreadable(tmp_path):
     line = mt.camera_attempt_line(str(tmp_path), now)
     assert "marked blind for" not in line, line
 
+def test_camera_attempt_line_blind_tail_truncation_reads_as_lower_bound(tmp_path):
+    # Live 2026-12-13 01:28Z: the 64KiB tail held ~5h of signatures and the
+    # blind run start sat 0.9h from its edge (~16 min of headroom); a longer
+    # blind would read shorter as its start slid out of the window. A run
+    # that reaches the first tail line with no prior non-dark row is a lower
+    # bound ('>'), never a shrunk exact age.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 3600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert line == ("latest bedroom camera attempt 60 s ago: frame marked blind "
+                    "for >60 min; last usable image >60 min ago"), line
+
+
+def test_camera_attempt_line_blind_gap_break_is_not_truncated(tmp_path):
+    # A continuity gap inside the window ends the run exactly: older dark
+    # rows before the gap must not inflate it, and the '>' lower-bound mark
+    # must not appear even though the gap reaches toward the window edge.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 7200},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 7000},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 6600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "frame marked blind for 60 s" in line, line
+    assert "for >" not in line, line
+    assert "last usable image >2 h ago" in line, line
+
 
 
 def _attempt_site(tmp_path, now, router=None):

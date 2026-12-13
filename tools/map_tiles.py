@@ -48,7 +48,7 @@ PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
 PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
 CAMERA_ATTEMPT_FRESH_S = 900  # the bedroom capture duty's max_age
-CAMERA_ATTEMPT_TAIL_BYTES = 65536  # enough for recent derived status rows, never frames
+CAMERA_ATTEMPT_TAIL_BYTES = 262144  # ~20 h at the measured ~12.4 KB/h signature intake; blind-run ages past this read as lower bounds, never shrunk
 # The living-room audio hint is a sensor the map otherwise says nothing about.
 AUDIO_FRESH_S = 150        # the listener duty's max_age: an older row is not an observation
 AUDIO_CADENCE_MIN_AGE_S = 60  # below this an age is ordinary jitter; above, name the measured row spacing
@@ -878,12 +878,16 @@ def camera_attempt_line(site, now):
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "blind":
         text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
-        run_age = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
+        run_age, run_truncated = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
         if run_age is not None:
-            text += " for %s" % _age_text(run_age)
-        last_usable = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
+            text += " for %s%s" % (">" if run_truncated else "", _age_text(run_age))
+        last_usable, usable_truncated = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
         if last_usable is not None:
-            text += "; last usable image %s ago" % _age_text(last_usable)
+            text += "; last usable image %s%s ago" % (">" if usable_truncated else "", _age_text(last_usable))
+        elif usable_truncated:
+            oldest = _tail_oldest_stamp(lines)
+            if oldest is not None:
+                text += "; last usable image >%s ago" % _age_text(now.timestamp() - oldest)
         return text
 
     wifi = _camera_host_wifi(site, row, now)
@@ -904,21 +908,26 @@ def camera_attempt_line(site, now):
                 result += ", but that listing does not prove it answers"
         else:
             result += "; host not in the Wi-Fi client list %s ago" % _age_text(wifi_age)
-    last_usable = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
+    last_usable, _usable_truncated = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
     if last_usable is not None:
-        result += "; last usable image %s ago" % _age_text(last_usable)
+        result += "; last usable image %s%s ago" % (">" if _usable_truncated else "", _age_text(last_usable))
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
 
 def _blind_run_age(lines, before_idx, now):
-    """Age now of the start of the trailing dark_flat bedroom run ending at before_idx-1.
+    """(age, truncated) of the trailing dark_flat bedroom run ending at before_idx-1.
 
-    Continuity mirrors household_collector.continuity_gap: median step of
-    ALL bedroom rows in the already-read tail (floor 180s, x2), not the
-    run's own steps - a single huge gap must not inflate its own bound.
-    The run walk itself fails closed to None on any unreadable/malformed
-    bedroom record or bad stamp; cadence collection skips unreadable rows.
+    Age is now minus the start of the continuous dark_flat run. Truncated is
+    True when the run reaches the first line of the already-read tail with no
+    non-dark bedroom row before it: the true start is older than the window,
+    so the age is a lower bound and the caller prints it with '>'. Continuity
+    mirrors household_collector.continuity_gap: median step of ALL bedroom
+    rows in the already-read tail (floor 180s, x2), not the run's own steps -
+    a single huge gap must not inflate its own bound. The run walk fails
+    closed to (None, False) on any unreadable/malformed bedroom record or bad
+    stamp; cadence collection skips unreadable rows.
     """
     stamps = []
+    truncated = True
     for idx in range(before_idx - 1, -1, -1):
         raw = lines[idx]
         if not raw.strip():
@@ -926,22 +935,23 @@ def _blind_run_age(lines, before_idx, now):
         try:
             candidate = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
-            return None
+            return None, False
         if not isinstance(candidate, dict):
-            return None
+            return None, False
         if candidate.get("room") != "bedroom":
             continue
         if candidate.get("dark_flat") is not True:
+            truncated = False
             break
         stamp = candidate.get("captured_at_epoch_s")
         if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
-            return None
+            return None, False
         stamp = float(stamp)
         if not math.isfinite(stamp):
-            return None
+            return None, False
         stamps.append(stamp)
     if not stamps:
-        return None
+        return None, False
     all_stamps = []
     for raw in lines[:before_idx]:
         if not raw.strip():
@@ -964,19 +974,26 @@ def _blind_run_age(lines, before_idx, now):
     else:
         max_gap = 180.0
     run_start = stamps[0]
+    gap_break = False
     for newer, older in zip(stamps, stamps[1:]):
         if newer - older > max_gap:
+            gap_break = True
             break
         run_start = older
-    return max(0.0, now.timestamp() - run_start)
+    if gap_break:
+        truncated = False
+    return max(0.0, now.timestamp() - run_start), truncated
 
 
 def _last_usable_bedroom_age(lines, before_idx, now):
-    """Age now of the newest bedroom ok, non-dark-flat row before lines[before_idx], or None.
+    """(age, truncated) of the newest bedroom ok, non-dark-flat row before lines[before_idx].
 
-    Scans only the bounded tail already read. Any unreadable or malformed
-    bedroom record, or a missing/non-finite stamp, fails closed to None: the
-    attempt line then omits the clause rather than guessing an age.
+    Scans only the bounded tail already read. Truncated is True when no such
+    row sits in the window and the walk reached the tail's first line: the
+    newest usable image is older than the window (or absent), so an age is a
+    lower bound. Any unreadable or malformed bedroom record, or a
+    missing/non-finite stamp, fails closed to (None, False): the attempt line
+    then omits the clause rather than guessing an age.
     """
     for idx in range(before_idx - 1, -1, -1):
         raw = lines[idx]
@@ -985,23 +1002,39 @@ def _last_usable_bedroom_age(lines, before_idx, now):
         try:
             candidate = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
-            return None
+            return None, False
         if not isinstance(candidate, dict):
-            return None
+            return None, False
         if candidate.get("room") != "bedroom":
             continue
         if candidate.get("status") != "ok" or candidate.get("dark_flat") is True:
             continue
         stamp = candidate.get("captured_at_epoch_s")
         if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
-            return None
+            return None, False
         try:
             stamp = float(stamp)
         except (OverflowError, ValueError):
-            return None
+            return None, False
         if not math.isfinite(stamp):
-            return None
-        return max(0.0, now.timestamp() - stamp)
+            return None, False
+        return max(0.0, now.timestamp() - stamp), False
+    return None, True
+
+def _tail_oldest_stamp(lines):
+    """Oldest readable captured_at_epoch_s in the tail, or None."""
+    for raw in lines:
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(candidate, dict):
+            continue
+        s = candidate.get("captured_at_epoch_s")
+        if isinstance(s, (int, float)) and not isinstance(s, bool) and math.isfinite(float(s)):
+            return float(s)
     return None
 
 

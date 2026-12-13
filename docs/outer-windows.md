@@ -605,8 +605,11 @@ stale or failed router sample, a malformed router row, or an unresolved address 
 claim. A failed attempt also names `last usable image <age> ago` from the newest bedroom
 `ok`, non-`dark_flat` row in that same tail, so the outage length is readable on the attempt line itself;
 when that row is absent or unreadable the clause is omitted, never guessed. A blind attempt
-names the same clause (`frame marked blind; last usable image …`): a `dark_flat` frame inside
-the run that later confirms blind was never a usable image, so it cannot reset that age. An attempt
+names the same clause (`frame marked blind for <age>; last usable image …`): a `dark_flat` frame inside
+the run that later confirms blind was never a usable image, so it cannot reset that age. When the
+blind run or the last usable row sits older than the bounded tail the attempt line reads, the age
+carries a `>` prefix: it is a lower bound measured from the tail's oldest row, never a shrunk exact
+age. An attempt
 older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
 because an old success is not a current observation.
 
