@@ -3480,12 +3480,16 @@ _CUT_RANK = (
     # First the detail a reader can live without: the recorded client read,
     # the load detail.
     ("  RECORDED 5-MIN", "  ROUTER LOAD"),
-    # Then whole sections, one at a time: speed, the router counters, the
-    # tunnel's process list and log. Each cut takes the section's row with
-    # every wrapped continuation, so no band, unit or sparkline is left behind.
-    ("  SPEED ", "  UPLOAD ", "  PAPERVPN END"),
-    ("  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS"),
+    # Then whole sections, one at a time: the router counters and the
+    # papervpn endpoint. Each cut takes the section's row with every wrapped
+    # continuation, so no band, unit or sparkline is left behind.
+    ("  ROUTER  ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  TCP RETRANS", "  PAPERVPN END"),
     ("  VPN ", "  HOST GUARD", "  sing-box LOG"),
+    # Speed is cut only after the counters above: live 2026-12-13 03:52Z the
+    # 80x24 pane cut SPEED/UPLOAD in the second group, so the charter's
+    # "how fast" answer never reached the household pane while ROUTER LOAD
+    # detail and uplink counters survived.
+    ("  SPEED ", "  UPLOAD "),
     ("  DEVICE PING",),
 )
 
@@ -3643,28 +3647,55 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         cut.append(groups[i][0])
         groups = groups[:i] + groups[i + 1:]
     if cut:
-        note = "  ... %d line(s) cut to fit the pane: %s" % (
-            len(cut), ", ".join(_cut_label(r) for r in cut))
-        # The note takes a row, so one more goes: the ranks and the fallback
-        # above stopped at exactly max_rows, and a bare insert pushed the last
-        # row -- the closing note, or the note itself when a queue of wrapped
-        # sections left nothing cuttable -- off the end of the pane.
+        # Cut labels contain spaces ("UPLINK RATE"); build the note from
+        # comma-joined tokens so wrapping never splits a label mid-name.
+        def _cut_note():
+            labels = ", ".join(_cut_label(r) for r in cut)
+            tokens = ["  ... %d line(s) cut to fit the pane:" % len(cut)]
+            tokens += [t for t in (p.strip() for p in labels.split(",")) if t]
+            # Live 2026-12-13 03:52Z on the 80-col pane: the note was
+            # truncated at max_cols (note[:max_cols]), silently losing its
+            # tail. Wrap token-by-token instead; every cut name stays visible.
+            lines, cur = [], tokens[0]
+            for tok in tokens[1:]:
+                piece = tok if cur.endswith(":") else ", " + tok
+                if len(cur) + len(piece) <= max_cols:
+                    cur += piece
+                else:
+                    lines.append(cur)
+                    cur = "    " + tok
+            lines.append(cur)
+            return lines
+        # The note takes one or more rows, so that many more must go: the
+        # ranks and the fallback above stopped at exactly max_rows, and a
+        # bare insert pushed the last row -- the closing note, or the note
+        # itself -- off the end of the pane. Make room following _CUT_RANK
+        # order (not frame order), or the front-most kept section -- SPEED,
+        # near the top -- is dropped even though later groups rank lower.
         def spare(r):
             # The header, the verdict, the Wi-Fi block, EXIT NODE and the
             # closing note are the frame's contract; everything else goes.
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  WI-FI ", "  EXIT NODE", "  note: "))
-        while rows_left() >= max_rows and len(groups) > 4:
+        def _drop_for_note():
+            for prefixes in _CUT_RANK:
+                for prefix in prefixes:
+                    src = drop(lambda r, p=prefix: r.startswith(p))
+                    if src is not None:
+                        return src
             src = drop(lambda r: not spare(r) and not r.startswith(" " * 16))
             if src is None:
                 src = drop(lambda r: not spare(r))
+            return src
+        while rows_left() + len(_cut_note()) > max_rows and len(groups) > 4:
+            src = _drop_for_note()
             if src is None:
                 break
             cut.append(src)
         # Before the closing note, not before the last group.
         at = next((i for i in range(len(groups) - 1, 0, -1)
                    if groups[i][0] == "" and i + 1 < len(groups)), len(groups) - 1)
-        groups.insert(at, [note, [note[:max_cols]]])
+        groups.insert(at, [_cut_note()[0], _cut_note()])
     # Collapse consecutive blanks; no content lost, no note needed.
     collapsed = []
     for r in flat():

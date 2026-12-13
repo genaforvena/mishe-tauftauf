@@ -2329,3 +2329,60 @@ def test_fit_pane_device_ping_cut_keeps_loss():
     device_row = next(r for r in fitted if r.startswith("  DEVICE PING"))
     assert "0% loss" in device_row, device_row
     assert "read 2 min ago" in device_row, device_row
+
+
+def test_fit_pane_cuts_speed_only_after_router_counters():
+    # Live 2026-12-13 03:52Z: at 80x24 the pane cut SPEED/UPLOAD in the
+    # second group, so the household window never showed how fast the
+    # connection is, while ROUTER LOAD and uplink counter detail survived.
+    rows = ["  HOME INTERNET: OK",
+            "  SPEED         37.9 down Mbps",
+            "  UPLOAD        32.2 up Mbps",
+            "  ROUTER LOAD   detail a",
+            "  ROUTER        up 1d",
+            "  UPLINK        eth0 ok",
+            "  WAN LINK      ok",
+            "  UPLINK RATE   ok",
+            "  TCP RETRANS   ok",
+            "  VPN           ok",
+            "  HOST GUARD    ok",
+            "  sing-box LOG  ok",
+            "  DEVICE PING   ok",
+            "  EXIT NODE     ok",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=10, max_cols=80)
+    assert len(fitted) <= 10, fitted
+    assert any(r.startswith("  SPEED") for r in fitted), fitted
+    assert any(r.startswith("  UPLOAD") for r in fitted), fitted
+
+
+def test_fit_pane_cut_note_wraps_instead_of_truncating_names():
+    # Live 2026-12-13 03:52Z: the cut note was sliced at max_cols, so on an
+    # 80-col pane its tail section names were silently lost.
+    rows = ["  HOME INTERNET: OK",
+            "  RECORDED 5-MIN x",
+            "  ROUTER LOAD   x",
+            "  ROUTER        x",
+            "  UPLINK        x",
+            "  WAN LINK      x",
+            "  UPLINK RATE   x",
+            "  TCP RETRANS   x",
+            "  PAPERVPN END  x",
+            "  VPN           x",
+            "  HOST GUARD    x",
+            "  sing-box LOG  x",
+            "  SPEED         x",
+            "  DEVICE PING   x",
+            "  EXIT NODE     ok",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=8, max_cols=50)
+    assert len(fitted) <= 8, fitted
+    assert all(len(r) <= 50 for r in fitted), fitted
+    joined = "\n".join(fitted)
+    assert "cut to fit the pane" in joined, fitted
+    # Every cut section named in the note is present somewhere in the frame
+    # text (the note itself), not sliced off its tail.
+    note_lines = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
+    note_text = " ".join(note_lines)
+    for name in ("RECORDED", "ROUTER LOAD", "UPLINK RATE", "TCP RETRANS"):
+        assert name in note_text, (name, fitted)
