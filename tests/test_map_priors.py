@@ -100,6 +100,22 @@ def test_night_supply_counts_blind_only_hours_as_unavailable(tmp_path):
     cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
     assert cell["night"] == 2 and cell["night_unavailable"] == 2
 
+def test_night_supply_counts_dark_flat_only_hours_as_unavailable(tmp_path):
+    # A dark_flat ok frame carries no usable image, but the producer counts it
+    # under "dark_flat", not "blind"/"unavailable". Live 2026-12-12 21Z: 9 of
+    # 13 bedroom frames were dark_flat ok (plus 4 unavailable) and the hour
+    # still carried a motion number from dark pairs, counting as observed.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [{"t": _row(0, 21, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 4, "blind": 0,
+                                     "dark_flat": 9, "motion": 0.00107}}},
+             _row(0, 22, 0.9, unavailable=14)]
+    out = _build(tmp_path, rows)
+    cell = out["room_hours"]["bedroom"]
+    assert cell["night"] == 2 and cell["night_unavailable"] == 2
+    # The dark_flat hour's motion number is not usable evidence either.
+    assert cell["camera_available"] == 12
+
 def test_partly_available_hour_keeps_its_motion_reading(tmp_path):
     # One unavailable frame in an hour does not erase the hour: its motion is the
     # mean over the ok-frame pairs, so it is evidence. Only an hour with every

@@ -112,10 +112,16 @@ def _room_series(rows, camera_room):
         # "blind", not "unavailable". Live 2026-12-13 01Z: the bedroom camera was
         # blind for 13 of 13 frames in each of two night hours, and those hours
         # counted as observed night supply on the strength of n alone.
-        no_image = (cam.get("unavailable", 0) or 0) + (cam.get("blind", 0) or 0)
+        # A dark_flat ok frame is the same kind of no-image as blind/unavailable:
+        # the producer excludes it from the usable ok set and counts it under
+        # "dark_flat". Live 2026-12-12 21-22Z the bedroom camera wrote dark_flat
+        # ok frames (luma <=0.96) before the status flipped to blind; those hours
+        # carried a motion number from dark pairs and counted as observed supply.
+        no_image = ((cam.get("unavailable", 0) or 0) + (cam.get("blind", 0) or 0)
+                    + (cam.get("dark_flat", 0) or 0))
         some_frame_ok = n_frames > 0 and no_image < n_frames
         usable = (isinstance(cam.get("motion"), (int, float))
-                  and (cam.get("unavailable", 0) < n_frames or n_frames == 0))
+                  and (no_image < n_frames or n_frames == 0))
         if in_night(t.hour):
             night_hours += 1
             night_unavailable += 0 if some_frame_ok else 1

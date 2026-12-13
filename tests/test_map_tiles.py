@@ -1903,6 +1903,23 @@ def test_camera_supply_keeps_blind_frames_apart_from_unreachable_ones(tmp_path):
     line = mt.camera_supply_line(site, NOW)
     assert "lost 7 unavailable + 201 blind" in line
 
+def test_camera_supply_counts_dark_flat_ok_frames_as_lost_not_captured(tmp_path):
+    # A dark_flat ok frame is status ok but carries no usable image; the
+    # producer counts it under "dark_flat". Counting it as captured reported
+    # delivery the lens did not make: live 2026-12-12 21Z bedroom had 9
+    # dark_flat + 4 unavailable of 13 and the supply count read 9 captured.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 0), living=(10, 0))
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    for row in rows:
+        row["camera"]["bedroom"]["dark_flat"] = 8
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (day) captured 52 of 260 recorded attempts (20%)" in line
+    assert "bedroom (night) captured 44 of 220 recorded attempts (20%)" in line
+    assert "all 208 lost frames dark/flat" in line
+    assert "unavailable" not in line and "blind" not in line.replace("dark/flat", "")
+
 
 def test_camera_supply_separates_a_night_only_gap(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 1), living=(10, 0),
