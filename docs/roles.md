@@ -40,6 +40,9 @@ keeps all seven starters and adds eight roles: `field-review`, `pub`, `steward`,
 `rust-plan`, `system1`, `operator` and `novice`. That makes fifteen roles in all: the eight durable
 areas in [Mesh](mesh.md#roles-and-live-views) and seven roles without an area: `rust-plan`,
 `operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
+To remove a role, retire any signal and its check that are no longer used, then delete the charter;
+the [role-removal steps in Getting started](getting-started.md#2-install-and-create-the-site) explain the
+order and the remaining cleanup.
 Messages to a role are visible to everyone, not private. The human owner of a plant is its
 operator. The `operator` role is that person's standing delegate: it answers the messages addressed
 to `operator`. Nothing routes work to it by default; a message addressed to it is a real request
