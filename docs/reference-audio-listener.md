@@ -82,7 +82,8 @@ segment was dropped, naming the gate's own measured level after the colon (for e
 `silence (RMS 280 < threshold 300)`), so a quiet room reads differently from a deaf
 microphone: no analysed audio, so still UNKNOWN for a call, but not a stale-row reason.
 The reason then names how long the listener has analysed nothing — `last analysed
-N min ago`, walked from a bounded 4 MB tail of the log (capped at a day, or
+N s ago` under two minutes, `N min ago` under two hours, `N h ago` past that
+(then `over 24 h ago`), walked from a bounded 4 MB tail of the log (or
 `no analysed segment in the last 4 MB of the log` when the tail holds none) — so one
 quiet segment does not read the same as an hour of quiet. The clause is added only
 for this fresh dropped-silence reason, never for a stale row or an active household stop.

@@ -758,10 +758,18 @@ def hint(args: argparse.Namespace) -> int:
         if gap is None:
             why += ("; no analysed segment in the last %d MB of the log"
                     % (ANALYSED_GAP_TAIL_BYTES // (1024 * 1024)))
+        elif gap < 120:
+            # Seconds, not "0 min ago": a sub-minute gap is the newest segment itself,
+            # and "0 min" read as "analysed just now" against the "no analysed audio"
+            # on the same line (live 2026-12-13 12:30Z: RMS 228 drop, gap <30 s).
+            # Same sub-2-min shape as map_tiles._age_text, so the two lines agree.
+            why += "; last analysed %d s ago" % round(gap)
         elif gap >= ANALYSED_GAP_CAP_S:
             why += "; last analysed over %d h ago" % (ANALYSED_GAP_CAP_S // 3600)
+        elif gap < 7200:
+            why += "; last analysed %d min ago" % (gap // 60)
         else:
-            why += "; last analysed %d min ago" % round(gap / 60)
+            why += "; last analysed %d h ago" % (gap // 3600)
     out = {"reading": value, "reason": why, "status": (row or {}).get("status")}
     print(json.dumps(out, sort_keys=True, ensure_ascii=False))
     return EXIT_GREEN if value == "GREEN" else EXIT_HINT_UNKNOWN

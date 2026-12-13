@@ -329,6 +329,16 @@ def test_hint_names_the_gap_since_the_last_analysed_segment(tmp_path, capsys):
     assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
     reason = json.loads(capsys.readouterr().out)["reason"]
     assert "last analysed 15 min ago" in reason and "RMS 262" in reason
+    # A sub-two-minute gap says seconds, not "0 min ago": the byte that read as
+    # "analysed just now" against "no analysed audio" on the same line (live
+    # 2026-12-13 12:30Z). Mirror of map_tiles._age_text's sub-2-min step.
+    path.write_text(
+        json.dumps(dict(drop, t=now - 120)) + "\n"
+        + json.dumps({"mode": "listen", "t": now - 42, "status": "NO_SPEECH"}) + "\n"
+        + json.dumps(dict(drop, t=now - 5)) + "\n")
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    reason = json.loads(capsys.readouterr().out)["reason"]
+    assert "last analysed 42 s ago" in reason and "0 min ago" not in reason
     # No analysed row in the tail: the age is a lower bound, so the line says the
     # window is exhausted rather than printing the window's own length as the gap.
     path.write_text(json.dumps(dict(drop, t=now - 5)) + "\n")
