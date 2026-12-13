@@ -4,13 +4,19 @@ on:
   push:
   pull_request:
 
-# One run per ref: a newer push cancels the run it supersedes instead of queueing
-# behind it. Pushes land every ~2 min and a run takes ~11 min, so without this the
-# newest five runs were all in flight at once (2026-12-13) and only the newest
-# mattered. Cancelled runs read as no-verdict in ci_watch, not as failures.
+# One run per ref at a time: a newer push queues behind the running run
+# instead of cancelling it. Pushes land every ~2 min and a run takes ~14 min,
+# so cancel-in-progress (4551ce933, 2026-12-13) cancelled every run during
+# its ~12 min test step before any verdict: 08:26Z-09:03Z, 21 pushed commits,
+# zero completed CI verdicts. Without cancellation the running run finishes
+# and the newest queued run then runs, so a finished verdict always lands
+# near HEAD; GitHub keeps only one pending run per group, dropping older
+# pending (never-started) runs. Cancelled-vs-queued matters to the ci
+# producer: a finished run answers for its exact commit, and ci_watch reads
+# the newest finished push run while a newer one is still going.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   core:
     runs-on: ubuntu-latest
