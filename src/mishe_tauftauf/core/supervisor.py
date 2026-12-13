@@ -27,6 +27,78 @@ from .interfaces import (COMPLETED, FAILED, RECONCILED, SKIPPED, STARTED,
                          UNKNOWN, Dispatch, Observation, RoleRegistry, Worker)
 from .registry import check_registry
 from .state import DispatchRecord, DispatchStore
+TICKET_STALE_S = 60.0
+"""A ticket holder that died leaves its file behind; the next start removes it."""
+TICKET_HANDLES: list = []
+"""Open ticket handles, kept for the life of the process so their flock stays held."""
+
+
+def _ticket_number(ticket: Path) -> int | None:
+    try:
+        return int(ticket.name.rsplit("-", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def _holder_alive(ticket: Path) -> bool:
+    """Whether the process that wrote ``ticket`` still holds it.
+
+    A waiting or running start keeps its ticket open with an exclusive lock; a
+    killed holder's lock is released by the kernel, so a locked file is live and
+    an unlocked one is a leftover.
+    """
+    try:
+        with ticket.open("a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return False
+
+
+def take_ticket(directory: Path) -> Path:
+    """Claim the next queue number and return its open, exclusively locked ticket.
+
+    The caller holds the claim lock, so numbers are handed out one at a time.
+    Leftovers of dead holders are removed first.
+    """
+    live = []
+    for ticket in sorted(directory.glob(".dispatch.ticket-*")):
+        number = _ticket_number(ticket)
+        if number is None:
+            continue
+        if _holder_alive(ticket):
+            live.append(number)
+        else:
+            try:
+                ticket.unlink()
+            except OSError:
+                pass
+    number = (max(live) + 1) if live else 1
+    while True:
+        path = directory / f".dispatch.ticket-{number:08d}"
+        try:
+            handle = path.open("x+")
+            break
+        except FileExistsError:
+            number += 1
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    TICKET_HANDLES.append(handle)
+    return path
+
+
+def queued_ahead(ticket: Path, directory: Path) -> int:
+    """How many live tickets with a lower number than ``ticket`` are still queued."""
+    mine = _ticket_number(ticket)
+    ahead = 0
+    for other in directory.glob(".dispatch.ticket-*"):
+        number = _ticket_number(other)
+        if number is not None and mine is not None and number < mine and _holder_alive(other):
+            ahead += 1
+    return ahead
 
 
 class SupervisorError(RuntimeError):
@@ -101,6 +173,8 @@ class Supervisor:
         store.root.mkdir(parents=True, exist_ok=True)
         limit = store.max_concurrent()
         deadline = time.monotonic() + self.lock_timeout
+        ticket = None
+        """This start's queue number, taken under the claim on its first attempt."""
         while True:
             handles = []
             why = ""
@@ -118,17 +192,27 @@ class Supervisor:
                                "role": f"{role} is already running"}[name]
                         break
                 else:
-                    for slot in range(limit):
-                        handle = store.slot_lock_path(slot).open("a+")
-                        try:
-                            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        except OSError:
-                            handle.close()
-                            continue
-                        handles.append(("slot", handle))
-                        break
+                    # Fair queueing: under the claim this start takes a queue number and,
+                    # while a slot is free, lets every earlier live ticket go first.
+                    # Without it starts poll every 20 ms and a wake keyed during a burst
+                    # is overtaken repeatedly (measured 2026-12-13: pre-select wait p50
+                    # 5 s with no overtaker, 248 s after 1-2, 968 s after 6+).
+                    if ticket is None:
+                        ticket = take_ticket(store.root)
+                    if queued_ahead(ticket, store.root):
+                        why = "an earlier queued wake goes first"
                     else:
-                        why = f"all {limit} wake slot(s) are busy"
+                        for slot in range(limit):
+                            handle = store.slot_lock_path(slot).open("a+")
+                            try:
+                                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            except OSError:
+                                handle.close()
+                                continue
+                            handles.append(("slot", handle))
+                            break
+                        else:
+                            why = f"all {limit} wake slot(s) are busy"
                 if not why:
                     break
             except BaseException:
@@ -141,15 +225,25 @@ class Supervisor:
                 raise DispatchBusy(f"{why}; at most {limit} mind(s) run at a time")
             time.sleep(0.02)
         claim = dict(handles)["claim"]
+        def release_ticket() -> None:
+            for index, handle in enumerate(TICKET_HANDLES):
+                if ticket is not None and handle.name == str(ticket):
+                    handle.close()
+                    del TICKET_HANDLES[index]
+                    break
         released = []
 
         def release_claim() -> None:
             if not released:
                 released.append(True)
                 fcntl.flock(claim.fileno(), fcntl.LOCK_UN)
+                # Fairness binds only until this start holds its slot: later starts
+                # must not queue behind a wake that is already running.
+                release_ticket()
         try:
             yield release_claim
         finally:
+            release_ticket()
             for _, handle in handles:
                 handle.close()    # closing drops the flock
 

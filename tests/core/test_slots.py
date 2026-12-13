@@ -136,3 +136,34 @@ def test_a_running_role_cannot_be_reconciled_away(tmp_path):
         sup.reconcile("genome", detail="checked")
     gate.release.set()
     t.join()
+
+def test_a_free_slot_waits_for_an_earlier_queued_ticket(tmp_path):
+    """A start with a free slot still lets an earlier queued ticket go first.
+
+    Without the ticket each start polls every 20 ms and a later start can win
+    the race repeatedly (measured 2026-12-13: pre-select wait p50 5 s with no
+    overtaker, 248 s after 1-2, 968 s after 6+).
+    """
+    from mishe_tauftauf.core.supervisor import TICKET_HANDLES, take_ticket
+
+    limit(tmp_path, 2)
+    sup = make(tmp_path, Gate())
+    earlier = take_ticket(sup.store.root)          # an earlier start is queued
+    acquired = threading.Event()
+
+    class Records:
+        def run(self, dispatch):
+            acquired.set()
+            return WorkerResult(outcome="completed", detail="ok")
+
+    sup.worker = Records()
+    errors = []
+    thread = run_in_thread(sup, "genome", "k1", errors)
+    assert not acquired.wait(0.3)                   # free slot, but not its turn
+    for handle in TICKET_HANDLES:
+        if handle.name == str(earlier):
+            handle.close()                         # the earlier start is gone
+    TICKET_HANDLES.clear()
+    thread.join(10)
+    assert acquired.is_set()
+    assert not errors

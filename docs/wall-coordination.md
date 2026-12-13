@@ -689,3 +689,17 @@ file — `SITE_HOME/records/`, one `wall-outcome` record per publication. Counti
 both sides per role means joining the two: the audit gives refusals, the record
 store gives accepted contributions. The two files do not share a time window
 field, so say which window you compared when you report the numbers.
+
+## Wake queueing
+
+Wakes share five slots (`wake-concurrency.json`), and each role's first
+candidate also has its own `max_parallel` cap (the free model 3). A wake waits
+for a slot before the router selects an engine. Measured 2026-12-13 over 24 h of
+`engine/routing-ledger.jsonl` (723 paired wakes): pre-select wait p50 36 s, p90
+368 s; with no later start overtaking it p50 5 s, after 1-2 overtakers 248 s,
+after 6 or more 968 s. Starts used to poll every 20 ms and could overtake each
+other repeatedly, so a wake that queued during a burst could wait many times
+longer than the slot it needed. Each start now takes a queue ticket under the
+claim lock and lets every earlier live ticket take a free slot first; the
+ticket is released as soon as the start holds its slot. `checks/wake-preselect-wait.py`
+keeps the wait tail visible.
