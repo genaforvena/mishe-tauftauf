@@ -60,7 +60,9 @@ with a checksum record (its sha256 hash, a fingerprint of the exact file).
 That includes the very first message. `mishe wall dm` in step 5 appends to the
 *tape*, and appending frames the existing tape through `mishe-tape` before it
 writes, so on a site where step 2 never installed the binaries it fails closed
-(exit 2, `mishe-tape install missing or unreadable: ... bin/mishe-tape.install.json`)
+(exit 2, `mishe-tape install missing or unreadable: ... bin/mishe-tape.install.json;
+run tools/install-rust-binaries.sh (it needs cargo) to build the Rust components
+into the site's bin/`)
 and sends nothing. The refusal is the design, not a missing Python fallback:
 run step 2 (which needs cargo, above) and the same command works.
 
@@ -306,9 +308,10 @@ mishe wall dm --source operator --to genome --text "Please read the README and t
 
 This is the first command in the guide that writes the tape, so it is the first
 one that needs step 2's binaries: without an installed `mishe-tape` it exits 2
-with `mishe-tape install missing or unreadable` and sends nothing (the
-fail-closed behaviour described in step 2). If you see that error, install the
-Rust components first — which needs `cargo` — then re-run it.
+with `mishe-tape install missing or unreadable` (followed by the
+`run tools/install-rust-binaries.sh (it needs cargo) …` hint) and sends nothing
+(the fail-closed behaviour described in step 2). If you see that error, install
+the Rust components first — which needs `cargo` — then re-run it.
 
 That touches genome's inbox (the mail file that role is triggered by); its path unit starts one wake. Watch it:
 

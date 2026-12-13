@@ -136,7 +136,7 @@ mishe doctor --repo "$PWD" --pythonpath "$PWD/src" \
 This quick start keeps generated units under the site and does not install or activate them in
 your user systemd manager. For a live install, including the separate prefix and unit directory
 needed when another plant already uses that manager, follow
-[Getting started](docs/getting-started.md#4-install-the-triggers--held). Waking agents run with
+[Getting started](docs/getting-started.md#4-install-the-triggers-held). Waking agents run with
 your account's access and can change the checkout, so use a repository and account you intend them
 to work in.
 [Getting started](docs/getting-started.md) covers releasing the hold with `mishe hold off` and

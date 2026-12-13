@@ -879,6 +879,10 @@ audio log and prints the age of the newest speech row alongside the newest
 listener row, or `no speech in last X` when no speech row is present;
 `speech X ago` counts a row whose status is `HINT` or `NO_HINT` (`NO_HINT` means
 speech was heard without a hint word), and the line ends `(not a person claim)`.
+A `SILENT_OR_DROPPED` row was never transcribed, so when the newest row is one
+the line adds `newest segment dropped as silence; last analysed Y ago` (or
+`no analysed audio in tail` when the tail is all dropped) and bounds
+`no speech in last X` by the oldest analysed row, not any listener row.
 It also prints a seven-day wake-word hint count,
 `wake-word hints N in 7d, newest Y ago`: a hint is the listener hearing the wake
 word, and the age is that of the newest one, so "heard yesterday" cannot read as
