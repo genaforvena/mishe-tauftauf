@@ -133,6 +133,37 @@ def test_oversized_stream_window_marks_loss_without_raw_flood(tmp_path):
     assert "UNKNOWN leading stream event truncated" in text and "LATEST" in text
     assert len(text)<1000
 
+def test_truncated_agent_end_does_not_flood_or_unlabel_the_final_pane(tmp_path):
+    # Wake-docs sample (2026-12-13): a truncated agent_end repeating a whole
+    # conversation is one corrupt 257 KB line. stream_text cited it whole as an
+    # UNKNOWN raw record; final_answer included that fault line in the answer
+    # (its break list omitted UNKNOWN), and stream_tail cut inside it, dropping
+    # the UNKNOWN label so the fragment read as renderer prose (stopReason etc.).
+    from mishe_tauftauf.plant_view_boundary import machine_syntax, output_view
+    out = tmp_path / "out.jsonl"
+    corrupt = '{"type":"agent_end","messages":[{"role":"user","content":[{"type":"text","text":"' + 'y' * 60000
+    body = '\n'.join([
+        json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "Yield settled: changed. Real final words."}], "model": "muse-ember-1.1-free", "stopReason": "stop"}}),
+        corrupt,
+    ]) + '\n'
+    out.write_text(body)
+    _, text = output_view(out, limit=4000, final=True)
+    pane = '── final output ──\n' + text
+    assert 'Real final words' in text
+    assert 'yyyy' not in text
+    assert machine_syntax(pane) == [], machine_syntax(pane)
+
+
+def test_unknown_raw_excerpt_is_bounded_but_knowledge_of_type_survives():
+    # The checker reads the cited type out of an UNKNOWN line; a bounded excerpt
+    # must still carry it (and the failure stays visible, not silently dropped).
+    from mishe_tauftauf.plant_view_boundary import stream_text
+    line = '{"type":"agent_end","messages":[{"x":"' + 'z' * 5000
+    out = stream_text(line)
+    assert out.startswith('UNKNOWN stream record:')
+    assert '"type":"agent_end"' in out
+    assert len(out) < 1000
+
 
 def test_not_yet_dispatched_role_has_explanatory_unknown_read_only_view(tmp_path):
     (tmp_path / 'dispatch').mkdir()

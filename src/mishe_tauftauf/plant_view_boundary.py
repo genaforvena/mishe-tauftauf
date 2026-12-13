@@ -196,6 +196,17 @@ def _collapse_repeated_results(lines: list[str], finished_outputs: set[int],
     return [line for position, line in enumerate(rendered) if line or not lines[position]]
 
 
+def _raw_excerpt(line: str, limit: int = 300) -> str:
+    """A bounded excerpt of a raw record an UNKNOWN line cites as evidence.
+
+    A corrupt retained line can be hundreds of kilobytes (a truncated
+    agent_end repeats the whole conversation); citing it whole floods the
+    pane and, once a tail cut lands inside it, drops the UNKNOWN label that
+    marks it as evidence. The label and the failure stay; the bulk stays in
+    the retained file.
+    """
+    return line[:limit] + ('…' if len(line) > limit else '')
+
 def stream_text(text: str) -> str:
     """Decode OMP JSON-lines at the literal output boundary, never as actions."""
     out, pending = [], ''
@@ -287,9 +298,9 @@ def stream_text(text: str) -> str:
             elif kind in lifecycle:
                 out.append('[' + kind + ']')
             else:
-                out.append('UNKNOWN event ' + kind + '; raw: ' + line)
+                out.append('UNKNOWN event ' + kind + '; raw: ' + _raw_excerpt(line))
         except (ValueError, TypeError) as exc:
-            out.append('UNKNOWN stream record: ' + str(exc) + '; raw: ' + line)
+            out.append('UNKNOWN stream record: ' + str(exc) + '; raw: ' + _raw_excerpt(line))
     if pending:
         out.append('[assistant] ' + pending)
     return '\n'.join(_collapse_repeated_results(out, finished_outputs, call_of_output)) or '[waiting for stream events]'
@@ -332,7 +343,7 @@ def final_answer(text: str) -> str:
     for ln in lines[starts[-1]:]:
         # The closing message ends at the next tool call, tool output or fault line: a wake killed mid-work
         # (timeout) has no [agent_end], and everything after its last words is tool output, not an answer.
-        if ln.startswith(('[agent_end]', '[tool ', '[provider', '[assistant error')):
+        if ln.startswith(('[agent_end]', '[tool ', '[provider', '[assistant error', 'UNKNOWN')):
             break
         tail.append(ln)
     answer = '\n'.join(tail).replace('[assistant] ', '', 1)
@@ -342,6 +353,8 @@ def final_answer(text: str) -> str:
         for i in starts[-3:-1]:
             block = []
             for ln in lines[i:]:
+                if ln.startswith('UNKNOWN'):
+                    break
                 if ln.startswith('[') and not ln.startswith('[assistant] ') and block:
                     break
                 block.append(ln)
@@ -524,7 +537,8 @@ TOOL_LABELS = ('[tool output]', '[tool error]')
 TOOL_CONTENT_OPENS = ('[tool ',)
 RENDERER_LINES = ('[assistant', '[tool ', '[provider ', '[agent_', '[rendered tail]', '[retained tail;',
                   '[raw unreadable bytes follow]', '[end of raw bytes]', '[waiting for stream events',
-                  '[final text truncated', '[output truncated', '[the mind returned no final text')
+                  '[final text truncated', '[output truncated', '[the mind returned no final text',
+                  'UNKNOWN')
 
 # Machine syntax a person should never have to read in a pane: JSON/dict keys, a
 # line that opens or closes a structure, escaped newlines, epoch numbers and the
