@@ -1,8 +1,8 @@
 {
   "min_commits": 15,
   "plants": [
-    {"name": "bssh", "repo": "~/bssh", "branch": "main"},
-    {"name": "gk", "repo": "~/grainneukeln", "branch": "master"},
+    {"name": "bssh", "repo": "~/bssh", "branch": "main", "rolling_tags": ["latest"]},
+    {"name": "gk", "repo": "~/grainneukeln", "branch": "master", "rolling_tags": ["latest"]},
     {"name": "tgft", "repo": "~/finest-tunes", "branch": "main"}
   ]
 }

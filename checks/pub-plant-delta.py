@@ -9,7 +9,9 @@ For each plant in ``pub-plants.json`` the check counts commits on the plant's
 PUBLISHED ref (``origin/<branch>``, read-only ``git``) beyond a cursor.  The
 cursor is the commit pub last wrote about, kept in ``SITE/pub/plant-cursors.json``
 (site home, gitignored).  A plant is *ready* when it has at least
-``min_commits`` unreported commits or a tag the cursor does not contain.
+``min_commits`` unreported commits or a tag the cursor does not contain.  A
+plant may name ``rolling_tags`` (e.g. ``latest``): a tag that follows the branch
+tip is not a release announcement, so it never makes a plant ready.
 
 Only published commits count: an unpushed commit is not yet a public fact, and
 the public repository is the only source pub may quote.  Private data beside a
@@ -63,7 +65,8 @@ def read_plant(plant: dict, cursor: dict | None) -> dict:
             span = f"{base}..{ref}"
         commits = _git(repo, "log", "--no-merges", "--format=%h %s", span).splitlines()
         covered = set(_git(repo, "tag", "--merged", base).split()) if base else set()
-        tags = [t for t in _git(repo, "tag", "--merged", tip).split() if t not in covered]
+        rolling = set(plant.get("rolling_tags", []))
+        tags = [t for t in _git(repo, "tag", "--merged", tip).split() if t not in covered and t not in rolling]
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         return {"name": name, "state": "UNKNOWN", "why": f"unreadable: {exc}"[:200]}
     return {"name": name, "state": "OK", "tip": tip[:12], "commits": len(commits),

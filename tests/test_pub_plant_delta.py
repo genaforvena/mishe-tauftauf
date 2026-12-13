@@ -57,4 +57,17 @@ def test_new_tag_makes_a_plant_ready_even_with_few_commits(tmp_path):
     subprocess.run(["git", "-C", plant["repo"], "push", "-q", "origin", "v2", "HEAD:main"], check=True, capture_output=True)
     rows = check.observe(cfg, check.load_cursors(cur))
     assert rows[0]["ready"] and rows[0]["new_tags"] == ["v2"]
+
     assert json.loads(cur.read_text())["t"]["article"] == "7"
+
+
+def test_rolling_tag_never_makes_a_plant_ready(tmp_path):
+    plant = _plant(tmp_path, 1)
+    subprocess.run(["git", "-C", plant["repo"], "tag", "latest"], check=True)
+    subprocess.run(["git", "-C", plant["repo"], "push", "-q", "origin", "latest"], check=True, capture_output=True)
+    cfg = {"min_commits": 5, "plants": [plant]}
+    rows = check.observe(cfg, {})
+    assert rows[0]["new_tags"] == ["latest"] and rows[0]["ready"] and check.verdict(rows)[0] == 2
+    plant["rolling_tags"] = ["latest"]
+    rows = check.observe(cfg, {})
+    assert rows[0]["new_tags"] == [] and not rows[0]["ready"] and check.verdict(rows)[0] == 0
