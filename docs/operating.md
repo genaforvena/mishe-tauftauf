@@ -108,7 +108,12 @@ boot-guard hold survive both and resume only through `hold off`.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
-  `SITE_HOME/producers.json` instead. A producer runs with `SITE_HOME` as its working
+  `SITE_HOME/producers.json` instead. A check script from the committed release
+  runs through the site's `runtime/current` pin link, so a pin move takes effect
+  on the next timer tick without rewriting every producer unit; with no pin yet
+  it falls back to the source release the manifest was read from. An exact
+  `{repo}` argument still names the shared checkout whose state is being observed.
+  A producer runs with `SITE_HOME` as its working
   directory, so use absolute paths for the check script and for files it reads: a
   relative path to a file resolves inside `SITE_HOME`, not inside your checkout,
   and a test like `[ -e weeds.txt ]` then reads GREEN for a file that is absent

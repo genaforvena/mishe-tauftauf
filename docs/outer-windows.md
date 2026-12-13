@@ -480,10 +480,13 @@ the outage-streak age is a lower bound, not a measured outage start. Otherwise t
 the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable
 row ends the streak, so a fresh camera or another failure reason does not inherit the age.
 
-When the unreachable suffix follows a blind run (dark/flat frames, then
-`status: blind`), the box names that run first: `blind on camera for <age>
+When any unavailable suffix follows a blind run (dark/flat frames, then
+`status: blind`; `mac_unreachable`, `mac_no_camera`, `mac_capture_incomplete`,
+or a codeless unavailable row), the box names that run first: `blind on camera for <age>
 before that`, measured from the run's first retained row to now, with a `≥`
-when the retained rows start inside the run. Without it the unreachable
+when the retained rows start inside the run. The generic `camera: UNKNOWN`
+branch (the unavailable codes other than `mac_unreachable`) names the last usable
+frame and the same preceding blind run. Without it the unavailable
 streak alone reads as minutes unseen while the camera answered blind for
 the hour before (live 2026-12-13: blind 13:36–14:13Z, unreachable from
 14:17Z). The map's attempt line names the same preceding blind run, so the
@@ -723,9 +726,9 @@ with stdev 3.06 escapes the flag while still unreadable (live 2026-12-13
 When the blind run or the last usable row sits older than the bounded tail the
 attempt line reads, the age carries a `>` prefix: it is a lower bound measured
 from the tail's oldest row, never a shrunk exact age.
-An unreachable attempt names the blind run before it the same way (`blind on
+An unavailable attempt names the blind run before it the same way (`blind on
 camera for <age> before that`, with the same `>` lower-bound rule), so the
-unseen span is not shrunk to the upload failure that ended it.
+unseen span is not shrunk to the failure that ended it.
 
 An attempt older than 900 seconds reads `UNKNOWN` with the last result named
 in parentheses, because an old success is not a current observation.
