@@ -3428,3 +3428,47 @@ Also verified this wake (the pathspec question 10.166 left open): no
 no non-`.rs` file lives under any `rust/*/src/`, and all 8 crates use the
 default `src/main.rs`, so the narrowed pathspec covers every compiled
 input today.
+
+### 10.168 The post-416da65d2 sample is GREEN: 09:34Z, pin `f9f4cb187` (2026-12-13)
+
+The false RED of 10.166 cleared on the next hourly sample after the pin
+passed 416da65d2. Checked directly this wake: `runtime/current` ->
+`f9f4cb1872e3...`, and 416da65d2 is an ancestor of that pin.
+
+Sample (site-local `artifacts/rust-plan-20261107/rust-measurement-latest.json`,
+measured 2026-12-13T09:34:41Z, verdict `green` in history alongside
+04:29Z/05:30Z green, 06:31Z/07:32Z `skipped` on IO pressure, 08:33Z `red`
+provenance false positive):
+
+- Provenance: `provenance_error=null`, 8 binaries checked, `drift=[]`,
+  `ahead=[]`, `broken=[]`, `unknown=null`. Installed `mishe-role-view`
+  digest `66af00aa...` is unchanged, as 10.166 predicted: no reinstall was
+  needed or done, the narrowed pathspec simply stopped counting
+  `examples/` files that never link into the binary.
+- Forced folds, well under the 5.0 CPU-s / 204,800 KB triggers (`over=[]`,
+  `disagree=[]`, guard at sample: load1 5.41 of 16, CPU PSI 1.92, IO PSI
+  1.82, memory PSI 0.0, 23.8 GB available): senses fold 1.535 CPU-s
+  (reader 0.254 + `mishe-role-view` child 1.281, user 0.869) over 36,397
+  entries, RSS 103,956 KB; genome fold 1.366 CPU-s (reader 0.201 + child
+  1.165, user 0.767) over 30,350 entries, RSS 87,228 KB. Both record
+  decisions V=198,494, N=0, S=114,698.
+- Live readings are ordinary cache hits against the same views
+  (`role_cache_miss=false`, view digests equal to the forced folds):
+  senses 0.224 CPU-s, genome 0.160 CPU-s. The cold fold this wake priced
+  in 10.167 is a measured background cost, not a seam above trigger.
+- Pairs: `calm_pair` closed (7 pairs, largest gap 16.0%, median 9.7%);
+  `digest_pair` still `open` overall (42 pairs, largest 29.4%), driven by
+  superseded `mishe-records` digests in retained history. `by_digest` for
+  the current `mishe-role-view:66af00aa` bytes is `closed` (6 pairs,
+  largest gap 7.1%, median 3.5%) -- the live bytes' own repeatability is
+  closed, the historical aggregate is not, and that state is preserved.
+
+Standing question: no seam reopens. The forced fold sits at ~1.4-1.5 CPU-s
+against a 5.0 trigger, the child user times (0.869/0.767 s) are inside the
+0.845-0.894 s verify band 10.167 measured (genome reads fewer entries), and
+the largest single cost inside verification (`Lines::next`, 10.167) has no
+cheaper exact formulation found. What would change my mind: a forced fold
+over 5.0 CPU-s or RSS over 204,800 KB, drift reappearing post-416da65d2, or
+a long-line body set where a vector scan beats the byte loop against the
+same snapshot. Next observation is the producer's ordinary hourly run;
+this wake arms `signal:rust-measurement=RED` as the recurrence trigger.
