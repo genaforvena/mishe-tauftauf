@@ -137,6 +137,40 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("2 with no containment trip logged", phrase_serial)
         self.assertIn("1 not checked (pause lookup failed)", phrase_serial)
 
+    def test_the_pool_bound_is_the_journal_not_the_run_count(self):
+        # A reader's point on 5251057: a comment saying the journal subprocess bounds
+        # concurrency cannot fail a build. Submit more runs than PAUSE_POOL_MAX and count
+        # how many lookups are ever in flight at once: the pool, not len(runs), must cap it.
+        # If someone later moves the bound into the wrong layer, this breaks.
+        import threading
+        import time as _time
+        runs = 12
+        rows = []
+        for i in range(runs):
+            base = NOW - 20000 + i * 1200
+            rows += [row(base, False), row(base + 100, False), row(base + 200, True)]
+        lock = threading.Lock()
+        inflight = {"now": 0, "max": 0}
+
+        def paused(a, b):
+            with lock:
+                inflight["now"] += 1
+                inflight["max"] = max(inflight["max"], inflight["now"])
+            _time.sleep(0.05)
+            with lock:
+                inflight["now"] -= 1
+            return None
+
+        saved = nb.PAUSE_POOL_MAX
+        try:
+            nb.PAUSE_POOL_MAX = 3
+            phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=paused)
+        finally:
+            nb.PAUSE_POOL_MAX = saved
+        self.assertIn(f"{runs} with no containment trip logged", phrase)
+        self.assertLessEqual(inflight["max"], 3, inflight)
+        self.assertGreaterEqual(inflight["max"], 2, inflight)
+
     def test_unreadable_or_future_rows_are_skipped(self):
         rows = [{"ts": "x", "devices": {NAME: {"ok": False}}}, row(NOW + 500, False), row(NOW - 60, True)]
         self.assertEqual(nb.device_outage_phrase(rows, NAME, NOW), "")
