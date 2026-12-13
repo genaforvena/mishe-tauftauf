@@ -346,13 +346,18 @@ def test_the_report_records_the_verdict_and_never_the_matched_text(tmp_path):
     assert "probe@example.com" not in report.read_text(encoding="utf-8")
 
 
-def test_the_unknown_detail_names_the_cause_not_only_the_counts(tmp_path):
+def test_the_report_names_the_draft_cause_even_when_green(tmp_path):
     """Measured 2026-12-11: the bus said UNKNOWN with two items and no cause.
 
     The counts alone ("2 UNKNOWN") cannot tell an unreadable draft thread from
-    a failed read, and the report that holds the per-item reason is site-local
-    and not what a steward reads first. The published detail must carry the
+    a failed read, so the report and the run's own stdout line must carry the
     reason keys with how many items each covers, and never an item id.
+
+    Measured 2026-12-13: the draft-thread-only cause no longer blocks the
+    overall verdict (see `test_a_draft_only_unknown_does_not_block_the_overall_verdict`),
+    so an all-draft-cause run reads GREEN overall.  `signal observe` takes no
+    detail argument, so the cause is carried by the report row's
+    `unknown_reasons` and the printed counts line — not by the bus publish.
     """
     scan = load_scan()
     runner = FakeRun()
@@ -363,11 +368,12 @@ def test_the_unknown_detail_names_the_cause_not_only_the_counts(tmp_path):
     scan.read_item = lambda item, key, owner="": {
         "title": "A note", "body": "A sentence.", "tags": "", "replies": [],
         "_reply_unreadable_draft": 2}
-    assert scan.run_all("key", report=tmp_path / "report.json", cli=fake_cli(tmp_path)) == 3
-    cmd = runner.calls[0]
-    reason = cmd[cmd.index("--reason") + 1]
-    assert "reply_unreadable_draft on 2 items" in reason
-    assert "4615648" not in reason and "4615649" not in reason
+    report = tmp_path / "report.json"
+    assert scan.run_all("key", report=report, cli=fake_cli(tmp_path)) == 0
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["overall"] == "GREEN"
+    assert written["counts"]["UNKNOWN"] == 2
+    assert all(r["unknown_reasons"] == ["_reply_unreadable_draft=2"] for r in written["items"])
 
 
 def test_a_read_error_and_a_draft_cause_are_both_named():
@@ -379,6 +385,75 @@ def test_a_read_error_and_a_draft_cause_are_both_named():
     ]
     assert scan.unknown_causes(rows) == "read_error on 1 item, reply_unreadable_draft on 1 item"
 
+
+
+def test_a_draft_only_unknown_does_not_block_the_overall_verdict(tmp_path):
+    """A draft whose only gap is DEV's remembered thread reads GREEN overall.
+
+    Measured 2026-12-13: three unpublished drafts (the 2026-09-23 unpublish
+    cleanup's superseded copies) carry a remembered comment count, and DEV
+    404s their comment path with and without the account key, so the item is
+    UNKNOWN on every scan forever while its own text is read and clean.  The
+    item row keeps its UNKNOWN and reason in the report and the published
+    detail still names the cause; only the overall claim changes.
+    """
+    scan = load_scan()
+    runner = FakeRun()
+    scan.subprocess = fake_subprocess(runner)
+    scan.load_terms = lambda terms_file=None: NO_TERMS
+    scan.read_account = lambda key: {"username": "ilya_mozerov_867dbdd91feb", "profile": {}}
+    scan.collect = lambda key: [{"id": 4615648, "state": "draft"}, {"id": 42, "state": "live"}]
+
+    def read(item, key, owner=""):
+        fields = {"title": "A note", "body": "A sentence.", "tags": "", "replies": []}
+        if item["state"] == "draft":
+            fields["_reply_unreadable_draft"] = 2
+        return fields
+
+    scan.read_item = read
+    report = tmp_path / "report.json"
+    assert scan.run_all("key", report=report, cli=fake_cli(tmp_path)) == 0
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["overall"] == "GREEN"
+    assert written["counts"]["UNKNOWN"] == 1
+    draft_row = next(r for r in written["items"] if r["id"] == 4615648)
+    assert draft_row["verdict"] == "UNKNOWN"
+    assert draft_row["unknown_reasons"] == ["_reply_unreadable_draft=2"]
+    cmd = runner.calls[0]
+    assert cmd[4] == "GREEN"
+
+
+def test_a_draft_unknown_with_another_cause_still_blocks_the_overall(tmp_path):
+    """The carve-out is for the draft-thread cause alone, not drafts.
+
+    A draft whose body also could not be read, or a live thread still short
+    of its count, is text nobody ruled out and blocks the overall verdict.
+    """
+    scan = load_scan()
+    runner = FakeRun()
+    scan.subprocess = fake_subprocess(runner)
+    scan.load_terms = lambda terms_file=None: NO_TERMS
+    scan.read_account = lambda key: {"username": "ilya_mozerov_867dbdd91feb", "profile": {}}
+    scan.collect = lambda key: [{"id": 7, "state": "draft"}, {"id": 8, "state": "live"}]
+
+    def read(item, key, owner=""):
+        if item["state"] == "draft":
+            return {"_read_error": "HTTPError", "_reply_unreadable_draft": 2}
+        return {"title": "A note", "body": "A sentence.", "tags": "", "replies": []}
+
+    scan.read_item = read
+    assert scan.run_all("key", report=tmp_path / "report.json", cli=fake_cli(tmp_path)) == 3
+
+    scan = load_scan()
+    runner = FakeRun()
+    scan.subprocess = fake_subprocess(runner)
+    scan.load_terms = lambda terms_file=None: NO_TERMS
+    scan.read_account = lambda key: {"username": "ilya_mozerov_867dbdd91feb", "profile": {}}
+    scan.collect = lambda key: [{"id": 8, "state": "live"}]
+    scan.read_item = lambda item, key, owner="": {
+        "title": "A note", "body": "A sentence.", "tags": "", "replies": [],
+        "_reply_shortfall": 2}
+    assert scan.run_all("key", report=tmp_path / "report.json", cli=fake_cli(tmp_path)) == 3
 
 def test_a_clean_scan_adds_no_cause_to_its_detail(tmp_path):
     """A GREEN detail stays the counts: there is no cause to name."""

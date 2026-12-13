@@ -205,17 +205,28 @@ A thread that cannot be read is UNKNOWN, never a pass, and the row says why. A
 draft whose article and comment paths all answer 404 while the listing still
 counts comments leaves `_reply_unreadable_draft=N` in its `unknown_reasons`
 (N is the listed count), and any comments that were read short of the count
-add `_reply_shortfall=N`. The published signal detail carries the same reason
-keys, counted by item (`reply_unreadable_draft on 2 items`), so a steward who
-reads only the bus can tell an unreadable draft thread from a failed read; the
-item ids stay in the site-local report.
+add `_reply_shortfall=N`. The published run line carries the same reason keys,
+counted by item (`reply_unreadable_draft on 2 items`) whenever the overall
+verdict is UNKNOWN, so a steward who reads only the bus can tell an unreadable
+draft thread from a failed read; the item ids stay in the site-local report,
+which always carries the per-item reasons.
+
+The item verdict and the overall verdict are different claims. A draft whose
+only UNKNOWN cause is `_reply_unreadable_draft` keeps its UNKNOWN row and its
+reason in the report, but does not block the overall verdict:
+its own text was read and ruled out, an unpublished thread is visible to no
+reader, and DEV 404s that thread with and without the account key, so the
+cause cannot clear while the draft stays unpublished (three such drafts
+measured 2026-12-13, left by the 2026-09-23 unpublish cleanup). Any other
+UNKNOWN cause — an unreadable field, a live thread still short after tail
+recovery, a draft with a second gap — still blocks. If such a draft is ever
+republished, its thread answers and is read like any live thread's.
 
 Forem's [API v1 comments documentation](https://developers.forem.com/api/v1)
 describes `GET /api/comments?a_id=…` for an article, but does not say whether
 the author's API key can read a draft's comments. Treat the 404 behavior above
-as an observed DEV response, not an API guarantee; keep the lane UNKNOWN while
-the listed count is nonzero, and revisit this conclusion if a future read
-returns the thread or the draft's count changes.
+as an observed DEV response, not an API guarantee; revisit this conclusion if
+a future read returns the thread or the draft's count changes.
 
 DEV shows the description on every card and in
 every link preview, and DEV freezes it at creation, so a corrected body keeps

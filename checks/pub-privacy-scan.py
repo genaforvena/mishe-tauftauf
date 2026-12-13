@@ -1010,7 +1010,27 @@ def run_all(key: str, *, terms_file: Path | None = None, report: Path | None = N
             row["unknown_reasons"] = sorted(f"{k}={fields[k]}" for k in fields if k.startswith("_"))
         results.append(row)
     counts = {v: sum(1 for r in results if r["verdict"] == v) for v in (GREEN, RED, UNKNOWN)}
-    overall = RED if counts[RED] else (UNKNOWN if counts[UNKNOWN] else GREEN)
+    # An unpublished draft whose ONLY unreadable part is the thread DEV
+    # remembers from before the 2026-09-23 unpublish cleanup
+    # (`_reply_unreadable_draft`, measured 2026-12-13: DEV 404s the draft's
+    # comment path with and without the account key, so no fetch can ever
+    # clear it while the draft stays unpublished) does not block the overall
+    # verdict.  The draft's own text — title, body, tags, description,
+    # canonical URL, cover image, profile — was read and ruled out like every
+    # other item's, and an unpublished thread is visible to no reader; if the
+    # draft is ever republished its thread answers and is read then.  The
+    # item row stays UNKNOWN with its reason in the report — the observation
+    # is not narrowed, only the overall claim changes, from "a reader-visible
+    # text could not be ruled out" (false for these items) to what was
+    # actually established.  Any other UNKNOWN cause still blocks.
+    def _draft_thread_only(row):
+        reasons = row.get("unknown_reasons") or []
+        return (row["verdict"] == UNKNOWN and bool(reasons)
+                and all(r.startswith("_reply_unreadable_draft=") for r in reasons))
+
+    blocking_unknown = sum(1 for r in results
+                           if r["verdict"] == UNKNOWN and not _draft_thread_only(r))
+    overall = RED if counts[RED] else (UNKNOWN if blocking_unknown else GREEN)
     report_path = Path(report or REPORT)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"checked_at": now_iso(), "max_age_seconds": MAX_AGE_SECONDS, "overall": overall,
