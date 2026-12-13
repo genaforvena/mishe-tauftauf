@@ -649,12 +649,17 @@ also refreshes the cached line; a failed one keeps the older number.
   emptied file, or a save cut at a line before that block, which compiles and imports as a plain
   module — is refused for the same reason: it would exit instead of drawing. A copy that has a main
   block is then launched the way the window launches it (no `--once`) in a throwaway site home and
-  kept only if it draws its first frame within five seconds and is still running a second after that;
+  kept only if it draws a healthy first frame within five seconds — one whose header carries
+  "derived numbers only", not any `MISHE NETWORK` bytes — and is still running a second after that;
   a copy cut inside the guard after a complete statement prints one frame and exits, and a copy cut
   inside the redraw loop stays up without drawing: both are refused ("the copy exits at once …",
-  "the copy draws one frame and exits", "the copy spins without drawing …"). When the refused copy
-  has exited, the refusal appends its own last error line (or its exit status), so a save that dies
-  before its first frame still says why rather than only how. The window state records the
+  "the copy draws one frame and exits", "the copy spins without drawing …"). A copy whose first
+  frame is the `WINDOW ERROR` frame is refused the same way on 2026-12-13: accepting any
+  `MISHE NETWORK` bytes approved a mid-edit copy that replaced the pane while drawing nothing but
+  the error frame, so the gate now tells the healthy header from the error frame by the bytes drawn
+  and refuses the latter ("the copy draws an error frame instead of a window: …").
+  When the refused copy has exited, the refusal appends its own last error line (or its exit
+  status), so a save that dies before its first frame still says why rather than only how. The
   fingerprint of the code the pane actually imported, not the bytes on disk, so a refused edit
   cannot make the five-minute `network-window` check compare the refused file with itself and call
   the old pane current: past the 30 s reload grace that duty is RED with the respawn command.
