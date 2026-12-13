@@ -98,6 +98,60 @@ def ended_without_yield(stream):
     return None
 
 
+CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+"""The host containment guard's state directory (trip and emergency archives).
+
+Read-only and optional: on a host without the guard the directory is absent and
+no discard is attributed to it."""
+HORIZON_S = 4200
+"""The site's outer wake horizon, the attempt window when the wake carries no smaller bound."""
+GUARD_SLACK_S = 120
+"""Settling slack around a trip time, the same grace running_candidates allows a select."""
+
+
+def containment_stop(home, wake, at, *, state=None):
+    """The guard stop that killed this wake, or None.
+
+    ``host_containment.stop`` writes ``1`` to mishe-plants.slice's ``cgroup.kill``: every unit in the
+    slice dies at once with SIGKILL, so the wake can never record an outcome row or a yield receipt.
+    The guard archives the reason in ``tripped-<ns>.json`` (and ``emergency`` for its independent
+    latch) when it trips. 2026-12-13: the Dec 12 06:28:51 and Dec 13 02:05:20 mass kills are the
+    guard tripping on a timed-out /var/tmp filesystem probe ("host filesystem probe unavailable"),
+    and 80 of 99 never-closed selects have a trip inside their lifetime.
+
+    A trip is attributed only when its own timestamp falls inside this wake's attempt window,
+    ``[work start - grace, work start + horizon + grace]`` (the work-start record gives the start;
+    the outcome time is the fallback), so an unrelated trip from an earlier wake is not borrowed.
+    Missing or unreadable archives return None: the discard keeps its unclassified cause rather
+    than being attributed on a guess.
+    """
+    if not isinstance(wake, str) or not wake or Path(wake).name != wake:
+        return None
+    wakes = Path(home) / "wakes"
+    start = None
+    try:
+        record = json.loads((wakes / f"{wake}.work-start.json").read_text())
+        start = record.get("started_at") if isinstance(record, dict) else None
+    except (OSError, ValueError):
+        start = None
+    if not isinstance(start, (int, float)) or isinstance(start, bool):
+        start = at
+    window = HORIZON_S
+    state = CONTAINMENT_STATE if state is None else state
+    for path in sorted(state.glob("tripped-*.json")) + ([state / "emergency"] if (state / "emergency").exists() else []):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        when = record.get("at") if isinstance(record, dict) else None
+        if not isinstance(when, (int, float)) or isinstance(when, bool):
+            continue
+        if start - GUARD_SLACK_S <= when <= start + window + GUARD_SLACK_S:
+            reason = record.get("reason") if isinstance(record, dict) else None
+            return reason if isinstance(reason, str) and reason else "guard tripped"
+    return None
+
+
 def classify(ev):
     """Short cause class for a retained timeout or discarded wake."""
     if ev.get("yield_receipt"):
@@ -317,6 +371,19 @@ def evaluate(events, home, now):
                 unavailable.append(f"{ev['role']} {ev['wake']}: background detail unavailable")
             if left:
                 cause = f"no yield: ended on a backgrounded command (job {left}), lost at engine exit"
+        if cause.startswith("no yield"):
+            # The host containment guard stops mishe-plants.slice with cgroup.kill, so the wake
+            # dies before it can yield or even write an outcome row (2026-12-13: Dec 12 06:28:51
+            # and Dec 13 02:05:20, both on a timed-out /var/tmp filesystem probe). The model did
+            # not decline to yield; the host stopped the plant. A guard archive that is absent or
+            # unreadable leaves the cause unclassified rather than guessed.
+            try:
+                stopped = containment_stop(home, ev["wake"], ev["at"])
+            except OSError:
+                stopped = None
+                unavailable.append(f"{ev['role']} {ev['wake']}: guard archive unavailable")
+            if stopped:
+                cause = f"no yield: plant stopped by the containment guard ({stopped})"
         slot = per_key[key]
         slot["count"] += 1
         slot["classes"][cause] += 1

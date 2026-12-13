@@ -420,3 +420,40 @@ def test_no_yield_at_a_cut_stream_keeps_the_plain_class(tmp_path):
     _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
     assert "(1x no yield)" in msg
     assert "ended its turn cleanly" not in msg
+
+
+def test_no_yield_at_a_guard_stop_names_the_containment_guard(tmp_path, monkeypatch):
+    # 2026-12-13: the Dec 12 06:28:51 and Dec 13 02:05:20 mass kills were host_containment.stop()
+    # writing cgroup.kill into mishe-plants.slice after a timed-out /var/tmp filesystem probe. The
+    # wake dies before it can yield, so the cause must name the guard, not the model.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+        {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Hmm"}},
+    ])) + "\n")
+    (tmp_path / "wakes" / "w1.work-start.json").write_text(json.dumps({"started_at": NOW - 30}))
+    guard = tmp_path / "containment"
+    guard.mkdir()
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", guard)
+    (guard / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 20, "reason": "host filesystem probe unavailable"}))
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert "plant stopped by the containment guard (host filesystem probe unavailable)" in msg
+
+
+def test_a_guard_trip_outside_the_wakes_lifetime_is_not_borrowed(tmp_path, monkeypatch):
+    # The trip archive is long-lived: only a trip inside the wake's own attempt window may be
+    # attributed, otherwise every older discard would inherit the newest trip's reason.
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, [
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "bash"},
+    ])) + "\n")
+    (tmp_path / "wakes" / "w1.work-start.json").write_text(json.dumps({"started_at": NOW - 30}))
+    guard = tmp_path / "containment"
+    guard.mkdir()
+    monkeypatch.setattr(mod, "CONTAINMENT_STATE", guard)
+    (guard / "tripped-1.json").write_text(json.dumps(
+        {"at": NOW - 7200, "reason": "cgroup OOM"}))
+    _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert "containment guard" not in msg
