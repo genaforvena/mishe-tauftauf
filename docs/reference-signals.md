@@ -130,9 +130,10 @@ one 120 s tick later. A low-`MemAvailable` RED and UNKNOWN stay immediate. The
 RTX 3060's VRAM: a model that fits in VRAM still places experts and context in
 host RAM. Both guard trips of the Qwen trial happened at 8.6 GB available, which
 the earlier 6 GB floor passed, and an idle host keeps 17 GB or more.
-A low-available or
-unreadable-available RED gets no label — unreadable headroom is UNKNOWN evidence.
-When the initial reading is RED and a process sample is
+A low-available RED stays immediate. When the retained sample has them, the
+interval line includes anonymous memory and swap used; older rows omit fields
+they predate, so the line makes no guess. Unreadable headroom is UNKNOWN, not
+RED. When the initial reading is RED and a process sample is
 available, it samples per-process block I/O from `/proc/<pid>/io` for a few
 seconds, then re-reads pressure to decide whether RED still holds. It names the
 top process by read plus write bytes (a writer counts, not only a reader), then
