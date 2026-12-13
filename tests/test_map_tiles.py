@@ -1321,7 +1321,7 @@ def test_night_prior_line_names_the_room_that_dominates_the_quiet_hour():
     activity["rooms"]["living room"]["buckets"].extend(
         {"utc": "03:%02dZ" % minute, "activity": 0.001} for minute in (20, 40, 50))
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "quietest 03Z activity 0.001; only 5 above-dim rows there (pooled median; 80% of rows living room)" in line
+    assert "quietest 03Z activity 0.001; only 5 above-dim rows there (pooled median; 80% living room)" in line
 
 
 def test_night_prior_exposure_is_silent_when_rows_are_balanced():
@@ -1343,6 +1343,31 @@ def test_night_prior_exposure_is_silent_for_a_one_room_hour():
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
     assert "03Z activity from living room only" in line
     assert "pooled median" not in line
+
+
+def test_night_prior_line_names_bedroom_unavailable_share():
+    # Live priors artifact: 173 of 293 bedroom night hours had no usable frame.
+    # The pane reserves this line's first rows while the learned-prior line is
+    # cut whole, so the share must ride here or the reader never sees that the
+    # bedroom's night evidence is a survivor sample.
+    daylight, activity = _night_curves(bedroom_buckets=[{"utc": "03:15Z", "activity": 0.9}])
+    activity["rooms"]["living room"]["buckets"].extend(
+        {"utc": "03:%02dZ" % minute, "activity": 0.001} for minute in (20, 40, 50))
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state(),
+                                bedroom_unavail="59% lost")
+    assert "; bedroom 59% lost" in line
+    # Silent by default: an artifact without counts invents no supply claim.
+    assert "bedroom 59%" not in mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+
+
+def test_bedroom_night_unavailable_reads_the_priors_counts():
+    assert mt._bedroom_night_unavailable(
+        {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 173}}}) == \
+        "59% lost"
+    assert mt._bedroom_night_unavailable(
+        {"room_hours": {"bedroom": {"night": 293, "night_unavailable": 0}}}) == ""
+    assert mt._bedroom_night_unavailable({}) == ""
+    assert mt._bedroom_night_unavailable(None) == ""
 
 
 def test_night_prior_quietest_hour_ignores_floor_luma_rows():
@@ -3112,13 +3137,44 @@ def test_frame_keeps_night_prior_exposure_row_above_the_cut():
                            stability=(8, 1115, 2857))
     model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
     model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
-    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% of rows living room)); window mean luma 37, activity 0.003")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room)); window mean luma 37, activity 0.003")
     for i in range(10):
         model["status"].append("derived detail %d %s" % (i, "word " * 20))
     lines = mt.frame(model, NOW, color=False).splitlines()
     assert len(lines) <= mt.PANE_ROWS, lines
-    assert any("pooled median; 91% of rows living room" in l for l in lines), lines
+    assert any("pooled median; 91% living room" in l for l in lines), lines
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert any("derived lines cut" in l and "activity age" in l for l in lines), lines
+
+
+def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
+    # The bedroom-unavailable clause wraps to the night prior's second row;
+    # without the reserve the pane showed the verdict and cut the supply fact
+    # (live 2026-12-13: 59% of bedroom camera-night hours unavailable, named
+    # only on the cut learned-prior line).
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": ("rssi (Redmi10): UNKNOWN, redmi10 stale: newest RSSI row is "
+        "249995.4 s old after the 23.7 s phone clock lag (stale > 60 s); "
+        "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any("bedroom 59% lost" in l for l in lines), lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any("96% last hour" in l for l in lines), lines
     assert not any(l.startswith("activity age = ") for l in lines), lines

@@ -1778,7 +1778,7 @@ def _fit_pane(out, logical):
     night_rows = 0
     if night_at is not None:
         block = _block_at(rest, night_at)
-        night_rows = 2 if any("pooled median" in r for r in block) else 1
+        night_rows = 2 if any("pooled median" in r or "bedroom" in r and "% lost" in r for r in block) else 1
         night_rows = min(night_rows, len(block))
     if night_at is not None and room > 0:
         take_night = min(night_rows, room)
@@ -1922,7 +1922,7 @@ def _tie_hours(values, window, crowned, fmt="%.0f"):
     return ", " + "/".join("%02dZ %s" % (h, fmt % values[h]) for h in sorted(shown)) + more
 
 
-def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
+def _night_prior_text(daylight, daylight_age, activity, activity_age, state, bedroom_unavail=""):
     start, end = ASSUMED_NIGHT_UTC
     prefix = "night prior %02d-%02dZ" % (start, end)
     published = _night_window_published(state)
@@ -1971,10 +1971,17 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         hour_rows = act_rows.get(quiet_h, {})
         total_rows = sum(hour_rows.values())
         lead_room = max(hour_rows, key=hour_rows.get) if hour_rows else None
-        exposure = " (pooled median; %d%% of rows %s)" % (
+        exposure = " (pooled median; %d%% %s)" % (
             round(100 * hour_rows[lead_room] / total_rows), lead_room) \
             if lead_room and total_rows and len(quiet_rooms) > 1 \
             and hour_rows[lead_room] * 2 > total_rows else ""
+        # The bedroom camera is unreachable most nights (173 of 293 night hours in
+        # the live priors artifact have no usable frame), so the bedroom's night
+        # evidence rests on a survivor sample. The share rides here, beside the
+        # exposure clause, because the pane reserves this line's first rows and
+        # the learned-prior line that also carries it is cut whole; without it the
+        # reader takes the pooled quiet for a bedroom-seen night.
+        bedroom_clause = "; bedroom %s" % bedroom_unavail if bedroom_unavail else ""
         # Count the scored window hours that rest on one room, so a reader sees how much of
         # the window's activity is one room's rather than the whole apartment's.
         one_room = [h for h in window if len(act_rooms.get(h, ())) == 1]
@@ -1991,10 +1998,10 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # 04Z on 10: the crown is the median's pick, not a per-night fact. Hours within
         # NIGHT_TIE_SHARE of the minimum are named beside it so the reader sees the tie.
         return (prefix + " contains the darkest and quietest hour (living room luma only; "
-                "%02dZ luma %.0f%s; quietest %02dZ activity %.3f%s%s%s); window mean luma %.0f, activity %.3f%s%s"
+                "%02dZ luma %.0f%s; quietest %02dZ activity %.3f%s%s%s%s); window mean luma %.0f, activity %.3f%s%s"
                 % (dark_h, lumas[dark_h], _tie_hours(lumas, window, dark_h),
                    quiet_h, acts[quiet_h], _tie_hours(acts, window, quiet_h, "%.3f"),
-                   quiet, exposure, mean_l, mean_a, window_scope, partial))
+                   quiet, exposure, bedroom_clause, mean_l, mean_a, window_scope, partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))
@@ -2004,7 +2011,9 @@ def night_prior_line(site, state, now):
     """One derived status line; missing, stale or conflicting curves stay UNKNOWN."""
     daylight, daylight_age = _curve_at(site, "daylight.json", now)
     activity, activity_age = _curve_at(site, "activity.json", now)
-    return _night_prior_text(daylight, daylight_age, activity, activity_age, state)
+    doc, problem = _priors_artifact(site, now)
+    bedroom_unavail = "" if problem else _bedroom_night_unavailable(doc)
+    return _night_prior_text(daylight, daylight_age, activity, activity_age, state, bedroom_unavail)
 
 
 def _living_room_quietest_hour(site, now):
@@ -2327,6 +2336,18 @@ def _night_unavailable_share(doc):
     if not (_num(total) and _num(lost)) or total <= 0 or lost <= 0 or lost > total:
         return ""
     return ", %d%% of camera-night hours unavailable" % round(100 * lost / total)
+
+
+def _bedroom_night_unavailable(doc):
+    """Short share for the pane-reserved line: ``59% unavailable`` or "".
+
+    The full ``NN% of camera-night hours unavailable`` wraps across the
+    reserved second row at pane width, splitting the fact; the short form
+    lands whole beside the exposure clause. Silent when counts are absent,
+    malformed or nothing was lost.
+    """
+    share = _night_unavailable_share(doc)
+    return share.split("%")[0].lstrip(", ") + "% lost" if "%" in share else ""
 
 
 def _clustered_clause(gate, window=None):
