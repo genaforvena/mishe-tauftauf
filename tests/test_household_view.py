@@ -1529,3 +1529,35 @@ def test_coverage_and_last_ok_age_exclude_dark_flat_ok():
     ], "hist": [], "last_ok": None}
     assert hv.coverage_line(cam, now) == "seen 1 of 3 frames (33%) over the last 59 min"
     assert hv._last_ok_age(cam, now) == 3600.0
+
+def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypatch):
+    # Retained 2026-12-12/13: five bedroom ok rows with dark_flat False at luma
+    # 2.3-3.4 (dark_flat also needs stdev < 3). The map/daylight floor is 4.0;
+    # this pane must agree or it says 'seen/last usable minutes ago' over a
+    # frame the map calls dark.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"status": "ok", "dark_flat": False, "mean_luma": 80.0, "captured_at_epoch_s": now - 3600},
+        {"status": "ok", "dark_flat": False, "mean_luma": 2.29, "captured_at_epoch_s": now - 300},
+    ], "hist": [], "last_ok": None,
+       "reading": {"status": "ok", "dark_flat": False, "mean_luma": 2.29,
+                   "captured_at_epoch_s": now - 300, "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
+       "dist": [1.0]}
+    assert hv._last_ok_age(cam, now) == 3600.0
+    assert hv.coverage_line(cam, now) == "seen 1 of 2 frames (50%) over the last 55 min"
+    lines = hv.room_box("bedroom", cam, 70)
+    assert any("dark frame (not a usable image)" in l for l in lines), lines
+    assert any("last usable frame 60 min ago" in l for l in lines), lines
+    assert not any("camera 300s old" in l for l in lines), lines
+
+def test_preceding_blind_run_includes_near_black_unflagged(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"status": "ok", "dark_flat": False, "mean_luma": 80.0, "captured_at_epoch_s": now - 5400},
+        {"status": "ok", "dark_flat": False, "mean_luma": 2.29, "captured_at_epoch_s": now - 3600},
+        {"status": "unavailable", "captured_at_epoch_s": now - 600},
+    ], "hist": [], "last_ok": None}
+    secs, trunc = hv._preceding_blind_run(cam, now=now)
+    assert secs == 3600.0 and trunc is False

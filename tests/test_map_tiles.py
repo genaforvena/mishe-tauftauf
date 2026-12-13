@@ -605,6 +605,30 @@ def test_camera_attempt_line_unreachable_names_preceding_blind_run(tmp_path):
         "latest bedroom camera attempt 60 s ago: UNKNOWN (Mac connection unavailable; "
         "last usable image 90 min ago; blind on camera for 60 min before that)")
 
+def test_camera_attempt_line_dark_run_includes_near_black_unflagged(tmp_path):
+    # Retained 2026-12-13 06:19-06:32Z: blind run interleaved with ok/False
+    # near-black rows at luma 2.29-3.4. _blind_run_age walked dark_flat only,
+    # so the unflagged row broke the run and shrank its stated span.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 80.0,
+         "captured_at_epoch_s": t - 5400},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "mean_luma": 1.5,
+         "captured_at_epoch_s": t - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 2.29,
+         "captured_at_epoch_s": t - 1800},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "mean_luma": 1.0,
+         "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "frame marked blind for 60 min" in line, line
+    assert "last usable image 90 min ago" in line, line
+
 
 def test_camera_attempt_line_unreachable_without_blind_run_omits_clause(tmp_path):
     import json

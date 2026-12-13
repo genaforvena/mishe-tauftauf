@@ -71,6 +71,23 @@ hact_spec.loader.exec_module(hact)
 DAYLIGHT_FILE = SITE / "spatial/work/household/daylight.json"
 ACTIVITY_FILE = SITE / "spatial/work/household/activity.json"
 FEED_MAX_AGE_S = 1500  # the daylight and activity duties' max_age
+DARK_LUMA = 4.0  # mirrors map_tiles.DARK_LUMA / daylight_curve.DARK_LUMA: no usable ok frame under it
+
+def _near_black(row):
+    """True when an ok row carries no usable image: flagged dark_flat, or mean luma under DARK_LUMA.
+
+    dark_flat also needs stdev < 3, so a luma-2.3 dawn frame can read ok/False while
+    the room is unreadable (retained 2026-12-12/13: five such bedroom rows). Every
+    'usable/last ok/seen' reader here must apply the same floor the map does, or
+    this pane says 'seen/last usable minutes ago' over a frame the map calls dark.
+    """
+    if row.get("dark_flat") is True:
+        return True
+    luma = row.get("mean_luma")
+    return isinstance(luma, (int, float)) and not isinstance(luma, bool) and math.isfinite(float(luma)) and luma < DARK_LUMA
+
+def _usable_ok(row):
+    return row.get("status") == "ok" and not _near_black(row)
 
 def load_cameras():
     """Rooms come from the site's rooms.json (house data, not in the repo):
@@ -154,7 +171,7 @@ def refresh(room, cam):
         cam["reading"] = {"status": "unavailable", "reason": "no duty row yet"}
         return
     cam["reading"] = mine[-1]
-    ok = [r for r in mine if r.get("status") == "ok" and r.get("dark_flat") is not True]
+    ok = [r for r in mine if _usable_ok(r)]
     # A long outage can fill the whole retained window, so no success survives in
     # mine; the last usable frame is then found by scanning the log backwards.
     cam["last_ok"] = None if ok else last_ok_stamp(LOG, room)
@@ -226,7 +243,7 @@ def _preceding_blind_run(cam, now=None):
     while idx >= 0 and rows[idx].get("status") == "unavailable":
         idx -= 1
     run = []
-    while idx >= 0 and rows[idx].get("dark_flat") is True:
+    while idx >= 0 and _near_black(rows[idx]):
         run.append(rows[idx])
         idx -= 1
     if not run:
@@ -1005,7 +1022,7 @@ def last_ok_stamp(path, room):
                         row = json.loads(line)
                     except ValueError:
                         continue
-                    if row.get("room") == room and row.get("status") == "ok" and row.get("dark_flat") is not True:
+                    if row.get("room") == room and _usable_ok(row):
                         t = row.get("captured_at_epoch_s")
                         if isinstance(t, (int, float)):
                             return t
@@ -1014,7 +1031,7 @@ def last_ok_stamp(path, room):
             except ValueError:
                 return None
             t = row.get("captured_at_epoch_s")
-            if row.get("room") == room and row.get("status") == "ok" and row.get("dark_flat") is not True and isinstance(t, (int, float)):
+            if row.get("room") == room and _usable_ok(row) and isinstance(t, (int, float)):
                 return t
     except OSError:
         return None
@@ -1303,7 +1320,7 @@ def last_ok_by_room():
     """
     out = {}
     for room, cam in CAMERAS.items():
-        if any(r.get("status") == "ok" and r.get("dark_flat") is not True for r in cam.get("rows") or []):
+        if any(_usable_ok(r) for r in cam.get("rows") or []):
             continue
         out[room] = last_ok_stamp(LOG, room)
     return out
@@ -1327,7 +1344,7 @@ def camera_freshness_note(now, window_s=2 * 3600, last_ok=None):
     no_frame_rooms = 0
     for room, cam in CAMERAS.items():
         rows = cam.get("rows") or []
-        ok = [r for r in rows if r.get("status") == "ok" and r.get("dark_flat") is not True and isinstance(r.get("captured_at_epoch_s"), (int, float))]
+        ok = [r for r in rows if _usable_ok(r) and isinstance(r.get("captured_at_epoch_s"), (int, float))]
         if ok:
             ages.append(now - max(r["captured_at_epoch_s"] for r in ok))
         else:
@@ -1428,7 +1445,7 @@ def _last_ok_age(cam, now):
     ``last_ok`` (a reverse scan of the log) covers a window with no success at all.
     None when none holds a usable timestamp.
     """
-    stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if r.get("status") == "ok" and r.get("dark_flat") is not True]
+    stamps = [r.get("captured_at_epoch_s") for r in cam.get("rows") or [] if _usable_ok(r)]
     stamps += [r.get("captured_at_epoch_s") for r in cam.get("hist") or []]
     stamps += [cam.get("last_ok")]
     stamps = [t for t in stamps if isinstance(t, (int, float))]
@@ -1448,7 +1465,7 @@ def coverage_line(cam, now, window_s=24 * 3600):
             and now - r["captured_at_epoch_s"] <= window_s]
     if not rows:
         return None
-    ok = sum(1 for r in rows if r.get("status") == "ok" and r.get("dark_flat") is not True)
+    ok = sum(1 for r in rows if _usable_ok(r))
     share = 100.0 * ok / len(rows)
     span = max(r["captured_at_epoch_s"] for r in rows) - min(r["captured_at_epoch_s"] for r in rows)
     covered = _age_text(span)
@@ -1496,6 +1513,24 @@ def room_box(name, cam, width):
             if blind is not None:
                 bsecs, btrunc = blind
                 lines.append("  blind on camera %sfor %s before that" % ("≥ " if btrunc else "", _age_text(bsecs)))
+    elif _near_black(res):
+        lines.append("camera: dark frame (not a usable image)")
+        last_ok_age = _last_ok_age(cam, time.time())
+        if last_ok_age is not None:
+            lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
+        else:
+            lines.append("  last usable frame UNKNOWN (no retained success)")
+        rows = cam.get("rows") or []
+        run_start = None
+        truncated = False
+        for idx in range(len(rows) - 1, -1, -1):
+            if not _near_black(rows[idx]):
+                break
+            run_start = rows[idx].get("captured_at_epoch_s")
+        else:
+            truncated = bool(cam.get("rows_truncated"))
+        if isinstance(run_start, (int, float)):
+            lines.append("  blind on camera %sfor %s" % ("≥ " if truncated else "", _age_text(max(0.0, time.time() - run_start))))
     else:
         age = int(time.time() - res["captured_at_epoch_s"])
         d = cam["dist"][-1] if cam["dist"] else None

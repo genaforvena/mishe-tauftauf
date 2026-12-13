@@ -993,7 +993,7 @@ def _blind_run_age(lines, before_idx, now):
             return None, False
         if candidate.get("room") != "bedroom":
             continue
-        if candidate.get("dark_flat") is not True:
+        if not _near_black_ok(candidate):
             truncated = False
             break
         stamp = candidate.get("captured_at_epoch_s")
