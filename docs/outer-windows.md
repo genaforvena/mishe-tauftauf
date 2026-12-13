@@ -489,8 +489,15 @@ Several lines in that pane are easy to misread. `activity living` and
 `activity bedroom` give the age of the newest usable 15-minute motion bucket,
 and their `(fresh)`/`(stale)` tag comes from the producer's own
 `current`/`historical` verdict (a bucket older than 30 minutes), so the map text
-and `map-state.json` cannot disagree; the bar uses that same 30-minute scale. A
-`historical` room prints `not current` in the footer. Any parenthesis after it
+and `map-state.json` cannot disagree; the bar uses that same 30-minute scale.
+
+A room whose newest usable bucket has a mean luma below 20 is at the sensor
+floor, where motion is unmeasurable by construction: the pane line gains
+`dim, motion unmeasurable` and the svg footer gains
+`dim: motion unmeasurable at this luma` beside the number, so a low activity
+value there reads as a floor reading, not as a still room. The room's state,
+bar and number are unchanged. A `historical` room prints `not current` in the
+footer. Any parenthesis after it
 names the room's current camera state, not a past gap: when the room's newest
 frame is inside the 30-minute freshness window the footer and the room's reason
 say `camera frame recent, newest N min old, but no usable activity bucket`, and a
