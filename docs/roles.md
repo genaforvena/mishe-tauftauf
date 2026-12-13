@@ -37,8 +37,8 @@ Sites can differ. A role exists when its charter file is in the site's `charters
 site can keep, edit or drop the starter charters and add its own. `mishe init` installs starters
 for `genome`, `witness`, `senses`, `discover`, `health`, `docs` and `research-methods`; this site
 keeps all seven starters and adds eight roles: `field-review`, `pub`, `steward`, `network`,
-`rust-plan`, `system1`, `operator` and `novice`. That makes fifteen roles in all: the eight durable
-areas in [Mesh](mesh.md#roles-and-live-views) and seven roles without an area: `rust-plan`,
+`rust-plan`, `system1`, `operator` and `novice`. That makes sixteen roles in all: the eight durable
+areas in [Mesh](mesh.md#roles-and-live-views) and eight roles without an area: `rust-plan`,
 `operator`, `system1`, `witness`, `discover`, `research-methods` and `novice`.
 To remove a role, retire any signal and its check that are no longer used, then delete the charter;
 the [role-removal steps in Getting started](getting-started.md#2-install-and-create-the-site) explain the
