@@ -1025,7 +1025,8 @@ evidence and a held-out loss, so a reader can tell why a learned value was
 withheld. A stopped feature-update chain therefore cannot leave an old learned
 value presented as current.
 
-The pooled activity median weights every 15-minute row equally, so the quietest
+The pooled activity median weights every above-dim 15-minute row equally
+(dim rows count only as exposure, above), so the quietest
 hour can be the room that wrote the most rows rather than the apartment's
 quiet: live 04Z had 144 living-room rows against 15 bedroom ones (pooled median
 0.0015, bedroom alone 0.0183), and weighting the two rooms equally makes 03Z the
