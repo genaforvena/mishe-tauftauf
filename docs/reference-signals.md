@@ -143,6 +143,12 @@ or above 10. So a fresh GREEN
 `host-load-headroom` with an UNKNOWN interval means the moment is quiet but the
 quiet stretch is not proven. Health resolves it too.
 
+Read the two together in both orders: a GREEN interval does not mean every moment
+inside it was quiet, because the median forgives bursts. Replaying the same six
+hours, 61 of the 96 GREEN windows contained a sample with memory PSI at or above
+10, so a RED `host-load-headroom` reading inside a GREEN interval is a burst, not
+a contradiction; a sustained stretch is what turns the interval RED.
+
 Each appended sample records the readings that decided the verdict (after the
 few-second I/O window when that attribution ran, so the retained row agrees with
 the printed verdict) and, on an elevated reading, the holders of the resource
