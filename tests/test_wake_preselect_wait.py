@@ -130,8 +130,20 @@ def test_slot_full_split_counts_holders_at_key(pw):
     events.append({"event": "select", "wake": free_wake, "at": _iso(NOW - 40)})
     events.append({"event": "outcome", "wake": free_wake, "at": _iso(NOW - 10)})
     detailed = pw.paired_waits_detailed(events, NOW)
-    by_role = {role: (wait, holders, alive) for role, wait, holders, _at, alive in detailed}
+    by_role = {role: (wait, holders, alive, dur) for role, wait, holders, _at, alive, dur in detailed}
     # Alive at key counts the five holders plus this wake itself (keyed at NOW-1900,
-    # inside their spans): six queued or running.
-    assert by_role["genome"] == (400.0, 5.0, 6.0)
-    assert by_role["health"] == (10.0, 0.0, 1.0)
+    # inside their spans): six queued or running. Post-select duration is
+    # outcome minus first select (genome 100 s, health 30 s), independent of
+    # the pre-select wait.
+    assert by_role["genome"] == (400.0, 5.0, 6.0, 100.0)
+    assert by_role["health"] == (10.0, 0.0, 1.0, 30.0)
+
+
+def test_detail_reports_post_select_duration_by_alive_band(pw, tmp_path):
+    # A crowded wake (alive >5 at key) that waited long before select but ran
+    # no longer after it: the detail must show both halves so a reader can
+    # tell queueing from host saturation. Verdict stays AMBER at baseline.
+    home = make_home(tmp_path, [10.0] * 29 + [1000.0])
+    code, lines = pw.evaluate(home, NOW)
+    assert any("post-select duration p50 by alive at key" in ln for ln in lines)
+    assert any("wake(s)" in ln for ln in lines if "post-select" in ln)

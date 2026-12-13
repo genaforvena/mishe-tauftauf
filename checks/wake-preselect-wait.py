@@ -108,13 +108,13 @@ def paired_waits(events: list[dict], now: float, window_s: float = WINDOW_S) -> 
 
     Kept for callers that need only the aggregate; see ``paired_waits_detailed``.
     """
-    return [(role, wait) for role, wait, _kept, _at, _alive in paired_waits_detailed(events, now, window_s)]
+    return [(role, wait) for role, wait, _kept, _at, _alive, _dur in paired_waits_detailed(events, now, window_s)]
 
 
 def paired_waits_detailed(
     events: list[dict], now: float, window_s: float = WINDOW_S
-) -> list[tuple[str, float, float, float, float]]:
-    """(role, wait, slot_holders_at_key, select_at, alive_at_key) for paired wakes in the window.
+) -> list[tuple[str, float, float, float, float, float]]:
+    """(role, wait, slot_holders_at_key, select_at, alive_at_key, post_select_duration_s) for paired wakes in the window.
 
     A wake pairs when its first ``select``/``none`` row and an ``outcome``
     row share its key; the wait is first-select time minus the key epoch.
@@ -131,6 +131,15 @@ def paired_waits_detailed(
     fewer than 6 wakes are alive at the key and jump to p50 86 s or more at 6,
     so the selected-only count under-reports contention at the start of a
     burst.
+
+    ``post_select_duration_s`` is outcome minus first select. Remeasured
+    2026-12-13 14:05Z (884 paired): pre-select p50 rises 0.5 s (alive<=5) ->
+    86 s (6-7) -> 248 s (8+), but post-select p50 does not rise (291 s / 227 s
+    / 257 s) and timeout share does not rise with the band, so the tail is
+    queueing before select, not host saturation after it. The evaluate()
+    detail reports those durations by band so a future regression where
+    crowded wakes also run slower stays visible; the split is reporting
+    only and changes no verdict.
     """
     first: dict[str, tuple[str, float]] = {}
     outcome_at: dict[str, float] = {}
@@ -162,10 +171,10 @@ def paired_waits_detailed(
     spans = [(at, outcome) for _wake, _role, _wait, _key, at, outcome in paired]
     lives = [(epoch, outcome) for _wake, _role, _wait, epoch, _at, outcome in paired]
     detailed = []
-    for _wake, role, wait, epoch, at, _outcome in paired:
+    for _wake, role, wait, epoch, at, outcome in paired:
         holders = sum(1 for start, end in spans if start <= epoch < end)
         alive = sum(1 for start, end in lives if start <= epoch < end)
-        detailed.append((role, wait, float(holders), at, float(alive)))
+        detailed.append((role, wait, float(holders), at, float(alive), max(0.0, outcome - at)))
     detailed.sort(key=lambda item: item[3])
     return detailed
 
@@ -279,9 +288,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
             f"wake-preselect-wait UNKNOWN: only {len(paired)} paired wake(s) in the last 24 h "
             f"(need {MIN_PAIRED}); ledger tail had {len(events)} usable row(s)"
         ]
-    waits = sorted(wait for _role, wait, _holders, _at, _alive in paired)
+    waits = sorted(wait for _role, wait, _holders, _at, _alive, _dur in paired)
     recent = paired[-RECENT_N:]
-    recent_waits = [wait for _role, wait, _holders, _at, _alive in recent]
+    recent_waits = [wait for _role, wait, _holders, _at, _alive, _dur in recent]
     long_recent = sum(1 for wait in recent_waits if wait >= LONG_S)
     red_recent = sum(1 for wait in recent_waits if wait >= RED_S)
     worst_role = max(paired, key=lambda item: item[1])[0]
@@ -289,10 +298,12 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     red_share = red_recent / len(recent_waits) if recent_waits else 0.0
     p90 = _percentile(waits, 0.9)
     slot_max = _slot_max(home)
-    full = [wait for _role, wait, holders, _at, _alive in paired if holders >= slot_max]
-    free = [wait for _role, wait, holders, _at, _alive in paired if holders < slot_max]
-    crowded = [wait for _role, wait, _holders, _at, alive in paired if alive >= slot_max + 1]
-    uncrowded = [wait for _role, wait, _holders, _at, alive in paired if alive < slot_max + 1]
+    full = [wait for _role, wait, holders, _at, _alive, _dur in paired if holders >= slot_max]
+    free = [wait for _role, wait, holders, _at, _alive, _dur in paired if holders < slot_max]
+    crowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive >= slot_max + 1]
+    uncrowded = [wait for _role, wait, _holders, _at, alive, _dur in paired if alive < slot_max + 1]
+    crowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive >= slot_max + 1)
+    uncrowded_dur = sorted(dur for _role, _wait, _holders, _at, alive, dur in paired if alive < slot_max + 1)
     spans = _wake_spans(events, now)
     busy = _slot_busy_share(spans, now, slot_max)
     detail = [
@@ -311,6 +322,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"<= {slot_max}: {len(uncrowded)} wake(s), "
         f"p50 {_percentile(sorted(uncrowded), 0.5):.0f} s, "
         f"{sum(1 for w in uncrowded if w >= LONG_S)} waited >= {LONG_S:.0f} s",
+        f"post-select duration p50 by alive at key: <= {slot_max} "
+        f"{_percentile(uncrowded_dur, 0.5):.0f} s ({len(uncrowded_dur)} wake(s)); "
+        f"> {slot_max} {_percentile(crowded_dur, 0.5):.0f} s ({len(crowded_dur)} wake(s))",
         f"slots busy {busy:.0%} of the window (mean {_mean_concurrent(spans, now):.1f} "
         f"of {slot_max} running at once)",
     ]
