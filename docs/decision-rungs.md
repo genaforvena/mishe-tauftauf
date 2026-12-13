@@ -521,6 +521,17 @@ The per-offer agreement split by criteria text: all 93 old-text pairs carry the 
 and `delivery-path` (1 of 10) over-calls, while the 20 paired new-text rows offer only `ordinary`
 (10 of 11), `dispatch-path` (6 of 8) and `delivery-path` (1 of 1, agreed), with 4 still unpaired.
 
+Ninth reading is followed by a tenth at 13:11Z, after a mind read the diffs of the thirteen then-unpaired
+new-text escalations and paired all of them: 126 paired rows, 94 agree with the offer (57.1 expected by chance,
+one-sided p<0.001), where a constant `ordinary` agrees 89 (0.71). By offer text: old 70 of 93 agree, new text
+24 of 33 agree (0 unpaired on either side). By offered label the new pairs move `ordinary` to 69 of 72 and
+`dispatch-path` to 18 of 26, and add `routine` 4 of 15 overall; the disagreements among the thirteen are the
+model calling a codex probe-timing, a CI concurrency change, a yielding disposition-clear and a budget-producer
+pending-expiry `dispatch-path`/`delivery-path` where the diffs change no wake admission, scheduling, locking or
+delivery behaviour, so they settle `ordinary` (and, for the CI queueing commit, `routine`). The per-label pattern
+from the ninth reading holds on the larger sample; 0.7 stays, and no path rule is added: the replay still reads
+549 decided rows, 4 candidates, all excluded.
+
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
 current rules.
