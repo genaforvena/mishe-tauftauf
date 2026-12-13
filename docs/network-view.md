@@ -582,8 +582,8 @@ also refreshes the cached line; a failed one keeps the older number.
   the driver's, not a period this line measured; the trailing line says `driver TX PER window
   not measured` instead of inventing one (the `since boot` wording of 2026-11-18 was withdrawn the
   same day for that reason). The TX PER clause is a number when the
-  newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver's
-  TX PER UNKNOWN` when the newest read has no `tx_per` — a read written before that field
+  newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver TX
+  PER UNKNOWN` when the newest read has no `tx_per` — a read written before that field
   existed, or a driver that stopped printing it, is never shown as a quiet radio. UNKNOWN when the
   newest read carries no counters on any radio (a
   band whose counters are missing from the newest read is named "UNKNOWN (missing from the newest
