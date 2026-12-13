@@ -10,11 +10,88 @@ LIFELINE_SLICE = "mishe-lifeline.slice"
 # the observer watches. A full run left about 2.2 GB under /tmp/pytest-of-* on root on
 # 2026-12-07, and root-fs-band rose only during the suite. Per-pid dirs let concurrent
 # runs coexist; a passing run removes its own tree, a failing one keeps it for reading.
+# A killed run never reaches pytest_sessionfinish at all, so its tree would stay forever:
+# 1080 trees, 11 GB, dated back to 2026-12-07 by 2026-12-13. Each run therefore reclaims
+# trees whose pid is gone and older than STALE_TEMP_AGE first.
 SPARE_TEMP_ROOT = Path("/var/tmp")
+STALE_TEMP_AGE = 24 * 60 * 60
+MAX_STALE_TEMPS_PER_RUN = 8
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _process_started_at(pid: int) -> float | None:
+    """Return Linux process start time, or None when procfs cannot establish it."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        fields = stat[stat.rfind(")") + 2:].split()
+        start_ticks = int(fields[19])  # field 22; the suffix starts at field 3
+        boot_time = next(
+            int(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
+            if line.startswith("btime ")
+        )
+        return boot_time + start_ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
+def reclaim_stale_temps(root: Path, uid: int, now: float, age: float = STALE_TEMP_AGE,
+                        limit: int = MAX_STALE_TEMPS_PER_RUN) -> list[str]:
+    """Remove this user's old pytest trees whose owning pid is gone; return their names.
+
+    A live run keeps its tree however old (a slow suite is not stale), and a tree younger
+    than ``age`` is kept because its pid may not be visible yet or is being handed off.
+    """
+    import shutil
+    prefix = f"mishe-pytest-{uid}-"
+    removed = []
+    for entry in Path(root).iterdir():
+        if len(removed) >= limit:
+            break
+        name = entry.name
+        if not name.startswith(prefix) or entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            pid = int(name[len(prefix):])
+            mtime = entry.stat().st_mtime
+        except (ValueError, OSError):
+            continue
+        if now - mtime < age:
+            continue
+        if _pid_alive(pid):
+            started_at = _process_started_at(pid)
+            # A reused pid started after this old tree was created. Unknown procfs
+            # evidence remains conservative and keeps the tree for a later run.
+            if started_at is None or started_at <= mtime + 2:
+                continue
+        shutil.rmtree(entry, ignore_errors=True)
+        removed.append(name)
+    return removed
 
 
 def pytest_configure(config):
     if config.option.basetemp is None and SPARE_TEMP_ROOT.is_dir() and os.access(SPARE_TEMP_ROOT, os.W_OK):
+        import time
+        import warnings
+        # Bound startup cleanup work; later runs continue through any backlog.
+        config._mishe_reclaimed_temps = reclaim_stale_temps(
+            SPARE_TEMP_ROOT, os.getuid(), time.time())
+        if config._mishe_reclaimed_temps:
+            warnings.warn(
+                pytest.PytestWarning(
+                    f"reclaimed {len(config._mishe_reclaimed_temps)} stale pytest temp tree(s) "
+                    "from /var/tmp"
+                ),
+                stacklevel=2,
+            )
         config.option.basetemp = str(SPARE_TEMP_ROOT / f"mishe-pytest-{os.getuid()}-{os.getpid()}")
 
 
