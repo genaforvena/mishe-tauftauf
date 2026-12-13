@@ -95,3 +95,29 @@ def test_stall_without_a_matching_scratch_stall_keeps_the_local_verdict():
     code, lines = mod.evaluate(records, NOW)
     assert code == 2
     assert "coincide" not in lines[0]
+
+
+def swap(at, **kw):
+    return {"event": "swap", "at": at, "pswpout": 1000, "pswpin": 500, **kw}
+
+
+def test_stall_bracketed_by_swap_samples_names_swap_out_across_it():
+    # 2026-12-13 02:15Z: 146 MiB grew on the scratch swapfile, on /var/tmp's own partition.
+    records = [row(),
+               row(at=NOW - 60, event="slow", total=5.04, fsync=3.08, unlink=1.96),
+               swap(NOW - 61),
+               swap(NOW - 55, pswpout=1037),
+               swap(NOW - 48, pswpout=38000, pswpin=1500)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "swap across stalls: swap-out 37000 pages, swap-in 1000 pages over 13s" in lines[0]
+
+
+def test_stall_with_no_bracketing_swap_sample_reads_unmeasured_not_zero():
+    # 02:05Z: the containment latch killed the probe 2 s into the worst stall; it
+    # resumed 5 min later, so no sample brackets that span and 0 would be a lie.
+    records = [row(),
+               row(at=NOW - 60, event="slow", total=6.33, fsync=6.04),
+               swap(NOW - 900),
+               swap(NOW - 200, pswpout=5000)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "swap across stalls: unmeasured (no nearby bracketing samples)" in lines[0]

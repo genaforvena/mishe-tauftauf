@@ -26,6 +26,15 @@ matched a scratch stall. It stays RED either way: the containment guard probes
 /var/tmp and trips on the wait whatever queued it (2026-12-13: 4-6 s stalls with
 io_psi 43-61 while swap direct-reclaim counters climbed).
 
+Swap samples carry no dir tag and come from the same probe process, so the verdict
+also differences them across the stall span (root-fs-stall's stall_span_swap). On
+2026-12-13 02:05Z the guard tripped (its /var/tmp probe timed out after 5.21 s) and
+the containment latch killed the probe; its swap rows stop 2 s before the worst
+stall and resume 5 min after, so that episode reads "unmeasured" rather than
+"no swap". The 02:15Z episode, bracketed 1 s either side, showed swap-out 0 but
+pgscan_direct +30.4M pages and a 146 MiB growth of /mnt/mishe-scratch/swap.img
+just before: reclaim I/O to a swapfile on the same disk.
+
 Exit status:
   0  fresh /var/tmp probe history has no >=5 s sample in 24 h
   2  a /var/tmp probe took >=5 s in 24 h
@@ -101,9 +110,15 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
             attribution += f", worst tagged {tagged_worst['total']:g}s"
     if shared:
         attribution += f"; {shared}/{len(stalls)} coincide with a {PEER} stall (shared disk, not /var/tmp-local)"
+    swap = stall.stall_span_swap(
+        sorted((r for r in records if r.get("event") == "swap"
+                and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
+               key=lambda r: r["at"]),
+        min(r["at"] for r in stalls), max(r["at"] + (r.get("total") or 0) for r in stalls))[0]
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
-               f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"]
+               f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
+               f"{swap}"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -112,8 +127,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-log", default=stall.LIVE_LOG)
     args = parser.parse_args(argv)
     paths = [Path(args.live_log), Path(args.home) / "operator" / "dual-probe.jsonl"]
-    records = stall.load(paths, source=os.path.realpath(args.home), target=TARGET)
-    records += stall.load(paths, source=os.path.realpath(args.home), target=PEER)
+    # The swap rows carry no dir tag and load() keeps them only for its own root
+    # target; load that once beside the two directories so a stall can be read
+    # against swap, and dedupe the dir rows it shares with the target loads.
+    records = {(r["at"], r["event"], r.get("source")): r for r in stall.load(
+        paths, source=os.path.realpath(args.home), target=stall.TARGET)}
+    for target in (TARGET, PEER):
+        records.update({(r["at"], r["event"], r.get("source")): r for r in stall.load(
+            paths, source=os.path.realpath(args.home), target=target)})
+    records = list(records.values())
     code, lines = evaluate(records, time.time())
     print({0: "OK", 2: "FAIL", 3: "UNKNOWN"}[code] + ": " + "; ".join(lines))
     return code
