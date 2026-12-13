@@ -14,6 +14,11 @@ later row of its wake (retry select, fallback, late outcome); expiry is the sele
 own ``ceiling_s`` when present, else the site horizon, plus 120 s grace. Bounded to
 the newest 2,000 ledger rows, the same tail the router scans: an expired select
 older than that tail is out of the observation window, not explained.
+When a containment trip on record happened while a reported select's attempt could
+still have been running, the line names that trip after the select: the host guard
+stopped the plant and SIGKILLed the wake, so no outcome row could ever appear. The
+annotation is evidence for a person disposing the signal; it never changes the exit
+code (2026-12-13: the 02:05:21Z trip explains all four reported wakes).
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -33,6 +38,55 @@ TAIL_ROWS = 2000
 GRACE_S = 120.0
 DEFAULT_HORIZON_S = 4200.0
 MAX_REPORTED = 5
+CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+
+#: How far past a select's bound a trip still explains it. The trip stops the plant at
+#: once and the wake is SIGKILLed with it, but a kill is only observed when the unit
+#: exits, and a killed process can spend a while unreapable (D-state under the same I/O
+#: stall that tripped the guard). 2026-12-13: the 02:05:21Z trip killed the steward,
+#: health, operator and genome wakes whose selects opened 01:51:55-02:00:07Z.
+TRIP_SLACK_S = 600.0
+
+
+def _trips(state: Path = CONTAINMENT_STATE) -> list:
+    """(epoch seconds, reason) for every containment trip on record, newest first.
+
+    The live latch (``tripped``) and each archived ``tripped-*.json`` are read; an
+    unreadable or malformed record is skipped, never guessed. A missing directory
+    is an empty list: this annotation is evidence, not a gate, and it never changes
+    the exit code.
+    """
+    trips = []
+    paths = [state / "tripped"] if (state / "tripped").is_file() else []
+    try:
+        paths += sorted(state.glob("tripped-*.json"))
+    except OSError:
+        pass
+    for path in paths:
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = _at_s(row.get("at")) if isinstance(row, dict) else None
+        if at is not None:
+            trips.append((at, str(row.get("reason") or "no reason recorded")))
+    trips.sort(reverse=True)
+    return trips
+
+
+def _trip_note(trips: list, opened_s: float, bound_s: float) -> str:
+    """The containment trip that explains this select, or '' when none does.
+
+    A trip explains a select when it happened while that select's attempt could
+    still have been running: after it opened and no later than its bound (the
+    select's own ceiling or the site horizon) plus ``TRIP_SLACK_S``. The trip stops
+    the plant and SIGKILLs the wake, so the wake writes no outcome row.
+    """
+    for at, reason in trips:
+        if opened_s <= at <= opened_s + bound_s + GRACE_S + TRIP_SLACK_S:
+            return (f" (killed by containment trip at "
+                    f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}: {reason})")
+    return ""
 
 
 def _num(value) -> bool:
@@ -51,7 +105,8 @@ def _at_s(value):
     return None
 
 
-def evaluate(home: Path, now_s: float) -> tuple[int, str]:
+def evaluate(home: Path, now_s: float, *,
+             containment_state: Path = CONTAINMENT_STATE) -> tuple[int, str]:
     """(exit code, line) for expired unexplained selects in the ledger tail."""
     routes_path = home / ROUTES_RELATIVE
     ledger_path = home / LEDGER_RELATIVE
@@ -95,15 +150,16 @@ def evaluate(home: Path, now_s: float) -> tuple[int, str]:
             continue
         if latest_row_at.get(wake, at) > at:
             continue
-        found.append((at, role, key, wake))
+        found.append((at, role, key, wake, bound))
     found.sort(key=lambda row: row[0], reverse=True)
     if not found:
         return GREEN, (f"engine-unexplained-selects: GREEN no expired open select "
                        f"in the newest {TAIL_ROWS} ledger rows lacks a later wake row")
+    trips = _trips(containment_state)
     shown = "; ".join(
         f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
-        f"role={role} key={key} wake={wake}"
-        for at, role, key, wake in found[:MAX_REPORTED])
+        f"role={role} key={key} wake={wake}{_trip_note(trips, at, bound)}"
+        for at, role, key, wake, bound in found[:MAX_REPORTED])
     return RED, (f"engine-unexplained-selects: RED {len(found)} expired open "
                  f"select(s) with no later wake row (wakes died with no outcome): {shown}")
 

@@ -82,3 +82,51 @@ def test_missing_routes_is_unknown_not_green(tmp_path):
     (home / "engine" / "routes.json").unlink()
     code, line = check.evaluate(home, NOW)
     assert code == 3 and "routes unreadable" in line
+
+
+def _tripped(state, at, reason="host filesystem probe unavailable"):
+    state.mkdir(parents=True, exist_ok=True)
+    (state / f"tripped-{int(at * 1e9)}.json").write_text(
+        json.dumps({"at": at, "reason": reason, "observation": {}}))
+
+
+def test_select_covered_by_a_trip_names_it_but_stays_red(tmp_path):
+    # 2026-12-13 live shape: the 02:05:21Z trip killed wakes whose selects opened
+    # 01:51:55-02:00:07Z. The select opens at 06:00, so a trip at 06:10 is inside
+    # its bound (horizon 3600 + grace) and explains it; the exit stays RED because
+    # the dispatch effect is still unknown.
+    trip_at = 1797127521.2
+    state = tmp_path / "containment"
+    _tripped(state, trip_at)
+    rows = [_select("killed", "2026-12-13T02:00:07Z")]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), trip_at + 4000,
+                               containment_state=state)
+    assert code == 2 and "killed" in line
+    assert "killed by containment trip at 2026-12-13T02:05:21Z" in line
+    assert "host filesystem probe unavailable" in line
+
+
+def test_trip_outside_the_select_window_is_not_named(tmp_path):
+    state = tmp_path / "containment"
+    _tripped(state, NOW - 60)  # a trip long after the 06:00 select's bound expired
+    rows = [_select("unexplained", "2026-12-13T06:00:00Z", ceiling=100)]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
+                               containment_state=state)
+    assert code == 2 and "unexplained" in line and "containment trip" not in line
+
+
+def test_missing_containment_state_still_reports_red(tmp_path):
+    rows = [_select("dead", "2026-12-13T06:00:00Z")]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
+                               containment_state=tmp_path / "absent")
+    assert code == 2 and "dead" in line and "containment trip" not in line
+
+
+def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / "tripped-bad.json").write_text("{not json")
+    rows = [_select("dead", "2026-12-13T06:00:00Z")]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
+                               containment_state=state)
+    assert code == 2 and "dead" in line and "containment trip" not in line
