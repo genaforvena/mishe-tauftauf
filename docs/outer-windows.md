@@ -265,6 +265,16 @@ after twelve completed tools: the engine saw a finished turn with no yield to ru
 discard previously read as a bare `no yield` with no cause. Structured tool calls are never read
 as prose, so the class names this shape only.
 
+The host containment guard's stop is named too: when it trips it writes `cgroup.kill` into
+`mishe-plants.slice`, so every wake in the slice dies at once and none can write a yield or even an
+outcome row. A `no yield` discard whose attempt window contains a trip archive
+(`/var/lib/mishe-containment/tripped-*.json`, or the `emergency` latch) reads
+`no yield: plant stopped by the containment guard (<reason>)`, with the reason the archive recorded
+(for example `host filesystem probe unavailable`). The window runs from the wake's work start minus
+two minutes of settling slack to that start plus the 4200 s site horizon plus the same slack, so an
+older trip is never borrowed; without a work-start record the outcome time is the fallback. A
+missing, unreadable or untimestamped archive leaves the cause unclassified rather than guessed.
+
 For each candidate the message also carries the router's latest recorded recovery state when the
 ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
 count. Read the scope rather than inferring it from the cause: a role-only cool leaves that candidate
