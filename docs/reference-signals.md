@@ -108,13 +108,13 @@ ten-second half-life average, so it lingers after the load stops and misses a
 two-second spike, while `avg60` far below it means a fading burst and `avg60`
 near or above it means pressure still holding or rising. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
-unreadable one. A PSI trip with `MemAvailable` still at or above 12 GB reads
-`RED pressure-only (headroom intact):` — a reclaim/IO burst (wake fan-out over a
-cgroup `MemoryHigh`, measured 2026-12-12: RED samples all had 17 GB or more free),
-A PSI trip with `MemAvailable` still at or above 12 GB is debounced: the first
-consecutive pressure-only reading prints `GREEN burst (pressure-only, 1/2 runs):`
-and stays GREEN; a second consecutive one is RED. The retained sample still
-records the raw reading, so the interval gate is unaffected. Measured 2026-12-13
+unreadable one. A PSI trip with `MemAvailable` still at or above 12 GB is a
+reclaim/IO burst (wake fan-out over a cgroup `MemoryHigh`, measured 2026-12-12:
+RED samples all had 17 GB or more free). It is debounced: the first consecutive
+pressure-only reading prints `GREEN burst (pressure-only, 1/2 runs):` and stays
+GREEN; a second consecutive one is RED, printing
+`RED pressure-only (headroom intact):`. The retained sample still records the
+raw reading, so the interval gate is unaffected. Measured 2026-12-13
 (159 rows, 6 h): 34 pressure-only samples in 21 runs, 13 singletons, and
 `MemAvailable` never below the floor — the old rule woke Health for 13 sub-
 two-minute bursts every 6 h (one was a peer wake's repo-wide grep, gone within
