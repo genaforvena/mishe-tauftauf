@@ -9,7 +9,8 @@ usual?" busy-hour baseline rechecked 2026-11-20; the per-device reach row (the D
 freshness, future-timestamp and reply rules, and the `network-device-reach` duty) rechecked 2026-11-21;
 the outage list's probe-silence lines and the sing-box/tun0 terms rechecked 2026-11-24; the
 PAPERVPN END line (the endpoint round trip — newest batch only since 2026-12-12, its 3 h UNKNOWN and the host-guard wording on a stale
-reading) rechecked 2026-12-12; the garbled-received share on `WI-FI QUALITY` rechecked 2026-12-12.
+reading) rechecked 2026-12-12; the garbled-received share on `WI-FI QUALITY` rechecked 2026-12-12;
+the sustained-run baseline and its separate 24 h median label rechecked 2026-12-13.
 
 Status words: **BUILT** (the window shows it with an age or UNKNOWN), **PARTLY** (some of it is
 shown), **MISSING** (not measured or not shown).
@@ -101,9 +102,13 @@ Terms used below:
    15.7% against 0.7%). The trailing line therefore says `driver's error rate window not measured`;
    the "since boot" wording of 2026-11-18 was an inference and was withdrawn the same day. The
    attempts percentages were read directly from `iwpriv` in that experiment, not from a window
-   reading. The window now also says how the last hour compares with the median of the last 24
-   completed clock hours in the retained log (`much worse than usual (usual N%)` at 2× and ten
-   points above). **Decision 2026-11-18:** that comparison is shown, but it is not yet an alarm
+   reading. The window compares the last hour with the baseline from completed hours before the
+   newest sustained bad run; if every completed hour is in that run, it uses the lifetime share
+   since boot. At 2× and ten points above the baseline the line says `much worse than usual
+   (usual N%)`. For a baseline found behind a run, it also names the run length and the median of
+   the loaded 24 h separately, so the baseline does not read as the band's current ordinary level
+   (2026-12-13: 5 GHz receive share 76% against an 11.8% earlier baseline, with the other loaded
+   hours from 19% to 88%). **Decision 2026-11-18:** that comparison is shown, but it is not yet an alarm
    duty. Reason: the attempts share counts retries, the retained log is two days, and the paired
    error-rate history is hours old (20 reads over 1.8 hours by 07:05Z that day, flat at 3.4% on
    2.4 GHz and 0.1% on 5 GHz), so it cannot yet tell a busy radio from a failing one.
@@ -114,9 +119,11 @@ Terms used below:
    twice the usual failures moves the printed rate by about 0.01 points — below the 0.1% it prints
    — and an hour would have to fail about five times as often as usual before the printed number
    moved at all. A flat reading beside a worse hour is the expected result in every case, not
-   evidence of a healthy radio; the hour comparison is the detector to watch. Limit of the
-   comparison: it catches a change against those 24 hours, so a slow sustained shift becomes the new
-   usual; the since-boot attempts share and the driver's rate stay the absolute readings. The
+   evidence of a healthy radio; the hour comparison is the detector to watch. The run baseline is
+   not a rolling 24 h median: it takes the earlier level before the newest bad run, falling back
+   to since-boot when the run fills the completed-hour history. The separately displayed 24 h
+   median describes the loaded level; it does not replace the baseline. The since-boot attempts
+   share and the driver's rate stay the absolute readings. The
    earlier "two APs on channel 13" question is closed: `ra0` is the 2.4 GHz access point, `rax0` the
    5 GHz one, and `apcli0`/`apclix0` are client-mode interfaces on the same radios.
    **Recheck 2026-11-20:** the retained log held 514 good reads over 2.0 days; 34 complete hourly
