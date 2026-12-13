@@ -224,3 +224,34 @@ def test_a_failing_plant_is_shown_before_a_calm_one(monkeypatch, tmp_path, capsy
     lines = capsys.readouterr().out.splitlines()
     assert any(l.startswith("tgft ") for l in lines)
     assert "  failed units: 3" in lines, lines
+
+
+def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
+    # Review finding on a38fa2404: the reservation counted the block being
+    # decided, so five urgent siblings that fit together (38 rows) all skipped
+    # and a calm local block was kept instead. One urgent sibling (above)
+    # cannot show this; five can.
+    names = [f"plant{i}" for i in range(5)]
+    home = _site(tmp_path, "mishe")
+    others = {n: _site(tmp_path, n) for n in names}
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
+    from mishe_tauftauf import plant_lock
+    monkeypatch.setattr(plant_lock, "registry", lambda unit_dir: {n: {"home": str(h)} for n, h in others.items()})
+    monkeypatch.setattr(plant_lock, "site_prefix", lambda h: "mishe")
+    monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
+    calls = []
+
+    def failed_once(plants):
+        calls.append(plants)
+        return {**{p: 1 for p in plants}, "unassigned": 2}, None
+
+    monkeypatch.setattr(view, "failed_units", failed_once)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fleet.json").write_text(json.dumps({"plants": list(names)}))
+    assert view.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(calls) == 1, calls
+    for n in names:
+        assert any(l.startswith(f"{n} ") for l in lines), lines
+    assert "  failed units unassigned to any plant: 2" in lines, lines
+    assert len(lines) <= view.MAX_ROWS, lines

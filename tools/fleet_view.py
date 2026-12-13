@@ -316,6 +316,8 @@ def main(argv=None) -> int:
             h = bound.get("home") if isinstance(bound, dict) else None
             if h:
                 plants.append((name, Path(h), name in mirrored))
+    # One failed-units read for the whole host, shared by every block below.
+    failed, failed_error = failed_units(registry or {})
 
     blocks = []
     for name, h, is_mirrored in plants:
@@ -339,7 +341,6 @@ def main(argv=None) -> int:
                 else:
                     rows.append(f"  wakes: {windows[24]} in 24h ({windows[6]} in 6h, {windows[1]} in 1h); "
                                 f"last yield {fmt_age(now, yields['newest_at'])}")
-            failed, failed_error = failed_units(registry or {})
             if failed_error:
                 rows.append(f"  failed units: UNKNOWN ({failed_error})")
             else:
@@ -351,14 +352,20 @@ def main(argv=None) -> int:
     # document order.  A RED finding (failed units, no yield in 24 h) outranks a calm plant
     # for the remaining rows: on 2026-12-13 tgft's 12 failed units were the very block cut
     # for length while four healthy plants were shown.
+    # The reservation below counts only the urgent blocks still ahead, never the
+    # block being decided (it is already on the left of the sum), and reserves no
+    # per-block separator: each block carries its own trailing blank row. The
+    # unassigned footer row and the omitted-names row each reserve one row, so
+    # what is kept always fits under MAX_ROWS with the footers printed.
+    footer_rows = (1 if failed.get("unassigned") else 0) + 1
     order = sorted(range(len(blocks)), key=lambda i: (not _urgent(blocks[i][1]), i))
     kept, skipped = {}, []
     used = len(out)
     for idx in order:
-        remaining = len(blocks) - len(kept) - 1
-        reserve = sum(len(blocks[j][1]) + 1 for j in order
-                      if j not in kept and j not in skipped and _urgent(blocks[j][1]))
-        if used + len(blocks[idx][1]) + reserve + int(remaining > 0) > MAX_ROWS:
+        ahead = [j for j in order if j != idx and j not in kept and j not in skipped
+                 and _urgent(blocks[j][1])]
+        reserve = sum(len(blocks[j][1]) for j in ahead)
+        if used + len(blocks[idx][1]) + reserve + footer_rows > MAX_ROWS:
             skipped.append(idx)
             continue
         kept[idx] = blocks[idx][1]
@@ -366,6 +373,8 @@ def main(argv=None) -> int:
     for idx, block in enumerate(blocks):
         if idx in kept:
             out.extend(kept[idx])
+    if failed.get("unassigned"):
+        out.append(line(f"  failed units unassigned to any plant: {failed['unassigned']}"))
     if skipped:
         names = ", ".join(blocks[i][0] for i in sorted(skipped))
         out.append(line(f"... {len(skipped)} more plant(s) omitted to fit this window: {names}"))

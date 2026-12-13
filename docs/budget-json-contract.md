@@ -363,8 +363,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
   file is opened; a plant with no yield in the window shows the age of its last one ever),
   and the count of failed user units charged to it by unit prefix from one
-  `systemctl --user list-units --state=failed` read (a failed unit naming no registered
-  plant is counted under `unassigned`, and a systemctl failure reads UNKNOWN, never zero).
+  `systemctl --user list-units --state=failed` read, taken once for the whole
+  host (a failed unit naming no registered plant is counted under `unassigned`
+  and rendered as its own footer row, `failed units unassigned to any plant: N`;
+  a systemctl failure reads UNKNOWN, never zero).
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
   for length.
@@ -378,7 +380,11 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   work" with a 01:15Z stamp while the live reading was "6 of 7". The `.cause`
   sidecar carries a refreshed cause when the producer wrote one; the value's age is
   honest by `.seen`, its printed reason only as fresh as the newest of the edge and
-  that sidecar.
+  that sidecar. A failed source mirrors the same way as a readable UNKNOWN
+  rather than vanishing: the mirror producer did read the source, so it
+  refreshes `.seen` after writing the unknown, and a sibling holding that name
+  reads the provider's cause instead of "no readable observation" (the reading
+  stays UNKNOWN either way; fail closed is unchanged).
 
 ## `budget-consistency` check
 

@@ -358,6 +358,10 @@ so the hour bound would demand erasing the record of a run that already finished
 only reads systemd; it resets nothing, so the
 journal stays the record.
 `resolvers.json` in the site home overrides which role resolves which unit.
+Each failed unit is also attributed to the site whose `MISHE_SEED_HOME` its
+environment names, because one systemd user manager hosts several sites:
+the RED line names that site per unit, and a unit carrying none is named as
+site unknown rather than dropped.
 
 A fault that cannot be repaired yet, or one whose answer is known, is *dispositioned*
 rather than cleared. A disposition is the resolver's recorded answer with an owner, its

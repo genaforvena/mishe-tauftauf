@@ -601,6 +601,13 @@ currently healthy registered signals, printed as `expired-known-on-healthy-signa
 measurement, not a verdict: an expired answer never hides a RED or UNKNOWN
 finding, and unreadable disposition records surface as an UNKNOWN note instead of
 a count.
+When the ignored cause names its owner, it does so precisely: a lapsed
+disposition whose author differs from the registered resolver reads
+`known disposition by AUTHOR (registered resolver RESOLVER) predates …`, so
+the reader rechecks the registered role, not only the author; with no
+disposition at all it reads `no disposition; subscriber SUBSCRIBER owns the
+answer`, naming the registry's subscribers instead of leaving the owner to
+guesswork. The finding stays RED either way.
 
 A yield also sets the idle pace. The default idle initiative returns in two hours. A role
 with fresh spare capacity returns sooner: in ten minutes when its work record has a ready
