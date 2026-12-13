@@ -564,8 +564,9 @@ prefix, so a two-vote shortcut buys no more confidence.
 
 The same run ends with an `escalations replayed` line: how many historical escalations today's
 path rules would now settle (a rule added after the commit was escalated), how many of those
-scored rows had a later fix or revert on the same paths, how many are still residual, and how
-many of the rows a mind paired with a final label agree with the model's offer. This
+scored rows had a later fix or revert on the same paths, how many are still residual with the
+same followed count for them, and how many of the rows a mind paired with a final label agree
+with the model's offer. This
 is the rule rung's delayed saving, which the candidate pass cannot see because escalation rows
 carry no model label, plus the same paired-agreement count the evidence check reports. On
 2026-12-11 after pairing every escalation: 159 settled, 24 of 152 scored followed (0.16), 228
@@ -581,6 +582,16 @@ the same 3,508 rows against today's rule tables gives 159 settled when only the 
 path rules added since then (for example role-view on 2026-12-11) now settle rows that escalated before
 those rules existed. A reading of this line is therefore a reading of today's rule set against today's
 ledger, and the dated passages above are not comparable with each other row for row.
+Re-read 2026-12-13 08:10Z on the 3,683-row ledger, now with the residual's own followed
+count: 162 settled (26 of 160 scored followed, 0.16), 271 residual (11 of 221 scored, 0.05),
+87 of 113 paired rows agreeing. The gap is real, not a small-sample wobble: z 3.67 (two-proportion
+test) and a one-sided Fisher p of 0.00025. Read it as a caution, not a
+reason to add rules: the escalations today's rules settle were followed by a later fix or revert
+about three times as often as the ones still left to a mind, so a rule that settles a residual row
+takes the harder-looking cases, and its candidate audit (flips, escape refusals, non-additive diffs)
+still decides each one. The residual counts come from the same pass as the settled ones, so a dated
+passage's two rates can be checked against each other; the 2026-12-12 residual figure was read from
+a separate tally.
 
 The check reports every candidate with its full-ledger effect, not only the five
 with the most votes: a rule decision needs the whole candidate set, not a

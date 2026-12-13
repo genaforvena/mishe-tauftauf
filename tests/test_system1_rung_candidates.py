@@ -441,10 +441,13 @@ def test_escalation_replay_counts_settled_rows_and_their_outcomes():
                "c": ("fixture", ["tools/unruled.py"])}
     rows = [{"sha": "a", "source": "escalate", "label": None, "outcome": "followed"},
             {"sha": "b", "source": "escalate", "label": None, "outcome": "clean"},
-            {"sha": "c", "source": "escalate", "label": None},
+            {"sha": "c", "source": "escalate", "label": None, "outcome": "followed"},
             {"sha": "a", "source": "system1", "label": "ordinary"}]
     counts = check.escalation_replay(rows, commits)
+    # The residual row's outcome is counted too: without it a rule looks better
+    # than it is by dropping the hard escalations it still leaves to a mind.
     assert counts == {"settled": 2, "followed": 1, "scored": 2, "residual": 1, "missing": 0,
+                      "residual_scored": 1, "residual_followed": 1,
                       "paired": 0, "agree": 0, "invalid_pairs": 0}
 
 

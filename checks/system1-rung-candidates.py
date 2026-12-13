@@ -124,7 +124,9 @@ def escalation_replay(rows, commits):
     the delayed saving of the rule rung that the candidate pass cannot see (those
     rows carry no model label). ``followed`` counts rows whose later outcome was a
     fix or revert on the same paths, so a reviewer can compare the settled rate with
-    the residual escalations' rate instead of assuming rules only take easy commits.
+    the residual escalations' rate instead of assuming rules only take easy commits:
+    ``residual_scored``/``residual_followed`` are that rate's denominator and
+    numerator, counted exactly as the settled ones are.
     Read the settled/followed rates with the index's reach in mind: ``commits``
     typically comes from ``git log --all --reflog``, which misses a commit whose
     object survives with no ref and no reflog entry; such a row counts here as
@@ -136,6 +138,7 @@ def escalation_replay(rows, commits):
     had it been read, so the true residual share is never higher than reported.
     """
     counts = {"settled": 0, "followed": 0, "scored": 0, "residual": 0, "missing": 0,
+              "residual_scored": 0, "residual_followed": 0,
               "paired": 0, "agree": 0, "invalid_pairs": 0}
     for row in rows:
         if not isinstance(row, dict) or row.get("source") != "escalate":
@@ -155,13 +158,16 @@ def escalation_replay(rows, commits):
             counts["paired"] += 1
             counts["agree"] += final == proposed
         subject, paths = entry
+        scored = row.get("outcome") in ("clean", "followed")
+        followed = row.get("outcome") == "followed"
         if decided_label(subject, paths) is None:
             counts["residual"] += 1
+            counts["residual_scored"] += scored
+            counts["residual_followed"] += followed
             continue
         counts["settled"] += 1
-        if row.get("outcome") in ("clean", "followed"):
-            counts["scored"] += 1
-            counts["followed"] += row.get("outcome") == "followed"
+        counts["scored"] += scored
+        counts["followed"] += followed
     return counts
 
 
@@ -378,7 +384,8 @@ def evaluate(repo, ledger, *, min_rows=MIN_ROWS):
                 return 2, f"git missing {settled['missing']} escalation row(s) in replay: {detail}"
             detail += (f"; escalations replayed: {settled['settled']} now settled by today's rules "
                        f"({settled['followed']} of {settled['scored']} scored followed), "
-                       f"{settled['residual']} still residual, "
+                       f"{settled['residual']} still residual "
+                       f"({settled['residual_followed']} of {settled['residual_scored']} scored followed), "
                        f"{settled['agree']} of {settled['paired']} mind-paired rows agree with the offer, "
                        f"{settled['invalid_pairs']} invalid pairing row(s)")
         return 0, detail
