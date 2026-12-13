@@ -98,6 +98,8 @@ def test_unknown_source_signal_mirrors_as_unknown_not_green(tmp_path):
 
 def test_verdict_codes():
     assert fleet_budget.verdict({"a": "ok"})[0] == 0
+    assert fleet_budget.verdict({"a": "ok; release isolation: pin starts mishe- units"})[0] == 0
+    assert fleet_budget.verdict({"a": "refused: units name another site"})[0] == 2
     assert fleet_budget.verdict({"a": "OSError: x"})[0] == 2
     assert fleet_budget.verdict({})[0] == 3
 

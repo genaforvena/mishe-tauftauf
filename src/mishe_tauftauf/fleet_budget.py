@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 from . import (budget_producer, cross_plant, engine_router, plant_lock, signal_store,
-               stats_boundary, token_usage, units)
+               stats_boundary, token_usage, units, verdict_text)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -313,8 +313,9 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
 
 
 def verdict(result: dict) -> tuple[int, str]:
-    # An "ok; ..." entry mirrored fine and carries a finding; only a non-ok result is a failure.
-    bad = {p: r for p, r in result.items() if not r.startswith("ok")}
+    # A mirror entry is a status word, then detail: "ok" or "ok; <finding>" mirrored, "refused: ..."
+    # or an exception's text is a failure.  The word is read by the boundary adapter, not here.
+    bad = {p: r for p, r in result.items() if verdict_text.status_word(r) != "OK"}
     if not result:
         return 3, "no sibling plant is bound to a site named in fleet.json"
     if bad:
