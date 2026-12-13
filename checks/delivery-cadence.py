@@ -13,7 +13,18 @@ Starts one promotion when all hold:
   - no promotion, heal or patch gate is already running;
   - the pin trails HEAD and the newest commit is older than SETTLE_S (minds done);
   - HEAD is outside the retry bound, or the latest outcome for it authorizes a retry:
-    a delivery-busy launch (no effect) or a check-failed promotion older than the bound.
+    a delivery-busy launch (no effect) or a check-failed promotion older than the bound;
+  - this plant is not deferring one tick to a longer-waiting sibling plant (fairness below).
+
+Siblings share one gate (6c8fc04c2): a promotion runs the whole suite unlocked for
+8-13 min, longer than the 600 s tick, so first-come skip starved main all morning
+2026-12-13 while tgft promoted back to back. Before launching, this cadence reads
+sibling plants' last-served stamps (``delivery-cadence.last`` in their homes, found
+via their producer-delivery-cadence units): if a sibling whose pin trails its HEAD
+was served earlier than this plant, this plant defers exactly one tick, recorded in
+``delivery-cadence.fair`` so the same sibling serve cannot defer it twice. A sibling
+with unreadable or absent evidence is not due, and this plant proceeds: fairness
+never wedges a plant on missing evidence.
 
 Remote CI is not a condition: the promotion check runs the whole suite on the exact
 bytes in a clean worktree, so CI is only logged here. This script never edits the
@@ -39,6 +50,82 @@ SETTLE_S = 60
 
 RETRY_S = 10800
 """Bound between attempts without a current no-effect refusal."""
+
+import re
+
+FAIR_STATE = "delivery-cadence.fair"
+"""Marker of the sibling serve this plant already deferred one tick for (its stamp)."""
+
+SIBLING_CADENCE_UNITS = ("*-producer-delivery-cadence.service",)
+"""Producer cadence units of every plant on the shared user manager."""
+
+
+def should_defer(last_self: float | None, sibling_stamps: list[float]) -> float | None:
+    """The sibling stamp this plant must yield one tick to, or None to proceed.
+
+    Longest-waiting fairness: the plant whose last promotion started earliest wins
+    the next free slot. This plant defers only when a sibling was served strictly
+    earlier than it, so two plants served at the same instant never both defer.
+    Unreadable sibling evidence yields no stamp, and a plant that was never served
+    (None) is the longest-waiting of all, so nothing defers it.
+    """
+    if last_self is None or not sibling_stamps:
+        return None
+    earlier = [s for s in sibling_stamps if s < last_self]
+    return min(earlier) if earlier else None
+
+
+def _fair_marker(home: Path) -> float | None:
+    """The sibling stamp this plant already spent its one-tick deferral on, or None."""
+    try:
+        return float((Path(home) / FAIR_STATE).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _sibling_last_served(home: Path) -> list[float]:
+    """Last-served stamps of sibling plants that still trail their HEAD, from their units.
+
+    A sibling counts as waiting only while its pin trails its HEAD: its current pin
+    is its last-served sha, so trailing means the stamp's sha is not what its pin
+    names. Homes come from sibling cadence units' ExecStart ``--home``; any
+    unreadable sibling is skipped, never treated as due.
+    """
+    stamps: list[float] = []
+    try:
+        done = subprocess.run(
+            ["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain", "--no-ask-password",
+             *SIBLING_CADENCE_UNITS],
+            capture_output=True, text=True, timeout=15)
+        if done.returncode != 0:
+            return stamps
+    except Exception:
+        return stamps
+    homes: list[Path] = []
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if not fields or not fields[0].endswith(".service"):
+            continue
+        try:
+            show = subprocess.run(["systemctl", "--user", "show", fields[0], "-pExecStart"],
+                                  capture_output=True, text=True, timeout=15)
+        except Exception:
+            continue
+        if show.returncode != 0:
+            continue
+        match = re.search(r"--home ([^ ]+)", show.stdout)
+        if match:
+            sibling = Path(match.group(1))
+            if sibling != Path(home) and sibling not in homes:
+                homes.append(sibling)
+    for sibling in homes:
+        state = _read_state(sibling)
+        if state is None or state[2] != "started":
+            continue
+        sha, stamp, _ = state
+        if pin_sha(sibling) != sha:
+            stamps.append(stamp)
+    return stamps
 
 
 def _newest_promotion_refused(home: Path, head: str, attempted_at: float, now: float) -> bool:
@@ -332,6 +419,17 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
         if pin != head and last and last[0] == head and last[2] == "unknown":
             _log("previous launch outcome remains unknown")
             return 3
+        return 0
+    # Longest-waiting fairness: a plant served more recently than a waiting sibling
+    # defers one tick, once per sibling serve. All other paths fall through to launch.
+    last_self = last[1] if last and last[2] == "started" else None
+    due = should_defer(last_self, _sibling_last_served(home))
+    if due is not None and _fair_marker(home) != due:
+        try:
+            (Path(home) / FAIR_STATE).write_text(f"{due}\n", encoding="utf-8")
+        except OSError:
+            pass
+        _log("a longer-waiting sibling plant takes the next slot: deferring one tick")
         return 0
     # A pin rewritten away by an amend is not an ancestor of HEAD; the promotion re-targets from
     # the merge base, so only note it.

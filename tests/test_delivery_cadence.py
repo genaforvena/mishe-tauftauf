@@ -107,7 +107,7 @@ def test_check_failed_retry_stops_after_the_attempt_budget(tmp_path):
 def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
     monkeypatch.setattr(cadence, "gate_running", lambda home: False)
-    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
         if args[:1] == ("cat-file",):
@@ -346,6 +346,60 @@ def test_gate_sees_a_sibling_plant_delivery_unit(monkeypatch, tmp_path):
     monkeypatch.setattr(cadence, "_units_running", fake_units_running)
     assert "*-moving-pin-delivery-*" in cadence.RUNNING_UNITS
     assert cadence.gate_running(tmp_path), "a sibling plant's running delivery must block this cadence"
+
+def test_should_defer_only_to_an_earlier_served_sibling():
+    """Longest-waiting fairness: yield only when a sibling was served strictly earlier."""
+    assert cadence.should_defer(2000.0, [1000.0]) == 1000.0
+    assert cadence.should_defer(1000.0, [2000.0]) is None
+    assert cadence.should_defer(1000.0, [1000.0]) is None, "equal stamps never both defer"
+    assert cadence.should_defer(None, [1000.0]) is None, "never served is longest-waiting"
+    assert cadence.should_defer(2000.0, []) is None, "no sibling evidence, no deferral"
+    assert cadence.should_defer(3000.0, [2000.0, 1000.0]) == 1000.0
+
+
+def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, capsys):
+    """tgft served earlier and still trailing: main defers once, then proceeds."""
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [900.0])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    assert cadence.run(tmp_path, tmp_path, now=20000) == 0
+    assert launched == [], "the recently served plant yields the free slot"
+    assert "deferring one tick" in capsys.readouterr().out
+    assert cadence.run(tmp_path, tmp_path, now=20600) == 0
+    assert len(launched) == 1, "the deferral is spent: next tick proceeds (no wedge)"
+
+
+def test_run_proceeds_when_no_sibling_is_due(monkeypatch, tmp_path):
+    """Unreadable sibling evidence must never wedge this plant's promotion."""
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    assert cadence.run(tmp_path, tmp_path, now=20000) == 0
+    assert len(launched) == 1
 
 def _git_with_origin_main(rc):
     def fake_git(repo, *args):
