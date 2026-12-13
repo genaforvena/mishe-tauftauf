@@ -24,8 +24,8 @@ Exit status:
 
 Usage: host-load-tripwire.py [--proc DIR]   (DIR defaults to /proc; tests pass a fake tree)
 
-With ``--samples PATH`` each run appends one compact line (at, MemAvailable kB, IO avg10,
-memory avg10, CPU avg10) so a later reader can judge a whole interval, not just the current
+With ``--samples PATH`` each run appends one compact line (at, MemAvailable kB, swap used kB,
+IO avg10, memory avg10, CPU avg10) so a later reader can judge a whole interval, not just the current
 sample: the stored signal keeps only state changes, and a 30-minute below-threshold gate
 cannot be reconstructed from those. CPU PSI is recorded, never judged: /proc/pressure/cpu
 counts runnable-but-preempted tasks (`some`) while `full` stays near 0 on an oversubscribed
@@ -697,13 +697,38 @@ def cgroup_charges(cgroup_root: str, floor: int = 0,
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
+def read_swap(proc: str) -> tuple[int, int] | None:
+    """(SwapTotal, SwapFree) in kB, or None when /meminfo lacks either line.
+
+    MemAvailable says what new work can take; it does not say whether the host
+    already paid for memory by swapping. On 2026-12-13 two readings dropped to 8 GB
+    available and recovered within 90 s; the retained rows could not tell a page
+    cache drop from a swap-out, so the next reader would have had to guess.
+    """
+    values: dict[str, int] = {}
+    try:
+        with open(os.path.join(proc, "meminfo"), encoding="utf-8") as handle:
+            for line in handle:
+                name, _, rest = line.partition(":")
+                if name in ("SwapTotal", "SwapFree") and rest.split():
+                    values[name] = int(rest.split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    if len(values) != 2:
+        return None
+    return values["SwapTotal"], values["SwapFree"]
+
+
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
-                   cpu: tuple[float, float] | None = None) -> bool:
+                   cpu: tuple[float, float] | None = None,
+                   swap: tuple[int, int] | None = None) -> bool:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
     ``holders`` is recorded only on an elevated reading: the top resident-memory units
     when memory PSI is at the trip threshold and/or the top block-I/O units when I/O is
-    above its limit, joined by ``"; "`` when both trip. The aggregate PSI number says
+    above its limit, joined by ``"; "`` when both trip. ``swap`` is the (total, free)
+    pair from /proc/meminfo, stored as ``swap_used_kb`` so a dip can be read as swapped
+    out or not after the fact. The aggregate PSI number says
     a stall happened, not who held the resource, and the retained samples are the only
     place a spike can be explained after the fact.
     Returns whether the row was retained. A samples file that cannot be read or written
@@ -713,6 +738,7 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
     """
     now = time.time()
     row = json.dumps({"at": round(now, 1), "available_kb": available,
+                      "swap_used_kb": None if swap is None else swap[0] - swap[1],
                       "io_avg10": None if io is None else round(io[0], 2),
                       "mem_avg10": None if mem is None else round(mem[0], 2),
                       "cpu_avg10": None if cpu is None else round(cpu[0], 2),
@@ -817,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         recorded = _append_sample(args.samples, available, io, mem, holders,
-                                  cpu=read_cpu(args.proc))
+                                  cpu=read_cpu(args.proc), swap=read_swap(args.proc))
     code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code

@@ -826,3 +826,18 @@ def test_samples_name_a_charged_unit_the_rss_rows_miss(tmp_path):
                     "--cgroup-root", str(root)]) == tw.GREEN
     holders = json.loads(path.read_text().splitlines()[0])["holders"]
     assert "charged above 4 MB: moving-pin.service 3072 MB" in holders
+
+
+def test_samples_record_swap_used_and_keep_unknown_when_meminfo_lacks_it(tmp_path):
+    # 2026-12-13 19:59Z and 20:37Z: two readings fell to 8 GB available and recovered
+    # within 90 s, and the retained rows could not say whether the host swapped.
+    path = tmp_path / "samples.jsonl"
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0)
+    with open(Path(proc) / "meminfo", "a") as handle:
+        handle.write("SwapTotal:  16777212 kB\nSwapFree:  14680240 kB\n")
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    assert json.loads(path.read_text().splitlines()[0])["swap_used_kb"] == 16777212 - 14680240
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    (Path(proc) / "meminfo").write_text("MemTotal:  32787668 kB\nMemAvailable:  24576000 kB\n")
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
+    assert json.loads(path.read_text().splitlines()[-1])["swap_used_kb"] is None

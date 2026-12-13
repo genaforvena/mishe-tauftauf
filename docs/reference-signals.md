@@ -177,6 +177,12 @@ largest such fraction among GREEN windows was 0.50, the smallest among RED
 0.50), so a six-sample run (about 15 minutes) rode under it. So a fresh GREEN
 quiet stretch is not proven. Health resolves it too.
 
+Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
+`SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read
+afterwards as swapped out or not: on 2026-12-13 two readings fell to 8 GB
+available and recovered within 90 s, and the rows kept no swap figure to tell
+a page-cache drop from a swap-out. It is recorded, never judged.
+
 Read the two together in both orders: a GREEN interval does not mean every moment
 inside it was quiet, because the median forgives bursts. Replaying the same six
 hours, 61 of the 96 GREEN windows contained a sample with memory PSI at or above
