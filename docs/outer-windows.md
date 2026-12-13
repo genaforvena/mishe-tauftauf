@@ -1024,7 +1024,14 @@ outside. Each hour is named before its own value (`03Z luma 16; quietest 04Z
 activity 0.002`): the two are separate minima and often different hours, so one
 hour's luma beside the activity read as if that hour were both. The darkest hour
 comes first, and its hour before its luma, so the luma stays on the first wrapped
-row (`darkest 03Z, luma 16` pushed it to row 2 at the live width). The verdict
+row (`darkest 03Z, luma 16` pushed it to row 2 at the live width). A crowned
+hour is a median's pick, not a per-night fact: hours within 15% of the minimum
+are named beside it, nearest first, at most three with `+N` for the rest
+(`03Z luma 16, 02/04Z 18`). They share one value only when every named hour
+rounds to it; otherwise each carries its own, so the cap never hides that the
+third is lower. Live 2026-12-13: luma 03Z 16.0, 04Z 17.6, 02Z 18.2, while the
+raw living-room frames made 03Z the darkest hour on only 16 of 37 days
+(02Z 11, 04Z 10). The verdict
 parenthetical opens with `living room luma only`, because
 the luma curve is one camera's, and it is said first: the pane keeps this line's
 first wrapped row only, so a scope clause at the end was cut before a reader

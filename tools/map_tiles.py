@@ -47,6 +47,7 @@ ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismat
 NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their curves about every 10 min
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
 NIGHT_MIN_QUIET_ROWS = 30    # same minimum as NIGHT_MIN_SAMPLES: fewer above-dim rows do not carry a median
+NIGHT_TIE_SHARE = 1.15       # hours within 15% of the crowned minimum are named as a near-tie
 PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
 PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
@@ -1893,6 +1894,34 @@ def _night_window_published(state):
     return None
 
 
+def _tie_hours(values, window, crowned, fmt="%.0f"):
+    """`, HH/HHZ N` for the window hours within NIGHT_TIE_SHARE of the crowned minimum, or "".
+
+    A single median picks one hour, but when the next hours sit a few percent above it
+    the pick flips with a night's data: live 2026-12-13 08:59Z the window luma was 03Z
+    16.0, 04Z 17.6, 02Z 18.2, and from the raw living-room frames the darkest hour
+    was 03Z on 16 of 37 days, 02Z on 11 and 04Z on 10. The clause names the nearest
+    hours so the crown reads as the median's pick, not a per-night fact. Hours are
+    listed nearest first, capped at three (the pane width), with `+N` when more tie.
+    One shared value is printed only when every shown hour rounds to it at ``fmt``;
+    otherwise each hour carries its own value, so a cap never hides that the third
+    is lower. A zero minimum (activity can be 0.0) has no share, so only exact zeros
+    tie with it.
+    """
+    low = values[crowned]
+    limit = low * NIGHT_TIE_SHARE
+    tied = sorted((h for h in window if h != crowned and values[h] <= limit),
+                  key=lambda h: (values[h], h))
+    if not tied:
+        return ""
+    shown, rest = tied[:3], tied[3:]
+    more = "+%d" % len(rest) if rest else ""
+    texts = sorted({fmt % values[h] for h in shown})
+    if len(texts) == 1:
+        return ", %s%sZ %s" % ("/".join("%02d" % h for h in sorted(shown)), more, texts[0])
+    return ", " + "/".join("%02dZ %s" % (h, fmt % values[h]) for h in sorted(shown)) + more
+
+
 def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
     start, end = ASSUMED_NIGHT_UTC
     prefix = "night prior %02d-%02dZ" % (start, end)
@@ -1956,10 +1985,16 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # both. Name each hour before its own value, and keep the darkest hour first: the
         # pane reserves this line's first wrapped row, and `darkest 03Z, luma 16` pushed the
         # luma to row 2 at the live width, while `03Z luma 16; quietest 04Z` keeps it in row 1.
+        # A crowned hour can be a near-tie of one median (live 2026-12-13 08:59Z: window
+        # luma 03Z 16.0, 04Z 17.6, 02Z 18.2; activity 03Z 0.0026, 02Z 0.0034, 04Z 0.0038),
+        # and from the raw frames the darkest hour was 03Z on 16 of 37 days, 02Z on 11 and
+        # 04Z on 10: the crown is the median's pick, not a per-night fact. Hours within
+        # NIGHT_TIE_SHARE of the minimum are named beside it so the reader sees the tie.
         return (prefix + " contains the darkest and quietest hour (living room luma only; "
-                "%02dZ luma %.0f; quietest %02dZ activity %.3f%s%s); window mean luma %.0f, activity %.3f%s%s"
-                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], quiet, exposure, mean_l, mean_a,
-                   window_scope, partial))
+                "%02dZ luma %.0f%s; quietest %02dZ activity %.3f%s%s%s); window mean luma %.0f, activity %.3f%s%s"
+                % (dark_h, lumas[dark_h], _tie_hours(lumas, window, dark_h),
+                   quiet_h, acts[quiet_h], _tie_hours(acts, window, quiet_h, "%.3f"),
+                   quiet, exposure, mean_l, mean_a, window_scope, partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))

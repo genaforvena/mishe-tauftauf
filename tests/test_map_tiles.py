@@ -1249,7 +1249,44 @@ def test_night_prior_line_names_the_quietest_hour_apart_from_the_darkest():
     daylight["rooms"]["living room"]["hours"]["04"] = {"median_luma": 17.7, "samples": 400}
     activity["rooms"]["living room"]["buckets"].append({"utc": "04:00Z", "activity": 0.001})
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "03Z luma 16; quietest 04Z activity 0.001" in line
+    assert "; quietest 04Z activity 0.001" in line
+
+
+def test_night_prior_line_names_the_hours_tied_with_the_crowned_minimum():
+    # Live 2026-12-13 08:59Z: window luma 03Z 16.0, 04Z 17.6, 02Z 18.2, and from the raw
+    # frames the darkest hour was 03Z on 16 of 37 days, 02Z on 11, 04Z on 10. One median
+    # crowned one hour; the near-tie must be visible so it does not read as a per-night fact.
+    daylight, activity = _night_curves()
+    daylight["rooms"]["living room"]["hours"]["04"] = {"median_luma": 17.6, "samples": 400}
+    daylight["rooms"]["living room"]["hours"]["02"] = {"median_luma": 18.2, "samples": 400}
+    daylight["rooms"]["living room"]["hours"]["22"] = {"median_luma": 60.0, "samples": 400}
+    activity["rooms"]["living room"]["buckets"].extend(
+        [{"utc": "02:00Z", "activity": 0.004}, {"utc": "04:00Z", "activity": 0.004}])
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z luma 16, 02/04Z 18; quietest" in line
+    # 22Z (60) is far above the minimum and must not be folded into the tie.
+    assert "22Z" not in line.split("; quietest")[0].split("luma")[1]
+
+
+def test_night_prior_line_says_nothing_extra_when_the_crown_is_clear():
+    # Hours well above the minimum keep the plain one-hour form: a tie clause that always
+    # appeared would be noise, and the fixture's 21Z (114) is far from 03Z (16).
+    daylight, activity = _night_curves()
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z luma 16; quietest" in line
+
+
+def test_tie_hours_lists_nearest_first_caps_at_three_and_shows_each_value_on_a_spread():
+    # Sorted by value, not hour: with the cap, the third hour shown is the nearest, not the
+    # earliest by clock (05Z at 18.2 before 00Z at 18.4). The shown hours round to two
+    # different values, so each carries its own and the cap cannot hide the lower one.
+    values = {2: 18.0, 3: 16.0, 4: 17.0, 0: 18.4, 5: 18.2}
+    assert mt._tie_hours(values, sorted(values), 3) == ", 02Z 18/04Z 17/05Z 18+1"
+    # One shared value reads as a range of hours when every shown hour rounds to it.
+    assert mt._tie_hours({3: 16.0, 2: 17.6, 4: 18.2}, [2, 3, 4], 3) == ", 02/04Z 18"
+    # A zero minimum has no share: only exact zeros tie with it.
+    assert mt._tie_hours({3: 0.0, 4: 0.2}, [3, 4], 3) == ""
+    assert mt._tie_hours({3: 0.0, 4: 0.0}, [3, 4], 3) == ", 04Z 0"
 
 
 def test_night_prior_line_names_an_hour_fed_by_one_room():
