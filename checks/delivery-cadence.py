@@ -83,25 +83,18 @@ def _fair_marker(home: Path) -> float | None:
         return None
 
 
-def _sibling_last_served(home: Path) -> list[float]:
-    """Last-served stamps of sibling plants that still trail their HEAD, from their units.
-
-    A sibling counts as waiting only while its pin trails its HEAD: its current pin
-    is its last-served sha, so trailing means the stamp's sha is not what its pin
-    names. Homes come from sibling cadence units' ExecStart ``--home``; any
-    unreadable sibling is skipped, never treated as due.
-    """
-    stamps: list[float] = []
+def _sibling_cadences() -> list[tuple[Path, Path]]:
+    """``(home, repo)`` of every plant's cadence unit on the shared user manager, from ExecStart."""
+    found: list[tuple[Path, Path]] = []
     try:
         done = subprocess.run(
             ["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain", "--no-ask-password",
              *SIBLING_CADENCE_UNITS],
             capture_output=True, text=True, timeout=15)
         if done.returncode != 0:
-            return stamps
+            return found
     except Exception:
-        return stamps
-    homes: list[Path] = []
+        return found
     for line in done.stdout.splitlines():
         fields = line.split()
         if not fields or not fields[0].endswith(".service"):
@@ -113,18 +106,45 @@ def _sibling_last_served(home: Path) -> list[float]:
             continue
         if show.returncode != 0:
             continue
-        match = re.search(r"--home ([^ ]+)", show.stdout)
-        if match:
-            sibling = Path(match.group(1))
-            if sibling != Path(home) and sibling not in homes:
-                homes.append(sibling)
-    for sibling in homes:
+        home_m = re.search(r"--home ([^ ]+)", show.stdout)
+        repo_m = re.search(r"--repo ([^ ]+)", show.stdout)
+        if home_m and repo_m:
+            pair = (Path(home_m.group(1)), Path(repo_m.group(1)))
+            if pair not in found:
+                found.append(pair)
+    return found
+
+
+def _sibling_trailing(sibling: Path, repo: Path) -> bool:
+    """True while the sibling's pin trails the HEAD its cadence would promote.
+
+    A served sibling's pin *is* its last-served sha while new commits land, so
+    trailing is pin-versus-HEAD, never pin-versus-last-served (tgft launched
+    11:29/11:51/12:13Z on 2026-12-13 while main, served 10:45Z, waited: the
+    old pin-vs-last-served test counted no sibling as waiting, ever).
+    """
+    pin = pin_sha(sibling)
+    if not pin:
+        return False
+    head = _git(source_repo(sibling, repo), "rev-parse", "HEAD").stdout.strip()
+    return bool(head) and pin != head
+
+
+def _sibling_last_served(home: Path) -> list[float]:
+    """Last-served stamps of sibling plants that still trail their HEAD, from their units.
+
+    Homes and repos come from sibling cadence units' ExecStart ``--home``/``--repo``;
+    any unreadable sibling is skipped, never treated as due.
+    """
+    stamps: list[float] = []
+    for sibling, repo in _sibling_cadences():
+        if sibling == Path(home).resolve():
+            continue
         state = _read_state(sibling)
         if state is None or state[2] != "started":
             continue
-        sha, stamp, _ = state
-        if pin_sha(sibling) != sha:
-            stamps.append(stamp)
+        if _sibling_trailing(sibling, repo):
+            stamps.append(state[1])
     return stamps
 
 

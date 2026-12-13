@@ -356,6 +356,32 @@ def test_should_defer_only_to_an_earlier_served_sibling():
     assert cadence.should_defer(2000.0, []) is None, "no sibling evidence, no deferral"
     assert cadence.should_defer(3000.0, [2000.0, 1000.0]) == 1000.0
 
+def test_sibling_last_served_counts_a_served_sibling_trailing_its_head(tmp_path, monkeypatch):
+    """A served sibling's pin IS its last-served sha; trailing is pin vs HEAD.
+
+    2026-12-13: tgft launched 11:29/11:51/12:13Z while main (served 10:45Z)
+    waited, because `_sibling_last_served` required pin != last-served sha --
+    impossible after a successful serve, so fairness never fired.
+    """
+    sibling = tmp_path / "sibling"
+    (sibling / "runtime").mkdir(parents=True)
+    (sibling / "runtime" / "current").symlink_to(sibling / f"releases/{PIN}")
+    (sibling / "delivery-cadence.last").write_text(f"{PIN} 1111.0 started\n")
+    repo = tmp_path / "repo"
+    monkeypatch.setattr(cadence, "_sibling_cadences", lambda: [(sibling.resolve(), repo)])
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, HEAD if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(tmp_path) == [1111.0], "pin trails HEAD: sibling is waiting"
+    # At HEAD the sibling is not waiting and must not be deferred to.
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, PIN if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(tmp_path) == []
+    # Own home is never its own sibling, however spelled.
+    monkeypatch.setattr(cadence, "_git", lambda r, *a: subprocess.CompletedProcess(
+        a, 0, HEAD if a[:2] == ("rev-parse", "HEAD") else "0", ""))
+    assert cadence._sibling_last_served(sibling) == []
+    assert cadence._sibling_last_served(sibling.resolve()) == []
+
 
 def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, capsys):
     """tgft served earlier and still trailing: main defers once, then proceeds."""
