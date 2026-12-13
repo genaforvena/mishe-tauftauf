@@ -31,7 +31,6 @@ two carry the reason in ``detail``.
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -73,10 +72,3 @@ def write_report(path: Path, text: str, *, now: datetime | None = None) -> tuple
     return path, "unwritten", (f"neither {path} nor {sibling} could be written")
 
 
-def read_only(path: Path) -> bool:
-    """True when any write bit is set on ``path`` — the condition that lets a
-    later edit drop it."""
-    try:
-        return bool(os.stat(path).st_mode & 0o222)
-    except OSError:
-        return False
