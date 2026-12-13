@@ -231,6 +231,19 @@ commit's summed per-path touch count crossed with the label gives z -2.48 on all
 The direct per-commit exposure -- fix commits in the 72 h window touching one of its paths -- cannot be a
 stratifier: a row is followed exactly when that count is positive (0/2,011 followed at zero, 294/294 at one or
 more), so it carries no information beyond the outcome. Popularity does not remove the gap either.
+The exact path set does not settle it either, and that is the limit of this line of evidence (2026-12-13; script
+`SITE_HOME/work/system1-20261212-ordinary-paths/exact_paths.py` and `ordinary_paths.py`, artifact
+`SITE_HOME/artifacts/commit-risk-exact-path-strata-20261213.txt`). Stratifying by exact path set x label
+gives z -1.49, but only 259 of 2,333 rows fall in strata that hold both rungs, and on that same subset
+n_paths x label reads -1.80 and label alone -1.62: the exact key buys no separation over a coarser one,
+it only loses rows, and its permutation p is 0.10. Restricting rows to paths this repository owns (src,
+tools, duties, docs, tests, checks) gives -2.90 for n_paths x label but -1.02 for the exact set. The
+direct count says why the strata are sparse and what the gap is made of: the model's `ordinary` rows touch
+274 distinct paths against the rules' 53, and on the 48 paths both rungs use the model is followed 35/278
+(0.13) against the rules' 126/510 (0.25); dropping the two largest shared paths (`tools/map_tiles.py` and
+its test) leaves 0.12 against 0.21. So the model's `ordinary` commits are mostly on paths a `routine` rule
+has never covered, and where the two rungs do share a path the model is still followed half as often. That
+is a property of which commits reach the model, not a composition the strata can remove.
 A label difference counts as
 evidence only when the fix rate separates from both the base rate and that control on many more rows. The per-group rates are kept in the
 ignored artifact `SITE_HOME/artifacts/commit-risk-touch-control-20261212.json`: `dispatch-path` has the highest fix rate (0.29 from the path rule
