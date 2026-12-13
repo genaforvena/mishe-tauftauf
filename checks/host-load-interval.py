@@ -114,6 +114,22 @@ def _longest_run(window: list[dict], hit) -> tuple[int, float | None]:
             best = (run, row["at"])
     return best
 
+def _memory_shape(row: dict) -> str:
+    """` (anon 5.2 GB, swap 1.4 GB)` for a low-headroom sample, or "" when it predates the fields.
+
+    MemAvailable alone cannot say which memory went away. Rows recorded before
+    2026-12-13 carry neither field, so they print nothing rather than a guess; the
+    swap figure is the used amount (total - free) the producer stored.
+    """
+    parts = []
+    anon = row.get("anon_kb")
+    swap = row.get("swap_used_kb")
+    if isinstance(anon, (int, float)) and not isinstance(anon, bool):
+        parts.append(f"anon {anon / 1048576:.1f} GB")
+    if isinstance(swap, (int, float)) and not isinstance(swap, bool):
+        parts.append(f"swap used {swap / 1048576:.1f} GB")
+    return f" ({', '.join(parts)})" if parts else ""
+
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
         return UNKNOWN, "no retained samples"
@@ -139,7 +155,8 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         if available is None or io is None or mem is None:
             return UNKNOWN, f"{stamp}: an unreadable /proc reading (available {available}, io {io}, mem {mem})"
         if available < MIN_AVAILABLE_KB:
-            return RED, f"{stamp}: MemAvailable {available / 1048576:.1f} GB"
+            return RED, (f"{stamp}: MemAvailable {available / 1048576:.1f} GB"
+                         f"{_memory_shape(row)}")
     median_io = statistics.median(row["io_avg10"] for row in window)
     if median_io > MAX_IO_AVG10:
         peak = max(window, key=lambda row: row["io_avg10"])

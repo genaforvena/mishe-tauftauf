@@ -202,3 +202,22 @@ def test_missing_file_is_unknown(tmp_path):
     loaded, torn = interval.load_samples(str(tmp_path / "absent.jsonl"))
     assert (loaded, torn) == ([], 0)
     assert interval.judge(loaded, torn, NOW)[0] == interval.UNKNOWN
+
+
+def test_a_low_availability_red_names_anon_and_swap():
+    # 2026-12-13: two dips to 8 GB. MemAvailable alone could not say which memory
+    # went away; the producer now records anon and swap used beside it.
+    sample = rows()
+    sample[10].update({"available_kb": int(8.6 * 1024 * 1024),
+                       "anon_kb": 5 * 1048576, "swap_used_kb": 2 * 1048576})
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED
+    assert "anon 5.0 GB" in line and "swap used 2.0 GB" in line, line
+
+
+def test_a_low_availability_red_without_the_new_fields_stays_short():
+    # Rows recorded before 2026-12-13 carry neither field: print nothing, not a zero.
+    sample = rows()
+    sample[10].update({"available_kb": int(8.6 * 1024 * 1024)})
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and line.endswith("8.6 GB"), line
