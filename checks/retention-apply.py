@@ -58,7 +58,7 @@ def main(argv=None) -> int:
     cited = None
     if args.class_name == "wakes":
         cited = cited_ids([home / name for name in CORPUS], CORPUS_SUFFIXES, "wake-")
-    plan = plan_class(class_dir, corpus, now=time.time(), min_age_s=args.min_age_hours * 3600, cited=cited)
+    plan = plan_class(class_dir, corpus, now=time.time(), min_age_s=args.min_age_hours * 3600, cited=cited, collect=args.apply)
     out = {"state": "planned", "class": args.class_name, "corpus_basenames": len(corpus)}
     out.update(plan.summary())
     if args.apply:

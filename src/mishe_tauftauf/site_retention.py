@@ -23,28 +23,77 @@ The decoded text this module needs (corpus text, filenames) is read at the
 """
 from __future__ import annotations
 
+import os
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Iterator, Iterable
 
 from .retention_text import basenames, is_id_protected, is_protected_name, prefixed_ids
 
 
+def _walk_sorted(root: Path) -> Iterator[Path]:
+    """Yield every entry under ``root`` depth-first, entries name-sorted per directory.
+
+    Streams instead of ``sorted(root.rglob("*"))``: a class can hold ~10^6
+    entries, and materialising it as Path objects costs >1 GiB RSS before
+    classification even starts.  Per-directory name order keeps the walk
+    deterministic without holding the whole tree.  Symlinked directories are
+    not followed (``rglob`` did not follow them either).
+    """
+    stack: list[DirEntry] = []
+    try:
+        with os.scandir(root) as it:
+            entries = sorted(it, key=lambda e: e.name)
+    except OSError:
+        return
+    for entry in reversed(entries):
+        stack.append(entry)
+    while stack:
+        entry = stack.pop()
+        yield Path(entry.path)
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                with os.scandir(entry.path) as it:
+                    children = sorted(it, key=lambda e: e.name)
+            else:
+                continue
+        except OSError:
+            continue
+        for child in reversed(children):
+            stack.append(child)
+
+
+DirEntry = os.DirEntry
+
+
 @dataclass
 class Plan:
+    """Classification of one class directory.
+
+    The lists hold paths only when ``plan_class`` was asked to collect them
+    (the ``--apply`` path needs candidate paths to archive).  Counts and
+    candidate bytes are always accumulated during the streamed walk, so a
+    read-only plan retains no per-file objects.
+    """
+
     candidates: list[Path] = field(default_factory=list)
     kept_referenced: list[Path] = field(default_factory=list)
     kept_young: list[Path] = field(default_factory=list)
     kept_protected: list[Path] = field(default_factory=list)
+    n_candidates: int = 0
+    candidate_bytes_total: int = 0
+    n_referenced: int = 0
+    n_young: int = 0
+    n_protected: int = 0
 
     def summary(self) -> dict[str, int]:
         return {
-            "candidates": len(self.candidates),
-            "candidate_bytes": sum(_size(p) for p in self.candidates),
-            "kept_referenced": len(self.kept_referenced),
-            "kept_young": len(self.kept_young),
-            "kept_protected": len(self.kept_protected),
+            "candidates": self.n_candidates or len(self.candidates),
+            "candidate_bytes": self.candidate_bytes_total or sum(_size(p) for p in self.candidates),
+            "kept_referenced": self.n_referenced or len(self.kept_referenced),
+            "kept_young": self.n_young or len(self.kept_young),
+            "kept_protected": self.n_protected or len(self.kept_protected),
         }
 
 
@@ -67,7 +116,7 @@ def corpus_basenames(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...]) -> 
     for root in corpus_dirs:
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*")):
+        for path in _walk_sorted(root):
             if not path.is_file() or path.is_symlink():
                 continue
             if path.suffix not in suffixes:
@@ -92,7 +141,7 @@ def cited_ids(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...], prefix: st
     for root in corpus_dirs:
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*")):
+        for path in _walk_sorted(root):
             if not path.is_file() or path.is_symlink() or path.suffix not in suffixes:
                 continue
             try:
@@ -121,7 +170,7 @@ def corpus_text(corpus_dirs: Iterable[Path], suffixes: tuple[str, ...]) -> str:
     for root in corpus_dirs:
         if not root.is_dir():
             continue
-        for path in sorted(root.rglob("*")):
+        for path in _walk_sorted(root):
             if not path.is_file() or path.is_symlink():
                 continue
             if path.suffix not in suffixes:
@@ -140,12 +189,18 @@ def plan_class(
     now: float,
     min_age_s: float,
     cited: set[str] | None = None,
+    collect: bool = True,
 ) -> Plan:
     """Return the retention plan for one class directory (no side effects).
 
     ``corpus`` may be either a set of basenames (from ``corpus_basenames``) or
     a pre-joined corpus text string (deprecated, for backward compatibility).
     If a string is given, basenames are extracted from it on the fly.
+
+    The walk streams (see ``_walk_sorted``); with ``collect=False`` only the
+    counts and candidate byte total are kept, so a read-only plan over ~10^6
+    files retains no per-file objects.  ``apply_plan`` needs the candidate
+    paths, so it calls with ``collect=True`` (the default).
     """
     if isinstance(corpus, str):
         corpus_set = extract_basenames(corpus)
@@ -155,24 +210,35 @@ def plan_class(
     result = Plan()
     if not class_dir.is_dir():
         return result
-    for path in sorted(class_dir.rglob("*")):
+    for path in _walk_sorted(class_dir):
         if path.is_symlink() or not path.is_file():
             continue
         if is_protected_name(path.name) or (cited and is_id_protected(path.name, cited)):
-            result.kept_protected.append(path)
+            result.n_protected += 1
+            if collect:
+                result.kept_protected.append(path)
             continue
         try:
-            age = now - path.stat().st_mtime
+            st = path.stat()
         except OSError:
-            result.kept_young.append(path)
+            result.n_young += 1
+            if collect:
+                result.kept_young.append(path)
             continue
-        if age < min_age_s:
-            result.kept_young.append(path)
+        if now - st.st_mtime < min_age_s:
+            result.n_young += 1
+            if collect:
+                result.kept_young.append(path)
             continue
         if path.name in corpus_set:
-            result.kept_referenced.append(path)
+            result.n_referenced += 1
+            if collect:
+                result.kept_referenced.append(path)
             continue
-        result.candidates.append(path)
+        result.n_candidates += 1
+        result.candidate_bytes_total += st.st_size
+        if collect:
+            result.candidates.append(path)
     return result
 
 
