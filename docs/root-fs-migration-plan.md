@@ -88,6 +88,45 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   after, rather than scanning the whole mount. Known tenants at 01:10Z: the stale 43 G copy above,
   `mishe-cargo-target` and `mishe-cargo-target-role-view` (the Rust build caches), `mishe-migration`.
 
+## Measured 2026-12-13 01:41Z: keeping the base is cheaper than reclaiming it
+
+- Exact destination bytes (`du -s -B1`): `.codex` 25,513,828,352; `.omp`
+  36,208,336,896; `mishe-tauftauf` 45,994,328,064 — 107.7 GB total. Scratch free
+  was 14,354,141,184 B at 01:41Z (94 %).
+- `rsync -aHx --dry-run` gross transferred: 12.5G / 3.5G / 21.6G. Net of
+  replacement reuse (same-path files overwrite in place): +6.35G / +0.18G /
+  +20.2G. The checkout net is one month of site churn, not code: new bytes by
+  top dir `.mishe-tauftauf` 19.4G (releases 2.5G, wakes 4.4G, artifacts 8.7G,
+  runtime 1.2G, operator 1.0G), `.git` 84M, `rust/` 400M, `target-delivery-check`
+  104M. `.codex` new bytes are mostly `sessions/` (4,793 files) and a new
+  `packages/app-server-daemon` release; the two big replacements are
+  `thread_history_1.sqlite` (6.74G) and `state_5.sqlite` (0.67G).
+- So the 01:08Z paragraph's prescription is wrong in one direction: deleting
+  the 43G base does not free headroom for the pass, it forces a fresh 65G bulk
+  copy of the checkout alone. The base is the cheapest thing on the drive.
+  Headroom must come from other tenants or from accepting a longer delta.
+- `flip.sh --dry-run` passes at 01:36Z: pin HEAD and destination HEAD are both
+  recorded, flip and verify-scoped sha256 match the committed copies, 424 units
+  listed to stop. The machinery is ready; only the drive space is not.
+- Scratch census 01:39Z (`du -s -B1G`, one pass, 4-way parallel): home-mesh-home
+  101, grainneukeln 24, tgft 8, reproducibility-tail 7, rust-store-lazy-20261212
+  6, rust-plan-ab-20261212 6, bssh 6, t 4, rust-plan-verify-20261213 3,
+  retention-archive 2 (all GiB, rounded). grainneukeln, reproducibility-tail and
+  tgft are live sibling plants (open fds under `/home/mesh-home/...`, dispatch
+  claims held) — do not touch. The two rust-plan experiment dirs have zero live
+  processes naming them; newest mtimes 2026-12-13 00:28Z and 2026-12-12 06:02Z.
+  They are reclaim candidates pending the owner's confirmation (DM to rust-plan
+  01:46Z), not deleted by health.
+- One reclaim done: `/mnt/mishe-scratch/t/pytest-of-mesh-home` (pytest temp tree,
+  nothing newer than Dec 12) removed 01:45Z; scratch free 14.4G → 18G. The rest
+  of `t/` is senses-runtime test dirs, also Dec 11-12, left for their owner.
+- Arithmetic for the flip window: net delta ≈ 26.7G against 18G free. Closing
+  the remaining ~9G needs the two rust-plan dirs (10.6G), or a re-run of this
+  census at flip time — scratch occupancy moves several GB per hour (14.4G →
+  12G → 15G → 18G across this wake's samples). The delta also grows while the
+  plant runs (~385M/10min measured 2026-11-17), so the quiesced delta inside
+  the flip is smaller than this live measurement.
+
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
 - Six `nice-19 cargo build --release` jobs from release `16df940c` started at
