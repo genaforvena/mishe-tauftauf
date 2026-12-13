@@ -401,6 +401,34 @@ def test_run_proceeds_when_no_sibling_is_due(monkeypatch, tmp_path):
     assert cadence.run(tmp_path, tmp_path, now=20000) == 0
     assert len(launched) == 1
 
+def test_run_proceeds_when_this_plant_waited_longer_than_the_sibling(monkeypatch, tmp_path):
+    """Longest-waiting wins: a plant served before the sibling must not defer to it.
+
+    2026-12-13: main's last promotion started 11:05:32Z and tgft's at 12:13:32Z,
+    yet the one-tick deferral was keyed only on the sibling being served more
+    recently, so main yielded the next slot to the plant that had just been
+    served. Only a sibling served strictly earlier than this plant defers it.
+    """
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
+    monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
+    monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [18000.0])
+    def fake_git(repo, *args):
+        if args[:1] == ("cat-file",):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        out = {"rev-parse": HEAD, "log": "0", "merge-base": PIN, "rev-list": "1"}[args[0]]
+        return subprocess.CompletedProcess(args, 0, out, "")
+    monkeypatch.setattr(cadence, "_git", fake_git)
+    launched = []
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda *a, **k: launched.append(a) or subprocess.CompletedProcess(a, 0, "started", ""))
+    (tmp_path / "delivery-cadence.last").write_text(f"{HEAD} 1000 started\n")
+    assert cadence.run(tmp_path, tmp_path, now=20000) == 0
+    assert len(launched) == 1, "this plant waited longer than the sibling: it takes the slot"
+    assert not (tmp_path / cadence.FAIR_STATE).exists()
+
+
 def _git_with_origin_main(rc):
     def fake_git(repo, *args):
         if args[:1] == ("rev-parse",):
