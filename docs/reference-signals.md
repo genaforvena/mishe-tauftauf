@@ -215,6 +215,16 @@ Only `.slice` cgroups are listed; a service inherits its slices' numbers and
 would repeat one stall at every level.  A slice with no stall ranks last and
 is cut by the limit, so absence means quiet, not unreadable.
 
+The unit rows start from process RSS, so a unit charged in a cgroup with no
+process above that cut would be missing. The sample therefore adds
+`charged above <MB> MB: <unit> <MB>, ...` for the three most-charged leaf
+cgroups above the largest listed unit's charge. On 2026-12-13 19:05Z
+`gk-wake@porter.service` held 1.6 GB resident in a neighbour's slice while
+`moving-pin-delivery-193645.service` was charged 1.8 GB without a listed
+process, so the neighbour looked like the only cause. Leaf cgroups only: a
+slice or `user@1000.service` is the sum of its children and would repeat one
+charge at every level.
+
 Every sample also records host CPU PSI (`some` and `full avg10`), and CPU never
 changes the verdict. `some` counts any runnable task waiting for a CPU while
 `full` counts only moments when every runnable task was stalled; on an

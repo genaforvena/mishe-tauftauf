@@ -793,3 +793,36 @@ def test_samples_record_slice_pressure_only_on_a_memory_trip(tmp_path):
     assert rows[1]["holders"] == (
         "mishe-wake@a.service 4 MB (1 pid); slices gk.slice/gk-plants.slice 50.45, "
         "mishe.slice/mishe-plants.slice 0")
+
+
+def test_cgroup_charges_names_charged_leaf_cgroups_above_the_floor_only(tmp_path):
+    # 2026-12-13 19:05Z: a unit charged 1.8 GB had no process in the RSS top rows,
+    # and a neighbour's slice was the only holder named. A cgroup's memory.current
+    # is the sum of its children, so only leaves are rows here.
+    for path, current in (("user.slice/mishe-plants.slice/moving-pin.service", 1800),
+                          ("user.slice/mishe-plants.slice/mishe-wake@a.service", 1600),
+                          ("user.slice/gk-plants.slice/gk-wake@porter.service", 1600)):
+        (tmp_path / path).mkdir(parents=True)
+        (tmp_path / path / "memory.current").write_text(f"{current * 1024}\n")
+    assert tw.cgroup_charges(str(tmp_path), 1600 * 1024) == [(1800 * 1024, "moving-pin.service")]
+    assert tw.cgroup_charges(str(tmp_path), 0, limit=2) == [
+        (1800 * 1024, "moving-pin.service"), (1600 * 1024, "gk-wake@porter.service")]
+
+
+def test_samples_name_a_charged_unit_the_rss_rows_miss(tmp_path):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 0.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@resident.service")
+    hidden = root / "mishe.slice" / "moving-pin.service"
+    hidden.mkdir(parents=True)
+    (hidden / "memory.current").write_text(f"{3 * 1024**3}\n")
+    resident = root / "mishe.slice" / "mishe-wake@resident.service"
+    resident.mkdir(parents=True)
+    (resident / "memory.current").write_text(f"{4 * 1024 * 1024}\n")
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    holders = json.loads(path.read_text().splitlines()[0])["holders"]
+    assert "charged above 4 MB: moving-pin.service 3072 MB" in holders

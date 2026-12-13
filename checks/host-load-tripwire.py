@@ -669,6 +669,34 @@ def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
+def cgroup_charges(cgroup_root: str, floor: int = 0,
+                   limit: int = 3) -> list[tuple[int, str]]:
+    """(memory.current, leaf unit) for the charged leaf cgroups above ``floor``, largest first.
+
+    ``unit_memory`` starts from processes, so it cannot see a unit whose charge
+    belongs to a cgroup with no process above the RSS cut: on 2026-12-13 19:39Z
+    ``moving-pin-delivery-193645.service`` was charged 1.87 GB while
+    ``gk-wake@porter.service`` held 1.6 GB resident in a neighbour's slice, so
+    the neighbour's slice was the only named holder of a stall it did not
+    cause. A ``memory.current`` is the sum of its children, so only leaf cgroups
+    are returned: listing ``user@1000.service`` beside the units under it would
+    repeat one charge at every level. This answers "who is charged", not "who is
+    stalling": an unreadable entry is skipped rather than raised.
+    """
+    out: list[tuple[int, str]] = []
+    for dirpath, dirnames, _ in os.walk(cgroup_root):
+        if dirnames:
+            continue
+        try:
+            with open(os.path.join(dirpath, "memory.current"), encoding="utf-8") as handle:
+                charged = int(handle.read().strip())
+        except (OSError, ValueError):
+            continue
+        if charged > floor:
+            out.append((charged, os.path.basename(dirpath)))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
+
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
                    cpu: tuple[float, float] | None = None) -> bool:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
@@ -760,14 +788,32 @@ def main(argv: list[str] | None = None) -> int:
         if memory_holders:
             # One row per unit, charged by its cgroup memory.current (what counts
             # against MemoryHigh), not one row per process RSS fragment.
+            charged_units = unit_memory(args.proc, args.cgroup_root or "/sys/fs/cgroup")
             memory_holders_str = "; ".join(f"{unit} {charged / 2**20:.0f} MB ({pids} pid)"
-                                           for charged, unit, pids in
-                                           unit_memory(args.proc, args.cgroup_root or "/sys/fs/cgroup"))
+                                           for charged, unit, pids in charged_units)
             slices_str = ""
             if args.cgroup_root:
                 slices_str = "slices " + ", ".join(f"{path} {value:g}"
                                                    for value, path in cgroup_pressure(args.cgroup_root))
             holders = "; ".join(part for part in (memory_holders_str, slices_str, holders) if part)
+            # The unit rows start from RSS, so a resident process in a neighbour's
+            # slice crowds out a unit whose charge lives in a cgroup with no process
+            # above the cut (measured 2026-12-13 19:39Z: moving-pin-delivery-193645
+            # was charged 1.87 GB while gk-wake@porter held 1.6 GB resident, so the
+            # neighbour's slice was the first-named slice holder).
+            # Name the most-charged leaf cgroups that outrank the largest listed unit.
+            ceiling = max((charged for charged, _, _ in charged_units), default=0)
+            # Start strictly above the largest listed charge and drop names already
+            # listed, so the row adds holders rather than repeating them.
+            listed = {unit for _, unit, _ in charged_units}
+            omitted = [(charged, unit)
+                       for charged, unit in (cgroup_charges(args.cgroup_root, ceiling)
+                                             if args.cgroup_root else [])
+                       if unit not in listed]
+            omitted_str = "; ".join(f"{unit} {charged / 2**20:.0f} MB"
+                                    for charged, unit in omitted)
+            if omitted_str:
+                holders += f"; charged above {ceiling / 2**20:.0f} MB: {omitted_str}"
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         recorded = _append_sample(args.samples, available, io, mem, holders,
