@@ -320,9 +320,15 @@ the account state, cut to 90 characters.
   refused — nothing is written into it (no `engine/budget.json`, no mirrored signals)
   and the duty reads RED naming the plant and why (`refused: …`), the same crossing
   `plant_lock.guard` refuses for `sync` and `doctor` (2026-11-20 crossed-sync damage).
-  A site with no `plant.json` yet is judged on its units alone, and no evidence at all
-  is not a problem. `fleet` names the source
-  plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept unchanged, so the
+A site with no `plant.json` yet is judged on its units alone, and no evidence at all
+is not a problem. A second, separate check judges only the sibling's pinned release:
+if it would start this plant's `mishe-*` wake or next-due units, the copy still mirrors
+(`fleet_budget.release_isolation_problems`, by the sibling's bound directory, since a
+plant label is not a directory name) but its `fleet` block carries `release_isolation`
+naming why, and the duty's verdict text says `ok; release isolation: …` while staying
+exit 0 — the sibling needs the evidence, and its pin is fixed by promotion, not by this
+writer refusing. `fleet` names the source
+plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept unchanged, so the
   sibling ages the copy out by the same `MAX_AGE_S` as here. `plant_usage` is 24-hour token
   and request counts per plant (`by_plant`), read from the OMP stats database by folder and
   bucketed through the plant registry: a stats folder is a suffix of the working
