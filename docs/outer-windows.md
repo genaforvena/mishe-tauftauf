@@ -660,8 +660,13 @@ withheld, rejected or stale learned value) reads
 `guess bedroom (40% hand-set, unvalidated)` instead of the plain
 `(40% unvalidated)`, so the legend names that provenance even when the
 `learned night prior` / `learned Brier` lines fall in the pane cut; a learned
-value in use, absent or malformed evidence keeps the plain form, never
-claiming hand-set without that witness. A line that would exceed the pane
+value in use without a camera-motion witness, or absent or malformed evidence,
+keeps the plain form, never claiming hand-set without that witness. When the
+evidence names a learned camera-motion proxy and the label date and age are
+available, the legend says
+`camera-motion proxy: living room 57%; not occupancy; label bedroom 2026-11-11 32.3d`:
+the learned score describes camera motion, while the separately dated room is
+still the last human label. A line that would exceed the pane
 width first shortens `; last label` to `; label` (keeping both the hand-set
 provenance and `unvalidated`), and only if that still overflows shortens
 to `(40% hand-set)` rather than wrapping.
