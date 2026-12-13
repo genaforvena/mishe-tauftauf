@@ -168,6 +168,26 @@ def test_room_box_names_the_blind_run_before_an_unreachable_streak(monkeypatch):
     assert any("blind on camera for 60 min before that" in l for l in lines), lines
     assert any("last usable frame 90 min ago" in l for l in lines), lines
 
+def test_room_box_names_the_blind_run_before_a_no_camera_streak(monkeypatch):
+    # Symmetry twin of the mac_unreachable case: a blind run before a
+    # mac_no_camera suffix shrank to the last failure kind the same way
+    # (cut wake's hypothesis, 2026-12-13). Any unavailable suffix names it.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": now - 5400},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 3600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_no_camera",
+         "captured_at_epoch_s": now - 600},
+    ], "hist": [{"captured_at_epoch_s": now - 5400}],
+       "reading": {"status": "unavailable", "reason_code": "mac_no_camera",
+                   "reason": "no camera device", "captured_at_epoch_s": now - 600},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("camera: UNKNOWN" in l for l in lines), lines
+    assert any("blind on camera for 60 min before that" in l for l in lines), lines
+    assert any("last usable frame 90 min ago" in l for l in lines), lines
+
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)

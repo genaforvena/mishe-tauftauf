@@ -1039,20 +1039,22 @@ def _blind_run_age(lines, before_idx, now):
 
 
 def _preceding_blind_clause(lines, row_idx, now):
-    """`; blind on camera for <age> before that` when an unreachable suffix follows a blind run, or ''.
+    """`; blind on camera for <age> before that` when an unavailable suffix follows a blind run, or ''.
 
     A camera can answer with near-black flat frames for an hour and only then
     stop answering upload (live 2026-12-13: blind 13:36-14:13Z, unreachable
-    from 14:17Z). The unreachable line alone then reads as minutes unseen,
+    from 14:17Z). The unavailable line alone then reads as minutes unseen,
     hiding the longer blind period; name it so the room's unseen span is not
-    shrunk to the last failure kind. The run age itself comes from
-    _blind_run_age, so gap-break and the '>' tail lower bound match the blind
-    branch exactly. Fails closed to '' on any unreadable record in the suffix
-    walk, when the newest row is not mac_unreachable, or when no dark_flat
-    run precedes the suffix.
+    shrunk to the last failure kind. Any status=unavailable suffix counts
+    (mac_unreachable, mac_no_camera, mac_capture_incomplete, codeless): a
+    blind run before any of them is the same shrink. The run age itself
+    comes from _blind_run_age, so gap-break and the '>' tail lower bound
+    match the blind branch exactly. Fails closed to '' on any unreadable
+    record in the suffix walk, when the newest row is not unavailable, or
+    when no dark_flat run precedes the suffix.
     """
     idx = row_idx
-    seen_unreachable = False
+    seen_unavailable = False
     while idx >= 0:
         raw = lines[idx]
         if not raw.strip():
@@ -1067,12 +1069,12 @@ def _preceding_blind_clause(lines, row_idx, now):
         if candidate.get("room") != "bedroom":
             idx -= 1
             continue
-        if candidate.get("reason_code") == "mac_unreachable":
-            seen_unreachable = True
+        if candidate.get("status") == "unavailable":
+            seen_unavailable = True
             idx -= 1
             continue
         break
-    if not seen_unreachable or idx < 0:
+    if not seen_unavailable or idx < 0:
         return ""
     run_age, run_truncated = _blind_run_age(lines, idx + 1, now)
     if run_age is None:

@@ -207,21 +207,23 @@ def _unreachable_streak(cam, now=None):
     return max(0.0, now - start)
 
 def _preceding_blind_run(cam, now=None):
-    """(seconds, truncated) of the blind/dark_flat run ending before an unreachable streak, or None.
+    """(seconds, truncated) of the blind/dark_flat run ending before an unavailable streak, or None.
 
     A camera can answer with near-black flat frames for an hour and only then
     stop answering upload (live 2026-12-13: blind 13:36-14:13Z, unreachable
-    from 14:17Z). The unreachable line alone then reads as ~12 min unseen,
+    from 14:17Z). The unavailable line alone then reads as ~12 min unseen,
     hiding the longer blind period; name it so the room's unseen span is not
-    shrunk to the last failure kind. Seconds run from the run's first row to
-    now; truncated (a lower bound) when the retained rows start inside the
-    run with no preceding usable row.
+    shrunk to the last failure kind. Any status=unavailable suffix counts
+    (mac_unreachable, mac_no_camera, mac_capture_incomplete, codeless): a
+    blind run before any of them is the same shrink. Seconds run from the
+    run's first row to now; truncated (a lower bound) when the retained
+    rows start inside the run with no preceding usable row.
     """
     rows = cam.get("rows") or []
-    if not rows or rows[-1].get("reason_code") != "mac_unreachable":
+    if not rows or rows[-1].get("status") != "unavailable":
         return None
     idx = len(rows) - 1
-    while idx >= 0 and rows[idx].get("reason_code") == "mac_unreachable":
+    while idx >= 0 and rows[idx].get("status") == "unavailable":
         idx -= 1
     run = []
     while idx >= 0 and rows[idx].get("dark_flat") is True:
@@ -1487,6 +1489,13 @@ def room_box(name, cam, width):
                 lines.append("  still on Wi-Fi (%d dBm): may be asleep" % dbm)
         else:
             lines.append("camera: UNKNOWN - " + reason[:width - 20])
+            last_ok_age = _last_ok_age(cam, time.time())
+            if last_ok_age is not None:
+                lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
+            blind = _preceding_blind_run(cam)
+            if blind is not None:
+                bsecs, btrunc = blind
+                lines.append("  blind on camera %sfor %s before that" % ("≥ " if btrunc else "", _age_text(bsecs)))
     else:
         age = int(time.time() - res["captured_at_epoch_s"])
         d = cam["dist"][-1] if cam["dist"] else None

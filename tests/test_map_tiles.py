@@ -639,6 +639,29 @@ def test_camera_attempt_line_preceding_blind_fails_closed_on_bad_stamp(tmp_path)
     assert "blind on camera" not in line, line
 
 
+def test_camera_attempt_line_no_camera_names_preceding_blind_run(tmp_path):
+    # Symmetry twin of the mac_unreachable case: a blind run before a
+    # mac_no_camera suffix shrank the same way (cut wake's hypothesis,
+    # 2026-12-13). Any unavailable suffix names the preceding blind run.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": t - 5400},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": t - 3600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_no_camera",
+         "captured_at_epoch_s": t - 600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_no_camera",
+         "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "camera device unavailable" in line, line
+    assert "blind on camera for 60 min before that" in line, line
+    assert "last usable image 90 min ago" in line, line
+
 def test_camera_attempt_line_blind_gap_break_is_not_truncated(tmp_path):
     # A continuity gap inside the window ends the run exactly: older dark
     # rows before the gap must not inflate it, and the '>' lower-bound mark
