@@ -1000,7 +1000,14 @@ row (`darkest 03Z, luma 16` pushed it to row 2 at the live width). The verdict
 parenthetical opens with `living room luma only`, because
 the luma curve is one camera's, and it is said first: the pane keeps this line's
 first wrapped row only, so a scope clause at the end was cut before a reader
-ever saw it. It prints `timing UNKNOWN` when either hourly curve is missing, older
+ever saw it. The quietest hour is chosen only from buckets above floor luma
+(mean luma at least 20): a dim bucket still carries an activity number, but
+motion is unmeasurable there and the number sits at the sensor floor, so
+counting it crowned whichever night hour had the most dim rows (live: 04Z with
+101 of 161 rows dim, while the lit rows made 03Z quietest). When the crowned
+hour rests on fewer than 30 above-dim rows the line adds `only N above-dim rows
+there`: the median is thin evidence, not a rhythm. Dim buckets still count in
+the pooled row exposure. It prints `timing UNKNOWN` when either hourly curve is missing, older
 than 30 minutes, or has no hour in the window, and
 `UNKNOWN (renderer publishes a different window)` when a renderer marker carries
 a different sleep window — so no window is judged that nobody agreed on. The

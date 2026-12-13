@@ -45,6 +45,7 @@ DARK_LUMA = 4.0   # mirrors map_priors.DARK_LUMA / household_collector.BLIND_DAR
 ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismatch fails the check closed
 NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their curves about every 10 min
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
+NIGHT_MIN_QUIET_ROWS = 30    # same minimum as NIGHT_MIN_SAMPLES: fewer above-dim rows do not carry a median
 PHONE_FRESH_S = 900   # the household_phones limit (Redmi10 stream)
 PHONE_HISTORY_WINDOW_S = 7 * 24 * 3600   # the trailing window for the reliability line
 PHONE_OUTAGE_LONG_S = 3600   # an outage run longer than an hour is worth naming
@@ -1815,18 +1816,24 @@ def _luma_by_hour(daylight):
 
 
 def _activity_by_hour(activity):
-    """Median activity per UTC hour, pooled over every room the curve reports.
+    """Activity per UTC hour, pooled over every room the curve reports.
 
-    Returns (hours, sources, rows): sources[hour] is the set of rooms that contributed a
-    bucket, rows[hour] how many usable buckets each room wrote. A single-room hour is
-    named at the call site, because a quiet hour can then rest on the one room whose
-    camera happens to be reachable rather than on the whole apartment. The pooled median
-    weights every row equally, so a room that wrote more rows pulls the hour toward its
-    own activity; rows is what lets the call site say whose hour it is.
+    Returns (hours, sources, rows, counted): sources[hour] is the set of rooms that
+    contributed a bucket, rows[hour] how many buckets each room wrote, counted[hour] how
+    many of a hour's buckets the median rests on. A single-room hour is named at the call
+    site, because a quiet hour can then rest on the one room whose camera happens to be
+    reachable rather than on the whole apartment. The pooled median weights every row
+    equally, so a room that wrote more rows pulls the hour toward its own activity; rows
+    is what lets the call site say whose hour it is.
+
+    A bucket taken at floor luma (mean_luma below DIM_LUMA) still carries an activity
+    number, but motion is unmeasurable there and the number sits at the sensor floor, so
+    it is counted in rows (exposure) and left out of the median: otherwise the quietest
+    hour is whichever hour had the most dim rows.
     """
     rooms = activity.get("rooms") if isinstance(activity, dict) else None
     if not isinstance(rooms, dict):
-        return {}, {}, {}
+        return {}, {}, {}, {}
     by_hour, sources, rows = {}, {}, {}
     for room, info in rooms.items():
         buckets = info.get("buckets") if isinstance(info, dict) else None
@@ -1843,13 +1850,16 @@ def _activity_by_hour(activity):
             except ValueError:
                 continue
             if 0 <= hour <= 23:
-                by_hour.setdefault(hour, []).append(value)
                 sources.setdefault(hour, set()).add(room)
                 counts = rows.setdefault(hour, {})
                 counts[room] = counts.get(room, 0) + 1
+                luma = b.get("mean_luma")
+                if isinstance(luma, (int, float)) and luma < DIM_LUMA:
+                    continue
+                by_hour.setdefault(hour, []).append(value)
     return ({h: statistics.median(vals) for h, vals in by_hour.items()},
             {h: frozenset(rooms) for h, rooms in sources.items()},
-            rows)
+            rows, {h: len(vals) for h, vals in by_hour.items()})
 
 
 def _night_window_published(state):
@@ -1877,7 +1887,7 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
             or daylight_age > NIGHT_CURVE_MAX_AGE_S or activity_age > NIGHT_CURVE_MAX_AGE_S):
         return prefix + ": timing UNKNOWN (no fresh daylight and activity curve)"
     lumas = _luma_by_hour(daylight)
-    acts, act_rooms, act_rows = _activity_by_hour(activity)
+    acts, act_rooms, act_rows, act_counted = _activity_by_hour(activity)
     window = [h for h in range(24) if (h >= start or h < end) and h in lumas and h in acts]
     if not window:
         return prefix + ": timing UNKNOWN (no window hour in both curves)"
@@ -1902,6 +1912,11 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         quiet_rooms = act_rooms.get(quiet_h, ())
         quiet = "; %02dZ activity from %s only" % (quiet_h, next(iter(quiet_rooms))) \
             if len(quiet_rooms) == 1 else ""
+        # The median rests only on above-dim buckets; a handful of rows is thin evidence,
+        # not a rhythm, and the reader must not take the crowned hour as one.
+        quiet_n = act_counted.get(quiet_h, 0)
+        if quiet_n < NIGHT_MIN_QUIET_ROWS:
+            quiet += "; only %d above-dim rows there" % quiet_n
         # The pooled median weights every row equally, so the quietest hour can be the
         # room that wrote the most rows rather than the apartment's quiet. Live 04Z: 144
         # living-room rows against 15 bedroom ones, pooled median 0.0015 while the

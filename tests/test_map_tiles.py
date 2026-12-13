@@ -1262,7 +1262,7 @@ def test_night_prior_line_names_the_room_that_dominates_the_quiet_hour():
     activity["rooms"]["living room"]["buckets"].extend(
         {"utc": "03:%02dZ" % minute, "activity": 0.001} for minute in (20, 40, 50))
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "quietest 03Z activity 0.001 (pooled median; 80% of rows living room)" in line
+    assert "quietest 03Z activity 0.001; only 5 above-dim rows there (pooled median; 80% of rows living room)" in line
 
 
 def test_night_prior_exposure_is_silent_when_rows_are_balanced():
@@ -1286,16 +1286,58 @@ def test_night_prior_exposure_is_silent_for_a_one_room_hour():
     assert "pooled median" not in line
 
 
+def test_night_prior_quietest_hour_ignores_floor_luma_rows():
+    # Live 04Z had 101 of 161 rows at floor luma, all near zero, so it was crowned by dim
+    # share rather than quiet. A dark hour full of floor rows must not outrank a lit hour.
+    daylight, activity = _night_curves()
+    daylight["rooms"]["living room"]["hours"]["04"] = {"median_luma": 17.6, "samples": 400}
+    activity["rooms"]["living room"]["buckets"].extend([
+        {"utc": "04:%02dZ" % minute, "activity": 0.0001, "mean_luma": 8.0}
+        for minute in (0, 15, 30)])
+    activity["rooms"]["living room"]["buckets"].append(
+        {"utc": "04:45Z", "activity": 0.0500, "mean_luma": 60.0})
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "quietest 03Z activity 0.002" in line
+
+
+def test_night_prior_names_a_quiet_hour_resting_on_few_above_dim_rows():
+    # Few lit rows are not a rhythm: the crowned hour says how thin its evidence is.
+    daylight, activity = _night_curves()
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z activity from living room only; only 1 above-dim rows there" in line
+    # Enough lit rows at that hour and the thin clause goes away.
+    activity["rooms"]["living room"]["buckets"].extend(
+        {"utc": "03:%02dZ" % minute, "activity": 0.003}
+        for minute in range(mt.NIGHT_MIN_QUIET_ROWS - 1))
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "above-dim rows" not in line
+
+
 def test_activity_by_hour_counts_rows_per_room():
     # rows is the exposure evidence the night prior reads; a null activity row is not a row
     # of usable activity and must not be counted.
     _daylight, activity = _night_curves(bedroom_buckets=[
         {"utc": "03:15Z", "activity": 0.004}, {"utc": "03:45Z", "activity": None}])
-    acts, sources, rows = mt._activity_by_hour(activity)
+    acts, sources, rows, counted = mt._activity_by_hour(activity)
     assert sources[3] == frozenset({"living room", "bedroom"})
     assert rows[3] == {"living room": 1, "bedroom": 1}
     assert acts[3] == 0.003  # median of [0.002, 0.004]
-    assert mt._activity_by_hour(None) == ({}, {}, {})
+    assert counted[3] == 2
+    assert mt._activity_by_hour(None) == ({}, {}, {}, {})
+
+
+def test_activity_by_hour_leaves_floor_luma_rows_out_of_the_median():
+    # A floor-luma bucket still carries a number, but motion is unmeasurable there and the
+    # number sits at the sensor floor: counted as exposure, never as quiet evidence.
+    _daylight, activity = _night_curves()
+    activity["rooms"]["living room"]["buckets"].extend([
+        {"utc": "04:00Z", "activity": 0.0001, "mean_luma": 5.0},
+        {"utc": "04:15Z", "activity": 0.0001, "mean_luma": 6.0},
+        {"utc": "04:30Z", "activity": 0.0500, "mean_luma": 60.0}])
+    acts, _sources, rows, counted = mt._activity_by_hour(activity)
+    assert acts[4] == 0.05
+    assert counted[4] == 1
+    assert rows[4] == {"living room": 3}
 
 
 def test_night_prior_line_reports_dark_hour_outside_the_window():
