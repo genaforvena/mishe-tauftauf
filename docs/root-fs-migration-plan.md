@@ -70,6 +70,19 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   rather than an fstab line because `/mnt/mishe-scratch` itself is an fstab `nofail` mount,
   so the unit's `RequiresMountsFor` dependency is explicit.
 
+## Measured 2026-12-13 01:08Z: the destination copy is stale and the destination is nearly full
+
+- The November bulk pass left ~43 G at `/mnt/mishe-scratch/home-mesh-home/mishe-tauftauf`
+  (its newest real mtimes are 2026-11-26, with unrelated future-dated test fixtures inside).
+  Nothing reads it: no unit file, fstab line or open file names that path. It is a
+  resumable `rsync -aHx SRC/ DST/` base, not a live tree, and the final delta pass still
+  has to close a month of churn under the step-2 quiesce.
+- The move is ~101 G now (`du -sh`: checkout 40 G, `.omp` 34 G, `.codex` 27 G), and
+  `/mnt/mishe-scratch` has only 17 G free of 234 G (93 % used). Re-running the bulk pass as
+  written cannot fit; the destination's other tenants (the cargo target dir and this stale
+  copy) must be measured and reclaimed first. A partial rsync is safe (writes go to the
+  destination, the source is untouched) but it will not finish until that headroom exists.
+
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
 - Six `nice-19 cargo build --release` jobs from release `16df940c` started at
