@@ -505,6 +505,13 @@ prospectively. The 20:46Z re-run (518 decided rows over 439 paths) found the sam
 candidates, all excluded, 0 without refusals or conflicts; its replay line reads 162
 escalations now settled by today's rules (26 of 159 scored followed), 253 still residual,
 and 75 of 101 mind-paired rows agreeing with the offer.
+The 2026-12-13T01:11Z re-run on the 3,593-row ledger (530 decided rows over 444 paths) found
+the same four candidates, all excluded for the same reasons, 0 without refusals or conflicts.
+Its replay line reads 162 escalations now settled by today's rules (26 of 159 scored followed),
+260 still residual, and 75 of 101 mind-paired rows agreeing with the offer. No path rule was
+added: the eight commits classified in that pass were all decided by existing rules or the
+model at 0.74-0.85, with no new escalation (artifact
+`SITE_HOME/artifacts/commit-risk-score7-20261213.txt`).
 Lowering the vote threshold does not help either: of the 15 uncovered paths whose first two
 votes agreed, the third vote agreed only 9 times (0.60), the same rate as any two-vote
 prefix, so a two-vote shortcut buys no more confidence.
