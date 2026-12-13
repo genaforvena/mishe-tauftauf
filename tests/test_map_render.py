@@ -83,6 +83,26 @@ def test_clock_skew_bucket_is_not_described_as_negative_age(tmp_path):
     assert "-1 min old" not in evidence
 
 
+def test_floor_luma_bucket_is_marked_dim_not_still(tmp_path):
+    # At the sensor floor a low activity number is unmeasurable motion, not a still room:
+    # the state says so and the svg footer carries the caveat beside the activity number.
+    now = _now()
+    site = _site(tmp_path, _activity({"living room": [_bucket(now - datetime.timedelta(minutes=5), 0.001, luma=16.9)]}))
+    state, svg = _render(site)
+    living = state["room_activity"]["living_room"]
+    assert living["dim"] is True
+    assert "mean luma 17 below 20" in living["reason"]
+    assert "dim: motion unmeasurable at this luma" in svg
+
+
+def test_lit_bucket_is_not_marked_dim(tmp_path):
+    now = _now()
+    site = _site(tmp_path, _activity({"living room": [_bucket(now - datetime.timedelta(minutes=5), 0.02, luma=70.0)]}))
+    state, svg = _render(site)
+    assert "dim" not in state["room_activity"]["living_room"]
+    assert "dim: motion unmeasurable" not in svg
+
+
 def test_previous_day_bucket_is_historical_not_busiest_now(tmp_path):
     now = _now()
     yesterday = now - datetime.timedelta(days=1)

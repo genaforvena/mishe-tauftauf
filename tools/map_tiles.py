@@ -1151,8 +1151,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         if verdict is None:
             verdict = "" if age is None else (
                 " (fresh)" if age <= ACTIVITY_FRESH_S else " (stale)")
-        act_lines.append("activity %-7s [%s] %s%s" % (
-            "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict))
+        dim = " dim, motion unmeasurable" if a.get("dim") is True else ""
+        act_lines.append("activity %-7s [%s] %s%s%s" % (
+            "living" if rid == "living_room" else "bedroom", _bar(frac), _age_text(age), verdict, dim))
     m["status"].extend(act_lines)
     frame_age = _frame_age(act, now)
     room_ages = _room_frame_age(act, now)

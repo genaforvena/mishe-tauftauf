@@ -59,6 +59,9 @@ ROUTER_STATION = ""  # SITE/senses/map/router-station-redmi10.jsonl, set by conf
 RSSI_MOTION = ""  # SITE/senses/map/rssi-motion-router-station.json, set by configure()
 NOW = datetime.datetime.now(datetime.timezone.utc)
 ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket older than this is historical
+DIM_LUMA = 20.0  # below this mean luma a frame cannot show motion (sensor floor): the activity
+                 # number is then a floor reading, not evidence the room is still. Same floor
+                 # household_activity uses to refuse dim frames as quiet evidence.
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
 
 
@@ -211,7 +214,15 @@ def room_activity():
             if state == "historical":
                 reasons.append("newest usable bucket %d min old" % round(age / 60))
             entry = {"last_usable_utc": when.isoformat(timespec="seconds"),
-                     "activity": last["activity"], "mean_luma": last["mean_luma"], "age_s": round(age, 1)}
+                     "activity": last["activity"],
+                     "mean_luma": last["mean_luma"] if isinstance(last.get("mean_luma"), (int, float)) else None,
+                     "age_s": round(age, 1)}
+            if isinstance(entry["mean_luma"], (int, float)) and entry["mean_luma"] < DIM_LUMA:
+                # At the sensor floor motion is unmeasurable, not absent: the activity number is
+                # then a floor reading and must not read as "the room is still".
+                entry["dim"] = True
+                reasons.append("mean luma %.0f below %.0f: motion unmeasurable, activity is a floor reading"
+                               % (entry["mean_luma"], DIM_LUMA))
         else:
             state = "UNKNOWN"
             reasons.append("no dated usable bucket")
@@ -722,7 +733,8 @@ def activity_footer(activity):
         state = act.get("state", "UNKNOWN")
         name = ROOM_LABEL[room]
         if state == "current":
-            parts.append("%s activity %.3f (%s)" % (name, act["activity"], act["last_usable_utc"]))
+            dim = ", dim: motion unmeasurable at this luma" if act.get("dim") is True else ""
+            parts.append("%s activity %.3f (%s%s)" % (name, act["activity"], act["last_usable_utc"], dim))
         elif state == "historical":
             cause = act.get("cause") or ""
             gap = " (%s)" % cause if cause else ""
