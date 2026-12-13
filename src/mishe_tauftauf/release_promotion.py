@@ -149,7 +149,10 @@ def bind_reviewed_source(source, record):
 
 
 CHECK_TIMEOUT_S = 1500
-"""The delivery check is the whole suite on the release tree (about 8 minutes)."""
+"""The delivery check is the whole suite on the release tree: 1,078 promotion records to
+2026-12-13 measure a median of 578 s, p99 994 s, and a 1,500 s maximum twice hit (dfb9f0be,
+2026-12-12, under host load). The timeout is the hang net, not a target; raise it only with a
+new measurement of the tail."""
 OBSERVE_TIMEOUT_S = wall_patch.OBSERVE_TIMEOUT_S
 """The observe probe composes two bounded drains, a re-arm and fixed checks (pin_observation.observe).
 The observer now enforces wall_patch.OBSERVE_BUDGET_S with one end-to-end deadline; this kill is only
