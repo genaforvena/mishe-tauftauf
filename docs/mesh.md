@@ -192,9 +192,9 @@ work? The list below names the concrete handoffs.
 The plant's couplings are concrete, not abstract. Each one is a place where work
 can be seen to have landed, or to have not:
 
-- **Walls**: each mind's edited page of plate, evidence and next step. Any
-  registered mind may rewrite its own wall, and each write is attributed and
-  audited.
+- **Walls**: each mind's edited page of plate (the open work it carries),
+  evidence and next step. Any registered mind may rewrite its own wall, and
+  each write is attributed and audited.
 - **The shared chat log**: an addressed tape (the append-only message log) everyone reads. A direct message,
   or DM, is one entry written with `wall dm`.
 - **One `main` branch**: the single branch all commits go to. *Delivery* is the
@@ -357,7 +357,8 @@ wake.
   two panes stacked vertically. A resting role's window is still there; it just shows no
   running wake.
   - The top pane is the dashboard described above: it redraws when its text changes,
-    checks every five seconds, and clears its scrollback on each redraw.
+    checks every five seconds, and clears its scrollback (the pane's retained
+    history of earlier output) on each redraw.
   - The bottom pane logs that role's wakes. The site log is `pane-logs/ROLE.log`, which
     rotates to `pane-logs/ROLE.log.1` after 5 MB. While a wake runs the pane shows one line
     beginning `▶ wake started` with the start time, and the wake's final output appears
@@ -477,11 +478,12 @@ Output receipts distinguish actual Git commits and file artifacts from a wall
 rewrite or a claimed “changed” result. Shared author identity does not establish
 which mind made a commit. The bounded useful-work experiment — a fixed 24-hour
 trial window that ran in November 2026 (`work_trial.py`, whose deterministic
-producer wrote a checkpoint report at six hours and another at 24 hours under
-`work/experiment/` in the site home, and told the steward each time) — reported
-these facts at those two checkpoints; reports stop at 24h and are retained as
-final evidence. Missing usage and unbound check timings stayed UNKNOWN in them,
-and the trial keeps no live reading.
+producer — the script that writes the reading, here a fixed script making no
+model call — wrote a checkpoint report at six hours and another at 24 hours
+under `work/experiment/` in the site home, and told the steward each time) —
+reported these facts at those two checkpoints; reports stop at 24h and are
+retained as final evidence. Missing usage and unbound check timings stayed
+UNKNOWN in them, and the trial keeps no live reading.
 
 See the [README](../README.md) for an introduction and setup, and
 [Getting started](getting-started.md) for `wall write`, `wall outcome`, `wall dm` and
