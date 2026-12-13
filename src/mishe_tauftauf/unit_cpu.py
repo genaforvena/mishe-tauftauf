@@ -16,7 +16,12 @@ several cores of slice load an unbracketed root sampled first would systematical
 disagree with the unit sum by the CPU burned during the listing (measured 2026-12-13:
 live paired trials, mean |gap| 4.6% unbracketed vs 0.9% bracketed).
 
-Observation only. It reads two snapshots ``sample_seconds`` apart and changes nothing.
+The window is accumulated over ``SUB_WINDOWS`` bracketed sub-windows (2026-12-13 live
+paired trials: current 2-snapshot drifted 2/8 and 1/4 with gaps to 38%; 5 sub-windows
+gave |gap| 1.0-1.6%, 10 sub-windows 0/8 drift). Short-lived producers born and dead
+inside a full 1 s window escape both snapshots; sub-windows catch them while alive.
+
+Observation only. It reads snapshots across ``sample_seconds`` and changes nothing.
 """
 from __future__ import annotations
 
@@ -32,7 +37,7 @@ SENSE_ID = "sense.proc.unit-cpu"
 RECONCILE_TOLERANCE = 0.05
 TOP_UNITS = 8
 SAMPLE_SECONDS = 1.0
-
+SUB_WINDOWS = 5
 
 def _usage(path: Path) -> int | None:
     counters = parse_cpu_stat(read_cpu_stat_file(path / "cpu.stat"), ("usage_usec",))
@@ -70,41 +75,51 @@ def _unknown(reason: str) -> dict:
             "sample": f"{SLICE} unit cpu unknown: {reason}; not measured, not calm"}
 
 
-def unit_cpu_verdict(before: tuple[int, dict[str, int]],
-                     after: tuple[int, dict[str, int]],
+def unit_cpu_verdict(snapshots: list[tuple[int, dict[str, int]]],
                      span_seconds: float) -> dict:
-    """Per-unit CPU over the window, reconciled against the slice root. Pure: no reads."""
-    if span_seconds <= 0:
-        return _unknown("non-positive sample window")
-    (root0, units0), (root1, units1) = before, after
-    root_delta = root1 - root0
-    if root_delta < 0:
-        return _unknown("slice counter went backwards (slice recreated)")
-    span_usec = span_seconds * 1e6
-    rows: list[tuple[str, int]] = []
-    for name, later in units1.items():
-        # A unit absent from the baseline was born inside the window, so its whole usage is in-window.
-        earlier = units0.get(name, 0)
-        if later < earlier:
-            continue  # a recycled name: its counter is not this unit's delta
-        rows.append((name, later - earlier))
+    """Per-unit CPU over the window, reconciled against the slice root. Pure: no reads.
+
+    ``snapshots`` are bracketed snapshots in time order. Deltas accumulate over
+    consecutive pairs: a unit born and dead inside one sub-window still escapes,
+    but one that died after being seen contributes its deltas up to its last
+    sighting, and its name is listed in ``exited_in_window``.
+    """
+    if span_seconds <= 0 or len(snapshots) < 2:
+        return _unknown("non-positive sample window" if span_seconds <= 0 else "too few snapshots")
+    root_delta = 0
+    per_unit: dict[str, int] = {}
+    exited: set[str] = set()
+    for (root0, units0), (root1, units1) in zip(snapshots, snapshots[1:]):
+        step = root1 - root0
+        if step < 0:
+            return _unknown("slice counter went backwards (slice recreated)")
+        root_delta += step
+        for name, later in units1.items():
+            # A unit absent from the sub-window baseline was born inside it, so its whole usage is in-window.
+            earlier = units0.get(name, 0)
+            if later < earlier:
+                continue  # a recycled name: its counter is not this unit's delta
+            per_unit[name] = per_unit.get(name, 0) + (later - earlier)
+        exited.update(name for name in units0 if name not in units1)
+    rows = sorted(per_unit.items(), key=lambda row: -row[1])
     unit_sum = sum(delta for _, delta in rows)
-    exited = sorted(name for name in units0 if name not in units1)
+    exited_sorted = sorted(exited)
     if root_delta == 0:
         gap = 0.0 if unit_sum == 0 else 1.0
     else:
         gap = abs(root_delta - unit_sum) / root_delta
+    span_usec = span_seconds * 1e6
     rate = lambda usec: round(100.0 * usec / span_usec, 1)  # noqa: E731 - % of one core
-    top = sorted(rows, key=lambda row: -row[1])[:TOP_UNITS]
+    top = rows[:TOP_UNITS]
     units_text = " ".join(f"{name}={rate(delta)}%" for name, delta in top) or "none"
     head = (f"{SLICE} root={rate(root_delta)}% of one core units={rate(unit_sum)}% "
             f"reconcile-gap={round(100 * gap, 1)}% tolerance={round(100 * RECONCILE_TOLERANCE)}% "
-            f"window={round(span_seconds, 2)}s exited-in-window={len(exited)}")
+            f"window={round(span_seconds, 2)}s exited-in-window={len(exited_sorted)}")
     reading = {"id": SENSE_ID, "kind": "read",
                "window_seconds": round(span_seconds, 3),
                "root_usec": root_delta, "unit_sum_usec": unit_sum,
                "reconcile_gap": round(gap, 4),
-               "exited_in_window": exited,
+               "exited_in_window": exited_sorted,
                "units": [{"unit": name, "usec": delta, "rate": rate(delta)} for name, delta in top]}
     if gap <= RECONCILE_TOLERANCE:
         reading["state"] = "verified"
@@ -118,15 +133,18 @@ def unit_cpu_verdict(before: tuple[int, dict[str, int]],
 
 def read_unit_cpu(cgroup_root: Path | None = None,
                   sample_seconds: float = SAMPLE_SECONDS) -> dict:
-    """One ``sense.proc.unit-cpu`` reading: two snapshots of the plants slice, reconciled."""
+    """One reading: SUB_WINDOWS bracketed snapshots across the window, reconciled."""
     slice_path = (cgroup_root or default_cgroup_root()) / SLICE
-    before = _snapshot(slice_path)
-    if before is None:
+    first = _snapshot(slice_path)
+    if first is None:
         return _unknown("slice cpu.stat unreadable")
+    snapshots = [first]
     started = time.monotonic()
-    time.sleep(sample_seconds)
+    for _index in range(SUB_WINDOWS):
+        time.sleep(sample_seconds / SUB_WINDOWS)
+        snap = _snapshot(slice_path)
+        if snap is None:
+            return _unknown("slice cpu.stat unreadable at later sample")
+        snapshots.append(snap)
     span = time.monotonic() - started
-    after = _snapshot(slice_path)
-    if after is None:
-        return _unknown("slice cpu.stat unreadable at second sample")
-    return unit_cpu_verdict(before, after, span)
+    return unit_cpu_verdict(snapshots, span)

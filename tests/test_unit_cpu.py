@@ -15,14 +15,14 @@ def test_verdict_attributes_units_and_reconciles_within_tolerance() -> None:
     before = (1_000_000, {"a.service": 100_000, "b.scope": 200_000})
     after = (2_000_000, {"a.service": 600_000, "b.scope": 380_000})
     # Root delta 1.0 s over a 1.0 s window is 100% of one core; units sum to 0.68 s, a 32% gap.
-    reading = unit_cpu.unit_cpu_verdict(before, after, 1.0)
+    reading = unit_cpu.unit_cpu_verdict([before, after], 1.0)
     assert reading["state"] == "drift"
     assert reading["unit_sum_usec"] == 680_000
     assert reading["root_usec"] == 1_000_000
 
     # Unit deltas 500 ms + 490 ms = 990 ms against a 1000 ms root delta: a 1% gap, within tolerance.
     ok_after = (2_000_000, {"a.service": 600_000, "b.scope": 690_000})
-    reading = unit_cpu.unit_cpu_verdict(before, ok_after, 1.0)
+    reading = unit_cpu.unit_cpu_verdict([before, ok_after], 1.0)
     assert reading["state"] == "verified"
     assert round(reading["reconcile_gap"], 3) == 0.01
     assert reading["units"][0] == {"unit": "a.service", "usec": 500_000, "rate": 50.0}
@@ -33,7 +33,7 @@ def test_unit_born_in_window_is_attributed_in_full_and_exited_unit_is_named() ->
     before = (0, {"gone.scope": 50_000, "steady.service": 0})
     # The slice counter also holds the 50 ms the exited scope used, so it reads 550 ms.
     after = (550_000, {"steady.service": 400_000, "new.scope": 100_000})
-    reading = unit_cpu.unit_cpu_verdict(before, after, 0.55)
+    reading = unit_cpu.unit_cpu_verdict([before, after], 0.55)
     assert {row["unit"]: row["usec"] for row in reading["units"]} == {"steady.service": 400_000,
                                                                        "new.scope": 100_000}
     assert reading["exited_in_window"] == ["gone.scope"]
@@ -45,20 +45,35 @@ def test_unit_born_in_window_is_attributed_in_full_and_exited_unit_is_named() ->
 def test_recycled_name_with_a_lower_counter_is_not_counted() -> None:
     before = (0, {"x.scope": 900_000})
     after = (100_000, {"x.scope": 10_000})
-    reading = unit_cpu.unit_cpu_verdict(before, after, 0.1)
+    reading = unit_cpu.unit_cpu_verdict([before, after], 0.1)
     assert reading["unit_sum_usec"] == 0
     assert reading["units"] == []
 
 
 def test_zero_root_delta_with_zero_units_is_idle_and_verified() -> None:
-    reading = unit_cpu.unit_cpu_verdict((5, {"a.service": 1}), (5, {"a.service": 1}), 1.0)
+    reading = unit_cpu.unit_cpu_verdict([(5, {"a.service": 1}), (5, {"a.service": 1})], 1.0)
     assert reading["state"] == "verified"
     assert reading["reconcile_gap"] == 0.0
 
 
 def test_backwards_root_counter_and_bad_window_are_unknown() -> None:
-    assert unit_cpu.unit_cpu_verdict((10, {}), (5, {}), 1.0)["state"] == "unknown"
-    assert unit_cpu.unit_cpu_verdict((0, {}), (0, {}), 0.0)["state"] == "unknown"
+    assert unit_cpu.unit_cpu_verdict([(10, {}), (5, {})], 1.0)["state"] == "unknown"
+    assert unit_cpu.unit_cpu_verdict([(0, {}), (0, {})], 0.0)["state"] == "unknown"
+
+
+def test_transient_unit_seen_in_middle_snapshot_is_attributed() -> None:
+    # A unit born after the first snapshot and gone by the last, but present across a
+    # middle sub-window boundary, contributes both sub-window deltas. A 2-snapshot
+    # verdict would miss it entirely and drift.
+    reading = unit_cpu.unit_cpu_verdict([
+        (0, {}),
+        (200_000, {"short.service": 200_000}),
+        (400_000, {"short.service": 400_000}),
+        (600_000, {"a.service": 200_000}),
+    ], 0.6)
+    assert reading["state"] == "verified"
+    assert reading["unit_sum_usec"] == 600_000
+    assert reading["exited_in_window"] == ["short.service"]
 
 
 def test_read_unit_cpu_samples_a_fake_slice_across_the_window(tmp_path: Path) -> None:
