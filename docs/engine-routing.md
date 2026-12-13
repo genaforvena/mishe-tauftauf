@@ -11,11 +11,13 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 candidate and cools off one that times out before yielding, stalls silently, or ends without a
 yield (the wake's recorded hand-back, written by `mishe yield`). If the engine times out after the
 wake has written its yield receipt, the wake still settles as yielded and the candidate is not
-cooled. The first timeout without a yield cools the candidate for that role only. An exit without a
+cooled. The first timeout without a yield cools the candidate for that role only, unless the
+engine never produced output: a silent stall (a childless engine silent for 600 seconds before
+its soft deadline) or a first-output cut (no output at the first-output bound) cools the
+candidate for every role on the first occurrence, because nothing about the role was exercised.
+An exit without a
 yield cools it for every role from the first occurrence. A repeat of either failure doubles
-the wait and cools the candidate for every role, up to four base windows. A
-silent stall (a childless engine silent for 600 seconds before its soft deadline)
-cools the candidate for every role on the first occurrence. An `omp` candidate
+the wait and cools the candidate for every role, up to four base windows. An `omp` candidate
 waits 120 seconds for the model's first provider event before the run is cut;
 every OMP model gets that same window. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written

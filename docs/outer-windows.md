@@ -279,8 +279,10 @@ For each candidate the message also carries the router's latest recorded recover
 ledger has it: the cool-off scope (`role`, `all` roles or `account`), duration in seconds and repeat
 count. Read the scope rather than inferring it from the cause: a role-only cool leaves that candidate
 selectable by another role, while an all-role cool holds it for everyone. A first timeout of a wake
-whose engine stayed alive until the deadline is recorded `role`; a repeat, and an exit without a
-yield, cool the candidate for every role, with the wait doubled on repeats up to four windows.
+whose engine stayed alive and produced output is recorded `role`; a first-output cut (no output at
+the bound) or a silent stall is recorded `all` from the first occurrence, and a repeat, and an exit
+without a yield, also cool the candidate for every role, with the wait doubled on repeats up to
+four windows.
 A no-yield outcome now records `scope: "all"` (the router cools the key globally), along with the
 duration and repeat count; the cooled key is in `SITE_HOME/engine/routing-state.json`.
 The note describes what the router recorded, not proof that the model is healthy when the wait ends.
@@ -289,7 +291,8 @@ Beside that note each candidate also carries its losses over 24 h when there was
 `14 loss(es) in 24 h across 8 role(s), 8 at the first-output bound`. The router's repeat count is
 one candidate's consecutive failures and a successful yield clears it, so on 2026-12-13 the
 muse-ember free candidate showed `repeat 1` on every row while it had lost 8 first-output wakes
-across 7 roles in a day, each cooled for that role only. The longer count is read from the same
+across 7 roles in a day, each cooled for that role only then (since 2026-12-13 a first-output cut
+cools globally on the first occurrence). The longer count is read from the same
 ledger rows with the same loss test as the two-hour window; it adds context and does not change
 the RED decision.
 
