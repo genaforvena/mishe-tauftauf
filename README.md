@@ -126,12 +126,19 @@ export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 mishe init                                          # creates the site: the ignored directory of local state
 tools/install-rust-binaries.sh                      # builds the Rust components into $MISHE_SEED_HOME/bin (tape, records, ...)
 mishe hold on --reason "first install"              # no model is called while the hold is on
-mishe sync --repo "$PWD" --pythonpath "$PWD/src"    # installs the systemd units
-mishe doctor --repo "$PWD" --pythonpath "$PWD/src"  # checks they match what was generated (same flags as sync above)
+mishe sync --repo "$PWD" --pythonpath "$PWD/src" \
+  --unit-dir "$MISHE_SEED_HOME/units" --prefix mishe-demo --claim-prefix \
+  --no-systemctl --no-slices                    # render units without changing the host systemd manager
+mishe doctor --repo "$PWD" --pythonpath "$PWD/src" \
+  --unit-dir "$MISHE_SEED_HOME/units" --prefix mishe-demo --no-slices
 ```
 
-The hold keeps the plant paused while you set up. Waking agents run with your account's access and
-can change the checkout, so use a repository and account you intend them to work in.
+This quick start keeps generated units under the site and does not install or activate them in
+your user systemd manager. For a live install, including the separate prefix and unit directory
+needed when another plant already uses that manager, follow
+[Getting started](docs/getting-started.md#4-install-the-triggers--held). Waking agents run with
+your account's access and can change the checkout, so use a repository and account you intend them
+to work in.
 [Getting started](docs/getting-started.md) covers releasing the hold with `mishe hold off` and
 watching the first wake. To stop model calls again, run `mishe hold on --reason "stopping"`.
 

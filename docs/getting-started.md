@@ -164,6 +164,24 @@ A site can instead list ordered *candidates* (one engine and account pair each) 
 A *hold* is a site-wide stop: while it stands no model is called and owed wakes wait,
 though the installed units stay in place. `mishe hold off` (step 5) releases it.
 
+The command below uses the default prefix (`mishe`) and the default user unit
+directory. It is for the only Mishe plant using that manager. If another plant
+already uses it, give this plant its own `--prefix` and `--unit-dir` before the
+first sync, and add `--claim-prefix` because the new prefix has no units to
+identify its owner. For example, replace the unit directory and prefix below
+with this plant's own values, and use the same two values for `doctor`:
+
+```sh
+mishe sync --repo "$PWD" --pythonpath "$PWD/src" \
+  --unit-dir "$SECOND_PLANT_UNIT_DIR" --prefix mishe-second --claim-prefix
+mishe doctor --repo "$PWD" --pythonpath "$PWD/src" \
+  --unit-dir "$SECOND_PLANT_UNIT_DIR" --prefix mishe-second
+```
+
+The chosen unit directory must be one your user systemd manager loads. A
+`sync` that reuses a prefix already bound to another site is refused before it
+writes units.
+
 ```sh
 mishe hold on --reason "first install"
 mishe sync --repo "$PWD" --pythonpath "$PWD/src"
