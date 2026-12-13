@@ -3315,3 +3315,29 @@ re-ran the differential clean (`cases=1112228 mismatches=0`);
 this-host default; on a host without that mount a bare build there would
 fail loudly rather than silently recreate the in-tree dir — the sanctioned
 scripts' own fallback chain is unaffected.
+
+### 10.165 Review fix: `final_answer` no longer truncates assistant prose at an `UNKNOWN` line (2026-12-13)
+
+The release review of dc356d209 (verdict `suspicious`, state `action-needed`)
+named a defect in `plant_view_boundary.final_answer`: genome commit 97a77cbbb
+(bundled into that release) made it break on any line starting `UNKNOWN`, so a
+multiline assistant answer containing `UNKNOWN: probe unavailable` lost the
+failure line's continuation and the next action (`Retry tomorrow`). Reproduced
+before the fix: `final_answer` returned only `Summary:`.
+
+Fix: the three UNKNOWN checks in `final_answer` (no-assistant fault scan, tail
+break, prior-block break) now match only the renderer's two generated fault
+shapes via `_is_unknown_fault` — `UNKNOWN event …` and `UNKNOWN stream
+record: …`. The mind's own `UNKNOWN:` prose is kept; a generated fault line
+still ends the answer, so the corrupt-record case that motivated 97a77cbbb
+(257 KB agent_end line flooding the pane) stays excluded. No revert of
+dc356d209: that commit is the cargo target-dir fix (10.164) and shares no
+files with the defect.
+
+Check: new `test_final_answer_keeps_assistant_prose_after_an_unknown_line`
+(reviewer counterexample end-to-end through `stream_text`, plus generated-fault
+exclusion); `tests/test_plant_view.py` 82 passed on HEAD `PYTHONPATH=src`;
+`tools/check_parsing.py` PASS (no new parsing outside boundaries). The
+reviewer's remaining sites (`RENDERER_LINES`/`machine_syntax` bare `UNKNOWN`)
+classify rendered pane lines, not assistant blocks, and already exempt
+UNKNOWN lines as deliberate evidence — unchanged.

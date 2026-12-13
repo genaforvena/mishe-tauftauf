@@ -164,6 +164,25 @@ def test_unknown_raw_excerpt_is_bounded_but_knowledge_of_type_survives():
     assert '"type":"agent_end"' in out
     assert len(out) < 1000
 
+def test_final_answer_keeps_assistant_prose_after_an_unknown_line():
+    # Review of release dc356d209 (defect in 97a77cbbb): final_answer broke on
+    # ANY line starting UNKNOWN, so a multiline assistant answer containing
+    # 'UNKNOWN: probe unavailable' lost everything after it. Only the
+    # renderer's generated fault shapes ('UNKNOWN event …', 'UNKNOWN stream
+    # record: …') end an answer; the mind's own UNKNOWN prose does not.
+    from mishe_tauftauf.plant_view_boundary import final_answer, stream_text
+    body = '\n'.join([
+        json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "Summary:\nUNKNOWN: probe unavailable\nRetry tomorrow"}]}}),
+        json.dumps({"type": "turn.completed"}),
+    ]) + '\n'
+    answer = final_answer(stream_text(body))
+    assert 'UNKNOWN: probe unavailable' in answer
+    assert 'Retry tomorrow' in answer
+    # A generated fault line still ends the answer (the corrupt-record case).
+    faulted = '[assistant] Real final words.\nUNKNOWN stream record: bad; raw: {"type":"agent_end"}'
+    assert 'agent_end' not in final_answer(faulted)
+    assert 'Real final words' in final_answer(faulted)
+
 
 def test_not_yet_dispatched_role_has_explanatory_unknown_read_only_view(tmp_path):
     (tmp_path / 'dispatch').mkdir()

@@ -327,6 +327,19 @@ def progress_text(path: Path) -> str:
     return '\n'.join(out) or '[waiting for stream events]'
 
 
+def _is_unknown_fault(line: str) -> bool:
+    """A renderer-generated UNKNOWN fault line, as opposed to an assistant's own prose.
+
+    `stream_text` emits exactly two fault shapes: 'UNKNOWN event <kind>; raw: …'
+    for an unrecognised event type and 'UNKNOWN stream record: …; raw: …' for a
+    record that fails to parse. An assistant message may legitimately contain a
+    line beginning 'UNKNOWN' ('UNKNOWN: probe unavailable'); breaking there
+    would silently drop the rest of its answer. `output_view`'s own 'UNKNOWN:'
+    prefix lines are added after `final_answer` runs, so they never reach here.
+    """
+    return line.startswith(('UNKNOWN event ', 'UNKNOWN stream record:'))
+
+
 def final_answer(text: str) -> str:
     """A finished OMP wake as a Claude wake reads: the last assistant message, with a count of the tool calls behind it.
 
@@ -336,14 +349,14 @@ def final_answer(text: str) -> str:
     calls = sum(1 for ln in lines if ln.startswith('[tool ') and not ln.startswith(('[tool output]', '[tool error]')))
     if not starts:
         # A wake that ended without a final message (a provider error, a kill): the failure lines, not the whole stream.
-        faults = [ln for ln in lines if ln.startswith(('[provider', '[assistant error', 'UNKNOWN'))]
+        faults = [ln for ln in lines if ln.startswith(('[provider', '[assistant error')) or _is_unknown_fault(ln)]
         return (f'({calls} tool calls; the wake ended without a final message)\n' + '\n'.join(faults[-5:])).rstrip()
     tail = []
     finished = any(ln.startswith('[agent_end]') for ln in lines[starts[-1]:])
     for ln in lines[starts[-1]:]:
         # The closing message ends at the next tool call, tool output or fault line: a wake killed mid-work
         # (timeout) has no [agent_end], and everything after its last words is tool output, not an answer.
-        if ln.startswith(('[agent_end]', '[tool ', '[provider', '[assistant error', 'UNKNOWN')):
+        if ln.startswith(('[agent_end]', '[tool ', '[provider', '[assistant error')) or _is_unknown_fault(ln):
             break
         tail.append(ln)
     answer = '\n'.join(tail).replace('[assistant] ', '', 1)
@@ -353,7 +366,7 @@ def final_answer(text: str) -> str:
         for i in starts[-3:-1]:
             block = []
             for ln in lines[i:]:
-                if ln.startswith('UNKNOWN'):
+                if _is_unknown_fault(ln):
                     break
                 if ln.startswith('[') and not ln.startswith('[assistant] ') and block:
                     break
