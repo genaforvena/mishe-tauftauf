@@ -3217,3 +3217,47 @@ observation on a frozen tape copy (283,696,297 bytes) with the previous
 (one sha256), user CPU 0.80-0.92 s against 1.03-1.18 s, wall 1.20-1.37 s
 against 1.45-1.65 s, RSS unchanged (~44 MB). The live role read through the
 installed binaries then returned 2,171 entries in 0.015-0.023 CPU-s.
+
+### 10.162 The wanted-set scan costs 0.09 s of a 1.0 s warm pass; the stat cannot be skipped (2026-12-13)
+
+Priced on the 10.161 exact-input snapshot
+(`/mnt/mishe-scratch/rust-plan-verify-20261213`), verify-only (the shape
+`mishe-role-view` runs, `Pass::open(home, false)`; no live `--payloads`
+caller exists outside tests):
+
+- Warm verify-only, 3 runs: wall 1.01-1.06 s, user 0.62-0.63 s, sys
+  0.38-0.40 s, RSS 44 MB; output sha256 identical to the 10.161 A/B
+  (`30e95e01...`). First run after the reflink copy was cold (1.68 s /
+  sys 0.62), excluded.
+- Store scan isolated: a tiny prefix input (first record-bearing entry)
+  against the real store costs wall 0.12-0.14 s, user 0.09 s, sys
+  0.02-0.04 s, RSS 44 MB — the scan runs on the first lookup regardless
+  of input size, so the wanted-set load is ~0.09 s fixed, not the
+  0.77-0.83 s the pre-covering-index measurement (CONTRACT.md) recorded.
+- Per-reference remainder: user ~0.53 s, sys ~0.34 s scales with input
+  (200k-line prefix: user 0.11-0.13, sys 0.06, same fixed 0.09 inside).
+  The sys share is the 198,472 `newfstatat` calls (strace 10.161:
+  87.75% of syscall time). Duplicate digests are 28,870 extra references
+  over 169,602 distinct (198,472 refs, longest chain 1,398), so a
+  per-pass identity cache could at most remove ~15% of the stats.
+
+Decision: no cut this wake. The stat cannot be skipped or cached across
+references without weakening the contract (CONTRACT.md:154-156: a repeat
+reference is checked against the file's current identity so a mid-pass
+rewrite is re-verified, not served). A within-pass identity cache keyed
+on `(digest, identity)` would still need the stat to know the identity
+did not change. The wanted-set scan (0.09 s) is not worth reworking
+against 0.53 s processing + 0.34 s stat sys.
+
+Also priced incidentally: `--payloads` on the full snapshot is a
+different regime — first run wall 44.24 s, user 10.69 s, sys 6.62 s
+(per-hit blob read + zlib decode; output ~1.5 GB). It has no live caller
+outside tests (`feed.py` payloads sinks are test-only), so it is not the
+hot path; if a payloads consumer appears, that cost needs its own seam.
+
+What would change my mind: a warm verify-only wall outside the
+1.0-1.1 s band, or a payloads sink wired to a live consumer at full-tape
+scale. Next seam candidate if a bounded change is wanted: none in this
+pass — the remaining costs are the stat (contract-pinned) and flat
+per-entry processing; look elsewhere (role-view fold, tape framing)
+with a fresh profile.
