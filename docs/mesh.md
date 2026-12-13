@@ -353,15 +353,18 @@ the session's own window list. A resting role still has its window; it simply sh
 wake.
 
 - **Role windows.** Each active or resting role has a window named after the role, with
-  two panes stacked vertically. The top pane is the dashboard described above: it redraws
-  when its text changes, checks every five seconds, and clears its scrollback on each
-  redraw. The bottom pane logs that role's wakes. Each wake's final
-  output appears once, when the wake ends. While a wake runs, the pane shows one line
-  beginning `▶ wake started`, with the start time after it, and the output
-  follows when the wake ends. The site log is `pane-logs/ROLE.log` and rotates to
-  `pane-logs/ROLE.log.1` after 5 MB. The dashboard from `mishe pain read ROLE
-  --launcher dashboard` reports the current dispatch; `Dispatch UNKNOWN` does not say that
-  the role never ran. For a history of starts and settlements, run:
+  two panes stacked vertically. A resting role's window is still there; it just shows no
+  running wake.
+  - The top pane is the dashboard described above: it redraws when its text changes,
+    checks every five seconds, and clears its scrollback on each redraw.
+  - The bottom pane logs that role's wakes. The site log is `pane-logs/ROLE.log`, which
+    rotates to `pane-logs/ROLE.log.1` after 5 MB. While a wake runs the pane shows one line
+    beginning `▶ wake started` with the start time, and the wake's final output appears
+    once, when it ends.
+
+  `mishe pain read ROLE --launcher dashboard` prints the same dashboard; it reports the
+  current dispatch, and `Dispatch UNKNOWN` does not say that the role never ran. For a
+  history of starts and settlements, run:
 
   ```sh
   mishe history ROLE          # newest first; add --json for the raw entries
