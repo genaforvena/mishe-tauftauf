@@ -224,11 +224,17 @@ def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
         lines.append("promotion waiting on wakes: none")
         return 0, lines
 
-    created = promote.get("created_at")
-    if not isinstance(created, (int, float)):
-        lines.append("promotion waiting on wakes: created_at missing, wait unknown")
+    # Age the wait from waiting_since, the stamp the promote writes when it enters this phase:
+    # created_at is stamped before the whole check stage (up to CHECK_TIMEOUT_S, 25 min), so
+    # aging from it reported a wait that had not happened yet (2026-12-13: 642d33e0's check ran
+    # 12.3 min before the lock wait began, and dispatch-wait read AMBER for the check time).
+    since = promote.get("waiting_since")
+    if not isinstance(since, (int, float)):
+        since = promote.get("created_at")
+    if not isinstance(since, (int, float)):
+        lines.append("promotion waiting on wakes: waiting_since and created_at missing, wait unknown")
         return 3, lines
-    wait = now - created
+    wait = now - since
     sha = str(promote.get("sha") or "")[:8]
     lines.append(f"promotion {sha} waiting on wakes for {wait:.0f}s")
     if not holders and lock == "held":

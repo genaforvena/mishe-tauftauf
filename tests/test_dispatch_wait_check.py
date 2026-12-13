@@ -102,6 +102,18 @@ def test_missing_created_at_is_unknown(dw, tmp_path):
     assert code == 3
 
 
+def test_wait_ages_from_waiting_since_not_created_at(dw, tmp_path):
+    # The check stage runs before the lock wait: created_at is stamped at the start of the
+    # promotion, waiting_since when it enters waiting-for-wakes. Aging from created_at reported
+    # the check time as wait (2026-12-13: 642d33e0 checked 12.3 min, then waited 16.6).
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab",
+               "created_at": 1000.0, "waiting_since": 1000.0 + dw.AMBER_WAIT_S}
+    home = make_home(tmp_path, promote=promote)
+    code, lines = dw.evaluate(home, 1000.0 + dw.AMBER_WAIT_S + 5)
+    assert code == 0, lines
+    assert any("waiting on wakes for 5s" in ln for ln in lines)
+
+
 def test_wait_inside_promotion_hold_bound_is_not_red(dw, tmp_path):
     # 2026-12-10: promotion 397aadeb waited 3838 s behind a wake; the promotion's own bound
     # (route hard cap plus quiet poll) is longer, so this wait is legal, not RED.
