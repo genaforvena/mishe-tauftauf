@@ -305,7 +305,10 @@ always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), m
 final labels are themselves mostly `ordinary`. The evidence check now prints that constant-answer baseline beside the
 permutation null, so a small p is read as "not noise", never as "skill".
 
-Confidence orders agreement, and the ordering now holds at a 0.5 cut. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
+Confidence orders agreement, and the ordering held at a 0.5 cut on the smaller samples below; the
+eighth reading on 113 paired rows (end of this section) shows the cut is really a label split — each
+offered label is flat across the cut — so read the separation that follows as the label effect it
+was on those rows, not as confidence calibration. On the 75 paired offers of 2026-12-11, the 34 below 0.5 agreed 21
 times and the 41 at 0.5 or above agreed 35 times (exact one-sided hypergeometric p 0.019); on the 101 paired rows of 2026-12-12 it is 32 of 51
 against 43 of 50 (p 0.007), the figures the live check prints at the 0.5 cut. Those 0.5-cut figures are the same rows as a 0.6 cut by chosen
 probability, not by confidence: no paired row has chosen probability equal to confidence (mean gap 0.11), and the row set {confidence < 0.5} is
@@ -490,13 +493,14 @@ reading cut, and it holds at a 0.3 cut (+0.390, p 0.0033) but not at 0.6 (p 0.12
 0.7 has one row above it (p 0.77), so 0.7 stays. Reasons for each label and the analysis script are in
 `SITE_HOME/artifacts/system1-20261213-wake1797140105322872211/`. Eighth reading at 07:34Z on the same
 113 paired rows, split by the label the model offered instead of by confidence: the `ordinary` and
-`dispatch-path` offers keep 81 of 88 (0.92), while the `routine` and `delivery-path` offers keep 6 of 25 (0.24).
-Both tails are extreme under a label-blind shuffle of the paired agreement (exact permutation, p 5e-06
-each way), and by confidence band each label is flat (`ordinary` 0.92 below 0.5 and 0.98 above,
-`routine` 0.22 and 0.25, `delivery-path` 0.22 and 0.00). So the confidence cut is not what separates the
-reliable offers: `routine` and `delivery-path` are over-offered on commits a mind reads as `ordinary`,
-and the threshold alone would admit exactly those at a high score. That is a reason to calibrate per label
-rather than to lower 0.7 globally; 0.7 stays.
+`dispatch-path` offers keep 81 of 88 (0.92), while every other offer — `routine`, `delivery-path`
+and the single `unclear` offer kept — keeps 6 of 25 (0.24). By confidence band each label is flat
+(`ordinary` 23 of 25 below 0.5 and 40 of 41 at or above, `routine` 2 of 9 and 1 of 4,
+`delivery-path` 2 of 9 and 0 of 2; `dispatch-path` is the exception in level but flat too, 9 of 12
+and 9 of 10). So the confidence cut is not what separates the
+reliable offers: offered `routine` and `delivery-path` are over-offered on commits a mind reads as
+`ordinary`, and the threshold alone would admit exactly those at a high score. That is a reason to
+calibrate per label rather than to lower 0.7 globally; 0.7 stays.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not

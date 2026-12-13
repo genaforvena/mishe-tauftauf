@@ -125,12 +125,15 @@ def escalation_replay(rows, commits):
     rows carry no model label). ``followed`` counts rows whose later outcome was a
     fix or revert on the same paths, so a reviewer can compare the settled rate with
     the residual escalations' rate instead of assuming rules only take easy commits.
-    Read both rates as upper bounds: ``commits`` comes from ``git log --all --reflog``,
-    which misses a commit whose object survives with no ref and no reflog entry, so
-    such a row counts here as ``missing`` (``_audit_index`` reads it by SHA for the
-    candidate pass). On the 2026-12-13 ledger that was 46 of the residual rows, so
-    the true residual rate is lower than the reported one, never higher. ``missing``
-    counts rows whose commit is unreadable, never dropped silently.
+    Read the settled/followed rates with the index's reach in mind: ``commits``
+    typically comes from ``git log --all --reflog``, which misses a commit whose
+    object survives with no ref and no reflog entry; such a row counts here as
+    ``missing``, never silently dropped (``_audit_index`` reads those by SHA for
+    the candidate pass, and ``evaluate`` calls this only on that augmented index,
+    so a ``missing`` here means the object itself is gone). The residual count is
+    likewise an upper bound on today's rules: every residual row's commit is in
+    the index, but a commit the index missed would have been counted residual
+    had it been read, so the true residual share is never higher than reported.
     """
     counts = {"settled": 0, "followed": 0, "scored": 0, "residual": 0, "missing": 0,
               "paired": 0, "agree": 0, "invalid_pairs": 0}
