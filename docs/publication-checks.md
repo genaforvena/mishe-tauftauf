@@ -205,11 +205,14 @@ A thread that cannot be read is UNKNOWN, never a pass, and the row says why. A
 draft whose article and comment paths all answer 404 while the listing still
 counts comments leaves `_reply_unreadable_draft=N` in its `unknown_reasons`
 (N is the listed count), and any comments that were read short of the count
-add `_reply_shortfall=N`. The published run line carries the same reason keys,
-counted by item (`reply_unreadable_draft on 2 items`) whenever the overall
-verdict is UNKNOWN, so a steward who reads only the bus can tell an unreadable
+add `_reply_shortfall=N`. The run's own stdout line carries the same reason
+keys, counted by item (`reply_unreadable_draft on 2 items`) whenever any item
+is UNKNOWN, so a steward who reads only the log can tell an unreadable
 draft thread from a failed read; the item ids stay in the site-local report,
-which always carries the per-item reasons.
+which always carries the per-item reasons. Only an UNKNOWN overall verdict
+publishes a reason to the bus (`signal observe-unknown --reason`); a GREEN or
+RED overall verdict is published without one, so on those runs the cause line
+exists in the log and the report, not on the bus.
 
 The item verdict and the overall verdict are different claims. A draft whose
 only UNKNOWN cause is `_reply_unreadable_draft` keeps its UNKNOWN row and its
