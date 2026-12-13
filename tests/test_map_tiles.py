@@ -167,6 +167,70 @@ def test_guess_line_fails_closed_on_missing_or_malformed_label():
         assert "I Ilya: guess bedroom (40% unvalidated); last label UNKNOWN" in text
         assert "last label bedroom" not in text
 
+def test_guess_line_names_hand_set_when_evidence_proves_it():
+    # Live 2026-12-13: the bedroom night gate was rejected on held-out Brier
+    # (learned 0.227 vs hand-set 0.222, night base 0.216), so room_prior kept
+    # the hand-set 0.4 and the marker evidence reads "hand-set prior 0.4
+    # (learned hour prior does not beat hand-set 0.4 ...)". The legend read
+    # only "(40% unvalidated)" while the rejection line sat in the pane cut;
+    # it now names the provenance. Absent evidence, a learned value in use,
+    # or a malformed (non-string) evidence keeps the plain form: hand-set
+    # is claimed only on that witness. The long suffix must never wrap the
+    # legend line: at MAX_WIDTH a wrap evicts a reserved derived row, so a
+    # line that would overflow falls back to "(40% hand-set)".
+    evidence = ("night prior 21-05 UTC (assumed local night, bedroom; learned "
+                "camera-motion proxy, not occupancy; hand-set prior 0.4 "
+                "(learned hour prior does not beat hand-set 0.4 on held-out "
+                "night hours; hand-set kept)); last label: ghost")
+    markers = {
+        "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 757.8,
+                 "label_utc": "2026-11-11T13:39Z",
+                 "guess": {"room": "bedroom", "confidence": 0.4,
+                           "evidence": evidence}},
+        "rozalia": {"room": "kitchen_stall", "confidence": "UNKNOWN", "age_h": 757.7,
+                    "label_utc": "2026-11-11T13:45Z",
+                    "guess": {"room": "bedroom", "confidence": 0.4,
+                              "evidence": evidence}},
+    }
+    text = mt.frame(_model(_state(markers)), NOW)
+    assert "I Ilya: guess bedroom (40% hand-set, unvalidated); last label bedroom 2026-11-11, 31.6d ago" in text
+    assert "R Rozalia: guess bedroom (40% hand-set, unvalidated); last label kitchen_stall 2026-11-11, 31.6d ago" in text
+    assert "(40% unvalidated)" not in text
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
+    # No wrap: neither person line continues on an indented second row.
+    assert not any(l.startswith("  bedroom 2026") or l.startswith("  kitchen_stall 2026")
+                   for l in text.splitlines())
+
+
+    for bad_marker in (
+        # learned value in use: "learned prior", no hand-set witness
+        {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 203.8,
+         "guess": {"room": "bedroom", "confidence": 0.55,
+                   "evidence": "learned prior 0.55 (n=30, heldout_n=25, heldout_days=22)"}},
+        # absent evidence
+        {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 203.8,
+         "guess": {"room": "bedroom", "confidence": 0.4}},
+        # malformed evidence
+        {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 203.8,
+         "guess": {"room": "bedroom", "confidence": 0.4, "evidence": 42}},
+        # ghost evidence with no prior at all
+        {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 203.8,
+         "guess": {"room": "bedroom", "confidence": 0.4,
+                   "evidence": "ghost: label bedroom_at_mac is 758 h old"}},
+    ):
+        line = mt._person_line("ilya", _model(_state({"ilya": bad_marker})))
+        assert "hand-set" not in line, line
+        assert "(%d%% unvalidated)" % round(bad_marker["guess"]["confidence"] * 100) in line, line
+
+    # Over-wide fallback: a long label room pushes the full suffix past
+    # MAX_WIDTH; the line must shorten rather than wrap and evict a row.
+    wide = _model(_state({"ilya": {
+        "room": "a_room_with_a_longer_name_x", "confidence": "UNKNOWN",
+        "age_h": 757.8, "label_utc": "2026-11-11T13:39Z",
+        "guess": {"room": "bedroom", "confidence": 0.4, "evidence": evidence}}}))
+    line = mt._person_line("ilya", wide)
+    assert "(40% hand-set)" in line and ", unvalidated" not in line, line
+    assert len(line) <= mt.MAX_WIDTH, line
 
 def test_ghost_line_dates_the_last_label_instead_of_opaque_hours():
     markers = {

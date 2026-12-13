@@ -580,8 +580,15 @@ hours, for example
 `? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)`: the date
 comes from the label's own timestamp when it is a valid ISO date, a missing or
 malformed timestamp falls back to `h old` rather than claiming a day it cannot
-support, and on a guess line the date still belongs to the last label, which may
-be in another room. A last label in a room the floorplan does not draw is named
+be in another room. A guess whose renderer evidence names the hand-set prior
+(`hand-set prior` in the marker's guess evidence, the witness `room_prior`
+returns for every withheld, rejected or stale learned value) reads
+`guess bedroom (40% hand-set, unvalidated)` instead of the plain
+`(40% unvalidated)`, so the legend names that provenance even when the
+`learned night prior` / `learned Brier` lines fall in the pane cut; a learned
+value in use, absent or malformed evidence keeps the plain form, never
+claiming hand-set without that witness, and a line that would exceed the
+pane width shortens to `(40% hand-set)` rather than wrapping. A last label in a room the floorplan does not draw is named
 with `(not drawn on this map)` and gets no sprite, so a recorded place is never
 reported as `no place recorded`. The `rssi` line is one Wi-Fi feature, not a
 room claim: its `nearest` or `tie between` wording only names the closest

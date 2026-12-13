@@ -1447,9 +1447,33 @@ def _person_line(person, m):
             last = "; last label UNKNOWN"
         else:
             last = "; last label %s %s" % (label_room, guess_when)
-        return "%s %s: guess %s (%d%% unvalidated)%s" % (
-            LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
-            round(g.get("confidence", 0) * 100), last)
+        # Name the prior's provenance when the renderer's own guess evidence
+        # proves it: room_prior returns "hand-set prior ..." for every
+        # withheld/rejected/stale learned value and "learned prior ..." only
+        # for an adopted hour in use, so "hand-set prior" in the evidence is
+        # the deterministic witness that the weight is the hand-set constant,
+        # while absent/malformed evidence or a learned value keeps the plain
+        # "unvalidated" (never claim hand-set without that witness). Live
+        # 2026-12-13: the bedroom night gate was rejected on held-out Brier
+        # (learned 0.227 vs hand-set 0.222) yet the legend read only
+        # "40% unvalidated", and the derived rejection line sat in the pane
+        # cut. The longer suffix must not wrap the legend line: at
+        # MAX_WIDTH a wrap costs a pane row and evicts a reserved derived
+        # row, so an over-wide line falls back to the shorter "(40%
+        # hand-set)", which is still shorter than the old suffix.
+        evidence = g.get("evidence")
+        suffix = ("hand-set, unvalidated"
+                  if isinstance(evidence, str) and "hand-set prior" in evidence
+                  else "unvalidated")
+        guess_room = ROOM_NAME.get(info["room"], info["room"])
+        pct = round(g.get("confidence", 0) * 100)
+        line = "%s %s: guess %s (%d%% %s)%s" % (
+            LETTER[person], name, guess_room, pct, suffix, last)
+        if suffix != "unvalidated" and len(line) > MAX_WIDTH:
+            suffix = "hand-set"
+            line = "%s %s: guess %s (%d%% %s)%s" % (
+                LETTER[person], name, guess_room, pct, suffix, last)
+        return line
     if kind == "ghost":
         when = "" if dated is None else " (label %s)" % dated
         return "? %s: UNKNOWN, last known %s%s" % (name, ROOM_NAME.get(info["room"], info["room"]), when)
