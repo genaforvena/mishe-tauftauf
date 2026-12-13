@@ -125,7 +125,8 @@ def test_a_working_subagent_heartbeat_holds_the_engine(tmp_path: Path):
     assert elapsed >= 2.0, "the run must outlive the soft deadline on its job's progress"
 
 
-def test_a_frozen_subagent_heartbeat_is_cut_as_silence(tmp_path: Path):
+def test_a_frozen_subagent_heartbeat_is_cut_as_silence(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:
@@ -196,6 +197,7 @@ def test_an_unreadable_process_table_does_not_cut_a_silent_engine_early(tmp_path
 
 def test_a_confirmed_childless_engine_is_still_cut_at_the_stall_gap(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(proc.proc_table, "children_by_parent", lambda: {})
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:

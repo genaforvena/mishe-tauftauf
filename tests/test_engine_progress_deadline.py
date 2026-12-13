@@ -106,13 +106,14 @@ def test_a_cap_below_the_idle_gap_still_ends_the_run(tmp_path: Path):
     assert 2.0 <= elapsed < 2.5, f"the run ended {elapsed:.2f}s after the start, not at the 2s cap"
 
 
-def test_a_stalled_engine_is_cut_before_the_soft_deadline(tmp_path: Path):
+def test_a_stalled_engine_is_cut_before_the_soft_deadline(tmp_path: Path, monkeypatch):
     """An engine that wrote and then went silent is cut at the stall gap, not at the deadline.
 
     rust-plan 2026-11-16: the wake finished and verified its work at 19:00:15Z, produced nothing
     after, and was cut at the 19:26:57Z soft deadline. Silence before the deadline ends the run
     too, so the dispatch slot is released instead of being held for the whole soft timeout.
     """
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:

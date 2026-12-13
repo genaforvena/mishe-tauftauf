@@ -353,9 +353,18 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             # hard cap still bound an engine whose children cannot be read.
             # A wait tool's job state defers the cut too: a backgrounded bash job is not an OS
             # descendant, so _awaiting_tools alone cannot see it (genome 2026-11-17 19:04Z).
-            if last_growth > start and now - last_growth >= stall_gap and _awaiting_tools(process) is False and not reader.awaiting_job(now, stall_gap):
-                raise _cut("stall", f"silent {stall_gap:g}s before the {timeout:g}s deadline (no live child)")
-            boundary = soft_at
+            if last_growth > start and now - last_growth >= stall_gap:
+                awaiting = _awaiting_tools(process) is True or reader.awaiting_job(now, stall_gap)
+                if not awaiting and _awaiting_tools(process) is False:
+                    code = process.poll()
+                    if code is not None:
+                        return code
+                    raise _cut("stall", f"silent {stall_gap:g}s before the {timeout:g}s deadline (no live child)")
+                boundary = now + POLL_S
+            elif last_growth > start:
+                boundary = last_growth + stall_gap
+            else:
+                boundary = soft_at
         else:
             if size is None or now - last_growth >= idle_gap:
                 cut = idle_cut(size, now)
