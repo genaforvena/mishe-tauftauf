@@ -2067,3 +2067,66 @@ def test_imported_and_defined_name_in_one_patched_file_does_not_crash(tmp_path):
                   "after": {"bytes": base64.b64encode(new.encode()).decode(), "mode": 0o644}}}}
     context = wall_patch.symbol_context(home, record)
     assert "return helper(x)" in context["modules"]["callers:helper"]["text"]
+
+def _reviewed_record(tmp_path):
+    home, source, deployed = layout(tmp_path)
+    wall_patch.prepare(home, "change", ["src/mishe_tauftauf/example.py"])
+    source.write_text("after\n")
+    (home / "patch-review.json").write_text(json.dumps({"command": [sys.executable, "-c", "pass"]}))
+    record = wall_patch.status(home, "change")
+    import base64
+    for name, values in record["files"].items():
+        values["after"] = {"bytes": base64.b64encode(b"after\n").decode(), "mode": 0o644}
+    record["test"] = {"log": str(tmp_path / "test.log")}
+    (tmp_path / "test.log").write_text("ok\n")
+    return home, record
+
+
+def test_review_accepts_the_answer_to_its_deterministic_shrink(tmp_path, monkeypatch):
+    """The codex fallback shrinks an over-limit request and recomputes input_hash.
+
+    Measured 2026-12-13: releases fad59b7cd and 4c9a5c543 were reviewed while the
+    claude reader was weekly-limited, so the fallback shrank a 1.74M-char request
+    to fit the 1,048,576 turn limit; its answer named the shrunk hash and this
+    outer validation then rejected it against the original request. The answer
+    to the deterministic shrink of this request must be accepted; any other hash
+    is still refused. The real shrink is exercised in the codex fallback tests.
+    """
+    home, record = _reviewed_record(tmp_path)
+
+    def fake_shrink(request, limit):
+        shrunk = dict(request, input_hash="shrunk")
+        return shrunk
+
+    def answer_with(hash_of):
+        def worker(command, encoded, timeout):
+            return json.dumps({"version": 1, "input_hash": hash_of(json.loads(encoded.decode())),
+                               "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}).encode()
+        return worker
+
+    monkeypatch.setattr(wall_patch, "shrink_to_turn_limit", fake_shrink)
+    monkeypatch.setattr(wall_patch, "_worker", answer_with(lambda request: "fabricated"))
+    with pytest.raises(ValueError, match="hash mismatch"):
+        wall_patch.review(home, record)
+
+    # Only an over-limit request is shrunk by the fallback, so force that path.
+    import mishe_tauftauf.codex_review as codex_review
+    monkeypatch.setattr(codex_review, "MAX_INPUT_CHARS", 1)
+    monkeypatch.setattr(wall_patch, "_worker", answer_with(lambda request: "shrunk"))
+    result = wall_patch.review(home, record)
+    assert result["clear"] is True
+    assert result["request_hash"] == "shrunk"
+
+
+def test_review_refuses_a_shrunk_answer_when_the_request_already_fits(tmp_path, monkeypatch):
+    """A request under the turn limit is never shrunk by the fallback, so an
+    answer naming any other hash than the request's is refused."""
+    home, record = _reviewed_record(tmp_path)
+
+    def worker(command, encoded, timeout):
+        return json.dumps({"version": 1, "input_hash": "shrunk",
+                           "results": [{"id": "PATCH", "verdict": "clear", "reason": "ok", "evidence": []}]}).encode()
+
+    monkeypatch.setattr(wall_patch, "_worker", worker)
+    with pytest.raises(ValueError, match="hash mismatch"):
+        wall_patch.review(home, record)

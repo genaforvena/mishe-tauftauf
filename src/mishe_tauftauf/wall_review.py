@@ -99,74 +99,7 @@ PATCH_INSTRUCTIONS = (
 )
 
 
-def _shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
-    """Drop optional context until the request fits the CLI turn limit.
 
-    Mirrors ``wall_patch._bounded_review_request``'s optional-context drop:
-    pop ``context_modules.modules`` entries (least-recent first), naming each
-    in ``omitted_over_limit``, and mark ``context_complete`` false. Then drop
-    the described-path entries: unchanged files the builder handed over only
-    so a page's rules could be traced to code they do not change, named by
-    path in ``omitted_over_limit``. Then blank ``after_text`` on changed
-    files that carry a ``source_diff``: that text duplicates the diff's new
-    bytes (``wall_patch.review`` sends it whole only for small files, whose
-    same-file helpers a hunk cannot show), so over the turn limit it is
-    optional duplication, named in ``omitted_over_limit`` as
-    ``after_text:<path>``. Measured 2026-12-12 on release 0f3bf3732: the
-    floor after modules+described was 1,360,678 chars, of which changed
-    ``after_text`` was 1,056,248 against 108,597 of diffs — blanking it
-    reaches the reader instead of failing closed with nothing left to drop.
-    Unchanged entries stay whole (their ``after_text`` is their only text)."""
-    import copy
-    import hashlib
-
-    shrunk = copy.deepcopy(request)
-    patch = shrunk.get("context", {}).get("patch")
-    if not isinstance(patch, dict):
-        return None
-    modules = patch.get("context_modules")
-    if not isinstance(modules, dict) or not isinstance(modules.get("modules"), dict):
-        return None
-    omitted = modules.setdefault("omitted_over_limit", [])
-    budget = modules.get("budget")
-
-    def fits():
-        shrunk["context"]["context_complete"] = False
-        shrunk["input_hash"] = hashlib.sha256(json.dumps(patch, sort_keys=True).encode()).hexdigest()
-        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
-            modules["omitted_over_limit"] = sorted(set(omitted))
-            return True
-        return False
-
-    while modules["modules"]:
-        label, _ = modules["modules"].popitem()
-        if isinstance(budget, dict):
-            budget.pop(label, None)
-        omitted.append(label)
-        if fits():
-            return shrunk
-    files = patch.get("files")
-    if isinstance(files, dict):
-        # A described path is an unchanged entry: before, runtime_before and
-        # after are the same bytes, so its source_diff is empty.
-        for path in sorted(name for name, entry in files.items()
-                           if isinstance(entry, dict) and not entry.get("source_diff")):
-            del files[path]
-            omitted.append(path)
-            if fits():
-                return shrunk
-        # Changed entries that also carry their after-text whole (small
-        # files, see wall_patch.review): blank the duplicate largest first.
-        # The diff stays; the omission is named so the reader knows a
-        # same-file helper may be missing.
-        changed = [(len(entry.get("after_text") or ""), path) for path, entry in files.items()
-                   if isinstance(entry, dict) and entry.get("source_diff") and entry.get("after_text")]
-        for _size, path in sorted(changed, reverse=True):
-            files[path]["after_text"] = ""
-            omitted.append(f"after_text:{path}")
-            if fits():
-                return shrunk
-    return None
 
 
 def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict:
@@ -234,7 +167,8 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
                            f"over the {MAX_REVIEW_REQUEST_BYTES}-byte codex input budget") from failure
     allow_incomplete = False
     if len(encoded) > MAX_INPUT_CHARS:
-        shrunk = _shrink_to_turn_limit(request, MAX_INPUT_CHARS)
+        from .wall_patch import shrink_to_turn_limit
+        shrunk = shrink_to_turn_limit(request, MAX_INPUT_CHARS)
         if shrunk is None:
             raise RuntimeError(f"{failure}; codex fallback budget: request is {len(encoded)} characters, "
                                f"over the CLI turn limit of {MAX_INPUT_CHARS} with no optional context left to drop") from failure

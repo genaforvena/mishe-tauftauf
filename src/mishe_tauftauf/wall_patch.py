@@ -1010,6 +1010,82 @@ def _reviewable_text(entry):
         return ""
     return reviewable_text(base64.b64decode(entry["bytes"]))
 
+def shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
+    """Drop optional context until the request fits a CLI turn limit.
+
+    Shared by the codex fallback (``wall_review.codex_fallback``), which must
+    shrink an over-limit request before sending it, and ``review``, which
+    re-validates the answer against the same deterministic shrink: the fallback
+    recomputes ``input_hash`` over the shrunk patch, so validating only against
+    the original request rejected every shrunk answer as a hash mismatch
+    (measured 2026-12-13: releases fad59b7cd and 4c9a5c543 failed that way while
+    the claude reader was weekly-limited).
+
+    Pop ``context_modules.modules`` entries (least-recent first), naming each
+    in ``omitted_over_limit``, and mark ``context_complete`` false. Then drop
+    the described-path entries: unchanged files the builder handed over only
+    so a page's rules could be traced to code they do not change, named by
+    path in ``omitted_over_limit``. Then blank ``after_text`` on changed
+    files that carry a ``source_diff``: that text duplicates the diff's new
+    bytes (``review`` sends it whole only for small files, whose
+    same-file helpers a hunk cannot show), so over the turn limit it is
+    optional duplication, named in ``omitted_over_limit`` as
+    ``after_text:<path>``. Measured 2026-12-12 on release 0f3bf3732: the
+    floor after modules+described was 1,360,678 chars, of which changed
+    ``after_text`` was 1,056,248 against 108,597 of diffs — blanking it
+    reaches the reader instead of failing closed with nothing left to drop.
+    Unchanged entries stay whole (their ``after_text`` is their only text).
+    """
+    import copy
+    shrunk = copy.deepcopy(request)
+    patch = shrunk.get("context", {}).get("patch")
+    if not isinstance(patch, dict):
+        return None
+    modules = patch.get("context_modules")
+    if not isinstance(modules, dict) or not isinstance(modules.get("modules"), dict):
+        return None
+    omitted = modules.setdefault("omitted_over_limit", [])
+    budget = modules.get("budget")
+
+    def fits():
+        shrunk["context"]["context_complete"] = False
+        shrunk["input_hash"] = hashlib.sha256(json.dumps(patch, sort_keys=True).encode()).hexdigest()
+        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
+            modules["omitted_over_limit"] = sorted(set(omitted))
+            return True
+        return False
+
+    while modules["modules"]:
+        label, _ = modules["modules"].popitem()
+        if isinstance(budget, dict):
+            budget.pop(label, None)
+        omitted.append(label)
+        if fits():
+            return shrunk
+    files = patch.get("files")
+    if isinstance(files, dict):
+        # A described path is an unchanged entry: before, runtime_before and
+        # after are the same bytes, so its source_diff is empty.
+        for path in sorted(name for name, entry in files.items()
+                           if isinstance(entry, dict) and not entry.get("source_diff")):
+            del files[path]
+            omitted.append(path)
+            if fits():
+                return shrunk
+        # Changed entries that also carry their after-text whole (small
+        # files, see review): blank the duplicate largest first.
+        # The diff stays; the omission is named so the reader knows a
+        # same-file helper may be missing.
+        changed = [(len(entry.get("after_text") or ""), path) for path, entry in files.items()
+                   if isinstance(entry, dict) and entry.get("source_diff") and entry.get("after_text")]
+        for _size, path in sorted(changed, reverse=True):
+            files[path]["after_text"] = ""
+            omitted.append(f"after_text:{path}")
+            if fits():
+                return shrunk
+    return None
+
+
 
 def _bounded_review_request(evidence, question, *, described_paths=()):
     """Build one complete request, dropping only low-priority context if needed.
@@ -1108,8 +1184,22 @@ def review(home, record):
     # gate kills a reviewer that would have finished and reports a false refusal.
     outer = _worker_timeout(config)
     result = decode_review_response(_worker(config["command"], encoded, outer))
-    validate_response(request, result)
-    return {"clear": result["results"][0].get("verdict") == "clear", "request_hash": request["input_hash"], "response": result}
+    # The codex fallback shrinks an over-limit request and recomputes
+    # ``input_hash`` over the shrunk patch, so its answer names the shrunk hash.
+    # Accept exactly that deterministic shrink of this request, never any other
+    # hash: a fallback that dropped context must not lose its answer here, and a
+    # fabricated answer must still be refused.
+    answered = request
+    if result.get("input_hash") != request["input_hash"]:
+        from .codex_review import MAX_INPUT_CHARS
+        shrunk = shrink_to_turn_limit(request, MAX_INPUT_CHARS) if len(encoded) > MAX_INPUT_CHARS else None
+        if shrunk is None or result.get("input_hash") != shrunk["input_hash"]:
+            validate_response(request, result)
+        validate_response(shrunk, result)
+        answered = shrunk
+    else:
+        validate_response(request, result)
+    return {"clear": result["results"][0].get("verdict") == "clear", "request_hash": answered["input_hash"], "response": result}
 
 
 def check(home, identity, command, *, activate=None, observe=None, revert_observe=None, revert=None, description=None):
