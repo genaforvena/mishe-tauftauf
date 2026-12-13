@@ -3556,3 +3556,38 @@ the wake (memory pressure was quiet), so `checks/rust-measurement.py` skipped
 on the io bar and the forced fold stays UNKNOWN. Next attempt at an io-quiet
 window; the comparison target is unchanged (`verify_ns` against the
 0.85-0.89 s band, 10.158).
+
+### 10.174 The rust-measurement RED at 14:39Z was real stale bytes: a comment-only source change without a reinstall (2026-12-13)
+
+The 14:39Z signal read `RED installed Rust bytes do not match the release
+source: mishe-role-view: mishe-role-view/mishe-records source differs between
+install 5014c639 and release b9fd9aad`. Unlike 10.166 this was not a pathspec
+false positive: `git diff 5014c639..b9fd9aad -- rust/mishe-role-view/src/main.rs`
+shows a real `src/` change. It is 706436043, the comment rewrite from 10.173
+(`obs_match`'s stale `splitlines_diff` claim), +5/-3 and every changed line a
+`//` comment: no compiled code differs, but the check hashes source text and
+cannot know that, and the installed binary genuinely predated the source.
+
+The install record confirmed it: `mishe-role-view` sha256 `66af00aa…`, source
+`5014c6398`, built 06:14Z, while the pin was b9fd9aad (and HEAD f95f03bd by the
+time this wake ran). The honest fix is a rebuild, not a carve-out: the bytes
+were stale even if behaviourally identical.
+
+Fix: `MISHE_BUILD_JOBS=2 tools/install-rust-binaries.sh` at 14:43Z (host
+quiet: IO `some avg10` 1.52%, memory pressure 0%, 24 GiB available; the build
+takes a 2G cgroup and nice 19, target dir off root). `mishe-role-view`
+reinstalled sha256 `9ae9e94d…` from f95f03bd; `mishe-tape` and `mishe-records`
+were skipped because they are component-managed.
+
+Check: `binary_provenance` over the site now returns 8 checked, `drift []`,
+`broken []`, `ahead []`, unknown None. The reinstalled binary folds the live
+285 MB tape (`chat.log`, rust-plan) in 0.30 s wall / 0.23 s user: 313,310
+entries, `view_digest=2a1d33e0…`, fold 99 ms, digest 0.7 ms. Note the binary's
+`main` takes the tape path as argv[1], so `--help` is read as a file path and
+exits 1 with `Os { code: 2 }`; that is the argument contract, not a broken
+binary.
+
+Standing question stays closed: this wake's fold did not print `verify_ns`
+(verify_ns=0 for the non-view fold shape), so it neither reopens nor confirms
+the 0.85-0.89 s band of 10.158; the role-read trigger comparison is unchanged
+and the next io-quiet hourly sample carries it.
