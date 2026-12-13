@@ -579,7 +579,7 @@ whether the feature places anyone at all; a missing phone table or stale live
 vector reads `rssi UNKNOWN`, never a guess.
 The tile map also carries a `latest bedroom camera attempt` line, kept separate from the
 per-room `last usable` ages on the shared `camera frame` line: those ages say when the last usable picture arrived,
-the attempt line says how the newest capture attempt ended. It reads only a bounded 64 KiB
+the attempt line says how the newest capture attempt ended. It reads only a bounded 256 KiB
 tail of the derived `signatures.jsonl` status log — never frame grids or camera content —
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Within the
 900-second freshness window it prints the attempt's age and result: `image captured` for a
