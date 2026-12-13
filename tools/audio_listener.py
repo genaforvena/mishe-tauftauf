@@ -651,6 +651,50 @@ def last_listen_row(site: Path) -> dict | None:
     return newest
 
 
+ANALYSED_GAP_TAIL_BYTES = 4 * 1024 * 1024  # ~3400 segments at the measured intake: enough for days of quiet
+ANALYSED_GAP_CAP_S = 24 * 3600  # past a day without analysis the exact age stops mattering; the cap is said
+
+
+def last_analysed_age(site: Path, now: float) -> float | None:
+    """Age of the newest analysed listener segment, or None when the tail holds none.
+
+    A dropped-silence row says the newest segment was quiet, not that the listener
+    stopped working. The two read the same in one line, so the gap since anything was
+    analysed is the number that separates a single quiet segment from a long quiet
+    stretch. The walk stops at the first analysed row and reads a bounded tail only;
+    None means the window holds no analysed row, so the age is a lower bound and the
+    caller says so rather than printing the window's own length as the gap.
+    """
+    path = ah.out_dir(site) / "audio.jsonl"
+    if not path.exists():
+        return None
+    with path.open("rb") as fh:
+        fh.seek(0, 2)
+        size = fh.tell()
+        start = max(0, size - ANALYSED_GAP_TAIL_BYTES)
+        fh.seek(start)
+        lines = fh.read().decode("utf-8", "replace").splitlines()
+    if start:
+        lines = lines[1:]  # the first line may begin mid-record
+    newest = None
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not (isinstance(row, dict) and row.get("mode") == "listen"):
+            continue
+        if row.get("status") in (None, "UNKNOWN", "SUSPENDED", "SILENT_OR_DROPPED"):
+            continue
+        t = row.get("t")
+        if isinstance(t, (int, float)):
+            newest = t
+            break
+    if newest is None:
+        return None
+    return min(max(0.0, now - newest), ANALYSED_GAP_CAP_S)
+
+
 def hint_reading(row: dict | None, now: float,
                  suspended_until: float | None = None,
                  max_age: float = HINT_FRESH_S) -> tuple[str, str]:
@@ -702,6 +746,18 @@ def hint(args: argparse.Namespace) -> int:
     now = time.time()
     row = last_listen_row(site)
     value, why = hint_reading(row, now, ah.is_suspended(site, now), HINT_MAX_AGE_S)
+    if value == "UNKNOWN" and (row or {}).get("status") == "SILENT_OR_DROPPED" \
+            and not why.endswith(" s old"):
+        # The drop reason names the newest segment's level but not how long the listener
+        # has analysed nothing: one quiet segment and a quiet hour read the same.
+        gap = last_analysed_age(site, now)
+        if gap is None:
+            why += ("; no analysed segment in the last %d MB of the log"
+                    % (ANALYSED_GAP_TAIL_BYTES // (1024 * 1024)))
+        elif gap >= ANALYSED_GAP_CAP_S:
+            why += "; last analysed over %d h ago" % (ANALYSED_GAP_CAP_S // 3600)
+        else:
+            why += "; last analysed %d min ago" % round(gap / 60)
     out = {"reading": value, "reason": why, "status": (row or {}).get("status")}
     print(json.dumps(out, sort_keys=True, ensure_ascii=False))
     return EXIT_GREEN if value == "GREEN" else EXIT_HINT_UNKNOWN

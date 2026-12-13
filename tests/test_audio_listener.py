@@ -311,6 +311,36 @@ def test_last_listen_row_is_newest_by_time_not_file_order(tmp_path):
     assert al.hint_reading(al.last_listen_row(tmp_path), now)[0] == "GREEN"
 
 
+def test_hint_names_the_gap_since_the_last_analysed_segment(tmp_path, capsys):
+    # A dropped-silence row alone cannot say whether the listener analysed anything
+    # recently: one quiet segment and an hour of quiet read the same. The reason must
+    # carry the gap, and say the tail is exhausted instead of inventing an age.
+    import json
+    import time as _t
+    now = _t.time()
+    path = ah.out_dir(tmp_path) / "audio.jsonl"
+    drop = {"mode": "listen", "status": "SILENT_OR_DROPPED",
+            "gate": "DROP energy: silence (RMS 262 < threshold 300)"}
+    path.write_text(
+        json.dumps(dict(drop, t=now - 1200)) + "\n"
+        + json.dumps({"mode": "listen", "t": now - 900, "status": "NO_SPEECH"}) + "\n"
+        + json.dumps(dict(drop, t=now - 5)) + "\n")
+    assert al.last_analysed_age(tmp_path, now) == 900
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    reason = json.loads(capsys.readouterr().out)["reason"]
+    assert "last analysed 15 min ago" in reason and "RMS 262" in reason
+    # No analysed row in the tail: the age is a lower bound, so the line says the
+    # window is exhausted rather than printing the window's own length as the gap.
+    path.write_text(json.dumps(dict(drop, t=now - 5)) + "\n")
+    assert al.last_analysed_age(tmp_path, now) is None
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_HINT_UNKNOWN
+    reason = json.loads(capsys.readouterr().out)["reason"]
+    assert "no analysed segment" in reason and "min ago" not in reason
+    # A newest analysed row already answers the question: no gap clause is added.
+    path.write_text(json.dumps({"mode": "listen", "t": now - 5, "status": "NO_SPEECH"}) + "\n")
+    assert al.main(["hint", "--site", str(tmp_path)]) == al.EXIT_GREEN
+
+
 def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     rows = []
     monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))
