@@ -635,7 +635,7 @@ def test_unrecorded_pressure_only_red_is_not_debounced(tmp_path, capsys):
 
 def fake_rss(proc, pid, rss_pages, cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service"):
     base = Path(proc) / str(pid)
-    base.mkdir(exist_ok=True)
+    base.mkdir(parents=True, exist_ok=True)
     (base / "statm").write_text(f"{rss_pages} {rss_pages} 0 0 0 0 0\n")
     (base / "cgroup").write_text(f"0::/{cgroup}\n")
 
@@ -666,7 +666,23 @@ def test_samples_record_memory_holders_only_on_an_elevated_reading(tmp_path):
     assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path)]) == tw.GREEN  # first burst
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == ""
-    assert rows[1]["holders"] == "mishe-wake@a.service 4 MB"
+    assert rows[1]["holders"] == "mishe-wake@a.service 4 MB (1 pid)"
+
+
+def test_unit_memory_charges_one_row_per_unit_from_its_cgroup(tmp_path):
+    # 2026-12-13 12:44Z: one wake unit read as two RSS fragments (1030 + 454 MB)
+    # while its cgroup held 1.6 GB against MemoryHigh 1.5 GB.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    proc, root = tmp_path / "proc", tmp_path / "cgroup"
+    fake_rss(proc, 20, 1000 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_rss(proc, 21, 500 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    fake_rss(proc, 22, 200 // page, cgroup="/mishe.slice/mishe-wake@b.service")
+    for unit, current in (("mishe-wake@a.service", 3000), ("mishe-wake@b.service", 200)):
+        (root / "mishe.slice" / unit).mkdir(parents=True)
+        (root / "mishe.slice" / unit / "memory.current").write_text(f"{current * 1024}\n")
+    assert tw.unit_memory(str(proc), str(root)) == [(3000 * 1024, "mishe-wake@a.service", 2),
+                                                    (200 * 1024, "mishe-wake@b.service", 1)]
+
 
 def test_samples_record_memory_holders_on_memory_only_red_despite_io_movement(tmp_path, monkeypatch):
     # 2026-12-12 16:18Z: memory avg10 64-90 with IO at 1-7. The RED window still
@@ -684,7 +700,7 @@ def test_samples_record_memory_holders_on_memory_only_red_despite_io_movement(tm
     path = tmp_path / "samples.jsonl"
     assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
     rows = [json.loads(line) for line in path.read_text().splitlines()]
-    assert rows[0]["holders"] == "mishe-wake@mem-heavy.service 4 MB"
+    assert rows[0]["holders"] == "mishe-wake@mem-heavy.service 4 MB (1 pid)"
 
 
 def test_samples_record_both_holders_when_memory_and_io_both_trip(tmp_path, monkeypatch):
@@ -701,7 +717,7 @@ def test_samples_record_both_holders_when_memory_and_io_both_trip(tmp_path, monk
     assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == (
-        "mishe-wake@mem-heavy.service 4 MB; io mishe-wake@io-heavy.service 200 MB")
+        "mishe-wake@mem-heavy.service 4 MB (1 pid); io mishe-wake@io-heavy.service 200 MB")
 
 
 def fake_slice(root, path, avg10):
@@ -749,5 +765,5 @@ def test_samples_record_slice_pressure_only_on_a_memory_trip(tmp_path):
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == ""
     assert rows[1]["holders"] == (
-        "mishe-wake@a.service 4 MB; slices gk.slice/gk-plants.slice 50.45, "
+        "mishe-wake@a.service 4 MB (1 pid); slices gk.slice/gk-plants.slice 50.45, "
         "mishe.slice/mishe-plants.slice 0")

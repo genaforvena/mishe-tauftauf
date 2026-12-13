@@ -190,8 +190,14 @@ few-second I/O window when that attribution ran, so the retained row agrees with
 the printed verdict) and, on an elevated reading, the holders of the resource
 that was under pressure: the top three units by block I/O when I/O PSI is above
 its limit (a unit below 1 MB is left out, since a quiet service flushing a log
-line is not a holder) and the top three resident-memory units by RSS when memory
-PSI is at the trip threshold, joined in that order when both trip. A memory-only
+line is not a holder) and the top three memory units when memory PSI is at
+the trip threshold, joined in that order when both trip. A memory unit row is
+one line per unit (`<unit> <MB> MB (<n> pid)`) charged by its cgroup
+`memory.current`, the figure that counts against its `MemoryHigh`, not by one
+process's RSS: on 2026-12-13 12:44Z `mishe-wake@discover.service` read as two
+RSS fragments (1030 and 454 MB) while the unit held 1.6 GB against a 1.5 GB
+limit, and its own `memory.pressure` read 62 against every other unit's ~0.
+A memory-only
 RED still samples the I/O window, but its I/O holders are not recorded, because
 they would hide the memory ones (the 2026-12-12 16:18Z episode: memory avg10
 64-90 while IO stayed at 1-7). The aggregate PSI number says a stall happened,

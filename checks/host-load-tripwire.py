@@ -557,6 +557,45 @@ def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
+def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, str, int]]:
+    """(charged_bytes, unit, pids) for the units holding the most memory, largest first.
+
+    ``top_memory`` ranks processes by RSS, which double-counts: a wake unit is an
+    engine parent plus workers sharing mapped pages, so one unit appeared as two
+    1 GB rows and a person could not tell which unit was near its limit. The
+    figure that counts against ``MemoryHigh`` is the cgroup's ``memory.current``,
+    and the unit name is read from the processes' ``cgroup`` files. Retained
+    2026-12-13 12:44Z: mishe-wake@discover.service held 1.6 GB against a 1.5 GB
+    ``MemoryHigh`` with memory PSI 62 while its RSS rows read 1030 and 454 MB.
+    A unit whose cgroup cannot be read keeps the summed RSS as its charge; the
+    tuple does not distinguish the two sources, so a reader compares the figure
+    with the unit's own limit. Processes outside ``cgroup_root`` are not found
+    and keep the fallback. Unreadable entries are skipped, never raised.
+    """
+    rss_and_unit = top_memory(proc, limit=1 << 30)
+    summed: dict[str, int] = {}
+    pids: dict[str, int] = {}
+    for rss_kb, _, unit in rss_and_unit:
+        summed[unit] = summed.get(unit, 0) + rss_kb * 1024
+        pids[unit] = pids.get(unit, 0) + 1
+    out: list[tuple[int, str, int]] = []
+    for unit, fallback in summed.items():
+        charged = fallback
+        if unit != "?":
+            for dirpath, dirnames, _ in os.walk(cgroup_root):
+                if os.path.basename(dirpath) != unit:
+                    continue
+                try:
+                    with open(os.path.join(dirpath, "memory.current"), encoding="utf-8") as handle:
+                        charged = int(handle.read().strip())
+                except (OSError, ValueError):
+                    pass
+                dirnames[:] = []
+                break
+        out.append((charged, unit, pids[unit]))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
+
 def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]:
     """(`memory.pressure` some avg10, cgroup path) for the slices under ``cgroup_root``.
 
@@ -676,8 +715,11 @@ def main(argv: list[str] | None = None) -> int:
         # The holders describe the same moment as the readings stored beside them, so the
         # memory scan runs after the window too, never on a quiet sample.
         if memory_holders:
-            memory_holders_str = "; ".join(f"{unit} {rss_kb // 1024} MB"
-                                           for rss_kb, _, unit in top_memory(args.proc))
+            # One row per unit, charged by its cgroup memory.current (what counts
+            # against MemoryHigh), not one row per process RSS fragment.
+            memory_holders_str = "; ".join(f"{unit} {charged / 2**20:.0f} MB ({pids} pid)"
+                                           for charged, unit, pids in
+                                           unit_memory(args.proc, args.cgroup_root or "/sys/fs/cgroup"))
             slices_str = ""
             if args.cgroup_root:
                 slices_str = "slices " + ", ".join(f"{path} {value:g}"
