@@ -206,6 +206,37 @@ def _unreachable_streak(cam, now=None):
         now = time.time()
     return max(0.0, now - start)
 
+def _preceding_blind_run(cam, now=None):
+    """(seconds, truncated) of the blind/dark_flat run ending before an unreachable streak, or None.
+
+    A camera can answer with near-black flat frames for an hour and only then
+    stop answering upload (live 2026-12-13: blind 13:36-14:13Z, unreachable
+    from 14:17Z). The unreachable line alone then reads as ~12 min unseen,
+    hiding the longer blind period; name it so the room's unseen span is not
+    shrunk to the last failure kind. Seconds run from the run's first row to
+    now; truncated (a lower bound) when the retained rows start inside the
+    run with no preceding usable row.
+    """
+    rows = cam.get("rows") or []
+    if not rows or rows[-1].get("reason_code") != "mac_unreachable":
+        return None
+    idx = len(rows) - 1
+    while idx >= 0 and rows[idx].get("reason_code") == "mac_unreachable":
+        idx -= 1
+    run = []
+    while idx >= 0 and rows[idx].get("dark_flat") is True:
+        run.append(rows[idx])
+        idx -= 1
+    if not run:
+        return None
+    start = run[-1].get("captured_at_epoch_s")
+    if not isinstance(start, (int, float)):
+        return None
+    truncated = idx < 0 and bool(cam.get("rows_truncated"))
+    if now is None:
+        now = time.time()
+    return max(0.0, now - start), truncated
+
 
 def ascii_grid(grid, w, h):
     rows = []
@@ -1445,6 +1476,10 @@ def room_box(name, cam, width):
                 lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
             else:
                 lines.append("  last usable frame UNKNOWN (no retained success)")
+            blind = _preceding_blind_run(cam)
+            if blind is not None:
+                bsecs, btrunc = blind
+                lines.append("  blind on camera %sfor %s before that" % ("≥ " if btrunc else "", _age_text(bsecs)))
             # A sleeping Mac stays on Wi-Fi while it stops answering ssh, so name that
             # when the router saw it: a night-time outage then reads as sleep, not a fault.
             dbm = _wifi_presence(cam.get("target"))

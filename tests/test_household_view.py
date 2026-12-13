@@ -145,6 +145,29 @@ def test_long_outage_filling_the_window_still_reports_the_last_ok_age(tmp_path, 
     assert any("last usable frame 30 h ago" in line for line in lines), lines
 
 
+
+def test_room_box_names_the_blind_run_before_an_unreachable_streak(monkeypatch):
+    # Live 2026-12-13: bedroom answered blind (dark_flat) 13:36-14:13Z, then
+    # mac_unreachable/upload from 14:17Z. The box said only "unreachable
+    # ≥ 12 min" + "last usable 75 min ago", hiding ~55 min the camera answered
+    # but was blind. The preceding run must be named, and its span measured
+    # to now (not merely to the first unreachable row).
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": now - 5400},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 3600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 1800},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": now - 600},
+    ], "hist": [{"captured_at_epoch_s": now - 5400}],
+       "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                   "reason": "scp: Connection closed", "captured_at_epoch_s": now - 600},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("blind on camera for 60 min before that" in l for l in lines), lines
+    assert any("last usable frame 90 min ago" in l for l in lines), lines
+
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)
