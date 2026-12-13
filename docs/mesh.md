@@ -305,8 +305,7 @@ unread mail. Signals are named conditions a mind watches, such as a new commit o
 cannot be read is labelled UNKNOWN with the read error. Walls and site notes are outside git and
 are not counted. A failed read stays visibly UNKNOWN.
 
-The operator's top pane (built by `_dialogue_block` in `src/mishe_tauftauf/plant_view.py`) shows
-the two household conversations as well: the tail of each
+The operator dashboard also shows the two household conversations: the tail of each
 conversation log, how to write to each one, and the record of approvals already given.
 A missing log is UNKNOWN there, never an empty box, so nobody concludes "no contact" from
 a wall that was not rewritten. The approvals record is the site's
