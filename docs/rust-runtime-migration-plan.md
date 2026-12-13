@@ -4617,8 +4617,12 @@ tests append ~400 1 KB entries and every append fsyncs the tape, the identity
 sqlite and the index file plus its directory: 400 appends took 40.4 s on the
 spare drive (101 ms each) and 0.68 s on tmpfs (1.7 ms each), and
 `tests/test_feed.py` took 222 s against 6 s, both green. `suite_temp()` now
-prefers `/dev/shm` when it is a mounted, writable tmpfs, then the scratch mount
-or spare drive, then the environment default; `MISHE_TEST_TMPDIR` still
-overrides. The suite's temp is one run's tree (a few hundred MB of a 16 GB
-tmpfs), and the short path stays because it is part of every xdist worker's tmux
-socket name (§10.49's `check_worker_tmpdir` bound is unchanged).
+prefers `/dev/shm` when it is a mounted, writable tmpfs with at least 4 GiB free
+(`RAM_TMP_MIN_FREE_BYTES`), then the scratch mount or spare drive, then the
+environment default; `MISHE_TEST_TMPDIR` still overrides. The floor is there
+because `/dev/shm` is RAM shared with live wake engines: on 2026-12-13 it was a
+16 GB tmpfs on a 31 GB host with 21 GB available, and a delivery run that filled
+it would fail other processes, not only itself (below the floor the fallback
+only costs time). The suite's temp is one run's tree (a few hundred MB), and the
+short path stays because it is part of every xdist worker's tmux socket name
+(§10.49's `check_worker_tmpdir` bound is unchanged).
