@@ -381,9 +381,11 @@ wake.
   error, so `mishe history` shows that wake as UNKNOWN rather than claiming none ran; it
   still reads only the wake-gate ledger and does not show the `mail-read` rows themselves.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
-  messages. To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
-  file. `mishe feed` validates and prints the entire canonical tape; it is useful for a complete
-  read, but loads the whole tape at once, so prefer the file for a large site.
+  messages.
+  - To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
+    file.
+  - `mishe feed` validates and prints the entire canonical tape; it is useful for a complete
+    read, but loads the whole tape at once, so prefer the file for a large site.
 - **`git` window.** Replays recent canonical Git history, then follows new commits.
 - **`wakes` window.** Replays recent wake starts, settlements and outputs, then follows.
   - A finished wake prints its final answer here. For an `omp` (oh-my-pi) wake — one of the
@@ -409,7 +411,9 @@ wake.
 A pane loads its code once, when its process starts, from the runtime pin in force at that moment.
 The pin is the `runtime/current` link in the site, which names the release now running; only the
 delivery path moves it. After the pin moves, a pane keeps running the code it loaded until it is
-restarted. A failed read in any window shows `View UNKNOWN` with the cause, and the window keeps
+restarted.
+
+A failed read in any window shows `View UNKNOWN` with the cause, and the window keeps
 following.
 
 Senses' scan readings come from `mishe discover scan` (the discovery sense, in `src/mishe_tauftauf/discovery.py`). The repository's `duties.json` runs
