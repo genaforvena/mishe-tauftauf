@@ -346,7 +346,7 @@ changes it.
 Each role named in `presentation.json` has one window in that session, with the three shared
 windows below them (`chat`, `git`, `wakes`); `tmux -S <socket> list-windows` shows the actual set.
 The `budget` window lives in the outer `plants` session, and [Outer windows](outer-windows.md)
-describes that session's windows. At the time of writing there are fifteen role windows: one for
+describes that session's windows. At the time of writing there are sixteen role windows: one for
 each of the eight durable areas plus `rust-plan`, `operator`, `system1`, `witness`, `discover`,
 `research-methods` and `novice`. That list changes when a site seats or drops a role, so prefer
 the session's own window list. A resting role still has its window; it simply shows no running
