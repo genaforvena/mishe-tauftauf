@@ -3492,3 +3492,50 @@ reverted, no commit.
 
 What would reopen it: a tape where many bodies carry several references
 (the largest chain today is 1,398 references in one body, but it is one body).
+
+### 10.170 The measurement is a forced fold, so `role_cache_miss` is always UNKNOWN (2026-12-13)
+
+`checks/rust-measurement.py` reports `role_cache_miss` in every reading, and it
+is `null` in all 460 green history rows. That is not a missing sensor on the
+live path: the check calls `role_entries(role, _force_full=True)`, and forced
+mode skips the persisted-cache branch (`feed.py:1501-1502`) before
+`_load_role_cache` can run, so the observer that sets the field never fires.
+A real cache miss is only reachable through the extending read, whose
+`role_entries(role, _force_full=True)` retry (`feed.py:1584`) is the only
+production caller of forced mode.
+
+The live role read (`wall.py:929`, `wall.py:1014`, `wake.py:220`,
+`migrate.py:29`) is a cache hit plus a tail extend: `feed.role-cache/*.json`
+files were written 12:11-12:43Z, and the Rust full fold runs only on a miss.
+So the hourly fold measures the worst case on purpose (it is the A/B surface),
+and the "live" sub-reading, not the forced one, is what a wake pays.
+
+No change: the field is honest as UNKNOWN, and making forced mode report a
+cache state it did not consult would be a fabricated reading. What would
+change it: a second, cache-respecting sub-reading in the checker with its
+own field, only if a cache-miss regression needs a detector.
+
+### 10.171 The role-view contract's provenance line is stale (2026-12-13)
+
+`rust/mishe-role-view/CONTRACT.md` says the installed binary's recorded source
+commit is `d208cbd4`, "on the observed 2026-12-12 pin". The live install record
+(`bin/mishe-role-view.install.json`) now reads source `5014c6398`, built
+2026-12-13 06:14Z. The sha256 match it describes is still enforced by the
+reader and by `tests/role_view_binary.py`; only the named commit predates the
+last two installs (10.161's rebuild among them). Contract text, not code.
+
+### 10.172 A comment names a harness that is not in the repo (2026-12-13)
+
+`rust/mishe-role-view/src/main.rs:181` says bodies with exotic `splitlines`
+breaks "are counted by `splitlines_diff` in the harness". No `splitlines_diff`
+exists anywhere in the checkout, tracked or site-local, so the sentence names
+evidence a reader cannot follow. The equivalent proof does exist for the
+records side (`pytxt::Lines`, pinned to CPython by a unit test and fuzzed in
+plan 10.161), and the role-view side's actual coverage is the golden tests
+`natural_prose_matches_python` and `unicode_addressing_matches_python` plus
+`first_line`'s explicit break set.
+
+No measurement this wake: the host's memory pressure `some avg10` was 15-30
+against the 10 bar, so a timed run would be noise. Recorded as UNKNOWN, not a
+GREEN. The next quiet window can re-run the forced fold and compare
+`verify_ns` with the 0.85-0.89 s band (10.158).
