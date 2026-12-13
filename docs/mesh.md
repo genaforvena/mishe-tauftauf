@@ -100,8 +100,10 @@ unreadable reading still wake, but a fresh GREEN does not. The rest of this sect
 exact rules.
 
 A *signal* is a named reading, such as the CI status or the budget. A check
-writes it when its value changes, and a role subscribed to it is woken. The
-periodic check that writes a signal is a *duty*, declared in `duties.json`. That file sits
+records a new reading when its value changes; some checks also mark a new incident
+or commit as a change even when the value repeats. A subscribed role is woken according
+to the signal's wake rule. The periodic check that writes a signal is a *duty*, declared
+in `duties.json`. That file sits
 at the root of the checkout (the repository, not the site home); it is plain JSON you can
 open in any editor. A
 signal that drifts on every sample can instead wake its role only when the
