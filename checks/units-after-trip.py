@@ -7,15 +7,21 @@ then re-tried them, but the protected containment drop-in adds ConditionPathExis
 unit, so each retry was skipped as an unmet condition and systemd did not try again. The units stayed dead for
 3.7 h after the latch cleared and no signal said so (operator DM 300608).
 
-For every enabled mishe-*.service, while the latch is absent:
+For every enabled service in the containment's stopped subtrees (mishe-plants.slice and its
+children — the cgroups the guard kills on a trip; light-cycle-monitor.service sits there but is
+not mishe-*, so a name-pattern watch never saw its 2026-12-13 death), while the latch is absent:
   * systemd has no unit file for it (LoadState=not-found: the unit dir lost the generated
     file): RED, named every run, never started (a start cannot succeed before a sync);
-  * active, or start-limit-hit, or Restart=no: not dead (nothing to do);
+  * active, or Restart=no: not dead (nothing to do);
   * DELIBERATE units (mishe-host-guard, stopped by design): never started by this check;
-  * inactive, and the unit's last systemd journal event is an unmet-condition skip: dead after trip. Its
-    time dead is measured from the first run that saw it dead (recorded in the site state file).
-  * a dead unit that has been dead for at least --grace seconds is started once per dead episode with
-    ``systemctl --user start`` when --act is given. The episode ends when the unit is seen active again.
+  * inactive or failed, and the unit was stopped by the trip — its last journal start event is an
+    unmet-condition latch skip, or it start-limit-failed after the guard's kill sweep took its
+    restarts down one by one (Started -> KILL within a second, x5, then start-limit): dead
+    after trip. Its time dead is measured from the first run that saw it dead (state file).
+  * a dead unit that has been dead for at least --grace seconds is revived once per dead episode
+    when --act is given: ``reset-failed`` then ``start`` for a start-limit-failed unit (a plain
+    start is refused), plain ``start`` for an inactive one. The episode ends when the unit is
+    seen active again.
 
 While the latch is present, the units are held by design: GREEN, and every episode is cleared.
 
@@ -40,13 +46,20 @@ SKIP_MARK = "unmet condition check"
 # Only the containment latch's own condition counts as a trip skip. Any other unmet condition (a device, a consent
 # or off-file gate) is not a containment effect and must never be reported or started by this check.
 LATCH_CONDITION = "ConditionPathExists=!"
-LATCH_NAME = "tripped"
 START_MARK = "Started "
+LATCH_NAME = "tripped"
+KILL_MARK = "code=killed, status=9/KILL"
+# The stopped subtrees: the cgroups the containment guard kills on a trip
+# (/etc/mishe-containment.json stop_cgroups). A unit is watched when its slice is one of these
+# or lives under one (mishe-plants-android.slice sits in mishe-plants.slice).
+STOPPED_SLICE = "mishe-plants.slice"
+STOPPED_SLICE_CHILD = "mishe-repair.slice"
+FAIL_FAST_REPEATS = 3
 # The host guard is stopped by design. The audio listener is not excluded: Ilya's 2026-11-15
 # "enable" grant and the 2026-11-20 restart disposition cover restarting the already-enabled unit.
 DELIBERATE = frozenset({"mishe-host-guard.service"})
-GRACE_SECONDS = 120
 STATE_NAME = "units-after-trip.json"
+GRACE_SECONDS = 120
 
 
 def run_systemctl(args):
@@ -60,8 +73,8 @@ def run_journal(args):
 
 
 def enabled_units(run):
-    """Enabled mishe-*.service unit names from the user unit-file listing."""
-    res = run(["list-unit-files", "mishe-*.service", "--no-legend", "--no-pager"])
+    """Enabled .service names from the user unit-file listing, all plants."""
+    res = run(["list-unit-files", "*.service", "--no-legend", "--no-pager"])
     if res.returncode != 0:
         raise RuntimeError(f"list-unit-files failed: {res.stderr.strip()}")
     names = []
@@ -73,10 +86,16 @@ def enabled_units(run):
 
 
 def unit_props(run, name):
-    res = run(["show", name, "-p", "ActiveState,Result,Restart"])
+    res = run(["show", name, "-p", "ActiveState,Result,Restart,Slice,Slices,LoadState"])
     if res.returncode != 0:
         raise RuntimeError(f"show {name} failed: {res.stderr.strip()}")
     return dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
+
+
+def in_stopped_subtree(props: dict, name: str) -> bool:
+    """True when the unit lives in a cgroup the guard kills on a trip."""
+    slices = (props.get("Slice") or "") + " " + (props.get("Slices") or "")
+    return STOPPED_SLICE in slices or STOPPED_SLICE_CHILD in slices
 
 
 def last_event_is_skip(runj, name):
@@ -90,6 +109,26 @@ def last_event_is_skip(runj, name):
         if START_MARK in line:
             return False
     return False
+
+
+def died_to_trip_sweep(runj, name):
+    """True when the journal shows repeated Started->KILL restarts ending at the start limit.
+
+    The guard's stop sweep kills a restarting unit's processes within a second of each start;
+    after StartLimitBurst the unit stays failed and no failure report ran (its reporter was
+    latch-skipped). Timestamp-free: the episode state carries the dead-since time."""
+    res = runj(["-u", name, "-n", "60", "-o", "cat", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"journalctl {name} failed: {res.stderr.strip()}")
+    repeats = 0
+    for line in res.stdout.splitlines():
+        if START_MARK in line:
+            repeats = 0
+        elif KILL_MARK in line:
+            repeats += 1
+        elif repeats and "Start request repeated too quickly" in line:
+            return True
+    return repeats >= FAIL_FAST_REPEATS
 
 
 def load_state(path: Path) -> dict:
@@ -132,10 +171,12 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                 # succeed until a sync reinstalls the file, and it is reported every run.
                 vanished_names.append(name)
                 continue
-            if props.get("ActiveState") != "inactive" or props.get("Result") == "start-limit-hit" \
-                    or props.get("Restart", "no") == "no":
+            if props.get("ActiveState") == "active" or props.get("Restart", "no") == "no":
                 continue
-            if not last_event_is_skip(runj, name):
+            start_limit = props.get("Result") == "start-limit-hit"
+            if not in_stopped_subtree(props, name):
+                continue
+            if not (last_event_is_skip(runj, name) or (start_limit and died_to_trip_sweep(runj, name))):
                 continue
             episode = state.get(name, {"dead_since": now, "started": False})
             age = now - float(episode["dead_since"])
@@ -143,8 +184,8 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
             dead_names.append(name)
             line = f"{name} dead {age / 60:.1f} min after trip"
             if act and age >= grace and not episode.get("started"):
-                # Mark the episode started and persist it before the call: a failing, raising or killed start
-                # is still one start, and a run killed after the start cannot repeat it.
+                # Mark the episode started and persist it before the calls: a failing, raising or killed
+                # start is still one start, and a run killed between them cannot repeat it.
                 episode["started"] = True
                 episode["started_at"] = now
                 if persist is not None:
@@ -157,8 +198,13 @@ def evaluate(state: dict, *, now: float, latch_present: bool, run, runj, act: bo
                         episode.pop("started_at", None)
                         lines.append(f"{name} dead {age / 60:.1f} min after trip; not started: state not saved ({exc})")
                         continue
+                detail = ""
+                if start_limit:
+                    # A plain start is refused until the start limit resets; reset-failed clears it.
+                    res = run(["reset-failed", name])
+                    detail += f"reset-failed exit {res.returncode}; "
                 res = run(["start", name])
-                line += f"; started once (exit {res.returncode})"
+                line += f"; {detail}started once (exit {res.returncode})"
             lines.append(line)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"{name}: {exc}")

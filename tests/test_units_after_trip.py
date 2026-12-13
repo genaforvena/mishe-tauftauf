@@ -37,9 +37,9 @@ class _PostTripHost:
             return _Result("mishe-drill-probe.service enabled enabled\nmishe-host-guard.service enabled enabled\n")
         if args[:1] == ["show"] and args[1] == "mishe-drill-probe.service":
             state = "active" if self.active else "inactive"
-            return _Result(f"ActiveState={state}\nResult=success\nRestart=always\n")
+            return _Result(f"ActiveState={state}\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         if args[:1] == ["show"]:
-            return _Result("ActiveState=inactive\nResult=success\nRestart=always\n")
+            return _Result("ActiveState=inactive\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         if args[:1] == ["start"]:
             self.active = True
         return _Result()
@@ -93,7 +93,7 @@ def test_failure_after_a_start_does_not_repeat_the_start():
             if args[:1] == ["show"] and args[1] == "mishe-drill-second.service":
                 if self.fail_second:
                     raise RuntimeError("show mishe-drill-second.service failed: transient")
-                return _Result("ActiveState=inactive\nResult=success\nRestart=always\n")
+                return _Result("ActiveState=inactive\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
             return super().run(args)
 
     host = _TwoUnits()
@@ -121,7 +121,7 @@ def test_undecodable_journal_line_does_not_drop_an_earlier_start():
                 return _Result("mishe-drill-probe.service enabled enabled\n"
                                "mishe-drill-second.service enabled enabled\n")
             if args[:1] == ["show"] and args[1] == "mishe-drill-second.service":
-                return _Result("ActiveState=inactive\nResult=success\nRestart=always\n")
+                return _Result("ActiveState=inactive\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
             return super().run(args)
 
         def runj(self, args):
@@ -181,7 +181,7 @@ def test_enabled_audio_listener_is_revived_once_after_a_trip_then_goes_green():
                 return _Result("mishe-audio-listener.service enabled enabled\n")
             if args[:1] == ["show"]:
                 state = "active" if self.active else "inactive"
-                return _Result(f"ActiveState={state}\nResult=success\nRestart=always\n")
+                return _Result(f"ActiveState={state}\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
             return super().run(args)
 
     host = _ListenerHost()
@@ -287,7 +287,7 @@ def test_intermediate_save_keeps_unvisited_units_started_flags():
         if args[:1] == ["list-unit-files"]:
             return _Result("mishe-a.service enabled enabled\nmishe-b.service enabled enabled\n")
         if args[:1] == ["show"]:
-            return _Result("ActiveState=inactive\nResult=success\nRestart=always\n")
+            return _Result("ActiveState=inactive\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         return _Result()
     def runj(args):
         return _Result("unit skipped because of an unmet condition check (ConditionPathExists=!tripped)\n")
@@ -311,9 +311,9 @@ def test_enabled_unit_with_no_unit_file_is_red_and_never_started():
         if args[:1] == ["list-unit-files"]:
             return _Result("mishe-gone.service enabled enabled\nmishe-ok.service enabled enabled\n")
         if args[:1] == ["show"] and args[1] == "mishe-gone.service":
-            return _Result("LoadState=not-found\nActiveState=inactive\nResult=success\nRestart=always\n")
+            return _Result("LoadState=not-found\nActiveState=inactive\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         if args[:1] == ["show"]:
-            return _Result("LoadState=loaded\nActiveState=active\nResult=success\nRestart=always\n")
+            return _Result("LoadState=loaded\nActiveState=active\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         if args[:1] == ["start"]:
             started.append(args[1])
         return _Result()
@@ -339,7 +339,7 @@ def test_unloadable_units_are_green_again_after_they_load():
             return _Result("mishe-gone.service enabled enabled\n")
         if args[:1] == ["show"]:
             load = "not-found" if listed["gone"] else "loaded"
-            return _Result(f"LoadState={load}\nActiveState=active\nResult=success\nRestart=always\n")
+            return _Result(f"LoadState={load}\nActiveState=active\nResult=success\nRestart=always\nSlice=mishe-plants.slice\n")
         return _Result()
 
     code, _, _ = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=lambda a: _Result(""),
@@ -349,3 +349,48 @@ def test_unloadable_units_are_green_again_after_they_load():
     code, _, _ = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=lambda a: _Result(""),
                               act=True, grace=120)
     assert code == 0
+
+
+def test_start_limit_unit_killed_by_the_trip_sweep_is_red_then_reset_and_started_once():
+    # 2026-12-13 02:05Z: the containment trip's kill sweep took light-cycle-monitor's restarts
+    # down within a second each (Started -> KILL x6), it hit the start limit, stayed failed,
+    # and its OnFailure report was latch-skipped. It is not mishe-* and its ActiveState is
+    # failed, so the name-pattern/inactive watch never saw it. RED now, one reset+start.
+    mod = _load()
+    calls = []
+    active = {"up": False}
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("light-cycle-monitor.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            state = "active" if active["up"] else "failed"
+            result = "success" if active["up"] else "start-limit-hit"
+            return _Result(f"ActiveState={state}\nResult={result}\nRestart=always\nSlice=mishe-plants.slice\n")
+        if args[:1] == ["start"]:
+            active["up"] = True
+        return _Result()
+
+    def runj(args):
+        lines = []
+        for n in range(1, 7):
+            lines.append("Started light-cycle-monitor.service - drill")
+            lines.append("light-cycle-monitor.service: Main process exited, code=killed, status=9/KILL")
+            lines.append(f"light-cycle-monitor.service: Scheduled restart job, restart counter is at {n}.")
+        lines.append("light-cycle-monitor.service: Start request repeated too quickly.")
+        return _Result("\n".join(lines) + "\n")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 2 and lines[0] == "dead after trip: 1" and "light-cycle-monitor.service" in lines[1]
+    assert not any(c[:1] in (["start"], ["reset-failed"]) for c in calls), "no revival inside the grace period"
+
+    code, lines, state = mod.evaluate(state, now=1130.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 2 and "reset-failed exit 0; started once (exit 0)" in lines[1]
+    assert [c[:1] for c in calls if c[:1] in (["reset-failed"], ["start"])] == [["reset-failed"], ["start"]]
+
+    code, lines, state = mod.evaluate(state, now=1200.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 0 and state == {}
