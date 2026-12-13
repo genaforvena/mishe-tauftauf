@@ -78,10 +78,11 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   resumable `rsync -aHx SRC/ DST/` base, not a live tree, and the final delta pass still
   has to close a month of churn under the step-2 quiesce.
 - The move is ~101 G now (`du -sh`: checkout 40 G, `.omp` 34 G, `.codex` 27 G), and
-  `/mnt/mishe-scratch` has only 17 G free of 234 G (93 % used). Re-running the bulk pass as
-  written cannot fit; the destination's other tenants (the cargo target dir and this stale
-  copy) must be measured and reclaimed first. A partial rsync is safe (writes go to the
-  destination, the source is untouched) but it will not finish until that headroom exists.
+  `/mnt/mishe-scratch` had only 17 G free of 234 G (93 % used) at 01:08Z, so the bulk
+  pass cannot close in one run. The 01:41Z measurement below supersedes the first
+  instinct here: the stale base is the cheapest copy on the drive (deleting it forces a
+  fresh bulk copy), so headroom comes from other tenants, not from reclaiming it. A
+  partial rsync is safe (writes go to the destination, the source is untouched).
 - Headroom census attempt this wake was cut off: `du -sh /mnt/mishe-scratch/*` did not finish in
   240 s (the scratch tree holds hundreds of thousands of small files, e.g. `grainneukeln` has 310
   subdirectories). Measure one tenant at a time with a generous timeout, and check `df` before and
