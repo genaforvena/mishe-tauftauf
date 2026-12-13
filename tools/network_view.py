@@ -1319,18 +1319,31 @@ def devices_line(now=None):
         if problem:
             if isinstance(result, dict) and result.get("wifi") == "ASSOCIATED":
                 # "still on Wi-Fi" comes from device_ping_plain_problem; only the counters are added here.
+                # Name how long the current silence has lasted inside this clause: the
+                # history clause ("still running since …") is the first thing the pane
+                # cut drops, so live 2026-12-13 the window showed a silent iMac with no
+                # duration while the signal named "last answered 14:12Z (11 min ago)".
+                silence_start = nb.device_open_silence_start(rows, name, now)
+                silence_txt = (f" since {time.strftime('%H:%MZ', time.gmtime(silence_start))},"
+                               f" {covered(now - silence_start)}" if silence_start is not None else "")
                 if name in frozen:
                     # The device's own unchanged counters are the evidence, whether or not
                     # another client moved in the same window: live 2026-12-12 20:57Z the iMac
                     # sat at 144/144/-25 for six reads while its window still held one -26,
-                    # and the stricter recorded-clients test hid that. Keep the clause short:
-                    # the pane cuts DEVICE PING at col 118, so a plain verdict must fit before
-                    # it or "asleep or dead link" is truncated away (live 20:59Z).
-                    problem += " (associated; counters unchanged, asleep or dead link)"
+                    # and the stricter recorded-clients test hid that. Keep it short so the
+                    # whole clause fits the pane cut (live 20:59Z).
+                    problem += f" (associated{silence_txt}; counters unchanged, sleep or dead link)"
                 else:
                     # No unchanged counters to show (none recorded, or the device's moved):
                     # stay neutral rather than guessing sleep vs dead link.
-                    problem += " (associated but silent; asleep or dead link unknown)"
+                    problem += f" (associated but silent{silence_txt}; sleep or dead link unknown)"
+            else:
+                # Not associated: the silence duration still belongs in the head clause.
+                silence_start = nb.device_open_silence_start(rows, name, now)
+                if silence_start is not None:
+                    problem += (f", not answering since "
+                                f"{time.strftime('%H:%MZ', time.gmtime(silence_start))}"
+                                f" ({covered(now - silence_start)})")
             parts.append(f"{name} {problem}")
             unknown = True
         else:
@@ -3779,6 +3792,18 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             for b in bounds:
                 if b + 1 + len(marker) <= max_cols and not _inside_loss(b):
                     cut_at = b
+            if (cut_at <= 40 and bounds and not _inside_loss(bounds[0])
+                    and bounds[0] + 1 + len(" …" + tail) <= max_cols):
+                # The first depth-0 clause is the head reading itself (a silent device's
+                # verdict and duration live there). When even that clause plus a bare
+                # age marker overflows, the old comma fallback below still applies; when
+                # it fits, keep the head and drop the "(trend cut)" marker tail rather
+                # than falling back to a col-118 cut that loses the whole clause
+                # (live 2026-12-13 14:28Z at 192 cols).
+                cut_at = bounds[0]
+                marker = " …" + tail if tail else " …"
+                if len(marker) > max_cols // 2:
+                    marker = " …"
             if cut_at <= 40:
                 cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
                 # A fallback inside a loss clause still shows half a pair
@@ -3786,9 +3811,6 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 # back up to the boundary before it.
                 while cut_at > 40 and _inside_loss(cut_at):
                     cut_at = max(row.rfind(";", 0, cut_at), row.rfind(",", 0, cut_at))
-                # Cutting before the pair (rather than after it) keeps the
-                # read age: the loss is then hidden by a marked cut, not
-                # shown as half a pair.
             head = row[:cut_at + 1].rstrip() if cut_at > 40 else row[:117].rstrip()
             if len(head) + len(marker) > max_cols:
                 # The marker is atomic: a pane this narrow loses head words,

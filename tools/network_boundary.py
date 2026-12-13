@@ -595,6 +595,39 @@ def device_ping_sample(rows, now):
     return devices, max(age, 0), None
 
 
+def device_open_silence_start(rows, name, now):
+    """Start ts of the still-open failed run for one device, else None.
+
+    Same run and gap rules as device_outage_phrase: a run is consecutive failed
+    samples, a gap of more than DEVICE_GAP_S between samples ends it unmeasured,
+    and a run whose last failed sample is older than DEVICE_GAP_S is no longer
+    known to be open. The window names this duration in the head clause, because
+    the pane cuts the history clause that says "still running since …" first.
+    """
+    start = end = None
+    prev = None
+    for row in rows:
+        if not isinstance(row, dict) or not _nonnegative_number(row.get("ts")):
+            continue
+        ts = row["ts"]
+        if ts > now:
+            continue
+        if prev is not None and ts - prev > DEVICE_GAP_S and start is not None:
+            start = None
+        prev = ts
+        result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
+        if not isinstance(result, dict):
+            continue
+        if result.get("ok") is not True:
+            if start is None:
+                start = ts
+            end = ts
+        else:
+            start = None
+    if start is None or end is None or end < now - DEVICE_GAP_S:
+        return None
+    return start
+
 def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     """Silent-ping runs for one device in the last horizon seconds, in plain words ("" when none).
 

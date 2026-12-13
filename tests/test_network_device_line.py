@@ -205,7 +205,7 @@ def test_associated_silent_device_with_frozen_counters_is_linked(monkeypatch, tm
     monkeypatch.setattr(view, "router_rows", lambda: reads)
     line = view.devices_line(now=now)
     assert "iMac-Rozalia not answering the LAN (no ARP answer), still on Wi-Fi" in line
-    assert "still on Wi-Fi (associated; counters unchanged, asleep or dead link)" in line
+    assert "still on Wi-Fi (associated since" in line and "counters unchanged" in line
     assert "not a network fault" not in line
     assert line.startswith("UNKNOWN")
 
@@ -218,10 +218,32 @@ def test_associated_silent_device_without_frozen_counters_is_not_linked(monkeypa
     ])
     monkeypatch.setattr(view, "router_rows", lambda: [])
     line = view.devices_line(now=now)
-    assert "still on Wi-Fi (associated but silent; asleep or dead link unknown)" in line
+    assert "still on Wi-Fi (associated but silent since" in line and "sleep or dead link unknown" in line
     assert "counters unchanged" not in line
     assert "not a network fault" not in line
     assert "sleeping device looks like this" not in line
+
+def test_silent_device_head_names_how_long_it_has_been_silent(monkeypatch, tmp_path):
+    """Live 2026-12-13 14:28Z: the iMac had been silent since 14:16Z, but the pane cut
+    dropped the history clause carrying "still running since", so the window showed a
+    silent device with no duration. The head clause must carry it."""
+    now = 10_000.0
+    silent = {"ok": False, "why": "no reply", "neigh": "FAILED", "wifi": "ASSOCIATED"}
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 1200, "devices": {"iMac-Rozalia": {"ok": True, "avg_ms": 37.0, "loss_pct": 0.0,
+                                                        "steady_loss_pct": 4.8, "steady_avg_ms": 37.3,
+                                                        "steady_max_ms": 312.0}}},
+        {"ts": now - 900, "devices": {"iMac-Rozalia": silent}},
+        {"ts": now - 60, "devices": {"iMac-Rozalia": silent}},
+    ])
+    monkeypatch.setattr(view, "router_rows", lambda: [])
+    monkeypatch.setattr(view, "containment_pause", lambda a, b: None)
+    line = view.devices_line(now=now)
+    assert "silent since" in line and "15 min" in line, line
+    row_text = "  DEVICE PING   " + line + "   (named household devices, read-only pings)"
+    assert len(row_text) > view.PANE_COLS
+    fitted = view._fit_pane([row_text], max_rows=10, max_cols=view.PANE_COLS)
+    assert "silent since" in fitted[0] and "15 min" in fitted[0], fitted
 
 
 def test_steady_pass_shapes_a_slow_burst_without_hiding_the_spikes(monkeypatch, tmp_path):

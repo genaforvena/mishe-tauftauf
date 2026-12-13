@@ -196,6 +196,24 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("last ended", phrase)
         self.assertNotIn("still running", phrase)
 
+    def test_open_silence_start_is_the_first_failed_sample_of_the_open_run(self):
+        rows = [row(NOW - 3600, True), row(NOW - 1200, False), row(NOW - 600, False)]
+        self.assertEqual(nb.device_open_silence_start(rows, NAME, NOW), NOW - 1200)
+
+    def test_open_silence_start_is_none_once_the_device_answers_again(self):
+        rows = [row(NOW - 1200, False), row(NOW - 600, False), row(NOW - 60, True)]
+        self.assertIsNone(nb.device_open_silence_start(rows, NAME, NOW))
+
+    def test_open_silence_start_is_none_when_the_last_failure_is_stale(self):
+        # the last failed sample is too old to call the silence still open
+        rows = [row(NOW - 3600, False), row(NOW - 3000, False)]
+        self.assertIsNone(nb.device_open_silence_start(rows, NAME, NOW))
+
+    def test_open_silence_start_ends_a_run_at_an_unmeasured_gap(self):
+        # a >DEVICE_GAP_S gap ends the old run unmeasured; only failures after it count
+        rows = [row(NOW - 5000, False), row(NOW - 3600, False), row(NOW - 300, False)]
+        self.assertEqual(nb.device_open_silence_start(rows, NAME, NOW), NOW - 300)
+
 
 if __name__ == "__main__":
     unittest.main()
