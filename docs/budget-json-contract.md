@@ -21,11 +21,14 @@ Four more terms recur below. The **ledger** is the append-only record of routing
 decisions (`select`: a candidate chosen for a wake) and wake outcomes (`outcome`:
 `yielded`, `timeout`, or `no yield (exit N)`, which may add `quota spent after acting`)
 in `engine/routing-ledger.jsonl`; the ledger sections
-count its rows. **Cooling** holds a candidate out of selection until a time (`until`,
-epoch milliseconds) and names the reason, such as a timeout. A free-models-per-day 429 with a
-stated reset cools every free route from the same provider (the model prefix before `/`, such as `opencode-go`) until that reset, not only the
-candidate that failed; free routes from other providers, and paid routes including ones on the same
-account, stay in service. The **native tap** is
+count its rows. Some outcome rows also carry `first_output_s`: seconds from engine start until
+the loop detects the first provider event. This excludes time queued before the engine starts;
+the field is absent when that event was not observed. **Cooling** holds a candidate out of
+selection until a time (`until`, epoch milliseconds) and names the reason, such as a timeout.
+A free-models-per-day 429 with a stated reset cools every free route from the same provider (the
+model prefix before `/`, such as `opencode-go`) until that reset, not only the candidate that
+failed; free routes from other providers, and paid routes including ones on the same account,
+stay in service. The **native tap** is
 `operator/budget/claude_ratelimit_tap.py`, which copies Claude's own `/usage` figures
 into `claude-native-quota.json`. The **engine status** is the `quota.json` file the
 engine writes with each account's windows.
