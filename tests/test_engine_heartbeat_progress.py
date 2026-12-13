@@ -43,7 +43,7 @@ JOB_SCRIPT = (
     "    print(json.dumps(row, separators=(',', ':')), flush=True)\n"
     "    time.sleep(0.2)\n"
 )
-ADVANCING_JOB = JOB_SCRIPT.format(rounds=15, step="i + 1")
+ADVANCING_JOB = JOB_SCRIPT.format(rounds=8, step="i + 1")
 FROZEN_JOB = JOB_SCRIPT.format(rounds=300, step="1")
 
 
@@ -118,11 +118,11 @@ def test_a_working_subagent_heartbeat_holds_the_engine(tmp_path: Path):
     out = tmp_path / "stream"
     started = time.monotonic()
     code = proc.run_bounded([sys.executable, "-c", ADVANCING_JOB], env=dict(os.environ),
-                            cwd=tmp_path, timeout=2, stdout_to=out, hard_timeout=30,
+                            cwd=tmp_path, timeout=1, stdout_to=out, hard_timeout=30,
                             idle_gap=1.0, stall_gap=1.0)
     elapsed = time.monotonic() - started
     assert code == 0, "advancing job counters must not be cut as a stall"
-    assert elapsed >= 2.0, "the run must outlive the soft deadline on its job's progress"
+    assert elapsed >= 1.2, "the run must outlive the soft deadline on its job's progress"
 
 
 def test_a_frozen_subagent_heartbeat_is_cut_as_silence(tmp_path: Path, monkeypatch):
@@ -158,15 +158,16 @@ def test_heartbeats_alone_do_not_hold_an_engine_past_the_soft_deadline(tmp_path:
 
 
 def test_a_silent_child_wait_is_cut_after_the_bounded_grace(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 2.0)
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 0.6)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", HEARTBEATS_WHILE_CHILD_WAITS], env=dict(os.environ),
-                         cwd=tmp_path, timeout=1, stdout_to=out, hard_timeout=60, idle_gap=1.0)
+                         cwd=tmp_path, timeout=0.5, stdout_to=out, hard_timeout=60, idle_gap=0.5)
     elapsed = time.monotonic() - started
     assert "hard cap" not in str(caught.value), "the stuck wait ran to the hard cap"
-    assert 2.5 <= elapsed < 12, f"the stuck wait was cut {elapsed:.1f}s in, not at soft + grace"
+    assert 1.0 <= elapsed < 8, f"the stuck wait was cut {elapsed:.1f}s in, not at soft + grace"
     assert caught.value.cut == "tool_wait_grace", "a live wait past grace must not be labelled a silent idle"
 
 
@@ -182,17 +183,18 @@ OUTPUT_THEN_SILENT = (
 
 def test_an_unreadable_process_table_does_not_cut_a_silent_engine_early(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(proc.proc_table, "children_by_parent", lambda: None)
-    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 1.0)
+    monkeypatch.setattr(proc, "POLL_S", 0.2)
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 0.6)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", OUTPUT_THEN_SILENT], env=dict(os.environ),
-                         cwd=tmp_path, timeout=2, stdout_to=out, hard_timeout=60,
-                         idle_gap=1.0, stall_gap=1.0)
+                         cwd=tmp_path, timeout=1, stdout_to=out, hard_timeout=60,
+                         idle_gap=0.5, stall_gap=1.0)
     elapsed = time.monotonic() - started
     assert "silent" not in str(caught.value), "an unknown child table was read as childless"
-    assert "exceeded 2s" in str(caught.value)
-    assert elapsed >= 2.5, f"the run was cut {elapsed:.1f}s in, before its soft deadline"
+    assert "exceeded 1s" in str(caught.value)
+    assert elapsed >= 1.5, f"the run was cut {elapsed:.1f}s in, before its soft deadline"
 
 
 def test_a_confirmed_childless_engine_is_still_cut_at_the_stall_gap(tmp_path: Path, monkeypatch):
@@ -244,16 +246,16 @@ def test_a_wait_heartbeat_decodes_its_running_job_state(tmp_path: Path):
 def test_a_running_job_with_an_empty_child_table_defers_the_stall_cut(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(proc, "POLL_S", 0.2)
     monkeypatch.setattr(proc.proc_table, "children_by_parent", lambda: {})
-    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 1.0)
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 0.6)
     out = tmp_path / "stream"
     started = time.monotonic()
     with pytest.raises(EngineTimeout) as caught:
         proc.run_bounded([sys.executable, "-c", RUNNING_JOB_WAIT], env=dict(os.environ),
-                         cwd=tmp_path, timeout=2, stdout_to=out, hard_timeout=8,
+                         cwd=tmp_path, timeout=1, stdout_to=out, hard_timeout=5,
                          idle_gap=0.5, stall_gap=0.5)
     elapsed = time.monotonic() - started
     assert "silent" not in str(caught.value), "a running wait job was cut as an early stall"
-    assert elapsed >= 2.6, f"the running job did not defer the cut ({elapsed:.1f}s)"
+    assert elapsed >= 1.3, f"the running job did not defer the cut ({elapsed:.1f}s)"
 
 
 def test_a_job_that_stops_heartbeating_expires_and_the_stall_cut_fires(tmp_path: Path, monkeypatch):
