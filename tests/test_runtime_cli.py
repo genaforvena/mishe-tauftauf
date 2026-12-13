@@ -764,3 +764,14 @@ def test_retire_reports_refused_regeneration_and_exits_nonzero(site, tmp_path, m
     assert "not regenerated" in err
     assert "--unit-dir" in err and "--no-systemctl" in err
     assert "ci" not in store.registry(site)  # the retire itself stands; only regeneration failed
+
+def test_signal_run_help_names_the_command_after_dashes(capsys):
+    """DM 313091: `mishe signal run --help` showed only `name`; the command after `--`
+    is stripped by command_tail before argparse, so the usage must spell it or a
+    newcomer cannot run their own check once and see RED/GREEN."""
+    with pytest.raises(SystemExit) as raised:
+        _cli.parser().parse_args(["signal", "run", "--help"])
+    assert raised.value.code == 0
+    out = capsys.readouterr().out
+    assert "-- CMD..." in out
+    assert "after --" in out

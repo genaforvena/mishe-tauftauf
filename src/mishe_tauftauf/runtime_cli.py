@@ -238,7 +238,9 @@ def register(sub) -> None:
     p.add_argument("--no-systemctl", action="store_true",
                    help="rewrite the generated unit files but do not talk to systemd (scratch renders, tests)")
     p = sig.add_parser("show"); p.set_defaults(func=cmd_runtime); p.add_argument("name")
-    p = sig.add_parser("run", help="observe NAME by running CMD from SITE_HOME: exit 0 GREEN, declared red exits RED, other exits UNKNOWN")
+    p = sig.add_parser("run", help="observe NAME by running CMD from SITE_HOME: exit 0 GREEN, declared red exits RED, other exits UNKNOWN",
+                       usage="mishe signal run NAME [--red-codes CODES] [--unknown-codes CODES] [--green-codes CODES] [--timeout SECONDS] -- CMD...",
+                       epilog="The check command is required after -- (everything after it runs untouched, from SITE_HOME); without it the run errors. Example: mishe signal run gardener-weeds --red-codes 1 -- /absolute/path/weeds-check.sh")
     p.add_argument("name"); p.add_argument("--timeout", type=float, default=120)
     p.add_argument("--red-codes", default="2", help="exit codes that mean RED (default 2)")
     p.add_argument("--unknown-codes", default="none", help="exit codes that mean stale or missing input: UNKNOWN, unit succeeds")
