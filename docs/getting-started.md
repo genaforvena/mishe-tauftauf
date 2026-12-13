@@ -303,8 +303,12 @@ an exception; it wakes its resolver only on an actionable reading (not OK, or a
 RED or UNKNOWN verdict). To create work by hand, for example:
 
 ```sh
-mishe wall dm --source operator --to genome --text "Please read the README and tell me what is unclear."
+mishe wall dm --source docs --to genome --text "Please read the README and tell me what is unclear."
 ```
+
+`--source` must name a role this site has registered (`init` installed `docs`),
+or the command is refused with `role '...' is not registered for site home ...`
+and nothing is sent.
 
 This is the first command in the guide that writes the tape, so it is the first
 one that needs step 2's binaries: without an installed `mishe-tape` it exits 2
