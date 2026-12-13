@@ -482,6 +482,13 @@ gate over checks/tests/tools/docs) was settled `routine`, the same over-called-o
 error in reverse. Sixth reading at 20:46Z, after pairing one more row: old 70 of 93 agree (0 unpaired),
 new text 5 of 8 (2 unpaired). Overall 75 of 101 paired rows agree where a constant `ordinary` agrees 73 (0.72), so the offer is still only
 2 rows ahead of the constant: the `ordinary` offer is reliable (57 of 60) and the `routine`/`delivery-path` offers are not (3 of 13, 1 of 10).
+Seventh reading at 2026-12-13 05:40Z, after a mind settled the twelve aged unpaired rows (1.5-11 h old): 113 paired rows,
+87 agree with the offer (51.6 expected by chance, one-sided p<0.001), where a constant `ordinary` agrees 79 (0.70). By
+confidence: below 0.5 agree 36 of 55, at or above 51 of 58 (+0.225, permutation p 0.0043; excluding this wake's twelve
+pairings +0.233, p 0.0071). That ordering is new: it is the first paired sample where the offer separates at the 0.5
+reading cut, and it holds at a 0.3 cut (+0.390, p 0.0033) but not at 0.6 (p 0.12). It still does not reach the gate:
+0.7 has one row above it (p 0.77), so 0.7 stays. Reasons for each label and the analysis script are in
+`SITE_HOME/artifacts/system1-20261213-wake1797140105322872211/`.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
