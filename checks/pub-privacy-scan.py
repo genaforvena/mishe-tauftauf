@@ -673,7 +673,10 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             # published (4615648: 2, its live twin 4633089 has 3 in the thread
             # API), and the alternate comment paths 404 too, so that shortfall is
             # recorded with its cause: an unreadable thread on a draft, never a
-            # pass.
+            # pass.  Re-measured 2026-12-13 with the account key: the same 404
+            # comes back with an `api-key` header, so an authenticated read does
+            # not reach a draft's thread and this UNKNOWN has no fetch that
+            # would clear it.
             if err.code != 404 or (expected != 0 and item.get("state") != "draft"):
                 raise
             tree = []
