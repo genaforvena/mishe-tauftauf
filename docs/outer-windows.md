@@ -525,12 +525,15 @@ still be current. If the newest unavailable acceleration row names the phone's
 reason, the line says `acceleration stale` (or that source reason) rather than
 only `no acceleration values`. Its phone-reported `age_ms` stays in details as
 the age at collection, not receipt age. On the window's `acceleration` line the phone-reported
-count is now named as time `without usable values`, beside the newest row's `phone stamp`; rows
-can continue after the acceleration values stop, so the two numbers need not agree with the
-phone stream's own age. An absent, negative, non-finite or future-dated count or stamp is
-omitted rather than shown as a zero age. A row without a reason does not inherit an older
-row's cause. Missing acceleration is never displayed as `motion=0%`,
-which would imply measured stillness.
+count is named as time `without usable values`, beside the newest row's `phone stamp` and that
+row's host-measured age (`..., 96 h ago`); rows can continue after the acceleration values stop,
+so the two numbers need not agree with the phone stream's own age, and a bare stamp time of day
+without an age can read as this evening when the row is days old. The age is shown only with a
+stamp no more than 5 minutes ahead of the host; an absent, negative or non-finite count is omitted
+rather than shown as a zero age, and a future-dated or unparsable stamp drops both the stamp and
+its age.
+A row without a reason does not inherit an older row's cause. Missing acceleration is never
+displayed as `motion=0%`, which would imply measured stillness.
 The dense line times stretches ("runs") of consecutive acceleration rows of
 one kind inside a bounded tail of the phone queue, and a run's span is the gap
 between its first and last row. The tail's first line is a window edge, not the
