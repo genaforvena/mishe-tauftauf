@@ -258,7 +258,12 @@ mishe hold off              # releases the hold and requests a wake for each rol
 It prints `running` once the hold is gone (`held` if the hold file is still there). A role that was already started less than 150 s earlier is not
 started again by this call.
 That spacing delays a start rather than dropping the owed work: the next scheduler pass (`mishe-arm.service`) retries it while the role remains owed.
-Starts are recorded under a shared lock; a producer that cannot get it within 30 s stops with an error rather than hanging, and the role stays owed.
+Starts are recorded under a shared lock in `wake-start-ledger.json` (site home): one
+entry per role, the last start time the spacing reads, and a reservation written ahead
+of a request when a start is pending. It is spacing state, not a wake history:
+`mishe due` and every start path rewrite it, and `dispatch/` plus `wakes/` are where what a
+wake did is recorded. A producer that cannot get the ledger lock within 30 s stops with
+an error rather than hanging, and the role stays owed.
 Requested wakes may wait behind the site's concurrency limit (one running wake by default); they start as earlier wakes finish.
 A burst of triggers does not become a burst of wakes. Each role's path unit starts a
 debounce unit instead: it waits a coalescing window (120 s by default,
