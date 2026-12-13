@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Detect fsync stalls on /var/tmp, the containment guard's I/O probe filesystem.
+"""Detect >5 s stalls on /var/tmp, the containment guard's I/O probe filesystem.
 
 The host guard runs a create/write/flush/fsync/read probe in /var/tmp with a five
 second command timeout. This check consumes the independent one-second dual probe
 for the same directory. It stays RED for 24 hours after any >=5 s sample, including
 the 2026-12-13 timeout whose guard receipt outlived its own probe process.
+
+The guard trips on the whole probe, not only its fsync, so a create/clone or unlink
+stall is as much a trip risk as an fsync one. The FAIL line names the operation
+that dominated the worst sample (op phase, and the stalled probe's io_psi beside
+it): a high io_psi points at device latency, a near-zero one at a local dentry or
+metadata cost that a slower fsync would not show.
 
 Exit status:
   0  fresh /var/tmp probe history has no >=5 s sample in 24 h
@@ -28,6 +34,23 @@ TARGET = "vartmp"
 WINDOW_S = 86400.0
 STALE_S = 300.0
 STALL_S = 5.0
+OPS = ("create", "write", "fsync", "unlink")
+"""Probe phases, in the order the probe runs them. 'op' is the one that took the most time."""
+
+
+def dominant_op(record: dict) -> tuple[str, float]:
+    """The probe phase that consumed the sample, with its seconds.
+
+    A sample's total also carries process setup and read, so the phases need not sum
+    to it; when none is recorded the whole total is attributed to 'probe'. Ties keep
+    the earlier phase in probe order, so a flat sample reads as its first cost.
+    """
+    timed = [(op, record[op]) for op in OPS
+             if isinstance(record.get(op), (int, float)) and record[op] > 0]
+    if not timed:
+        return "probe", record.get("total") or 0.0
+    op, seconds = max(timed, key=lambda kv: kv[1])
+    return op, seconds
 
 
 def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
@@ -40,14 +63,17 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     stalls = [r for r in seen if r.get("event") == "slow" and now - r["at"] <= WINDOW_S
               and (r.get("total") or 0) >= STALL_S]
     if not stalls:
-        return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no fsync-path stall >= {STALL_S:g}s in 24 h"]
+        return 0, [f"/var/tmp probe fresh ({now - newest:.0f}s), no stall >= {STALL_S:g}s in 24 h"]
     eps = stall.episodes(stalls)
-    worst = max(stalls, key=lambda r: r.get("fsync", r.get("total", 0)) or 0)
+    worst = max(stalls, key=lambda r: r.get("total") or 0)
     latest = max(stalls, key=lambda r: r["at"])
-    fsync = worst.get("fsync")
-    fsync_detail = f", worst fsync {fsync:g}s" if isinstance(fsync, (int, float)) else ""
+    op, seconds = dominant_op(worst)
+    io = worst.get("psi_io")
+    io_detail = f", io_psi {io:.2f}" if isinstance(io, (int, float)) else ""
+    same_op = sum(1 for r in stalls if dominant_op(r)[0] == op)
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
-               f"worst total {worst['total']:g}s{fsync_detail}; most recent {now - latest['at']:.0f}s ago"]
+               f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
+               f"({same_op}/{len(stalls)} reports {op}-dominant); most recent {now - latest['at']:.0f}s ago"]
 
 
 def main(argv: list[str] | None = None) -> int:

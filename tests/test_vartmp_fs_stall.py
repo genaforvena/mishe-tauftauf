@@ -1,4 +1,4 @@
-"""The containment guard's /var/tmp fsync failure is independently observable."""
+"""The containment guard's /var/tmp stall is independently observable, and its verdict names the stalled op."""
 from __future__ import annotations
 
 import importlib.util
@@ -20,7 +20,7 @@ def test_guard_timeout_shape_stays_red_for_24_hours():
     code, lines = mod.evaluate([row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)], NOW)
     assert code == 2
     assert "1 /var/tmp stall episode" in lines[0]
-    assert "worst total 6.33s, worst fsync 6.04s" in lines[0]
+    assert "worst total 6.33s: fsync 6.04s" in lines[0]
 
 
 def test_no_stall_is_ok_only_with_fresh_probe():
@@ -30,8 +30,30 @@ def test_no_stall_is_ok_only_with_fresh_probe():
 
 def test_old_stall_ages_out_after_a_full_day_of_observed_samples():
     code, lines = mod.evaluate([row(), row(at=NOW - 86401, event="slow", total=6.33, fsync=6.04)], NOW)
-    assert code == 0 and "no fsync-path stall" in lines[0]
+    assert code == 0 and "no stall" in lines[0]
 
 
 def test_missing_probe_history_is_unknown():
     assert mod.evaluate([], NOW)[0] == 3
+
+
+def test_create_stall_is_named_not_read_as_fsync():
+    # 2026-12-12 06:28:46: create 5.59 s, fsync 0.04 s, io_psi 3.96.
+    code, lines = mod.evaluate(
+        [row(), row(at=NOW - 60, event="slow", total=5.63, create=5.59, fsync=0.04, psi_io=3.96)], NOW)
+    assert code == 2
+    assert "create 5.59s, io_psi 3.96" in lines[0]
+    assert "1/1 reports create-dominant" in lines[0]
+
+
+def test_worst_total_picks_the_longest_stall_not_the_deepest_fsync():
+    # 02:05:39 fsync 4.62 s but total 6.82 s outranks 02:05:15 fsync 6.04 s total 6.33 s.
+    records = [row(),
+               row(at=NOW - 120, event="slow", total=6.33, fsync=6.04, psi_io=49.96),
+               row(at=NOW - 60, event="slow", total=6.82, fsync=4.62, unlink=2.20, psi_io=61.4)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "worst total 6.82s: fsync 4.62s, io_psi 61.40" in lines[0]
+
+
+def test_no_recorded_phase_falls_back_to_probe_total():
+    assert mod.dominant_op({"total": 5.5}) == ("probe", 5.5)
