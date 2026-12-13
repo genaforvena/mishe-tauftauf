@@ -111,7 +111,9 @@ def writer_detail(seen: list[dict], now: float) -> str:
         return "; root writers: unmeasured (no probe carried a write attribution)"
     named = ", ".join(f"{unit} {bytes_ / 1e6:.1f}MB" for unit, bytes_ in top)
     partial = f" (from {carried} of {len(slow)} probes)" if carried < len(slow) else ""
-    return f"; root writers across probes: {named}{partial}"
+    baseline = stall.minute_write_baseline_suffix(seen, now, top[0][0])
+    suffix = f"; {baseline}" if baseline else ""
+    return f"; root writers across probes: {named}{partial}{suffix}"
 
 RISE_NEAR_S = 600.0
 """A full stall this close to the newest sub-threshold probe is named as nearby, nothing more."""

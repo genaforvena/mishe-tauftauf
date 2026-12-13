@@ -479,6 +479,22 @@ def test_red_line_names_the_root_writers_across_the_probes():
             "mishe-wake@field-review.service 5.0MB, mishe-producer-readings.service 0.5MB") in lines[0]
 
 
+def test_band_writer_detail_carries_the_top_writers_minute_write_baseline():
+    # 2026-12-13 07:37Z: rust-plan led the band writers at 535 MB across probes;
+    # without its minute baseline the total reads as exceptional on its own.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    for r in recent:
+        r["root_write_top"] = [["mishe-wake@rust-plan.service", 10e6]]
+    minutes = [{"dir": "root", "at": NOW - 120 - 60 * i, "event": "minute", "total": 0.0,
+                "root_write_baseline": [["mishe-wake@rust-plan.service", rate * 60_000_000]],
+                "root_write_window_s": 60.0}
+               for i, rate in enumerate([0.5, 0.7, 0.9])]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + minutes + recent, NOW)
+    assert code == 2
+    assert ("mishe-wake@rust-plan.service minute-write baseline (prior 2 h, n=3): "
+            "median 0.70 MB/s, max 0.90") in lines[0]
+
+
 def test_root_writers_say_how_many_probes_carried_the_attribution():
     # The field was added to the probe later, so a window can mix rows with and without
     # it: the count keeps a partial reading from being read as the whole window.

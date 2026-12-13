@@ -135,6 +135,49 @@ def writer_coverage(rows: list[dict]) -> tuple[int, float | None]:
         gap = at - prev
         covered += gap if gap <= 10 else 1.0
     return len(ats), covered
+BASELINE_MINUTES_S = 7200.0
+"""How far back from the newest stall the quiet-minute write baseline reaches.
+
+dual_probe.py records ``root_write_baseline`` on every root minute row since
+2026-12-13 06:02Z: each unit's root-device bytes over that minute. The
+slow-row ``root_write_top`` totals name a candidate, but without a baseline
+a few hundred MB reads as exceptional when a wake writes that in a quiet
+minute too (2026-12-13 07:37Z: rust-plan 316 MB in the 11.81 s stall minute;
+its own minute median over the prior 2 h was far lower, while genome wrote
+166 MB in a quiet minute at 07:19Z). Two hours of minutes is the comparison
+the reader needs; it is context, never a verdict.
+"""
+BASELINE_MIN_ROWS = 3
+"""Fewer minute rows than this cannot support a median; the suffix is omitted."""
+
+
+def minute_write_baseline_suffix(seen: list[dict], end: float, unit: str) -> str:
+    """The named unit's minute-write rate over the prior two hours, when measured.
+
+    Returns text without a leading separator, or "" when fewer than
+    BASELINE_MIN_ROWS minute rows in [end - BASELINE_MINUTES_S, end] carry a
+    baseline naming ``unit`` (the probe's baseline recording began
+    2026-12-13; older logs and non-recording probes stay silent, never zero).
+    """
+    rates: list[float] = []
+    for row in seen:
+        if row.get("event") != "minute" or not (end - BASELINE_MINUTES_S <= row["at"] <= end):
+            continue
+        baseline = row.get("root_write_baseline")
+        window = row.get("root_write_window_s")
+        if not isinstance(baseline, list) or not isinstance(window, (int, float)) or window <= 0:
+            continue
+        for item in baseline:
+            if (isinstance(item, list) and len(item) == 2 and item[0] == unit
+                    and isinstance(item[1], (int, float)) and item[1] >= 0):
+                rates.append(item[1] / window / 1e6)
+                break
+    if len(rates) < BASELINE_MIN_ROWS:
+        return ""
+    rates.sort()
+    median = statistics.median(rates)
+    return (f"{unit} minute-write baseline (prior 2 h, n={len(rates)}): "
+            f"median {median:.2f} MB/s, max {rates[-1]:.2f}")
 
 def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     """Which units wrote to the root drive around the stalls, and how dirty it was there.
@@ -167,6 +210,9 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
         carried, in_unit = writer_coverage(rows)
         coverage = f" (slow rows {carried}/{len(rows)}" + (f", {in_unit:.0f}s of {WRITER_ATTRIBUTION_S:.0f}s covered)" if in_unit is not None else ")")
         parts.append(f"root writers over {WRITER_ATTRIBUTION_S:.0f}s {named}{coverage}")
+        baseline = minute_write_baseline_suffix(seen, end, top[0][0])
+        if baseline:
+            parts.append(baseline)
     procs: dict[int, float] = {}
     for row in rows:
         for item in row.get("root_write_procs") or []:

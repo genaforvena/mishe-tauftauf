@@ -514,6 +514,42 @@ def test_stall_line_omits_writer_detail_when_the_probe_did_not_record_it():
     assert code == 2 and "root writers" not in lines[0] and "dirty" not in lines[0]
 
 
+def _baseline_minutes(unit, rates_mb_s, end=NOW - 60):
+    return [rec(event="minute", at=end - 60 * (i + 1),
+                root_write_baseline=[[unit, r * 60_000_000]], root_write_window_s=60.0)
+            for i, r in enumerate(rates_mb_s)]
+
+
+def test_stall_line_carries_the_top_writers_minute_write_baseline():
+    # 2026-12-13 07:37Z: rust-plan wrote 315 MB over the stall window; without its
+    # own minute baseline the reader cannot tell a burst from its usual minute.
+    stall = rec(event="slow", at=NOW - 60, total=11.8, fsync=11.8,
+                root_write_top=[["mishe-wake@rust-plan.service", 315_000_000]])
+    rows = [rec()] + _baseline_minutes("mishe-wake@rust-plan.service", [0.5, 0.7, 0.7, 1.2, 0.6]) + [stall]
+    code, lines = mod.evaluate(rows, NOW)
+    assert code == 2
+    assert ("mishe-wake@rust-plan.service minute-write baseline (prior 2 h, n=5): "
+            "median 0.70 MB/s, max 1.20") in lines[0]
+
+
+def test_baseline_suffix_omitted_with_too_few_minutes():
+    stall = rec(event="slow", at=NOW - 60, total=11.8, fsync=11.8,
+                root_write_top=[["mishe-wake@rust-plan.service", 315_000_000]])
+    rows = [rec()] + _baseline_minutes("mishe-wake@rust-plan.service", [0.5, 0.7]) + [stall]
+    code, lines = mod.evaluate(rows, NOW)
+    assert code == 2 and "minute-write baseline" not in lines[0]
+
+
+def test_baseline_suffix_omitted_for_another_unit_and_outside_the_window():
+    stall = rec(event="slow", at=NOW - 60, total=11.8, fsync=11.8,
+                root_write_top=[["mishe-wake@rust-plan.service", 315_000_000]])
+    other = _baseline_minutes("mishe-wake@pub.service", [0.5, 0.7, 0.9])
+    old = _baseline_minutes("mishe-wake@rust-plan.service", [0.5, 0.7, 0.9],
+                            end=NOW - 60 - mod.BASELINE_MINUTES_S - 120)
+    code, lines = mod.evaluate([rec()] + other + old + [stall], NOW)
+    assert code == 2 and "minute-write baseline" not in lines[0]
+
+
 def test_stall_line_names_the_processes_inside_the_busiest_unit():
     # The unit total says which unit; root_write_procs says which process inside it, so the
     # next cliff can name the engine or tool instead of only "mishe-wake@field-review.service".
