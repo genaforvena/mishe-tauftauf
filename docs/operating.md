@@ -357,6 +357,10 @@ six hours instead: its failed entry is diagnostic state that only `reset-failed`
 so the hour bound would demand erasing the record of a run that already finished. It
 only reads systemd; it resets nothing, so the
 journal stays the record.
+A repeating unit whose systemd `Result` is `start-limit-hit` is named separately: its
+starts were refused by `StartLimitBurst`, so the journal holds no run output and the
+repeat is a timer starting faster than the run finishes (dispatch's 60 s timer against
+~73 s runs, 2026-12-13), not a failing run. Exit-code repeats keep the plain clause.
 `resolvers.json` in the site home overrides which role resolves which unit.
 Each failed unit is also attributed to the site whose `MISHE_SEED_HOME` its
 environment names, because one systemd user manager hosts several sites:

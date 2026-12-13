@@ -50,6 +50,12 @@ REPEAT_WINDOW_SECONDS = 900
 #: Kept above one retry pair (two failures seconds apart) and below two timer periods.
 REPEAT_SPAN_SECONDS = 700
 MIN_REPEATS = 3
+#: systemd's Result for a unit whose start requests were refused by StartLimitBurst. The
+#: journal's only line for those is "Failed with result 'start-limit-hit'", with no
+#: ExecStart output, so a count of failures cannot tell it from a unit that ran and
+#: exited badly: dispatch's 60 s timer hit burst 3 on 2026-12-13 while its runs
+#: succeeded, and the line read as "repeating" without saying the work never started.
+START_LIMIT_RESULT = "start-limit-hit"
 #: The journal's own phrasing for a unit's run ending badly; counted per unit over the window.
 FAILURE_MARK = ": Failed with result"
 MAX_AGE_SECONDS = 3600
@@ -109,6 +115,12 @@ def is_transient(run, unit: str) -> bool:
     """
     res = run(["systemctl", "--user", "show", unit, "-p", "Transient", "--value"])
     return res.returncode == 0 and res.stdout.strip() == "yes"
+
+
+def unit_result(run, unit: str) -> str:
+    """systemd's ``Result`` for the unit's last run (``start-limit-hit`` when starts were refused)."""
+    res = run(["systemctl", "--user", "show", unit, "-p", "Result", "--value"])
+    return res.stdout.strip() if res.returncode == 0 else ""
 
 
 def site_of(run, unit: str) -> str | None:
@@ -173,7 +185,8 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
              min_span: float = REPEAT_SPAN_SECONDS,
              transient: set[str] | None = None,
              sites: dict[str, str | None] | None = None,
-             transient_max_age: float = TRANSIENT_MAX_AGE_SECONDS) -> tuple[int, str]:
+             transient_max_age: float = TRANSIENT_MAX_AGE_SECONDS,
+             results: dict[str, str] | None = None) -> tuple[int, str]:
     """Return (exit code, line) for failed units mapped to the boot-relative second they failed at.
 
     ``repeats`` maps a failed unit to its failure times inside the repeat window (None when the
@@ -199,7 +212,8 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
         if is_repeating(stamps, min_repeats, min_span):
             span = max(stamps) - min(stamps) if stamps else 0
             repeating.append((len(stamps), span, name))
-    repeating.sort(reverse=True)
+    results = results or {}
+    refused = sorted(name for _, _, name in repeating if results.get(name) == START_LIMIT_RESULT)
     causes = []
     if old:
         shown = ", ".join(f"{name} {age / 60:.0f} min" for age, name in old[:12])
@@ -208,8 +222,12 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
                       f"{shown}{more}; the failure reports for these were lost or never ran")
     if repeating:
         shown = ", ".join(f"{name} x{count} over {span / 60:.0f} min" for count, span, name in repeating[:12])
-        causes.append(f"{len(repeating)} failed user unit(s) repeating (each failure younger than "
-                      f"{max_age / 60:.0f} min, so the age test alone called them fresh): {shown}")
+        clause = (f"{len(repeating)} failed user unit(s) repeating (each failure younger than "
+                  f"{max_age / 60:.0f} min, so the age test alone called them fresh): {shown}")
+        if refused:
+            clause += (f"; start-limit-hit so the work never started: {', '.join(refused)}"
+                       " (a timer starting faster than the run finishes, not a failing run)")
+        causes.append(clause)
     if sites and (old or repeating):
         tagged = ", ".join(f"{name} ({site})" for name, site in sorted(sites.items()) if site)
         untagged = sorted(name for name, site in sites.items() if not site)
@@ -252,8 +270,10 @@ def sample(run, uptime: float | None, max_age: float,
     if fresh:
         times = failure_repeats(run, fresh, repeat_window)
         repeats = {name: None for name in fresh} if times is None else times
+    results = {name: unit_result(run, name) for name in fresh}
     sites = {name: site_of(run, name) for name in names} if site_home is not None else None
-    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient, sites)
+    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient, sites,
+                    results=results)
 
 
 def _run(args):

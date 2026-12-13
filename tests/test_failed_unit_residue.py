@@ -19,10 +19,12 @@ def check():
 
 
 def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
-             transient: set[str] | None = None, sites: dict[str, str] | None = None):
+             transient: set[str] | None = None, sites: dict[str, str] | None = None,
+             results: dict[str, str] | None = None):
     """A run stub: unit listing, per-unit timestamps, and the journal text (None = unreadable)."""
     transient = transient or set()
     sites = sites or {}
+    results = results or {}
     def run(args):
         if "list-units" in args:
             return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
@@ -36,6 +38,8 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
         if "Environment" in args:
             site = sites.get(unit)
             return subprocess.CompletedProcess(args, 0, stdout=f"MISHE_SEED_HOME={site}" if site else "", stderr="")
+        if "Result" in args:
+            return subprocess.CompletedProcess(args, 0, stdout=results.get(unit, "exit-code"), stderr="")
         return subprocess.CompletedProcess(args, 0, stdout=stamps.get(unit, ""), stderr="")
     return run
 
@@ -113,6 +117,31 @@ def test_two_failures_seconds_apart_stay_green(check):
     assert code == 0
     assert line.startswith("GREEN")
 
+
+
+def test_start_limit_repeat_says_the_work_never_started(check):
+    """2026-12-13: dispatch's 60 s timer hit StartLimitBurst 3 (runs took ~73 s and succeeded);
+    the repeat clause read like a failing run, not a timer outrunning its own work."""
+    listing = "tgft-producer-dispatch.service loaded failed failed Dispatch\n"
+    journal = ("1797140208 tgft-producer-dispatch.service: Failed with result 'start-limit-hit'.\n"
+               "1797140271 tgft-producer-dispatch.service: Failed with result 'start-limit-hit'.\n"
+               "1797140548 tgft-producer-dispatch.service: Failed with result 'start-limit-hit'.\n")
+    run = fake_run(listing, {"tgft-producer-dispatch.service": str(9000 * 1_000_000)}, journal=journal,
+                   results={"tgft-producer-dispatch.service": "start-limit-hit"})
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "start-limit-hit so the work never started: tgft-producer-dispatch.service" in line
+
+
+def test_exit_code_repeat_carries_no_start_limit_clause(check):
+    listing = "tgft-producer-host-capacity.service loaded failed failed Host capacity\n"
+    journal = ("1797140208 tgft-producer-host-capacity.service: Failed with result 'exit-code'.\n"
+               "1797140271 tgft-producer-host-capacity.service: Failed with result 'exit-code'.\n"
+               "1797140548 tgft-producer-host-capacity.service: Failed with result 'exit-code'.\n")
+    run = fake_run(listing, {"tgft-producer-host-capacity.service": str(9000 * 1_000_000)}, journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "start-limit-hit" not in line
 
 def test_fresh_unit_without_repeats_is_green(check):
     listing = "plant-x.service loaded failed failed Something\n"
