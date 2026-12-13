@@ -99,6 +99,25 @@ def queued_ahead(ticket: Path, directory: Path) -> int:
     return ahead
 
 
+def release_ticket_handle(ticket: Path) -> None:
+    """Release the open handle for ``ticket``, if this process holds one.
+
+    Remove by handle identity from a snapshot, never by an enumerated
+    index: close() can yield to a peer thread that deletes its own entry
+    first, shifting the list under a stale index (the slots test's
+    IndexError on f04c89e5, 2026-12-13). Tolerate a peer having removed
+    this very handle first.
+    """
+    for handle in list(TICKET_HANDLES):
+        if handle.name == str(ticket):
+            try:
+                TICKET_HANDLES.remove(handle)
+            except ValueError:
+                pass        # a peer thread released it first
+            handle.close()
+            break
+
+
 class SupervisorError(RuntimeError):
     """The supervisor refused to act, and says why."""
 
@@ -224,17 +243,8 @@ class Supervisor:
             time.sleep(0.02)
         claim = dict(handles)["claim"]
         def release_ticket() -> None:
-            # Remove by handle identity, never by index: close() can yield to
-            # another thread that deletes its own entry first, shifting the
-            # list under a stale index (the slots test's IndexError, 2026-12-13).
-            for handle in list(TICKET_HANDLES):
-                if ticket is not None and handle.name == str(ticket):
-                    try:
-                        TICKET_HANDLES.remove(handle)
-                    except ValueError:
-                        pass        # a peer thread released it first
-                    handle.close()
-                    break
+            if ticket is not None:
+                release_ticket_handle(ticket)
         released = []
 
         def release_claim() -> None:

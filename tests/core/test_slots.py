@@ -167,3 +167,40 @@ def test_a_free_slot_waits_for_an_earlier_queued_ticket(tmp_path):
     thread.join(10)
     assert acquired.is_set()
     assert not errors
+
+
+def test_releasing_a_ticket_survives_a_peer_removal_during_close(tmp_path):
+    """A peer release landing while this handle closes must not break ours.
+
+    The f04c89e5 delivery failure: release enumerated TICKET_HANDLES,
+    closed its handle (which can yield to a peer thread), then deleted by
+    the stale index -> IndexError. The fake peer handle deletes the
+    earlier entry inside its own close(), forcing that interleaving.
+    """
+    from mishe_tauftauf.core.supervisor import TICKET_HANDLES, release_ticket_handle
+
+    class FakeHandle:
+        def __init__(self, name, on_close=None):
+            self.name, self.on_close, self.closed = name, on_close, False
+
+        def close(self):
+            self.closed = True
+            if self.on_close is not None:
+                self.on_close()
+
+    mine = tmp_path / "ticket-mine"
+    peer = tmp_path / "ticket-peer"
+    keep = FakeHandle(str(tmp_path / "ticket-keep"))
+    peer_handle = FakeHandle(str(peer), on_close=lambda: TICKET_HANDLES.remove(keep))
+    mine_handle = FakeHandle(str(mine))
+    saved = list(TICKET_HANDLES)
+    TICKET_HANDLES[:] = [keep, peer_handle, mine_handle]
+    try:
+        release_ticket_handle(peer)
+        assert peer_handle.closed and not mine_handle.closed
+        assert TICKET_HANDLES == [mine_handle]     # peer gone, keep taken by peer, mine intact
+        release_ticket_handle(mine)
+        assert mine_handle.closed and TICKET_HANDLES == []
+        release_ticket_handle(mine)                # already released: a no-op, not an error
+    finally:
+        TICKET_HANDLES[:] = saved
