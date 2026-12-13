@@ -1,9 +1,9 @@
 """Exercise the independent expiry check and its producer route."""
 
 import importlib.util
+import json
 from pathlib import Path
 import time
-
 import pytest
 
 from mishe_tauftauf import duties, owed, producers
@@ -29,6 +29,18 @@ def test_check_distinguishes_a_late_edge_from_a_normal_retry(tmp_path):
     assert store.recorded(tmp_path, "probe")["state"] == store.OK
     assert store.expire(tmp_path, now=1331.0) == ["probe"]
     assert check.evaluate(tmp_path, 1331.0)[0] == 0
+
+def test_overdue_message_names_stored_edge_age(tmp_path):
+    # observed_at in NAME.json moves only on an edge, while .seen refreshes
+    # every run: a value that never changes carries an arbitrarily old edge
+    # stamp. Freshness is judged by .seen, but an overdue message must name
+    # both clocks so a reader does not mistake the edge for the last run.
+    _observe(tmp_path, 1000.0)
+    store.observe(tmp_path, "probe", "GREEN", now=1100.0, source="fixture")
+    assert json.loads((tmp_path / "signals/probe.json").read_text())["observed_at"] == 1000.0
+    code, message = check.evaluate(tmp_path, 1431.0)
+    assert code == 2 and "probe" in message
+    assert "stored edge 431s old" in message
 
 
 @pytest.mark.parametrize("fault", ["registry", "corrupt", "missing-reading", "missing-stamp"])

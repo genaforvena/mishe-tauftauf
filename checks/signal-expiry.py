@@ -36,7 +36,16 @@ def _stamp(path: Path) -> float | None:
     return observed.st_mtime_ns / 1e9
 
 
-def _overdue(signals: Path, name: str, entry, now: float) -> float | None:
+def _overdue(signals: Path, name: str, entry, now: float) -> tuple[float | None, float | None]:
+    """(seconds past expiry, stored-edge age) for an OK reading, or (None, None).
+
+    The freshness stamp (``.seen``) refreshes on every successful run, but the
+    stored ``observed_at`` in NAME.json only moves on an edge. A signal whose
+    value never changes therefore carries an edge stamp that ages without bound
+    while its producer runs on time (125 live signals measured 2026-12-13,
+    the oldest 732 h). Freshness is still judged by ``.seen``; the edge age is
+    returned only so an overdue message can name both clocks.
+    """
     _check_name(name)
     max_age = entry.get("max_age") if isinstance(entry, dict) else None
     if not _number(max_age) or max_age <= 0:
@@ -47,18 +56,20 @@ def _overdue(signals: Path, name: str, entry, now: float) -> float | None:
         registered = entry.get("registered_at")
         if (_stamp(signals / f"{name}.seen") is None and _number(registered)
                 and now <= registered + max_age + GRACE_S):
-            return None  # A newly registered monitor still has time to emit its first edge.
+            return None, None  # A newly registered monitor still has time to emit its first edge.
         raise ValueError("reading missing")
     state = row.get("state") if isinstance(row, dict) else None
     if state in (STALE, UNKNOWN):
-        return None
+        return None, None
     if state != OK:
         raise ValueError("reading has no recognized state")
     seen = _stamp(signals / f"{name}.seen")
     if seen is None:
         raise ValueError("OK reading has no freshness stamp")
+    stored = row.get("observed_at") if isinstance(row, dict) else None
+    edge_age = now - stored if _number(stored) else None
     late = now - (seen + max_age)
-    return late if late > GRACE_S else None
+    return (late if late > GRACE_S else None), edge_age
 
 
 def evaluate(home: Path, now: float) -> tuple[int, str]:
@@ -74,13 +85,13 @@ def evaluate(home: Path, now: float) -> tuple[int, str]:
     unreadable = []
     for name, entry in sorted(registry.items()):
         try:
-            late = _overdue(signals, name, entry, now)
+            late, edge_age = _overdue(signals, name, entry, now)
         except (OSError, OverflowError, ValueError) as exc:
             unreadable.append(f"{name}: {exc}")
             continue
         if late is not None:
-            overdue.append(f"{name} ({late:.0f}s past expiry)")
-
+            age = f", stored edge {edge_age:.0f}s old" if edge_age is not None else ""
+            overdue.append(f"{name} ({late:.0f}s past expiry{age})")
     details = []
     if overdue:
         details.append(f"{len(overdue)} overdue OK: {', '.join(overdue[:5])}")
