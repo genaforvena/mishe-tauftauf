@@ -283,14 +283,16 @@ also refreshes the cached line; a failed one keeps the older number.
   says UNKNOWN for CPU rather than zero. The line shows UNKNOWN when no probe row exists yet.
 - `DEVICE PING` shows each named household device's two ping shapes and loss, along with the age
   of the newest reading in `network/devices.jsonl`. Each run sends five echoes back to back
-  (the burst, which carries the loss check) and then forty more, one every quarter second
+  (the burst) and then forty more, one every quarter second
   (the spaced pass, whose average is the latency the device actually lives on). The two are
   printed apart and never averaged together, because on this LAN they disagree: measured on
   2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from the same device
   ran at a 0.9 ms median, since five echoes a second apart can land on one of the link's rare
   multi-hundred-millisecond spikes. The parenthetical after the spaced average names that pass's own
   maximum (`spaced out up to N ms`, from `steady_max_ms`; named `burst up to` before 2026-12-13, which
-  read as the burst's max). A spaced pass that did not answer is UNKNOWN on the line
+  read as the burst's max). Both passes' loss counts: when the spaced pass's loss differs from
+  the burst's, the line names each (`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare
+  `0% loss` hid the spaced drops); equal losses stay as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
   (`steady pass no reply`), never a fast average. The line shows UNKNOWN when a device did
   not answer or its result is unreadable, and names the affected device. When the reading's
   neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says
