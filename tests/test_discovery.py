@@ -4095,6 +4095,38 @@ def test_release_retention_over_keep_reads_drift(tmp_path, monkeypatch):
     assert reading["over"] == 20 - discovery._RELEASE_RETENTION_KEEP
     assert "beyond keep" in reading["sample"]
 
+def test_release_retention_pending_review_hold_is_not_reclaimable(tmp_path, monkeypatch):
+    from mishe_tauftauf import disk_budget, discovery
+
+    home = tmp_path / "site"
+    home.mkdir()
+    held_sha = "d" * 40
+    _release(home, held_sha, age_days=30)
+    for i in range(20):
+        _release(home, f"{i + 1:040x}", age_days=30 - i)
+    monkeypatch.setattr(discovery, "_referenced_release_names", lambda: set())
+    monkeypatch.setattr(disk_budget, "_pending_review_release_names", lambda h: {held_sha})
+    _bounded_bytes(monkeypatch)
+    reading = discovery._repo_release_retention(home)
+    assert reading["held"] == 1
+    assert reading["held_names"] == [held_sha]
+    assert reading["reclaimable"] == 20
+    assert reading["over"] == 20 - discovery._RELEASE_RETENTION_KEEP
+    assert "held=1" in reading["sample"]
+
+
+def test_release_retention_unreadable_review_ledger_reads_unknown(tmp_path, monkeypatch):
+    from mishe_tauftauf import disk_budget, discovery
+
+    home = tmp_path / "site"
+    (home / "releases").mkdir(parents=True)
+    monkeypatch.setattr(discovery, "_referenced_release_names", lambda: set())
+    monkeypatch.setattr(disk_budget, "_pending_review_release_names",
+                        lambda h: (_ for _ in ()).throw(ValueError("ledger unreadable")))
+    reading = discovery._repo_release_retention(home)
+    assert reading["state"] == "unknown"
+    assert "pending-review ledger unreadable" in reading["sample"]
+
 
 def test_release_retention_byte_ceiling_reads_drift(tmp_path, monkeypatch):
     from mishe_tauftauf import discovery

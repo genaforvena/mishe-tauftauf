@@ -4134,11 +4134,14 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
     expressed the same way) and nothing in the repo removes it. ``branch-inventory``
     reports the worktree count as a level, which cannot show that the level is an
     unbounded leak: 371 unreferenced releases and 1.3 GiB of plant-owned bytes read
-    the same as a handful. This reading classifies each ``releases/`` entry as live
-    (referenced by a live process environment or an installed unit) or reclaimable,
     reports the oldest unreferenced age and the trailing-window creation count, and
     reads drift when the unreferenced set exceeds the retention bound
-    (``_RELEASE_RETENTION_KEEP`` newest, plus a bytes ceiling).
+    (``_RELEASE_RETENTION_KEEP`` newest, plus a bytes ceiling). Releases held for a
+    pending asynchronous review (``disk_budget._pending_review_release_names``) are
+    referenced, not reclaimable: the prune protects them and their retry runs from
+    transient timers this reading cannot see in installed unit files, so counting
+    them here would report drift the prune can never act on. An unreadable
+    pending-review ledger reads UNKNOWN rather than undercounting the holds.
     """
     if now is None:
         now = datetime.now(timezone.utc)
@@ -4156,10 +4159,17 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
 
     referenced = _referenced_release_names() | _pointer_release_names(home)
     try:
+        from . import disk_budget
+        held_names = disk_budget._pending_review_release_names(site)
+    except Exception as exc:
+        return {**unknown, "sample": f"pending-review ledger unreadable: {exc}"}
+    try:
         entries = sorted(p for p in releases.iterdir() if p.is_dir())
     except OSError:
         return {**unknown, "sample": "releases directory unreadable"}
     worktrees = [p for p in entries if (p / ".git").exists()]
+    held = [p for p in worktrees if p.name in held_names]
+    referenced |= held_names
     live = [p for p in worktrees if p.name in referenced]
     reclaimable = [p for p in worktrees if p.name not in referenced]
     legacy = [p for p in entries if not (p / ".git").exists()]
@@ -4189,6 +4199,7 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
     bytes_text = ("unread" if total_bytes is None
                   else f"{'>=' if bounded else ''}{total_bytes / 2**30:.2f}GiB")
     sample = (f"worktrees={len(worktrees)} live={len(live)} reclaimable={len(reclaimable)} "
+              f"held={len(held)} "
               f"legacy={len(legacy)} kept={len(kept)} over={len(over)} "
               f"oldest={oldest_text} "
               f"created{_RELEASE_RETENTION_GROWTH_WINDOW_DAYS}d={created} "
@@ -4197,8 +4208,9 @@ def _repo_release_retention(home: Path, now: datetime | None = None) -> dict[str
         sample += " reasons=" + "|".join(reasons)
     return {"id": "sense.repo.release-retention", "state": state, "sample": sample,
             "kind": "read", "worktrees": len(worktrees), "live": len(live),
-            "reclaimable": len(reclaimable), "legacy": len(legacy), "kept": len(kept),
-            "over": len(over),
+            "reclaimable": len(reclaimable), "held": len(held),
+            "held_names": sorted(p.name for p in held)[:5], "legacy": len(legacy),
+            "kept": len(kept), "over": len(over),
             "oldest_days": None if oldest is None else round(oldest, 2),
             "created_recent": created, "bytes": total_bytes,
             "live_names": sorted(p.name for p in live),
