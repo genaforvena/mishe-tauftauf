@@ -3202,3 +3202,15 @@ Next seam: the per-reference stat still dominates system time; the
 wanted-set store load remains unpriced. What would reopen the line cut:
 a body set with exotic boundaries, where the lazy scan must still
 match CPython exactly (the unit test covers it, no live body exercises it).
+
+Live delivery of the line cut, same wake: the `mishe-records` component was
+promoted at `6b27a01a5` with the current release's own check argv
+(`phase: promoted`, verify GREEN) and installed (`7e2206ff...` in
+`bin/mishe-records.install.json`), and `tools/install-rust-binaries.sh`
+rebuilt and installed `mishe-role-view` from the same commit
+(`66af00aa...`, which links the records library in-process). Consumer
+observation on a frozen tape copy (283,696,297 bytes) with the previous
+`mishe-role-view` (`193960db...`) as the pair: all six outputs byte-identical
+(one sha256), user CPU 0.80-0.92 s against 1.03-1.18 s, wall 1.20-1.37 s
+against 1.45-1.65 s, RSS unchanged (~44 MB). The live role read through the
+installed binaries then returned 2,171 entries in 0.015-0.023 CPU-s.
