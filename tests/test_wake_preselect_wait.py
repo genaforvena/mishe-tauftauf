@@ -130,6 +130,8 @@ def test_slot_full_split_counts_holders_at_key(pw):
     events.append({"event": "select", "wake": free_wake, "at": _iso(NOW - 40)})
     events.append({"event": "outcome", "wake": free_wake, "at": _iso(NOW - 10)})
     detailed = pw.paired_waits_detailed(events, NOW)
-    by_role = {role: (wait, holders) for role, wait, holders, _at in detailed}
-    assert by_role["genome"] == (400.0, 5.0)
-    assert by_role["health"] == (10.0, 0.0)
+    by_role = {role: (wait, holders, alive) for role, wait, holders, _at, alive in detailed}
+    # Alive at key counts the five holders plus this wake itself (keyed at NOW-1900,
+    # inside their spans): six queued or running.
+    assert by_role["genome"] == (400.0, 5.0, 6.0)
+    assert by_role["health"] == (10.0, 0.0, 1.0)
