@@ -644,7 +644,10 @@ def redmi10_acceleration_line(accel, now=None):
     ``age_ms`` is the producer's count since usable values, and the row epoch is
     its own stamp; neither is a host wall-clock age. Naming both lets a reader see
     that the acceleration channel can die hours before the phone stream stops.
-    Missing, non-finite or future-dated values are omitted, never guessed.
+    The stamp carries the host age of that last row too: a bare ``19:35Z`` and a
+    phone-reported ``0.3h`` read as this evening when the row is 96 h old
+    (2026-12-13), and the date is what separates a 20-minute blip from a dead
+    channel. Missing, non-finite or future-dated values are omitted, never guessed.
     """
     reason = accel.get("acceleration_unavailable_reason")
     if not reason:
@@ -661,7 +664,7 @@ def redmi10_acceleration_line(accel, now=None):
         except (ValueError, OverflowError, OSError):
             stamp = None
         if stamp:
-            parts.append(f"rows to {stamp} phone stamp")
+            parts.append(f"rows to {stamp} phone stamp, {_age_text(now - epoch)} ago")
     suffix = f" ({'; '.join(parts)})" if parts else ""
     return f"  redmi10  acceleration {reason}{suffix}"
 

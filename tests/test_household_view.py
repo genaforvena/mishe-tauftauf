@@ -551,11 +551,16 @@ def test_redmi10_acceleration_line_separates_channel_stop_from_stream_stop():
              "acceleration_unavailable_epoch_s": 1_795_991_039}
     line = hv.redmi10_acceleration_line(accel, now=now)
     assert line == ("  redmi10  acceleration stale (phone-reported 3.9h without usable values; "
-                    "rows to 22:23Z phone stamp)")
+                    "rows to 22:23Z phone stamp, 42 min ago)")
     # The 3.9 h is the phone's acceleration count, not the age of the phone stream:
     # rows still arrived at 22:23Z, 0.7 h before this draw.
     assert "phone-age" not in line
     assert now - accel["acceleration_unavailable_epoch_s"] < 3600
+
+    # A day-old last row must not read like this evening's: the host age is named,
+    # so a dead channel cannot pass for a 20-minute blip (2026-12-13: 96 h).
+    accel["acceleration_unavailable_epoch_s"] = now - 96 * 3600
+    assert "rows to 23:06Z phone stamp, 96 h ago" in hv.redmi10_acceleration_line(accel, now=now)
 
     # A shorter count with the same last row must print a shorter silence.
     accel["acceleration_unavailable_age_ms"] = 3_600_000.0
