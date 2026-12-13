@@ -118,6 +118,7 @@ class CommitRiskTests(unittest.TestCase):
             ("src/mishe_tauftauf/page_paths_text.py", "delivery-path"),
             ("src/mishe_tauftauf/fleet_budget.py", "ordinary"),
             ("rust/mishe-role-view/src/main.rs", "ordinary"),
+            ("src/mishe_tauftauf/core/supervisor.py", "dispatch-path"),
         )
         for path, label in checks:
             with self.subTest(path=path):

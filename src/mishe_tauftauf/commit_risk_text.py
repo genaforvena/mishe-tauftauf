@@ -242,6 +242,13 @@ RULES = (
     # and non-additive diffs, and Cargo.lock settles nothing prospectively.
     ("ordinary", re.compile(r"^src/mishe_tauftauf/retention_text\.py\Z")),
     ("ordinary", re.compile(r"^tools/fleet_view\.py\Z")),
+    # src/mishe_tauftauf/core/supervisor.py is the wake supervisor: it runs the dispatch,
+    # the engine process and the start/end ledger writes. Replayed 2026-12-13 over the
+    # whole ledger (3 683 rows, 0 missing commits): 0 System 0 flips, 3 model rows newly
+    # settled and all 3 agree (dispatch-path 0.96/1.0/0.99, e.g. "starts queue in arrival
+    # order"). Exact file, not the core/ family: the sibling state and registry modules
+    # settle nothing, so they stay with the model.
+    ("dispatch-path", re.compile(r"^src/mishe_tauftauf/core/supervisor\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
