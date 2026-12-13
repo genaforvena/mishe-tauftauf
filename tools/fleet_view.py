@@ -116,6 +116,14 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
             others.append((row["tokens"], f"{plant} {text}{seen}"))
     others.sort(key=lambda item: item[0], reverse=True)
     bits.extend(text for _, text in others)
+    writer_stale = usage.get("stats_writer_stale")
+    writer_age = usage.get("stats_writer_age_s")
+    if writer_stale is True and isinstance(writer_age, (int, float)):
+        bits.append(f"stats writer STALE ({fmt_age(now, now - writer_age)}): "
+                    "token use UNKNOWN, the zeros above are not idle plants")
+    writer_error = usage.get("stats_writer_error")
+    if isinstance(writer_error, str) and writer_error:
+        bits.append(f"stats writer UNKNOWN ({writer_error[:80]})")
     seen_error = usage.get("last_seen_error")
     if isinstance(seen_error, str) and seen_error:
         bits.append(f"last_seen UNKNOWN ({seen_error[:80]})")

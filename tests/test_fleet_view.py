@@ -136,6 +136,17 @@ def test_usage_failed_last_seen_scan_is_named_not_silent(tmp_path):
     assert rows == ["  usage 24h: mishe 0 tok / 0 req; last_seen UNKNOWN (stats db locked)"]
 
 
+def test_usage_stale_stats_writer_is_named_over_the_zeros(tmp_path):
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now, "stats_writer_age_s": 2 * 86400,
+        "stats_writer_stale": True,
+        "by_plant": {"mishe": {"tokens": 0, "requests": 0}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == ["  usage 24h: mishe 0 tok / 0 req; stats writer STALE (48.0 h ago): "
+                    "token use UNKNOWN, the zeros above are not idle plants"]
+
+
 def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
     now = 1_800_000_060
     missing = _usage_site(tmp_path / "a", None)

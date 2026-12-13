@@ -259,6 +259,34 @@ def test_last_seen_is_absent_when_the_scan_cannot_read(tmp_path):
     assert usage["by_plant"]["sib"] == {"tokens": 0, "requests": 0}
 
 
+def test_a_dead_stats_writer_is_named_not_shown_as_an_idle_plant(tmp_path):
+    # The omp one-shot engine runs --no-session, so stats.db stopped receiving rows on
+    # 2026-12-12 while this plant kept running wakes. The per-plant zeros are then a dead
+    # writer, not idleness, and the usage row must say which.
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    now = 1_800_000_000.0
+    db = _stats_db(tmp_path, [("-sib", int((now - 30 * 86400) * 1000), 7)])
+    usage = fleet_budget.plant_usage(now, db_path=db, unit_dir=units)
+    assert usage["stats_writer_age_s"] == 30 * 86400
+    assert usage["stats_writer_stale"] is True
+    assert "stats_writer_error" not in usage
+
+
+def test_a_recent_stats_row_is_not_read_as_a_dead_writer(tmp_path):
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    now = 1_800_000_000.0
+    db = _stats_db(tmp_path, [("-sib", int((now - 60) * 1000), 7)])
+    usage = fleet_budget.plant_usage(now, db_path=db, unit_dir=units)
+    assert usage["stats_writer_age_s"] == 60
+    assert usage["stats_writer_stale"] is False
+
+
 
 def test_the_local_usage_copy_is_written_for_the_view(tmp_path, monkeypatch):
     # The budget view reads this file: engine/budget.json comes from the budget producer and

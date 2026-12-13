@@ -97,6 +97,12 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
 
 
 USAGE_WINDOW = "24h"
+# stats.db is written by the omp stats ingest, which reads omp's session files. The omp
+# one-shot engine runs --no-session (engine_omp.command), so no session file is written and
+# the database stops receiving rows: on 2026-12-13 its newest row was 2026-12-12 14:46Z
+# while the plant kept waking, and the per-plant 24 h window read zero as if every plant
+# were idle.  A day without a row is a dead writer, not a quiet host.
+STATS_WRITER_MAX_AGE_S = 86400
 
 
 def _plant_prefixes(plants: dict) -> dict:
@@ -208,6 +214,8 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
     so an unreadable total is never shown as an idle plant.  ``last_seen_at`` (ms) is the
     plant's newest row in the bounded scan, present only for plants the scan saw; a zero
     window with a fresh ``last_seen_at`` is a mapping question, not idleness.
+    ``stats_writer_age_s`` and ``stats_writer_stale`` say whether the ingest that fills the
+    database is still writing at all: every zero above means idle only when it is not stale.
     """
     try:
         report = token_usage.report(None, window=USAGE_WINDOW, now_ms=int(now * 1000), db_path=db_path)
@@ -226,6 +234,16 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
     usage = {"window": USAGE_WINDOW, "observed_at": now, "by_plant": by_plant}
     if error:
         usage["last_seen_error"] = error[:200]
+    # A zero window is only idle when the writer is alive.  The newest row among the
+    # registered plants is the writer's heartbeat: a plant that ran under any mapped folder
+    # proves the ingest ran, and no row at all is UNKNOWN, never a calm zero.
+    newest = max(last_seen.values(), default=None)
+    if newest is None:
+        usage["stats_writer_error"] = "no stats row for any plant; writer age UNKNOWN"
+    else:
+        age = max(0, now - newest / 1000)
+        usage["stats_writer_age_s"] = round(age)
+        usage["stats_writer_stale"] = age > STATS_WRITER_MAX_AGE_S
     return usage
 
 

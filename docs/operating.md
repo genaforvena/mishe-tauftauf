@@ -66,6 +66,12 @@ tokens and cost per provider and model for a window (`--window`, default 24h) wi
 `--provider`, `--model` and `--folder` filters; `--json` gives the same rows as JSON.
 It is read-only and local: it measures what the agents spent, not what Mishe owed. A
 row with unpriced requests and no priced cost prints `UNKNOWN` rather than `$0`.
+The omp one-shot engine runs with `--no-session`, so omp writes no session file for a
+wake and its stats ingest records none of the wake engines' spend: the one-shot adapter
+has run this way since 2026-11-04, so this database holds only older `omp` runs, and a
+zero window is UNKNOWN rather than proof a plant was idle (the fleet usage line says
+`stats writer STALE`). The wake streams under `SITE_HOME/wakes/` do carry per-turn
+`usage` records; nothing aggregates them yet.
 
 ## Holding and releasing
 

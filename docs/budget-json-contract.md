@@ -365,6 +365,14 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   present `last_seen_error` appends `last_seen UNKNOWN (<error>, cut to 80
   characters)` to the usage line, and a sibling with zero in-window tokens
   but a fresh `last_seen_at` is listed with `last run <age>` rather than hidden.
+  `stats_writer_age_s` and `stats_writer_stale` (older than a day) judge the writer itself:
+  the omp one-shot engine runs `--no-session`, so omp's stats ingest has no session file to
+  read and the database stops receiving rows while wakes keep running (newest row
+  2026-12-12 14:46Z, read 2026-12-13 21:29Z). Every per-plant zero is then UNKNOWN, not
+  idle, and the view says `stats writer STALE (<age>): token use UNKNOWN, the zeros above
+  are not idle plants`; no row at all is `stats_writer_error`, rendered as `stats writer
+  UNKNOWN`. Token use is therefore UNKNOWN from the cutover to `--no-session` until a
+  producer reads the wake streams' own `usage` records.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
   a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest
