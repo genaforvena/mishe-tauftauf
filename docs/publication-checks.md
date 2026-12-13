@@ -133,8 +133,10 @@ found the 2026-12-11 pair under article 5229951, where our reply was posted
 twice, once top-level and once nested: the article detectors compare posts
 and `devto-watch` counted comments, but nothing compared our replies with each
 other. It ships with a controlled-failure self-test and reads an unreadable
-report as UNKNOWN. It is not yet registered as a duty; the retained report
-ages like the comment observation it comes from.
+report as UNKNOWN. It runs as the duty `pub-reply-duplication` (hourly, RED on
+exit 2, UNKNOWN on 3) over `SITE_HOME/pub/comments.json`, so a new repeat is
+noticed without a hand run; the report still ages like the comment
+observation it comes from.
 
 ## The privacy scan's own duty
 

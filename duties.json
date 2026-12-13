@@ -419,6 +419,27 @@
       "covers": "every figure a published post states about the plant's own running state matches the plant"
     },
     {
+      "name": "pub-reply-duplication",
+      "command": [
+        "{python}",
+        "{repo}/checks/pub-reply-duplication.py",
+        "--comments",
+        "{home}/pub/comments.json"
+      ],
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "every": 3600,
+      "timeout": 120,
+      "max_age": 7200,
+      "resolver": "pub",
+      "replaces": [],
+      "covers": "no thread on the DEV account has one author repeating the same text (40+ characters, HTML stripped) twice"
+    },
+    {
       "name": "fleet-budget",
       "command": [
         "{python}",
