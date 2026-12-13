@@ -120,11 +120,14 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
 
 
 PROBE_MODEL = "gpt-6-luna"
-PROBE_AFTER_S = 720.0      # a reading older than this is refreshed: 180 s inside the 900 s freshness rule
-#                           (480 s left 420 s of slack over the 725 s worst case of a 600 s timer with
-#                           its 120 s jitter and 5 s accuracy, so one delayed producer tick made
-#                           codex-a STALE and engine-routing UNKNOWN between two successful probes,
-#                           2026-12-13 01:34-01:52Z)
+PROBE_AFTER_S = 120.0      # a reading older than this is refreshed at the next producer tick
+#                           The router re-ages windows at every wake outcome, so freshness (900 s in
+#                           budget_producer.MAX_AGE_S) must survive until the tick after the first one
+#                           that could probe: a reading read mid-cycle is first seen at up to this age,
+#                           then the next tick is up to 725 s later (600 s period + 120 s jitter + 5 s
+#                           accuracy), so the trigger must satisfy 120 + 725 < 900. At 720 s the same
+#                           arithmetic left codex-a STALE between ticks (2026-12-13 05:21 reading,
+#                           STALE from 05:36:40Z, reprobe due only at the 05:44 tick).
 PROBE_TIMEOUT_S = 90
 PROBE_COOLDOWN_S = 1800.0
 """How long a probe that produced no reading blocks the next probe.

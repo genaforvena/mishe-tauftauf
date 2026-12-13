@@ -203,21 +203,22 @@ def test_a_successful_probe_does_not_hold_back_the_next_one(tmp_path, monkeypatc
 
 
 def test_the_probe_is_due_before_the_window_can_read_stale():
-    """The probe must be due before the reading can age out of the 900 s freshness rule.
+    """The probe must be due early enough that the reading cannot read STALE between probes.
 
-    The newest reading is at most as old as the last producer run when it was taken: the
-    timer is 600 s with up to 120 s random delay and 5 s accuracy, so runs are at most 725 s
-    apart. A trigger at 480 s could therefore let the reading reach 1205 s and read STALE
-    between two successful probes (2026-12-13 01:34-01:52Z); the guard keeps a later edit
-    from reopening that gap.
+    The budget producer probes at its ticks (every 600 s, longest gap 725 s with jitter and
+    accuracy), and the router re-ages the reading at any wake outcome in between. A reading
+    is first seen by a tick at most PROBE_AFTER_S old (just under the trigger), and the
+    following tick can be a full longest-gap later, so the reading reaches
+    PROBE_AFTER_S + longest_gap before the next probe can refresh it. That must stay inside
+    the 900 s freshness rule. At a 720 s trigger the sum is 1445 s: the 05:21:40Z reading read
+    STALE from 05:36:40Z while the next probe was due only at the 05:44 tick.
     """
     from mishe_tauftauf import budget_producer, duties, units
 
     repo = Path(__file__).resolve().parents[1]
-    every = next(d["every"] for d in duties.load(repo) if d["name"] == "budget-codex")
+    every = next(d["every"] for d in duties.load(repo) if d["name"] == "budget")
     longest_gap = every + units.timer_jitter(every) + units.TIMER_ACCURACY_S
-    assert codex_usage.PROBE_AFTER_S < budget_producer.MAX_AGE_S
-    assert longest_gap < budget_producer.MAX_AGE_S - codex_usage.PROBE_AFTER_S + every
+    assert codex_usage.PROBE_AFTER_S + longest_gap < budget_producer.MAX_AGE_S
 
 
 def test_the_cooldown_state_survives_the_producer_process(tmp_path, monkeypatch):
