@@ -25,6 +25,10 @@ def test_a_silent_engine_records_the_first_output_cut(tmp_path: Path):
                          first_output_s=1.0, first_event=lambda: False)
     assert caught.value.cut == "first_output"
     assert before <= caught.value.cut_at <= time.time()
+    detail = caught.value.detail
+    assert detail["elapsed_s"] >= 1.0
+    assert detail["stream_bytes"] == 0, "the silent engine wrote nothing before the cut"
+    assert detail["awaiting_tools"] is False
 
 
 def test_a_hard_cap_cut_is_named(tmp_path: Path):

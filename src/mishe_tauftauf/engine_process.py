@@ -337,7 +337,9 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
             last_size = size
             last_growth = now
         if first_at is not None and now >= first_at and not saw_first(size):
-            raise _cut("first_output", f"no first output within {first_output_s:g}s")
+            raise _cut("first_output", f"no first output within {first_output_s:g}s",
+                       elapsed_s=round(now - start, 1), stream_bytes=size,
+                       awaiting_tools=_awaiting_tools(process))
         if now < soft_at:
             # A run that has produced output and then falls silent is stalled even before the soft
             # deadline. Cut it ``stall_gap`` seconds after its last growth rather than at the
@@ -399,7 +401,9 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                        awaiting_job=reader.awaiting_job(now, stall_gap),
                        jobs=dict(reader.job_states))
         if first_at is not None and now >= first_at and not saw_first(size):
-            raise _cut("first_output", f"no first output within {first_output_s:g}s")
+            raise _cut("first_output", f"no first output within {first_output_s:g}s",
+                       elapsed_s=round(now - start, 1), stream_bytes=size,
+                       awaiting_tools=_awaiting_tools(process))
         if now >= soft_at and (size is None or now - last_growth >= idle_gap):
             cut = idle_cut(size, now)
             if cut is not None:
