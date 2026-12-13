@@ -2429,6 +2429,34 @@ def test_one_row_keeps_short_rows_untouched():
     assert view._one_row(row, 80) == row
 
 
+def test_value_first_keeps_the_measured_value_and_the_age():
+    # Live 2026-12-13 05:52Z: a plain clause cut left "SPEED  DOWN …" with no
+    # Mbps and "DNS lookup" with only its sparkline.
+    row = ("  DNS lookup                 59 ms  " + "▆" * 40
+           + "  (the connect time below includes a lookup; cached answers are faster); sample 124 s old")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.startswith("  DNS lookup")
+    assert "59 ms" in short, short
+    assert short.endswith(" …; sample 124 s old"), short
+
+
+def test_value_first_keeps_a_whole_numbered_clause_and_drops_a_long_run():
+    # A clause carrying a number is kept whole before a long sparkline: the
+    # clause cut mid-way would drop the number it exists to show.
+    row = ("  gstatic.com  302 ms  " + "▇" * 20 + " failed in last 10: 0;"
+           + "  the explanation is long enough not to fit the pane at all; sample 46 s old")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert "failed in last 10: 0" in short, short
+    assert short.endswith(" …; sample 46 s old"), short
+
+
+def test_value_first_keeps_a_short_row_untouched():
+    row = "  HOME INTERNET: OK"
+    assert view._value_first(row, 80) == row
+
+
 def test_narrow_pane_shortens_rows_instead_of_wrapping():
     # Live 2026-12-13 03:52Z: wrapping 150-400 column rows into 2-5 rows each
     # left SPEED and UPLOAD cut on the 80x24 pane.

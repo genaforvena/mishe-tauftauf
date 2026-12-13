@@ -640,11 +640,17 @@ also refreshes the cached line; a failed one keeps the older number.
 - The actual pane size is honoured (`shutil.get_terminal_size`, floored at 40 columns and
   8 rows): the live `plants:network` pane is 80x24, and fitting 192x41 scrolled the header
   and the verdict off the top. Below 120 columns every row is kept to **one row**,
-  shortened at a clause boundary and marked `…`, with a trailing age clause
-  (`; read 3 min ago`, `; sample 135 s old`) kept, instead of wrapping into two to five
-  rows. Wrapping, not the ranked cut, was what still left SPEED and UPLOAD off the pane
-  on 2026-12-13 03:52Z. In that narrow mode a heading whose section was cut anyway and
-  an outage episode's continuation rows go first (each episode keeps its first row),
+  shortened and marked `…`, instead of wrapping into two to five rows. Wrapping, not
+  the ranked cut, was what still left SPEED and UPLOAD off the pane on 2026-12-13
+  03:52Z. The shortening keeps the label and the first value with its unit
+  (`DNS lookup 59 ms`), then whole clauses with the ones carrying a number first,
+  then the start of one more clause only if it is mostly sparkline; a short age
+  clause (`; read 3 min ago`, `; sample 135 s old`) is kept last, so a shortened
+  reading neither looks complete nor looks current. A plain clause cut had kept the
+  leftmost text and dropped the value: on 2026-12-13 05:52Z `SPEED  DOWN …` showed no
+  Mbps and `DNS lookup` only its sparkline. In that narrow mode a heading whose
+  section was cut anyway and an outage episode's continuation rows go first
+  (each episode keeps its first row),
   the trend rows (USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER) rank
   before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block and EXIT NODE are the last
   readings a narrow pane gives up. The cut note is capped at two rows narrow (four

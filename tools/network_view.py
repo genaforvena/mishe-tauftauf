@@ -3508,6 +3508,95 @@ def _clause_bounds(row):
     return out
 
 
+def _value_first(row, max_cols):
+    """Shorten a reading to one row keeping its label, its measured value and its age.
+
+    A plain clause-boundary cut keeps the leftmost clauses, but a reading's
+    number sits mid-row after a long sparkline or a parenthetical: on
+    2026-12-13 05:52Z "SPEED         DOWN 37.9 Mbps, …" lost "37.9 Mbps" and
+    "DNS lookup 59 ms ▆▁▆…" only kept the sparkline. So the head keeps its
+    spacing up to the first value with its unit, the clauses carrying a number
+    go in whole next, the sparkline is shortened to the room left, and a short
+    age clause is kept last. The marker has its own slot, so a dropped clause
+    never glues two words together.
+    """
+    if len(row) <= max_cols:
+        return row
+    bounds = _clause_bounds(row)
+    if not bounds:
+        return _one_row(row, max_cols)
+    cuts = bounds + [len(row)]
+    clauses = [row[cuts[i]:cuts[i + 1]].strip() for i in range(len(bounds))]
+    # The age clause goes last: a web row's "sample 3 s old" is its freshness,
+    # and a clause that merely contains " old" is not the age.
+    age_at = next((i for i in range(len(clauses) - 1, -1, -1)
+                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+    # A short age clause becomes the tail; a long one (the speed line's
+    # "measured 4 h ago (5 MB download...)") stays an ordinary clause so its
+    # age is not dropped.
+    age = clauses[age_at] if age_at is not None and len(clauses[age_at]) + 4 <= max_cols // 2 else ""
+    rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
+    measured = [c for c in rest if any(ch.isdigit() for ch in c)]
+    marker = " …"
+    tail = f"; {age.lstrip(';,').strip()}" if age else ""
+    budget = max_cols - len(marker) - len(tail)
+    # The label and the first value+unit are the reading itself. The head keeps
+    # its exact spacing (the rows are aligned columns), so it is taken verbatim
+    # while it fits; only an overflowing head is cut, at a word boundary after
+    # the value.
+    head = row[:bounds[0]].rstrip()
+    words = head.split()
+    num_at = next((i for i, w in enumerate(words) if any(ch.isdigit() for ch in w)), None)
+    core_n = min(len(words), num_at + 2) if num_at is not None else len(words)
+    core = " ".join(words[:core_n])
+    prefix_end = head.find(words[core_n - 1]) + len(words[core_n - 1]) if core_n else 0
+    if len(head) <= budget:
+        core, rest_words = head, ""
+    elif prefix_end <= budget:
+        core, rest_words = head[:prefix_end], head[prefix_end:].strip()
+    else:
+        core = head[:budget].rstrip()
+        if " " in core:
+            core = core[:core.rfind(" ")]
+        return (core.rstrip() + marker + tail)[:max_cols].rstrip()
+    pieces, room = [], budget - len(core) - 2
+    # A clause carrying a number goes before the sparkline: the sparkline is a
+    # shape, the number is the reading. The sparkline itself goes in next only
+    # when it fits whole, or cut when it is a bar run (which may end anywhere).
+    for clause in measured:
+        if len(clause) + 2 <= room:
+            pieces.append(clause)
+            room -= len(clause) + 2
+    # The sparkline follows the head's value: its bars may end anywhere, so the
+    # bar run is what gets shortened, and the words after it ("failed in last
+    # 10: 0") are kept whole first -- a shape is not worth a reading.
+    if rest_words and room > 4:
+        first, _, after = rest_words.partition(" ")
+        if all(ch in SPARK for ch in first):
+            if after and len(after) + 2 <= room:
+                pieces.append(first[:max(1, room - len(after) - 2)])
+                pieces.append(after)
+                room = 0
+            else:
+                cut = first[:max(1, room - 1)]
+                pieces.append(cut)
+                room -= len(cut) + 2
+        elif len(rest_words) + 2 <= room:
+            pieces.append(rest_words)
+            room -= len(rest_words) + 2
+    # Then the remaining whole clauses: a clause cut mid-way can drop the
+    # number it exists to show ("failed in last 10:" without its 0).
+    for clause in rest:
+        if clause not in measured and len(clause) + 2 <= room:
+            pieces.append(clause)
+            room -= len(clause) + 2
+    # Each clause kept its own leading separator ("; ", ", ") from the split,
+    # so the row reads as it was written; the head's own remainder had none
+    # and is joined with a space, as it stood in the row.
+    out = core + "".join((p if p[:1] in ";," else " " + p) for p in pieces)
+    return (out + marker + tail)[:max_cols].rstrip()
+
+
 def _one_row(row, max_cols):
     """Shorten an over-long row to one row, keeping its head and its age.
 
@@ -3618,11 +3707,13 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             groups.append([row, [row]])
             continue
         if max_cols < NARROW_COLS:
-            # Narrow pane: one row per reading, shortened at a clause boundary,
-            # instead of wrapping long rows into several. Wrapping spends rows
-            # on detail and still left SPEED/UPLOAD cut on the 80x24 pane
-            # (2026-12-13 03:52Z); a shortened row keeps its head and its age.
-            short = _one_row(row, max_cols)
+            # Narrow pane: one row per reading, shortened instead of wrapping.
+            # Wrapping spends rows on detail and still left SPEED/UPLOAD cut
+            # on the 80x24 pane (2026-12-13 03:52Z). The shortening keeps the
+            # head clause, the measured value and the age (_value_first): on
+            # 2026-12-13 05:52Z a plain clause cut left "SPEED  DOWN …" with
+            # no Mbps and "DNS lookup" with only its sparkline.
+            short = _value_first(row, max_cols)
             groups.append([row, [short]])
             continue
         indent = " " * (len(row) - len(row.lstrip()) or 2)
