@@ -61,6 +61,16 @@ role `rust-plan`) the Python reference prints `view=2166 ... view_digest=2a88408
 This binary prints the same line. A digest change is a semantic change and must
 be explained by a Python change or fixed here.
 
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+holds this definition independently: on a small tape carrying every view list
+(seed control, latest per source, bounded recent and inbox, natural-prose and
+`[dm]` addressing) it recomputes FNV-1a 64 from the entries the binary streams
+back with `--view`, using only this document's definition, and requires it to
+equal the printed `view_digest`. It needs an installed binary and skips,
+never passes, without one. The frozen-tape line above pins the values; this
+test pins the definition, so a digest change names itself even on a tape whose
+expected value was never recorded.
+
 ## Addressing
 
 - A line that fullmatches `[dm] to=X` is canonical: X is a valid slug, not the

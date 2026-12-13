@@ -16,10 +16,36 @@ from pathlib import Path
 
 import pytest
 
+import struct
+
 from mishe_tauftauf import feed as feed_module
 from mishe_tauftauf.feed import Feed, FeedError, parse_feed
 from tests.records_binary import requires_records_binary
+from tests.role_view_binary import requires_role_view_binary
 from tests.tape_binary import TAPE_BIN, TAPE_SKIP_REASON, requires_tape_binary
+
+
+def _fnv1a64(h: int, data: bytes) -> int:
+    """FNV-1a 64, the digest mishe-role-view's fold line carries."""
+    for byte in data:
+        h = ((h ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def _view_digest(entries) -> int:
+    """The contract's view digest: FNV-1a 64 over (sequence LE64, timestamp, source, body),
+    each text field followed by NUL, in view order.
+
+    Derived from rust/mishe-role-view/CONTRACT.md, not from the binary's source, so
+    agreement is a differential check of the Rust fold against the written contract.
+    """
+    h = 0xCBF29CE484222325
+    for entry in entries:
+        h = _fnv1a64(h, struct.pack("<Q", entry.sequence))
+        for part in (entry.timestamp.encode(), entry.source.encode(), entry.body.encode()):
+            h = _fnv1a64(h, part)
+            h = _fnv1a64(h, b"\x00")
+    return h
 
 
 def append_worker(home: str, number: int) -> None:
@@ -144,6 +170,54 @@ class FeedTests(unittest.TestCase):
         # Doubling the tape must not double the peak.
         self.assertLess(large_peak, small_peak * 2,
                         "the peak must not grow with the tape's length")
+
+    @requires_role_view_binary
+    def test_role_view_binary_digest_matches_the_contract_reference(self):
+        # The differential contract for the Rust fold: on one tape carrying every
+        # view list (control from a seed lifecycle, the latest per source, bounded
+        # recent and inbox, natural-prose and [dm] addressing) the binary's
+        # view_digest must equal a digest recomputed from the entries it streams
+        # back with --view, using the CONTRACT.md definition alone. A changed
+        # digest with an unchanged stream, or the reverse, is a semantic change.
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            entries = [
+                feed_module.FeedEntry(1, "2026-12-13T00:00:00Z", "seed",
+                                      "lifecycle obs=health started", home),
+                feed_module.FeedEntry(2, "2026-12-13T00:00:01Z", "health",
+                                      "[dm] to=genome\nfirst", home),
+                feed_module.FeedEntry(3, "2026-12-13T00:00:02Z", "genome",
+                                      "to health: natural prose", home),
+                feed_module.FeedEntry(4, "2026-12-13T00:00:03Z", "sensor/noise",
+                                      "noise one", home),
+                feed_module.FeedEntry(5, "2026-12-13T00:00:04Z", "sensor/noise",
+                                      "noise two", home),
+            ]
+            data = b"".join(feed_module._encode_entry(e.sequence, e.timestamp, e.source, e.body)
+                            for e in entries)
+            path = home / "tape.log"
+            path.write_bytes(data)
+            proc = subprocess.run(
+                [os.environ["MISHE_ROLE_VIEW_BIN"], str(path), "genome", "--view",
+                 "--start", "1", "--offset", "0", "--size", str(len(data))],
+                stdin=subprocess.DEVNULL, capture_output=True, check=True)
+            fold_line, _, rest = proc.stdout.partition(b"\n")
+            fields = dict(part.split(b"=", 1) for part in fold_line.split(b" ")[1:] if b"=" in part)
+            streamed = []
+            while rest:
+                header, _, rest = rest.partition(b"\n")
+                sequence, timestamp, source, nbytes = header.split(b" ", 4)[1:]
+                # A body is arbitrary text, so take exactly the header's byte
+                # count and then its newline; partition would stop at a body line.
+                body, rest = rest[:int(nbytes)], rest[int(nbytes) + 1:]
+                self.assertTrue(rest == b"" or rest.startswith(b"V ") or rest.endswith(b"\n"))
+                self.assertEqual(len(body), int(nbytes))
+                streamed.append(feed_module.FeedEntry(
+                    int(sequence), timestamp.decode(), source.decode(), body.decode("utf-8")))
+            self.assertEqual(int(fields[b"view"]), len(streamed))
+            self.assertEqual(int(fields[b"view_digest"], 16), _view_digest(streamed))
 
     def test_streamed_frame_offsets_match_the_whole_tape_scan(self):
         # The checkpoint's frame list is rebuilt by the framer when the
