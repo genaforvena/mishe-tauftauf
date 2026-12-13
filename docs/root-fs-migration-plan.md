@@ -82,6 +82,11 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   written cannot fit; the destination's other tenants (the cargo target dir and this stale
   copy) must be measured and reclaimed first. A partial rsync is safe (writes go to the
   destination, the source is untouched) but it will not finish until that headroom exists.
+- Headroom census attempt this wake was cut off: `du -sh /mnt/mishe-scratch/*` did not finish in
+  240 s (the scratch tree holds hundreds of thousands of small files, e.g. `grainneukeln` has 310
+  subdirectories). Measure one tenant at a time with a generous timeout, and check `df` before and
+  after, rather than scanning the whole mount. Known tenants at 01:10Z: the stale 43 G copy above,
+  `mishe-cargo-target` and `mishe-cargo-target-role-view` (the Rust build caches), `mishe-migration`.
 
 ## Measured 2026-11-17 07:24Z: the coincident load was Rust builds on the other drive
 
