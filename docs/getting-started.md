@@ -74,6 +74,8 @@ is in `SITE_HOME/charters/`, so a site keeps, edits or drops any of them and can
 its own (the site this repository is developed in also declares `field-review`, `pub`,
 `rust-plan`, `steward`, `network`, `system1`, `operator` and `novice`, and keeps the starter
 `witness`, `discover` and `research-methods` charters).
+To add a role of your own, see [Writing a charter](roles.md#writing-a-charter);
+step 5's example message to a newly added role uses the same `--source` rule.
 
 To drop a role, first retire any signal that should go with it, then delete its
 charter: `mishe signal retire NAME --reason "..."` regenerates the units that
@@ -329,7 +331,11 @@ mishe wall dm --source docs --to genome --text "Please read the README and tell 
 
 `--source` must name a role this site has registered (`init` installed `docs`),
 or the command is refused with `role '...' is not registered for site home ...`
-and nothing is sent.
+and nothing is sent. As the human owner you send as a registered role too:
+use `--source operator` when `SITE_HOME/charters/operator.md` exists (a fresh
+`init` does not install an `operator` charter; the site this repository is
+developed in declares one — see [Roles](roles.md)), otherwise use any other
+registered role, such as the `--source docs` above.
 
 This is the first command in the guide that writes the tape, so it is the first
 one that needs step 2's binaries: without an installed `mishe-tape` it exits 2
