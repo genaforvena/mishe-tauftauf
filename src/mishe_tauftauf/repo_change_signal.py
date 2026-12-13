@@ -298,7 +298,9 @@ def detector_docs_or_tests_only(commit: dict) -> bool:
     over the 696 commits since 2026-12-08, 23 woke system1 on a path set that was only
     ``checks/``, ``tests/`` and ``docs/`` (e.g. "rung-candidates: a non-additive vote diff
     excludes a path rule"), and a docs page beside a detector cannot move a rung either:
-    the rule authority is the source table, never prose. Without a path list nothing is excluded.
+    the rule authority is the source table, never prose. A comment-only edit is not
+    excluded here: over the last 400 commits only 2 of 187 code commits changed nothing
+    but comment lines, too few to justify reading every diff. Without a path list nothing is excluded.
     """
     paths = commit.get("paths")
     return bool(paths) and all(str(path).startswith(("checks/", "tests/", "docs/")) for path in paths)
