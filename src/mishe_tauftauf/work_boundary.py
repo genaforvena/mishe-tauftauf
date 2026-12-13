@@ -37,10 +37,19 @@ def work_identifier(value):
 
 
 def duty_word(word, *, home, repo, source, python):
-    # Executable repository paths come from the committed release; an exact
-    # {repo} argument is the shared repository whose state is being observed.
+    # Executable repository paths come from the committed release through the
+    # site's runtime/current pin link, so a pin move takes effect on the next
+    # timer tick without rewriting ~112 producer units and re-arming every
+    # timer (the runner link in units.py does the same for observer-checks).
+    # Measured 2026-12-13: engine-unexplained-selects stayed RED 79 min after
+    # its fix was pinned, because the 14:27 run still executed the pre-fix
+    # release bytes baked into ExecStart at the previous sync. Fall back to
+    # the source release when the site has no pin yet (fresh plant, tests).
+    # An exact {repo} argument is the shared repository whose state is observed.
     if word.startswith("{repo}/"):
-        word = str(source) + word[len("{repo}"):]
+        pin = Path(home) / "runtime" / "current"
+        base = str(pin) if pin.is_dir() else str(source)
+        word = base + word[len("{repo}"):]
     return word.replace("{home}", str(home)).replace("{repo}", str(repo)).replace("{python}", str(python))
 
 
