@@ -18,6 +18,7 @@
     "src/mishe_tauftauf/coverage_event.py",
     "src/mishe_tauftauf/core/containment_config.py",
     "src/mishe_tauftauf/core/dispatch_record.py",
+    "src/mishe_tauftauf/dispatch_ticket_text.py",
     "src/mishe_tauftauf/core/restore_request.py",
     "src/mishe_tauftauf/cross_plant.py",
     "src/mishe_tauftauf/plant_lock.py",

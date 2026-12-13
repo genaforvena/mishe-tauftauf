@@ -366,7 +366,9 @@ through `state_files`, which returns `None` for an absent file and raises for a
 malformed one so the caller keeps the evidence. The diagnostic holder record a
 lock owner writes (`pid=… since=… argv=…`) is decoded by `lock_text`, shared by
 the start-ledger lock in `wake` and the next-due lock in `arm`; it is evidence in
-a timeout message, never authority over liveness. CLI arguments and external Git,
+a timeout message, never authority over liveness. `dispatch_ticket_text` decodes
+the supervisor's `.dispatch.ticket-NNNNNNNN` queue filenames to their number (or
+`None` without one); the supervisor consumes the integer to order waiting starts. CLI arguments and external Git,
 unit and shell protocols have explicit adapters such as `work_boundary`,
 `release_boundary` and `runtime_cli`. Decoding that has not yet moved into an
 adapter is listed in the policy's frozen legacy budget: the checker counts it as

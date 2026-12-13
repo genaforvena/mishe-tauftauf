@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Sequence
 
+from ..dispatch_ticket_text import PREFIX as TICKET_PREFIX, ticket_number
 from .dispatch_record import process_alive as _process_alive
 from .interfaces import (COMPLETED, FAILED, RECONCILED, SKIPPED, STARTED,
                          UNKNOWN, Dispatch, Observation, RoleRegistry, Worker)
@@ -34,10 +35,7 @@ TICKET_HANDLES: list = []
 
 
 def _ticket_number(ticket: Path) -> int | None:
-    try:
-        return int(ticket.name.rsplit("-", 1)[1])
-    except (IndexError, ValueError):
-        return None
+    return ticket_number(ticket.name)
 
 
 def _holder_alive(ticket: Path) -> bool:
@@ -66,7 +64,7 @@ def take_ticket(directory: Path) -> Path:
     Leftovers of dead holders are removed first.
     """
     live = []
-    for ticket in sorted(directory.glob(".dispatch.ticket-*")):
+    for ticket in sorted(directory.glob(f"{TICKET_PREFIX}*")):
         number = _ticket_number(ticket)
         if number is None:
             continue
@@ -79,7 +77,7 @@ def take_ticket(directory: Path) -> Path:
                 pass
     number = (max(live) + 1) if live else 1
     while True:
-        path = directory / f".dispatch.ticket-{number:08d}"
+        path = directory / f"{TICKET_PREFIX}{number:08d}"
         try:
             handle = path.open("x+")
             break
@@ -94,7 +92,7 @@ def queued_ahead(ticket: Path, directory: Path) -> int:
     """How many live tickets with a lower number than ``ticket`` are still queued."""
     mine = _ticket_number(ticket)
     ahead = 0
-    for other in directory.glob(".dispatch.ticket-*"):
+    for other in directory.glob(f"{TICKET_PREFIX}*"):
         number = _ticket_number(other)
         if number is not None and mine is not None and number < mine and _holder_alive(other):
             ahead += 1
