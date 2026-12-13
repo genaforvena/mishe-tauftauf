@@ -544,7 +544,7 @@ the `PHONES` heading, each phone gets at most one physical `signal` line: its
 fragments — a silent body app, an ok-but-note, or a non-ok reason — are joined
 with `; ` onto that one line and capped to fit the pane width, so a silent body
 app beside an ok sampler reads as one line (for example
-`signal note3 body app silent: <reason>; ok, but <note>`); when the ok-note
+`signal <phone> body app silent: <reason>; ok, but <note>`); when the ok-note
 already embeds that same body-app reason (the Note3 producer's "sampler fresh,
 but <reason>; the raw light above comes from the sampler only"), the repeat is
 dropped and only the sampler-only tail is kept ("sampler fresh; the raw light
