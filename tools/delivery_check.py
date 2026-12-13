@@ -42,6 +42,15 @@ spare drive (101 ms each) and 0.68 s on tmpfs (1.7 ms each); ``tests/test_feed.p
 222 s with ``TMPDIR`` on the spare drive and 6 s on tmpfs, both green. The suite's temp is
 one run's tree (pytest keeps its own numbered retention), a few hundred MB on a 16 GB tmpfs.
 """
+RAM_TMP_MIN_FREE_BYTES = 4 * 1024 ** 3
+"""Free space a tmpfs must keep for the suite's temp to be placed on it.
+
+The suite tree is a few hundred MB, but /dev/shm is RAM: it shares the host with live wake
+engines, and a delivery run that filled it would fail other processes, not only itself.
+Measured 2026-12-13: 16 GB shm, 107 MB used, 21 GB available of 31 GB RAM. Below this bound
+the suite temp falls back to the scratch mount or spare drive, which only costs time.
+"""
+
 SUITE_WORKERS = 4
 """Delivery-suite workers: CPUs are shared with live wake engines, so not ``-n auto``.
 
@@ -83,10 +92,14 @@ def spare_tmp_mount() -> Path | None:
 
 
 def ram_tmp_mount() -> Path | None:
-    """The RAM-backed temp mount when it is a writable tmpfs, else None."""
-    if os.path.ismount(RAM_TMP_MOUNT) and os.access(RAM_TMP_MOUNT, os.W_OK):
-        return RAM_TMP_MOUNT
-    return None
+    """The RAM-backed temp mount when it is a writable tmpfs with RAM to spare, else None."""
+    if not (os.path.ismount(RAM_TMP_MOUNT) and os.access(RAM_TMP_MOUNT, os.W_OK)):
+        return None
+    try:
+        free = shutil.disk_usage(RAM_TMP_MOUNT).free
+    except OSError:
+        return None
+    return RAM_TMP_MOUNT if free >= RAM_TMP_MIN_FREE_BYTES else None
 
 
 def binaries(crate_dir: Path) -> list[str]:

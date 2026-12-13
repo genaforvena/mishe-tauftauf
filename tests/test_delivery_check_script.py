@@ -1,6 +1,7 @@
 """The pure parts of tools/delivery_check.py: binary names and the environment variable each one is exported as."""
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "delivery_check.py"
 spec = importlib.util.spec_from_file_location("delivery_check", SCRIPT)
@@ -84,7 +85,19 @@ def test_suite_temp_prefers_a_writable_ram_tmpfs(tmp_path, monkeypatch):
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SCRATCH_MOUNT))
     monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    monkeypatch.setattr(dc.shutil, "disk_usage",
+                        lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES))
     assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
+
+
+def test_suite_temp_skips_a_ram_tmpfs_with_little_free_ram(monkeypatch):
+    # /dev/shm is RAM shared with live wake engines: a nearly full tmpfs must not host the suite.
+    monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SPARE_TMP_MOUNT))
+    monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    monkeypatch.setattr(dc.shutil, "disk_usage",
+                        lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES - 1))
+    assert dc.suite_temp() == dc.SPARE_TMP_MOUNT / "t"
 
 
 def test_suite_temp_prefers_a_separate_writable_scratch_mount(tmp_path, monkeypatch):
