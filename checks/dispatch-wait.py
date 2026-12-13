@@ -59,6 +59,26 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def parent_pid(pid: int) -> int | None:
+    """Parent of ``pid`` from /proc/<pid>/stat; None when unreadable or no parent.
+
+    The dispatch record's pid is the engine child (``engine_process.run_bounded``
+    publishes ``process.pid`` via ``on_start``); the supervisor parent is the
+    process that holds the quiet lock shared for the wake's whole run
+    (``supervisor._running``). Sampling the recorded pid itself therefore read
+    0% by construction (2026-12-13 live: 5/5 recorded engine pids held no lock,
+    5/5 of their parents held it shared). The share must name the parent.
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        # comm in parens may contain spaces/parens; fields after the last ')'
+        # start with state, then ppid.
+        ppid = int(stat.rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return ppid if ppid > 0 and ppid != pid else None
+
+
 def elapsed_s(pid: int) -> float | None:
     """Seconds the process has run, from ps; None when it is not readable."""
     try:
@@ -67,7 +87,6 @@ def elapsed_s(pid: int) -> float | None:
         return float(out) if out else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
-
 
 def quiet_lock_state(dispatch: Path) -> str:
     """'free', 'held' (shared wakes or an exclusive delivery), or 'unknown'.
@@ -93,11 +112,12 @@ def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict],
     """Running wake records whose pid is alive, and whether the store was readable.
 
     Each entry carries ``lock_share``: the fraction of ``sample_s`` seconds (default
-    LOCK_SAMPLE_S) its pid held the quiet lock, one non-blocking probe per process per
-    0.1 s, or None when the sample was not taken (sample_s 0, no /proc, an unreadable
-    lock). A wake holds the lock only for function-level work, not for its whole life
-    (2026-12-13: 70/70 one-second samples free while the only running wake held
-    dispatch), so a wake named as a holder must carry how much it actually holds.
+    LOCK_SAMPLE_S) the wake's supervisor held the quiet lock, one non-blocking probe per
+    process per 0.01 s, or None when the sample was not taken (sample_s 0, no /proc, an
+    unreadable lock, or no readable parent). The recorded pid is the engine child;
+    its parent is the supervisor that holds the shared lock for the wake's whole run
+    (``parent_pid``), so the share samples the parent, never the child. A missing or
+    unreadable parent reads None, never 0.
     """
     holders = []
     try:
@@ -115,11 +135,15 @@ def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict],
         if not isinstance(pid, int) or not pid_alive(pid):
             continue
         holders.append({"role": record.get("role", "?"), "key": record.get("key", ""),
-                        "pid": pid, "elapsed_s": elapsed_s(pid), "lock_share": None})
+                        "pid": pid, "elapsed_s": elapsed_s(pid), "lock_share": None,
+                        "lock_pid": None})
     if sample_s > 0 and holders:
-        shares = lock_shares(dispatch / ".dispatch.lock", [h["pid"] for h in holders], sample_s)
         for hold in holders:
-            hold["lock_share"] = shares.get(hold["pid"])
+            hold["lock_pid"] = parent_pid(hold["pid"])
+        sample_pids = sorted({h["lock_pid"] for h in holders if h["lock_pid"] is not None})
+        shares = lock_shares(dispatch / ".dispatch.lock", sample_pids, sample_s) if sample_pids else {}
+        for hold in holders:
+            hold["lock_share"] = shares.get(hold["lock_pid"]) if hold["lock_pid"] is not None else None
     return holders, True
 
 

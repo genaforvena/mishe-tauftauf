@@ -44,6 +44,14 @@ context and no sound; it never writes the handled state, so a replayed row canno
 live call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
 which crosses midnight and leaves out a row it cannot place rather than guessing its time.
 
+The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,
+one row per listen loop. `audio_hint.py` bounds it: once the file reaches twice
+32 MiB it is trimmed to the newest 32 MiB (whole lines, atomic replace, so a
+reader mid-file finishes on the old inode). The call watcher reads only the
+newest 1 MiB, since a call is answerable only for its first 120 seconds. The
+activity report keeps full history inside that bound for its hourly medians,
+and the household view already caps itself at 400 rows.
+
 Capture never waits for analysis: segments wait in a queue of three, and when the analysers fall
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,

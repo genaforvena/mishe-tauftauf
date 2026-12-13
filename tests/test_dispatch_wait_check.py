@@ -150,3 +150,25 @@ def test_no_wait_pays_no_sampling_cost(dw, tmp_path, monkeypatch):
     monkeypatch.setattr(dw, "lock_shares", lambda *a: (_ for _ in ()).throw(AssertionError("sampled")))
     code, lines = dw.evaluate(home, 1000.0, sample_s=1.0)
     assert code == 0 and any("running wakes: 1" in ln for ln in lines)
+
+
+def test_waiting_promotion_samples_supervisor_parent_not_engine_child(dw, tmp_path):
+    # The recorded pid is the engine child; its parent (this test process)
+    # holds the lock shared, as the supervisor does for a whole run. Sampling
+    # the child read 0% by construction (2026-12-13); the parent must read 100%.
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        home = make_home(tmp_path, promote=promote, wake_pid=child.pid)
+        holder = (home / "dispatch" / ".dispatch.lock").open("a+")
+        fcntl.flock(holder.fileno(), fcntl.LOCK_SH)
+        try:
+            assert dw.parent_pid(child.pid) == os.getpid()
+            code, lines = dw.evaluate(home, 1100.0, sample_s=0.2)
+        finally:
+            holder.close()
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
+    assert code == 0
+    assert any("held 100% of the last" in ln for ln in lines), lines
