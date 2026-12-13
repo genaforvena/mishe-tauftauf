@@ -78,7 +78,7 @@ def recurrence_note(events, key, now):
 
     Same rows and the same loss test as the 2 h window, only a longer window: a timeout, or a
     no-yield with work evidence, counts. It names how many roles they hit and how many ended
-    at the first-output bound, because that is the class whose router cool-off stays role-only.
+    at the first-output bound, the classes a reader compares against the 2 h cool-off scope.
     """
     losses, roles, first_output = 0, set(), 0
     for ev in events:
