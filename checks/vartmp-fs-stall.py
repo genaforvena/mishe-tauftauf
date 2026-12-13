@@ -12,6 +12,13 @@ that dominated the worst sample (op phase, and the stalled probe's io_psi beside
 it): a high io_psi points at device latency, a near-zero one at a local dentry or
 metadata cost that a slower fsync would not show.
 
+Reports are attributed where the probe stamped them. Plants share one /dev/shm
+log, and a probe script that predates the source stamp writes untagged rows, so
+the line says how many reports are untagged and the worst tagged one: on
+2026-12-13 3 of 4 episodes' worst samples came from the untagged writer
+(nginx2root's copy) and only one episode from this plant's own probe. Untagged
+rows still time the same /var/tmp device, so they still count toward RED.
+
 Exit status:
   0  fresh /var/tmp probe history has no >=5 s sample in 24 h
   2  a /var/tmp probe took >=5 s in 24 h
@@ -71,9 +78,16 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     io = worst.get("psi_io")
     io_detail = f", io_psi {io:.2f}" if isinstance(io, (int, float)) else ""
     same_op = sum(1 for r in stalls if dominant_op(r)[0] == op)
+    untagged = sum(1 for r in stalls if not r.get("source"))
+    tagged_worst = max((r for r in stalls if r.get("source")), key=lambda r: r.get("total") or 0, default=None)
+    attribution = ""
+    if untagged:
+        attribution = f"; {untagged}/{len(stalls)} untagged (a pre-stamp probe script)"
+        if tagged_worst is not None:
+            attribution += f", worst tagged {tagged_worst['total']:g}s"
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
-               f"({same_op}/{len(stalls)} reports {op}-dominant); most recent {now - latest['at']:.0f}s ago"]
+               f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"]
 
 
 def main(argv: list[str] | None = None) -> int:

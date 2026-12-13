@@ -57,3 +57,22 @@ def test_worst_total_picks_the_longest_stall_not_the_deepest_fsync():
 
 def test_no_recorded_phase_falls_back_to_probe_total():
     assert mod.dominant_op({"total": 5.5}) == ("probe", 5.5)
+
+
+def test_untagged_reports_are_named_with_the_worst_tagged_sample():
+    # 2026-12-13: plants share /dev/shm/dual-probe.jsonl and nginx2root's pre-stamp probe
+    # wrote 4 of the 5 >=5 s reports, so the worst sample alone did not say what this
+    # plant's own probe saw.
+    own = {"source": "/home/mesh-home/mishe-tauftauf/.mishe-tauftauf"}
+    records = [row(),
+               row(at=NOW - 120, event="slow", total=5.04, fsync=3.08, **own),
+               row(at=NOW - 240, event="slow", total=6.33, fsync=6.04),
+               row(at=NOW - 180, event="slow", total=6.82, fsync=4.62)]
+    lines = mod.evaluate(records, NOW)[1]
+    assert "2/3 untagged (a pre-stamp probe script), worst tagged 5.04s" in lines[0]
+
+
+def test_fully_tagged_stalls_carry_no_attribution_suffix():
+    own = {"source": "/home/mesh-home/mishe-tauftauf/.mishe-tauftauf"}
+    lines = mod.evaluate([row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04, **own)], NOW)[1]
+    assert "untagged" not in lines[0]
