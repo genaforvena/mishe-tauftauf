@@ -480,6 +480,15 @@ the outage-streak age is a lower bound, not a measured outage start. Otherwise t
 the earliest adjacent `mac_unreachable` row still retained for the room. A newer non-unreachable
 row ends the streak, so a fresh camera or another failure reason does not inherit the age.
 
+When the unreachable suffix follows a blind run (dark/flat frames, then
+`status: blind`), the box names that run first: `blind on camera for <age>
+before that`, measured from the run's first retained row to now, with a `≥`
+when the retained rows start inside the run. Without it the unreachable
+streak alone reads as minutes unseen while the camera answered blind for
+the hour before (live 2026-12-13: blind 13:36–14:13Z, unreachable from
+14:17Z). The map's attempt line names the same preceding blind run, so the
+two panes cannot disagree about how long the room has been unseen.
+
 Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. The
 router lists a host that is associated with its Wi-Fi, which is not proof it answers: measured 2026-12-11, the Mac stayed listed
 in every fresh router read while ping and ssh to its address got no ARP answer. So the hint says the Mac may be asleep, not that
@@ -714,6 +723,9 @@ with stdev 3.06 escapes the flag while still unreadable (live 2026-12-13
 When the blind run or the last usable row sits older than the bounded tail the
 attempt line reads, the age carries a `>` prefix: it is a lower bound measured
 from the tail's oldest row, never a shrunk exact age.
+An unreachable attempt names the blind run before it the same way (`blind on
+camera for <age> before that`, with the same `>` lower-bound rule), so the
+unseen span is not shrunk to the upload failure that ended it.
 
 An attempt older than 900 seconds reads `UNKNOWN` with the last result named
 in parentheses, because an old success is not a current observation.
@@ -1048,6 +1060,12 @@ listener. An expired or unreadable stop record adds nothing and the line stays
 the plain UNKNOWN. This is separate from the `LISTENER` line in the
 `senses` window above, which is the listener process's own heartbeat; neither
 draws audio content.
+The `level` sparkline under the sound rows is on a fixed scale
+(`MIC_FULL_SCALE_RMS`, 2000), not scaled to the loudest row in the window:
+equal heights mean equal loudness across windows, and a quiet window at or
+below the gate reads near the floor instead of filling the scale (live
+2026-12-13: rows dropped at RMS 217 and below drew a full-height block).
+Levels above full scale cap at the top block rather than stretching the rest.
 
 The `night prior 21-05Z` line checks the assumed sleep window against measured
 hourly living-room light and camera movement over the whole window. It reads

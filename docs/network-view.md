@@ -308,12 +308,20 @@ also refreshes the cached line; a failed one keeps the older number.
   `still on Wi-Fi` on the same line. When that device's own rx/tx rates have not
   moved over the last six good reads — a one-step dBm wobble does not reset them,
   and no other client needs to have moved — it gets
-  `(associated; counters unchanged, asleep or dead link)`. Unchanged rates cannot
+  `(associated since HH:MMZ, N min; counters unchanged, sleep or dead link)`. Unchanged rates cannot
   separate a sleeping device from a dead link, so that case stays neutral. An
   associated silent device whose own rates have not been seen frozen gets
-  `(associated but silent; asleep or dead link unknown)`. The "sleeping device,
+  `(associated but silent since HH:MMZ, N min; sleep or dead link unknown)`. The "sleeping device,
   not a network fault" verdict is never shown: no line claims "not a network
-  fault" without evidence the counters are moving. When the pane cuts this long
+  fault" without evidence the counters are moving. The silence duration rides
+  that head clause (`since HH:MMZ` plus how long, in the frozen and the
+  unfrozen forms alike, and `not answering since HH:MMZ` when the device is not
+  associated), because the history clause below is the first thing the pane cut
+  drops: live 2026-12-13 the window showed a silent iMac with no duration while
+  the signal named when it last answered. The duration is the still-open failed
+  run's start (consecutive failed samples, a gap over 15 minutes ends the run
+  unmeasured, a run whose last failed sample is older than that is no longer
+  known to be open), and it is omitted when no such run is known. When the pane cuts this long
   line it cuts at a whole clause boundary and keeps the read age, never
   mid-parenthesis. Loss rides that first clause, before either trend clause: because the
   pane cuts at whole `;` clauses, a loss printed after the trends was cut away on the live
@@ -649,6 +657,12 @@ also refreshes the cached line; a failed one keeps the older number.
   out` looks like other detail; live 2026-12-13 13:49Z at 120 columns), and the marker is
   atomic: a pane too narrow for both loses head words, never `ago (trend cut)` onto a
   second row.
+  The first depth-0 clause is kept whole in the generic shortening too: when
+  even that clause plus a bare `…` age marker would overflow, the comma
+  fallback still applies, but when it fits the head is kept and the
+  `(trend cut)` tail is dropped rather than cutting at column 118 and losing
+  the whole clause — which is where a silent device's verdict and duration
+  live (live 2026-12-13 14:28Z at 192 columns).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the EXIT NODE line and the closing note are never cut, and
   the cut note takes a row of its own first (on 2026-12-12 the insert pushed the closing

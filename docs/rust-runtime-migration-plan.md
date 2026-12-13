@@ -4304,9 +4304,16 @@ tests.
 The `signal-expiry` duty runs every five minutes and routes to rust-plan. It
 reports RED for a stored OK reading still present more than five minutes
 after its deadline and UNKNOWN for unreadable inputs. Its own reading expires
-after 15 minutes without a successful run. A controlled missing expiry
-produced a RED edge owed to rust-plan. The sweep and another check recovered
-GREEN, while a corrupt reading and a silent monitor each yielded UNKNOWN.
+after 15 minutes without a successful run. An overdue line names both clocks
+(`N s past expiry, stored edge M s old`): the freshness stamp (`.seen`)
+refreshes on every successful run, while the stored `observed_at` moves only
+on an edge, so a signal whose value never changes carries an edge stamp that
+ages without bound (125 live signals measured 2026-12-13, the oldest 732 h)
+while its producer runs on time. Freshness is still judged by `.seen`; the
+edge age is named only so the two clocks are not confused. A controlled
+missing expiry produced a RED edge owed to rust-plan. The sweep and another
+check recovered GREEN, while a corrupt reading and a silent monitor each
+yielded UNKNOWN.
 The existing `next-due-armed` duty still routes a missing timer to Genome.
 
 **Live observation at 08:02Z.** Release `4e35283e` delivered the retirement

@@ -277,6 +277,12 @@ boot-guard hold survive both and resume only through `hold off`.
   partial corroboration only, and a 0.3 s blip says nothing. The verdict
   stays RED either way — the guard probes `/var/tmp` and trips on the wait
   whatever queued it.
+The RED line also names any containment trip stamped inside a stall's span,
+with its timestamp and reason (`containment trip in a stall span: …`): a trip
+stops the slice with `cgroup.kill`, so it is the likely end of a stall that
+straddles it, and naming it separates a guard stop from a plain slow disk.
+It is annotation only — the exit stays RED either way — and a missing,
+unreadable or malformed trip record adds no clause, never a guessed cause.
 - **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
   `root-fs-stall`, not a lead: a probe field that precedes a stall has not
   been found (2026-12-13: 0-1 band probes in the 10 min before each of 4
