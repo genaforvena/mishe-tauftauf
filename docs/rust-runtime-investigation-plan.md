@@ -3109,3 +3109,48 @@ unrepriced while the host is busy. What would change my mind: a calm
 role-view pair (any sign), which would let the directional rule be tested
 on the era that actually runs; or two consecutive later-slower calm
 pairs under one digest, which would reopen on any of the three rules.
+
+### 10.160 The current bytes still price the stat path first; the store-scan cut is unpriced (2026-12-13)
+
+The host was quiet at the start of this wake (memory PSI 0.14, io 3.04,
+load1 6.92), unlike every wake since 10.154, so the verify seam was
+priced again -- on the bytes that actually run. The installed
+`mishe-role-view` is now `d484a247` (source `58130e09`, built
+2026-12-12T20:36Z), newer than the `0e4595e2` bytes 10.154 measured.
+
+- Seven warm `--timings` runs, live tape, genome: verify_ns 876-1193 ms
+  (median ~915), fold_ns 133-224 ms, digest 12-15 ms. The 0.845-0.894 s
+  band stands; verify is still ~6-7x fold.
+- `/usr/bin/time` beside the same runs: user 0.93-1.02 s, sys
+  0.37-0.44 s -- system time is ~30% of the read.
+- `strace -c -f` twice on `d484a247`: 199,108 `newfstatat` (93.6% of
+  syscall time) and 5,574 `pread64` (1.2%). The live store plan is
+  `SCAN verified USING COVERING INDEX verified_cover` (174,133 rows), so
+  10.151's conclusion still holds on these bytes: one stat per cited
+  reference is essentially the whole syscall cost.
+- A fresh sample at 00:19:58Z was GREEN and written to history: senses
+  reader 0.285 + children 1.474 = 1.759 CPU-s, genome 1.59, view equal,
+  cache hit, V/N/S 198471/0/114477. The role-view era in history is now
+  13 rows and still 0 calm pairs -- every refused adjacent pair is
+  `not_calm`, and the new row is alone under `d484a2` (adj 0).
+
+The obvious next cut -- have `Store::load` keep only the digests the
+caller has asked for, since the store has 174,133 rows and 174,168
+distinct cited digests but one role read still asks for each digest once
+-- is left unpriced, not refuted. Pricing it needs a capped Rust build (8
+GiB free and near-zero pressure; 18 GB available, ~1 GB free at 00:28Z)
+and a paired A/B on an exact-input snapshot. The snapshot
+`/mnt/mishe-scratch/rust-plan-ab-20261212/home-cover` is no longer an
+exact input: its store was rewritten at 00:28Z (inode changed, size
+571,465,728, sha256 `0b548e60...` against `605b52b9...` in
+`inputs.sha256`) because the earlier snapshot's store was still live
+(WAL) and my cold baseline run made the binary create/refresh the
+covering index -- a 186 s, 34.5 user + 14.4 sys run whose first output
+read `decisions=24338/174095/114145`, the flush-in-progress artifact
+10.147 saw. No code change is committed for this cut.
+
+Next seam: unchanged -- the per-reference stat at a quiet 0.86 s
+verify. What would reopen it: a quiet `verify_ns` materially above the
+0.845-0.894 s band on current bytes, or a capped-build A/B that shows
+the wanted-set load is cheaper with the same view digest and decision
+split.
