@@ -1604,6 +1604,14 @@ def coverage_line(cam, now, window_s=24 * 3600):
     was dark most of the previous night. Counted over the retained rows inside
     the window in samples (the duty's cadence is the unit), and the span is the
     rows' own, so a truncated history never claims a day it does not cover.
+
+    The unseen share is split by kind, because '49%' over a dark night and '49%'
+    over a broken camera read identically and mean opposite things: rows too dark
+    to image (dark_flat, or an ok row under the luma floor) are named as dark,
+    and blind/unavailable rows are named by kind. A camera dark only at night
+    then reads as 'unseen N (all too dark)', a broken one as 'unseen N (M blind,
+    K unavailable)'. Retained 2026-12-13: bedroom 168 of 292 usable in 24 h, the
+    rest dark_flat at luma ~0.4, while the living room saw 469 of 469.
     """
     rows = [r for r in cam.get("rows") or []
             if isinstance(r.get("captured_at_epoch_s"), (int, float))
@@ -1614,7 +1622,23 @@ def coverage_line(cam, now, window_s=24 * 3600):
     share = 100.0 * ok / len(rows)
     span = max(r["captured_at_epoch_s"] for r in rows) - min(r["captured_at_epoch_s"] for r in rows)
     covered = _age_text(span)
-    return "seen %d of %d frames (%.0f%%) over the last %s" % (ok, len(rows), share, covered)
+    line = "seen %d of %d frames (%.0f%%) over the last %s" % (ok, len(rows), share, covered)
+    unseen = [r for r in rows if not _usable_ok(r)]
+    if unseen:
+        dark = sum(1 for r in unseen if _near_black(r))
+        by_kind = {}
+        for r in unseen:
+            if _near_black(r):
+                continue
+            kind = r.get("status") if isinstance(r.get("status"), str) else "unknown"
+            by_kind[kind] = by_kind.get(kind, 0) + 1
+        if not by_kind:
+            line += "; unseen %d all too dark to image" % dark
+        else:
+            parts = ["%d dark" % dark] if dark else []
+            parts += ["%d %s" % (n, k) for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1])]
+            line += "; unseen %d (%s)" % (len(unseen), ", ".join(parts))
+    return line
 
 
 def room_box(name, cam, width):

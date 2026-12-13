@@ -1499,7 +1499,8 @@ def test_coverage_line_counts_only_the_trailing_day():
         {"status": "unavailable", "captured_at_epoch_s": now - 900},
         {"status": "ok", "captured_at_epoch_s": now - 60},
     ]}
-    assert hv.coverage_line(cam, now) == "seen 2 of 4 frames (50%) over the last 59 min"
+    assert hv.coverage_line(cam, now) == ("seen 2 of 4 frames (50%) over the last 59 min"
+                                          "; unseen 2 (2 unavailable)")
 
 
 def test_coverage_line_is_none_without_rows_in_the_window():
@@ -1527,7 +1528,8 @@ def test_coverage_and_last_ok_age_exclude_dark_flat_ok():
         {"status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 60},
         {"status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 30},
     ], "hist": [], "last_ok": None}
-    assert hv.coverage_line(cam, now) == "seen 1 of 3 frames (33%) over the last 59 min"
+    assert hv.coverage_line(cam, now) == ("seen 1 of 3 frames (33%) over the last 59 min"
+                                          "; unseen 2 all too dark to image")
     assert hv._last_ok_age(cam, now) == 3600.0
 
 def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypatch):
@@ -1545,11 +1547,28 @@ def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypat
                    "captured_at_epoch_s": now - 300, "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
        "dist": [1.0]}
     assert hv._last_ok_age(cam, now) == 3600.0
-    assert hv.coverage_line(cam, now) == "seen 1 of 2 frames (50%) over the last 55 min"
+    assert hv.coverage_line(cam, now) == ("seen 1 of 2 frames (50%) over the last 55 min"
+                                          "; unseen 1 all too dark to image")
     lines = hv.room_box("bedroom", cam, 70)
     assert any("dark frame (not a usable image)" in l for l in lines), lines
     assert any("last usable frame 60 min ago" in l for l in lines), lines
     assert not any("camera 300s old" in l for l in lines), lines
+
+
+def test_coverage_line_splits_dark_from_broken_unseen_frames():
+    # A night-dark camera and a broken one can both read '49%'; the unseen share
+    # must say which. Retained 2026-12-13 bedroom: mostly dark_flat at luma ~0.4.
+    now = 1_800_000_000.0
+    cam = {"rows": [
+        {"status": "ok", "captured_at_epoch_s": now - 60},
+        {"status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 120},
+        {"status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 180},
+        {"status": "blind", "captured_at_epoch_s": now - 240},
+        {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": now - 300},
+        {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": now - 360},
+    ]}
+    assert hv.coverage_line(cam, now) == ("seen 1 of 6 frames (17%) over the last 5 min"
+                                          "; unseen 5 (2 dark, 2 unavailable, 1 blind)")
 
 def test_preceding_blind_run_includes_near_black_unflagged(monkeypatch):
     now = 1_800_000_000.0
