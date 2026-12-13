@@ -86,6 +86,19 @@ live. Figures about the frozen retired repository are checked only when the
 post names that tree in the sentence, clause, paragraph or section. A mismatch
 is RED; if a reading cannot be made, the result is UNKNOWN, never a pass.
 
+`checks/pub-plant-delta.py` (duty `pub-plant-delta`, hourly, resolver pub)
+is the other direction: it asks whether a sibling plant has *published* work
+no article of ours covers yet. For each plant in `pub-plants.json` it counts
+commits on `origin/<branch>` beyond the cursor in
+`SITE_HOME/pub/plant-cursors.json` (the commit pub last wrote about). A plant
+is ready — RED, exit 2 — at `min_commits` unreported commits or a tag the
+cursor does not contain, except a tag the plant declares in `rolling_tags`
+(bssh and gk declare `latest`): a rolling tag follows the branch tip on every
+commit, so it is not a release announcement and never makes a plant ready
+alone. An unreadable plant or a cursor off the published branch is UNKNOWN
+(exit 3), never a pass. Pub resolves a ready plant by writing about it, then
+recording the coverage with `--mark NAME` (default: its published tip).
+
 Without configuration, substantial JSON objects or arrays in new text (by breadth, depth or nesting; trivial literals pass as prose) and text with no
 readable words are rejected, but
 semantic questions remain explicitly **untested**. This bootstrap mode establishes
