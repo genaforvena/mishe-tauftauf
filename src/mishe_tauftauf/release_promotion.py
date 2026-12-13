@@ -1508,8 +1508,10 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
         when = record.get("delivered_at") or record.get("created_at") or 0
         candidates.append((when if isinstance(when, (int, float)) else 0,
                            record.get("sha") or "", path, identity))
-    # A record with a released claim costs one delivery-locked read before it is
-    # written, so it is sorted before every unclaimed one, not by its delivery time.
+    # Oldest delivery first, so the longest-waiting record is armed first. The per-poll
+    # cap can defer a record whose claim was just released to a later poll: this ordering
+    # does not prioritize it. The ledger's attempt cap and the grace in _rerun_claim_live
+    # bound how often each record is retried either way.
     candidates.sort(key=lambda item: (item[0], item[1]))
     armed = []
     for _when, _sha, path, identity in candidates[:per_poll]:
