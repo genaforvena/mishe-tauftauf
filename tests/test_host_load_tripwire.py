@@ -470,6 +470,68 @@ def test_scan_target_names_paths_and_rejects_pattern_only():
     assert tw.scan_target("python3 -m mishe_tauftauf wake steward") is None
 
 
+def test_io_holders_names_a_site_home_scan_as_such(tmp_path, monkeypatch):
+    # 2026-12-13: a steward wake grepped the whole 36 GB site home through rtk
+    # (7.5 GB read from the block layer) and the retained row said only
+    # `[grep-scan: .mishe-tauftauf/]`. The path alone did not say it was the
+    # directory the search rule forbids, so the tag must.
+    home = tmp_path / "site"
+    home.mkdir()
+    (tmp_path / "proc").mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    argv = ["grep", "-rln", "engine-routing", "--include=*.json", str(home)]
+    fake_pid(tmp_path / "proc", 10, 0, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    before = tw.process_io(str(tmp_path / "proc"))
+    fake_pid(tmp_path / "proc", 10, 200 << 20, start=50, command="grep", argv=argv,
+             cgroup="/mishe.slice/mishe-wake@steward.service")
+    assert tw.io_holders(str(tmp_path / "proc"), before, tw.process_io(str(tmp_path / "proc"))) == (
+        f"io mishe-wake@steward.service 200 MB [site-home scan: {home}]")
+
+
+def test_io_holders_keeps_plain_grep_scan_for_a_scan_outside_the_site_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path / "site"))
+    argv = ["grep", "-rn", "foo", "src/"]
+    fake_pid(tmp_path, 10, 0, start=50, command="grep", argv=argv)
+    before = tw.process_io(str(tmp_path))
+    fake_pid(tmp_path, 10, 200 << 20, start=50, command="grep", argv=argv)
+    assert tw.io_holders(str(tmp_path), before, tw.process_io(str(tmp_path))) == (
+        "io mishe-wake@field-review.service 200 MB [grep-scan: src/]")
+
+
+def test_scan_is_site_home_resolves_a_relative_target_against_the_scanner_cwd(tmp_path, monkeypatch):
+    # The tripwire runs from the site's bin, the scan from its unit's cwd: a
+    # relative `.mishe-tauftauf/` means the site home only if the scanner stood there.
+    home = tmp_path / "site"
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "checkout" / ".mishe-tauftauf").mkdir(parents=True)
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    fake_pid(tmp_path / "proc", 10, 0, start=50)
+    os.symlink(tmp_path / "checkout", tmp_path / "proc" / "10" / "cwd")
+    assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, ".mishe-tauftauf/")
+    os.unlink(tmp_path / "proc" / "10" / "cwd")
+    os.symlink(home, tmp_path / "proc" / "10" / "cwd")
+    assert tw.scan_is_site_home(str(tmp_path / "proc"), 10, ".")
+    assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, "../elsewhere")
+
+
+def test_scan_is_site_home_is_false_for_a_sibling_prefix_unreadable_cwd_or_unknown_home(tmp_path, monkeypatch):
+    # A sibling prefix (`/x/site-old` for `/x/site`) is not inside, and neither
+    # an unreadable cwd nor an unset site home may produce a tag by guess.
+    home = tmp_path / "site"
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "site-old").mkdir()
+    monkeypatch.setenv("MISHE_SEED_HOME", str(home))
+    fake_pid(tmp_path / "proc", 10, 0, start=50)
+    os.symlink(str(tmp_path / "site-old"), tmp_path / "proc" / "10" / "cwd")
+    assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, ".")
+    os.unlink(tmp_path / "proc" / "10" / "cwd")
+    assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, ".")
+    monkeypatch.delenv("MISHE_SEED_HOME")
+    monkeypatch.delenv("MISHE_TAUFTAUF_HOME", raising=False)
+    assert not tw.scan_is_site_home(str(tmp_path / "proc"), 10, str(home))
+
+
 def test_samples_drop_rows_older_than_the_keep_window(tmp_path, monkeypatch):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 0.0)
     path = tmp_path / "samples.jsonl"

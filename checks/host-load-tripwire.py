@@ -194,7 +194,9 @@ def process_io(proc: str) -> dict[int, tuple[int, int, str, str]]:
     count and a process streaming a large file, or writing one out, shows up. The start
     token (field 22 of ``stat``) keeps a reused pid from being credited with its
     predecessor's I/O. Unreadable entries are skipped: another user's process is not
-    an error.
+    an error. The command is kept whole: ``scan_target`` resolves its path, and a
+    target cut at a display width would be misread (a long site-home path became
+    ``/var/tmp/mishe-pyt`` and lost its ``[site-home scan]`` tag).
     """
     out: dict[int, tuple[int, int, str, str]] = {}
     try:
@@ -215,7 +217,7 @@ def process_io(proc: str) -> dict[int, tuple[int, int, str, str]]:
                 command = handle.read().replace(b"\0", b" ").decode(errors="replace").strip()
         except (OSError, ValueError, IndexError, KeyError):
             continue
-        out[int(name)] = (read_bytes, write_bytes, command[:60] or "?", start)
+        out[int(name)] = (read_bytes, write_bytes, command or "?", start)
     return out
 
 
@@ -315,12 +317,51 @@ def scan_target(command: str) -> str | None:
     return " ".join(positional[1:]) if len(positional) >= 2 else None
 
 
-def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str, int, str | None]]:
-    """(bytes, unit, scan_bytes, scan_target) per unit, largest first.
+def site_home() -> str | None:
+    """The absolute site home named by the environment, or None.
 
-    ``scan_bytes`` sums only rows whose command is a grep/rg-style scan, and
-    ``scan_target`` is the path that scan named. An ordinary unit member (the
-    wake's own python/omp) never contributes to either.
+    The search rule (``docs/mesh.md``: "Do not search this directory
+    recursively") applies to a site home under any name, so nothing here
+    hardcodes one: the environment says where the current site is.
+    """
+    for name in ("MISHE_SEED_HOME", "MISHE_TAUFTAUF_HOME"):
+        value = os.environ.get(name)
+        if value:
+            return os.path.normpath(os.path.abspath(value))
+    return None
+
+
+def scan_is_site_home(proc: str, pid: int, target: str) -> bool:
+    """Whether ``pid``'s scan of ``target`` reads inside the site home.
+
+    A relative target is resolved against the scanning process's own cwd
+    (``proc/<pid>/cwd``), not this process's: the tripwire runs from the site's
+    bin while the scan runs from wherever its unit started. An unreadable cwd
+    or an unknown site home is False - the tag states what was established,
+    never a guess.
+    """
+    home = site_home()
+    if home is None:
+        return False
+    if os.path.isabs(target):
+        path = target
+    else:
+        try:
+            cwd = os.readlink(os.path.join(proc, str(pid), "cwd"))
+        except OSError:
+            return False
+        path = os.path.join(cwd, target)
+    path = os.path.normpath(path)
+    return path == home or path.startswith(home + os.sep)
+
+
+def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> list[tuple[int, str, int, str | None, int | None]]:
+    """(bytes, unit, scan_bytes, scan_target, scan_pid) per unit, largest first.
+
+    ``scan_bytes`` sums only rows whose command is a grep/rg-style scan,
+    ``scan_target`` is the path that scan named and ``scan_pid`` the process
+    that named it (its cwd resolves a relative target). An ordinary unit member
+    (the wake's own python/omp) never contributes to any of them.
     """
     totals: dict[str, list] = {}
     for read_delta, write_delta, pid, command in rows:
@@ -339,16 +380,16 @@ def _unit_totals_detailed(proc: str, rows: list[tuple[int, int, int, str]]) -> l
                     break
             if unit != "?":
                 break
-        entry = totals.setdefault(unit, [0, 0, None])
+        entry = totals.setdefault(unit, [0, 0, None, None])
         moved = read_delta + write_delta
         entry[0] += moved
         target = scan_target(command)
         if target is not None:
             entry[1] += moved
             if entry[2] is None:
-                entry[2] = target
-    return sorted(((total, unit, scan, target)
-                   for unit, (total, scan, target) in totals.items() if total > 0),
+                entry[2], entry[3] = target, pid
+    return sorted(((total, unit, scan, target, pid)
+                   for unit, (total, scan, target, pid) in totals.items() if total > 0),
                   key=lambda row: (-row[0], row[1]))
 
 
@@ -363,17 +404,21 @@ def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
     When the unit's own grep/rg children moved at least 1 MB scanning a named
     path, the entry is tagged ``[grep-scan: path]`` (2026-12-12 steward wake:
     four concurrent site-home greps faulted tens of GB into page cache, and the
-    unit name alone could not tell that scan from ordinary wake I/O).
+    unit name alone could not tell that scan from ordinary wake I/O). A scan
+    inside the site home reads ``[site-home scan: path]`` instead: that is the
+    one the search rule forbids, and the path alone did not say it (2026-12-13,
+    a 36 GB site home scanned through rtk).
     """
 
     parts = []
-    units = [(total, unit, scan, target)
-             for total, unit, scan, target in _unit_totals_detailed(proc, io_deltas(before, after))
+    units = [(total, unit, scan, target, pid)
+             for total, unit, scan, target, pid in _unit_totals_detailed(proc, io_deltas(before, after))
              if total >= 1048576][:limit]
-    for total, unit, scan, target in units:
+    for total, unit, scan, target, pid in units:
         label = f"{unit} {total / 1048576:.0f} MB"
         if scan >= 1048576 and target:
-            label += f" [grep-scan: {target}]"
+            kind = "site-home scan" if scan_is_site_home(proc, pid, target) else "grep-scan"
+            label += f" [{kind}: {target}]"
         parts.append(label)
     return "io " + ", ".join(parts) if parts else ""
 
