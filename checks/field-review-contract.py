@@ -90,7 +90,6 @@ def main(argv=None) -> int:
         print(f"UNKNOWN — the reviewed field-review grid is not on the branch: {GRID_RELATIVE}")
         return 3
     try:
-        import json
         import tempfile
         with tempfile.TemporaryDirectory(prefix="field-review-grid-") as tmp:
             grid_path = Path(tmp) / "fields.json"

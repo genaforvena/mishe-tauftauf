@@ -69,7 +69,6 @@ import json
 import os
 import pathlib
 import subprocess
-import sys
 from datetime import datetime, timezone
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
