@@ -1091,5 +1091,16 @@ def test_records_install_record_that_is_not_an_object_is_unknown(tmp_path, monke
         feed_module._records_binary()
 
 
+def test_missing_tape_install_record_names_the_fix(tmp_path, monkeypatch):
+    # A fresh clone with no Rust binaries must say how to get them: the
+    # resolver's error is what a person sees from `mishe doctor`, and it
+    # named only the missing JSON file before (round 11 T01).
+    (tmp_path / "bin").mkdir()
+    monkeypatch.delenv("MISHE_TAPE_BIN", raising=False)
+    monkeypatch.setenv("MISHE_SEED_HOME", str(tmp_path))
+    with pytest.raises(feed_module.TapeUnknown, match="tools/install-rust-binaries.sh"):
+        feed_module._tape_binary()
+
+
 if __name__ == "__main__":
     unittest.main()

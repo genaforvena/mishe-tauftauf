@@ -31,6 +31,7 @@ _FRAME_START_TAIL = 256
 RESERVED_EXACT = {"mishe-tauftauf"}
 RESERVED_PREFIXES = ("prediction/", "observation/")
 TASK_CONTROL_TAGS = ("task-state", "task-event", "task-claim", "task-add", "task-close", "task-reopen", "landing")
+_INSTALL_HINT = "run tools/install-rust-binaries.sh (it needs cargo) to build the Rust components into the site's bin/"
 
 
 _PUBLICATION_GUARDS = {}
@@ -308,7 +309,7 @@ def _tape_binary() -> str:
         record = json.loads((binary.parent / "mishe-tape.install.json").read_text(encoding="utf-8"))
         digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     except (OSError, ValueError) as exc:
-        raise TapeUnknown(f"mishe-tape install missing or unreadable: {exc}") from exc
+        raise TapeUnknown(f"mishe-tape install missing or unreadable: {exc}; {_INSTALL_HINT}") from exc
     if not isinstance(record, dict):
         raise TapeUnknown("mishe-tape install record is not a JSON object")
     if not os.access(binary, os.X_OK) or record.get("sha256") != digest:
