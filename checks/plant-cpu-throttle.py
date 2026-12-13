@@ -19,8 +19,8 @@ Exit status:
   0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
      bound while the slice stayed well under its own quota and stalled nothing
   2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
-     saturated at its quota, or runnable work is stalled (cpu.pressure full avg300 at
-     least STALL_PRESSURE), or the pressure file is unreadable
+     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10 or
+     avg300 at least STALL_PRESSURE), or the pressure file is unreadable
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
 from __future__ import annotations
@@ -370,12 +370,21 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
                  f"(avg300 full {pressure.get('full300', 0.0):.1f}% "
                  f"some {pressure.get('some300', 0.0):.1f}%)")
     if fraction >= FAIL_FRACTION:
-        stalled = pressure is not None and pressure.get("full300", pressure.get("full", 0.0)) >= STALL_PRESSURE
+        # Either window proves a stall: avg300 alone missed a spike that began after
+        # the 5-minute average decayed, and avg10 alone reads 0 between bursts while
+        # the 5-minute average still shows the stall (measured 2026-12-11).
+        stalled300 = pressure is not None and pressure.get("full300", pressure.get("full", 0.0)) >= STALL_PRESSURE
+        stalled10 = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
+        stalled = stalled300 or stalled10
         limit = quota_cpus(quota)
         saturated = avg is not None and limit is not None and avg >= SATURATED_FRACTION * limit
         if stalled or pressure is None:
-            why = (f"cpu.pressure avg300 full is at least {STALL_PRESSURE:.0f}%" if stalled else
-                   "cpu.pressure is unreadable, so stalling cannot be ruled out")
+            if stalled300:
+                why = f"cpu.pressure avg300 full is at least {STALL_PRESSURE:.0f}%"
+            elif stalled:
+                why = f"cpu.pressure avg10 full is at least {STALL_PRESSURE:.0f}%"
+            else:
+                why = "cpu.pressure is unreadable, so stalling cannot be ruled out"
             return 2, ("FAIL: " + line + f"; {why}{detail}; the 2026-12-06 CPU-starvation incident "
                        "showed producer timeouts under this cause; check current producers for timeouts")
         if saturated:

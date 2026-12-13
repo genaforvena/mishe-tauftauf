@@ -140,6 +140,16 @@ def test_avg300_keeps_a_stalled_throttle_visible_when_avg10_reads_zero():
     assert code == 2
     assert "cpu.pressure avg300 full is at least 10%" in line
 
+def test_avg10_keeps_a_fresh_stall_visible_when_avg300_has_decayed():
+    # Mirror of the avg300 case: the stall began inside the last 10 s, so avg300 has
+    # decayed below STALL_PRESSURE while avg10 full is already spiking. Judging on
+    # avg300 alone would call this a mis-sized ceiling while work stalls now.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 60_000_000), 160.0,
+                                 cpus=16, pressure={"some": 30.0, "full": 28.0,
+                                                    "some300": 8.0, "full300": 6.0})
+    assert code == 2
+    assert "cpu.pressure avg10 full is at least 10%" in line
+
 
 def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, capsys):
     state = tmp_path / "state.json"
