@@ -308,6 +308,47 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
     return counts
 
 
+UNEXPLAINED_TAIL_ROWS = 2000
+"""Ledger tail an unexplained open select is looked for in: a select is explained by any later
+row of its wake, and the expiry horizon bounds how far back an unexplained one can be."""
+
+
+def unexplained_opens(home, *, now_ms: float, horizon_s: float) -> list:
+    """Open selections past ceiling+grace whose wake wrote no later row, newest first.
+
+    An expired select stops counting as running (see ``running_candidates``), but it is still
+    evidence: a wake that died with no outcome row leaves its slot's work unknown, and every
+    detector keys on outcome rows, so nothing else reports it. A select is explained when any
+    later row of its wake exists -- a retry's select, a fallback, or an outcome written after
+    the timeout -- and unexplained otherwise. A late outcome ends the wake without explaining
+    a run past its ceiling, but it is still a row, so it is not reported here; read it from the
+    outcome itself. Returns ``(at_ms, role, key, wake)``.
+    """
+    rows = _ledger_rows(_dir(home) / LEDGER)[-UNEXPLAINED_TAIL_ROWS:]
+    latest_row_at: dict = {}
+    opens: dict = {}
+    for event in rows:
+        wake = event.get("wake")
+        at = _at_ms(event.get("at"))
+        if not isinstance(wake, str) or at is None:
+            continue
+        latest_row_at[wake] = max(latest_row_at.get(wake, at), at)
+        if event.get("event") == "select":
+            opens[(wake, event.get("key"))] = (at, event.get("ceiling_s"), event.get("role"))
+        elif event.get("event") in ("outcome", "fallback"):
+            opens.pop((wake, event.get("key")), None)
+    found = []
+    for (wake, key), (at, ceiling_s, role) in opens.items():
+        horizon = ceiling_s if _is_num(ceiling_s) and ceiling_s > 0 else horizon_s
+        if now_ms - at <= (horizon + RUNNING_SETTLE_GRACE_S) * 1000:
+            continue
+        if latest_row_at.get(wake, at) > at:
+            continue
+        found.append((at, role, key, wake))
+    found.sort(key=lambda row: row[0], reverse=True)
+    return found
+
+
 PACE_MIN_WINDOW_MS = 24 * 3600 * 1000
 """Only windows of a day or longer are paced: a short window refills before pacing could matter."""
 
@@ -1173,6 +1214,19 @@ def cmd_running(args) -> int:
     return 0
 
 
+def cmd_unexplained(args) -> int:
+    routes = load_routes(args.home)
+    now_ms = time.time() * 1000
+    horizon = routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S) if routes else DEFAULT_HARD_TIMEOUT_S
+    rows = unexplained_opens(args.home, now_ms=now_ms, horizon_s=horizon)
+    for at, role, key, wake in rows:
+        age = int((now_ms - at) / 1000)
+        print(f"{_iso(at)}  {age:>7}s ago  {str(role):<10} {key}  {wake}")
+    if not rows:
+        print("no open select is both expired and unexplained")
+    return 0
+
+
 def cmd_ledger(args) -> int:
     path = _dir(args.home) / LEDGER
     lines = file_lines(path) if path.is_file() else []
@@ -1191,5 +1245,7 @@ def register(sub) -> None:
     p = router.add_parser("cooling", help="Cooled (role, candidate) pairs with age"); p.set_defaults(func=cmd_cooling)
     p = router.add_parser("running", help="Candidates with a wake still running, against their parallelism cap")
     p.set_defaults(func=cmd_running)
+    p = router.add_parser("unexplained", help="Expired open selects whose wake never wrote a closing row")
+    p.set_defaults(func=cmd_unexplained)
     p = router.add_parser("ledger", help="Last routing events")
     p.add_argument("--lines", type=int, default=40); p.set_defaults(func=cmd_ledger)

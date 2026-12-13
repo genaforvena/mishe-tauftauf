@@ -76,6 +76,13 @@ over the full ledger: 12 of 436 blocker wakes never close, and per-ceiling
 expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials
 are wakes genuinely still running; no recorded attempt exceeded its
 ceiling + 120 s (0 of 8423).
+`mishe engine router unexplained` lists the other side of that expiry: open selects
+past ceiling+grace whose wake wrote no later row, so nothing else explains them. They no
+longer count as running, but they are the wakes that died with no outcome at all, and
+every detector keys on outcome rows, so this is where they are visible. A retry's
+select, a fallback or a late outcome is a later row and explains its select; a late
+outcome ends the wake without explaining a run past its ceiling, but it is read from
+the outcome itself.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine

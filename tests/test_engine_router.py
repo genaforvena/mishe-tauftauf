@@ -1064,6 +1064,31 @@ def test_running_candidates_expires_an_open_select_at_its_own_ceiling(tmp_path):
     assert router.running_candidates(tmp_path, now_ms=at + 421_000, horizon_s=3600) == {"omp:a:-": 1}
 
 
+def test_unexplained_opens_reports_expired_selects_with_no_later_row(tmp_path):
+    """A died wake's select is evidence even after it stops counting as running.
+
+    2026-12-13: 105 selects were open, 100 past ceiling+grace, 96 of them with no later row for
+    their wake at all -- a wake that died with no outcome, which no detector keyed on outcome
+    rows can see. Any later row of the wake -- a retry's select, a fallback or a late outcome --
+    explains its select, so only the dead and the still-live-but-expired ones are reported.
+    """
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / router.LEDGER).write_text(
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:a:-", "wake": "dead", "role": "pub"}\n'
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:b:-", "wake": "retried", "role": "docs"}\n'
+        '{"at": "2026-11-10T10:10:00Z", "event": "select", "key": "omp:c:-", "wake": "retried", "role": "docs"}\n'
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:d:-", "wake": "late", "role": "health"}\n'
+        '{"at": "2026-11-10T10:20:00Z", "event": "outcome", "key": "omp:d:-", "wake": "late", "role": "health"}\n'
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:e:-", "wake": "live", "role": "pub"}\n')
+    at = router._at_ms("2026-11-10T10:00:00Z")
+    rows = router.unexplained_opens(tmp_path, now_ms=at + 5000_000, horizon_s=3600)
+    assert sorted((role, key, wake) for _at, role, key, wake in rows) == [
+        ("docs", "omp:c:-", "retried"), ("pub", "omp:a:-", "dead"), ("pub", "omp:e:-", "live")]
+    # inside the horizon nothing has expired yet
+    assert router.unexplained_opens(tmp_path, now_ms=at + 100_000, horizon_s=3600) == []
+
+
 
 def test_admit_stamps_the_select_with_the_candidates_own_ceiling(routed):
     """The select carries min(candidate cap, site horizon) so expiry uses the attempt's own bound."""
