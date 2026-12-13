@@ -12,15 +12,18 @@ machine's CPU count, the slice's average CPU use next to its real budget (the sm
 that count and the quota): a quota that binds while the slice uses far less than its
 budget is mis-sized, not overloaded.
 
-State: one JSON file (--state) holding the previous sample. The first run, a stale
-previous sample, or counters that went backwards are UNKNOWN, never GREEN.
+State: one JSON file (--state) holding the previous sample, including the slice's
+cumulative cpu.pressure `full` total, so the next run can measure the exact stall share
+over the gap instead of relying on the kernel's decaying averages. The first run, a
+stale previous sample, or counters that went backwards are UNKNOWN, never GREEN.
 
 Exit status:
   0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
      bound while the slice stayed well under its own quota and stalled nothing
   2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
-     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10 or
-     avg300 at least STALL_PRESSURE), or the pressure file is unreadable
+     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10,
+     avg300 or the share over the sample gap at least STALL_PRESSURE), or the pressure
+     file is unreadable
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
 from __future__ import annotations
@@ -91,12 +94,14 @@ def read_quota(slice_dir: str) -> str | None:
 
 
 def read_pressure(slice_dir: str) -> dict[str, float] | None:
-    """PSI `full`/`some` avg10 and avg300 of the slice, or None when unreadable.
+    """PSI `full`/`some` avg10, avg300 and cumulative totals of the slice, or None when unreadable.
 
     `full` is the share of time every runnable task was stalled, so it separates a
     quota that binds harmfully from one that binds on short bursts while work flows.
     avg300 is the 5-minute average: avg10 reads 0 between throttled bursts, and a
-    sample period of 2-7 minutes is closer to avg300 than to avg10.
+    sample period of 2-7 minutes is closer to avg300 than to avg10. The `total`
+    microseconds let the next sample measure the exact share over the gap between
+    two samples (`*_total` keys), which the decaying averages cannot.
     """
     values = {}
     try:
@@ -108,6 +113,8 @@ def read_pressure(slice_dir: str) -> dict[str, float] | None:
                         key, _, raw = field.partition("=")
                         if key in ("avg10", "avg300"):
                             values[parts[0] + ("" if key == "avg10" else "300")] = float(raw)
+                        elif key == "total":
+                            values[parts[0] + "_total"] = float(raw)
     except (OSError, ValueError):
         return None
     return values or None
@@ -318,6 +325,26 @@ def quota_cpus(quota: str | None) -> float | None:
         return None
 
 
+def _pressure_share(previous: dict, pressure: dict[str, float] | None, gap: float) -> float | None:
+    """The slice's `full` stall share over the sample gap, in percent, or None without totals.
+
+    avg10 and avg300 are decaying kernel averages: avg10 can read 0 in a lull while the
+    gap was stalled, and avg300 mixes the gap with up to five earlier minutes. The
+    difference of the cumulative `full total` microseconds over the exact gap is the
+    share that belongs to this sample, and it needs the previous sample's stored total.
+    """
+    if not pressure or gap <= 0:
+        return None
+    then = previous.get("pressure_total")
+    now_total = pressure.get("full_total")
+    if not isinstance(then, dict) or not isinstance(now_total, (int, float)):
+        return None
+    earlier = then.get("full")
+    if not isinstance(earlier, (int, float)) or now_total < earlier:
+        return None
+    return (now_total - earlier) / 1e6 / gap * 100
+
+
 def decide(previous: dict | None, current: dict, now: float, cpus: int | None = None,
            quota: str | None = None, pressure: dict[str, float] | None = None,
            slice_dir: str | None = None) -> tuple[int, str]:
@@ -355,6 +382,7 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
     avg = None
     if isinstance(used, int) and isinstance(before, int) and used >= before:
         avg = (used - before) / 1e6 / gap
+    window = _pressure_share(previous, pressure, gap)
     if cpus and avg is not None:
         # The slice's real budget is its quota when that is below the machine's count: the
         # 2026-12-09 reading said "3.3 of 16 cpus (20%)" while mishe.slice's CPUQuota=450%
@@ -369,17 +397,26 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
                  f"some avg10 {pressure.get('some', 0.0):.1f}% "
                  f"(avg300 full {pressure.get('full300', 0.0):.1f}% "
                  f"some {pressure.get('some300', 0.0):.1f}%)")
+        if window is not None:
+            line += f"; full over this sample {window:.0f}%"
     if fraction >= FAIL_FRACTION:
         # Either window proves a stall: avg300 alone missed a spike that began after
         # the 5-minute average decayed, and avg10 alone reads 0 between bursts while
-        # the 5-minute average still shows the stall (measured 2026-12-11).
+        # the 5-minute average still shows the stall (measured 2026-12-11). The exact
+        # share over the sample gap is third evidence: measured 2026-12-13, samples
+        # with avg10 full 0.9% and avg300 full 13.8% sat in a window whose total
+        # showed 9.3% stall, and avg10/avg300 disagree both ways (49% sharing
+        # periods read avg300 9.2%, 34% sharing read avg10 54%).
         stalled300 = pressure is not None and pressure.get("full300", pressure.get("full", 0.0)) >= STALL_PRESSURE
         stalled10 = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
-        stalled = stalled300 or stalled10
+        stalled_window = window is not None and window >= STALL_PRESSURE
+        stalled = stalled300 or stalled10 or stalled_window
         limit = quota_cpus(quota)
         saturated = avg is not None and limit is not None and avg >= SATURATED_FRACTION * limit
         if stalled or pressure is None:
-            if stalled300:
+            if stalled_window and not (stalled300 or stalled10):
+                why = f"cpu.pressure full stalled {window:.0f}% of the sample gap"
+            elif stalled300:
                 why = f"cpu.pressure avg300 full is at least {STALL_PRESSURE:.0f}%"
             elif stalled:
                 why = f"cpu.pressure avg10 full is at least {STALL_PRESSURE:.0f}%"
@@ -414,9 +451,13 @@ def main(argv: list[str] | None = None) -> int:
         current["children"] = children
     previous = load_state(args.state)
     quota = read_quota(slice_dir)
+    pressure = read_pressure(slice_dir)
     code, line = decide(previous, current, now, cpus=visible_cpus(), quota=quota,
-                        pressure=read_pressure(slice_dir), slice_dir=slice_dir)
-    save_state(args.state, {"at": now, **current, "cpu_max": quota})
+                        pressure=pressure, slice_dir=slice_dir)
+    totals = None
+    if pressure and "full_total" in pressure:
+        totals = {"full": pressure["full_total"]}
+    save_state(args.state, {"at": now, **current, "cpu_max": quota, "pressure_total": totals})
     print(f"{line}; cpu.max {quota if quota is not None else 'unreadable'}")
     return code
 

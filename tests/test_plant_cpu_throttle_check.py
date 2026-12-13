@@ -191,7 +191,10 @@ def test_pressure_file_is_read_from_the_slice(tmp_path):
         "some avg10=4.16 avg60=4.86 avg300=6.75 total=1\n"
         "full avg10=3.95 avg60=4.77 avg300=6.58 total=2\n"
     )
-    assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95, "some300": 6.75, "full300": 6.58}
+    assert throttle.read_pressure(str(d)) == {"some": 4.16, "full": 3.95, "some300": 6.75,
+                                              "full300": 6.58, "some_total": 1.0, "full_total": 2.0}
+
+
 def test_binding_quota_with_idle_slice_is_not_fail():
     # The live 2026-12-08 shape: 4.5-cpu quota on 16 cpus, 70% of periods bound but the
     # slice uses a tenth of the machine and stalls nothing. A mis-sized ceiling, not starvation.
@@ -242,6 +245,66 @@ def test_saturation_needs_a_readable_quota():
                                  cpus=16, pressure={"some": 6.0, "full": 5.0})
     assert code == 0
     assert "mis-sized ceiling, not starvation" in line
+
+
+def _prev_with_total(full_total, at=100.0):
+    sample = _sample(100, 50, 0)
+    sample["at"] = at
+    sample["pressure_total"] = {"full": full_total}
+    return sample
+
+
+def test_stall_share_over_the_gap_uses_the_total_delta():
+    # 60 s gap, 6 s cumulative full-stall growth: exactly 10% of the window, whatever
+    # avg10 or avg300 happen to read at the sample instant.
+    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 1.0, "full": 0.9, "some300": 2.0, "full300": 3.0,
+                                           "full_total": 7_000_000.0})
+    assert code == 2
+    assert "full over this sample 10%" in line
+    assert "cpu.pressure full stalled 10% of the sample gap" in line
+
+
+def test_stall_share_below_the_threshold_is_not_a_stall():
+    # 3 s over 60 s is 5%: under STALL_PRESSURE, so the no-stall OK stands.
+    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 1.0, "full": 0.9, "some300": 2.0, "full300": 3.0,
+                                           "full_total": 4_000_000.0})
+    assert code == 0
+    assert "full over this sample 5%" in line
+    assert "mis-sized ceiling, not starvation" in line
+
+
+def test_stall_share_needs_the_previous_total():
+    # No stored total (a state written before the total was kept) leaves the averages alone.
+    code, line = throttle.decide(_sample(100, 50, 0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, pressure={"some": 6.0, "full": 5.0,
+                                                    "full_total": 7_000_000.0})
+    assert code == 0
+    assert "full over this sample" not in line
+
+
+def test_a_reset_pressure_total_is_skipped_not_negative():
+    # A counter reset (reboot, cgroup recreation) must not read as a negative share.
+    code, line = throttle.decide(_prev_with_total(9_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, pressure={"some": 6.0, "full": 5.0,
+                                                    "full_total": 1_000_000.0})
+    assert code == 0
+    assert "full over this sample" not in line
+
+
+def test_pressure_totals_are_saved_for_the_next_sample(tmp_path, capsys):
+    state = tmp_path / "state.json"
+    d = _slice(tmp_path, 1000, 500)
+    (d / "cpu.pressure").write_text(
+        "some avg10=1.0 avg60=1.0 avg300=1.0 total=11\n"
+        "full avg10=0.5 avg60=0.5 avg300=0.5 total=22\n"
+    )
+    throttle.main(["--slice", str(d), "--state", str(state), "--now", "100"])
+    saved = json.loads(state.read_text())
+    assert saved["pressure_total"] == {"full": 22.0}
 
 
 @pytest.mark.parametrize("quota,expected", [("450000 100000", 4.5), ("max 100000", None),
