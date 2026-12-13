@@ -208,6 +208,7 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
                 hard_timeout: float | None = None, idle_gap: float = IDLE_GAP_S,
                 stall_gap: float | None = None,
                 first_output_s: float | None = None, first_event: Callable[[], bool] | None = None,
+                on_first_output: Callable[[float], None] | None = None,
                 stderr_to: Path | None = None) -> int:
     """Run ``command`` under a deadline.
 
@@ -249,7 +250,8 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
             return _run_with_progress(process, timeout=timeout, hard_timeout=hard_timeout,
                                       watched=stdout_to, idle_gap=idle_gap,
                                       stall_gap=stall_gap if stall_gap is not None else STALL_GAP_S,
-                                      first_output_s=first_output_s, first_event=first_event)
+                                      first_output_s=first_output_s, first_event=first_event,
+                                      on_first_output=on_first_output)
         except EngineTimeout:
             escaped = _descendants(process.pid)
             _kill_group(process)
@@ -275,7 +277,8 @@ def _cut(kind: str, message: str, **detail) -> EngineTimeout:
 
 def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeout: float,
                        watched: Path | None, idle_gap: float, stall_gap: float = STALL_GAP_S,
-                       first_output_s: float | None = None, first_event: Callable[[], bool] | None = None) -> int:
+                       first_output_s: float | None = None, first_event: Callable[[], bool] | None = None,
+                       on_first_output: Callable[[float], None] | None = None) -> int:
     """Wait for the engine, extending the deadline while its output still grows.
 
     After the soft deadline the engine may continue only while its output grows: it is cut
@@ -310,6 +313,16 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         nonlocal first_seen
         if not first_seen:
             first_seen = first_event() if first_event is not None else (size is not None and size > 0)
+            if first_seen:
+                # Detection time, not provider emission time (the stream carries no timestamp
+                # on the provider event): the latency series measures from the engine start
+                # this loop already holds, so serial-dispatch queue time never enters it.
+                if on_first_output is not None:
+                    # Guarded: a consumer's bookkeeping must never fault the run itself.
+                    try:
+                        on_first_output(round(time.monotonic() - start, 1))
+                    except Exception:
+                        pass
         return first_seen
 
     def idle_cut(size: int | None, now: float) -> EngineTimeout | None:
@@ -336,6 +349,8 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         if size is not None and last_size is not None and size > last_size:
             last_size = size
             last_growth = now
+        if first_at is not None and not first_seen and now < first_at:
+            saw_first(size)
         if first_at is not None and now >= first_at and not saw_first(size):
             raise _cut("first_output", f"no first output within {first_output_s:g}s",
                        elapsed_s=round(now - start, 1), stream_bytes=size,
@@ -394,6 +409,8 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
         if size is not None and last_size is not None and size > last_size:
             last_size = size
             last_growth = now
+        if first_at is not None and not first_seen:
+            saw_first(size)
         if now >= hard_at:
             raise _cut("hard_cap", f"exceeded {hard_timeout:g}s (hard cap)",
                        idle_s=round(now - last_growth, 1),

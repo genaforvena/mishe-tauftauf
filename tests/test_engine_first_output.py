@@ -17,6 +17,7 @@ from mishe_tauftauf.wake import EngineTimeout
 
 SILENT = "import time\ntime.sleep(60)\n"
 ONE_WRITE = "import time,sys\nprint('x'*100, flush=True)\ntime.sleep(60)\n"
+ONE_WRITE_SHORT = "import time,sys\nprint('x'*100, flush=True)\ntime.sleep(1)\n"
 
 
 def test_a_silent_engine_is_cut_at_the_first_output_bound(tmp_path: Path):
@@ -62,18 +63,24 @@ def test_without_a_predicate_any_growth_satisfies_the_bound(tmp_path: Path):
     assert "no output" in str(caught.value)
 
 
-def test_the_event_predicate_is_checked_once(tmp_path: Path):
+def test_the_event_predicate_is_not_consulted_again_once_seen(tmp_path: Path):
+    """Once an event satisfies the bound the predicate is not consulted again.
+
+    The loop polls every POLL_S, so with a 0.2 s child exactly one poll consults the
+    predicate before the child exits; the count is the number of polls, not a contract.
+    """
     calls: list = []
 
     def event() -> bool:
         calls.append(1)
-        return False
+        return True
 
-    with pytest.raises(EngineTimeout):
-        proc.run_bounded([sys.executable, "-c", SILENT], env=dict(os.environ), cwd=tmp_path,
-                         timeout=30, stdout_to=tmp_path / "stream", hard_timeout=60, idle_gap=5.0,
-                         first_output_s=1.0, first_event=event)
-    assert len(calls) == 1, "the predicate was consulted more than once"
+    code = proc.run_bounded([sys.executable, "-c", "import time; time.sleep(0.2)"],
+                            env=dict(os.environ), cwd=tmp_path, timeout=30, stdout_to=tmp_path / "stream",
+                            hard_timeout=60, idle_gap=5.0,
+                            first_output_s=5.0, first_event=event)
+    assert code == 0
+    assert len(calls) == 1, "the predicate was consulted after the first event was seen"
 
 
 def test_the_real_stall_signature_is_cut_at_the_bound(tmp_path: Path):
@@ -145,3 +152,20 @@ def test_an_event_from_an_earlier_attempt_does_not_satisfy_the_bound(tmp_path: P
     with stream.open("a", encoding="utf-8") as handle:
         handle.write('{"type":"message_update","assistantMessageEvent":{"type":"thinking_start"}}\n')
     assert engine_omp.saw_provider_output(stream) is True
+
+
+def test_first_output_latency_is_reported_once_from_engine_start(tmp_path: Path):
+    """The latency series the 120 s bound is judged by: seconds from engine start to detection.
+
+    Measured from ``start`` inside the progress loop, so serial-dispatch queue time (which
+    inflated the earlier wake-key-based estimate to a false p90 of 413 s) never enters it.
+    """
+    out = tmp_path / "stream"
+    seen: list[float] = []
+    code = proc.run_bounded([sys.executable, "-c", ONE_WRITE_SHORT], env=dict(os.environ), cwd=tmp_path,
+                            timeout=30, hard_timeout=60, stdout_to=out,
+                            first_output_s=10, first_event=lambda: True,
+                            on_first_output=seen.append)
+    assert code == 0
+    assert len(seen) == 1, "latency must be reported exactly once"
+    assert 0 <= seen[0] < 10, f"latency {seen[0]}s is not a plausible engine-start reading"

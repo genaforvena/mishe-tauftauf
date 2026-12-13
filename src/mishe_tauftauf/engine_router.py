@@ -1121,6 +1121,9 @@ class RoutedEngine:
                     self._observe(now)
                     return 0
                 event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
+                _lat = getattr(engine, "first_output_s", None)
+                if _lat is not None:
+                    event["first_output_s"] = _lat
                 try:
                     global_cut = getattr(exc, "cut", None) in ("stall", "first_output")
                     off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)
@@ -1152,6 +1155,9 @@ class RoutedEngine:
                 off, repeats = self._cool_after_failure(cand, time.time() * 1000, timed_out=False)
                 # Record only what was persisted: the safety net is never cooled, so it has no cooled_key.
                 cooled = {"cool_off_s": off / 1000, "repeats": repeats, "scope": "all", **({"cooled_key": key} if off else {})}
+            _lat = getattr(engine, "first_output_s", None)
+            if _lat is not None:
+                cooled["first_output_s"] = _lat
             record(self.home, {**attempt, "event": "outcome",
                                "outcome": outcome, **({"scope": "account", "reason": spent} if spent else {}),
                                **cooled},

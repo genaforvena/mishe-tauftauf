@@ -171,6 +171,8 @@ class OmpEngine:
         refuse_banned_model(model)
         self.model, self.extra_env, self.thinking = model, env or {}, thinking
         self.stream: Path | None = None
+        self.first_output_s: float | None = None
+        """Seconds from engine start to the first provider event's detection (None if never seen)."""
 
     def spent_quota(self) -> str | None:
         """After a run: the quota error that ended it after acting, for the router to cool the account."""
@@ -182,7 +184,8 @@ class OmpEngine:
         code = engine_process.run_bounded(
             command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
             cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
-            first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S)
+            first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
+            on_first_output=lambda s: setattr(self, "first_output_s", s))
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
             raise EngineExhausted(f"account out of quota before any tool call: {error}")
