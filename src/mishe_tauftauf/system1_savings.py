@@ -478,12 +478,12 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
         for trigger in sorted(by_trigger)
     }
 
-    signal_ended = Counter()
-    signal_yielded = Counter()
-    signal_changed = Counter()
-    signal_changed_cofired = Counter()
-    signal_verified = Counter()
-    signal_receipts = defaultdict(Counter)
+    signal_ended: Counter[str] = Counter()
+    signal_yielded: Counter[str] = Counter()
+    signal_changed: Counter[str] = Counter()
+    signal_changed_cofired: Counter[str] = Counter()
+    signal_verified: Counter[str] = Counter()
+    signal_receipts: defaultdict[str, Counter[str]] = defaultdict(Counter)
     for start, end in ended:
         names = _signal_names(start)
         if not names:
@@ -698,7 +698,7 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                 "subject_rule": None, "system1": None, "escalate": None,
                 "rule_share": None, "outcomes": None, "outcome_bases": None,
                 "rung_strata": None, "malformed": None}
-    counts = Counter()
+    counts: Counter[str] = Counter()
     outcomes: dict[str, dict[str, int]] = {}
     outcome_bases: Counter[str] = Counter()
     strata: dict[int, dict[str, int]] = {}
