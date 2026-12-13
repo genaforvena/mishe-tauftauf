@@ -149,3 +149,32 @@ def test_only_wakes_inside_the_window_are_returned(site, monkeypatch):
     os.utime(recent, (now, now))
     rows = wake_rows(site, since=now - 3600.0)
     assert [r["wake"] for r in rows] == ["k-new"]
+
+
+def test_wake_seconds_span_each_model_not_only_routerai(site):
+    # A free opencode-go model keeps no roubles lane, but the routing decision
+    # reads seconds per model: a single-model wake must still time itself.
+    _stream(site, "k5", [
+        _assistant("opencode-go", "subq-savant-1.4-free", TS0, (1000, 100, 0, 0), 0.0),
+        _assistant("opencode-go", "subq-savant-1.4-free", TS0 + 42.0, (2000, 200, 0, 0), 0.0),
+    ])
+    rows = wake_rows(site, since=0.0)
+    assert len(rows) == 1
+    assert rows[0]["provider"] == "opencode-go"
+    assert rows[0]["wake_seconds"] == 42.0
+
+
+def test_a_fall_through_times_each_lane_separately(site):
+    _stream(
+        site,
+        "k6",
+        [
+            _assistant("routerai", "inclusionai/ling-3.1-flash", TS0, (1000, 100, 2000, 0), 0.01),
+            _assistant("routerai", "inclusionai/ling-3.1-flash", TS0 + 10.0, (2000, 200, 4000, 0), 0.02),
+            _assistant("claude", "claude-haiku-5-5", TS0 + 30.0, (5000, 500, 1000, 0), 0.5),
+            _assistant("claude", "claude-haiku-5-5", TS0 + 75.0, (5000, 500, 1000, 0), 0.5),
+        ],
+    )
+    rows = {r["provider"]: r for r in wake_rows(site, since=0.0) if r["wake"] == "k6"}
+    assert rows["routerai"]["wake_seconds"] == 10.0
+    assert rows["claude"]["wake_seconds"] == 45.0

@@ -21,8 +21,9 @@ the per-account token totals stay in the collector. The boundary decoder
 raises :class:`Uncountable` for a turn whose cost total is not a number, so
 such turns are skipped and counted: a wake with any skipped turn is
 ``measured=False`` — its sums cover only the turns the provider priced and it
-must never be compared as a whole wake. The engine seconds come from the
-stream's first and last decoded turn, not from wall clocks outside the wake.
+must never be compared as a whole wake. Each row's engine seconds span that
+model's own first and last decoded turn, so a fall-through wake times each
+lane separately instead of only the routerai one.
 Output is one JSON object per line with ``--json``; the default is a table.
 """
 from __future__ import annotations
@@ -66,7 +67,6 @@ def wake_rows(wake_dir: Path, since: float = 0.0):
             except (OSError, ValueError):
                 yield_rec = None
         per_model: dict[str, dict] = {}
-        first_s = last_s = None
         unpriced = 0
         for line in open(stream, encoding="utf-8"):
             try:
@@ -78,14 +78,14 @@ def wake_rows(wake_dir: Path, since: float = 0.0):
                 continue
             ts_s, name, _response_id, values = decoded
             provider = name.split("|", 1)[0] if "|" in name else ""
-            if provider == ROUTERAI and first_s is None:
-                first_s = ts_s
-            if provider == ROUTERAI:
-                last_s = ts_s
             vals = per_model.setdefault(
                 name,
-                {"turns": 0, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0},
+                {"turns": 0, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0,
+                 "first_s": None, "last_s": None},
             )
+            if vals["first_s"] is None:
+                vals["first_s"] = ts_s
+            vals["last_s"] = ts_s
             vals["turns"] += values[0]
             vals["out"] += values[1]
             vals["in"] += values[2]
@@ -94,11 +94,11 @@ def wake_rows(wake_dir: Path, since: float = 0.0):
             vals["cost"] += values[5]
         if not per_model:
             continue
-        seconds = None
-        if first_s is not None and last_s is not None:
-            seconds = last_s - first_s
         for name, vals in per_model.items():
             provider, model = name.split("|", 1)
+            seconds = None
+            if vals["first_s"] is not None and vals["last_s"] is not None:
+                seconds = vals["last_s"] - vals["first_s"]
             usage_total = vals["in"] + vals["out"] + vals["cache_read"] + vals["cache_write"]
             rows.append(
                 {
