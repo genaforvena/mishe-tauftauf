@@ -1970,6 +1970,16 @@ def test_wifi_usuality_steady_band_keeps_the_plain_baseline():
     assert "usual 30.0%" in text, text
 
 
+def test_wifi_usuality_uses_lifetime_when_every_completed_hour_is_in_the_run():
+    # No completed hour is calm against the lifetime share, so the baseline must reach back
+    # to the since-boot counters rather than using the median of the bad run. The detector only
+    # calls a run sustained at its configured minimum length.
+    earlier = [55.0] * view.WIFI_BASELINE_RUN_MIN
+    assert view._wifi_run_baseline(earlier, 10.0) == (10.0, len(earlier), True)
+    text = view.wifi_usuality(80.0, earlier, 10.0)
+    assert "usual 10.0% since boot" in text, text
+
+
 def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknown():
     # A cold draw used to ask the journal once per gap, serially (~0.4 s each in the live pane).
     # The gaps are known upfront, so the lookups overlap; a lookup that raises is no pause
