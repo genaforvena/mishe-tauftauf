@@ -878,6 +878,9 @@ def camera_attempt_line(site, now):
         return "latest bedroom camera attempt %s ago: image captured" % age_text
     if status == "blind":
         text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+        run_age = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
+        if run_age is not None:
+            text += " for %s" % _age_text(run_age)
         last_usable = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
         if last_usable is not None:
             text += "; last usable image %s ago" % _age_text(last_usable)
@@ -905,6 +908,67 @@ def camera_attempt_line(site, now):
     if last_usable is not None:
         result += "; last usable image %s ago" % _age_text(last_usable)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
+
+def _blind_run_age(lines, before_idx, now):
+    """Age now of the start of the trailing dark_flat bedroom run ending at before_idx-1.
+
+    Continuity mirrors household_collector.continuity_gap: median step of
+    ALL bedroom rows in the already-read tail (floor 180s, x2), not the
+    run's own steps - a single huge gap must not inflate its own bound.
+    The run walk itself fails closed to None on any unreadable/malformed
+    bedroom record or bad stamp; cadence collection skips unreadable rows.
+    """
+    stamps = []
+    for idx in range(before_idx - 1, -1, -1):
+        raw = lines[idx]
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not isinstance(candidate, dict):
+            return None
+        if candidate.get("room") != "bedroom":
+            continue
+        if candidate.get("dark_flat") is not True:
+            break
+        stamp = candidate.get("captured_at_epoch_s")
+        if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+            return None
+        stamp = float(stamp)
+        if not math.isfinite(stamp):
+            return None
+        stamps.append(stamp)
+    if not stamps:
+        return None
+    all_stamps = []
+    for raw in lines[:before_idx]:
+        if not raw.strip():
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(candidate, dict) or candidate.get("room") != "bedroom":
+            continue
+        s = candidate.get("captured_at_epoch_s")
+        if isinstance(s, (int, float)) and not isinstance(s, bool) and math.isfinite(float(s)):
+            all_stamps.append(float(s))
+    all_stamps.sort()
+    steps = sorted(b - a for a, b in zip(all_stamps, all_stamps[1:]) if b > a)
+    if steps:
+        mid = len(steps) // 2
+        median = steps[mid] if len(steps) % 2 else (steps[mid - 1] + steps[mid]) / 2
+        max_gap = max(180.0, median * 2)
+    else:
+        max_gap = 180.0
+    run_start = stamps[0]
+    for newer, older in zip(stamps, stamps[1:]):
+        if newer - older > max_gap:
+            break
+        run_start = older
+    return max(0.0, now.timestamp() - run_start)
 
 
 def _last_usable_bedroom_age(lines, before_idx, now):

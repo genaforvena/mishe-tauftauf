@@ -381,7 +381,42 @@ def test_camera_attempt_line_blind_names_last_non_dark_usable(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     assert mt.camera_attempt_line(str(tmp_path), now) == (
-        "latest bedroom camera attempt 60 s ago: frame marked blind; last usable image 90 min ago")
+        "latest bedroom camera attempt 60 s ago: frame marked blind for 10 min; last usable image 90 min ago")
+
+
+def test_camera_attempt_line_blind_run_stops_at_gap_and_at_usable_row(tmp_path):
+    # A gap larger than twice the run median breaks continuity (decide_blind):
+    # older dark rows before the gap must not inflate the stated blind duration.
+    # Live shape 2026-12-13: 49 dark_flat rows, last usable 20:27Z, blind run ~3h.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": t - 7200},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 7000},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 6600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "frame marked blind for 60 s" in line, line
+    assert "for 2 h" not in line
+
+
+def test_camera_attempt_line_blind_omits_run_age_when_run_unreadable(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": "bad"},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": now.timestamp() - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "marked blind for" not in line, line
 
 
 
