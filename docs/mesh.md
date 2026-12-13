@@ -20,7 +20,8 @@ The sections are [signals and recovery](#signals-and-recovery), [minds and wakes
 views](#roles-and-live-views) and [work, authority, and delivery](#work-authority-and-delivery). A
 *coupling* is a place where work passes between parts of the plant and can be seen to land or to
 stall. For a short journey through how a mind chooses and completes a piece of work, see [How a mind
-chooses what to do](how-a-mind-chooses.md).
+chooses what to do](how-a-mind-chooses.md). For system units, wake limits and the launcher details,
+see [How it works](how-it-works.md).
 
 ## The pieces in one table
 
