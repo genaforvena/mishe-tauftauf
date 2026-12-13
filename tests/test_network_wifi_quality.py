@@ -255,7 +255,9 @@ def test_a_multi_hour_bad_streak_names_its_age(tmp_path, monkeypatch):
                            lambda t, now: 0.25 if t >= now - 5 * 3600 else 0.05)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert ", much worse than usual for at least 5 h (usual 5.0%)" in line, line
+    # The run baseline is named with its length and the 24 h median beside it (de59e2b13).
+    assert (", much worse than usual for at least 5 h (usual 5.0%; the band has run above it "
+            "for at least 5 h, median of the last 24 h 5.0%)") in line, line
 
 
 def test_a_one_hour_worse_blip_has_no_duration(tmp_path, monkeypatch):
@@ -280,19 +282,22 @@ def test_a_thirteen_hour_bad_run_does_not_become_its_own_usual():
     # Thirteen hours at 15% against eleven at 5%: the trailing median is 15%, so the old
     # comparison called the still-busy radio "about usual" and the streak vanished.
     text = view.wifi_usuality(15.2, [15.0] * 13 + [5.0] * 11, 6.0)
-    assert "worse than usual for at least 13 h (usual 5.0%)" in text, text
+    assert ("worse than usual for at least 13 h (usual 5.0%; the band has run above it "
+            "for at least 13 h, median of the last 24 h 15.0%)") in text, text
 
 
 def test_a_whole_window_bad_uses_the_lifetime_share():
     text = view.wifi_usuality(15.2, [15.0] * 24, 6.0)
-    assert "worse than usual for at least 24 h (usual 6.0% since boot)" in text, text
+    assert ("worse than usual for at least 24 h (usual 6.0% since boot; the band has run "
+            "above it for at least 24 h, median of the last 24 h 15.0%)") in text, text
 
 
 def test_a_hole_does_not_make_a_long_bad_run_its_own_usual():
     # The lifetime fallback must survive a producer gap: without it, all-bad known hours
     # become their own baseline and the pane says "about usual" while the radio stays busy.
     assert view.wifi_usuality(15.2, [15.0] * 10 + [None, None], 6.0) == \
-        ", worse than usual for at least 10 h (usual 6.0% since boot)"
+        (", worse than usual for at least 10 h (usual 6.0% since boot; the band has run "
+         "above it for at least 10 h, median of the last 24 h 15.0%)")
     # The gap still stops the reported age at the newest unbroken run.
     text = view.wifi_usuality(15.2, [15.0] * 3 + [None, None] + [15.0] * 7, 6.0)
     assert "for at least 3 h" in text and "for at least 12 h" not in text, text
