@@ -88,6 +88,17 @@ def test_all_free_routes_cooling_is_red_and_stale_budget_is_unknown(tmp_path):
     assert fleet_budget.derive_free({"produced_at": NOW - 5000}, NOW)[0] is None
 
 
+def test_a_cooling_entry_past_its_until_does_not_read_as_cooled():
+    # `active` is the producer's opinion at its write time; budget.json stays fresh for 15 min after
+    # that, so a cooldown that expired in between must be judged by `until` (the router's own rule),
+    # not by the stale flag, or a free route keeps reading RED after its cooldown ended.
+    now = NOW
+    budget = {"produced_at": now,
+              "free_models": {"omp:a:-": {"free": True, "in_routes": True}},
+              "cooling": {"r|omp:a:-": {"active": True, "until": (now - 60) * 1000}}}
+    assert fleet_budget.derive_free(budget, now) == ("GREEN", "1 of 1 free routes admit work")
+
+
 def test_unknown_source_signal_mirrors_as_unknown_not_green(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path)
     signal_store.observe_unknown(main, "budget-claude", now=NOW - 1, source="t", reason="no collector")

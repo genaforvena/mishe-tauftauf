@@ -85,8 +85,12 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     if not free:
         return None, "no free route is registered"
     cooling = budget.get("cooling") or {}
+    # `active` is only the producer's opinion at its write time; the router itself judges by `until`
+    # (cooling_table), so a cooling row past its until must not keep a free route reading RED when
+    # budget.json is still within MAX_AGE_S and the cooldown has since expired.
     cooled = {engine_router.split_cooling_key(key)[1] for key, row in cooling.items()
-              if isinstance(row, dict) and row.get("active")} & set(free)
+              if isinstance(row, dict) and row.get("active")
+              and not (isinstance(row.get("until"), (int, float)) and row["until"] <= now * 1000)} & set(free)
     if len(cooled) == len(free):
         return "RED", f"all {len(free)} free routes are cooling"
     return "GREEN", f"{len(free) - len(cooled)} of {len(free)} free routes admit work"
