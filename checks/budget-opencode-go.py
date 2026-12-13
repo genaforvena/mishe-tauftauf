@@ -134,6 +134,24 @@ def _grade(windows: dict) -> str:
     return "UNKNOWN"
 
 
+def _not_fresh_line(budget: dict) -> str | None:
+    """Cause line when the go-a account itself is not FRESH, else None.
+
+    Named before the publication-age check so an unchanged account keeps one
+    cause: the file aging past MAX_AGE_S must not swap the account's own
+    state (and its producer reason) for a bare publication complaint.
+    """
+    accounts = budget.get("accounts")
+    account = accounts.get(ACCOUNT) if isinstance(accounts, dict) else None
+    if not isinstance(account, dict) or account.get("state") == "FRESH":
+        return None
+    line = f"{ACCOUNT} account state {account.get('state')!r}, not FRESH (unmeasured)"
+    reason = account.get("reason")
+    if isinstance(reason, str) and reason:
+        line += f": {reason}"
+    return line
+
+
 def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[int, str]:
     """Pure verdict over the decoded budget payload; the ledger never changes the state,
     it only rides along so the subscriber reads the demand beside the window."""
@@ -143,8 +161,9 @@ def evaluate(budget: dict, ledger: dict, now: float, weekly_usd=None) -> tuple[i
     account = accounts[ACCOUNT]
     if not isinstance(account, dict):
         return UNKNOWN, f"{ACCOUNT} account row malformed (unmeasured)"
-    if account.get("state") != "FRESH":
-        return UNKNOWN, f"{ACCOUNT} account state {account.get('state')!r}, not FRESH (unmeasured)"
+    not_fresh = _not_fresh_line(budget)
+    if not_fresh is not None:
+        return UNKNOWN, not_fresh
     windows = account.get("windows")
     if not isinstance(windows, dict) or not windows:
         return UNKNOWN, f"{ACCOUNT} carries no windows (unmeasured)"
@@ -202,6 +221,9 @@ def run(home: Path, now: float, path: Path | None = None) -> tuple[int, dict]:
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": f"engine budget unreadable: {exc}"}
     if not isinstance(budget, dict):
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget unreadable: missing or not an object"}
+    not_fresh = _not_fresh_line(budget)
+    if not_fresh is not None:
+        return UNKNOWN, {"verdict": "UNKNOWN", "cause": not_fresh}
     produced_at = budget.get("produced_at")
     if not _num(produced_at) or not now - budget_producer.MAX_AGE_S <= produced_at <= now + 5:
         return UNKNOWN, {"verdict": "UNKNOWN", "cause": "engine budget publication time expired or invalid"}

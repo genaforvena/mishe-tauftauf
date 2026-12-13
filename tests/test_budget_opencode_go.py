@@ -63,6 +63,34 @@ def test_run_rejects_expired_budget_with_fresh_labels(tmp_path, expired):
     assert report["verdict"] == "UNKNOWN"
 
 
+def test_not_fresh_account_reason_wins_over_expired_publication(tmp_path):
+    """An unchanged UNREADABLE account keeps one cause as the file ages: state+reason,
+    not the publication-age complaint it flips to when run() checks age first."""
+    payload = budget(state="UNREADABLE")
+    payload["accounts"]["go-a"]["windows"] = {}
+    payload["accounts"]["go-a"]["reason"] = "no provider report; blocked until 2026-12-16"
+    payload["produced_at"] = NOW - 3600
+    budget_path = tmp_path / "budget.json"
+    budget_path.write_text(json.dumps(payload))
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == mod.UNKNOWN
+    assert "account state 'UNREADABLE'" in report["cause"]
+    assert "no provider report; blocked until 2026-12-16" in report["cause"]
+    assert "publication time expired" not in report["cause"]
+    # A FRESH account with an expired publication still reports the publication.
+    fresh = budget()
+    fresh["produced_at"] = NOW - 3600
+    budget_path.write_text(json.dumps(fresh))
+    code, report = mod.run(tmp_path, NOW, budget_path)
+    assert code == mod.UNKNOWN and "publication time expired" in report["cause"]
+
+
+def test_evaluate_not_fresh_carries_account_reason():
+    payload = budget(state="UNREADABLE")
+    payload["accounts"]["go-a"]["reason"] = "no provider report"
+    code, line = mod.evaluate(payload, ledger(), NOW)
+    assert code == 3 and "no provider report" in line
+
 def test_missing_account_and_unreadable_file_are_unknown(tmp_path):
     assert mod.evaluate({"accounts": {}}, ledger(), NOW)[0] == 3
     code, report = mod.run(tmp_path, NOW)
