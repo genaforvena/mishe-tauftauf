@@ -2070,8 +2070,12 @@ def is_valid_rappor_params(*, f: float, p: float, q: float, h: int, k: int) -> b
     return True
 
 
-def _read_tail(path: Path, limit: int) -> tuple[str | None, str | None]:
-    """Read the last ``limit`` bytes of a file, or None with a reason."""
+def _read_tail(path: Path, limit: int) -> tuple[str | None, str | None, bool]:
+    """Read the last ``limit`` bytes of a file, or None with a reason.
+
+    The third element is True when the file is larger than the tail read, so
+    the caller knows its first line is a window edge, not the file's start.
+    """
     try:
         with path.open("rb") as stream:
             stream.seek(0, 2)
@@ -2079,13 +2083,13 @@ def _read_tail(path: Path, limit: int) -> tuple[str | None, str | None]:
             stream.seek(max(0, size - limit))
             raw = stream.read(limit)
     except FileNotFoundError:
-        return None, "missing"
+        return None, "missing", False
     except OSError:
-        return None, "unreadable"
+        return None, "unreadable", False
     try:
-        return raw.decode("utf-8"), None
+        return raw.decode("utf-8"), None, size > limit
     except UnicodeDecodeError:
-        return None, "malformed"
+        return None, "malformed", False
 
 
 def _dense_unknown(reason: str) -> dict[str, object]:
@@ -2167,7 +2171,7 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     if error is not None or android_home is None:
         return _dense_unknown(error or "linked-android-body-home-unknown")
     queue = android_home / "body" / "queues" / DENSE_QUEUE_NAME
-    text, error = _read_tail(queue, DENSE_TAIL_BYTES)
+    text, error, tail_truncated = _read_tail(queue, DENSE_TAIL_BYTES)
     if error is not None or text is None:
         return _dense_unknown(f"dense-queue-{error or 'unreadable'}")
     lines = text.splitlines()
@@ -2186,9 +2190,6 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     epochs: list[float] = []
     first_epoch: int | None = None
     last_epoch: int | None = None
-    # The run structure of the acceleration channel inside the window: a
-    # coverage percentage says how much of one window carried values, and a
-    # run says whether the channel was present in pieces or absent outright.
     value_runs = 0
     stale_runs = 0
     longest_value_run = 0
@@ -2196,13 +2197,19 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     run_class: str | None = None
     run_first_epoch: int | None = None
     run_last_epoch: int | None = None
+    # (class, span) of the window's first run when the tail was cut before
+    # it: that span is a lower bound, so its class's longest number is
+    # printed with '>' (the senses blind-age pattern, 51b07b649).
+    first_run_lower: tuple[str, int] | None = None
 
-    def _close_run() -> None:
+    def _close_run(first: bool = False) -> None:
         """Fold the run in progress into the run counts and the longest runs."""
-        nonlocal value_runs, stale_runs, longest_value_run, longest_stale_run
+        nonlocal value_runs, stale_runs, longest_value_run, longest_stale_run, first_run_lower
         if run_class is None or run_first_epoch is None or run_last_epoch is None:
             return
         span = max(run_last_epoch - run_first_epoch, 0)
+        if first and tail_truncated and value_runs + stale_runs == 0 and first_run_lower is None:
+            first_run_lower = (run_class, span)
         if run_class == "value":
             value_runs += 1
             longest_value_run = max(longest_value_run, span)
@@ -2266,11 +2273,11 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                 last_accel_unavailable_epoch = epoch
             row_class = "value" if carries_values else "stale"
             if row_class != run_class:
-                _close_run()
+                _close_run(first=True)
                 run_class = row_class
                 run_first_epoch = epoch
             run_last_epoch = epoch
-    _close_run()
+    _close_run(first=True)
     if total_count == 0 or last_epoch is None:
         return _dense_unknown("dense-queue-empty")
     seq = _dense_sequence_accounting(lines[-DENSE_WINDOW_ROWS:])
@@ -2308,12 +2315,18 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
     else:
         motion_text = f"{motion_ratio:.0%} ({motion_count}/{total_count} rows)"
         motion_coverage_text = f"{motion_ratio:.1%}"
+    # '>' marks a longest-run span that is a lower bound: the run was still
+    # open at the window's first acceleration row in a truncated tail.
+    def _run_span(value: int, kind: str) -> str:
+        mark = ">" if first_run_lower == (kind, value) else ""
+        return f"{mark}{value}s"
+
     sample = (f"L={light_text} charging={charging_text} "
               f"motion={motion_text} "
               f"break={break_seconds:.0f}s{lag_note} "
               f"window={window_seconds}s rows={total_count} "
               f"runs=value:{value_runs}/stale:{stale_runs} "
-              f"longest=value:{longest_value_run}s/stale:{longest_stale_run}s")
+              f"longest=value:{_run_span(longest_value_run, 'value')}/stale:{_run_span(longest_stale_run, 'stale')}")
     details = (f"source=linked android-body body/queues/{DENSE_QUEUE_NAME}; "
                f"tail-bytes={DENSE_TAIL_BYTES} window-rows={total_count}; "
                f"last-light={light_text} at epoch {last_light_epoch}; "
@@ -2326,10 +2339,14 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
                f"break={break_seconds:.1f}s "
                f"(raw phone-stamp {raw_break:.1f}s, {lag_text}); "
                f"value-runs={value_runs} stale-runs={stale_runs} "
-               f"longest-value-run={longest_value_run}s "
-               f"longest-stale-run={longest_stale_run}s "
+               f"longest-value-run={_run_span(longest_value_run, 'value')} "
+               f"longest-stale-run={_run_span(longest_stale_run, 'stale')} "
                "(a run is a stretch of consecutive acceleration rows of one "
-               "kind inside the window, timed from its first row to its last); "
+               "kind inside the window, timed from its first row to its last"
+               + (f"; the window's first {first_run_lower[0]} run spans at "
+                  f"least {first_run_lower[1]}s, its start precedes the tail)"
+                  if first_run_lower is not None else ")")
+               + "; "
                f"seq-expected={seq['expected']} seq-received={seq['received']} "
                f"seq-lost={seq['lost']} seq-dup={seq['dup']} "
                f"seq-unparsed={seq['unparsed']} seq-steps-back={seq['steps_back']} "
@@ -2355,6 +2372,8 @@ def read_redmi10_dense_baseline(home: Path, now: float | None = None) -> dict[st
             "value_runs": value_runs, "stale_runs": stale_runs,
             "longest_value_run_s": longest_value_run,
             "longest_stale_run_s": longest_stale_run,
+            "longest_value_run_lower_bound": first_run_lower == ("value", longest_value_run),
+            "longest_stale_run_lower_bound": first_run_lower == ("stale", longest_stale_run),
             "seq_expected": seq["expected"], "seq_received": seq["received"],
             "seq_lost": seq["lost"], "seq_dup": seq["dup"],
             "seq_unparsed": seq["unparsed"], "seq_steps_back": seq["steps_back"],

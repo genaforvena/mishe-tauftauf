@@ -609,6 +609,46 @@ def test_dense_baseline_run_structure_reports_a_channel_that_never_delivered(
     assert "runs=value:0/stale:1" in row["sample"]
 
 
+def test_dense_baseline_first_run_at_a_truncated_tail_is_a_lower_bound(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run still open at the window's first acceleration row may have
+    begun before the tail: its span understates the silence (the senses
+    blind-age pattern). In a file the tail read actually covers, the same
+    first run is exact and carries no lower-bound wording.
+    """
+    now = 1_800_000_000.0
+    rows: list[str] = []
+    pattern = ["stale", "stale", "stale", "value", "value"]
+    for index, kind in enumerate(pattern):
+        epoch = int(now) - 300 + index * 5
+        rows.append(f"{index} {epoch} light lux=5.0 accuracy=3 age_ms=10")
+        if kind == "value":
+            rows.append(f"{index} {epoch} acceleration x=0.1 y=0.2 z=9.9 "
+                        "accuracy=3 age_ms=10")
+        else:
+            rows.append(f"{index} {epoch} acceleration unavailable reason=stale")
+    core, now = _dense_queue(tmp_path, rows)
+
+    # The whole file fits the tail: the first run is exact, unmarked.
+    row = body_perception.read_redmi10_dense_baseline(core, now=now + 1)
+    assert row["longest_stale_run_s"] == 10
+    assert row["longest_stale_run_lower_bound"] is False
+    assert "at least" not in row["details"]
+
+    # The tail covers only part of the file: the first run's start is cut.
+    # Size the tail to cut just before the second stale row, so the window
+    # opens mid-stale-run: that run's measured span (one kept stale row,
+    # 0 s) understates the silence, however long it ran before the tail.
+    raw = (core.parent / "android-body" / "body" / "queues"
+           / body_perception.DENSE_QUEUE_NAME).read_bytes()
+    cut = raw.index(b"acceleration unavailable", raw.index(b"\n")) + 1
+    monkeypatch.setattr(body_perception, "DENSE_TAIL_BYTES", len(raw) - cut)
+    row = body_perception.read_redmi10_dense_baseline(core, now=now + 1)
+    assert row["longest_stale_run_lower_bound"] is True
+    assert "longest=value:" in row["sample"]
+    assert "first stale run spans at least" in row["details"]
+
+
 def test_dense_baseline_without_any_motion_values_reports_unknown(
         tmp_path: Path) -> None:
     """No valid acceleration values mean UNKNOWN, not measured stillness."""
