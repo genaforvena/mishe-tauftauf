@@ -124,3 +124,29 @@ def test_wait_past_promotion_hold_bound_is_red(dw, tmp_path):
     bound = dw.promotion_hold_bound(home)
     code, _ = dw.evaluate(home, 1000.0 + bound + 1)
     assert code == 2
+
+
+def test_lock_shares_reads_a_real_flock_and_names_a_zero_share(dw, tmp_path):
+    lock = tmp_path / ".dispatch.lock"
+    lock.write_text("")
+    assert dw.lock_shares(lock, [os.getpid()], 0.1) == {os.getpid(): 0.0}
+    with lock.open("a+") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_SH)
+        assert dw.lock_shares(lock, [os.getpid()], 0.1) == {os.getpid(): 1.0}
+    assert dw.lock_shares(lock, [999999999], 0.1) == {999999999: None}
+
+
+def test_waiting_promotion_names_each_wake_s_own_share(dw, tmp_path, monkeypatch):
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote, wake_pid=os.getpid())
+    monkeypatch.setattr(dw, "lock_shares", lambda lock, pids, sample_s: {pid: 0.25 for pid in pids})
+    code, lines = dw.evaluate(home, 1100.0, sample_s=1.0)
+    assert code == 0
+    assert any("holds: genome pid" in ln and "held 25% of the last 1s" in ln for ln in lines)
+
+
+def test_no_wait_pays_no_sampling_cost(dw, tmp_path, monkeypatch):
+    home = make_home(tmp_path, wake_pid=os.getpid())
+    monkeypatch.setattr(dw, "lock_shares", lambda *a: (_ for _ in ()).throw(AssertionError("sampled")))
+    code, lines = dw.evaluate(home, 1000.0, sample_s=1.0)
+    assert code == 0 and any("running wakes: 1" in ln for ln in lines)

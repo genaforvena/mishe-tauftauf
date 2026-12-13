@@ -89,8 +89,16 @@ def quiet_lock_state(dispatch: Path) -> str:
         return "unknown"
 
 
-def running_wakes(dispatch: Path) -> tuple[list[dict], bool]:
-    """Running wake records whose pid is alive, and whether the store was readable."""
+def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict], bool]:
+    """Running wake records whose pid is alive, and whether the store was readable.
+
+    Each entry carries ``lock_share``: the fraction of ``sample_s`` seconds (default
+    LOCK_SAMPLE_S) its pid held the quiet lock, one non-blocking probe per process per
+    0.1 s, or None when the sample was not taken (sample_s 0, no /proc, an unreadable
+    lock). A wake holds the lock only for function-level work, not for its whole life
+    (2026-12-13: 70/70 one-second samples free while the only running wake held
+    dispatch), so a wake named as a holder must carry how much it actually holds.
+    """
     holders = []
     try:
         paths = sorted(dispatch.glob("*.json"))
@@ -107,8 +115,54 @@ def running_wakes(dispatch: Path) -> tuple[list[dict], bool]:
         if not isinstance(pid, int) or not pid_alive(pid):
             continue
         holders.append({"role": record.get("role", "?"), "key": record.get("key", ""),
-                        "pid": pid, "elapsed_s": elapsed_s(pid)})
+                        "pid": pid, "elapsed_s": elapsed_s(pid), "lock_share": None})
+    if sample_s > 0 and holders:
+        shares = lock_shares(dispatch / ".dispatch.lock", [h["pid"] for h in holders], sample_s)
+        for hold in holders:
+            hold["lock_share"] = shares.get(hold["pid"])
     return holders, True
+
+
+LOCK_SAMPLE_S = 1.0
+"""Seconds of lock sampling per check run: bounded well inside the duty's 60 s timeout."""
+
+
+def lock_shares(lock: Path, pids: list[int], sample_s: float) -> dict[int, float | None]:
+    """Fraction of ``sample_s`` each pid held the quiet lock, read from /proc/<pid>/fdinfo.
+
+    A flock is visible to the holder itself in fdinfo's ``lock:`` line (``1:`` POSIX,
+    ``2:`` flock, ``->`` blocked). Linux has no way to ask *which* process holds a lock,
+    so a wake that never shows a lock line in a one-second sample of ~1000 fps reads as
+    0.0 rather than being guessed. None when /proc cannot be read for a pid.
+    """
+    hits = {pid: 0 for pid in pids}
+    seen = {pid: 0 for pid in pids}
+    inode = lock.stat().st_ino if lock.exists() else None
+    if inode is None:
+        return {pid: None for pid in pids}
+    steps = max(1, int(sample_s / 0.01))
+    for _ in range(steps):
+        for pid in pids:
+            try:
+                names = os.listdir(f"/proc/{pid}/fd")
+            except OSError:
+                continue
+            seen[pid] += 1
+            held = False
+            for name in names:
+                try:
+                    if os.stat(f"/proc/{pid}/fd/{name}").st_ino != inode:
+                        continue
+                    info = Path(f"/proc/{pid}/fdinfo/{name}").read_text()
+                except OSError:
+                    continue
+                if any(line.startswith("lock:") and not line.rstrip().endswith("->")
+                       for line in info.splitlines()):
+                    held = True
+                    break
+            hits[pid] += held
+        time.sleep(0.01)
+    return {pid: (hits[pid] / seen[pid]) if seen[pid] else None for pid in pids}
 
 
 def promotion_hold_bound(home: Path) -> float:
@@ -124,21 +178,24 @@ def promotion_hold_bound(home: Path) -> float:
 
 
 def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
-             red_wait: float | None = None) -> tuple[int, list[str]]:
+             red_wait: float | None = None, sample_s: float = LOCK_SAMPLE_S) -> tuple[int, list[str]]:
     dispatch = home / "dispatch"
     lock = quiet_lock_state(dispatch)
-    holders, readable = running_wakes(dispatch)
+    pin_lag = load_pin_lag()
+    promote = pin_lag.newest_record(home)
+    waiting = promote is not None and promote.get("phase") == "waiting-for-wakes"
+    # The sample is a cost paid only while a promotion waits: otherwise no share is needed.
+    holders, readable = running_wakes(dispatch, sample_s=sample_s if waiting else 0.0)
     if lock == "unknown" or not readable:
         return 3, [f"dispatch store unreadable: lock={lock}, records readable={readable}"]
 
-    pin_lag = load_pin_lag()
-    promote = pin_lag.newest_record(home)
     lines = [f"quiet lock: {lock}; running wakes: {len(holders)}"]
     for hold in holders:
         age = "unknown" if hold["elapsed_s"] is None else f"{hold['elapsed_s']:.0f}s"
-        lines.append(f"  holds: {hold['role']} pid {hold['pid']} key {hold['key']} ran {age}")
+        share = hold.get("lock_share")
+        held = "" if share is None else f" held {100 * share:.0f}% of the last {sample_s:g}s"
+        lines.append(f"  holds: {hold['role']} pid {hold['pid']} key {hold['key']} ran {age}{held}")
 
-    waiting = promote is not None and promote.get("phase") == "waiting-for-wakes"
     if not waiting:
         lines.append("promotion waiting on wakes: none")
         return 0, lines
@@ -170,8 +227,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--amber-wait", type=float, default=AMBER_WAIT_S)
     parser.add_argument("--red-wait", type=float, default=None,
                         help="override the RED bound (default: the promotion hold bound)")
+    parser.add_argument("--sample-s", type=float, default=LOCK_SAMPLE_S,
+                        help="seconds of lock sampling per running wake while a promotion waits")
     args = parser.parse_args(argv)
-    code, lines = evaluate(args.site, time.time(), args.amber_wait, args.red_wait)
+    code, lines = evaluate(args.site, time.time(), args.amber_wait, args.red_wait, args.sample_s)
     state = {0: "GREEN", 1: "AMBER", 2: "RED", 3: "UNKNOWN"}[code]
     print(f"dispatch-wait {state}")
     for ln in lines:
