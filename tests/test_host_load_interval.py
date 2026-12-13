@@ -35,10 +35,19 @@ def test_complete_below_threshold_interval_is_green():
 
 
 def test_a_sample_below_the_availability_limit_is_red():
+    # The floor is the same 12 GB headroom gate as the moment reading: the 06:59Z
+    # guard trip had 8.6 GB available, which 6 GB would have passed.
     sample = rows()
-    sample[10].update({"available_kb": 5 * 1024 * 1024})
+    sample[10].update({"available_kb": int(8.6 * 1024 * 1024)})
     code, line = interval.judge(sample, 0, NOW)
-    assert code == interval.RED, line
+    assert code == interval.RED and "8.6 GB" in line, line
+
+
+def test_a_sample_at_the_availability_floor_is_green():
+    sample = rows()
+    sample[10].update({"available_kb": 12 * 1024 * 1024})
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK, line
 
 
 def test_one_io_burst_is_not_a_red_interval():

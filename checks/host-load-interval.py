@@ -20,8 +20,11 @@ A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
 
 The limits bite differently, and the retained series says so. Replayed over the
 six hours kept on 2026-12-12 evening, MemAvailable never fell below 17.4 GB
-(median 22), so it keeps its per-sample limit: one sample below 6 GB is a host
-that is actually short. The two PSI readings are bursts. Memory PSI reached
+(median 22), so it keeps its per-sample limit: one sample below the floor is a
+host that is actually short. The floor is 12 GB, the same headroom gate the
+moment reading uses (one RTX 3060's VRAM, which a loaded model still needs in
+host RAM for experts and context; see `checks/host-load-tripwire.py`). The two
+PSI readings are bursts. Memory PSI reached
 10 in about a third of the samples, in separate bursts, and is uncorrelated
 with headroom (Pearson -0.12) and with IO (0.03): it is a neighbour cgroup's
 reclaim under its own `MemoryHigh` (what `host-load-headroom` labels
@@ -54,7 +57,7 @@ import time
 WINDOW_S = 1800
 MAX_GAP_S = 300
 STALE_S = 300
-MIN_AVAILABLE_KB = 6 * 1024 * 1024
+MIN_AVAILABLE_KB = 12 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
 MAX_MEM_AVG10 = 10.0
 

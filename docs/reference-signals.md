@@ -90,7 +90,7 @@ meaning declared here in `duties.json`, not built into the program):
 (a GPU model or a local engine). `checks/host-load-tripwire.py` reads
 `/proc/meminfo` and `/proc/pressure/io` and `/proc/pressure/memory`: RED when
 `MemAvailable` (the kernel's estimate of memory available to new work without
-swapping) is below 6 GB, IO PSI `some avg10` is above 15 (the percentage of
+swapping) is below 12 GB, IO PSI `some avg10` is above 15 (the percentage of
 the last ten seconds when at least one task was stalled waiting for I/O), or memory PSI
 `some avg10` is at or above 10 (stalled on memory reclaim; added 2026-12-11 after a
 Qwen4 load reached 10.05 with 3.9 GB available). The line prints `avg60`
@@ -99,11 +99,15 @@ ten-second half-life average, so it lingers after the load stops and misses a
 two-second spike, while `avg60` far below it means a fading burst and `avg60`
 near or above it means pressure still holding or rising. A reading it cannot take is
 UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
-unreadable one. A PSI trip with `MemAvailable` still at or above 6 GB reads
+unreadable one. A PSI trip with `MemAvailable` still at or above 12 GB reads
 `RED pressure-only (headroom intact):` — a reclaim/IO burst (wake fan-out over a
 cgroup `MemoryHigh`, measured 2026-12-12: RED samples all had 17 GB or more free),
 not host exhaustion. The verdict stays RED; only the words change, so a reader
-need not open the retained samples to tell the two apart. A low-available or
+need not open the retained samples to tell the two apart. The 12 GB floor is one
+RTX 3060's VRAM: a model that fits in VRAM still places experts and context in
+host RAM. Both guard trips of the Qwen trial happened at 8.6 GB available, which
+the earlier 6 GB floor passed, and an idle host keeps 17 GB or more.
+A low-available or
 unreadable-available RED gets no label — unreadable headroom is UNKNOWN evidence.
 When the initial reading is RED and a process sample is
 available, it samples per-process block I/O from `/proc/<pid>/io` for a few
@@ -124,7 +128,7 @@ minutes, so a second reading judges a retained interval:
 the samples `host-load-headroom` appends to `health/host-load-samples.jsonl`
 (six hours kept) and is GREEN only when they cover 30 continuous minutes ending
 within five minutes of now, with no gap above five minutes, every sample
-`MemAvailable` at or above 6 GB, the window MEDIAN of IO PSI `some avg10` at
+`MemAvailable` at or above 12 GB, the window MEDIAN of IO PSI `some avg10` at
 or below 15, and the window MEDIAN of memory PSI `some avg10` below 10. Both
 PSI readings are judged on the median because one ten-second burst is not a
 30-minute stretch: over the six hours kept on 2026-12-12 evening memory PSI was
@@ -134,7 +138,7 @@ PSI was above 15 in 30 samples in runs of at most five (concurrent wake I/O
 across plants) while no window median exceeded 15; replaying that file, the
 per-sample IO rule left 26 GREEN windows of 148 where both-medians leaves 97,
 the rest RED on the memory median. `MemAvailable` keeps its per-sample limit:
-one sample below 6 GB is a host that is actually short. A gap, a torn
+one sample below 12 GB is a host that is actually short. A gap, a torn
 line (not valid JSON, or a reading that is not a number, as a half-written or
 misquoted sample is), an unreadable reading or a missing or stale file is
 UNKNOWN, never GREEN; a sample below the `MemAvailable` limit is RED, as

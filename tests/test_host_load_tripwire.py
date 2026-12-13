@@ -81,12 +81,17 @@ def test_pressure_red_with_unreadable_available_is_not_labelled_pressure_only(tm
     assert code == tw.RED
     assert "pressure-only" not in line
 
-def test_low_available_memory_is_red_even_with_zero_memory_psi(tmp_path):
-    # The 06:59Z trip: memory PSI ~0, MemAvailable 8.6 GB. 8.6 GB is above 6 GB, so IO must carry it;
-    # 5.5 GB with quiet IO is the memory limit itself.
-    code, line = tw.verdict(fake_proc(tmp_path, int(5.5 * 1024 * 1024), 2.0, mem_avg10=0.0))
+def test_available_memory_below_the_floor_is_red_with_quiet_psi(tmp_path):
+    # The 06:59Z guard trip: memory PSI ~0 and 8.6 GB available. 8.6 GB is below the
+    # 12 GB floor, so the memory limit itself is RED without IO carrying it.
+    code, line = tw.verdict(fake_proc(tmp_path, int(8.6 * 1024 * 1024), 2.0, mem_avg10=0.0))
     assert code == tw.RED
-    assert "MemAvailable" in line
+    assert "MemAvailable 8.6 GB below 12 GB" in line
+
+
+def test_available_memory_at_the_floor_is_green(tmp_path):
+    code, line = tw.verdict(fake_proc(tmp_path, 12 * 1024 * 1024, 2.0, mem_avg10=0.0))
+    assert code == tw.GREEN, line
 
 
 def test_io_pressure_above_15_is_red_with_memory_psi_near_zero(tmp_path):
@@ -94,7 +99,6 @@ def test_io_pressure_above_15_is_red_with_memory_psi_near_zero(tmp_path):
     code, line = tw.verdict(fake_proc(tmp_path, int(8.6 * 1024 * 1024), 23.0, mem_avg10=0.07))
     assert code == tw.RED
     assert "IO PSI some avg10 23" in line
-    assert "MemAvailable" not in line.split("RED", 1)[1].split("(", 1)[0]
 
 
 def test_io_exactly_at_limit_is_not_red(tmp_path):

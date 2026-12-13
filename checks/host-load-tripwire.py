@@ -6,9 +6,16 @@ trip signal was available memory and IO pressure (SSD streaming of experts), not
 The 2026-12-11 bounded retry reached memory PSI 10.05 with only 3.9 GB available, so this
 check now treats the trial's PSI threshold as RED too. It reads all three host signals:
 
-  MemAvailable   from /proc/meminfo          RED below 6 GB (6 * 1024 * 1024 kB)
+  MemAvailable   from /proc/meminfo          RED below 12 GB (12 * 1024 * 1024 kB)
   IO PSI avg10   from /proc/pressure/io      RED above 15 (`some avg10`)
   memory PSI avg10 from /proc/pressure/memory RED at or above 10; unreadable is UNKNOWN
+
+The 6 GB floor was the trial's stop line, not a load gate: the 2026-12-11 retry was at
+3.9 GB *after* the model was ready, so 6 GB never separated a safe load from a tripped one.
+Both guard trips happened at 8.6 GB available, and the trial's one clean load left 10.7 GB.
+12 GB is the RTX 3060's VRAM: a model that fits in VRAM still places experts and context in
+host RAM, so headroom below one card's worth cannot hold a load. Six hours retained on
+2026-12-13 read p1 17.6 GB, median 21.6 GB, so an idle host stays well clear.
 
 Exit status:
   0  every reading inside its limit (GREEN)
@@ -34,7 +41,7 @@ import sys
 import shlex
 import time
 
-MIN_AVAILABLE_KB = 6 * 1024 * 1024
+MIN_AVAILABLE_KB = 12 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
 MAX_MEMORY_AVG10 = 10.0
 SAMPLES_KEEP_S = 6 * 3600  # interval evidence: drop lines older than this on each append
@@ -139,7 +146,8 @@ def _judge(available: int | None, io: tuple[float, float] | None,
     mem_avg10, mem_avg60 = mem if mem is not None else (None, float("nan"))
     reasons = []
     if available is not None and available < MIN_AVAILABLE_KB:
-        reasons.append(f"MemAvailable {available / 1048576:.1f} GB below 6 GB")
+        reasons.append(f"MemAvailable {available / 1048576:.1f} GB below "
+                       f"{MIN_AVAILABLE_KB // 1048576} GB")
     if io_avg10 is not None and io_avg10 > MAX_IO_AVG10:
         reasons.append(f"IO PSI some avg10 {io_avg10:g} above {MAX_IO_AVG10:g}")
     if mem_avg10 is not None and mem_avg10 >= MAX_MEMORY_AVG10:
