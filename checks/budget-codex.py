@@ -34,10 +34,31 @@ def _num(value) -> bool:
         return False
 
 
+def _not_fresh_line(budget: dict) -> str | None:
+    """Cause line when the codex-a account itself is not FRESH, else None.
+
+    Named before the publication-age check so an unchanged account keeps one
+    cause: the file aging past MAX_AGE_S must not swap the account's own
+    state (and its producer reason) for a bare publication complaint.
+    """
+    accounts = budget.get("accounts")
+    account = accounts.get(ACCOUNT) if isinstance(accounts, dict) else None
+    if not isinstance(account, dict) or account.get("state") == "FRESH":
+        return None
+    line = f"{ACCOUNT} account state {account.get('state')!r}, not FRESH (unmeasured)"
+    reason = account.get("reason")
+    if isinstance(reason, str) and reason:
+        line += f": {reason}"
+    return line
+
+
 def evaluate(budget: dict, *, now: float) -> tuple[int, str]:
     """(exit code, one-line detail) for the codex-a account in a parsed budget.json."""
     if budget.get("schema") != budget_producer.SCHEMA:
         return UNKNOWN, f"{ACCOUNT}: engine/budget.json has an unsupported schema"
+    not_fresh = _not_fresh_line(budget)
+    if not_fresh is not None:
+        return UNKNOWN, not_fresh
     produced_at = budget.get("produced_at")
     if not _num(produced_at) or not now - budget_producer.MAX_AGE_S <= produced_at <= now + 5:
         return UNKNOWN, f"{ACCOUNT}: engine/budget.json publication time expired or invalid"

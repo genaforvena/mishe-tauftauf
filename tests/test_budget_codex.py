@@ -103,3 +103,23 @@ def test_run_rejects_expired_evidence_with_fresh_labels(tmp_path, failure, used)
     (tmp_path / "engine").mkdir()
     (tmp_path / "engine" / "budget.json").write_text(json.dumps(report))
     assert mod.run(tmp_path)[0] == mod.UNKNOWN
+
+
+
+def test_not_fresh_account_reason_wins_over_expired_publication():
+    report = budget(w5=0.0, w7=0.1)
+    report["accounts"]["codex-a"]["state"] = "UNREADABLE"
+    report["accounts"]["codex-a"]["reason"] = "no provider report"
+    report["produced_at"] = NOW - 1200
+    code, detail = mod.evaluate(report, now=NOW)
+    assert code == mod.UNKNOWN
+    assert "UNREADABLE" in detail and "no provider report" in detail
+    assert "publication" not in detail
+
+
+def test_fresh_account_with_expired_publication_still_names_publication():
+    report = budget(w5=0.0, w7=0.1)
+    report["produced_at"] = NOW - 1200
+    code, detail = mod.evaluate(report, now=NOW)
+    assert code == mod.UNKNOWN
+    assert "publication" in detail
