@@ -233,7 +233,7 @@ def room_activity():
             # room's newest frame is not recent. A camera still delivering frames is named as such.
             frame_age = _room_frame_age(by_room_frame.get(original_room))
             if frame_age is not None and frame_age <= ACTIVITY_FRESH_S:
-                cause = "camera frame recent, newest %d min old, but no usable activity bucket" % round(frame_age / 60)
+                cause = "camera frame recent, newest %s old, but no usable activity bucket" % map_tiles._age_text(frame_age)
             elif unknown.get(original_room):
                 cause = "camera unreachable or blind"
             if cause:
@@ -469,7 +469,7 @@ def add_guesses(rows, activity):
         act, room, when = max(busiest)
         age_s = activity[room].get("age_s")
         if isinstance(age_s, (int, float)):
-            age = "less than 1 min in future" if age_s < 0 else "%d min old" % round(age_s / 60)
+            age = "less than 1 min in future" if age_s < 0 else "%s old" % map_tiles._age_text(age_s)
         else:
             age = "age unknown"
         cam = "camera busiest room %s at %s (current; newest usable bucket %s; not person-specific)" % (

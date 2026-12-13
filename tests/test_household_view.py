@@ -1392,6 +1392,16 @@ def test_text_around_us_unknown_line_names_the_digest_signal(tmp_path, monkeypat
     lines = hv.text_around_us_lines(now, 60)
     assert any("DIGEST: UNKNOWN" in l and "text-around-us-delivery" in l for l in lines)
 
+def test_digest_line_sub_minute_age_says_seconds_not_zero_min(tmp_path, monkeypatch):
+    import json
+    now = 1_796_864_000.0
+    sig = tmp_path / "signals"
+    sig.mkdir(parents=True)
+    (sig / "text-around-us-delivery.json").write_text(json.dumps(
+        {"state": "OK", "value": "delivered", "observed_at": now - 20}))
+    monkeypatch.setattr(hv, "SITE", tmp_path)
+    assert hv.digest_line(now) == "  DIGEST: delivered (delivered, 20 s ago)"
+
 
 def test_draw_fits_the_pane_without_dropping_the_tail(tmp_path, monkeypatch):
     import json as _json

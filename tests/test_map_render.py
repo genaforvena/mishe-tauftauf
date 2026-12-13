@@ -82,6 +82,23 @@ def test_clock_skew_bucket_is_not_described_as_negative_age(tmp_path):
     assert "newest usable bucket less than 1 min in future" in evidence
     assert "-1 min old" not in evidence
 
+def test_sub_minute_busiest_bucket_age_says_seconds_not_zero_min(tmp_path):
+    now = _now().replace(microsecond=0)
+    site = _site(tmp_path, _activity({"bedroom": [_bucket(now - datetime.timedelta(seconds=20), 0.09)]}))
+    state, _ = _render(site)
+    evidence = json.dumps(state["markers"])
+    assert "newest usable bucket 20 s old" in evidence
+    assert "0 min old" not in evidence
+
+def test_recent_frame_second_age_says_seconds_not_zero_min(tmp_path):
+    now = _now()
+    yesterday = now - datetime.timedelta(days=1)
+    activity = _activity({"bedroom": [_bucket(yesterday, 0.2)]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(seconds=20))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    assert "camera frame recent, newest 20 s old, but no usable activity bucket" in state["room_activity"]["bedroom"]["reason"]
+
 
 def test_floor_luma_bucket_is_marked_dim_not_still(tmp_path):
     # At the sensor floor a low activity number is unmeasurable motion, not a still room:

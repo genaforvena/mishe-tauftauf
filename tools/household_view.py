@@ -1179,7 +1179,7 @@ def digest_line(now):
     age = int(now - float(doc.get("observed_at", 0) or 0))
     if doc.get("state") != "OK":
         return "  DIGEST: UNKNOWN (text-around-us-delivery: %s)" % (doc.get("reason") or "no value")[:90]
-    return "  DIGEST: delivered (%s, %d min ago)" % (doc.get("value", "?"), age // 60)
+    return "  DIGEST: delivered (%s, %s ago)" % (doc.get("value", "?"), _age_text(max(0, age)))
 
 
 def read_json_file(path):
