@@ -14,12 +14,17 @@ later row of its wake (retry select, fallback, late outcome); expiry is the sele
 own ``ceiling_s`` when present, else the site horizon, plus 120 s grace. Bounded to
 the newest 2,000 ledger rows, the same tail the router scans: an expired select
 older than that tail is out of the observation window, not explained.
-When a containment trip on record happened while a reported select's attempt could
-still have been running, the trip explains it: the host guard stopped the plant and
-SIGKILLed the wake, so no outcome row could ever appear. An explained select is not
-counted RED (it still cannot be distinguished from one more wake killed in the same
-sweep, but the cause is known); the line names the trip and any unexplained selects
-(2026-12-13: the 02:05:21Z trip explains all four reported wakes).
+When a host-stopping event on record happened while a reported select's attempt could
+still have been running, the event explains it: the wake was SIGTERMed/SIGKILLed with
+everything else, so no outcome row could ever appear. Two event kinds are recorded:
+containment trips (``/var/lib/mishe-containment/tripped-*.json``) and host reboots
+(the previous boot's journal end and the current boot's kernel start, both read from
+``journalctl --list-boots``). An explained select is not counted RED (it still cannot
+be distinguished from one more wake killed in the same sweep, but the cause is
+known); the line names the event and any unexplained selects (2026-12-13: the
+02:05:21Z trip explains all four reported wakes; the 14:55:56Z reboot explains the
+steward/genome/senses/pub wakes whose selects opened 14:45–14:54Z and whose units
+died SIGTERM at the shutdown).
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -27,6 +32,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -40,6 +47,7 @@ GRACE_S = 120.0
 DEFAULT_HORIZON_S = 4200.0
 MAX_REPORTED = 5
 CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+LIST_BOOTS_CMD = ("journalctl", "--list-boots", "--no-pager")
 
 #: How far past a select's bound a trip still explains it. The trip stops the plant at
 #: once and the wake is SIGKILLed with it, but a kill is only observed when the unit
@@ -95,6 +103,56 @@ def _trip_note(trips: list, opened_s: float, bound_s: float) -> str:
     return f" (killed by containment trip at {stamp}: {reason})" if stamp else ""
 
 
+def _reboots(now_s: float, *, runner=subprocess.run) -> list:
+    """Host reboot instants (epoch seconds), newest first, from the journal boot list.
+
+    Each earlier boot's end is the shutdown that killed its wakes; the current
+    boot's start is a reboot the running plant itself never witnessed ending, so
+    it is included too. Unreadable or malformed output yields an empty list: this
+    annotation is evidence, not a gate, and never changes a verdict on its own —
+    an unexplained select stays RED when no reboot can be read.
+    """
+    try:
+        done = runner(list(LIST_BOOTS_CMD), capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if done.returncode != 0:
+        return []
+    stamp = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
+    boots = []
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        # ` -1 <boot-id> Fri 2026-12-11 10:41:06 UTC Sun 2026-12-13 14:56:09 UTC`:
+        # a leading boot index, then two date+time stamps (weekday and zone vary
+        # with locale, so the stamps are matched, not indexed).
+        if not fields or not fields[0].lstrip("-").isdigit():
+            continue
+        for date, tod in stamp.findall(line):
+            at = _at_s(f"{date}T{tod}Z")
+            if at is not None and at <= now_s:
+                boots.append(at)
+    return sorted(set(boots), reverse=True)
+
+
+def _reboot_reason(reboots: list, opened_s: float, bound_s: float) -> str:
+    """ISO stamp of the reboot that explains this select, or ''.
+
+    Same window as a trip: after the select opened, no later than its bound plus
+    ``TRIP_SLACK_S``. A reboot SIGTERMs every wake unit at shutdown, so the wake
+    writes no outcome row; the next boot's kernel start is equally a reboot the
+    select's attempt cannot have survived.
+    """
+    for at in reboots:
+        if opened_s <= at <= opened_s + bound_s + GRACE_S + TRIP_SLACK_S:
+            return datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return ""
+
+
+def _reboot_note(reboots: list, opened_s: float, bound_s: float) -> str:
+    stamp = _reboot_reason(reboots, opened_s, bound_s)
+    return f" (killed by host reboot at {stamp})" if stamp else ""
+
+
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -112,7 +170,7 @@ def _at_s(value):
 
 
 def evaluate(home: Path, now_s: float, *,
-             containment_state: Path = CONTAINMENT_STATE) -> tuple[int, str]:
+             containment_state: Path = CONTAINMENT_STATE, reboots: list | None = None) -> tuple[int, str]:
     """(exit code, line) for expired unexplained selects in the ledger tail."""
     routes_path = home / ROUTES_RELATIVE
     ledger_path = home / LEDGER_RELATIVE
@@ -150,6 +208,7 @@ def evaluate(home: Path, now_s: float, *,
         elif event.get("event") in ("outcome", "fallback"):
             opens.pop((wake, event.get("key")), None)
     trips = _trips(containment_state)
+    boot_stamps = _reboots(now_s) if reboots is None else reboots
     found = []
     explained = []
     for (wake, key), (at, ceiling_s, role) in opens.items():
@@ -163,17 +222,22 @@ def evaluate(home: Path, now_s: float, *,
             explained.append(f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
                              f"role={role} wake={wake} by trip {stamp}")
             continue
+        reboot_stamp = _reboot_reason(boot_stamps, at, bound)
+        if reboot_stamp:
+            explained.append(f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
+                             f"role={role} wake={wake} by host reboot {reboot_stamp}")
+            continue
         found.append((at, role, key, wake, bound))
     found.sort(key=lambda row: row[0], reverse=True)
     if not found:
         line = (f"engine-unexplained-selects: GREEN no expired open select in the newest "
                 f"{TAIL_ROWS} ledger rows lacks a later wake row")
         if explained:
-            line += f"; {len(explained)} explained by a containment trip: " + "; ".join(explained)
+            line += f"; {len(explained)} explained by a host-stopping event: " + "; ".join(explained)
         return GREEN, line
     shown = "; ".join(
         f"{datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} "
-        f"role={role} key={key} wake={wake}{_trip_note(trips, at, bound)}"
+        f"role={role} key={key} wake={wake}{_trip_note(trips, at, bound)}{_reboot_note(boot_stamps, at, bound)}"
         for at, role, key, wake, bound in found[:MAX_REPORTED])
     return RED, (f"engine-unexplained-selects: RED {len(found)} expired open "
                  f"select(s) with no later wake row (wakes died with no outcome): {shown}")

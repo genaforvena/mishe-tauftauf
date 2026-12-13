@@ -102,7 +102,7 @@ def test_select_covered_by_a_trip_is_green_and_named(tmp_path):
     code, line = check.evaluate(_site(tmp_path / "site", rows), trip_at + 4000,
                                containment_state=state)
     assert code == 0 and "GREEN" in line
-    assert "1 explained by a containment trip" in line
+    assert "1 explained by a host-stopping event" in line
     assert "killed by trip 2026-12-13T02:05:21Z" in line
 
 
@@ -145,3 +145,52 @@ def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
     code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
                                containment_state=state)
     assert code == 2 and "dead" in line and "containment trip" not in line
+
+
+REBOOT_AT = 1797173756.0  # 2026-12-13T14:55:56Z, the shutdown that SIGTERMed four wakes
+
+
+def test_select_covered_by_a_reboot_is_green_and_named(tmp_path):
+    # 2026-12-13 live shape: steward/genome/senses/pub selects opened 14:45-14:54Z
+    # and their wake units died SIGTERM at 14:55:56Z (exit.target, host reboot);
+    # no containment trip record exists near then. A reboot inside the select's
+    # bound explains it exactly as a trip does.
+    rows = [_select("rebooted", "2026-12-13T14:54:06Z", ceiling=2100)]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), REBOOT_AT + 4000,
+                               reboots=[REBOOT_AT])
+    assert code == 0 and "GREEN" in line
+    assert "by host reboot 2026-12-13T14:55:56Z" in line
+
+
+def test_reboot_explains_only_the_selects_it_covers(tmp_path):
+    rows = [
+        _select("rebooted", "2026-12-13T14:54:06Z", ceiling=2100),
+        _select("after", "2026-12-13T16:30:00Z", ceiling=2100),
+    ]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), REBOOT_AT + 20000,
+                               containment_state=tmp_path / "absent", reboots=[REBOOT_AT])
+    assert code == 2 and "after" in line and "host reboot" not in line.split("dead with no outcome")[-1]
+
+
+def test_no_reboots_still_reports_red(tmp_path):
+    rows = [_select("dead", "2026-12-13T06:00:00Z")]
+    code, line = check.evaluate(_site(tmp_path / "site", rows), NOW,
+                               containment_state=tmp_path / "absent", reboots=[])
+    assert code == 2 and "dead" in line and "host reboot" not in line
+
+
+def test_reboot_reader_parses_list_boots_output():
+    # journalctl --list-boots rows: index, boot id, first-entry date+time, last-entry date+time.
+    sample = (
+        " -1 63dcd4b721684602a87294b0ba681f83 Fri 2026-12-11 10:41:06 UTC Sun 2026-12-13 14:56:09 UTC\n"
+        "  0 1050efede2e94c97af841017cade4c3a Sun 2026-12-13 16:49:59 UTC Sun 2026-12-13 17:10:07 UTC\n"
+    )
+
+    class Done:
+        returncode = 0
+        stdout = sample
+
+    got = check._reboots(1797182000.0, runner=lambda *a, **k: Done())
+    assert got == sorted(got, reverse=True)
+    assert any(1797173756.0 - 13 <= at <= 1797173756.0 + 13 for at in got)  # shutdown end of boot -1 (14:56:09Z, within slack of the SIGTERM second)
+    assert any(abs(at - 1797181799.0) < 60 for at in got)  # current boot start 2026-12-13T16:49:59Z (journal timestamps carry no TZ name beyond UTC)
