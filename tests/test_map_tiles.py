@@ -887,6 +887,15 @@ def test_peer_delivery_clause_is_empty_for_unknown_or_unusable_reading():
                                     "verdict": 7, "delivery_age_seconds": 60}) == ""
 
 
+def test_gap_text_says_seconds_below_two_minutes():
+    # A 30 s gap used to render "0 min", which reads as no gap at all.
+    assert mt._gap_text(30) == "30 s"
+    assert mt._gap_text(119) == "119 s"
+    assert mt._gap_text(120) == "2 min"
+    assert mt._gap_text(3600) == "60 min"
+    assert mt._gap_text(2 * 86400) == "2.0d"
+
+
 def test_read_peer_delivery_reads_the_document_and_keeps_the_last_match(tmp_path):
     doc = tmp_path / "latest.json"
     doc.write_text(json.dumps({"observations": [

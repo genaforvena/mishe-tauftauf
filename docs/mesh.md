@@ -410,7 +410,7 @@ wake.
     `Settlement UNKNOWN: the engine ended without a yield receipt` above its last words,
     so a missing settlement is never read as success.
 
-- **`budget` window.** Shows each provider account's used share, burn rate and reset, and the
+- **`budget` window.** Shows each provider account's used share, burn rate (how fast the account's limit is being used up) and reset, and the
   model each role will run on next. A reading that is not current is marked STALE, never a pass;
   see [The windows](windows.md#the-budget-window).
 

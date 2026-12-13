@@ -384,7 +384,14 @@ def phone_outage_runs(rows, now, window_s=None):
     return runs
 
 def _gap_text(seconds):
-    """Silence duration in map status wording; same bands as the senses window."""
+    """Silence duration in map status wording; same bands as the senses window.
+
+    Seconds under two minutes, as ``_age_text`` says them: ``%.0f min`` rendered a
+    30 s gap as "0 min", which reads as no gap against "no delivery for 0 min" or
+    "current silence at least 0 min" (2026-12-13).
+    """
+    if seconds < 120:
+        return "%d s" % seconds
     if seconds < 7200:
         return "%.0f min" % (seconds / 60)
     if seconds < 86400:

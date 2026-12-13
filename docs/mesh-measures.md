@@ -14,7 +14,7 @@ participants who together hold more than half the total share. The
 τ-decentralisation index uses a chosen threshold τ in place of half.
 The Herfindahl–Hirschman index (HHI) sums squared fractional
 shares and equals 1 when one participant holds everything. The window,
-population, clustering rule and threshold shape the measurement. A lane can
+population, clustering rule and threshold shape the measurement. A lane (one line of work, such as one mind's stewardship area) can
 gain participants while becoming more concentrated. That is the finding of
 a systematization of the measures themselves — participation and
 decentralisation come apart, and pre-processing choices can move the number
