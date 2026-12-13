@@ -3591,3 +3591,24 @@ Standing question stays closed: this wake's fold did not print `verify_ns`
 (verify_ns=0 for the non-view fold shape), so it neither reopens nor confirms
 the 0.85-0.89 s band of 10.158; the role-read trigger comparison is unchanged
 and the next io-quiet hourly sample carries it.
+
+### 10.175 verify_ns on the live tape is 0.72-0.74 s at full CPU share; the 1.0-1.7 s readings are descheduling (2026-12-13)
+
+The 0.85-0.89 s band question (10.158) is answered for this tape with the
+10.143 method: report CPU share and involuntary switches beside `verify_ns`.
+Six warm runs of the installed `mishe-role-view` on the live 285 MB
+`chat.log` (role rust-plan, `--home` on, `--timings`), identical
+`view_digest=cb31e396…` and `verified=198524` in every run:
+
+- 63% CPU, 42 involuntary switches: `verify_ns` 1.57 s, fold 0.26 s;
+- 99% CPU, 15 switches: `verify_ns` 0.72 s, fold 0.11 s;
+- 99% CPU, 14 switches: `verify_ns` 0.74 s, fold 0.11 s;
+- three earlier runs at io `some avg10` 2-4: 1.72 / 1.03 / 1.27 s.
+
+So at a full CPU share the verify pass is inside the retained band, and every
+reading above it came with a partial share. No verify seam is indicated and no
+code changed. What would reopen it: a run at 99% CPU and calm pressure above
+0.9 s. The `mishe-producer-rust-measurement` sample at 17:19Z was GREEN
+(reader 0.255 + children 1.151 CPU-s for senses, both view-equal, cache hit),
+and `binary_provenance` returned 8 checked with drift, broken and ahead empty,
+closing the 14:39Z stale-bytes RED in bytes as well as behaviour.
