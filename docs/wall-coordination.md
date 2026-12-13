@@ -539,6 +539,11 @@ wall. `--artifact FILE` registers
 a nonempty site-local evidence file. `--work-file FILE` records current structured
 readiness. A missing yield leaves an unknown effect to reconcile before replay.
 
+A bare `--again` with no `--when` is a pure timer, and the settle step warns about it: the wake it
+buys can only re-read the same dossier, so pair it with a signal or drop it (the operator's
+2026-11-30 disposition). The warning joins the yield's dead-wait notes; it does not refuse the
+yield.
+
 A `--when` that names no `--again` still gets a six-hour deadline of its own, so no wait
 sits forever. A `--when` that names a signal the site has not registered cannot fire,
 and the yield says so: a signal that is not registered never fires, so such a wait is
