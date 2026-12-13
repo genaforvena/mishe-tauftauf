@@ -391,6 +391,38 @@ def test_an_unreadable_slice_is_unmeasured_not_no_throttle(tmp_path):
     assert "unmeasured" in mod.throttled_units_detail(tmp_path / "missing")
 
 
+def slice_swap(root, current, cap):
+    slice_dir = root / "mishe-plants.slice"
+    slice_dir.mkdir(parents=True, exist_ok=True)
+    (slice_dir / "memory.swap.max").write_text(f"{cap}\n", encoding="utf-8")
+    (slice_dir / "memory.swap.current").write_text(f"{current}\n", encoding="utf-8")
+    return slice_dir
+
+
+def test_a_slice_at_its_swap_cap_is_named(tmp_path):
+    # 2026-12-13 08:15Z: memory.swap.current 237989888 of memory.swap.max 268435456 under
+    # the host drop-in's MemorySwapMax=256M, while every live wake leaf's swap.max read max
+    # and steward sat at 1532MiB of its 1536MiB high. Swap is exhausted for the subtree and
+    # no leaf row can show it.
+    detail = mod.slice_swap_detail(slice_swap(tmp_path, 237_989_888, 268_435_456))
+    assert "slice swap cap: 227MiB of 256MiB used (89%)" in detail
+
+
+def test_a_slice_with_swap_left_says_nothing(tmp_path):
+    assert mod.slice_swap_detail(slice_swap(tmp_path, 10_000_000, 268_435_456)) == ""
+
+
+def test_an_unlimited_slice_swap_cap_says_nothing(tmp_path):
+    # memory.swap.max reads "max" when the host sets no cap: unmeasured is not 0% used.
+    slice_dir = slice_swap(tmp_path, 10_000_000, 268_435_456)
+    (slice_dir / "memory.swap.max").write_text("max\n", encoding="utf-8")
+    assert mod.slice_swap_detail(slice_dir) == ""
+
+
+def test_an_unreadable_swap_cap_says_nothing(tmp_path):
+    assert mod.slice_swap_detail(tmp_path / "missing") == ""
+
+
 def sibling(root, name, anon, file=0, swap=0, high=0, current=None, leaf=None, leaf_anon=0):
     """A slice cgroup directory with the files ``sibling_pressure`` reads."""
     d = root / name

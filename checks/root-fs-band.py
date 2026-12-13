@@ -21,6 +21,10 @@ probes' own memory.events counter, with its rate: the counter is hierarchical, s
 descendant throttle, not the slice reaching its cap. It also names live units under the slice
 that sit near their own memory.high, with their local high count, because those are the
 reclaim's owner: 2026-12-09 a wake unit sat at its 1.5 GiB high while every other leaf read 0.
+It also names the slice's own swap cap when nearly spent, from memory.swap.max and
+memory.swap.current: the leaf rows read each leaf's memory.high, but a leaf's swap.max can
+read max while the slice above it caps the subtree (2026-12-13 08:15Z: 227MiB of 256MiB slice
+swap used while every live wake leaf read max and steward sat at its 1536MiB high).
 The pressure medians are host-wide PSI, so a neighbour's reclaim appears in them too.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
@@ -462,6 +466,36 @@ def memory_split(row: dict) -> str:
     return ", " + " + ".join(parts) if parts else ""
 
 
+SWAP_CAP_WARN_SHARE = 0.8
+"""A slice this close to its ``memory.swap.max`` is out of swap for every leaf under it.
+
+The measured case sat at 89% (2026-12-13 08:15Z), so a 0.9 threshold would not have shown it.
+"""
+
+
+def slice_swap_cap(slice_dir: Path, warn: float = SWAP_CAP_WARN_SHARE) -> dict | None:
+    """The slice's own swap cap and use, when it is at or above ``warn`` of the cap.
+
+    A leaf's ``memory.swap.max`` can read ``max`` while the slice above it caps the whole
+    subtree, so the per-leaf rows cannot show that swap is exhausted. Evidence
+    2026-12-13 08:15Z: memory.swap.current 237989888 of memory.swap.max 268435456 (89%)
+    under the protected host drop-in's ``MemorySwapMax=256M``, while every live wake leaf
+    read ``max`` and steward sat at 1532MiB of its 1536MiB ``memory.high``. A slice that
+    hit its swap cap cannot page out more, so its leaves are throttled on memory.high
+    instead and the root drive takes the writeback. An unreadable file is unmeasured,
+    never zero.
+    """
+    try:
+        cap = int((slice_dir / "memory.swap.max").read_text().strip())
+        current = int((slice_dir / "memory.swap.current").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if cap <= 0 or current < warn * cap:
+        return None
+    return {"current": current, "max": cap, "share": current / cap}
+
+
+
 def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE_WARN_SHARE) -> str:
     """Name the live units that own the slice's reclaim, or say none is near its throttle.
 
@@ -494,6 +528,24 @@ def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE
                       f"high (local high {r['local']})" for r in rows[:3])
     more = f" and {len(rows) - 3} more" if len(rows) > 3 else ""
     return f"; throttled under slice: {named}{more}{headroom}"
+
+
+def slice_swap_detail(slice_dir: Path | None = None) -> str:
+    """Name the slice's swap cap when it is nearly spent, or say nothing when it is not.
+
+    Printed beside the leaf ``memory.high`` rows because they answer different questions:
+    a leaf at its high is being reclaimed now, a slice at its swap cap is why reclaim
+    cannot page out instead.
+    """
+    try:
+        row = slice_swap_cap(slice_dir or plant_slice())
+    except OSError as exc:
+        return f"; slice swap cap: unmeasured ({exc})"
+    if row is None:
+        return ""
+    return (f"; slice swap cap: {row['current'] / 2**20:.0f}MiB of {row['max'] / 2**20:.0f}MiB used "
+            f"({row['share']:.0%})")
+
 
 SIBLING_TOP_N = 3
 """How many sibling slices the pressure line names: one line, so only the leaders are useful."""
@@ -646,7 +698,8 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
             + rise_side_detail(seen, now)
             + swap_detail(records, now) + reclaim_swap_detail(records, now)
             + reclaim_at_probes_detail(records, now)
-            + reclaim_detail(records, now) + throttled_units_detail() + pressure_detail(records, now)
+            + reclaim_detail(records, now) + throttled_units_detail() + slice_swap_detail()
+            + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))
     if stall.is_rising(recent, baseline):
         return 2, [f"sub-threshold band rising: {line}"]
