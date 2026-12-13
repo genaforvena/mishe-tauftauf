@@ -48,6 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf import release_promotion
 from mishe_tauftauf.claude_error_text import is_payment_error, reset_at  # noqa: E402
 
 RECORDS = Path("work/releases")
@@ -226,7 +227,15 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             claimed = [r for r in rerunnable if isinstance(r.get("review_rerun"), dict)]
             if claimed:
                 lines.append(f"re-run scheduled: {len(claimed)} release(s) have an inconclusive re-run claimed by the work poll")
-            lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts, paused after two consecutive unknown answers")
+            # Whether the scan is running now is the ledger's fact, read by its
+            # owner rather than re-derived here: a paused scan armed nothing,
+            # and "scheduled by work poll" read as progress while it waited.
+            ledger = release_promotion._inconclusive_rerun_ledger(site)
+            pause = ledger["paused_until"]
+            scan = (f"the scan is paused until {_when(pause)} after two consecutive unknown answers"
+                    if pause > now else "the scan is not paused")
+            used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
+            lines.append(f"re-runnable, capped re-run scheduled by work poll: {len(rerunnable)} release(s) still name commits the checkout holds; at most 3 per poll, each at most 3 attempts; {scan}; {used} of them have used at least one re-run attempt")
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")

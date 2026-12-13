@@ -231,7 +231,18 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
     code, lines = backlog.evaluate(home, NOW)
     assert code == 2
     assert any('re-runnable, capped re-run scheduled by work poll: 1 release(s)' in line for line in lines), lines
+    assert any('the scan is not paused' in line for line in lines), lines
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines
+    # The scan's pause is the ledger's fact: a paused scan arms nothing, so the
+    # line must not read as a re-run in progress (measured 2026-12-13: paused
+    # until 21:21Z with 1 unknown answer, while the wall read "paused" as a rule).
+    ledger = home / 'work' / 'reviews' / 'inconclusive-reruns.json'
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(json.dumps({'attempts': {f'{kept_sha}-1': 1}, 'unknown_streak': 1, 'paused_until': NOW + 3600}))
+    code, lines = backlog.evaluate(home, NOW)
+    assert code == 2
+    assert any('the scan is paused until 2027-01-15 09:00:00Z' in line for line in lines), lines
+    assert any('1 of them have used at least one re-run attempt' in line for line in lines), lines
 
 
 def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
