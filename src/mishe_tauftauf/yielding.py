@@ -235,6 +235,13 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
     wait = requested_again if requested_again is not None else idle
     if wait > CLAMP_SECONDS and not _subscribed_signals(home, role):
         dead_wait += f"; WARNING {role} subscribes to no signal, so a wait over {CLAMP_SECONDS // 3600}h has nothing to wake it early"
+    if requested_again is not None and not arm_when:
+        # A bare --again is a pure timer: nothing but the clock wakes the role, so the wake it buys
+        # can only re-read what it already saw. Operator measured 47 such wakes in 12 days
+        # (35 verified, 9 changed, 3 blocked; standing disposition 2026-11-30) and kept re-arming
+        # them. Name it at settle so the arming mind sees the disposition before the wake is spent;
+        # a paired --when keeps the timer as its deadline and stays silent.
+        dead_wait += "; WARNING bare --again with no --when: a pure timer buys a wake that can only re-read the same dossier; pair it with --when signal:NAME=VALUE or drop it (operator disposition 2026-11-30)"
     if arm_when:
         intentions.add(home, role, f"when-{when['signal']}", note="signal condition you asked to be woken on", when=when, pair=pair)
     elif when is not None and already_met:

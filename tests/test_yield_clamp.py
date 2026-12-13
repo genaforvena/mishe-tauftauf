@@ -98,13 +98,30 @@ def test_no_open_lane_keeps_the_requested_wait(tmp_path):
     signal_store.register(home, "ci", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
     msg = _settle(home, "genome", "wake-g-1", 1000, again=12 * 3600)
     assert _again_due(home, "genome") == 1000 + 12 * 3600
-    assert "clamped" not in msg and "WARNING" not in msg
+    assert "clamped" not in msg and "subscribes to no signal" not in msg
 
 
 def test_long_wait_with_no_subscribed_signal_warns(tmp_path):
     home = tmp_path / "site"; home.mkdir()
     msg = _settle(home, "pub", "wake-p-1", 1000, again=22 * 3600)
     assert "subscribes to no signal" in msg                       # nothing can wake it before the timer
+
+def test_bare_again_warns_but_the_timer_still_stands(tmp_path):
+    """A bare --again (pure timer, no --when) is named at settle; dated rechecks still work."""
+    home = tmp_path / "site"; home.mkdir()
+    msg = _settle(home, "pub", "wake-p-bare", 1000, again=3600)
+    assert "bare --again with no --when" in msg
+    assert _again_due(home, "pub") == 1000 + 3600
+
+
+def test_paired_when_again_does_not_warn_as_bare(tmp_path):
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "moving-pin-delivery", max_age=600, subscribers=["field-review"])
+    signal_store.observe(home, "moving-pin-delivery", "UNVERIFIED", now=900.0, source="t")
+    msg = _settle(home, "field-review", "wake-f-pair", 1000, again=3600,
+                  when={"signal": "moving-pin-delivery", "equals": "VERIFIED"})
+    assert "bare --again" not in msg
+    assert _again_due(home, "field-review") == 1000 + 3600
 
 
 def test_field_review_is_a_default_subscriber_of_the_pin_signal(tmp_path):
