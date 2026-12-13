@@ -254,6 +254,21 @@ def test_spaced_loss_is_named_when_it_differs_from_burst_loss(monkeypatch, tmp_p
     assert "0% loss burst, 7% loss spaced out" in line
     assert ", 0% loss;" not in line  # the bare burst-only form would hide the spaced drops
 
+def test_equal_nonzero_loss_names_both_passes(monkeypatch, tmp_path):
+    """Equal non-zero losses across both passes: a bare "N% loss" hides which pass
+    dropped replies, so both passes are named. Only equal 0%/0% stays short."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 38.5, "loss_pct": 20.0,
+            "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+            "steady_loss_pct": 20.0, "steady_avg_ms": 26.2, "steady_max_ms": 424.0,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "20% loss burst, 20% loss spaced out" in line
+    assert ", 20% loss;" not in line  # the bare form would hide which pass dropped replies
+
 
 def test_missing_steady_pass_is_named_unknown_not_a_pass(monkeypatch, tmp_path):
     """A dead or stopped steady pass is UNKNOWN, never a fast average."""

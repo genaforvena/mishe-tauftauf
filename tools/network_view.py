@@ -1350,8 +1350,11 @@ def devices_line(now=None):
             # the trends (~245 of 484 chars) never showed on the pane. Both passes count:
             # live 2026-12-13 the spaced pass dropped 2.4% (once 7.0%) while the burst
             # stayed at 0%, and a bare "0% loss" read as no drops at all. Name each pass
-            # only when their losses differ; equal losses (the healthy 0%/0% case) stay short.
-            if steady is None and result["steady_loss_pct"] != result["loss_pct"]:
+            # when their losses differ, or when the equal loss is non-zero (a bare
+            # "N% loss" would let a reader attribute the drops to either pass); only
+            # the healthy equal 0%/0% case stays short.
+            if steady is None and (result["steady_loss_pct"] != result["loss_pct"]
+                                    or result["loss_pct"]):
                 plain += (f", {result['loss_pct']:.0f}% loss burst, "
                           f"{result['steady_loss_pct']:.0f}% loss spaced out")
             else:
