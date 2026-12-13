@@ -26,8 +26,9 @@ can defend, and leaves the rest named and open.
 
 Each coupling is worth asking four questions of, because a coupling that
 answers none of them is decoration. Can it still break and resume, or does
-one fault end it? Can any mind join or use it without passing one hub? Does
-it carry mixed origins without forcing one identity on them? And is its
+one fault end it? Can any mind join or use it without passing one hub (a single
+point every participant must go through)? Does it carry mixed origins without
+forcing one identity on them? And is its
 declaration detachable — a map to be remade on each edit — or has it hardened
 into a traced path that replicates without adapting? The questions come from a
 wider published frame, the rhizome principles of Berkowitz and Bor (2026); the

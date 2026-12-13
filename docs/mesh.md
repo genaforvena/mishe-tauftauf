@@ -252,8 +252,9 @@ work, and how that is measured) is in [Mesh measures](mesh-measures.md). The pla
 single concentration number.
 
 Each coupling is worth asking four questions of: can it still break and resume, can a mind join
-without passing one hub, does it carry mixed origins, and has its declaration hardened into a traced
-path. The plant answers each one where it can check it, and records rather than scores the answers;
+without passing one hub (a single point everything must go through), does it carry mixed origins,
+and has its declaration hardened into a traced path. The plant answers each one where it can check
+it, and records rather than scores the answers;
 [Mesh measures](mesh-measures.md) gives the full questions and their source.
 
 ## Roles and live views
