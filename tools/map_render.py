@@ -301,9 +301,11 @@ def room_prior(room_key, hour):
 
     SITE/senses/map/priors.json is written by tools/map_priors.py. The learned value is used only when
     its leave-one-day-out validation marker is present, generated_utc is timezone-aware and fresh,
-    the room's aggregate night gate is adopted; and this hour's held-out evidence beats the hand-set
-    constant with at least MIN_HELDOUT hours from MIN_HELDOUT_DAYS distinct dates. Anything else
-    (missing, stale, thin, legacy, not adopted) keeps NIGHT_BEDROOM.
+    the gate for this hour's window is adopted (``night_gate`` inside 21-05Z, ``day_gate``
+    outside it — neither window's verdict licenses the other's hours, and an artifact
+    without the window's gate fails closed); and this hour's held-out evidence beats the
+    hand-set constant with at least MIN_HELDOUT hours from MIN_HELDOUT_DAYS distinct dates.
+    Anything else (missing, stale, thin, legacy, not adopted) keeps NIGHT_BEDROOM.
     """
     try:
         with open(os.path.join(SITE, "senses", "map", "priors.json"), encoding="utf-8") as fh:
@@ -328,7 +330,8 @@ def room_prior(room_key, hour):
         cell = by_hour.get(str(hour)) if isinstance(by_hour, dict) else None
         if doc.get("validation") != "leave-one-day-out":
             return NIGHT_BEDROOM, "hand-set prior %.1f (learned validation UNKNOWN)" % NIGHT_BEDROOM
-        night = room.get("night_gate") if isinstance(room, dict) else None
+        gate_key = "night_gate" if in_night(hour) else "day_gate"
+        night = room.get(gate_key) if isinstance(room, dict) else None
         if isinstance(night, dict) and night.get("adopted") is True and isinstance(cell, dict):
             heldout_n = cell.get("heldout_n", 0)
             if not isinstance(heldout_n, (int, float)):

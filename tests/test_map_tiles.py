@@ -1847,7 +1847,8 @@ def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
             # consumes nothing: fails the accuracy gate despite ample evidence
             "12": {"heldout_n": 26, "heldout_days": 26, "p_active": 0.9, "beats_hand_set": False},
         },
-        "night_gate": {"adopted": True, "heldout_n": 196, "heldout_days": 27}}
+        "night_gate": {"adopted": True, "heldout_n": 196, "heldout_days": 27},
+        "day_gate": {"adopted": True, "heldout_n": 410, "heldout_days": 37}}
     path.write_text(json.dumps(doc))
 
     bed = mt.learned_prior_line(site, NOW)
@@ -1861,7 +1862,7 @@ def test_learned_lines_name_both_rooms_a_reader_could_confuse(tmp_path):
     assert bed.endswith("— hand-set only")
     # The day line states the verdict and counts only the hours the renderer uses.
     assert "adopted; 4 hours usable" in day
-    assert "21-05Z" in day and "196h/27d" in day
+    assert "21-05Z" in day and "410h/37d" in day
     # No pane-wide contradiction remains: both rooms' verdicts are visible.
     assert all("UNKNOWN" not in s for s in (bed, brier, day))
 
@@ -1882,7 +1883,8 @@ def test_learned_day_prior_line_counts_only_cells_the_renderer_can_score(tmp_pat
             "12": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True, "p_active": 0.9},
             "13": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True},
         },
-        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30},
+        "day_gate": {"adopted": True, "heldout_n": 500, "heldout_days": 36}}
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
     assert "adopted; 1 hours usable, 1 drive a guess" in line
@@ -1907,7 +1909,8 @@ def test_learned_day_prior_line_separates_hours_that_can_drive_a_night_guess(tmp
             "2": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.15, "beats_hand_set": True},
             "4": {"heldout_n": 30, "heldout_days": 30, "p_active": 0.4, "beats_hand_set": True},
         },
-        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30},
+        "day_gate": {"adopted": True, "heldout_n": 500, "heldout_days": 36}}
     path.write_text(json.dumps(doc))
     line = mt.learned_day_prior_line(site, NOW)
     # 4 hours clear the gates; at night only 22Z beats 0.4 (04Z equals it, not above).
@@ -1928,7 +1931,7 @@ def test_learned_day_prior_line_says_when_the_margin_is_unconfirmed(tmp_path):
     doc = json.loads(path.read_text())
     gate = {"adopted": True, "heldout_n": 200, "heldout_days": 30,
             "clustered_mean": -0.0127, "clustered_t": -1.26, "clustered_significant": False}
-    day_gate = {"heldout_n": 500, "heldout_days": 36,
+    day_gate = {"adopted": True, "heldout_n": 500, "heldout_days": 36,
                 "clustered_mean": -0.0074, "clustered_t": -1.23, "clustered_significant": False}
     doc["rooms"]["living_room"] = {
         "by_hour_utc": {"12": {"heldout_n": 30, "heldout_days": 30,
@@ -1949,9 +1952,20 @@ def test_learned_day_prior_line_fails_closed(tmp_path):
     site, path = _priors_site(tmp_path)
     assert "not adopted" in mt.learned_day_prior_line(site, NOW)
     doc = json.loads(path.read_text())
-    doc["rooms"]["living_room"] = {"by_hour_utc": {}, "night_gate": {"adopted": True}}
+    doc["rooms"]["living_room"] = {"by_hour_utc": {},
+                                  "night_gate": {"adopted": True},
+                                  "day_gate": {"adopted": True}}
     path.write_text(json.dumps(doc))
     assert "UNKNOWN" in mt.learned_day_prior_line(site, NOW)
+    # Legacy shape (2026-12-13): an adopted night gate with no day gate at all
+    # must not license day hours — the renderer fails closed to hand-set by
+    # day, and this line must say so instead of crediting the night verdict.
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {"12": {"heldout_n": 30, "heldout_days": 30,
+                               "beats_hand_set": True, "p_active": 0.9}},
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30}}
+    path.write_text(json.dumps(doc))
+    assert "not adopted" in mt.learned_day_prior_line(site, NOW)
     path.write_text("[]")
     assert "not an object" in mt.learned_prior_line(site, NOW)
     doc = json.loads((_priors_site(tmp_path)[1]).read_text())

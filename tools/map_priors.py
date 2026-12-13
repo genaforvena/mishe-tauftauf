@@ -22,18 +22,18 @@ Adoption requires both MIN_HELDOUT night hours and MIN_HELDOUT_DAYS distinct hel
 dates, then a strict aggregate Brier win over the hand-set constant. This is leave-one-day-out
 evidence, not a prospective trial; the renderer keeps the hand-set prior for every thin or
 losing hour.
-One aggregate decides a whole room, but the renderer uses that room's hours in different
-windows: the bedroom prior only at night, the living-room prior only by day. So on
-2026-12-08 the night-scored gate refused the bedroom a prior that wins on its full-day
-held-out score (356h, 0.239 vs 0.261) and adopted the living room despite 9 losing hours,
-because the gate and the use measure different windows. Whether to score each room in the
-window it is used is open, not decided: a day-window gate for the bedroom would adopt here
-(275h/31d, 0.230 vs 0.270), but the prior is only read when the camera busiest room is not
-the guess room, which the store does not retain, so that adoption cannot yet be shown to
-improve a guess. The next measurement is a retained busiest-room field in the hourly store.
-A 2026-12-08 replay scored the same series per window: the bedroom's learned night prior
-loses to the hand-set constant (81h, 0.251 vs 0.224), so the bedroom's day-window win is
-carried by daytime hours its prior never reads; the living room wins in both windows.
+Each window is gated in its own window. The renderer reads a room's hour
+prior in both windows (by day only the living room is a candidate; at night
+it keeps the higher of the bedroom and living-room priors), so adoption is
+scored per window: ``night_gate`` on held-out 21-05Z hours, ``day_gate`` on
+the complement, each against the hand-set 0.4 and its own window's base rate.
+On 2026-12-08 the single night-scored gate refused the bedroom a day-window
+win (275h/31d, 0.230 vs 0.270) whose hours its prior never reads, and by
+2026-12-13 the same shape ran the other way: the living room's adopted night
+gate licensed its day hours while the day window's own margin stayed
+unconfirmed by date clustering. A gate must score the hours it governs.
+An artifact without a window's gate (written before that gate existed)
+fails closed for that window in the renderer: hand-set kept.
 
 Writes SITE/senses/map/priors.json (derived numbers only; never committed).
 
@@ -271,62 +271,60 @@ def _learn_room(series, now):
                     brier_learned=round(b_learn, 4), brier_hand_set=round(b_hand, 4),
                     beats_hand_set=b_learn < b_hand)
 
-    # The night base rate is the no-hour-information competitor, one rate for every
-    # night hour fitted per fold on that fold's training side (fold_base above). A
+    # Each window's base rate is its no-hour-information competitor, one rate for
+    # every hour in the window fitted per fold on that fold's training side. A
     # learned hour prior that only beats the hand-set constant can still carry no
     # hour shape, and the constant's Brier is far easier to beat, so the shape is
-    # scored too.
-    night_doc = {"adopted": False, "heldout_n": 0, "heldout_days": 0,
-                 "brier_learned": None, "brier_hand_set": None, "brier_night_base": None,
-                 "reason": "not evaluated"}
+    # scored too. The two windows are gated independently on their own hours:
+    # the renderer consults night_gate only inside 21-05Z and day_gate only
+    # outside it, so neither window's verdict may license the other's hours.
+    def _gate(held, window):
+        n = len(held)
+        days = len({t.date() for t, _, _, _ in held})
+        b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n if n else None
+        b_learn = sum((pred - y) ** 2 for _, pred, _, y in held) / n if n else None
+        b_base = sum((base - y) ** 2 for _, _, base, y in held) / n if n else None
+        doc = {"adopted": False, "heldout_n": n, "heldout_days": days,
+               "brier_learned": round(b_learn, 4) if b_learn is not None else None,
+               "brier_hand_set": round(b_hand, 4) if b_hand is not None else None,
+               "brier_%s_base" % window: round(b_base, 4) if b_base is not None else None,
+               "reason": "not evaluated"}
+        if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
+            doc["reason"] = (
+                "held-out %s hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
+                % (window, n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
+        else:
+            adopted = b_learn < b_hand
+            doc["adopted"] = adopted
+            if not adopted:
+                doc["reason"] = (
+                    "learned hour prior does not beat hand-set %.1f on held-out %s hours; hand-set kept"
+                    % (HAND_NIGHT, window))
+            elif b_base is not None and b_learn >= b_base:
+                # Adoption answers "better than the constant the renderer would otherwise
+                # use"; the base rate asks whether the per-hour shape adds anything. A win
+                # over the hand-set value alone may be the room's level, not its hours.
+                # An equal score is not a win: the shape must be strictly better.
+                doc["reason"] = (
+                    "learned prior %.4f beats hand-set %.1f but not the %s base rate %.4f: "
+                    "the win is the level, not the hour shape" % (b_learn, HAND_NIGHT, window, b_base))
+            else:
+                doc["reason"] = (
+                    "learned hour prior beats hand-set %.1f and the %s base rate on held-out %s hours"
+                    % (HAND_NIGHT, window, window))
+        # A pooled Brier margin can be carried by a few high-residual days, and hours
+        # are not independent rows in either window: each date contributes a cluster.
+        # Each window's margin is scored against its own window's base rate, so the
+        # day line never cites a night t (live 2026-12-12: day vs day base t -1.23,
+        # but day vs the night base t -2.19 would read spuriously significant).
+        doc.update(_clustered_block(held))
+        return doc
+
     held = [(t, pred, base, y) for t, pred, base, _, y in predictions
             if in_night(t.hour) and base is not None]
     day_held = [(t, pred, dbase, y) for t, pred, _, dbase, y in predictions
                 if not in_night(t.hour) and dbase is not None]
-    n = len(held)
-    days = len({t.date() for t, _, _, _ in held})
-    b_hand = sum((HAND_NIGHT - y) ** 2 for _, _, _, y in held) / n if n else None
-    b_learn = sum((pred - y) ** 2 for _, pred, _, y in held) / n if n else None
-    b_base = sum((base - y) ** 2 for _, _, base, y in held) / n if n else None
-    night_doc.update(heldout_n=n, heldout_days=days,
-                     brier_learned=round(b_learn, 4) if b_learn is not None else None,
-                     brier_hand_set=round(b_hand, 4) if b_hand is not None else None,
-                     brier_night_base=round(b_base, 4) if b_base is not None else None)
-    if n < MIN_HELDOUT or days < MIN_HELDOUT_DAYS:
-        night_doc["reason"] = (
-            "held-out night hours %d/%d or days %d/%d below gate: hand-set %.1f kept"
-            % (n, MIN_HELDOUT, days, MIN_HELDOUT_DAYS, HAND_NIGHT))
-        night_doc.update(_clustered_block(held))
-        return room, night_doc, stats, {"heldout_n": len(day_held),
-                                       "heldout_days": len({t.date() for t, _, _, _ in day_held})}
-    adopted = b_learn < b_hand
-    night_doc["adopted"] = adopted
-    if not adopted:
-        night_doc["reason"] = (
-            "learned hour prior does not beat hand-set %.1f on held-out night hours; hand-set kept"
-            % HAND_NIGHT)
-    elif b_base is not None and b_learn >= b_base:
-        # Adoption answers "better than the constant the renderer would otherwise
-        # use"; the base rate asks whether the per-hour shape adds anything. A win
-        # over the hand-set value alone may be the room's level, not its hours.
-        # An equal score is not a win: the shape must be strictly better.
-        night_doc["reason"] = (
-            "learned prior %.4f beats hand-set %.1f but not the night base rate %.4f: "
-            "the win is the level, not the hour shape" % (b_learn, HAND_NIGHT, b_base))
-    else:
-        night_doc["reason"] = (
-            "learned hour prior beats hand-set %.1f and the night base rate on held-out night hours"
-            % HAND_NIGHT)
-    # A pooled Brier margin can be carried by a few high-residual days, and hours
-    # are not independent rows in either window: each date contributes a cluster.
-    # Each window's margin is scored against its own window's base rate, so the
-    # day line never cites a night t (live 2026-12-12: day vs day base t -1.23,
-    # but day vs the night base t -2.19 would read spuriously significant).
-    night_doc.update(_clustered_block(held))
-    day_doc = {"heldout_n": len(day_held),
-               "heldout_days": len({t.date() for t, _, _, _ in day_held})}
-    day_doc.update(_clustered_block(day_held))
-    return room, night_doc, stats, day_doc
+    return room, _gate(held, "night"), stats, _gate(day_held, "day")
 
 
 def build(site, now):

@@ -1174,15 +1174,23 @@ wording: its shape was never scored. The line reads the same fresh, validated ar
 count line, from the same room's own gate, and reads `UNKNOWN` when either Brier score is
 missing or not a number; it does not change the renderer or the gate.
 
+Each window is gated in its own window. The renderer consults `night_gate`
+only inside 21-05Z and `day_gate` only outside it (`map_render.room_prior`),
+so neither window's adoption licenses the other's hours: an artifact with an
+adopted night gate but no day gate (written before the day gate existed)
+fails closed to the hand-set 0.4 by day. The learner scores both gates with
+the same pooled rule (beat hand-set 0.4 and the window's own base rate, on
+at least 20 held-out hours from 20 dates).
+
 Those two lines name their room because a third line borrows the other one. The
 renderer scores the living-room hour prior for Ilya and Rozalia's person guesses
 by day, and in 21-05Z it reads the living-room prior too and keeps the higher of
 it and the bedroom prior (`map_render.add_guesses`), so the pane can truthfully
 print `hand-set only` for the bedroom while a guess is driven by an adopted
 living-room value. The `learned day prior (living room)` line closes that gap: it
-names the consumed room, its adoption verdict (`adopted; 8 hours usable, 5 drive
+names the consumed room, its day adoption verdict (`adopted; 8 hours usable, 5 drive
 a guess`) and the held-out counts behind that verdict, or `not adopted — guesses
-use hand-set 0.4` when the gate is not adopted and no guess uses a learned value.
+use hand-set 0.4` when the day gate is absent or not adopted.
 The usable count follows the renderer exactly: only a cell whose hour clears the
 same 20-hour/20-day and accuracy gates and has a numeric `p_active` counts,
 because those are the only cells `room_prior` consumes: a cell that clears the
@@ -1201,13 +1209,13 @@ Brier margin can be carried by a few high-residual days. The learner scores the 
 per-hour difference (learned minus base, both from the same fold) averaged per date and
 records the t of those date means as `clustered_t` (with `clustered_mean`,
 `clustered_se` and `clustered_significant`: the mean is on the learned side and |t|
-clears 2). Each window is scored against its own window's base rate: the bedroom
-Brier line cites the night gate's t (`… not significant once night hours are clustered
-by date (t -1.24)`), while the day-prior line cites the day gate's t, because the
-adoption gate is night-scored but the prior it names is consumed by day — citing the
-night t there would judge daytime hours against the night rate. A gate without the
-fields keeps the older wording, since its margin was never clustered. The check is
-recorded evidence, not an adoption rule: adoption still uses the pooled Brier
+clears 2). Each window is scored against its own window's base rate and cites
+its own gate's t: the bedroom Brier line cites the night gate's t (`… not
+significant once night hours are clustered by date (t -1.24)`), while the
+day-prior line cites the day gate's t — citing the night t there would judge
+daytime hours against the night rate. A gate without the fields keeps the
+older wording, since its margin was never clustered. The check is recorded
+evidence, not an adoption rule: adoption still uses the pooled Brier
 comparison, so a reader who sees the clause knows the win is possible but
 unconfirmed, not proven.
 

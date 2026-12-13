@@ -2414,8 +2414,11 @@ def learned_day_prior_line(site, now):
     window, so "hand-set only" beside a guess evidence reading "learned
     living-room hour prior" looks like a contradiction when it is not: two
     different rooms. This line closes that gap by naming the room the renderer's
-    guesses consume and its adoption verdict, and stays silent when that room's
-    gate is not adopted (every guess then uses the hand-set 0.4 too).
+    guesses consume in each window and that window's own adoption verdict
+    (``day_gate`` by day, ``night_gate`` at night — neither licenses the
+    other's hours), and reads "not adopted" when the day gate is absent
+    (older artifacts scored no day gate) or not adopted, because every day
+    guess then uses the hand-set 0.4 too.
     """
     prefix = "learned day prior (%s)" % ROOM_NAME[DAY_PRIOR_ROOM]
     doc, problem = _priors_artifact(site, now)
@@ -2423,7 +2426,7 @@ def learned_day_prior_line(site, now):
         return prefix + " " + problem
     rooms = doc.get("rooms")
     room = rooms.get(DAY_PRIOR_ROOM) if isinstance(rooms, dict) else None
-    gate = room.get("night_gate") if isinstance(room, dict) else None
+    gate = room.get("day_gate") if isinstance(room, dict) else None
     adopted = gate.get("adopted") if isinstance(gate, dict) else None
     if adopted is not True:
         return prefix + ": not adopted — guesses use hand-set 0.4"
@@ -2439,8 +2442,12 @@ def learned_day_prior_line(site, now):
             except (TypeError, ValueError):
                 continue
             # Exactly the cells map_render.room_prior clears at this hour: the
-            # renderer reads DAY_PRIOR_ROOM outside the night window and inside it,
-            # where its value competes with the bedroom prior.
+            # renderer reads DAY_PRIOR_ROOM outside the night window under its
+            # day_gate and inside it under its night_gate, where its value
+            # competes with the bedroom prior.
+            window_gate = room.get("night_gate") if _in_night(hour) else gate
+            if not (isinstance(window_gate, dict) and window_gate.get("adopted") is True):
+                continue
             if (cell.get("beats_hand_set") is True
                     and _num(cell.get("heldout_n"))
                     and _num(cell.get("heldout_days"))
@@ -2459,14 +2466,12 @@ def learned_day_prior_line(site, now):
     aggregate_days = gate.get("heldout_days") if isinstance(gate, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (held-out hour/day counts missing)"
-    # The adoption gate is scored on night hours, but this line names the prior
-    # consumed by day: its clustered clause must cite the day window's own
-    # t, never the night gate's.
-    day_gate = room.get("day_gate") if isinstance(room, dict) else None
+    # The day gate scores the day prior's own held-out hours, so its counts and
+    # clustered margin are the day window's, never the night gate's.
     return ("%s: adopted; %d hours usable, %d drive a guess "
             "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)%s"
             % (prefix, usable, driving, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
-               aggregate, aggregate_days, _clustered_clause(day_gate, "day")))
+               aggregate, aggregate_days, _clustered_clause(gate, "day")))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly

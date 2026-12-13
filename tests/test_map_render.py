@@ -792,6 +792,41 @@ def test_night_guess_uses_an_adopted_living_room_prior(tmp_path):
     assert rows["ilya"]["guess"]["room"] == "bedroom"   # hand-set night prior kept
 
 
+def test_day_hour_uses_day_gate_not_an_adopted_night_gate(tmp_path):
+    # Live 2026-12-13 09Z: the living-room night gate is adopted (pooled night
+    # Brier 0.2289 < 0.2371) while its day window is scored separately. Until
+    # this wake room_prior consulted only night_gate, so a night adoption
+    # licensed day hours (the legend showed "77% unvalidated" at 09Z) and an
+    # artifact with no day_gate at all still drove day guesses. Each window's
+    # gate now governs its own hours; a missing day gate fails closed.
+    now = datetime.datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    cell = {"p_active": 0.77, "n": 35, "heldout_n": 35,
+            "heldout_days": 35, "beats_hand_set": True}
+    doc = {"v": 2, "validation": "leave-one-day-out", "generated_utc": _iso(now),
+           "rooms": {"living_room": {
+               "by_hour_utc": {"10": cell},
+               "night_gate": {"adopted": True, "heldout_n": 293, "heldout_days": 38,
+                              "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"}}}}
+    priors.write_text(json.dumps(doc))
+    # Legacy artifact (no day_gate): the night adoption must not drive 10Z.
+    value, note = mr.room_prior("living_room", 10)
+    assert value == mr.NIGHT_BEDROOM and "hand-set" in note
+    # An adopted day gate earns the same cell by day.
+    doc["rooms"]["living_room"]["day_gate"] = {
+        "adopted": True, "heldout_n": 569, "heldout_days": 37,
+        "reason": "learned hour prior beats hand-set 0.4 on held-out day hours"}
+    priors.write_text(json.dumps(doc))
+    assert mr.room_prior("living_room", 10)[0] == 0.77
+    # And a rejected day gate refuses it again, night adoption notwithstanding.
+    doc["rooms"]["living_room"]["day_gate"]["adopted"] = False
+    priors.write_text(json.dumps(doc))
+    assert mr.room_prior("living_room", 10)[0] == mr.NIGHT_BEDROOM
+
+
 def _write_rssi_table(site, **vantage):
     mapdir = Path(site) / "senses" / "map"
     mapdir.mkdir(parents=True, exist_ok=True)

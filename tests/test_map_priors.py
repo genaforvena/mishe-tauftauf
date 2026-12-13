@@ -384,3 +384,13 @@ def test_day_gate_clustered_margin_uses_the_day_base_rate(tmp_path):
     night = room["night_gate"]
     assert night["clustered_mean"] == 0.0
     assert night["clustered_significant"] is False
+    # Each window carries its own pooled adoption verdict, scored on its own
+    # hours against its own base rate: the shaped day both beats hand-set and
+    # its base rate, while the flat night's win over 0.4 is level-only (it
+    # ties its base rate, clustered_mean 0). Neither window's verdict may
+    # license the other's hours in the renderer.
+    assert day_gate["adopted"] is True
+    assert day_gate["brier_learned"] < day_gate["brier_hand_set"]
+    assert day_gate["brier_learned"] < day_gate["brier_day_base"]
+    assert "day base rate" in day_gate["reason"]
+    assert "not the night base rate" in night["reason"]
