@@ -2373,9 +2373,11 @@ def test_fit_pane_cuts_speed_only_after_router_counters():
     assert any(r.startswith("  UPLOAD") for r in fitted), fitted
 
 
-def test_fit_pane_cut_note_wraps_instead_of_truncating_names():
+def test_fit_pane_cut_note_names_whole_sections_and_counts_the_rest():
     # Live 2026-12-13 03:52Z: the cut note was sliced at max_cols, so on an
-    # 80-col pane its tail section names were silently lost.
+    # 80-col pane its tail section names were silently lost. It also grew to
+    # four rows of 23 (05:00Z), so names fill whole lines up to a cap and the
+    # rest is one "and N more": a name is never split, and the count is exact.
     rows = ["  HOME INTERNET: OK",
             "  RECORDED 5-MIN x",
             "  ROUTER LOAD   x",
@@ -2397,9 +2399,74 @@ def test_fit_pane_cut_note_wraps_instead_of_truncating_names():
     assert all(len(r) <= 50 for r in fitted), fitted
     joined = "\n".join(fitted)
     assert "cut to fit the pane" in joined, fitted
-    # Every cut section named in the note is present somewhere in the frame
-    # text (the note itself), not sliced off its tail.
     note_lines = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
     note_text = " ".join(note_lines)
-    for name in ("RECORDED", "ROUTER LOAD", "UPLINK RATE", "TCP RETRANS"):
+    assert len(note_lines) <= 2, fitted
+    # Whole names only: the first named sections are complete, not sliced.
+    for name in ("RECORDED 5-MIN", "ROUTER LOAD"):
         assert name in note_text, (name, fitted)
+    # Every name that did not fit is accounted for by the count.
+    total = int(note_text.split("line(s) cut")[0].split()[-1])
+    listed = note_text.split(":", 1)[1]
+    names, _, tail = listed.rpartition(" and ")
+    more = int(tail.split()[0]) if tail.endswith("more") else 0
+    named = len([n for n in names.split(",") if n.strip()])
+    assert named + more == total, (note_text, fitted)
+
+
+def test_one_row_keeps_head_and_age():
+    # A shortened reading must look shortened and still show how fresh it is.
+    row = ("  DNS lookup                 59 ms  " + "▆" * 40
+           + "  (the connect time below includes a lookup; cached answers are faster); sample 124 s old")
+    short = view._one_row(row, 80)
+    assert len(short) <= 80, short
+    assert short.startswith("  DNS lookup"), short
+    assert short.endswith(" …; sample 124 s old"), short
+
+
+def test_one_row_keeps_short_rows_untouched():
+    row = "  HOME INTERNET: OK"
+    assert view._one_row(row, 80) == row
+
+
+def test_narrow_pane_shortens_rows_instead_of_wrapping():
+    # Live 2026-12-13 03:52Z: wrapping 150-400 column rows into 2-5 rows each
+    # left SPEED and UPLOAD cut on the 80x24 pane.
+    rows = ["  HOME INTERNET: OK",
+            "  SPEED         37.9 down Mbps, measured 3 h ago; faster than usual",
+            "  USUAL         " + "median 311 ms vs typical 393 ms; " * 4,
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=23, max_cols=80)
+    assert all(len(r) <= 80 for r in fitted), fitted
+    assert any(r.startswith("  SPEED") for r in fitted), fitted
+
+
+def test_narrow_pane_ranks_speed_over_the_trend_rows():
+    # Live 2026-12-13 05:11Z: USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES and
+    # TUNNEL TRANSFER filled rows while SPEED and UPLOAD were cut next.
+    rows = ["  HOME INTERNET: OK"]
+    rows += ["  probe %02d  %d ms  0%% loss  sample 1 min old" % (i, i) for i in range(10)]
+    rows += ["  USUAL     median 311 ms vs typical 393 ms (about usual)",
+             "  SPIKES    0 of the last 10 web probes over 1 s",
+             "  SLOW SINCE    not slow in the newest hour (median 192 ms)",
+             "  WHERE TIME GOES  reaching the site 65 ms; handshake 187 ms",
+             "  TUNNEL TRANSFER  tunnel 1.8 MB/s vs direct 5.7 MB/s",
+             "  SPEED  37.9 down Mbps", "  UPLOAD  32.2 up Mbps",
+             "  WI-FI  6 clients; read 1 s ago", "  EXIT NODE  all GREEN",
+             "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=18, max_cols=80)
+    assert len(fitted) <= 18, fitted
+    assert any(r.startswith("  SPEED") for r in fitted), fitted
+    assert any(r.startswith("  UPLOAD") for r in fitted), fitted
+
+
+def test_narrow_cut_note_is_capped_at_two_rows():
+    # The note must not cost more rows than it explains.
+    rows = ["  HOME INTERNET: OK"] + ["  ROUTER LOAD   x"] + ["  UPLINK RATE   x"]
+    rows += ["  detail %d %s" % (i, "word " * 40) for i in range(40)]
+    rows += ["  EXIT NODE  ok", "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=12, max_cols=80)
+    assert len(fitted) <= 12, fitted
+    note = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
+    assert 1 <= len(note) <= 2, (note, fitted)
+    assert any("and " in r and "more" in r for r in note), note

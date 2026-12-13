@@ -637,6 +637,19 @@ also refreshes the cached line; a failed one keeps the older number.
   note off the pane). Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
   and the note off the pane.
+- The actual pane size is honoured (`shutil.get_terminal_size`, floored at 40 columns and
+  8 rows): the live `plants:network` pane is 80x24, and fitting 192x41 scrolled the header
+  and the verdict off the top. Below 120 columns every row is kept to **one row**,
+  shortened at a clause boundary and marked `…`, with a trailing age clause
+  (`; read 3 min ago`, `; sample 135 s old`) kept, instead of wrapping into two to five
+  rows. Wrapping, not the ranked cut, was what still left SPEED and UPLOAD off the pane
+  on 2026-12-13 03:52Z. In that narrow mode a heading whose section was cut anyway and
+  an outage episode's continuation rows go first (each episode keeps its first row),
+  the trend rows (USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER) rank
+  before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block and EXIT NODE are the last
+  readings a narrow pane gives up. The cut note is capped at two rows narrow (four
+  wide): names fill whole lines and the rest is one `and N more`, so a name is never
+  split and the count stays exact.
 - The view redraws every 10 s and reloads its own edited files. A redraw that raises keeps the
   window: it prints `WINDOW ERROR <type>: <message>` and says that nothing in the pane is a reading
   until the error clears, so a partly edited or buggy view is visibly broken instead of making the

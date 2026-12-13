@@ -3493,19 +3493,78 @@ _CUT_RANK = (
     ("  DEVICE PING",),
 )
 
+NARROW_COLS = 120  # below this, a row is shortened to one row instead of wrapped
+
+def _clause_bounds(row):
+    """Indices of `;` and `,` outside parentheses, in order."""
+    depth, out = 0, []
+    for i, ch in enumerate(row):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in ";,":
+            out.append(i)
+    return out
+
+
+def _one_row(row, max_cols):
+    """Shorten an over-long row to one row, keeping its head and its age.
+
+    In a narrow pane wrapping, not the ranked cut, decided what a reader saw: a
+    150-column probe row spent two or three of 23 rows, and on 2026-12-13 03:52Z
+    the 80x24 pane still cut SPEED and UPLOAD. So every row is kept to one row,
+    cut at a clause boundary and marked "…", and a trailing age clause
+    (`; read 3 min ago`, `; sample 120 s old`) is kept: a shortened reading must
+    neither look complete nor look current.
+    """
+    if len(row) <= max_cols:
+        return row
+    bounds = _clause_bounds(row)
+    tail, tail_at = "", -1
+    for b in reversed(bounds):
+        piece = row[b + 1:].strip()
+        if (" ago" in piece or " old" in piece) and len(piece) + 4 <= max_cols // 2:
+            tail, tail_at = " …" + row[b:].rstrip(), b
+            break
+    marker = tail or " …"
+    budget = max_cols - len(marker)
+    cut_at = -1
+    for b in bounds:
+        if 0 <= tail_at <= b:
+            break
+        if b + 1 <= budget:
+            cut_at = b
+    if cut_at <= 0:
+        limit = max_cols - len(marker) - 1
+        if tail_at >= 0:
+            limit = min(limit, tail_at)
+        return row[:max(0, limit)].rstrip() + marker
+    return row[:cut_at + 1].rstrip() + marker
+
 
 def _cut_label(row):
     """The short name of a cuttable row, for the pane's cut note.
 
     The longest matching rank prefix, so "ROUTER LOAD" and "UPLINK RATE" are
-    not both shown as "ROUTER"/"UPLINK" beside the plain counters.
+    not both shown as "ROUTER"/"UPLINK" beside the plain counters. A row the
+    ranks do not name (an outage episode, a continuation row) is labelled by
+    its first word, or its first two when the first is a number ("5 GHz"), so
+    the note never says "5" or "(over" for a section.
     """
     best = ""
     for group in _CUT_RANK:
         for prefix in group:
             if row.startswith(prefix) and len(prefix) > len(best):
                 best = prefix
-    return best.strip() if best else row.split()[0]
+    if best:
+        return best.strip()
+    words = row.split()
+    if not words:
+        return "?"
+    if len(words) > 1 and words[0].replace(".", "").isdigit():
+        return " ".join(words[:2])
+    return words[0]
 
 def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     """Fit one frame to the pane: wrap long lines, then shrink expendable detail.
@@ -3557,6 +3616,14 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             row = head + (" …" if not tail else f" …{tail} (trend cut)")
         if len(row) <= max_cols:
             groups.append([row, [row]])
+            continue
+        if max_cols < NARROW_COLS:
+            # Narrow pane: one row per reading, shortened at a clause boundary,
+            # instead of wrapping long rows into several. Wrapping spends rows
+            # on detail and still left SPEED/UPLOAD cut on the 80x24 pane
+            # (2026-12-13 03:52Z); a shortened row keeps its head and its age.
+            short = _one_row(row, max_cols)
+            groups.append([row, [short]])
             continue
         indent = " " * (len(row) - len(row.lstrip()) or 2)
         wrapped = textwrap.wrap(row, width=max_cols, subsequent_indent=indent,
@@ -3622,13 +3689,48 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # Then the ranked detail (_CUT_RANK), group by group, each section whole
     # (its row and wrapped continuations): a cut never leaves a band, a unit or
     # a sparkline behind.
+    # Rows a narrow pane keeps before any ranked detail: the charter's answers
+    # (how fast, is the Wi-Fi healthy) and the contact lines. On 2026-12-13
+    # 05:00Z the 80x24 pane still cut SPEED, UPLOAD and the whole WI-FI block
+    # by rank even though every row was one row after the narrow shortening.
+    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE")
     cut = []
+    # A heading whose section was cut anyway, and an outage episode's
+    # continuation rows, are pure overhead: on 2026-12-13 05:00Z the 80x24 pane
+    # kept "ROUTER AND LOCAL LINK (ping, average of 5)" with no router row under
+    # it, and two 3-row DOWN episodes held 6 rows. Drop headings first, then
+    # shorten each outage episode to its first row at a clause boundary.
+    headings = ("  ROUTER AND LOCAL LINK", "  INTERNET (secure web pages")
+    while rows_left() > max_rows:
+        src = drop(lambda r: r.startswith(headings))
+        if src is not None:
+            cut.append(src)
+            continue
+        i = next((i for i, (s, w) in enumerate(groups)
+                  if s.startswith("  DOWN ") and len(w) > 1), None)
+        if i is None:
+            break
+        s, w = groups[i]
+        groups[i] = [s, [_one_row(w[0], max_cols)]]
+    if max_cols < NARROW_COLS:
+        # A narrow pane ranks the how-is-it-now readings over the trend
+        # commentary: on 2026-12-13 05:11Z USUAL, SPIKES, SLOW SINCE, WHERE
+        # TIME GOES and TUNNEL TRANSFER filled rows while SPEED and UPLOAD
+        # were the next thing the backward fallback ate.
+        for prefix in ("  USUAL", "  SPIKES", "  SLOW SINCE", "  WHERE TIME GOES",
+                       "  TUNNEL TRANSFER"):
+            while rows_left() > max_rows:
+                src = drop(lambda r, p=prefix: r.startswith(p))
+                if src is None:
+                    break
+                cut.append(src)
     for prefixes in _CUT_RANK:
         if rows_left() <= max_rows:
             break
         for prefix in prefixes:
             while rows_left() > max_rows:
-                src = drop(lambda r, p=prefix: r.startswith(p))
+                src = drop(lambda r, p=prefix: r.startswith(p)
+                           and not (max_cols < NARROW_COLS and r.startswith(narrow_spare)))
                 if src is None:
                     break
                 cut.append(src)
@@ -3665,26 +3767,31 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             break
         cut.append(groups[i][0])
         groups = groups[:i] + groups[i + 1:]
-    if cut:
-        # Cut labels contain spaces ("UPLINK RATE"); build the note from
-        # comma-joined tokens so wrapping never splits a label mid-name.
-        def _cut_note():
-            labels = ", ".join(_cut_label(r) for r in cut)
-            tokens = ["  ... %d line(s) cut to fit the pane:" % len(cut)]
-            tokens += [t for t in (p.strip() for p in labels.split(",")) if t]
-            # Live 2026-12-13 03:52Z on the 80-col pane: the note was
-            # truncated at max_cols (note[:max_cols]), silently losing its
-            # tail. Wrap token-by-token instead; every cut name stays visible.
-            lines, cur = [], tokens[0]
-            for tok in tokens[1:]:
-                piece = tok if cur.endswith(":") else ", " + tok
-                if len(cur) + len(piece) <= max_cols:
-                    cur += piece
-                else:
-                    lines.append(cur)
-                    cur = "    " + tok
+    def _note_rows():
+        # The note must not cost more rows than it explains: a narrow pane
+        # that cut 24 readings spent 4 of 23 rows naming them (2026-12-13
+        # 05:00Z). Names fill whole lines up to a cap; the rest is one
+        # "and N more", so a name is never split and the count stays exact.
+        labels = [_cut_label(r) for r in cut]
+        head = "  ... %d line(s) cut to fit the pane:" % len(cut)
+        max_note = 2 if max_cols < NARROW_COLS else 4
+        lines, cur, i = [], head, 0
+        while i < len(labels):
+            piece = (" " if cur == head else "" if not cur.strip() else ", ") + labels[i]
+            rest = len(labels) - i - 1
+            more = " and %d more" % rest if rest else ""
+            if len(cur) + len(piece) + len(more) <= max_cols and len(lines) < max_note:
+                cur += piece
+                i += 1
+                continue
+            if len(lines) == max_note - 1:
+                cur += " and %d more" % (len(labels) - i) if i < len(labels) else ""
+                break
             lines.append(cur)
-            return lines
+            cur = "    "
+        lines.append(cur)
+        return lines
+    if cut:
         # The note takes one or more rows, so that many more must go: the
         # ranks and the fallback above stopped at exactly max_rows, and a
         # bare insert pushed the last row -- the closing note, or the note
@@ -3699,16 +3806,18 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
                  "  WI-FI ", "  EXIT NODE", "  note: "))
         def _drop_for_note():
-            for prefixes in _CUT_RANK:
-                for prefix in prefixes:
-                    src = drop(lambda r, p=prefix: r.startswith(p))
-                    if src is not None:
-                        return src
-            src = drop(lambda r: not spare(r) and not r.startswith(" " * 16))
+            # Anything already cuttable comes before the ranked sections: on
+            # 2026-12-13 05:00Z making room for the note cut a second ROUTER
+            # row (its label repeated in the note) while DEVICE PING, VPN and
+            # sing-box LOG stayed below.
+            prefixes = tuple(p for group in _CUT_RANK for p in group)
+            src = drop(lambda r: r.startswith(prefixes) and not spare(r))
+            if src is None:
+                src = drop(lambda r: not spare(r) and not r.startswith(" " * 16))
             if src is None:
                 src = drop(lambda r: not spare(r))
             return src
-        while rows_left() + len(_cut_note()) > max_rows and len(groups) > 4:
+        while rows_left() + len(_note_rows()) > max_rows and len(groups) > 4:
             src = _drop_for_note()
             if src is None:
                 break
@@ -3716,7 +3825,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # Before the closing note, not before the last group.
         at = next((i for i in range(len(groups) - 1, 0, -1)
                    if groups[i][0] == "" and i + 1 < len(groups)), len(groups) - 1)
-        groups.insert(at, [_cut_note()[0], _cut_note()])
+        note = _note_rows()
+        groups.insert(at, [note[0], note])
     # Collapse consecutive blanks; no content lost, no note needed.
     collapsed = []
     for r in flat():
