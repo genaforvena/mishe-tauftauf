@@ -708,6 +708,11 @@ prior, priors, cameras, audio, phones)`. The list must fit the pane width whole;
 2026-12-12 it read `... audio, outages` at 102 columns, so the pane clipped it mid-list and a
 reader never saw the end of it. A test pins the full list and its width.
 
+The `night prior` verdict row is now reserved above that cut: its first
+wrapped row (the verdict and the darkest/quietest hour) is kept after the
+vantages, and only its window-mean/scope tail can fall to the named cut. It
+stays in the cut list above because that tail is still cuttable.
+
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
 names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts),
