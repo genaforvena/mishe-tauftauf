@@ -93,10 +93,14 @@ RED, and the GREEN line names it, for example `role=health wake=... by trip
 slice, so the wake writes no outcome row at all. The window is the select's own
 bound (its stamped ceiling, else the site horizon) plus 120 s of grace and 600 s
 of kill-observation slack; a trip outside it is never borrowed, so a select
-opened after the trip is still an unexplained death. A select the trip does not
-explain keeps the previous RED line, which appends the trip as
-`(killed by containment trip at ...: <reason>)` when one applies. A missing,
-unreadable or malformed trip record is skipped, never guessed.
+opened after the trip is still an unexplained death. This matching belongs to
+the signal alone: `mishe engine router unexplained` reads no trip and lists
+those selects like any other (2026-12-13: four listed, all explained by the
+02:05:21Z trip), and an explanation lasts only while the select stays in the
+ledger tail. A select the trip does not explain keeps the previous RED line,
+which appends the trip as `(killed by containment trip at ...: <reason>)` when
+one applies. A missing, unreadable or malformed trip record is skipped, never
+guessed.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
