@@ -21,7 +21,11 @@ The built-in signals are easy to misread from their names alone:
   written by the wake before it does anything else, so repeated key clashes show as wasted slots rather than only as an
   aged record. The record's own age is the `dispatch` signal's finding; this one counts the peers' lost starts. UNKNOWN when the log cannot be read.
 - `ci` is the GitHub Actions result for the remote commit: pass is GREEN, fail is RED with its cause. While the newest run is still pending, the
-  newest finished run decides; if no run has finished yet, the standing result stays.
+  newest finished run decides; if no run has finished yet, the standing result stays. A run a newer
+  push cancelled carries no verdict — the workflow cancels the run it supersedes (one run per ref,
+  since 2026-12-13) — so `cancelled` reads as pending, never as a failure or a pass: a commit whose
+  runs are all cancelled reads pending, a cancelled row beside a real pass does not block it, and
+  beside a real failure it still fails.
 - `tape-lock` is RED only when the plant-wide tape lock (`.seed.lock`) cannot be taken across every attempt in one check. A lock held briefly by a
   writer is GREEN.
 - `delivery-requests` is RED while a delivery admission (the record that lets one exact delivery request run, held by the process doing it, and

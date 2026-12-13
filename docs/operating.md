@@ -215,7 +215,10 @@ boot-guard hold survive both and resume only through `hold off`.
   verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure
   reason of its earlier call, because only a re-run with the missing evidence
-  settles it. Such a record is re-runnable: `review()` re-runs it, and
+  settles it. For `inconclusive` records whose error names a spent provider
+  window, the detail also counts them and names the earliest reset still ahead
+  (since 2026-12-13: 105 of 158 carried the claude weekly limit; a past reset
+  is not reported). Such a record is re-runnable: `review()` re-runs it, and
   `merge_review` adopts a later verdict only when it ranks no lower, so a
   re-run cannot erase a clear verdict or a finding. The line splits that debt
   by whether a re-run can rebuild the reviewed trees: it tests that the record

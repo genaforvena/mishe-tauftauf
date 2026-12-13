@@ -59,6 +59,17 @@ novice's only route said 1 while the other 14 roles said 3, and the novice wake 
 cap, not a reservation: set the shared key's cap for the whole site and give a role
 its own limit only when that role alone must be held back.
 `mishe engine router running` shows the candidates with a wake still running, against their cap.
+An open selection (a `select` with no matching `outcome` or `fallback`) counts
+towards the cap until it ages out. Since 2026-12-13 each `select` is stamped
+with its own ceiling — the smaller of the candidate's `hard_timeout_s` and the
+site horizon — and expires at that ceiling plus 120 s of settling grace, so a
+wake that died with no outcome row holds its candidate only until its own cap
+would have cut it, not for the full site horizon. A legacy `select` with no
+stamp expires at the site horizon (plus the same grace). Measured 2026-12-13
+over the full ledger: 12 of 436 blocker wakes never close, and per-ceiling
+expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials
+are wakes genuinely still running; no recorded attempt exceeded its
+ceiling + 120 s (0 of 8423).
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
