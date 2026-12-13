@@ -50,3 +50,20 @@ def event_type(event: dict) -> str:
 def is_item_event(event: dict) -> bool:
     """True for an ``item.*`` event; the caller checks the item kind."""
     return event_type(event).startswith("item.")
+
+
+def error_message(event: dict) -> str | None:
+    """The provider text of an ``error``/``turn.failed`` event, or None for any other event.
+
+    The CLI reports a refusal in two shapes (measured 2026-12-13): a top-level
+    ``error`` event carrying ``message``, and ``turn.failed`` carrying
+    ``error: {message}``. Both are external protocol text, so the shape read
+    lives here; the caller decides what the text means.
+    """
+    if event_type(event) not in ("error", "turn.failed"):
+        return None
+    error = event.get("error")
+    text = error.get("message") if isinstance(error, dict) else error
+    if not isinstance(text, str) or not text:
+        text = event.get("message")
+    return text if isinstance(text, str) and text else None

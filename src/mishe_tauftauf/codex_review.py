@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 
+from . import codex_text
 from .router_text import decode_events
 
 INITIALIZATION_NOTICE = 'Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.'
@@ -112,7 +113,14 @@ def _invoke(argv, encoded, timeout):
                 remaining=deadline-time.monotonic()
                 if remaining<=0:raise subprocess.TimeoutExpired(argv,timeout)
                 code=proc.wait(timeout=remaining)
-                if code:raise ValueError('Codex CLI failed with exit '+str(code))
+                if code:
+                    # The CLI explains a refusal on either channel (weekly limit,
+                    # model unavailable, bad flag). The bare exit code made a
+                    # refused turn look like a crash in review-backlog; name the
+                    # last line of whichever stream carries the reason.
+                    detail=codex_text.tail_lines(bytes(stderr) or bytes(stdout), cut=False)
+                    tail=(detail[-1] if detail else '')[:400]
+                    raise ValueError('Codex CLI failed with exit '+str(code)+((': '+tail) if tail else ''))
             return bytes(stdout),bytes(stderr)
         finally:
             if proc.poll() is None:proc.kill()
@@ -227,7 +235,15 @@ def review(request, probe_path=None, timeout=180, cli='codex', instruction_text=
             event=json.loads(line)
             if event.get('type')=='turn.started':turn_started=True
             if event.get('type')=='turn.completed':turn_completed=True
-            if event.get('type') in {'error','turn.failed'}:raise ValueError('CLI reported an error')
+            if event.get('type') in {'error','turn.failed'}:
+                # The CLI's refusal text is the only evidence of why (measured
+                # 2026-12-13: "You've hit your usage limit ... try again at 5:15
+                # AM" arrived as a turn.failed event, and the bare "CLI reported
+                # an error" left review-backlog unable to tell a spent window
+                # from a broken CLI). The event shape is read at the codex_text
+                # boundary, like every other field of this stream.
+                message=codex_text.error_message(event)
+                raise ValueError('CLI reported an error'+((': '+message[:300]) if message else ''))
             if event.get('type') in {'item.started','item.updated','item.completed'}:
                 item=event.get('item',{})
                 # The verified disabled-host probe emits this exact notice before the model turn.

@@ -281,3 +281,39 @@ def test_worker_failure_names_the_stderr_tail(tmp_path):
         _worker([sys.executable,str(script)],b'',10)
     assert caught.value.returncode==3
     assert 'provider unavailable: quota exhausted' in str(caught.value)
+
+
+def test_cli_exit_names_the_stderr_tail():
+    # Measured 2026-12-13: review-backlog reported only "Codex CLI failed with
+    # exit 1" for release 26a10b429e6a, so a refused turn (spent weekly limit,
+    # unknown model) was indistinguishable from a crash. The CLI's own message
+    # must ride in the failure, bounded and on one line.
+    import subprocess,sys
+    script="import sys; sys.stderr.write('model gpt-x is not available\\n'); sys.exit(1)"
+    with pytest.raises(ValueError) as caught:
+        codex_review._invoke([sys.executable,'-c',script],b'',20)
+    message=str(caught.value)
+    assert message.startswith('Codex CLI failed with exit 1')
+    assert 'model gpt-x is not available' in message
+
+
+def test_cli_exit_falls_back_to_stdout_and_stays_bounded():
+    import subprocess,sys
+    script="import sys; sys.stdout.write('error: weekly limit reached'); sys.exit(2)"
+    with pytest.raises(ValueError) as caught:
+        codex_review._invoke([sys.executable,'-c',script],b'',20)
+    message=str(caught.value)
+    assert 'weekly limit reached' in message and len(message)<600
+
+
+def test_turn_failure_names_the_provider_message(tmp_path):
+    # Measured 2026-12-13 against the installed CLI: a spent usage window emits
+    # {"type":"error",...} then {"type":"turn.failed","error":{"message":...}}.
+    # The failure must carry that text, not just "CLI reported an error".
+    import json
+    cli,probe=fake_probe(tmp_path)
+    refusal=json.dumps({'type':'turn.failed','error':{'message':"You've hit your usage limit. try again at 5:15 AM."}}).encode()
+    with patch.object(codex_review,'_invoke',return_value=(b'{"type":"turn.started"}\n'+refusal,b'')):
+        result=codex_review.review(request(),probe_path=probe,cli=str(cli))
+    reason=result['results'][0]['reason']
+    assert "hit your usage limit" in reason and '5:15 AM' in reason
