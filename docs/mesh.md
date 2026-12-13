@@ -372,6 +372,10 @@ wake.
   On a fresh site with no wakes yet it says so plainly instead of failing. The entries come
   from `SITE_HOME/decision-log/wake-gate.jsonl`, joined per wake by key. For captured engine
   output, use the `wakes` window or `pane-logs/ROLE.log` when that operator log exists.
+  A read of the role's mail is logged separately in `decision-log/wake-mail.jsonl` as a
+  `mail-read` row (state `returned` or `failed`, with elapsed and CPU time), so a wake that
+  failed while reading mail shows there even before it has a start row; `mishe history`
+  reads only the wake-gate ledger and does not show those rows.
 - **`chat` window.** Tails the last hundred lines of the site's `chat.log` and follows new
   messages. To read older chat, open `SITE_HOME/chat.log` in a pager and move back through the
   file. `mishe feed` validates and prints the entire canonical tape; it is useful for a complete
