@@ -85,6 +85,17 @@ outcome ends the wake without explaining a run past its ceiling, but it is read 
 the outcome itself. The `engine-unexplained-selects` signal carries that list
 continuously: RED while any such select is in the newest 2,000 ledger rows,
 GREEN when none is, UNKNOWN when the ledger or routes cannot be read.
+When a host containment trip on record (`/var/lib/mishe-containment/tripped`,
+or an archived `tripped-*.json`) happened while a reported select's attempt
+could still have been running, the RED line names it after that select, for
+example `(killed by containment trip at 2026-12-13T02:05:21Z: host filesystem
+probe unavailable)`. The trip stops the plant and kills every wake in the slice,
+so the wake writes no outcome row at all. The window is the select's own bound
+(its stamped ceiling, else the site horizon) plus 120 s of grace and 600 s of
+kill-observation slack; a trip outside it is never borrowed. The annotation is
+evidence for whoever disposes the signal and never changes the exit code: the
+dispatch effect is still unknown. A missing, unreadable or malformed trip
+record is skipped, never guessed.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
