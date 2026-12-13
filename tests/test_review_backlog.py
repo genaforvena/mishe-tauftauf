@@ -232,3 +232,31 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
     assert code == 2
     assert any('re-runnable, capped re-run scheduled by work poll: 1 release(s)' in line for line in lines), lines
     assert any('evidence debt, verdict final: 1 release(s)' in line for line in lines), lines
+
+
+def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
+    """The dominant cause is a line of the detail, not a lookup in each record's error.
+
+    Measured 2026-12-13: 158 inconclusive records, 105 of them refused by the
+    claude weekly limit; the detail named only the count. The reset is the
+    provider's own sentence, read by the same boundary the ladder uses.
+    """
+    for i, error in enumerate(("patch reader failed: stdout tail \"You've hit your weekly limit · resets Dec 16, 3am (UTC)\"",
+                               "patch reader failed: stdout tail \"You've hit your weekly limit · resets Dec 17, 4am (UTC)\"",
+                               "reviewed tree is missing: /nowhere")):
+        name = f'{SHA}-{i}.json'
+        record(tmp_path, pending=False, error=error, name=name)
+        path = tmp_path / 'work' / 'releases' / name
+        body = json.loads(path.read_text())
+        body['review_state'] = 'inconclusive'
+        path.write_text(json.dumps(body))
+    # A date already past is advanced to the next year by the provider boundary,
+    # so a far-future clock still names a future reset: the line never claims a
+    # reset that has already passed.
+    code, lines = backlog.evaluate(tmp_path, 1800000000.0)  # 2027-01-15
+    assert code == 2
+    assert any('earliest reset 2027-12-16 03:00:00Z' in line for line in lines), lines
+    code, lines = backlog.evaluate(tmp_path, 1797000000.0)  # 2026-12-11
+    assert code == 2
+    assert any('2 release(s) name a spent provider window; earliest reset 2026-12-16 03:00:00Z' in line
+               for line in lines), lines

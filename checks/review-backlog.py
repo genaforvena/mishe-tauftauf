@@ -48,7 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf.claude_error_text import is_payment_error  # noqa: E402
+from mishe_tauftauf.claude_error_text import is_payment_error, reset_at  # noqa: E402
 
 RECORDS = Path("work/releases")
 GRACE_S = 1800.0  # a rung this far past due that never advanced is lost
@@ -125,6 +125,23 @@ def _when(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
 
 
+def _quota_window(records: list[dict], now: float) -> tuple[int, float | None]:
+    """How many records name a spent provider window, and the earliest reset still ahead.
+
+    An inconclusive record's error is where the provider's refusal survived:
+    measured 2026-12-13, 105 of 158 carried the claude weekly limit with "resets
+    Dec 16, 3am (UTC)". The reset is read by ``reset_at`` (the same boundary the
+    review ladder uses), never re-parsed here, and a past or unreadable reset is
+    not reported: a window already open is not a reason to wait.
+    """
+    text = [str(r.get("review_error") or "") for r in records]
+    named = [when for when in (reset_at({"result": t}, now=now) for t in text) if when is not None]
+    named = [when for when in named if when > now]
+    count = sum(1 for t in text if any(m in t.lower() for m in
+                                       ("usage limit", "weekly limit", "rate limit", "quota")))
+    return count, (min(named) if named else None)
+
+
 def _reason(record: dict) -> str:
     """The failure sentence, not the traceback that precedes it."""
     # No recorded error is normal for a review still in flight right after delivery; say so
@@ -179,6 +196,14 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if inconclusive:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in inconclusive[:8])
         lines.append(f"reviewer returned no clear verdict ({len(inconclusive)} release(s), missing evidence): {shas}")
+        # Why most of these cannot settle: the provider window is spent. The
+        # reset is the date a reader would otherwise look up in the error text
+        # of each record.
+        windowed, reset = _quota_window(inconclusive, now)
+        if windowed:
+            lines.append(f"{windowed} release(s) name a spent provider window"
+                         + (f"; earliest reset {_when(reset)}" if reset is not None else
+                            "; no future reset named, so a re-run may meet the same refusal"))
         # An inconclusive verdict can only be settled by a re-run with the
         # missing evidence, and that needs the reviewed trees. Split the debt by
         # whether Git can still rebuild them: a verdict whose commits are gone
