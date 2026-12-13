@@ -2488,6 +2488,38 @@ def test_audio_line_dropped_only_tail_says_no_analysed_audio(tmp_path):
     assert "no analysed audio in tail" in line
     assert "last analysed" not in line
 
+def test_audio_line_no_speech_names_sparse_analysed_gap_with_dropped(tmp_path):
+    # Live 2026-12-13 05:58Z: "no speech in last 83 min" spanned analysed gaps
+    # of 1351 s filled with 192 dropped segments, while rows ran every ~7 s.
+    # The span reads as continuous checking unless the worst interior gap and
+    # its dropped count are named.
+    t = NOW.timestamp()
+    rows = [{"t": t - 5000, "room": "livingroom", "status": "NO_SPEECH"},
+            {"t": t - 4900, "room": "livingroom", "status": "NO_SPEECH"},
+            {"t": t - 4000, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 3900, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 3800, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 3600, "room": "livingroom", "status": "NO_SPEECH"},
+            {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "analysed gap up to 21 min inside that span (3 dropped segments)" in line
+
+
+def test_audio_line_dense_analysed_and_listener_pause_stay_silent(tmp_path):
+    t = NOW.timestamp()
+    dense = [{"t": t - 30 - 7 * i, "room": "livingroom", "status": "NO_SPEECH"} for i in range(5)]
+    line = mt.audio_room_line(_audio_site(tmp_path / "dense", dense), NOW)
+    assert "analysed gap" not in line
+    # A long analysed gap with no dropped rows inside is a listener pause,
+    # already covered by the row-spacing clause -- not a dropped-gate gap.
+    pause = [{"t": t - 5000, "room": "livingroom", "status": "NO_SPEECH"},
+             {"t": t - 4900, "room": "livingroom", "status": "NO_SPEECH"},
+             {"t": t - 100, "room": "livingroom", "status": "NO_SPEECH"},
+             {"t": t - 93, "room": "livingroom", "status": "NO_SPEECH"},
+             {"t": t - 5, "room": "livingroom", "status": "NO_SPEECH"}]
+    line = mt.audio_room_line(_audio_site(tmp_path / "pause", pause), NOW)
+    assert "analysed gap" not in line
+
 def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
     t = NOW.timestamp()
     site = _audio_site(tmp_path, [{"t": t - 900, "room": "livingroom", "status": "NO_SPEECH"}])

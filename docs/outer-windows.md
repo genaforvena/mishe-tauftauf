@@ -950,6 +950,12 @@ A `SILENT_OR_DROPPED` row was never transcribed, so when the newest row is one
 the line adds `newest segment dropped as silence; last analysed Y ago` (or
 `no analysed audio in tail` when the tail is all dropped) and bounds
 `no speech in last X` by the oldest analysed row, not any listener row.
+Inside that span the analysed rows can still be sparse — a long stretch where
+the energy gate dropped every segment — so when the worst gap between two
+analysed rows exceeds three minutes and dropped segments fill it, the line
+adds `analysed gap up to Z inside that span (N dropped segments)`. A long
+gap with no dropped rows inside is a listener pause, not a gate gap, and is
+not named here.
 It also prints a seven-day wake-word hint count,
 `wake-word hints N in 7d, newest Y ago`: a hint is the listener hearing the wake
 word, and the age is that of the newest one, so "heard yesterday" cannot read as

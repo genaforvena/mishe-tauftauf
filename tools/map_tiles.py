@@ -2730,6 +2730,8 @@ def audio_room_line(site, now):
     newest_analysed = oldest_analysed = None
     newest_status = None
     stamps = []
+    analysed_stamps = []
+    dropped_stamps = []
 
     for line in lines:
         try:
@@ -2748,10 +2750,13 @@ def audio_room_line(site, now):
             oldest = t
         stamps.append(t)
         if row.get("status") not in ("SILENT_OR_DROPPED", "UNKNOWN"):
+            analysed_stamps.append(t)
             if newest_analysed is None or t > newest_analysed:
                 newest_analysed = t
             if oldest_analysed is None or t < oldest_analysed:
                 oldest_analysed = t
+        elif row.get("status") == "SILENT_OR_DROPPED":
+            dropped_stamps.append(t)
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
     age = None if newest is None else now.timestamp() - newest
@@ -2782,10 +2787,21 @@ def audio_room_line(site, now):
         else:
             dropped = "; newest segment dropped as silence; last analysed %s ago" % _age_text(
                 max(0.0, now.timestamp() - newest_analysed))
+    sparse = ""
+    if speech is None and len(analysed_stamps) >= 2:
+        ordered = sorted(analysed_stamps)
+        worst_gap = worst_dropped = 0
+        for a, b in zip(ordered, ordered[1:]):
+            n_dropped = sum(1 for d in dropped_stamps if a < d < b)
+            if n_dropped and b - a > worst_gap:
+                worst_gap, worst_dropped = b - a, n_dropped
+        if worst_gap > 180:
+            sparse = "; analysed gap up to %s inside that span (%d dropped segments)" % (
+                _age_text(worst_gap), worst_dropped)
     if speech is None:
         since = oldest_analysed if newest_status == "SILENT_OR_DROPPED" and oldest_analysed is not None else oldest
-        return "audio livingroom: no speech in last %s; listener row %s old%s%s%s" % (
-            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, rhythm)
+        return "audio livingroom: no speech in last %s; listener row %s old%s%s%s%s" % (
+            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, sparse, rhythm)
     return "audio livingroom: speech %s ago; listener row %s old%s%s%s (not a person claim)" % (
         _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, dropped, rhythm)
 
