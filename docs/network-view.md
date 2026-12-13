@@ -652,8 +652,9 @@ also refreshes the cached line; a failed one keeps the older number.
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
   and the note off the pane.
 - The actual pane size is honoured (`shutil.get_terminal_size`, floored at 40 columns and
-  8 rows): the live `plants:network` pane is 80x24, and fitting 192x41 scrolled the header
-  and the verdict off the top. Below 120 columns every row is kept to **one row**,
+  8 rows, capped at 41 rows and 192 columns): the size follows the attached tmux client, so it
+  is read at each draw rather than assumed. It was 80x24 on 2026-12-12, when fitting 192x41
+  scrolled the header and the verdict off the top, and 192x53 on 2026-12-13. Below 120 columns every row is kept to **one row**,
   shortened and marked `…`, instead of wrapping into two to five rows. Wrapping, not
   the ranked cut, was what still left SPEED and UPLOAD off the pane on 2026-12-13
   03:52Z. The shortening keeps the label and the first value with its unit
