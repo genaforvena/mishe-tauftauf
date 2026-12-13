@@ -124,6 +124,55 @@ fn emit(rows: &[(String, i64)]) -> Result<(), ExitCode> {
     stdout.flush().map_err(|_| ExitCode::from(3))
 }
 
+/// Line separating bodies in `stat-batch` input. A kernel `cpu.stat` line is
+/// `name value` (two tokens), so this single-token line never occurs inside a
+/// body the kernel writes; a body containing it as data splits there instead.
+const BODY_SEPARATOR: &str = "--mishe-body--";
+
+/// Split framed input into bodies on the separator line.
+fn split_bodies(text: &str) -> Vec<String> {
+    let mut bodies = Vec::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        if line == BODY_SEPARATOR {
+            bodies.push(std::mem::take(&mut current));
+        } else {
+            current.push_str(line);
+            current.push('\n');
+        }
+    }
+    bodies.push(current);
+    bodies
+}
+
+/// Decode every framed body; a body that faults (absent/non-decimal counter)
+/// yields `None` for that body only, never poisoning its siblings, so a unit
+/// that died mid-listing is dropped while the rest still attribute.
+fn stat_batch(text: &str, names: &[&str]) -> Vec<Option<Vec<(String, i64)>>> {
+    split_bodies(text)
+        .iter()
+        .map(|body| stat_fields(body, names))
+        .collect()
+}
+
+fn emit_batch(results: &[Option<Vec<(String, i64)>>]) -> Result<(), ExitCode> {
+    let mut stdout = io::stdout().lock();
+    for (index, result) in results.iter().enumerate() {
+        match result {
+            Some(rows) => {
+                writeln!(stdout, "body\t{index}").map_err(|_| ExitCode::from(3))?;
+                for (name, value) in rows {
+                    writeln!(stdout, "{name}\t{value}").map_err(|_| ExitCode::from(3))?;
+                }
+            }
+            None => {
+                writeln!(stdout, "body\t{index}\tfault").map_err(|_| ExitCode::from(3))?;
+            }
+        }
+    }
+    stdout.flush().map_err(|_| ExitCode::from(3))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rows: Vec<(String, i64)> = match args.first().map(String::as_str) {
@@ -137,6 +186,18 @@ fn main() -> ExitCode {
                 Some(rows) => rows,
                 None => return ExitCode::from(2),
             }
+        }
+        Some("stat-batch") if args.len() >= 2 => {
+            let text = match read_stdin() {
+                Ok(text) => text,
+                Err(code) => return code,
+            };
+            let names: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+            let results = stat_batch(&text, &names);
+            return match emit_batch(&results) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(code) => code,
+            };
         }
         Some("max-period") if args.len() == 1 => {
             let text = match read_stdin() {
@@ -204,5 +265,18 @@ mod tests {
         assert_eq!(max_period("max 0\n"), None);
         assert_eq!(max_period("max -1\n"), None);
         assert_eq!(max_period(""), None);
+    }
+
+    #[test]
+    fn stat_batch_isolates_a_faulty_body_from_its_siblings() {
+        use super::{stat_batch, BODY_SEPARATOR};
+        let framed = format!(
+            "usage_usec 7\n{BODY_SEPARATOR}\nuser_usec 1\n{BODY_SEPARATOR}\nusage_usec 9\n"
+        );
+        let results = stat_batch(&framed, &["usage_usec"]);
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0], Some(vec![("usage_usec".to_owned(), 7)]));
+        assert_eq!(results[1], None);
+        assert_eq!(results[2], Some(vec![("usage_usec".to_owned(), 9)]));
     }
 }

@@ -16,16 +16,21 @@ several cores of slice load an unbracketed root sampled first would systematical
 disagree with the unit sum by the CPU burned during the listing (measured 2026-12-13:
 live paired trials, mean |gap| 4.6% unbracketed vs 0.9% bracketed).
 
-The listing reads each unit in a bounded thread pool (``LISTING_WORKERS``): every unit
-read spawns the decoder binary, so a sequential listing of ~70 units took ~80-170ms and
-the window a short-lived unit can be born and die inside grew with it. 2026-12-13
-interleaved trials at SUB_WINDOWS=5: sequential median |gap| 1.0%, pooled median 0.4%,
-and 0/8 drift pooled against 1/8 sequential.
+The listing decodes every unit body in one decoder invocation
+(``parse_cpu_stat_batch``): each per-body decode spawns the binary (~1 ms), so
+per-body calls made a sequential listing of ~70 units take ~80 ms and a pooled
+one ~44 ms (2026-12-13 interleaved trials: pooled median |gap| 0.84% 0/6 drift
+vs sequential 1.03% 1/6 drift). Bodies are read first, then decoded together,
+so the listing is file reads plus one spawn; an older binary without the
+batch verb falls back to per-body calls.
 
 The window is accumulated over ``SUB_WINDOWS`` bracketed sub-windows (2026-12-13 live
-paired trials: current 2-snapshot drifted 2/8 and 1/4 with gaps to 38%; 5 sub-windows
-gave |gap| 1.0-1.6%, 10 sub-windows 0/8 drift). Short-lived producers born and dead
-inside a full 1 s window escape both snapshots; sub-windows catch them while alive.
+paired trials: 2-snapshot drifted with gaps to 38%; sub-window-only drifted
+3/5 on pin c17ffdbcb; batched listings at 5 sub-windows still drifted 2/8,
+all with exited units — the seen-then-died tail, gaps 5-10% — while batched
+at 10 and 20 sub-windows drifted 0/6 each). Short-lived producers born and
+dead inside a sub-window escape both its snapshots; more, shorter
+sub-windows catch them while alive.
 
 Observation only. It reads snapshots across ``sample_seconds`` and changes nothing.
 """
@@ -33,10 +38,9 @@ from __future__ import annotations
 
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .cpu_stat_text import is_unit_entry, parse_cpu_stat, read_cpu_stat_file
+from .cpu_stat_text import is_unit_entry, parse_cpu_stat, parse_cpu_stat_batch, read_cpu_stat_file
 from .slice_throttle import default_cgroup_root
 
 SLICE = "mishe-plants.slice"
@@ -44,10 +48,7 @@ SENSE_ID = "sense.proc.unit-cpu"
 RECONCILE_TOLERANCE = 0.05
 TOP_UNITS = 8
 SAMPLE_SECONDS = 1.0
-SUB_WINDOWS = 5
-# Each unit read spawns the decoder binary; the listing is I/O plus process
-# startup, so a bounded pool shortens the window a short-lived unit can hide in.
-LISTING_WORKERS = 8
+SUB_WINDOWS = 10
 
 def _usage(path: Path) -> int | None:
     counters = parse_cpu_stat(read_cpu_stat_file(path / "cpu.stat"), ("usage_usec",))
@@ -68,9 +69,11 @@ def _snapshot(slice_path: Path) -> tuple[int, dict[str, int]] | None:
                  if is_unit_entry(name) and (slice_path / name).is_dir()]
     except OSError:
         return None
-    with ThreadPoolExecutor(max_workers=LISTING_WORKERS) as pool:
-        usages = list(pool.map(lambda name: _usage(slice_path / name), names))
-    units = {name: usage for name, usage in zip(names, usages) if usage is not None}
+    bodies = [read_cpu_stat_file(slice_path / name / "cpu.stat") for name in names]
+    usages = parse_cpu_stat_batch(bodies, ("usage_usec",))
+    units = {name: decoded["usage_usec"]
+             for name, decoded in zip(names, usages)
+             if decoded is not None and "usage_usec" in decoded}
     root_second = _usage(slice_path)
     if root_second is None:
         return None

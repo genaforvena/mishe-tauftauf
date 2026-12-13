@@ -157,27 +157,31 @@ def test_snapshot_brackets_the_root_read(tmp_path: Path) -> None:
 
 
 def test_snapshot_reads_every_unit_and_drops_only_unreadable_ones(tmp_path: Path) -> None:
-    # The listing is pooled, so the result must not depend on worker order or size:
-    # every direct unit is read exactly once and a unit whose cpu.stat is unreadable
-    # is dropped from the dict rather than silently counted as zero.
+    # The listing decodes bodies in one batch call: every direct unit is read
+    # exactly once, non-units never, and a unit whose cpu.stat is missing or
+    # faulting is dropped rather than silently counted as zero.
     slice_path = tmp_path / unit_cpu.SLICE
     _write_cpu(slice_path, 1_000)
     names = [f"unit-{index}.service" for index in range(12)] + ["z.scope"]
     for index, name in enumerate(names):
         _write_cpu(slice_path / name, 100 + index)
     (slice_path / "broken.service").mkdir()
+    (slice_path / "faulty.service").mkdir()
+    (slice_path / "faulty.service" / "cpu.stat").write_text(
+        "usage_usec nope\n", encoding="utf-8")
     (slice_path / "not-a-unit").mkdir()
-    calls: list[str] = []
-    real_usage = unit_cpu._usage
+    reads: list[str] = []
+    real_read = unit_cpu.read_cpu_stat_file
 
-    def counting_usage(path: Path) -> int | None:
-        if path != slice_path:
-            calls.append(path.name)
-        return real_usage(path)
+    def counting_read(path: Path) -> str | None:
+        if path.parent.parent == slice_path:
+            reads.append(path.parent.name)
+        return real_read(path)
 
-    with patch("mishe_tauftauf.unit_cpu._usage", counting_usage):
+    with patch("mishe_tauftauf.unit_cpu.read_cpu_stat_file", counting_read):
         snapshot = unit_cpu._snapshot(slice_path)
     assert snapshot is not None
     _, units = snapshot
     assert units == {name: 100 + index for index, name in enumerate(names)}
-    assert sorted(calls) == sorted([*names, "broken.service"]), "each unit read once, non-units never"
+    assert sorted(reads) == sorted([*names, "broken.service", "faulty.service"]), \
+        "each unit read once, non-units never"

@@ -59,6 +59,26 @@ def parse_cpu_stat(text: str | None, counters: tuple[str, ...] = COUNTERS) -> di
     except cgroup_counters.CgroupCountersUnknown:
         return None
 
+def parse_cpu_stat_batch(texts: list[str | None],
+                         counters: tuple[str, ...] = COUNTERS) -> list[dict[str, int] | None]:
+    """Counters for many bodies; one entry per input, ``None`` per fault.
+
+    One binary invocation when the installed binary supports ``stat-batch``;
+    an older binary (``BatchUnsupported``) falls back to one ``stat`` call per
+    body, so new Python against an old binary degrades to the pooled listing,
+    never to the Python reference in a delivered plant. With no binary at all
+    the reference decoder answers per body, matching :func:`parse_cpu_stat`.
+    A configured-but-failing binary maps every entry to ``None`` (UNKNOWN).
+    """
+    try:
+        return cgroup_counters.parse_cpu_stat_batch(texts, counters)
+    except cgroup_counters.NoBinary:
+        return [_reference_parse_cpu_stat(text, counters) if text else None for text in texts]
+    except cgroup_counters.BatchUnsupported:
+        return [parse_cpu_stat(text, counters) for text in texts]
+    except cgroup_counters.CgroupCountersUnknown:
+        return [None] * len(texts)
+
 
 def _reference_parse_cpu_max_period(text: str | None) -> int | None:
     """Retained Python answer for cpu.max; isolated validation only."""

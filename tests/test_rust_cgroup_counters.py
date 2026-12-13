@@ -116,6 +116,50 @@ def test_production_adapter_uses_the_binary() -> None:
     assert cpu_stat_text.parse_cpu_stat(STAT, THROTTLE_COUNTERS) == STAT_CASES[0][2]
     assert cpu_stat_text.parse_cpu_max_period("max 100000\n") == 100000
 
+BATCH_BODIES = [
+    "usage_usec 7\nuser_usec 0\n",
+    "user_usec 1\n",
+    "usage_usec nope\n",
+    "usage_usec 9\n",
+    None,
+    "",
+]
+BATCH_GOLDEN = [{"usage_usec": 7}, None, None, {"usage_usec": 9}, None, None]
+
+
+def test_batch_reference_and_golden_answers() -> None:
+    # No-binary path: the wrapper decodes per body with the reference decoder;
+    # a missing counter, a bad value, a missing file and an empty body are
+    # each None for that entry only.
+    from mishe_tauftauf import cpu_stat_text as _cst
+    assert [_cst._reference_parse_cpu_stat(t, ("usage_usec",)) if t else None
+            for t in BATCH_BODIES] == BATCH_GOLDEN
+
+
+@needs_binary
+def test_production_batch_adapter_matches_golden() -> None:
+    # The installed binary may predate stat-batch; the wrapper must still
+    # answer the golden, via the per-body fallback.
+    assert cpu_stat_text.parse_cpu_stat_batch(BATCH_BODIES, ("usage_usec",)) == BATCH_GOLDEN
+    assert cpu_stat_text.parse_cpu_stat_batch([], ("usage_usec",)) == []
+    assert cpu_stat_text.parse_cpu_stat_batch([None, None], ("usage_usec",)) == [None, None]
+
+
+def test_batch_unsupported_falls_back_per_body(monkeypatch) -> None:
+    # New Python against an old binary: stat-batch is a usage exit, so the
+    # wrapper answers through per-body stat calls, never the reference.
+    import subprocess as _sp
+
+    def fake_run(args, **kwargs):
+        if "stat-batch" in args:
+            return _sp.CompletedProcess(args, 1, stdout=b"", stderr=b"")
+        _ = kwargs["input"]
+        return _sp.CompletedProcess(args, 0, stdout=b"usage_usec\t7\n", stderr=b"")
+
+    monkeypatch.setattr(cgroup_counters, "_run_binary", fake_run)
+    assert cpu_stat_text.parse_cpu_stat_batch(
+        ["usage_usec 7\n", None], ("usage_usec",)) == [{"usage_usec": 7}, None]
+
 
 def test_missing_or_unexecutable_override_is_never_a_result(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("MISHE_CGROUP_COUNTERS_BIN", "/nonexistent/mishe-cgroup-counters")

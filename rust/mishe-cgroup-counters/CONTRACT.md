@@ -17,7 +17,7 @@ profiled hot spot and no speedup is claimed.
 ```text
 mishe-cgroup-counters stat NAME [NAME ...]   (stdin: cpu.stat body)
 mishe-cgroup-counters max-period             (stdin: cpu.max body)
-```
+mishe-cgroup-counters stat-batch NAME ...   (stdin: bodies separated by a line "--mishe-body--")
 
 - `stat` takes one or more counter names; every named counter is required.
   Duplicate names answer once, at the first requested position.
@@ -40,12 +40,23 @@ mishe-cgroup-counters max-period             (stdin: cpu.max body)
   positive decimal integer. The `max` quota form still has a period and is
   decoded; a non-integer or nonpositive period is a data fault. `cpu.max.burst`
   is a different file and is not part of this contract.
+- `stat-batch`: bodies are separated by a line containing exactly
+  `--mishe-body--`. Each body decodes exactly as `stat`; a body that faults
+  (absent/non-decimal counter) is marked faulty for that body only and does
+  not poison its siblings. Whole-input faults (bad UTF-8, over the 1 MiB
+  bound) stay exit 2 with empty stdout, as for `stat`.
 
 ## Output (stdout)
 
 - `stat`: `NAME<TAB>VALUE\n` for each requested counter, in request order.
 - `max-period`: `period<TAB>VALUE\n`.
+- `stat-batch`: for each body in input order, a header `body<TAB>INDEX\n`
+  followed by that body's `NAME<TAB>VALUE\n` rows, or `body<TAB>INDEX<TAB>fault\n`
+  for a faulty body. Indices are 0-based and contiguous; the caller MUST
+  reject a reply missing any index or carrying extra rows outside a body.
 - On any fault, stdout is empty; diagnostics are not written to stdout.
+  (`stat-batch` per-body faults are the exception above: they are data in
+  the reply, not a whole-input fault.)
 
 ## Exit statuses
 

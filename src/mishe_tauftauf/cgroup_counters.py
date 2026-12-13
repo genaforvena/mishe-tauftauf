@@ -108,3 +108,83 @@ def parse_cpu_max_period(text: str | None) -> int | None:
         return None
     rows = _rows(["max-period"], text)
     return None if rows is None else dict(rows)["period"]
+
+BODY_SEPARATOR = "--mishe-body--"
+
+
+class BatchUnsupported(RuntimeError):
+    """The installed binary predates ``stat-batch`` (usage exit on the verb)."""
+
+
+def parse_cpu_stat_batch(texts: list[str | None],
+                         counters: tuple[str, ...]) -> list[dict[str, int] | None]:
+    """Decode many cpu.stat bodies in one binary invocation.
+
+    ``None`` bodies (unreadable files) stay ``None`` without reaching the
+    binary. A body that faults decodes to ``None`` for that entry only. An
+    older binary that rejects the verb (exit 1) raises :class:`BatchUnsupported`
+    so the caller can fall back to per-body calls; any other fault raises
+    :class:`CgroupCountersUnknown`. With no binary configured this raises
+    :class:`NoBinary`, like the single-body readers.
+    """
+    present = [(index, text) for index, text in enumerate(texts) if text is not None]
+    results: list[dict[str, int] | None] = [None] * len(texts)
+    if not present:
+        return results
+    framed = (f"\n{BODY_SEPARATOR}\n").join(text.rstrip("\n") for _, text in present)
+    exe = resolve_binary()
+    try:
+        done = _run_binary([str(exe), "stat-batch", *counters],
+                           input=framed.encode("utf-8"),
+                           capture_output=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+        raise CgroupCountersUnknown(f"{BINARY_NAME} could not run: {exc}") from exc
+    if done.returncode == 1:
+        raise BatchUnsupported(f"{BINARY_NAME} has no stat-batch verb")
+    if done.returncode == 2:
+        # Whole-input fault (bad UTF-8 / over bound): every present body is
+        # UNKNOWN, never a partial decode presented as fact.
+        return results
+    if done.returncode != 0:
+        raise CgroupCountersUnknown(f"{BINARY_NAME} exit {done.returncode}")
+    try:
+        output = done.stdout.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CgroupCountersUnknown(f"{BINARY_NAME} output is not UTF-8: {exc}") from exc
+    decoded: dict[int, dict[str, int] | None] = {}
+    current: int | None = None
+    for line in output.splitlines():
+        parts = line.split("\t")
+        if parts[0] == "body":
+            if len(parts) == 3 and parts[2] == "fault":
+                try:
+                    index = int(parts[1])
+                except ValueError as exc:
+                    raise CgroupCountersUnknown(
+                        f"{BINARY_NAME} batch index outside contract: {line!r}") from exc
+                decoded[index] = None
+                current = None
+            elif len(parts) == 2:
+                try:
+                    current = int(parts[1])
+                except ValueError as exc:
+                    raise CgroupCountersUnknown(
+                        f"{BINARY_NAME} batch index outside contract: {line!r}") from exc
+                decoded[current] = {}
+            else:
+                raise CgroupCountersUnknown(f"{BINARY_NAME} line outside contract: {line!r}")
+            continue
+        if current is None or len(parts) != 2 or not parts[0]:
+            raise CgroupCountersUnknown(f"{BINARY_NAME} line outside contract: {line!r}")
+        try:
+            value = int(parts[1])
+        except ValueError as exc:
+            raise CgroupCountersUnknown(f"{BINARY_NAME} value outside contract: {line!r}") from exc
+        assert decoded[current] is not None
+        decoded[current][parts[0]] = value  # type: ignore[index]
+    if set(decoded) != set(range(len(present))):
+        raise CgroupCountersUnknown(
+            f"{BINARY_NAME} batch answered {sorted(decoded)}, expected {len(present)} bodies")
+    for position, (index, _text) in enumerate(present):
+        results[index] = decoded[position]
+    return results
