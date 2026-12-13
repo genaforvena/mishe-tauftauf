@@ -533,14 +533,14 @@ though its footer line only says `activity UNKNOWN`. So `historical` means
 A healthy camera can read an 18-minute-old bucket at a draw just before the
 next bucket completes — bucket cadence, not a camera failure.
 
-The shared `camera frame` line reports the producer's shared frame timestamp,
-and the renderer labels it `one room only`; it is not room-specific camera
-health and must not be read as evidence for both rooms. When the producer
-supplies per-room stamps, their ages ride on that same shared line as
-`last usable: living-room 50 s, bedroom 3 h` (only stamped rooms are listed; a
-supplied but undated or malformed room stamp reads `UNKNOWN` there); without
-any room stamps the line reads `one room only; see activity below`. The shared
-line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
+The shared `camera frame` timestamp is the newest frame in either room
+(the producer's max over rooms), not room-specific camera health. When the
+producer supplies per-room stamps, their ages ride on that same line as
+`camera frame 10 s old; last usable: living-room 50 s, bedroom 3 h` (only
+stamped rooms are listed; a supplied but undated or malformed room stamp
+reads `UNKNOWN` there, and the line carries no `one room only` label);
+without any room stamps the line reads `one room only; see activity below`.
+The shared line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
 These frame ages are separate from per-room activity freshness and the
 30-minute render staleness above.
 

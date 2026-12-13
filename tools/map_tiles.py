@@ -1316,7 +1316,7 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
             if rid in room_ages:
                 a = room_ages[rid]
                 parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
-        m["status"].append("camera frame %s old (one room only); last usable: %s"
+        m["status"].append("camera frame %s old; last usable: %s"
                            % (_age_text(frame_age), ", ".join(parts)))
     # The bucket-age explainer ("activity age = ...") used to sit here as a
     # core line; demoted to derived_status_lines (2026-12-13) so its row
