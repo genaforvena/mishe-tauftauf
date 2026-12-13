@@ -948,14 +948,40 @@ def test_inconclusive_rerun_scan_arms_capped_oldest_first_and_claims(tree, monke
     for i, at in enumerate((400.0, 300.0, 200.0, 100.0)):
         _inconclusive_record(home, f"inc-{i}", sha, old, at=at)
     _inconclusive_record(home, "inc-claimed", sha, old, at=50.0, rerun={"scheduled_at": 1.0, "attempt": 1})
-    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 10_000.0, live_units={})
+    # inc-claimed's unit is still live, so its claim is not released.
+    live = {sha[:12]: {"timers": (), "services": ("mishe-release-review-retry-unit.service",)}}
+    armed = p.schedule_inconclusive_reruns(home, clock=lambda: 10_000.0, live_units=live)
     assert armed == ["inc-3", "inc-2", "inc-1"], armed
     assert len([c for c in calls if c[0] == "systemd-run"]) == 3
     assert read_json(p.record_path(home, "inc-3"))["review_rerun"]["attempt"] == 1
     assert "review_rerun" not in read_json(p.record_path(home, "inc-0"))
-    # A second poll arms the one remaining unclaimed candidate (cap per poll).
+    # A second poll with no live unit releases inc-claimed's stale claim and arms
+    # the oldest two records left, cap 3 (inc-claimed and inc-0).
     calls.clear()
-    assert p.schedule_inconclusive_reruns(home, clock=lambda: 10_001.0, live_units={}) == ["inc-0"]
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: 10_001.0, live_units={}) == ["inc-claimed", "inc-0"]
+
+
+def test_inconclusive_rerun_claim_is_released_only_when_its_unit_is_gone(tree, monkeypatch):
+    repo, _beside, old, sha = tree
+    home = repo / ".site"; home.mkdir()
+    (home / "work/reviews").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    # Measured 2026-12-13: claims 12.7-13.5 h old with no live unit, so the scan
+    # skipped those records forever and nothing re-armed them.
+    _inconclusive_record(home, "inc-stranded", sha, old, at=100.0,
+                         rerun={"scheduled_at": 9_000.0, "attempt": 1})
+    now = 9_000.0 + p.INCONCLUSIVE_RERUN_RELEASE_GRACE_S + 1
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: now, live_units={}) == ["inc-stranded"]
+    assert read_json(p.record_path(home, "inc-stranded"))["review_rerun"]["attempt"] == 1
+    # A claim armed less than the grace ago is still in flight with no unit listed.
+    _inconclusive_record(home, "inc-fresh", sha, old, at=200.0,
+                         rerun={"scheduled_at": now - p.INCONCLUSIVE_RERUN_RELEASE_GRACE_S + 1, "attempt": 1})
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: now, live_units={}) == []
+    # A claim whose unit is a live service is a review running now, however old.
+    _inconclusive_record(home, "inc-running", sha, old, at=300.0,
+                         rerun={"scheduled_at": 1.0, "attempt": 1})
+    live = {sha[:12]: {"timers": (), "services": ("mishe-release-review-retry-unit.service",)}}
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: now, live_units=live) == []
 
 
 def test_inconclusive_rerun_scan_respects_attempt_cap_and_pause(tree, monkeypatch):

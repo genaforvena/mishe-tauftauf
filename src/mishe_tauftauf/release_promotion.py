@@ -1342,6 +1342,17 @@ INCONCLUSIVE_RERUN_PAUSE_UNKNOWN = 2
 INCONCLUSIVE_RERUN_PAUSE_S = 24 * 3600
 """How long two consecutive unknown answers pause inconclusive re-runs."""
 
+INCONCLUSIVE_RERUN_RELEASE_GRACE_S = REVIEW_RETRY_REARM_GRACE_S
+"""How long past its arm time a re-run claim with no live unit may age before it is released.
+
+The claim is written before a one-second retry unit is started; if that unit is
+stopped, collected or never fires, nothing writes the result that clears the
+claim, and the scan skips a claimed record forever (measured 2026-12-13: 72
+claims 12.7-13.5 h old, none with a live unit). The retry ladder treats the same
+silence as a lost rung after this grace (``REVIEW_RETRY_REARM_GRACE_S``), so the
+claim uses the same rule.
+"""
+
 
 def _inconclusive_rerun_ledger(home):
     """The durable attempt ledger for scheduled inconclusive re-runs.
@@ -1412,6 +1423,32 @@ def _commits_present(home, record):
     return True
 
 
+def _rerun_claim_live(record, now, live_units):
+    """True while a record's re-run claim still names work that can answer it.
+
+    The claim exists so the scan does not arm a second run for a record. Its unit
+    is a transient one-shot, so a stop/collect cycle or a missed deadline leaves
+    the claim with nothing to produce the result that clears it, and a claim that
+    is trusted forever strands the record (measured 2026-12-13: 72 claims
+    12.7-13.5 h old, none with a live unit). A live service is a review running
+    now and holds the claim; otherwise it holds only within
+    ``INCONCLUSIVE_RERUN_RELEASE_GRACE_S`` of when it was armed, the same grace
+    ``_review_retry_lost`` gives a retry unit that went silent. A claim with no
+    readable arm time is stale: the record keeps its verdict and the ledger
+    bounds how often it can be claimed again.
+    """
+    claim = record.get("review_rerun")
+    if not isinstance(claim, dict):
+        return False
+    groups = live_units.get((record.get("sha") or "")[:12]) or {}
+    if groups.get("services"):
+        return True
+    armed = claim.get("scheduled_at")
+    if not isinstance(armed, (int, float)):
+        return False
+    return now < armed + INCONCLUSIVE_RERUN_RELEASE_GRACE_S
+
+
 def schedule_inconclusive_reruns(home, *, clock=time.time,
                                  per_poll=INCONCLUSIVE_RERUN_MAX_PER_POLL,
                                  max_attempts=INCONCLUSIVE_RERUN_MAX_ATTEMPTS,
@@ -1423,10 +1460,12 @@ def schedule_inconclusive_reruns(home, *, clock=time.time,
     2026-12-12: 158 re-runnable records, backlog RED on them alone). This
     scan is that consumer: ``work poll`` calls it every couple of minutes.
     It arms at most ``per_poll`` runs due immediately, each record at most
-    ``max_attempts`` scheduled runs in total, skips a record with a live
-    retry unit or a scheduled-but-unmerged re-run, and stops entirely while
-    the ledger's pause (two consecutive unknown answers) is in force, so a
-    reviewer that keeps lacking evidence is not paid for repeatedly.
+    ``max_attempts`` scheduled runs in total, skips a record whose retry unit is
+    live, and stops entirely while the ledger's pause (two consecutive unknown
+    answers) is in force, so a reviewer that keeps lacking evidence is not paid
+    for repeatedly. A claim whose unit is gone is released after
+    ``INCONCLUSIVE_RERUN_RELEASE_GRACE_S`` (see ``_rerun_claim_live``), which is
+    what lets the scan claim the record again instead of skipping it forever.
 
     Returns the identities armed. ``skipped`` collects identities a busy
     delivery lock held off, mirroring ``rearm_lost_review_retries``.
@@ -1445,7 +1484,6 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
     if clock() < ledger["paused_until"]:
         return []
     live = units.live_review_retry_units() if live_units is None else live_units
-    live_shas = frozenset(live)
     candidates = []
     for path in sorted((Path(home) / "work" / "releases").glob("*.json")):
         try:
@@ -1457,17 +1495,21 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
         if record.get("review_pending") is not False or record.get("review_state") != "inconclusive":
             continue
         identity = _identity(record)
-        if identity is None or isinstance(record.get("review_rerun"), dict):
+        if identity is None:
+            continue
+        if _rerun_claim_live(record, clock(), live):
             continue
         if ledger["attempts"].get(identity, 0) >= max_attempts:
             continue
-        if (record.get("sha") or "")[:12] in live_shas:
+        if (record.get("sha") or "")[:12] in live:
             continue
         if not _commits_present(home, record):
             continue
         when = record.get("delivered_at") or record.get("created_at") or 0
         candidates.append((when if isinstance(when, (int, float)) else 0,
                            record.get("sha") or "", path, identity))
+    # A record with a released claim costs one delivery-locked read before it is
+    # written, so it is sorted before every unclaimed one, not by its delivery time.
     candidates.sort(key=lambda item: (item[0], item[1]))
     armed = []
     for _when, _sha, path, identity in candidates[:per_poll]:
@@ -1476,7 +1518,8 @@ def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_u
                 current = read_json(path)
                 if not current or current.get("review_state") != "inconclusive":
                     continue
-                if isinstance(current.get("review_rerun"), dict):
+                if isinstance(current.get("review_rerun"), dict) and \
+                        _rerun_claim_live(current, clock(), live):
                     continue
                 current = dict(current)
                 current["review_rerun"] = {"scheduled_at": clock(),
