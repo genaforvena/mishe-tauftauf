@@ -2278,6 +2278,32 @@ def test_audio_line_no_speech_age_is_bounded_by_the_tail(tmp_path):
     assert "no speech in last 5 min" in line
     assert "no speech in last 51 h" not in line
 
+def test_audio_line_newest_dropped_names_last_analysed(tmp_path):
+    # A fresh SILENT_OR_DROPPED row proves the listener is alive, not that its
+    # audio was checked. When the newest row dropped at the energy gate, the
+    # line names the last analysed row and bounds "no speech" by analysed
+    # coverage (oldest analysed), not by the tail's oldest dropped row.
+    t = NOW.timestamp()
+    rows = [{"t": t - 600, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 300, "room": "livingroom", "status": "NO_SPEECH"},
+            {"t": t - 120, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 5, "room": "livingroom", "status": "SILENT_OR_DROPPED"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "no speech in last 5 min" in line
+    assert "listener row 5 s old" in line
+    assert "newest segment dropped as silence" in line
+    assert "last analysed 5 min ago" in line
+
+
+def test_audio_line_dropped_only_tail_says_no_analysed_audio(tmp_path):
+    t = NOW.timestamp()
+    rows = [{"t": t - 60, "room": "livingroom", "status": "SILENT_OR_DROPPED"},
+            {"t": t - 5, "room": "livingroom", "status": "SILENT_OR_DROPPED"}]
+    line = mt.audio_room_line(_audio_site(tmp_path, rows), NOW)
+    assert "newest segment dropped as silence" in line
+    assert "no analysed audio in tail" in line
+    assert "last analysed" not in line
+
 def test_audio_line_stale_row_names_analysis_backlog(tmp_path):
     t = NOW.timestamp()
     site = _audio_site(tmp_path, [{"t": t - 900, "room": "livingroom", "status": "NO_SPEECH"}])

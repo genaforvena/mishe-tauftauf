@@ -2620,6 +2620,8 @@ def audio_room_line(site, now):
     if start and not raw.startswith("\n"):
         lines = lines[1:]       # a partial first row is never a reading
     newest = oldest = speech = None
+    newest_analysed = oldest_analysed = None
+    newest_status = None
     stamps = []
 
     for line in lines:
@@ -2634,9 +2636,15 @@ def audio_room_line(site, now):
             continue
         if newest is None or t > newest:
             newest = t
+            newest_status = row.get("status")
         if oldest is None or t < oldest:
             oldest = t
         stamps.append(t)
+        if row.get("status") not in ("SILENT_OR_DROPPED", "UNKNOWN"):
+            if newest_analysed is None or t > newest_analysed:
+                newest_analysed = t
+            if oldest_analysed is None or t < oldest_analysed:
+                oldest_analysed = t
         if row.get("status") in AUDIO_SPEECH and (speech is None or t > speech):
             speech = t
     age = None if newest is None else now.timestamp() - newest
@@ -2657,11 +2665,22 @@ def audio_room_line(site, now):
     # map renders) is not a negative age: clamp like the speech age, or the line
     # reads "listener row -3 s old" (live 2026-12-11 07:37Z).
     row_age = max(0.0, age)
+    # A SILENT_OR_DROPPED row was never transcribed: it proves the listener is
+    # alive, not that the audio was checked. When the newest row dropped, name
+    # the last analysed row so "no speech" is bounded by analysed coverage.
+    dropped = ""
+    if newest_status == "SILENT_OR_DROPPED":
+        if newest_analysed is None:
+            dropped = "; newest segment dropped as silence, no analysed audio in tail"
+        else:
+            dropped = "; newest segment dropped as silence; last analysed %s ago" % _age_text(
+                max(0.0, now.timestamp() - newest_analysed))
     if speech is None:
-        return "audio livingroom: no speech in last %s; listener row %s old%s%s" % (
-            _age_text(max(0.0, now.timestamp() - oldest)), _age_text(row_age), slow, rhythm)
-    return "audio livingroom: speech %s ago; listener row %s old%s%s (not a person claim)" % (
-        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, rhythm)
+        since = oldest_analysed if newest_status == "SILENT_OR_DROPPED" and oldest_analysed is not None else oldest
+        return "audio livingroom: no speech in last %s; listener row %s old%s%s%s" % (
+            _age_text(max(0.0, now.timestamp() - since)), _age_text(row_age), slow, dropped, rhythm)
+    return "audio livingroom: speech %s ago; listener row %s old%s%s%s (not a person claim)" % (
+        _age_text(max(0.0, now.timestamp() - speech)), _age_text(row_age), slow, dropped, rhythm)
 
 
 def row_cadence(stamps):
