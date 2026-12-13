@@ -177,9 +177,11 @@ fn obs_match(line: &str) -> Option<&str> {
 // Lifecycle decode of a seed body: (kind, role). Only the fields the fold uses
 // (kind and role) are kept. `Err` is a ProtocolError (malformed reserved line).
 fn decode_lifecycle(body: &str) -> Result<Option<(&'static str, String)>, ()> {
-    // Python str.splitlines splits on more breaks than '\n'. Bodies holding
-    // any of them are counted by `splitlines_diff` in the harness, so the limit
-    // is measured, not assumed.
+    // Python str.splitlines splits on more breaks than '\n'. This scan only
+    // takes the first '\n' line of the body; the places where the full split
+    // matters go through `first_line` (line 101), whose break set is pinned to
+    // Python by `natural_prose_matches_python` and
+    // `unicode_addressing_matches_python`.
     let header = match body.split('\n').next() {
         Some(h) => h,
         None => return Ok(None),

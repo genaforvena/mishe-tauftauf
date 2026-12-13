@@ -95,7 +95,8 @@ expected value was never recorded.
   the site-local `bin/mishe-role-view` against the tape inode captured under
   the reader's lock (`src/mishe_tauftauf/feed.py:_spawn_role_view`). The reader
   checks the binary against `bin/mishe-role-view.install.json` before use and
-  fails closed on a missing or mismatched install. On the observed 2026-12-12
-  pin, the installed binary SHA-256 matches that record; its recorded source
-  commit is `d208cbd4`. This establishes caller wiring and install integrity,
+  fails closed on a missing or mismatched install. Take the provenance from
+  the live install record, not this page: on 2026-12-13 it recorded SHA-256
+  `66af00aa…` from source commit `5014c6398`, built 06:14Z. This establishes
+  caller wiring and install integrity,
   not a current performance sample.

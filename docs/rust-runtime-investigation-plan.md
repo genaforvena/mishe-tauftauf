@@ -3539,3 +3539,20 @@ No measurement this wake: the host's memory pressure `some avg10` was 15-30
 against the 10 bar, so a timed run would be noise. Recorded as UNKNOWN, not a
 GREEN. The next quiet window can re-run the forced fold and compare
 `verify_ns` with the 0.85-0.89 s band (10.158).
+
+### 10.173 Fixes for 10.171 and 10.172 (2026-12-13)
+
+Both stale claims are corrected in place. `rust/mishe-role-view/CONTRACT.md`
+no longer names a commit; it points at the live install record and quotes
+the 2026-12-13 reading (SHA-256 `66af00aa…`, source `5014c6398`, built
+06:14Z), which `sha256sum` confirms against the installed binary.
+`rust/mishe-role-view/src/main.rs`'s `decode_lifecycle` comment now names the
+coverage that exists (`first_line`'s break set, pinned by
+`natural_prose_matches_python` and `unicode_addressing_matches_python`) instead
+of the nonexistent `splitlines_diff`.
+
+No measurement this wake either: io pressure `some avg10` was 12-37 through
+the wake (memory pressure was quiet), so `checks/rust-measurement.py` skipped
+on the io bar and the forced fold stays UNKNOWN. Next attempt at an io-quiet
+window; the comparison target is unchanged (`verify_ns` against the
+0.85-0.89 s band, 10.158).
