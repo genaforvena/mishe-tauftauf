@@ -342,6 +342,32 @@ def test_tally_counts_timeouts_and_leaves_open_selects_pending():
     assert t["last"][("genome", "omp:m:acc")][1]["outcome"] == "timeout"
 
 
+def test_a_select_past_its_ceiling_is_not_pending():
+    """An interrupted wake writes no outcome: its select must stop reading as pending.
+
+    2026-12-13: 105 selects were open in the live ledger, 100 older than a day, so the published
+    `pending` names load that does not exist. The expiry rule is running_candidates': the select's
+    stamped ceiling (or the site horizon), plus the settling grace.
+    """
+    from mishe_tauftauf import budget_producer as bp
+    at = 1794463200.0  # 2026-11-12T06:00:00Z, the selects' own time
+    events = [
+        _ev("select", wake="stamped", at="2026-11-12T06:00:00Z", ceiling_s=600),
+        _ev("select", wake="unstamped", at="2026-11-12T06:00:00Z"),
+    ]
+    # inside ceiling+grace both still count
+    t = bp._ledger_tally(events, at, horizon_s=3600)
+    assert t["pending"] == {("genome", "omp:m:acc"): 2}
+    # past 600 s + 120 s grace the stamped one expires; the unstamped one lives to the horizon
+    later = at + 721
+    t = bp._ledger_tally(events, later, horizon_s=3600)
+    assert t["pending"] == {("genome", "omp:m:acc"): 1}
+    t = bp._ledger_tally(events, later + 3600, horizon_s=3600)
+    assert t["pending"] == {}
+    # without a horizon the caller keeps the old count-everything reading
+    assert bp._ledger_tally(events, later + 3600)["pending"] == {("genome", "omp:m:acc"): 2}
+
+
 def test_fallback_closes_a_select_without_counting_a_turn():
     from mishe_tauftauf import budget_producer as bp
     events = [_ev("select", wake="a"), _ev("fallback", wake="a")]

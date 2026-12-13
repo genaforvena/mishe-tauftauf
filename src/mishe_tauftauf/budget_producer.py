@@ -313,22 +313,32 @@ TOKEN_NOTE = ("per-candidate out/in tokens unattributed: state.json buckets are 
               "not router candidate; null until attributed")
 
 
-def _ledger_tally(events, now: float) -> dict:
+def _ledger_tally(events, now: float, *, horizon_s: float | None = None) -> dict:
     """Pure: outcome counts per (role, candidate key) for each window, the latest outcome, the
-    pending selects (a select with no closing outcome or fallback for the same wake, role and key),
-    and the newest ledger timestamp in epoch ms (the read watermark, not the producer clock).
+    pending selects (a select with no closing outcome or fallback for the same wake, role and key,
+    and still countable as running when ``horizon_s`` is given), and the newest ledger timestamp
+    in epoch ms (the read watermark, not the producer clock).
 
     Every outcome counts, timeouts and no-yield included, because that is where burn is highest.
     Only `outcome` rows count as turns; a `fallback` closes a select without counting a turn.
     An outcome whose timestamp cannot be read is not counted and is returned as `unreadable`.
     A select, outcome or fallback row without a role or key string cannot be attributed to any candidate;
-    it is not counted and is returned as `malformed` (partial evidence, never folded into another slot)."""
+    it is not counted and is returned as `malformed` (partial evidence, never folded into another slot).
+
+    With ``horizon_s`` a select the router no longer counts as running is not pending either: an
+    interrupted wake writes no outcome, so without expiry 105 selects stayed open on 2026-12-13,
+    100 of them older than a day, and the published `pending` read as load that did not exist.
+    The rule is ``running_candidates``': the select's stamped ceiling, or the site horizon when
+    it carries none, plus ``RUNNING_SETTLE_GRACE_S``.
+    """
+    from .engine_router import RUNNING_SETTLE_GRACE_S
     from .router_text import iso_ms
 
     now_ms = now * 1000
     counts: dict = {}
     last: dict = {}
     open_sel: dict = {}
+    opened: dict = {}
     unreadable = 0
     malformed = 0
     watermark = None
@@ -346,6 +356,7 @@ def _ledger_tally(events, now: float) -> dict:
         ident = (wake, role, key)
         if kind == "select":
             open_sel[ident] = open_sel.get(ident, 0) + 1
+            opened[ident] = (at, ev.get("ceiling_s"))
             continue
         if open_sel.get(ident, 0) > 0:
             open_sel[ident] -= 1
@@ -362,9 +373,19 @@ def _ledger_tally(events, now: float) -> dict:
             if now_ms - span * 1000 <= at <= now_ms + 5000:
                 window[name] += 1
     pending: dict = {}
-    for (_wake, role, key), n in open_sel.items():
-        if n > 0:
-            pending[(role, key)] = pending.get((role, key), 0) + n
+    for ident, n in open_sel.items():
+        if n <= 0:
+            continue
+        if horizon_s is not None:
+            at, ceiling_s = opened[ident]
+            if at is None:
+                continue
+            horizon = ceiling_s if isinstance(ceiling_s, (int, float)) and not isinstance(ceiling_s, bool) \
+                and ceiling_s > 0 else horizon_s
+            if now_ms - at > (horizon + RUNNING_SETTLE_GRACE_S) * 1000:
+                continue
+        role, key = ident[1], ident[2]
+        pending[(role, key)] = pending.get((role, key), 0) + n
     return {"counts": counts, "last": last, "pending": pending, "watermark": watermark, "unreadable": unreadable,
             "malformed": malformed}
 
@@ -404,7 +425,8 @@ def build_ledger(home: Path, now: float) -> dict:
         unknowns.append("routing ledger missing: ledger sections are UNKNOWN")
     skipped: list = []
     events = list(ledger_events(path, skipped)) if present else []
-    tally = _ledger_tally(events, now)
+    tally = _ledger_tally(events, now,
+                          horizon_s=(routes or {}).get("hard_timeout_s", er.DEFAULT_HARD_TIMEOUT_S))
     if skipped:
         unknowns.append(f"{len(skipped)} ledger row(s) not a JSON object skipped (first at line {skipped[0]}); "
                         "counts exclude them")
