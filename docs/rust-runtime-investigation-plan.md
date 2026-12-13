@@ -2540,7 +2540,10 @@ small allocations, not the cost this seam looked like. The buffer-zeroing
 probe beside it (a 64 KiB zeroed buffer per record read is ~3-4 us warm, i.e.
 ~0.1 CPU-s over ~30k reads) is likewise inside the run spread and was not
 pursued. Both remain documented negatives; the next ranked seam still needs a
-profile at low involuntary switches.
+profile at low involuntary switches. Superseded 2026-12-13 by 10.161: on an
+exact-input snapshot callgrind priced `pytxt::splitlines` at 58.4% of the
+warm pass, and the byte-wise lazy iterator shipped with byte-identical
+decisions at ~18–20% less user CPU.
 ### 10.145 The view is built in one pass; the second read of the tape is gone (2026-12-12, commit d67980a3a)
 
 Hypothesis: the fold already knows which indices the view selects, so the
