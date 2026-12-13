@@ -551,6 +551,9 @@ the duty is promoted — it was not present under release `35748377`. The viewer
 flags a render older than 30 minutes as stale, so a fresh render keeps the pane
 from reading STALE.
 
+The human labels file (`spatial/work/household/labels.tsv`) is optional: if it is missing, the
+renderer still publishes and every person marker is UNKNOWN (`no label ever recorded`).
+
 Several lines in that pane are easy to misread. `activity living` and
 `activity bedroom` give the age of the newest usable 15-minute motion bucket,
 and their `(fresh)`/`(stale)` tag comes from the producer's own
