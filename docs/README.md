@@ -44,9 +44,9 @@ second row is for reaching the owner's other home machines once a plant runs.
 |
 The two Rust pages are different books that share one section numbering: the
 investigation plan's `10.x` entries run from `10.69` upward and the migration
-plan's from `10.1` upward, so from `10.69` on every number names two unrelated
-findings. A citation like "10.79" is only meaningful with its page name next to
-it.
+plan's from `10.1` upward, so wherever both pages have the same number it names
+two unrelated findings. A citation like "10.79" is only meaningful with its page
+name next to it.
 
 Four more pages exist only in a working checkout and are not shipped, because
 `.gitignore` excludes them: `how-it-works.md` (the runtime behind a wake),
