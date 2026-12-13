@@ -405,12 +405,18 @@ def choose(role: str, candidates: list, status, cooling: dict, now_ms: float,
 
 
 def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude: frozenset,
-           horizon_s: float, event: dict, credential_ok=None) -> dict:
+           horizon_s: float, soft_s: float, event: dict, credential_ok=None) -> dict:
     """Choose a candidate and open its ``select`` in one locked step.
 
     The live count of running wakes, the choice and the ``select`` append share the routing state lock.
     Read separately, two wakes could both see a route at zero running and both open the same
     one-slot candidate (replay: two full idle wakes, ``max_parallel: 1``, ledger select,select).
+
+    The select's ``ceiling_s`` is the cut the attempt can actually reach, the same rule
+    ``RoutedEngine.hard_cap`` applies: a candidate cap below the soft deadline does not shorten the
+    run (the engine is cut at the soft deadline), so it must not shorten the stamp either, or a
+    still-running wake stops counting against ``max_parallel`` before it ends (2026-12-13: novice
+    routes carry 1500 s caps under the 1800 s deadline).
     """
     with _state_lock(home):
         cooling = _load_state(home)["cooling"]
@@ -418,10 +424,12 @@ def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude:
         choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running,
                         credential_ok=credential_ok, retired=retired_keys(load_routes(home)))
         if choice["candidate"] is not None:
-            ceiling = choice["candidate"].get("hard_timeout_s")
-            stamp = min(float(ceiling), float(horizon_s)) if _is_num(ceiling) and ceiling > 0 else float(horizon_s)
+            cand = choice["candidate"]
+            limit = min(soft_s, cand["timeout_s"]) if cand.get("timeout_s") else soft_s
+            ceiling = cand.get("hard_timeout_s")
+            cap = min(float(ceiling), float(horizon_s)) if _is_num(ceiling) and ceiling > 0 else float(horizon_s)
             record(home, {"role": role, "event": "select", "key": choice["key"],
-                          "trail": choice["trail"], **event, "ceiling_s": stamp}, now_ms=now_ms)
+                          "trail": choice["trail"], **event, "ceiling_s": max(float(limit), cap)}, now_ms=now_ms)
     return choice
 
 
@@ -984,6 +992,7 @@ class RoutedEngine:
             ranked = rank_candidates(roster, measured_tally(self.home, now_ms=now_ms))
             choice = _admit(self.home, self.role, ranked, status=status, now_ms=now_ms,
                             exclude=frozenset(tried), horizon_s=routes.get("hard_timeout_s", DEFAULT_HARD_TIMEOUT_S),
+                            soft_s=timeout,
                             event={"wake": key_wake, "tried": sorted(tried), **scope},
                             credential_ok=self._credential_ok)
             if choice["candidate"] is None:

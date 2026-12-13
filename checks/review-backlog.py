@@ -133,13 +133,23 @@ def _quota_window(records: list[dict], now: float) -> tuple[int, float | None]:
     measured 2026-12-13, 105 of 158 carried the claude weekly limit with "resets
     Dec 16, 3am (UTC)". The reset is read by ``reset_at`` (the same boundary the
     review ladder uses), never re-parsed here, and a past or unreadable reset is
-    not reported: a window already open is not a reason to wait.
+    not reported: a window already open is not a reason to wait. Each record is
+    read at its own review time, not today: the boundary advances a dated reset
+    that is already past to the next year, so reading a 2026 record at a 2027
+    clock names 2027-12-16 for a Dec 16 window the provider meant as 2026. A
+    record with no review time is read at ``now``, where the advancement is
+    exactly the next window and stays honest.
     """
-    text = [str(r.get("review_error") or "") for r in records]
-    named = [when for when in (reset_at({"result": t}, now=now) for t in text) if when is not None]
-    named = [when for when in named if when > now]
-    count = sum(1 for t in text if any(m in t.lower() for m in
-                                       ("usage limit", "weekly limit", "rate limit", "quota")))
+    named = []
+    for record in records:
+        text = str(record.get("review_error") or "")
+        at = record.get("reviewed_at")
+        stamp = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else now
+        when = reset_at({"result": text}, now=stamp)
+        if when is not None and when > now:
+            named.append(when)
+    count = sum(1 for r in records if any(m in str(r.get("review_error") or "").lower() for m in
+                                          ("usage limit", "weekly limit", "rate limit", "quota")))
     return count, (min(named) if named else None)
 
 

@@ -260,13 +260,15 @@ def test_inconclusive_records_name_the_spent_window_and_its_reset(tmp_path):
         path = tmp_path / 'work' / 'releases' / name
         body = json.loads(path.read_text())
         body['review_state'] = 'inconclusive'
+        body['reviewed_at'] = 1797000000.0  # 2026-12-11, when the refusals were recorded
         path.write_text(json.dumps(body))
-    # A date already past is advanced to the next year by the provider boundary,
-    # so a far-future clock still names a future reset: the line never claims a
-    # reset that has already passed.
+    # A dated reset already past its own review time is advanced to the next year
+    # by the boundary, so a far-future clock must not report "2027-12-16" for a
+    # window the provider meant as 2026: the records are read at their own review
+    # time and no dated reset is named, and the line says so.
     code, lines = backlog.evaluate(tmp_path, 1800000000.0)  # 2027-01-15
     assert code == 2
-    assert any('earliest reset 2027-12-16 03:00:00Z' in line for line in lines), lines
+    assert any('no future reset named' in line for line in lines), lines
     code, lines = backlog.evaluate(tmp_path, 1797000000.0)  # 2026-12-11
     assert code == 2
     assert any('2 release(s) name a spent provider window; earliest reset 2026-12-16 03:00:00Z' in line

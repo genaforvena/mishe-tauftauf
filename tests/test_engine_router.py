@@ -1057,6 +1057,25 @@ def test_admit_stamps_the_select_with_the_candidates_own_ceiling(routed):
                if json.loads(x)["event"] == "select"]
     assert selects[-1]["ceiling_s"] == 1500.0
 
+
+def test_admit_does_not_stamp_a_cap_the_run_cannot_reach(routed):
+    """A candidate cap below the soft deadline does not shorten the run, so it must not shorten the stamp.
+
+    ``RoutedEngine.hard_cap`` returns None when the cap is not above the soft deadline: the
+    engine is cut at the deadline. Stamping the raw 1500 s cap under an 1800 s deadline would
+    expire the select at 1620 s (cap plus settling grace) while the wake still runs, dropping a
+    live attempt from ``max_parallel`` (2026-12-13: every novice route carries 1500 s).
+    """
+    capped = dict(GO, max_parallel=1, hard_timeout_s=1500)
+    FakeEngine.script = {GO["model"]: "yield"}
+    routes = {"version": 1, "hard_timeout_s": 4200, "roles": {"health": [capped]}}
+    (routed / "engine" / "routes.json").write_text(json.dumps(routes))
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k42"), cwd=routed, timeout=1800) == 0
+    selects = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
+               if json.loads(x)["event"] == "select"]
+    assert selects[-1]["ceiling_s"] == 1800.0
+
 def test_a_capped_candidate_makes_the_wake_take_the_next_one(routed):
     """The site case: longcat at its cap, so the wake goes to the next candidate instead of failing."""
     capped = dict(GO, max_parallel=2)
@@ -1243,7 +1262,7 @@ def test_admit_keeps_a_one_slot_free_route_to_one_of_two_concurrent_wakes(tmp_pa
 
     def admit(wake):
         return router._admit(tmp_path, "idle", [free], status=None, now_ms=time.time() * 1000,
-                             exclude=frozenset(), horizon_s=3600, event={"wake": wake, "tried": []})
+                             exclude=frozenset(), horizon_s=3600, soft_s=1800, event={"wake": wake, "tried": []})
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         choices = [pool.submit(admit, w).result(timeout=10) for w in ("wake-a", "wake-b")]
