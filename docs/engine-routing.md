@@ -81,8 +81,9 @@ past ceiling+grace whose wake wrote no later row, so nothing else explains them.
 longer count as running, but they are the wakes that died with no outcome at all, and
 every detector keys on outcome rows, so this is where they are visible. A retry's
 select, a fallback or a late outcome is a later row and explains its select; a late
-outcome ends the wake without explaining a run past its ceiling, but it is read from
-the outcome itself.
+the outcome itself. The `engine-unexplained-selects` signal carries that list
+continuously: RED while any such select is in the newest 2,000 ledger rows,
+GREEN when none is, UNKNOWN when the ledger or routes cannot be read.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
