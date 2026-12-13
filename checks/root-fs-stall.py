@@ -489,8 +489,8 @@ def is_rising(recent: int, baseline: float) -> bool:
     return recent >= 2 * max(baseline, 1) and recent >= 5
 
 
-def load(paths: list[Path], *, source: str) -> list[dict]:
-    """Stream local and legacy root reports, deduplicating mirror copies by provenance."""
+def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
+    """Stream local and legacy reports for one probe directory, deduplicating mirror copies."""
     records: dict[tuple[float, str, str | None], dict] = {}
     for path in paths:
         file_records: dict[tuple[float, str, str | None], dict] = {}
@@ -504,7 +504,7 @@ def load(paths: list[Path], *, source: str) -> list[dict]:
                     if not isinstance(record, dict):
                         continue
                     # Swap samples carry no dir tag; keep them so a RED can say whether swap-out drove it.
-                    if record.get("dir") != TARGET and record.get("event") != "swap":
+                    if record.get("dir") != target and (target != TARGET or record.get("event") != "swap"):
                         continue
                     # Rows with no source tag come from a dual_probe.py that predates the tag
                     # (2026-11-29: 22 of 38 root cliffs >= 5 s in 24 h were untagged, and the

@@ -652,6 +652,22 @@
       "covers": "root-drive sub-threshold band: probes >= 1 s in the last 30 min at least twice the 6 h median and at least 5; a broad-rise and recovery watch, not a lead (2026-12-10 replay: 8 of 52 fires preceded a >=5 s stall within 30 min, precision 0.15 against a 0.098 base rate)"
     },
     {
+      "name": "vartmp-fs-stall",
+      "command": [
+        "{python}",
+        "{repo}/checks/vartmp-fs-stall.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 120,
+      "timeout": 60,
+      "max_age": 600,
+      "unknown_codes": [3],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "/var/tmp fsync stalls at or above 5 s in the last 24 h; this is the containment guard's probe filesystem on nvme1, distinct from root-fs-stall's root-LV probe"
+    },
+    {
       "name": "host-load-headroom",
       "command": [
         "{python}",

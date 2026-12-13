@@ -236,6 +236,14 @@ boot-guard hold survive both and resume only through `hold off`.
   the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
   record that never delivered
   (`check-failed`, `rolled-back`) owes no review and is not counted.
+- **Containment-probe filesystem:** `checks/vartmp-fs-stall.py` watches
+  `/var/tmp`, where the host guard runs its 5 s bounded write/fsync/read probe.
+  That directory is on `/dev/nvme1n1p1`; the root probe in
+  `/var/lib/mishe-rootprobe` is on `/`. The per-second dual probe records both
+  directories in the shared log, while `root-fs-stall` deliberately filters to
+  `dir=root`. A `vartmp-fs-stall` RED therefore covers the guard's fsync path
+  without mixing it into root-drive measurements; it remains RED for 24 h after
+  a >=5 s sample and UNKNOWN when its samples are missing or stale.
 - **Root-fs band:** `checks/root-fs-band.py` is the lead signal for
   `root-fs-stall`. It reads the same root-filesystem probe logs
   (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps only this
