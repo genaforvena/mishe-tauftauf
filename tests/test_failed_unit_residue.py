@@ -19,9 +19,10 @@ def check():
 
 
 def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal: str | None = "",
-             transient: set[str] | None = None):
+             transient: set[str] | None = None, sites: dict[str, str] | None = None):
     """A run stub: unit listing, per-unit timestamps, and the journal text (None = unreadable)."""
     transient = transient or set()
+    sites = sites or {}
     def run(args):
         if "list-units" in args:
             return subprocess.CompletedProcess(args, returncode, stdout=listing, stderr="")
@@ -32,6 +33,9 @@ def fake_run(listing: str, stamps: dict[str, str], returncode: int = 0, journal:
         unit = args[3]
         if "Transient" in args:
             return subprocess.CompletedProcess(args, 0, stdout="yes" if unit in transient else "no", stderr="")
+        if "Environment" in args:
+            site = sites.get(unit)
+            return subprocess.CompletedProcess(args, 0, stdout=f"MISHE_SEED_HOME={site}" if site else "", stderr="")
         return subprocess.CompletedProcess(args, 0, stdout=stamps.get(unit, ""), stderr="")
     return run
 
@@ -185,3 +189,50 @@ def test_real_short_unix_journal_line_names_its_unit(check):
     code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
     assert code == 2
     assert "tgft-doctor.service x3 over 10 min" in line
+
+
+def test_failed_units_are_named_with_their_site(check):
+    # 2026-12-13: one user manager hosts several sites; all 17 failed units here were other
+    # sites' and the RED line named none of them, so a reader could not tell whose failure it was.
+    listing = ("tgft-producer-x.service loaded failed failed Producer\n"
+               "rtail-wake@operator.service loaded failed failed Wake operator\n")
+    stamps = {"tgft-producer-x.service": str(1000 * 1_000_000),
+              "rtail-wake@operator.service": str(9000 * 1_000_000)}
+    journal = ("1796750000 rtail-wake@operator.service: Failed with result 'exit-code'.\n" * 3)
+    sites = {"tgft-producer-x.service": "/home/me/finest-tunes/.mishe-tauftauf",
+             "rtail-wake@operator.service": "/home/me/reproducibility-tail/.mishe-tauftauf"}
+    run = fake_run(listing, stamps, journal=journal, sites=sites)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600,
+                              site_home="/home/me/mishe-tauftauf/.mishe-tauftauf")
+    assert code == 2
+    assert "tgft-producer-x.service (/home/me/finest-tunes/.mishe-tauftauf)" in line
+    assert "rtail-wake@operator.service (/home/me/reproducibility-tail/.mishe-tauftauf)" in line
+
+
+def test_unit_without_a_site_is_named_untagged_not_dropped(check):
+    # gk-bot-watch.service carries no MISHE_SEED_HOME: it must stay visible, labelled unknown.
+    listing = "gk-bot-watch.service loaded failed failed Check gk-bot\n"
+    run = fake_run(listing, {"gk-bot-watch.service": str(1000 * 1_000_000)}, journal=None)
+    code, line = check.sample(run, uptime=1000 + 7200, max_age=3600, site_home="/home/me/site")
+    assert code == 2
+    assert "gk-bot-watch.service" in line
+    assert "site is unknown: gk-bot-watch.service" in line
+
+
+def test_without_site_home_the_line_is_unchanged(check):
+    # No site configured: the check reads no Environment and adds no attribution.
+    listing = "plant-y.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-y.service": str(1000 * 1_000_000)}, journal=None)
+    code, line = check.sample(run, uptime=1000 + 7200, max_age=3600)
+    assert code == 2
+    assert "site" not in line
+
+
+def test_fresh_single_failure_adds_no_site_noise(check):
+    listing = "plant-x.service loaded failed failed Something\n"
+    run = fake_run(listing, {"plant-x.service": str(9000 * 1_000_000)},
+                   journal="plant-x.service: Failed with result 'exit-code'.\n",
+                   sites={"plant-x.service": "/home/me/site"})
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600, site_home="/home/me/site")
+    assert code == 0
+    assert line.startswith("GREEN")

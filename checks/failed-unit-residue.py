@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Detector: user units left in the failed state long after they failed.
 
+
+Every unit is attributed to the site whose environment it carries (the
+``MISHE_SEED_HOME`` in its ``systemctl show`` Environment), because one systemd user
+manager hosts several sites: on 2026-12-13 all 17 failed units on this host were
+finest-tunes' and reproducibility-tail's, none were this site's, and the line named
+neither. A unit with no such environment is named ``untagged``: unattributable, still
+counted.
+
 Observed 2026-12-08: during the 03:36-03:38Z CPU starvation the failure reporters themselves
 (mishe-failed@mishe-producer-*.service.service) hit TimeoutStartSec, so the producers' failures were
 never reported as signals. Those units stayed failed for hours and the producer signals read GREEN,
@@ -31,6 +39,7 @@ Exit status:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 
@@ -44,6 +53,8 @@ MIN_REPEATS = 3
 #: The journal's own phrasing for a unit's run ending badly; counted per unit over the window.
 FAILURE_MARK = ": Failed with result"
 MAX_AGE_SECONDS = 3600
+#: The environment variable a site's generated units carry, naming that site's home.
+SITE_HOME_VAR = "MISHE_SEED_HOME"
 #: How long a failed *transient* unit may stay failed before it is RED. A transient unit is a
 #: one-shot run started by systemd-run (row37 score jobs, delivery scopes); its failed entry is
 #: kept only so the journal and `systemctl status` can explain the run, and the only way to clear
@@ -100,6 +111,22 @@ def is_transient(run, unit: str) -> bool:
     return res.returncode == 0 and res.stdout.strip() == "yes"
 
 
+def site_of(run, unit: str) -> str | None:
+    """The MISHE_SEED_HOME the unit's environment names, or None when it carries none.
+
+    A unit from another site sharing this user manager still fails here, but naming its
+    site tells the reader whose failure it is instead of leaving it anonymous.
+    """
+    res = run(["systemctl", "--user", "show", unit, "-p", "Environment", "--value"])
+    if res.returncode != 0:
+        return None
+    for token in res.stdout.split():
+        name, sep, value = token.partition("=")
+        if sep and name == SITE_HOME_VAR and value:
+            return value
+    return None
+
+
 def failure_repeats(run, units: list[str], window: float) -> dict[str, list[int]] | None:
     """Each unit's failure times (epoch seconds) inside ``window``, or None when the journal is unreadable.
 
@@ -145,6 +172,7 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
              min_repeats: int = MIN_REPEATS,
              min_span: float = REPEAT_SPAN_SECONDS,
              transient: set[str] | None = None,
+             sites: dict[str, str | None] | None = None,
              transient_max_age: float = TRANSIENT_MAX_AGE_SECONDS) -> tuple[int, str]:
     """Return (exit code, line) for failed units mapped to the boot-relative second they failed at.
 
@@ -182,6 +210,16 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
         shown = ", ".join(f"{name} x{count} over {span / 60:.0f} min" for count, span, name in repeating[:12])
         causes.append(f"{len(repeating)} failed user unit(s) repeating (each failure younger than "
                       f"{max_age / 60:.0f} min, so the age test alone called them fresh): {shown}")
+    if sites and (old or repeating):
+        tagged = ", ".join(f"{name} ({site})" for name, site in sorted(sites.items()) if site)
+        untagged = sorted(name for name, site in sites.items() if not site)
+        if tagged:
+            causes.append(f"site of each failed unit: {tagged}")
+        if untagged:
+            shown = ", ".join(untagged[:12])
+            more = f" (+{len(untagged) - 12} more)" if len(untagged) > 12 else ""
+            causes.append(f"no {SITE_HOME_VAR} in the unit environment, so the site is unknown: "
+                          f"{shown}{more}")
     if causes:
         return 2, "RED: " + "; ".join(causes)
     if unknown:
@@ -198,7 +236,8 @@ def classify(units: dict[str, float | None], uptime: float, max_age: float,
 def sample(run, uptime: float | None, max_age: float,
            repeat_window: float = REPEAT_WINDOW_SECONDS,
            min_repeats: int = MIN_REPEATS,
-           min_span: float = REPEAT_SPAN_SECONDS) -> tuple[int, str]:
+           min_span: float = REPEAT_SPAN_SECONDS,
+           site_home: str | None = None) -> tuple[int, str]:
     if uptime is None:
         return 3, "UNKNOWN: /proc/uptime is unreadable"
     names = failed_units(run)
@@ -213,7 +252,8 @@ def sample(run, uptime: float | None, max_age: float,
     if fresh:
         times = failure_repeats(run, fresh, repeat_window)
         repeats = {name: None for name in fresh} if times is None else times
-    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient)
+    sites = {name: site_of(run, name) for name in names} if site_home is not None else None
+    return classify(units, uptime, max_age, repeats, min_repeats, min_span, transient, sites)
 
 
 def _run(args):
@@ -231,10 +271,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat-span", type=float, default=REPEAT_SPAN_SECONDS,
                         help="seconds between a unit's first and last failure inside the window "
                              f"that make it RED regardless of count (default {REPEAT_SPAN_SECONDS:g})")
+    parser.add_argument("--site-home", default=os.environ.get(SITE_HOME_VAR),
+                        help=f"this site's home, named next to each failed unit attributed to it "
+                             f"(default ${SITE_HOME_VAR}; a unit's own {SITE_HOME_VAR} is the attribution)")
     args = parser.parse_args(argv)
     try:
         code, line = sample(_run, read_uptime(), args.max_age, args.repeat_window,
-                            args.min_repeats, args.repeat_span)
+                            args.min_repeats, args.repeat_span, args.site_home)
     except (OSError, subprocess.SubprocessError) as error:
         code, line = 3, f"UNKNOWN: {error}"
     print(line)
