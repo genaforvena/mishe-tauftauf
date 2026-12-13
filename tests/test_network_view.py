@@ -1869,12 +1869,26 @@ def test_a_gap_with_no_pause_on_record_stays_plain_unknown():
 
 def test_a_gap_across_a_host_reboot_names_the_boot_and_stays_unknown(monkeypatch):
     # 2026-12-13 14:55-16:58Z: no probes for 122 min because the host was shut down at 14:56Z
-    # and booted at 16:49Z. The line must name that, and must NOT turn into "calm".
+    # and booted at 16:49Z. With no shutdown record (an unclean crash) the boot stamp is the
+    # only evidence; the line must name it and must NOT turn into "calm".
     data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
     boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
     monkeypatch.setattr(view, "host_reboots", lambda a, b: (boot,))
+    monkeypatch.setattr(view, "host_downtime", lambda a, b: None)
     line = view.outage_lines(data)[0]
     assert "host rebooted at 16:49Z" in line
+    assert line.endswith("UNKNOWN not calm")
+
+
+def test_a_gap_across_a_host_shutdown_names_when_the_host_was_off(monkeypatch):
+    # The boot stamp is only the end of the silence. The shutdown record spans it: the line must
+    # read "host off 14:56Z to 16:49Z", so a reader sees the host's own downtime, not a reboot.
+    data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
+    off = (view.nb.utc_epoch("2026-12-13T14:56:03Z"), view.nb.utc_epoch("2026-12-13T16:49:59Z"))
+    monkeypatch.setattr(view, "host_reboots", lambda a, b: (off[1],))
+    monkeypatch.setattr(view, "host_downtime", lambda a, b: off)
+    line = view.outage_lines(data)[0]
+    assert "host off 14:56Z to 16:49Z" in line and "host rebooted" not in line, line
     assert line.endswith("UNKNOWN not calm")
 
 
@@ -1883,20 +1897,21 @@ def test_a_partial_containment_pause_is_not_read_as_the_whole_silence(monkeypatc
     # line read as if the trip had been the cause of all of it.
     data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
     pause = (view.nb.utc_epoch("2026-12-13T16:50:00Z"), view.nb.utc_epoch("2026-12-13T16:57:00Z"))
-    boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
-    monkeypatch.setattr(view, "host_reboots", lambda a, b: (boot,))
+    off = (view.nb.utc_epoch("2026-12-13T14:56:03Z"), view.nb.utc_epoch("2026-12-13T16:49:59Z"))
+    monkeypatch.setattr(view, "host_downtime", lambda a, b: off)
     line = view.outage_lines(data, paused=lambda a, b: pause)[0]
-    assert "7 min of 123" in line and "host rebooted at 16:49Z" in line, line
+    assert "7 min of 123" in line and "host off 14:56Z to 16:49Z" in line, line
 
 
 def test_a_pause_that_covers_the_silence_is_the_only_cause_named(monkeypatch):
     data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
     a = view.nb.utc_epoch("2026-12-13T14:55:00Z")
     b = view.nb.utc_epoch("2026-12-13T16:58:00Z")
-    boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
-    monkeypatch.setattr(view, "host_reboots", lambda x, y: (boot,))
+    off = (view.nb.utc_epoch("2026-12-13T14:56:03Z"), view.nb.utc_epoch("2026-12-13T16:49:59Z"))
+    monkeypatch.setattr(view, "host_reboots", lambda x, y: (off[1],))
+    monkeypatch.setattr(view, "host_downtime", lambda x, y: off)
     line = view.outage_lines(data, paused=lambda x, y: (a + 60, b - 60))[0]
-    assert "host rebooted" not in line and "min of" not in line, line
+    assert "host rebooted" not in line and "host off" not in line and "min of" not in line, line
 
 
 def test_boot_stamps_are_read_once_per_cache_window(monkeypatch):
@@ -1904,19 +1919,31 @@ def test_boot_stamps_are_read_once_per_cache_window(monkeypatch):
 
     class Run:
         returncode = 0
-        stdout = "reboot   system boot  6.8.0-155-generi Sun Dec 13 16:49:59 2026   still running\n"
+        stdout = ("reboot   system boot  6.8.0-155-generi Sun Dec 13 16:49:59 2026   still running\n"
+                  "shutdown system down  6.8.0-155-generi Sun Dec 13 14:56:03 2026 - Sun Dec 13 16:49:59 2026  (01:53)\n")
 
     def run(*args, **kwargs):
         calls.append(args)
         return Run()
 
     monkeypatch.setattr(view.subprocess, "run", run)
-    monkeypatch.setattr(view, "_boots", {"at": None, "stamps": ()})
+    monkeypatch.setattr(view, "_boots", {"at": None, "stamps": (), "downs": ()})
     first = view.boot_stamps(now=1000.0)
     view.boot_stamps(now=1001.0)
     assert len(calls) == 1
-    assert first == (view.time.mktime(view.time.strptime("Sun Dec 13 16:49:59 2026",
-                                                        "%a %b %d %H:%M:%S %Y")),)
+    epoch = lambda s: view.time.mktime(view.time.strptime(s, "%a %b %d %H:%M:%S %Y"))
+    assert first == (epoch("Sun Dec 13 16:49:59 2026"),)
+    assert view.boot_records(now=1001.0)[1] == ((epoch("Sun Dec 13 14:56:03 2026"),
+                                                 epoch("Sun Dec 13 16:49:59 2026")),)
+
+
+def test_host_downtime_only_names_a_shutdown_that_ended_inside_the_window(monkeypatch):
+    off = (view.nb.utc_epoch("2026-12-13T14:56:03Z"), view.nb.utc_epoch("2026-12-13T16:49:59Z"))
+    monkeypatch.setattr(view, "boot_records", lambda now=None: ((), (off,)))
+    a, b = view.nb.utc_epoch("2026-12-13T14:55:00Z"), view.nb.utc_epoch("2026-12-13T16:58:00Z")
+    assert view.host_downtime(a, b) == off
+    # a silence that ended before the host came back is not explained by a later boot
+    assert view.host_downtime(a, view.nb.utc_epoch("2026-12-13T16:00:00Z")) is None
 
 
 def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknown():

@@ -200,13 +200,17 @@ also refreshes the cached line; a failed one keeps the older number.
   UNKNOWN not calm`): the guard held the producers back, the router and probe did not fail. A pause
   that covers only part of the silence says so (`... (7 min of 123)`), so a short trip inside a long
   hole is not read as the cause of all of it (2026-12-13: 122 min of silence, 7 min of trip record).
-  A host reboot inside the silence is named as a cause too, first on the line, when the system's boot
-  records are readable (`last -x reboot -F`, read at most once per ten minutes): `host rebooted at
-  16:49Z`. It is a cause, not a full explanation, and the line stays UNKNOWN. If the pause record
-  spans all but at most two minutes of the silence, it is shown without a separate reboot cause: the
-  trip can itself hold units across a reboot. Otherwise, a readable boot record may add the reboot
-  beside a partial pause. An unreadable boot record currently adds no reboot cause, so the absence of
-  a reboot stamp does not establish that no reboot occurred. A failed or timed-out journal read is
+  A host reboot or shutdown inside the silence is named as a cause too, first on the line, when the
+  system's boot records are readable (`last -x -F reboot shutdown`, read at most once per ten
+  minutes). A clean shutdown is shown as the whole time the host was off, not just the boot stamp:
+  `host off 14:56Z to 16:49Z` (from the shutdown record's down and up times). Without a shutdown
+  record (an unclean crash) the boot stamp is the only evidence and the line says `host rebooted at
+  16:49Z` instead. Either is a cause, not a full explanation (the probes were already late before
+  the host went off), and the line stays UNKNOWN. If the pause record spans all but at most two
+  minutes of the silence, no separate host cause is shown: the trip can itself hold units across a
+  reboot. Otherwise, a readable boot record may add the host cause beside a partial pause. An
+  unreadable boot record currently adds no host cause, so the absence of such a stamp does not
+  establish that no reboot occurred. A failed or timed-out journal read is
   named too (`pause check failed: journal
   unread, silence unexplained AND unchecked`), never counted as a verified "no trip logged";
   a verified no-pause verdict is remembered on disk (`network/pause-cache.json` under the site
