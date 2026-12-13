@@ -75,14 +75,17 @@ def era_start(home: Path) -> float | None:
     code would be judged against the new formula.
     """
     directory = home / RELEASES_RELATIVE
+    newest = None
     try:
-        records = [json.loads(p.read_text(encoding="utf-8"))
-                   for p in sorted(directory.glob("*.json"))]
+        for path in directory.glob("*.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if (isinstance(record, dict) and record.get("phase") == "delivered"
+                    and _num(record.get("delivered_at"))):
+                at = float(record["delivered_at"])
+                newest = at if newest is None else max(newest, at)
     except (OSError, ValueError):
         return None
-    delivered = [r["delivered_at"] for r in records
-                 if isinstance(r, dict) and r.get("phase") == "delivered" and _num(r.get("delivered_at"))]
-    return max(delivered) if delivered else None
+    return newest
 
 
 def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
