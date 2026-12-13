@@ -96,6 +96,26 @@ def test_a_psi_red_names_the_headroom_it_saw(overrides):
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "MemAvailable 20.0 GB" in line, line
 
+@pytest.mark.parametrize("key,over", [("mem_avg10", 10.0), ("io_avg10", 16.0)])
+def test_a_sustained_run_under_the_median_is_still_red(key, over):
+    # The median is a 50 % step: a window of 31 samples lets a run of six at the limit
+    # ride under it (measured 2026-12-13: the RED/GREEN boundary sat exactly at half
+    # the samples). The run cap catches that sustained stretch.
+    sample = rows()
+    for row in sample[10:17]:
+        row[key] = over
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+
+
+@pytest.mark.parametrize("key,over", [("mem_avg10", 10.0), ("io_avg10", 16.0)])
+def test_a_run_at_the_cap_is_not_red(key, over):
+    sample = rows()
+    for row in sample[10:10 + interval.MAX_PSI_RUN]:
+        row[key] = over
+    code, _ = interval.judge(sample, 0, NOW)
+    assert code == interval.OK
+
 
 def test_a_memory_short_red_names_availability_first():
     sample = rows()

@@ -11,9 +11,10 @@ The interval is GREEN only when:
   * samples cover at least WINDOW_S of continuous time ending within STALE_S of now,
   * no two consecutive samples are further apart than MAX_GAP_S (a gap is missing
     evidence, not a quiet stretch),
-  * every sample has MemAvailable >= MIN_AVAILABLE_KB, and the window medians of
+  * every sample has MemAvailable >= MIN_AVAILABLE_KB, the window medians of
     IO PSI some avg10 and memory PSI some avg10 are at or below MAX_IO_AVG10 and
-    below MAX_MEM_AVG10 respectively (a spike is not a stretch)
+    below MAX_MEM_AVG10 respectively, and no PSI reading stays at its limit for
+    more than MAX_PSI_RUN consecutive samples (a spike is not a stretch)
 
 A missing field (an unreadable /proc reading at sample time) is UNKNOWN, never GREEN.
 A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
@@ -41,6 +42,15 @@ fresh replay rather than trusting a number here. A PSI RED still prints the
 median, the peak and the MemAvailable it saw, so a reader can tell reclaim
 from a memory-short host without opening the samples.
 
+A median is a 50 % step, not a burst filter. Measured on the retained series
+2026-12-13: a window holds about 14 samples, and the median crosses exactly when
+half of them are at the limit (the largest high-sample fraction among GREEN
+windows was 0.50, the smallest among RED 0.50), so a run covering just over half
+the window still REDs while a run of six samples (about 15 minutes at the 2-4
+minute cadence) rides under it. No PSI reading may therefore stay at its limit
+for more than MAX_PSI_RUN consecutive samples: one burst (one or two samples)
+still does not condemn the window, a sustained stretch does.
+
 Exit status:
   0  a complete below-threshold interval of WINDOW_S is retained
   2  a sample is below the MemAvailable limit, or a PSI window median is at its trip threshold
@@ -60,6 +70,7 @@ STALE_S = 300
 MIN_AVAILABLE_KB = 12 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
 MAX_MEM_AVG10 = 10.0
+MAX_PSI_RUN = 5  # consecutive samples at a PSI limit; a window holds ~14, and the median only bites at 7
 
 OK, RED, UNKNOWN = 0, 2, 3
 
@@ -92,6 +103,16 @@ def load_samples(path: str) -> tuple[list[dict], int]:
     rows.sort(key=lambda row: row["at"])
     return rows, torn
 
+
+def _longest_run(window: list[dict], hit) -> tuple[int, float | None]:
+    """(length, end stamp) of the longest run of consecutive samples satisfying hit."""
+    best: tuple[int, float | None] = (0, None)
+    run = 0
+    for row in window:
+        run = run + 1 if hit(row) else 0
+        if run > best[0]:
+            best = (run, row["at"])
+    return best
 
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
@@ -133,6 +154,15 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
                      f"avg10 median {median_mem:g} in {WINDOW_S} s (peak {peak['mem_avg10']} at "
                      f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
                      f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
+    for label, key, hit in (("IO", "io_avg10", lambda row: row["io_avg10"] > MAX_IO_AVG10),
+                            ("memory", "mem_avg10", lambda row: row["mem_avg10"] >= MAX_MEM_AVG10)):
+        run, run_end = _longest_run(window, hit)
+        if run > MAX_PSI_RUN:
+            sample = max((row for row in window if row["at"] <= run_end), key=lambda row: row["at"])
+            return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(run_end))}: {label} PSI some "
+                         f"avg10 at its limit for {run} consecutive samples (median "
+                         f"{statistics.median(row[key] for row in window):g}, MemAvailable "
+                         f"{sample.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
     return OK, (f"{len(window)} samples over {newest - window[0]['at']:.0f} s, all below "
                 f"threshold (MemAvailable >= {MIN_AVAILABLE_KB // 1048576} GB, "
                 f"IO avg10 window median {median_io:g} <= {MAX_IO_AVG10:g}, memory avg10 window median "
