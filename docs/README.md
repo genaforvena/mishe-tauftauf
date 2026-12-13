@@ -43,10 +43,10 @@ second row is for reaching the owner's other home machines once a plant runs.
 | Read what the license covers and how the project is versioned | [Licensing and releases](licensing.md) |
 |
 The two Rust pages are different books that share one section numbering: the
-investigation plan's `10.x` entries run from `10.69` (2026-11-18) upward, and
-the migration plan's run from `10.1` (S2 cost, 2026-11-10) to `10.81`
-(2026-12-12), so `10.69`–`10.81` name two unrelated findings each. A citation
-like "10.79" is only meaningful with its page name next to it.
+investigation plan's `10.x` entries run from `10.69` upward and the migration
+plan's from `10.1` upward, so from `10.69` on every number names two unrelated
+findings. A citation like "10.79" is only meaningful with its page name next to
+it.
 
 Four more pages exist only in a working checkout and are not shipped, because
 `.gitignore` excludes them: `how-it-works.md` (the runtime behind a wake),
