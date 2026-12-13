@@ -273,6 +273,12 @@ def sibling_in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tup
     """A sibling plant's live record, or None. Same trust bar as ``in_flight``:
     non-terminal phase and younger than ``red_age``; the caller still checks the
     sha is an ancestor of this HEAD.
+
+    A sibling serves at most once per ``red_age``: measured 2026-12-13, tgft's
+    promotions ran back to back (08:59-12:13Z) and this pin read GREEN "waiting"
+    for 90 min while the oldest unreleased commit crossed its GREEN bound. A
+    sibling record older than ``red_age`` is therefore not a wait but a stall on
+    the shared host, and this pin's lag goes back to its own age colour.
     """
     for sib in sibling_homes():
         if sib == Path(home):
