@@ -82,7 +82,11 @@ woke on every new reason. A first RED and a stale/unreadable reading still wake;
 GREEN does not.
 
 Other declared duties also publish signals. For example, `next-due-armed` is
-RED when the scheduler's single next-due timer is missing. It is UNKNOWN when
+RED when the scheduler's single next-due timer is missing, or when
+`SITE_HOME/units-installed` is: a `mishe sync` that talked to systemd and enabled
+the triggers writes that marker, and an uninstall or a `--no-enable` sync removes
+it. Without it the scheduler only records the due time in `next-due.json` and arms
+no timer. It is UNKNOWN when
 its check cannot decide: when `next-due.lock` is still held after a 20-second
 wait, a wedged holder shows as UNKNOWN instead of blocking arming until the unit
 start timeout. It is also UNKNOWN for a few seconds after the due time has
