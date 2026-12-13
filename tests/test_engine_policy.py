@@ -195,6 +195,20 @@ def test_reset_crossing_expired_window_becomes_eligible():
     assert r2["decision"] == "queue"
 
 
+def test_reserve_is_gated_even_without_an_alternative():
+    # A single account below its reserve is gated (queue), never admitted, under either policy: on
+    # 2026-12-13 codex-a was selected at 5% remaining (its reserve_pct) 30 s before the provider
+    # refused the wake for a usage limit. Selection among candidates is a separate question; the
+    # reserve floor itself must hold with nothing to fall back to.
+    allow = {"default": [route("go-a", "opencode-go")]}
+    st = status({"go-a": account("go-a", "opencode-go", windows=[window(remaining=0.04)])})
+    for policy_name in ("auto", "fail-closed"):
+        r = policy.decide(role="default", status=st, allowlist=allow, current_route=None, now_ms=NOW,
+                          reserve_pct=0.05, reserve_policy=policy_name)
+        assert r["decision"] == "queue", policy_name
+        assert r["binding_reset"] == iso(RESET_FUTURE)
+
+
 def test_queue_binding_reset_uses_future_reset():
     # both accounts depleted with different resets; binding is earliest
     allow = {"default": [route("go-a", "opencode-go"), route("go-b", "opencode-go")]}
