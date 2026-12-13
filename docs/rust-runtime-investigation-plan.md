@@ -3472,3 +3472,23 @@ over 5.0 CPU-s or RSS over 204,800 KB, drift reappearing post-416da65d2, or
 a long-line body set where a vector scan beats the byte loop against the
 same snapshot. Next observation is the producer's ordinary hourly run;
 this wake arms `signal:rust-measurement=RED` as the recurrence trigger.
+
+### 10.169 The reference early stop saves no scanned byte on the live tape (2026-12-13)
+
+Hypothesis: `Pass::entry` stops at the second `[record]` line, but the lazy
+scan still walks the rest of the body looking for it. A stopping iterator
+(`ReferenceLines`, yielding at most two reference lines) would skip that tail,
+and a third reference only turns a decision into a fault that the same bytes
+reproduce, so no decision could change.
+
+Refuted by counting the live tape before any build: on the 10.161 snapshot
+(`/mnt/mishe-scratch/rust-plan-verify-20261213/input.frames`, 312,953
+entries) only 17 bodies carry two or more references, so the full scan and
+the stopped scan consume the same 252,175,610 body bytes -- 0.00% saved.
+A build with the change still matched the installed binary's decisions
+exactly (one output sha256 `30e95e01...` across six runs) and moved user CPU
+only inside the run spread (OLD 0.53-0.66 s, NEW 0.53-0.63 s), so it was
+reverted, no commit.
+
+What would reopen it: a tape where many bodies carry several references
+(the largest chain today is 1,398 references in one body, but it is one body).
