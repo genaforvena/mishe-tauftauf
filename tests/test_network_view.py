@@ -2529,6 +2529,25 @@ def test_narrow_pane_ranks_speed_over_the_trend_rows():
     assert any(r.startswith("  SPEED") for r in fitted), fitted
     assert any(r.startswith("  UPLOAD") for r in fitted), fitted
 
+def test_narrow_pane_keeps_the_vpn_line():
+    # Live 2026-12-13 07:59Z: the 80x24 pane showed SPEED, UPLOAD, WI-FI and
+    # EXIT NODE but cut VPN whole ("... 22 line(s) cut"), so a narrow reader
+    # could not tell whether sing-box/tun0 was running.
+    rows = ["  HOME INTERNET: OK"]
+    rows += ["  probe %02d  %d ms  0%% loss  sample 1 min old" % (i, i) for i in range(10)]
+    rows += ["  USUAL     median 311 ms vs typical 393 ms (about usual)",
+             "  SPIKES    0 of the last 10 web probes over 1 s",
+             "  SPEED  37.9 down Mbps", "  UPLOAD  32.2 up Mbps",
+             "  WI-FI  6 clients; read 1 s ago", "  EXIT NODE  all GREEN",
+             "  VPN     sing-box running, tun0 up on the router; read 120 s ago",
+             "  sing-box LOG  170 error lines over the last 59 min",
+             "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=18, max_cols=80)
+    assert len(fitted) <= 18, fitted
+    assert any(r.startswith("  VPN") and "sing-box running" in r for r in fitted), fitted
+    assert any(r.startswith("  SPEED") for r in fitted), fitted
+    assert any(r.startswith("  UPLOAD") for r in fitted), fitted
+
 
 def test_narrow_cut_note_is_capped_at_two_rows():
     # The note must not cost more rows than it explains.

@@ -3817,10 +3817,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # (its row and wrapped continuations): a cut never leaves a band, a unit or
     # a sparkline behind.
     # Rows a narrow pane keeps before any ranked detail: the charter's answers
-    # (how fast, is the Wi-Fi healthy) and the contact lines. On 2026-12-13
-    # 05:00Z the 80x24 pane still cut SPEED, UPLOAD and the whole WI-FI block
-    # by rank even though every row was one row after the narrow shortening.
-    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE")
+    # (how fast, is the Wi-Fi healthy, is the tunnel running) and the contact
+    # lines. On 2026-12-13 05:00Z the 80x24 pane still cut SPEED, UPLOAD and
+    # the whole WI-FI block by rank even though every row was one row after
+    # the narrow shortening; at 07:59Z it likewise cut VPN whole, so the
+    # narrow window never said whether sing-box/tun0 was running.
+    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ")
     cut = []
     # A heading whose section was cut anyway, and an outage episode's
     # continuation rows, are pure overhead: on 2026-12-13 05:00Z the 80x24 pane
@@ -3876,7 +3878,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     def _fallback_spare(r):
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-             "  WI-FI ", "  EXIT NODE", "  note: ")))
+             "  WI-FI ", "  EXIT NODE", "  VPN ", "  note: ")))
     while rows_left() > max_rows and len(groups) > 4:
         i = next((i for i in range(len(groups) - 2, 1, -1)
                   if groups[i][0].strip()
@@ -3931,11 +3933,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # near the top -- is dropped even though later groups rank lower.
         def spare(r):
             # The header, the verdict, SPEED/UPLOAD, the Wi-Fi block,
-            # EXIT NODE and the closing note are the frame's contract;
+            # EXIT NODE, VPN and the closing note are the frame's contract;
             # everything else goes first.
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-                 "  WI-FI ", "  EXIT NODE", "  note: "))
+                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  note: "))
         def _drop_for_note():
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER
