@@ -209,7 +209,10 @@ boot-guard hold survive both and resume only through `hold off`.
   same sibling serve defers it only once; unreadable sibling evidence never
   defers): pin-lag reads that sibling's live
   record under the same ancestor and age gate and names it `(sibling plant)`,
-  so a legitimate wait for the shared host does not AMBER here. It also prints the last delivery
+  so a legitimate wait for the shared host does not AMBER here — but only while
+  that sibling record is a live promotion younger than `--red-age`. A sibling
+  record older than `--red-age` is a stall on the shared host, not a wait, and
+  this pin's lag returns to its own age colour. It also prints the last delivery
   stage and failure from the newest run log.
 - **Review backlog:** a review runs after delivery, so a delivered record can
   sit with `review_pending` true. `checks/review-backlog.py` counts those

@@ -947,6 +947,13 @@ meets the signal line alone knows which stream stopped and is not left to infer
 it from the retained result file. The adopted router-station
 result is separate from the Redmi10 phone-vantage result, which remains UNKNOWN
 when its RSSI row is stale.
+The one aggregate line the duty prints follows the phone vantage, carrying the
+router-station verdict when the phone is `UNKNOWN` and the router is not. That
+clause says "vantage is current" only within the map's 330 s router freshness
+bound; past it (or with no recorded age) it reads "verdict retained (newest row
+N s old, past the 330 s freshness bound; not current)" and still carries the
+router's numbers, since the hourly producer makes the retained verdict the
+common case most of the hour. The 6 h study validity bound is unchanged.
 
 The same form covers a vantage whose study has no usable AUC: it reads
 `UNKNOWN (router-station) too few joined buckets`, not a bare reason that reads
