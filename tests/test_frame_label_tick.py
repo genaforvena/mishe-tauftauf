@@ -45,7 +45,7 @@ def test_send_cap_and_reply(tmp_path, monkeypatch):
     monkeypatch.setattr(t, "send_photo", lambda p, c: (777, ""))
     monkeypatch.setattr(t, "REPLIES", tmp_path / "replies.jsonl")
     r = t.tick(site, now=2000.0)
-    assert r["sent"] == {"det": "livingroom-1150", "msg": 777}
+    assert r["sent"] == {"det": "living room-1150", "msg": 777}
     assert t.tick(site, now=2100.0)["sent"] is None  # already handled
     (tmp_path / "replies.jsonl").write_text(json.dumps({"reply_to": 777, "text": "это я"}) + "\n")
     assert t.tick(site, now=2200.0)["labels"] == 1

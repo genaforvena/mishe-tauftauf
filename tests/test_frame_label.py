@@ -117,3 +117,11 @@ def test_label_correction_is_append_only_and_stale_detected(tmp_path):
     assert sum(r["ev"] == "label" and r["label"] == "unknown" for r in rows) == 1
     e = fl.effective_labels(rows)[0]
     assert e["label"] == "nobody" and e["corrected_from"] == "unknown" and e["guess_correct"] is False
+
+
+def test_living_room_key_matches_the_camera_key():
+    # frame labels are compared with camera rooms from rooms.json and the feature
+    # store, whose living-room key is "living room". The old "livingroom" spelling
+    # made every living-room label a different room from the camera it labelled
+    # (ledger 2026-12-01: camera "webcam", room "livingroom").
+    assert fl.LIVING == "living room"

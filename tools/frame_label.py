@@ -32,7 +32,7 @@ WINDOW_S = 8 * 3600
 MIN_GAP_S = 45 * 60
 RETENTION_S = 24 * 3600
 THRESHOLD = 0.5
-LIVING = "livingroom"
+LIVING = "living room"  # rooms.json / feature-store camera key; the old "livingroom" spelling split labels from the camera
 BEDROOM = "bedroom"
 LABELS = ("ilya", "rozalia", "bruno", "nobody", "other")
 
