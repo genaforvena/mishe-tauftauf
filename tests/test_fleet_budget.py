@@ -232,3 +232,14 @@ def test_last_seen_is_absent_when_the_scan_cannot_read(tmp_path):
     db = _stats_db(tmp_path, [])
     usage = fleet_budget.plant_usage(1_800_000_000.0, db_path=db, unit_dir=units)
     assert usage["by_plant"]["sib"] == {"tokens": 0, "requests": 0}
+
+
+
+def test_the_local_usage_copy_is_written_for_the_view(tmp_path, monkeypatch):
+    # The budget view reads this file: engine/budget.json comes from the budget producer and
+    # never carries per-plant usage, so without the local copy the reader cannot see who burns.
+    repo, main, units, sib, _ = _world(tmp_path)
+    usage = {"window": "24h", "observed_at": NOW, "by_plant": {"sib": {"tokens": 5, "requests": 2}}}
+    monkeypatch.setattr(fleet_budget, "plant_usage", lambda now, db_path=None, unit_dir=None: usage)
+    fleet_budget.publish(repo, main, units, now=NOW)
+    assert json.loads((main / "engine" / "plant-usage.json").read_text()) == usage

@@ -254,6 +254,12 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
         value, reason = derive_free(budget, now)
         signals["budget-free"] = (value, reason, 900.0)
     usage = plant_usage(now, unit_dir=unit_dir)
+    # Also keep the local copy: the budget view formats this file, and the local engine/budget.json
+    # is written by the budget producer, which never computes per-plant usage.
+    try:
+        write_json(home / "engine" / "plant-usage.json", usage)
+    except OSError:
+        pass
     if "budget-free" in config.get("derived", []):
         _mirror_signal(home, home, "budget-free", now, *signals["budget-free"])
     out = {}
