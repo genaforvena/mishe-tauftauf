@@ -725,4 +725,9 @@ other repeatedly, so a wake that queued during a burst could wait many times
 longer than the slot it needed. Each start now takes a queue ticket under the
 claim lock and lets every earlier live ticket take a free slot first; the
 ticket is released as soon as the start holds its slot. `checks/wake-preselect-wait.py`
-keeps the wait tail visible.
+keeps the wait tail visible, and also reports post-select duration (outcome
+minus first select) by alive-at-key band: pre-select p50 rises with the band
+(0.5 s at 5 or fewer, 86 s at 6-7, 248 s at 8+, 884 paired at 2026-12-13 14:05Z)
+while post-select p50 does not (291 s / 227 s / 257 s), so the tail is
+queueing before select, not host saturation after it. The split is reporting
+only; the verdict is unchanged.

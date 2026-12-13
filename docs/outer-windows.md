@@ -231,8 +231,13 @@ when p90 is under 300 s, under a quarter of the last 100 paired waited at least
 measured baseline tail; RED only on worsening past it — any wait at least 1800 s,
 p90 at least 900 s, or a tenth of the last 100 paired waiting at least 900 s;
 UNKNOWN when the ledger cannot be read or fewer than 20 paired wakes fall in the
-window. Raising the slot count or a per-model cap is a scheduler decision; this
-signal only keeps the tail visible until that decision is evidence-based.
+window. Its detail also reports post-select duration (outcome minus first
+select) p50 by alive-at-key band (5 or fewer versus more than 5): at
+2026-12-13 14:05Z the pre-select p50 rose 0.5 s -> 86 s -> 248 s across
+the bands while post-select p50 did not rise (291 s / 227 s / 257 s), so the
+tail is queueing, not host saturation. Reporting only; the verdict is
+unchanged. Raising the slot count or a per-model cap is a scheduler decision;
+this signal only keeps the tail visible until that decision is evidence-based.
 
 When the retained routing ledger has a malformed row, `wake-waste` reports UNKNOWN
 unless there is a confirmed discard. A confirmed discard stays RED and the output
@@ -433,9 +438,10 @@ whose frames are usable but old.
 
 Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour N-M`
 (or a single `days per hour N`), the range of distinct UTC days behind the shown hours. An
-hour is the median of every retained `ok` sample for that UTC hour, so one odd night barely
-moves it; the count lets a thin hour read as thin (a bedroom night hour resting on a handful
-of days is not as trustworthy as a daytime hour resting on dozens). An hour with no count
+hour is the median of every retained usable `ok` sample for that UTC hour (the
+usable-image rule above), so one odd night barely moves it; the count lets a
+thin hour read as thin (a bedroom night hour resting on a handful of days is
+not as trustworthy as a daytime hour resting on dozens). An hour with no count
 rests on no recorded day and is left out of the range, which then ends with
 `(N hour uncounted)` so the gap stays visible instead of hiding inside `0-M`. A curve
 written before the count existed reads `day depth UNKNOWN (curve has no day count)`, never
