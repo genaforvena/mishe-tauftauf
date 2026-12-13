@@ -460,7 +460,7 @@ ages to UNKNOWN instead of masking the silence (the case that went unnoticed for
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
 Each room box also carries a camera-coverage line, `seen N of M frames (P%) over the last <span>`:
-the share of retained duty rows in the trailing 24 h whose status is `ok`, counted in samples (the
+the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
 duty cadence is the unit, not wall time), with the span named from the rows' own oldest-to-newest
 timestamps. A fresh frame at noon therefore cannot hide a bedroom camera that was dark most of the
 previous night (the bedroom Mac sleeps at night): the box still reads, for example, `seen 199 of 230
