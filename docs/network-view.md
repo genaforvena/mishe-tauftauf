@@ -612,8 +612,10 @@ also refreshes the cached line; a failed one keeps the older number.
   stay with their source line. When rows overflow, the OUTAGES list loses its oldest episodes
   first, half of them at a time, and always keeps the newest episode and the span note (on
   repeated cuts, its `... N older outage episodes cut to fit the pane` note counts every episode
-  removed across all passes). On 2026-12-12 10:50Z the cut kept the four oldest episodes and
-  dropped the span note, exactly
+  removed across all passes). On a wide pane an episode that must shrink to one row is cut
+  from its source row at a clause boundary and marked `…`: shortening the already-fitting
+  first wrapped fragment would drop the rest unmarked (`f9eebfecf`). On 2026-12-12 10:50Z
+  the cut kept the four oldest episodes and dropped the span note, exactly
   backwards; on 11:32Z a one-at-a-time cut spent the whole slack there and starved the rows
   below). Then blank separator rows go — every one but the blank before the closing note,
   which is the cut note's insertion point: blanks carry no reading, and on 2026-12-12 12:22Z
