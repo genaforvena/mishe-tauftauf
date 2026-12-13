@@ -333,9 +333,12 @@ def test_renderer_slot_survives_wrapper_death_until_helper_exits(tmp_path):
         assert marker.exists(), f"helper did not start within 30 s (waited {time.monotonic() - started:.1f} s; wrapper poll={wrapper.poll()})"
         pid = int(marker.read_text())
         def helper_alive():
+            # The kernel may reap the pid between any two reads: /proc/<pid> then
+            # vanishes (FileNotFoundError) or the read races the exit
+            # (ProcessLookupError, CI 2026-12-13). Either means it is gone.
             try:
                 return Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return False
         wrapper.kill()
         wrapper.wait(timeout=2)
@@ -395,7 +398,7 @@ def test_wrapper_death_cannot_leave_a_detached_pipe_descendant(tmp_path):
         def gone():
             try:
                 return Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z"
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return True
         cutoff = time.monotonic() + 10
         while not gone() and time.monotonic() < cutoff:
