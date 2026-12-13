@@ -1867,6 +1867,58 @@ def test_a_gap_with_no_pause_on_record_stays_plain_unknown():
     assert view.outage_lines(data)[0].endswith("UNKNOWN, not calm")
     assert view.outage_lines(data, paused=lambda x, y: None)[0].endswith("UNKNOWN, not calm")
 
+def test_a_gap_across_a_host_reboot_names_the_boot_and_stays_unknown(monkeypatch):
+    # 2026-12-13 14:55-16:58Z: no probes for 122 min because the host was shut down at 14:56Z
+    # and booted at 16:49Z. The line must name that, and must NOT turn into "calm".
+    data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
+    boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
+    monkeypatch.setattr(view, "host_reboots", lambda a, b: (boot,))
+    line = view.outage_lines(data)[0]
+    assert "host rebooted at 16:49Z" in line
+    assert line.endswith("UNKNOWN not calm")
+
+
+def test_a_partial_containment_pause_is_not_read_as_the_whole_silence(monkeypatch):
+    # The 17:07Z wall's finding: the trip record covered 7 min of a 122 min silence, and the
+    # line read as if the trip had been the cause of all of it.
+    data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
+    pause = (view.nb.utc_epoch("2026-12-13T16:50:00Z"), view.nb.utc_epoch("2026-12-13T16:57:00Z"))
+    boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
+    monkeypatch.setattr(view, "host_reboots", lambda a, b: (boot,))
+    line = view.outage_lines(data, paused=lambda a, b: pause)[0]
+    assert "7 min of 123" in line and "host rebooted at 16:49Z" in line, line
+
+
+def test_a_pause_that_covers_the_silence_is_the_only_cause_named(monkeypatch):
+    data = [_probe("2026-12-13T14:55:00Z", False), _probe("2026-12-13T16:58:00Z", False)]
+    a = view.nb.utc_epoch("2026-12-13T14:55:00Z")
+    b = view.nb.utc_epoch("2026-12-13T16:58:00Z")
+    boot = view.nb.utc_epoch("2026-12-13T16:49:59Z")
+    monkeypatch.setattr(view, "host_reboots", lambda x, y: (boot,))
+    line = view.outage_lines(data, paused=lambda x, y: (a + 60, b - 60))[0]
+    assert "host rebooted" not in line and "min of" not in line, line
+
+
+def test_boot_stamps_are_read_once_per_cache_window(monkeypatch):
+    calls = []
+
+    class Run:
+        returncode = 0
+        stdout = "reboot   system boot  6.8.0-155-generi Sun Dec 13 16:49:59 2026   still running\n"
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        return Run()
+
+    monkeypatch.setattr(view.subprocess, "run", run)
+    monkeypatch.setattr(view, "_boots", {"at": None, "stamps": ()})
+    first = view.boot_stamps(now=1000.0)
+    view.boot_stamps(now=1001.0)
+    assert len(calls) == 1
+    assert first == (view.time.mktime(view.time.strptime("Sun Dec 13 16:49:59 2026",
+                                                        "%a %b %d %H:%M:%S %Y")),)
+
+
 def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknown():
     # A cold draw used to ask the journal once per gap, serially (~0.4 s each in the live pane).
     # The gaps are known upfront, so the lookups overlap; a lookup that raises is no pause

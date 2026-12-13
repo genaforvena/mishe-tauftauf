@@ -11,6 +11,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import select
 import shutil
 import statistics
@@ -496,7 +497,7 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
                if begin is not None and finish is not None and finish >= begin else "")
     span = f"over the last {len(seen)} probes{stretch} ({at_short(first)} to {at_short(last)})"
     episodes = outage_episodes(data)
-    gaps = probe_gaps(seen, paused)
+    gaps = probe_gaps(seen, paused, host_reboots)
     note = outage_note(episodes)
     if not episodes and not gaps:
         return [f"  none {span}"] if not note else [f"  none this span, but {note}{span}"]
@@ -542,13 +543,62 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
 
 PROBE_GAP_S = 900  # the probe runs every 3 min; a silence this long is a gap, never a calm stretch
 
-def probe_gaps(seen, paused=None):
+BOOT_CACHE_S = 600  # a boot record changes only at a boot; one `last` read per redraw is waste
+BOOT_STAMP = re.compile(r"[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9]\d \d\d:\d\d:\d\d \d{4}")
+
+
+_boots = {"at": None, "stamps": ()}
+
+
+def boot_stamps(now=None):
+    """Every boot epoch the host's record holds, oldest first; () when the record cannot be read.
+
+    Read once per BOOT_CACHE_S: a redraw every 10 s must not run `last` every time, and a boot
+    record changes only at a boot. A failed read is cached like an empty one and simply yields
+    no cause; the next read after the cache expires retries.
+    """
+    now = time.time() if now is None else now
+    if _boots["at"] is not None and now - _boots["at"] < BOOT_CACHE_S:
+        return _boots["stamps"]
+    stamps = []
+    try:
+        run = subprocess.run(["last", "-x", "reboot", "-F"], capture_output=True, text=True,
+                             errors="replace", timeout=5)
+        if run.returncode == 0:
+            for line in run.stdout.splitlines():
+                # `reboot   system boot  6.8.0-155-generi Sun Dec 13 16:49:59 2026   still running`
+                match = BOOT_STAMP.search(line) if line.startswith("reboot") else None
+                if match is None:
+                    continue
+                try:
+                    stamps.append(time.mktime(time.strptime(match.group(0), "%a %b %d %H:%M:%S %Y")))
+                except ValueError:
+                    continue
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _boots["at"], _boots["stamps"] = now, tuple(stamps)
+    return _boots["stamps"]
+
+
+def host_reboots(a, b):
+    """Boot epochs of this host inside [a, b], from the system boot records; () when none.
+
+    wtmp keeps one record per boot, so a silence that spans a shutdown/reboot is answered
+    even after the journal of the old boot is rotated away. A read that fails is () like an
+    empty range: the gap line then stays a plain UNKNOWN rather than gaining a wrong cause.
+    """
+    return tuple(stamp for stamp in boot_stamps() if a <= stamp <= b)
+
+
+def probe_gaps(seen, paused=None, boots_of=None):
     """(epoch, line) for each silence of more than PROBE_GAP_S between two secure-web probe rows.
 
     Probes that never ran say nothing about the internet, so an outage list that only names DOWN
     runs would read a multi-hour silence as calm. Each gap is named as UNKNOWN instead. When
     `paused(a, b)` returns (start_epoch, end_epoch) of a host containment pause inside the gap, the
     line names that pause: the producers were held back by the guard, not by the router or probe.
+    `boots_of(a, b)` returns host boot epochs inside the gap; a boot is named as a cause
+    beside the pause, so a 2 h silence reads why it was silent and not as an unexplained hole.
     """
     spans = []
     for before, after in zip(seen, seen[1:]):
@@ -582,9 +632,25 @@ def probe_gaps(seen, paused=None):
     for index, (before, after, a, b) in enumerate(spans):
         span_txt = f"{at_short(before['at'])} to {at_short(after['at'])} ({(b - a) / 60:.0f} min)"
         pause = pauses.get(index)
+        boots = boots_of(a, b) if boots_of is not None else ()
+        causes = []
+        held_for = (pause[1] - pause[0]) if pause else 0
+        complete = pause and held_for >= (b - a) - 120
+        if boots and not complete:
+            # The host was down before the boot stamp too, so this is a cause, not the whole span.
+            # Left out when the pause already accounts for the silence: a trip can itself stop
+            # units across a reboot, and two causes for one span would read as two events.
+            # First, because a reader's eye stops at the pane's cut and the reboot explains more.
+            causes.append(f"host rebooted at {hhmm(boots[0])}Z")
         if pause:
-            gaps.append((a, f"  NO PROBES {span_txt}: host paused by containment trip "
-                            f"{hhmm(pause[0])}Z to {hhmm(pause[1])}Z, UNKNOWN not calm"))
+            held = f"host paused by containment trip {hhmm(pause[0])}Z to {hhmm(pause[1])}Z"
+            # A pause that explains only part of the silence must not read as the whole cause:
+            # 2026-12-13 14:55-16:58Z was 122 min, of which the trip record covers 7.
+            if not complete:
+                held += f" ({(pause[1] - pause[0]) / 60:.0f} min of {(b - a) / 60:.0f})"
+            causes.append(held)
+        if causes:
+            gaps.append((a, f"  NO PROBES {span_txt}: " + "; ".join(causes) + ", UNKNOWN not calm"))
         elif index in failed:
             gaps.append((a, f"  NO PROBES {span_txt}: UNKNOWN, not calm "
                             "(pause check failed: journal unread, silence unexplained AND unchecked)"))
