@@ -322,6 +322,14 @@ boot-guard hold survive both and resume only through `hold off`.
     say whether the file memory is reclaimable or the working set exceeds
     the cap (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon
     481MiB and file 1083MiB, reclaim climbing ~170/s);
+  - the slice's own swap cap (`slice swap cap: N of M used (P%)`) when it is at
+    80% or more spent, read from the slice's `memory.swap.max`/`memory.swap.current`
+    beside the leaf rows: a leaf's swap.max can read `max` while the slice above
+    it caps the subtree, so a leaf at its high can be unable to page out because
+    the slice is out of swap, not because the leaf is out of memory
+    (2026-12-13 08:15Z: 227MiB of 256MiB while every live wake leaf read `max`).
+    An unreadable file is unmeasured, never zero, and below the threshold the
+    clause is omitted;
   - the kernel reclaim counters the probe's slow-probe swap samples carry
     (`pgscan`/`pgsteal` for direct and kswapd, `pgmajfault`,
     `workingset_refault_anon` and `_file`) beside `pswpin`/`pswpout`, so a
@@ -338,7 +346,12 @@ boot-guard hold survive both and resume only through `hold off`.
     say whether reclaim caused the probes or ran alongside them, while the
     median and max at the probes can be compared with burst counts. A
     probe with no bracket is skipped, and a missing counter stays
-    unmeasured, never zero.
+    unmeasured, never zero;
+  - the top three sibling slices by anon+swap (`top pressure under user
+    service by anon+swap: ...`), each with its swap, `memory.high`, current
+    use and the largest anon leaf, plus its reclaim rate: the slice line is
+    host-wide PSI, so this names which sibling subtree the pressure sits
+    under.
 
   Added 2026-12-11 after the 233 stalls >= 5 s in 24 h showed a median
   3.6 pages/s of swap-in in the 30 s before each, too little for swap
