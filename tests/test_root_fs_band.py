@@ -596,6 +596,21 @@ def test_reclaim_ignores_counter_less_rows_from_another_writer():
     assert "reclaim across" in lines[0] and "(pages): direct scan 60" in lines[0]
     assert "counter reset" not in lines[0]
 
+def test_reclaim_ignores_counter_less_left_bracket_from_another_writer():
+    # 2026-12-13: live band line read "no vmstat baseline in the bracketing sample"
+    # while the neighbour plant's counter-less rows sat at the left edge within
+    # SWAP_BRACKET_S and a counted row was just behind it. Only the newest row
+    # was filtered; the baseline must prefer the newest counted row at or
+    # before lo too, or the delta stays unmeasured all wake.
+    recent = [slow(NOW - 60 - 10 * k, total=1.5) for k in range(5)]
+    swaps = [_swap(NOW - W - 15, pgscan_direct=100, pgmajfault=7),
+             _swap(NOW - W - 2),
+             _swap(NOW - 5, pgscan_direct=160, pgmajfault=9)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + recent + swaps, NOW)
+    assert code == 2
+    assert "reclaim across" in lines[0] and "(pages): direct scan 60" in lines[0]
+    assert "no vmstat baseline" not in lines[0]
+
 
 def test_reclaim_right_bracket_allows_a_sparse_newest_sample():
     # 2026-12-12: swap samples are written only on slow probes (p90 gap 297 s), so in a quiet

@@ -189,16 +189,17 @@ def reclaim_swap_detail(records: list[dict], now: float) -> str:
     (older probe rows): a missing reading is never zero.
     """
     # Another plant's probe on this host writes counter-less swap rows (only pswpin/pswpout)
-    # every 10 s, interleaved with ours: the newest row in the window was often one of those,
-    # and bracketing on it read a real reclaim total as a counter reset. Prefer the newest
-    # row that carries the counters; when none does, the old messages still say why.
+    # every 10 s, interleaved with ours: either bracket row may be one of those. Prefer the
+    # newest counted row at each end; when none does, the old messages still say why.
     swaps = sorted((r for r in records if r.get("event") == "swap"
                     and isinstance(r.get("at"), (int, float))), key=lambda r: r["at"])
     lo, hi = now - stall.RATE_WINDOW_S, now
-    left = [r for r in swaps if r["at"] <= lo]
+    left_all = [r for r in swaps if r["at"] <= lo]
+    counted_left = [r for r in left_all if any(k in r for k in VMSTAT_KEYS)]
+    left = counted_left if counted_left else left_all
     right = [r for r in swaps if r["at"] <= hi]
     newest = right[-1] if right else None
-    if not left or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
+    if not left_all or newest is None or left[-1]["at"] < lo - stall.SWAP_BRACKET_S \
             or now - newest["at"] > RECLAIM_RIGHT_BRACKET_S:
         return "; reclaim across band: unmeasured (no bracketing samples)"
     counted = [r for r in right if any(k in r for k in VMSTAT_KEYS)]
