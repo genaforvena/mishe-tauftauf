@@ -405,6 +405,28 @@ def outage_episodes(data):
     return episodes
 
 
+MIN_OUTAGE_S = 180  # a DOWN run shorter than one probe interval is a single flaky probe, not an outage
+
+
+def outage_note(episodes):
+    """One short clause for the outage list's span line: how long the DOWN runs were altogether.
+
+    `5 DOWN runs totalling 1.2 h` before the span, so a reader sees the week's total damage at a
+    glance; '' when no episode reached MIN_OUTAGE_S (single flaky probes are not outages).
+    """
+    spans = []
+    for start, end in episodes:
+        a = nb.utc_epoch(start)
+        b = nb.utc_epoch(end) if end is not None else None
+        if a is None or b is None or b <= a:
+            continue
+        if b - a >= MIN_OUTAGE_S:
+            spans.append(b - a)
+    if not spans:
+        return ""
+    return f"{len(spans)} DOWN run{'s' if len(spans) != 1 else ''} totalling {covered(sum(spans))}; "
+
+
 def at_short(at):
     """`11-14 16:54Z`: month, day and time in UTC, so a row days old is not read as hours old."""
     text = str(at or "")
@@ -475,8 +497,9 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
     span = f"over the last {len(seen)} probes{stretch} ({at_short(first)} to {at_short(last)})"
     episodes = outage_episodes(data)
     gaps = probe_gaps(seen, paused)
+    note = outage_note(episodes)
     if not episodes and not gaps:
-        return [f"  none {span}"]
+        return [f"  none {span}"] if not note else [f"  none this span, but {note}{span}"]
     reboots = [pair for pair in (_reboot_stamp(b) for b in (reboots or []) if b) if pair[0]]
     timed = []
     for start, end in episodes:
@@ -514,7 +537,7 @@ def outage_lines(data, paused=None, reboots=None, singbox=None):
             timed.append((a, f"  DOWN {when} ({mins:.0f} min){why}"))
     timed.extend(gaps)
     out = [line for _, line in sorted(timed, key=lambda item: item[0] or 0)]
-    return out + [f"  ({span})"]
+    return out + [f"  ({note}{span})"]
 
 
 PROBE_GAP_S = 900  # the probe runs every 3 min; a silence this long is a gap, never a calm stretch

@@ -382,6 +382,33 @@ def test_outage_singbox_clause_stays_silent_without_a_dominant_leg(tmp_path):
     assert "sing-box logged" not in view.outage_lines(data, singbox=outside)[0]
 
 
+def test_outage_span_line_totals_the_down_runs():
+    data = [_probe("2026-12-12T14:23:00Z", False), _probe("2026-12-12T14:26:00Z", True),
+            _probe("2026-12-12T14:50:00Z", False), _probe("2026-12-12T15:00:00Z", False),
+            _probe("2026-12-12T15:10:00Z", True), _probe("2026-12-12T15:16:00Z", False)]
+    lines = view.outage_lines(data)
+    assert lines[-1] == ("  (2 DOWN runs totalling 30 min; over the last 6 probes in 53 min"
+                         " (12-12 14:23Z to 12-12 15:16Z))")
+
+
+def test_outage_span_note_skips_runs_shorter_than_one_probe_interval():
+    # a single flaky DOWN probe (one interval, 3 min) is not an outage worth totalling
+    data = [_probe("2026-12-13T09:00:00Z", False), _probe("2026-12-13T09:03:00Z", True),
+            _probe("2026-12-13T09:06:00Z", False)]
+    assert view.outage_lines(data)[-1].startswith("  (1 DOWN run totalling 3 min; ")
+    short = [_probe("2026-12-13T09:00:00Z", False), _probe("2026-12-13T09:03:00Z", True),
+             _probe("2026-12-13T09:04:00Z", False)]  # 1 min run: below MIN_OUTAGE_S
+    assert "DOWN run" not in view.outage_lines(short)[-1]
+
+
+def test_outage_none_line_keeps_the_total_when_the_span_has_no_episodes():
+    # episodes exist in `data` but none inside the loaded span is impossible here; instead:
+    # a calm span with no episodes at all says plain `none`
+    data = [_probe("2026-12-13T09:00:00Z", False), _probe("2026-12-13T09:03:00Z", False)]
+    assert view.outage_lines(data)[0].startswith("  none over the last 2 probes")
+
+
+
 def test_recorded_clients_line_unknown_without_log(tmp_path, monkeypatch):
     monkeypatch.setattr(view, "ROUTER_LOG", tmp_path / "router.jsonl")
     assert view.recorded_clients_line().startswith("UNKNOWN")

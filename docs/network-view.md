@@ -188,8 +188,14 @@ also refreshes the cached line; a failed one keeps the older number.
   read M s ago)`, with STALE on that listing past 15 minutes, or `no successful client listing
   recorded` when none exists; a real failed read says `last router read failed` and shows no listing.
 - `OUTAGES`: each run of DOWN probes with its start and end, plus a trailing span line saying how many
-  probe rows were read and how much time they cover (`none over the last 1440 probes in 3.4 days
-  (11-14 16:57Z to 11-18 02:06Z)`). A silence of more than 15 minutes between two probe rows (the probe
+  probe rows were read and how much time they cover, prefixed by a total of the DOWN time
+  (`(5 DOWN runs totalling 1.9 h; over the last 1440 probes in 3.4 days (11-14 16:57Z to 11-18 02:06Z))`),
+  so the span's total damage is visible without adding the episodes by hand. A silence of more than 15
+  minutes between two probe rows (the probe runs every 3 minutes) is listed too, as
+  `NO PROBES <start> to <end> (N min): UNKNOWN, not calm`, in time order with the DOWN runs; a silence
+  is never read as a calm stretch, and with one present the list no longer says `none`. A DOWN run
+  shorter than one probe interval (3 minutes) is a single flaky probe and is listed but left out of the
+  total.
   runs every 3 minutes) is listed too, as `NO PROBES <start> to <end> (N min): UNKNOWN, not calm`, in
   time order with the DOWN runs; a silence is never read as a calm stretch, and with one present the
   list no longer says `none`. When the journal shows a containment skip of the probe units inside the
