@@ -1200,6 +1200,64 @@ def test_settle_after_an_accepted_start_survives_a_ledger_timeout(home, monkeypa
     assert json.loads((home / wake.START_LEDGER).read_text())["genome"] > NOW + 200
 
 
+def _hold_ledger(home):
+    """A thread holding the ledger flock; returns (thread, release, held)."""
+    import fcntl, threading
+    lock = (home / wake.START_LEDGER).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with lock.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            held.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert held.wait(5)
+    return thread, release
+
+
+def test_reserve_ledger_timeout_defers_without_calling_the_starter(home, monkeypatch, capsys):
+    # 2026-12-13 08:02Z: ~24 producer units died status=2 in the arm tail
+    # (resume_owed -> _ledger_start -> reserve) after their check had completed and
+    # observed its signal. A contended reserve must report "wait" (role stays owed,
+    # next arm retries) and must never request a start it could not reserve.
+    monkeypatch.setattr(wake, "LEDGER_LOCK_WAIT_SECONDS", 0.3)
+    thread, release = _hold_ledger(home)
+    calls = []
+    try:
+        kind, value = wake._start(home, "genome", calls.append, lambda: NOW)
+    finally:
+        release.set()
+        thread.join(5)
+    assert (kind, value) == ("wait", wake.START_SPACING_SECONDS)
+    assert calls == []
+    assert "ledger reserve for genome deferred" in capsys.readouterr().err
+
+
+def test_refused_restore_ledger_timeout_still_reports_refused(home, monkeypatch, capsys):
+    # The refused branch of _settle_start restores the write-ahead record under the
+    # ledger; a burst timeout there must not turn a real refusal into a crashed
+    # unit. The write-ahead stays (peers space against it: errs toward waiting).
+    monkeypatch.setattr(wake, "LEDGER_LOCK_WAIT_SECONDS", 0.3)
+
+    def starter(role):
+        # Refusal is real; a peer then seizes the ledger before the restore.
+        holder_thread, holder_release = _hold_ledger(home)
+        starter.thread, starter.release = holder_thread, holder_release
+        return False
+
+    try:
+        kind, value = wake._start(home, "genome", starter, lambda: NOW)
+    finally:
+        starter.release.set()
+        starter.thread.join(5)
+    assert (kind, value) == ("refused", None)
+    assert "ledger restore after refused start of genome skipped" in capsys.readouterr().err
+
+
 def test_a_mail_read_failure_is_a_visible_unknown_wake_in_history(home):
     # DM 312970: a wake whose mail read raised settled its dispatch UNKNOWN but wrote no
     # wake-gate rows, so `mishe history` said "no wakes recorded yet" although it ran.

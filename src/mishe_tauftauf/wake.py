@@ -394,7 +394,13 @@ def _settle_start(home, role: str, starter, clock, *, request_at: float, last) -
                 current.pop(role, None)
             else:
                 current[role] = last
-    _ledger_update(home, _restore)
+    try:
+        _ledger_update(home, _restore)
+    except TimeoutError as exc:
+        # Same burst as the accepted settle above: the refusal is real, only the
+        # restore of our own write-ahead record is late; a peer still spaces
+        # against it, which errs toward waiting, never toward a double start.
+        print(f"mishe: ledger restore after refused start of {role} skipped: {exc}", file=sys.stderr)
     return "refused", None
 
 
@@ -405,7 +411,15 @@ def _start(home, role: str, starter, clock) -> tuple[str, float | None]:
     def _reserve(ledger: dict) -> None:
         seen["last"] = ledger.get(role)
         seen["result"] = _start_once(home, ledger, role, starter, clock)
-    _ledger_update(home, _reserve)
+    try:
+        _ledger_update(home, _reserve)
+    except TimeoutError as exc:
+        # 2026-12-13 08:02Z: ~24 producer units died status=2 after their check had
+        # completed, in the arm tail's resume_owed -> _ledger_start -> this reserve.
+        # No reservation happened, so the role stays owed and the next arm retries;
+        # report as spacing, never kill a unit that already observed its signal.
+        print(f"mishe: ledger reserve for {role} deferred: {exc}", file=sys.stderr)
+        return "wait", START_SPACING_SECONDS
     kind, value = seen["result"]
     if kind != "start":
         return kind, value
@@ -706,7 +720,13 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     try:
         # Recorded before the held return: a start that only returns "held" still spends the host's
         # start-limit budget, so resume_owed must see it (DM 300359).
-        record_wake_start(home, role, now=now)
+        try:
+            record_wake_start(home, role, now=now)
+        except TimeoutError as exc:
+            # A burst queue is not a reason to fail a wake that has not run yet: the
+            # start already spent its start-limit budget, and resume_owed's next
+            # pass rewrites the record. Report and continue (2026-12-13 08:02Z burst).
+            print(f"mishe: ledger record of {role} start deferred: {exc}", file=sys.stderr)
         if (home / "hold").exists() or delivery_requests.admission_path(home).exists():
             return WakeResult("held", "hold or delivery admission present")
         store = DispatchStore(home / "dispatch")
