@@ -353,7 +353,9 @@ It exits 2 and prints `UNKNOWN — parsing guard unavailable` when it cannot rea
 Do not add a site to the legacy budget to make it pass.
 `early_floor.py` decodes one machine form at CLI startup: the unified `/proc/self/cgroup` line and the numeric `memory.high`/`memory.max` control
 files of the unit it names. It recognizes only a `mishe-wake@` or `mishe-producer-` leaf under `mishe-plants.slice`, and writes only when the current
-high sits below the declared 1536M floor and the hard ceiling permits it. A missing, unreadable or malformed line or control file yields no write and
+high sits below that unit's declared floor (`floor_for_unit`: the shared 1536M, or a
+role's own higher floor such as discover's 1792M) and the hard ceiling permits it. A
+missing, unreadable or malformed line or control file yields no write and
 no exception; the later producer/wake guard still owns the durable record and `wake-memory-floor` still observes the unit. `tests/test_early_floor.py`
 pins each of those cases.
 
