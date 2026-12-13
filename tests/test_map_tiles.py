@@ -255,6 +255,28 @@ def test_guess_line_names_hand_set_when_evidence_proves_it():
     assert "R Rozalia: guess living room (40% hand-set, unvalidated); label kitchen_stall 2026-11-11, 31.6d ago" in text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
 
+
+def test_learned_camera_motion_guess_names_proxy_and_not_occupancy_within_width():
+    evidence = ("day prior 20 UTC (learned camera-motion proxy, not occupancy; "
+                "living-room hour prior, learned prior 0.57 (n=35, heldout_n=35, "
+                "heldout_days=35)); last label: ghost")
+    markers = {
+        "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 774.5,
+                 "label_utc": "2026-11-11T13:39Z",
+                 "guess": {"room": "living_room", "confidence": 0.57,
+                           "evidence": evidence}},
+        "rozalia": {"room": "kitchen_stall", "confidence": "UNKNOWN", "age_h": 774.4,
+                    "label_utc": "2026-11-11T13:45Z",
+                    "guess": {"room": "living_room", "confidence": 0.57,
+                              "evidence": evidence}},
+    }
+    text = mt.frame(_model(_state(markers)), NOW)
+    assert ("I Ilya: camera-motion proxy: living room 57%; not occupancy; "
+            "label bedroom 2026-11-11 32.3d") in text
+    assert ("R Rozalia: camera-motion proxy: living room 57%; not occupancy; "
+            "label kitchen_stall 2026-11-11 32.3d") in text
+    assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines())
+
 def test_ghost_line_dates_the_last_label_instead_of_opaque_hours():
     markers = {
         "ilya": {"room": "bedroom", "confidence": "UNKNOWN", "age_h": 208.9,

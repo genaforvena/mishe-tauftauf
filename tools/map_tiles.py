@@ -1541,6 +1541,22 @@ def _person_line(person, m):
         # because her label room is longer. Dropping "last" (5 chars)
         # keeps both facts at 99 chars.
         evidence = g.get("evidence")
+        # A learned daytime value is validated against a camera-motion target,
+        # not a person's room. The generic "unvalidated" suffix obscures that
+        # distinction: the prior itself passed held-out scoring while occupancy
+        # remains UNKNOWN. Keep the source and non-occupancy caveat in the line
+        # people read, retaining the stale label's room, date and age.
+        learned_motion_proxy = (
+            isinstance(evidence, str)
+            and "learned camera-motion proxy, not occupancy" in evidence
+            and "learned prior" in evidence
+        )
+        if learned_motion_proxy and date is not None and age is not None:
+            return ("%s %s: camera-motion proxy: %s %d%%; not occupancy; "
+                    "label %s %s %.1fd"
+                    % (LETTER[person], name, ROOM_NAME.get(info["room"], info["room"]),
+                       round(g.get("confidence", 0) * 100), label_room,
+                       date, age / 24.0))
         suffix = ("hand-set, unvalidated"
                   if isinstance(evidence, str) and "hand-set prior" in evidence
                   else "unvalidated")
