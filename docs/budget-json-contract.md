@@ -308,10 +308,13 @@ the account state, cut to 90 characters.
 - **`routing`** is `engine_router.assess(routes, live_status, cooling, now)` computed by
   the producer at write time, so the view and the router cannot disagree about the next
   selection.
-- **`fleet` and `plant_usage`** appear only in a *sibling's* copy, written by the
+- **`fleet`** appears only in a *sibling's* copy, written by the
   `fleet-budget` duty (`src/mishe_tauftauf/fleet_budget.py`, config `fleet.json`). One host
   runs several plants that spend the same subscriptions, so the plant that owns the producer
-  copies its file to each listed sibling's `engine/budget.json`. Before writing, the
+  copies its file to each listed sibling's `engine/budget.json`, and keeps the same
+  per-plant usage locally in `engine/plant-usage.json` (the producer's own
+  `engine/budget.json` never carries it, so the budget view formats that local file).
+  Before writing, the
   mirror checks the binding itself (`fleet_budget.isolation_problems`): a sibling whose
   site records another prefix in `plant.json`, or whose units name another home, is
   refused — nothing is written into it (no `engine/budget.json`, no mirrored signals)
