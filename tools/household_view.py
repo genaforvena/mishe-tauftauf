@@ -11,6 +11,7 @@ import math
 import importlib.util
 import json
 import os
+import select
 import shutil
 import socket
 import subprocess
@@ -104,9 +105,46 @@ def load_cameras():
 CAMERAS = load_cameras()
 
 
-def own_stamp():
+FIRST_FRAME_S = 20.0       # a new copy may take this long to draw its first frame (camera reads)
+LIVENESS_S = 1.0           # how long a launched copy must stay up before it may replace the pane
+FRAME_MARK = b"MISHE SENSES"  # the banner a live copy draws first
+
+
+def pin_dir():
+    """The release `runtime/current` names under the site, or None when unreadable."""
     try:
-        return tuple(p.stat().st_mtime_ns for p in OWN_FILES)
+        pin = (SITE.resolve() / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def loaded_release_root():
+    """The site release this process was loaded from, or None for a checkout run."""
+    try:
+        rel = Path(__file__).resolve().relative_to((SITE.resolve() / "releases").resolve())
+    except ValueError:
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return (SITE.resolve() / "releases") / parts[0]
+    return None
+
+
+def reload_files():
+    """The files this copy must stay current with: the pin for a release-loaded
+    pane, its own files for a checkout run (a manual run is never moved)."""
+    pin = pin_dir() if loaded_release_root() is not None else None
+    if pin is not None:
+        return (pin / "tools" / "household_view.py", pin / "tools" / "camera_signature.py",
+                pin / "tools" / "household_activity.py")
+    return OWN_FILES
+
+
+def own_stamp():
+    files = reload_files()
+    try:
+        return (tuple(str(p) for p in files), tuple(p.stat().st_mtime_ns for p in files))
     except OSError:
         return None
 
@@ -146,14 +184,121 @@ def report_window_state():
         pass
 
 
-def maybe_reexec(stamp):
-    cur = own_stamp()
-    if cur is not None and stamp is not None and cur != stamp:
+def copy_starts(path):
+    """Whether the copy at `path` imports at all (its main block disabled)."""
+    probe = "import runpy, sys; runpy.run_path(sys.argv[1], run_name='reload-check')"
+    try:
+        r = subprocess.run([sys.executable, "-c", probe, str(path)],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    if r.returncode == 0:
+        return True, ""
+    lines = [line for line in (r.stderr or "").splitlines() if line.strip()]
+    return False, " ".join((lines[-1] if lines else f"exit {r.returncode}").split())
+
+
+def first_frame_seen(proc):
+    deadline = time.time() + FIRST_FRAME_S
+    buf = b""
+    while True:
+        if FRAME_MARK in buf:
+            return True
+        if proc.poll() is not None:
+            return False
+        left = deadline - time.time()
+        if left <= 0:
+            return False
+        ready, _, _ = select.select([proc.stdout], [], [], min(0.05, left))
+        if not ready:
+            continue
+        chunk = os.read(proc.stdout.fileno(), 4096)
+        if not chunk:
+            return False
+        buf += chunk
+
+
+def copy_survives(path):
+    """Whether the copy, launched as the loop launches it, draws a frame and keeps drawing.
+
+    It runs with a throwaway site home so the probe never touches the live site."""
+    import tempfile
+    path = Path(path)
+    with tempfile.TemporaryDirectory(prefix="mishe-household-reload-check-") as home:
+        env = dict(os.environ, MISHE_TAUFTAUF_HOME=home, MISHE_SEED_HOME=home)
         try:
-            os.execv(sys.executable, [sys.executable, str(OWN_FILES[0]), *sys.argv[1:]])
-        except OSError:
-            pass
-    return cur if cur is not None else stamp
+            proc = subprocess.Popen([sys.executable, str(path)], cwd=str(path.parent.parent),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, env=env)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return False, f"{type(exc).__name__}: {exc}"
+        try:
+            if not first_frame_seen(proc):
+                try:
+                    proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    return False, f"the copy spins without drawing a frame within {FIRST_FRAME_S:g} s"
+                lines = [l.strip() for l in proc.stderr.read().decode("utf-8", "replace").splitlines() if l.strip()]
+                tail = lines[-1] if lines else ""
+                reason = "the copy exits at once when it is run instead of drawing"
+                return False, f"{reason}: {tail}" if tail else f"{reason} (exit {proc.returncode})"
+            try:
+                proc.wait(timeout=LIVENESS_S)
+            except subprocess.TimeoutExpired:
+                return True, ""
+            return False, f"the copy draws one frame and exits (exit {proc.returncode})"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.communicate()
+
+
+REFUSED = None  # (reason, when): the newer copy would not start; the running one keeps drawing
+
+
+def maybe_reexec(stamp):
+    """Re-run in place when the watched files changed and the new copy starts.
+
+    "Watched" is the pin for a release-loaded pane (see `reload_files`), so a
+    promotion heals this pane instead of leaving it on a superseded release.
+    A copy that fails a probe is refused and the running one keeps drawing."""
+    global REFUSED
+    files = reload_files()
+    cur = own_stamp()
+    if cur is None or stamp is None or cur == stamp:
+        REFUSED = None
+        return cur if cur is not None else stamp
+    main_file = files[0]
+    ok, why = copy_starts(main_file)
+    if not ok:
+        REFUSED = (why, time.time())
+        return stamp
+    ok, why = copy_survives(main_file)
+    if not ok:
+        REFUSED = (why, time.time())
+        return stamp
+    REFUSED = None
+    sys.stdout.flush()
+    try:
+        os.chdir(main_file.parent.parent)
+    except OSError as exc:
+        REFUSED = (f"cannot chdir to {main_file.parent.parent}: {exc}", time.time())
+        return stamp
+    try:
+        os.execv(sys.executable, [sys.executable, str(main_file), *sys.argv[1:]])
+    except OSError as exc:
+        REFUSED = (f"{type(exc).__name__}: {exc}", time.time())
+    return stamp
+
+
+def refused_line():
+    """One line for the pane when the pinned copy would not start; '' when it started."""
+    if not REFUSED:
+        return ""
+    text = " ".join(str(REFUSED[0]).split())
+    if len(text) > 116:
+        text = text[:115] + "…"
+    return f"EDIT REFUSED  the copy on disk does not start ({text}); still running the copy below"
 
 STAMP = own_stamp()
 VERSION = code_version()
@@ -1834,7 +1979,11 @@ def main():
                 refresh(room, cam)
             except Exception as exc:
                 cam["reading"] = {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"[:120]}
-        sys.stdout.write("\x1b[2J\x1b[H" + draw())
+        text = draw()
+        refused = refused_line()
+        if refused:
+            text = refused + "\n" + text
+        sys.stdout.write("\x1b[2J\x1b[H" + text)
         sys.stdout.flush()
         time.sleep(DRAW_EVERY)
 

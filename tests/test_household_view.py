@@ -1561,3 +1561,65 @@ def test_preceding_blind_run_includes_near_black_unflagged(monkeypatch):
     ], "hist": [], "last_ok": None}
     secs, trunc = hv._preceding_blind_run(cam, now=now)
     assert secs == 3600.0 and trunc is False
+
+
+def fake_site(tmp_path, pin="A", running="old"):
+    site = tmp_path / "site"
+    for name in ("A", "B"):
+        tools = site / "releases" / name / "tools"
+        tools.mkdir(parents=True)
+        for f in ("household_view.py", "camera_signature.py", "household_activity.py"):
+            (tools / f).write_text(f"{name} {f}\n")
+    (site / "runtime").mkdir(parents=True)
+    (site / "runtime" / "current").symlink_to(site / "releases" / pin)
+    return site
+
+
+def test_release_run_watches_the_pinned_files(tmp_path, monkeypatch):
+    # A pane loaded from a release must follow the pin, or a promotion leaves it
+    # on a superseded release until someone respawns it by hand.
+    site = fake_site(tmp_path)
+    monkeypatch.setattr(hv, "SITE", site)
+    monkeypatch.setattr(hv, "loaded_release_root", lambda: site / "releases" / "B")
+    files = hv.reload_files()
+    assert files[0] == site / "releases" / "A" / "tools" / "household_view.py"
+    assert len(files) == 3
+
+
+def test_checkout_run_follows_its_own_files(tmp_path, monkeypatch):
+    site = fake_site(tmp_path)
+    monkeypatch.setattr(hv, "SITE", site)
+    monkeypatch.setattr(hv, "loaded_release_root", lambda: None)
+    assert hv.reload_files() == hv.OWN_FILES
+
+
+def test_unreadable_pin_keeps_the_running_copy_files(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    (site / "runtime").mkdir(parents=True)
+    monkeypatch.setattr(hv, "SITE", site)
+    monkeypatch.setattr(hv, "loaded_release_root", lambda: site / "releases" / "B")
+    assert hv.reload_files() == hv.OWN_FILES
+
+
+def test_pin_move_to_identical_bytes_still_reads_as_stale(tmp_path, monkeypatch):
+    # Same mtimes across releases: the watched path names must still differ.
+    site = fake_site(tmp_path)
+    monkeypatch.setattr(hv, "SITE", site)
+    monkeypatch.setattr(hv, "loaded_release_root", lambda: site / "releases" / "B")
+    stamp_a = hv.own_stamp()
+    (site / "runtime" / "current").unlink()
+    (site / "runtime" / "current").symlink_to(site / "releases" / "B")
+    assert hv.own_stamp() != stamp_a
+
+
+def test_a_copy_that_would_not_start_is_refused_and_the_pane_stays(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(hv.os, "execv", lambda *a: calls.append(a))
+    monkeypatch.setattr(hv, "reload_files", lambda: (tmp_path / "v.py",))
+    (tmp_path / "v.py").write_text("raise SystemExit('no')\n")
+    monkeypatch.setattr(hv, "REFUSED", None)
+    stamp = ("different",)
+    assert hv.maybe_reexec(stamp) == stamp
+    assert calls == []
+    assert hv.REFUSED is not None
+    assert "EDIT REFUSED" in hv.refused_line()
