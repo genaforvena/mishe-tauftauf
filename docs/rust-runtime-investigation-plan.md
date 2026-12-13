@@ -3286,3 +3286,32 @@ whitespace set equals Python's for every code point, and the hand-written
 The limit: this pins the *result*, not the mechanism. If either side's tables
 move (a Rust or CPython upgrade), the differential is the check to rerun, and
 it is cheap (<1 s).
+
+### 10.164 Cargo builds no longer write to the root LV by default (2026-12-13)
+
+Witness measured this hour's example builds (07:29/07:30/07:41Z) writing
+201 MB onto the root LV: `cargo build` run from a crate dir with no
+`--target-dir` lands in the in-tree `rust/<crate>/target` (603 MB across
+crates). `root-fs-stall` was RED (11.8 s fsync stall) with this service named
+top writer. The sanctioned build paths already keep output off root
+(`tools/install-rust-binaries.sh` and `tools/delivery_check.py` pass an
+explicit `--target-dir` under `MISHE_BUILD_CACHE`, the scratch mount, or
+the site cache); only ad-hoc example/test builds in a wake defaulted in-tree.
+
+Fix: a committed `.cargo/config.toml` at the repo root sets
+`[build] target-dir = /mnt/mishe-scratch/mishe-cargo-target/default`, so a
+bare `cargo build`/`cargo test` from any crate in this checkout writes to
+scratch. Explicit `--target-dir` in the sanctioned paths still overrides it.
+The in-tree `rust/*/target` dirs and the 96 MB
+`artifacts/rust-plan-20261107/lstrip-fuzz/target` were deleted (regenerable;
+nothing in the checkout referenced them).
+
+Check: bare `cargo build --release` and `cargo test --release` for
+`mishe-unit-paths` land in the scratch default; the `lstrip` example built
+with `--target-dir /mnt/mishe-scratch/mishe-cargo-target/mishe-records`
+re-ran the differential clean (`cases=1112228 mismatches=0`);
+`find rust -name target -newermt <wake start>` is empty and no in-tree
+`target` dir exists. Portability limit: the absolute scratch path is a
+this-host default; on a host without that mount a bare build there would
+fail loudly rather than silently recreate the in-tree dir — the sanctioned
+scripts' own fallback chain is unaffected.
