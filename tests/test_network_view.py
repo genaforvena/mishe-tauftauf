@@ -2217,6 +2217,20 @@ def test_fit_pane_keeps_the_newest_outage_episode():
     assert episodes[-1] == "  DOWN 12-40 09:35Z to 09:45Z (10 min)", rows
     assert "  DOWN 12-01 09:35Z to 09:45Z (10 min)" not in rows, rows
 
+def test_fit_pane_recognizes_the_span_line_that_opens_with_the_down_total():
+    # Live 2026-12-13 11:17Z, 80x24: the span line opens with the DOWN total
+    # ("  (5 DOWN runs totalling 1.9 h; over the last 1440 probes ...)"), and
+    # the trim matched only "  (over the last", so it counted the span as an
+    # episode: repeated passes cut the newest DOWN run and kept the span.
+    episodes = ["  DOWN 12-%02d 09:35Z to 09:45Z (10 min)" % (i + 1) for i in range(5)]
+    span = "  (5 DOWN runs totalling 50 min; over the last 1440 probes in 3.5 days)"
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)"]
+            + episodes + [span, "  WI-FI         8 clients; read 1 s ago",
+                          "  VPN           sing-box running", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=8, max_cols=80)
+    assert span in fitted, fitted
+    assert "  DOWN 12-05 09:35Z to 09:45Z (10 min)" in fitted, fitted
+
 def test_fit_pane_outage_cut_note_counts_the_episodes_it_dropped():
     # Live 2026-12-12 13:42Z: the note said only "older outage episodes
     # cut", so a reader could not tell two dropped episodes from twenty.

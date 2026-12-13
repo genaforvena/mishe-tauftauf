@@ -620,7 +620,10 @@ also refreshes the cached line; a failed one keeps the older number.
   first wrapped fragment would drop the rest unmarked (`f9eebfecf`). On 2026-12-12 10:50Z
   the cut kept the four oldest episodes and dropped the span note, exactly
   backwards; on 11:32Z a one-at-a-time cut spent the whole slack there and starved the rows
-  below). Then blank separator rows go — every one but the blank before the closing note,
+  below). The span note is recognised by its content (`  (` … `over the last`), because it
+  may open with the DOWN total: matching its first word only made it an episode, so on
+  2026-12-13 11:17Z repeated passes cut the newest DOWN run and kept the span.
+  Then blank separator rows go — every one but the blank before the closing note,
   which is the cut note's insertion point: blanks carry no reading, and on 2026-12-12 12:22Z
   five of them survived while eleven sections (UPLINK, WAN LINK, TCP RETRANS, …) were cut,
   so a rising drop counter hid behind whitespace. Then the ranked detail goes in a fixed

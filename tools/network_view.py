@@ -3808,7 +3808,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         if s is None or e is None or e - s <= 3:
             break
         kept = groups[s + 1:e]
-        span = kept[-1] if kept and kept[-1][0].startswith("  (over the last") else None
+        # The span line may open with the DOWN total ("  (5 DOWN runs totalling 1.9 h; over
+        # the last 1440 probes ...)"), so it is recognised by its content, not its first word:
+        # matching only "  (over the last" made the span an episode, and repeated passes then
+        # cut the newest DOWN run while keeping the span (live 2026-12-13 11:17Z, 80x24).
+        span = (kept[-1] if kept and kept[-1][0].startswith("  (")
+                and "over the last" in kept[-1][0] else None)
         note = (kept[0] if kept and kept[0][0].startswith("  ... ")
                 and " older outage episode" in kept[0][0]
                 and " cut to fit the pane" in kept[0][0] else None)
