@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Detector: a live ``select`` row's ``ceiling_s`` is the cut the run can actually reach.
+
+``engine_router._admit`` stamps each select with ``max(limit, cap)`` where ``limit`` is the
+soft deadline (``units.WAKE_TIMEOUT``) capped by any candidate ``timeout_s``, and ``cap`` is
+``min(candidate hard_timeout_s, site horizon)``. A candidate cap below the soft deadline does
+not shorten the run — ``RoutedEngine.hard_cap`` only applies a cap above the deadline — so
+stamping the raw cap (the pre-f6ded5719 behaviour) expired the select early and dropped a
+still-running wake from ``max_parallel`` (2026-12-13: every novice route carried a 1500 s cap
+under the 1800 s deadline).
+
+This check judges only rows written since the current pin's promotion was delivered (the era
+the running code can have produced), and only *discriminating* rows: a select whose chosen
+candidate's cap is below its limit, where the old and new formulas disagree. A correct newest
+discriminating stamp is GREEN; a wrong one is RED (the delivered code is not the code that
+ran, or ran old bytes). No discriminating row in the era yet is UNKNOWN — the case has not
+occurred live, and that is not success. Unreadable routes, ledger or pin is UNKNOWN, never GREEN.
+
+Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+GREEN, RED, UNKNOWN = 0, 2, 3
+LEDGER_RELATIVE = Path("engine/routing-ledger.jsonl")
+ROUTES_RELATIVE = Path("engine/routes.json")
+RELEASES_RELATIVE = Path("work/releases")
+
+
+def _num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def candidate_key(cand: dict) -> str:
+    """The ledger key for a candidate, mirroring ``engine_router.candidate_key``."""
+    return f"{cand.get('engine')}:{cand.get('model')}:{cand.get('account') or '-'}"
+
+
+def expected_stamp(cand: dict, horizon: float, soft_s: float) -> float:
+    """The stamp ``_admit`` writes for ``cand`` under the delivered formula."""
+    timeout_s = cand.get("timeout_s")
+    limit = min(soft_s, float(timeout_s)) if _num(timeout_s) and timeout_s else float(soft_s)
+    ceiling = cand.get("hard_timeout_s")
+    cap = min(float(ceiling), float(horizon)) if _num(ceiling) and ceiling > 0 else float(horizon)
+    return max(float(limit), cap)
+
+
+def old_stamp(cand: dict, horizon: float) -> float:
+    """The pre-fix stamp: the raw candidate cap, horizon when there is none."""
+    ceiling = cand.get("hard_timeout_s")
+    return min(float(ceiling), float(horizon)) if _num(ceiling) and ceiling > 0 else float(horizon)
+
+
+def _parse_at(value):
+    """Epoch seconds for a ledger ``at`` stamp (ISO-8601), or None when unusable."""
+    if _num(value):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def era_start(home: Path) -> float | None:
+    """When the current pin's promotion was delivered, from the newest delivered record.
+
+    None when no delivered record can be read: without the era bound, rows written by older
+    code would be judged against the new formula.
+    """
+    directory = home / RELEASES_RELATIVE
+    try:
+        records = [json.loads(p.read_text(encoding="utf-8"))
+                   for p in sorted(directory.glob("*.json"))]
+    except (OSError, ValueError):
+        return None
+    delivered = [r["delivered_at"] for r in records
+                 if isinstance(r, dict) and r.get("phase") == "delivered" and _num(r.get("delivered_at"))]
+    return max(delivered) if delivered else None
+
+
+def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
+    """(exit code, line) for the newest discriminating select in the current pin's era."""
+    routes_path = home / ROUTES_RELATIVE
+    ledger_path = home / LEDGER_RELATIVE
+    try:
+        routes = json.loads(routes_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return UNKNOWN, f"engine-select-ceiling: routes unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
+    roles = routes.get("roles") if isinstance(routes, dict) else None
+    horizon = routes.get("hard_timeout_s") if isinstance(routes, dict) else None
+    if not isinstance(roles, dict) or not _num(horizon):
+        return UNKNOWN, "engine-select-ceiling: routes carry no roles map or site horizon; UNKNOWN"
+    # The same candidate key carries a different cap per role (novice subq is 1500 s, every
+    # other role's subq is 2100 s), so the cap must be read from the row's own role.
+    by_role_key: dict[tuple[str, str], dict] = {}
+    for role, cands in roles.items():
+        if not isinstance(cands, list):
+            continue
+        for cand in cands:
+            if isinstance(cand, dict) and cand.get("engine") and cand.get("model"):
+                by_role_key[(role, candidate_key(cand))] = cand
+    start = era_start(home)
+    if start is None:
+        return UNKNOWN, "engine-select-ceiling: no delivered promotion record to bound the era; UNKNOWN"
+    try:
+        lines = ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        return UNKNOWN, f"engine-select-ceiling: ledger unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
+    newest = None
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("event") != "select" or not _num(row.get("ceiling_s")):
+            continue
+        at = _parse_at(row.get("at"))
+        if at is None or at < start:
+            continue
+        cand = by_role_key.get((row.get("role") or "", row.get("key") or ""))
+        if cand is None:
+            continue
+        want, old = expected_stamp(cand, float(horizon), soft_s), old_stamp(cand, float(horizon))
+        if want == old:
+            continue  # non-discriminating: both formulas stamp the same value
+        newest = (row, cand, want, old)
+        break
+    stamp = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if newest is None:
+        return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the pin delivered "
+                         f"{stamp} (no chosen candidate with a cap below the {soft_s:g}s soft deadline); "
+                         f"the live case has not occurred, UNKNOWN")
+    row, cand, want, old = newest
+    got = float(row["ceiling_s"])
+    where = f"{row.get('at')} role={row.get('role')} key={row.get('key')}"
+    if got == want:
+        return GREEN, (f"engine-select-ceiling: GREEN newest discriminating select {where} stamped "
+                       f"{got:g}s as delivered ({cand.get('model')} cap {cand.get('hard_timeout_s')}s "
+                       f"under the {soft_s:g}s soft deadline; old formula would stamp {old:g}s)")
+    return RED, (f"engine-select-ceiling: RED newest discriminating select {where} stamped {got:g}s, "
+                 f"delivered formula stamps {want:g}s ({cand.get('model')} cap "
+                 f"{cand.get('hard_timeout_s')}s under the {soft_s:g}s soft deadline); "
+                 f"the running code is not the pinned code")
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home", type=Path, required=True)
+    parser.add_argument("--now", type=float, default=None, help="unused; kept for producer parity")
+    args = parser.parse_args(argv)
+    try:
+        from mishe_tauftauf.units import WAKE_TIMEOUT
+        soft_s = float(WAKE_TIMEOUT)
+    except Exception:  # the pinned package is the observation runtime; without it, do not guess
+        print("engine-select-ceiling: pinned units.WAKE_TIMEOUT unavailable; UNKNOWN", file=sys.stderr)
+        return UNKNOWN
+    code, line = evaluate(args.home, soft_s)
+    print(line, file=sys.stderr if code else sys.stdout)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

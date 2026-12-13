@@ -1,0 +1,86 @@
+"""Controlled-failure tests for checks/engine-select-ceiling.py.
+
+The invariant: a select on a candidate whose cap sits below the soft deadline stamps the
+deadline (the cut the run can reach), not the raw cap. Only cap-below-deadline rows written
+since the current pin delivered discriminate; everything else is UNKNOWN, never GREEN.
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().parents[1] / "checks" / "engine-select-ceiling.py"
+spec = importlib.util.spec_from_file_location("engine_select_ceiling_check", CHECK)
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+SOFT = 1800.0
+DELIVERED_AT = 1797149998.0  # 2026-12-13T08:19:58Z, the dc356d20 delivery
+AFTER = "2026-12-13T08:30:00Z"
+BEFORE = "2026-12-13T06:43:31Z"
+
+NOVICE_CAND = {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free", "account": None,
+               "hard_timeout_s": 1500}
+OPERATOR_CAND = dict(NOVICE_CAND, hard_timeout_s=2100)
+KEY = "omp:opencode-go/subq-savant-1.4-free:-"
+
+
+def _site(tmp_path, rows):
+    engine = tmp_path / "engine"
+    engine.mkdir(parents=True)
+    (engine / "routes.json").write_text(json.dumps(
+        {"hard_timeout_s": 4200, "roles": {"novice": [NOVICE_CAND], "operator": [OPERATOR_CAND]}}))
+    (engine / "routing-ledger.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows))
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "x.json").write_text(json.dumps(
+        {"sha": "d" * 40, "phase": "delivered", "delivered_at": DELIVERED_AT}))
+    return tmp_path
+
+
+def _select(role, at, ceiling):
+    return {"at": at, "event": "select", "role": role, "key": KEY, "ceiling_s": ceiling}
+
+
+def test_correct_discriminating_stamp_is_green(tmp_path):
+    code, line = check.evaluate(_site(tmp_path, [_select("novice", AFTER, 1800.0)]), SOFT)
+    assert code == 0 and "GREEN" in line
+
+
+def test_old_formula_stamp_is_red(tmp_path):
+    """1500.0 on the 1500 s novice route is the pre-fix stamp: the running code is stale."""
+    code, line = check.evaluate(_site(tmp_path, [_select("novice", AFTER, 1500.0)]), SOFT)
+    assert code == 2 and "RED" in line and "1500" in line
+
+
+def test_no_discriminating_row_is_unknown_not_green(tmp_path):
+    code, line = check.evaluate(_site(tmp_path, []), SOFT)
+    assert code == 3 and "no discriminating select" in line
+
+
+def test_pre_era_row_does_not_judge(tmp_path):
+    """A bad stamp written before this pin delivered belongs to older code."""
+    code, _ = check.evaluate(_site(tmp_path, [_select("novice", BEFORE, 1500.0)]), SOFT)
+    assert code == 3
+
+
+def test_same_key_other_role_cap_does_not_discriminate(tmp_path):
+    """Operator's subq cap is 2100 s: its 2100.0 stamp agrees under both formulas, so it
+    must not be read through novice's 1500 s cap for the same key."""
+    code, line = check.evaluate(_site(tmp_path, [_select("operator", AFTER, 2100.0)]), SOFT)
+    assert code == 3 and "no discriminating select" in line
+
+
+def test_newest_discriminating_row_wins(tmp_path):
+    rows = [_select("novice", AFTER, 1500.0),
+            {"at": "2026-12-13T08:31:00Z", "event": "select", "role": "novice",
+             "key": KEY, "ceiling_s": 1800.0}]
+    code, line = check.evaluate(_site(tmp_path, rows), SOFT)
+    assert code == 0 and "2026-12-13T08:31:00Z" in line
+
+
+def test_missing_ledger_is_unknown(tmp_path):
+    home = _site(tmp_path, [])
+    (home / "engine" / "routing-ledger.jsonl").unlink()
+    code, line = check.evaluate(home, SOFT)
+    assert code == 3 and "ledger unreadable" in line
