@@ -775,23 +775,30 @@ blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector
 names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts),
 and gives the first and last row time
 of the longest observed span. The line labels that longest span `at least` because the gap
-between collector rows is not measured. A run still open at the draw is named as
+between collector rows is not measured.
+
+A run still open at the draw is named as
 `current silence at least` when an earlier `ok` row supplies its onset — the same onset the
 `senses` window uses — and names the last `ok` sample and first non-ok row so the sampling
 gap between them is visible. With no ok row in the seven-day window it says
 `current non-ok run at least`, measuring from the first non-ok row; a future-dated row never
 starts a run. A recovered phone does not erase the outage behind it. Missing, malformed or
 empty history reads `phone outages UNKNOWN (no usable collector rows in 7d)`,
-and a window with no non-ok rows reads `phone outages: none in 7d (all collector rows ok)`. A run whose first non-ok
+and a window with no non-ok rows reads `phone outages: none in 7d (all collector rows ok)`.
+
+A run whose first non-ok
 row is the window's oldest row began outside the seven-day window, so the line names it:
 `oldest one was already non-ok at the 7d window edge (from T), so the drop count is 1 short`.
 Its onset is earlier than that run's own first row, and the same pane's
 `phone history` transition count includes only current-to-unavailable changes between rows
 inside the window, so it cannot see that onset at all. Read the two counts with that difference in
 mind: the run count can be one higher than the transition count for this reason and no bug, and
-the named start time is a lower bound on the outage, not its true beginning. The line changes
+the named start time is a lower bound on the outage, not its true beginning.
+
+The line changes
 no phone verdict, placement or threshold: the collector's `ok`/`stale`/`unknown` statuses are
 the only evidence, and they say nothing about where a person was.
+
 The map draws a `rssi vantages` line first among the derived status lines, directly beneath the
 core status: which vantage is answering decides whether the RSSI evidence means anything, so
 sensor validity survives the pane cut ahead of the daily-pattern notes (until 2026-12-12 it sat
@@ -801,12 +808,14 @@ its fresh-row share, judged against that reader's own staleness bound, and the m
 those rows — or, when the last hour shows a hole between polls (below), the hole instead:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
 router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no age), median 2 min`.
+
 The no-age suffix appears only for a vantage that has such rows. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
 it. The named no-age count shows how much of the miss is failed polls rather than old rows:
 `92% fresh (143 no age)` is of all attempts, answered and failed together. The two shares answer different questions.
+
 The `fresh` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits
 in the file. The `last hour` share is time-weighted over the trailing hour: each
@@ -817,18 +826,24 @@ the hour. On 2026-12-12 between 09:07Z and 09:24Z the router-station read
 read only 0% still fresh, because most of its rows were hours old: a 330 s bound against
 7 days of rows floors near 0% even when healthy, hiding a genuine lull. Recomputed over the
 last hour instead, router-station covered 96% of the hour (sources about 321 s apart,
-median), so that morning was the poll race, not a lull; the redmi10 covered 0%. The median age is what the share alone cannot say: the
+median), so that morning was the poll race, not a lull; the redmi10 covered 0%.
+
+The median age is what the share alone cannot say: the
 router-station bound is under two of its polls (about 5.6 min apart, measured on the retained
 history), so a healthy router row is often over it when written. On 2026-12-12 the line read
 `92% fresh (330s bound), median 2 min` while also reading `stale 449s`, and the redmi10 median of 8.0 h matched its 57 h silence: the share ranks rows
 against a bound, the median says how old a typical row is, and the hourly share says how much
-of the last hour the vantage actually answered. When that hour is under 90% covered and the
+of the last hour the vantage actually answered.
+
+When that hour is under 90% covered and the
 polls are a regular stream (at least two gaps, the median gap at most two bounds), a long
 uncovered run between polls replaces the median with `hole <run> to <HH:MMZ>`, naming where
 the run ended. Only interior runs count — a gap at either window edge does not, since an empty
 or thin history is not an outage — and the run must be at least 1.5 bounds long. A sparse
 history keeps the median: two rows an hour apart are thinness, not a vantage that went silent
-between polls. A flat phone `UNKNOWN` is often one vantage going stale
+between polls.
+
+A flat phone `UNKNOWN` is often one vantage going stale
 while the other stays fresh, so the clause shows the surviving evidence. A vantage with no rows
 reads `UNKNOWN (no rows)`; when
 the file is readable but holds no vantage rows at all in the seven days, the whole line reads
