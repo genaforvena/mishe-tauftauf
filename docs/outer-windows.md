@@ -370,7 +370,8 @@ transcript text: the last 30 lines of today's private transcript, newest last, e
 pane rather than cut. It reads `SITE_HOME/private/text-around-us/YYYY-MM-DD.jsonl` read-only and
 copies, logs and keeps nothing itself; the listener's own coverage line sits above it, and below it
 the `DIGEST` line prints the `text-around-us-delivery` signal's own reading: `delivered` with the
-day's value and its age in minutes, or `UNKNOWN` with the signal's reason when there is no reading,
+day's value and its age (`45 s ago` under two minutes, then `N min ago`, `N h ago`), or `UNKNOWN`
+with the signal's reason when there is no reading,
 it is not OK, or it is unreadable. Nothing is inferred from the store, so a quiet store never reads
 as a delivered day. `no transcript yet` means the day file is missing or empty, not a silent
 house, and an unreadable file reads `transcript UNKNOWN (unreadable: ...)` rather than an empty
@@ -541,7 +542,8 @@ bar and number are unchanged.
 A `historical` room prints `not current` in the footer. Any parenthesis after
 it names the room's current camera state, not a past gap: when the room's newest
 frame is inside the 30-minute freshness window the footer and the room's reason
-say `camera frame recent, newest N min old, but no usable activity bucket`, and
+say `camera frame recent, newest 40 s old, but no usable activity bucket` (ages under two
+minutes are seconds, then minutes, then hours), and
 a retained unknown interval is named `camera unreachable or blind` only when
 the room has no recent frame. An UNKNOWN room's reason carries the same cause,
 though its footer line only says `activity UNKNOWN`. So `historical` means
@@ -562,7 +564,8 @@ These frame ages are separate from per-room activity freshness and the
 30-minute render staleness above.
 
 In each person's evidence phrase, `camera busiest room` cites the room with the
-highest current activity and the age of its newest usable bucket; it is camera
+highest current activity and the age of its newest usable bucket in the same seconds/minutes/hours
+form; it is camera
 evidence only and never raises that person's confidence. A tolerated timestamp
 up to one minute in the future is described as `less than 1 min in future`, not
 as a negative age.
