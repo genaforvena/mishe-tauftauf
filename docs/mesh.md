@@ -9,8 +9,8 @@ This page explains how those pieces fit together.
 **Where to start.** To install a plant (one running Mishe installation), go to
 [Getting started](getting-started.md). To understand a running plant, read in this order:
 
-1. [The pieces in one table](#the-pieces-in-one-table) and [One day, followed](#one-day-followed). Ten
-   minutes, and you will know the whole loop.
+1. [The pieces in one table](#the-pieces-in-one-table) and [One day, followed](#one-day-followed).
+   Together, they sketch the whole loop.
 2. The opening paragraph of each later section, marked "In plain words". They say what the section is
    for without the detail.
 3. Each section links to a reference page that gives the exact rule. Read it when you need that rule, not before.
