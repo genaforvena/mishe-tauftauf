@@ -9,8 +9,13 @@ Lamp steps are separated from the sun curve: a sample is a lamp step when the
 median luma of the 180 s after it differs from the median of the 300-780 s before
 it by at least STEP_LUMA. Samples within LAMP_GUARD_S of a lamp step are dropped
 from the daylight series, so a switched light cannot be read as the sun. Blind
-rows (status != ok) are never counted. An hour with no usable sample is reported
-with samples 0 and median null, never a guessed value.
+rows (status != ok) are never counted, and neither is an ok row that carries no
+usable image: flagged `dark_flat` or mean luma under DARK_LUMA (the same 4.0
+floor household_features, map_tiles, household_activity and map_priors apply).
+The bedroom Mac is dark most nights and a covered lens or a lights-out room
+otherwise writes near-black ok frames, which would otherwise become a night
+hour's "median luma" and read as a bright room. An hour with no usable sample is
+reported with samples 0 and median null, never a guessed value.
 
 Limit: only the onset of a lamp is removed. A lamp that stays on for hours keeps
 its level in the hourly median, so read an hour's median as sun only when its
@@ -32,6 +37,7 @@ LAMP_GUARD_S = 300.0
 AFTER_S = 180.0
 BEFORE_LO_S = 300.0
 BEFORE_HI_S = 780.0
+DARK_LUMA = 4.0  # mirrors household_collector.BLIND_DARK_LUMA: no usable ok frame exists under it
 
 
 def load_rows(path: Path) -> list[dict]:
@@ -45,8 +51,10 @@ def load_rows(path: Path) -> list[dict]:
             row = json.loads(line)
         except ValueError:
             continue
-        if row.get("status") == "ok" and isinstance(row.get("captured_at_epoch_s"), (int, float)) \
-                and isinstance(row.get("mean_luma"), (int, float)):
+        if row.get("status") == "ok" and row.get("dark_flat") is not True \
+                and isinstance(row.get("captured_at_epoch_s"), (int, float)) \
+                and isinstance(row.get("mean_luma"), (int, float)) \
+                and row["mean_luma"] >= DARK_LUMA:
             rows.append(row)
     return rows
 

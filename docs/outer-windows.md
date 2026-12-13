@@ -424,6 +424,13 @@ frame within two hours, so a curve backed by fresh frames in all rooms never car
 draws, so the
 note reflects the frames on disk at that moment.
 
+A room hour's median counts only frames that carry a usable image: an `ok` row flagged
+`dark_flat`, or with mean luma under 4.0, is excluded exactly as a `blind` row is (the same
+floor the activity, map and night-prior readers apply). A near-black frame is not a dim room
+reading but no image at all, so counting it would let a covered lens or a lights-out night
+become an hour's median. The camera-freshness note above still covers the other case: a room
+whose frames are usable but old.
+
 Each `DAYLIGHT` room line ends with the depth behind its medians: `days per hour N-M`
 (or a single `days per hour N`), the range of distinct UTC days behind the shown hours. An
 hour is the median of every retained `ok` sample for that UTC hour, so one odd night barely

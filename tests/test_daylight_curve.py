@@ -44,6 +44,22 @@ def test_blind_rows_are_never_counted():
     assert "no ok rows" in dc.panel(report)
 
 
+def test_near_black_ok_rows_are_never_counted(tmp_path):
+    # Live 2026-12-13: the bedroom Mac wrote ok frames at luma 1.2-3.0 (dark_flat) and a
+    # dawn frame at 2.29 escaping the flag (stdev >= 3). Neither is a usable image, and
+    # counting them made a dark night hour's median a bright-room number.
+    path = tmp_path / "signatures.jsonl"
+    rows = _rows("bedroom", lambda t: 2.29, T0, T0 + 600, every=60)
+    rows[0]["dark_flat"] = True
+    rows[1]["mean_luma"] = 80.0
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    loaded = dc.load_rows(path)
+    assert [r["mean_luma"] for r in loaded] == [80.0]
+    report = dc.build(loaded)
+    hour = f"{dc.time.gmtime(T0).tm_hour:02d}"
+    assert report["rooms"]["bedroom"]["hours"][hour]["median_luma"] == 80.0
+
+
 def test_empty_hour_is_unknown_not_guessed():
     rows = _rows("living room", lambda t: 50.0, T0, T0 + 600)
     report = dc.build(rows)
