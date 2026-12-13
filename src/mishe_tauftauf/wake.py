@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, wake_gate_log, wake_memory, work_receipts, yielding
+from . import claude_error_text, delivery_requests, dossier, engine_boundary, engines, feed, intentions, lock_text, owed, units, wake_gate_log, wake_memory, work_receipts, yielding
 from .engine_errors import (EngineExhausted as EngineExhausted,
                             EngineNotStarted as EngineNotStarted,
                             EngineRateLimited as EngineRateLimited,
@@ -528,7 +528,7 @@ def _restore_memory_floor(home, role, key) -> dict:
     can be told apart from a plain slow engine.
     """
     unit = wake_memory.own_unit_name(role)
-    record = wake_memory.ensure_wake_memory_high(unit)
+    record = wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
     path = wake_memory.memory_high_path(unit)
     throttle = None
     if path is not None:
@@ -541,12 +541,12 @@ def _restore_memory_floor(home, role, key) -> dict:
     return record
 
 
-def _start_memory_guard(record) -> wake_memory.MemoryFloorGuard | None:
+def _start_memory_guard(record, *, floor: int | None = None) -> wake_memory.MemoryFloorGuard | None:
     """Keep re-asserting the floor of the unit ``record`` names, or None when it has none."""
     unit = record.get("unit")
     if not unit:
         return None
-    return wake_memory.MemoryFloorGuard(unit).start()
+    return wake_memory.MemoryFloorGuard(unit, floor=floor).start() if floor else wake_memory.MemoryFloorGuard(unit).start()
 
 
 def _finish_memory_guard(home, key, guard) -> None:
@@ -619,7 +619,7 @@ def _execute_engine(home, role, key, *, engine, now, snap, mail, reconcile_of, r
         records_started = True
 
     floor = _restore_memory_floor(home, role, key)
-    guard = _start_memory_guard(floor)
+    guard = _start_memory_guard(floor, floor=units.wake_memory_high_bytes(role))
     # Everything after the guard starts is inside the try: a dossier build or prompt write that
     # fails before the engine runs must still stop the guard thread, or it keeps re-writing the
     # unit's memory.high until the process exits. The non-routed dossier build moved here in
@@ -715,8 +715,8 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     # running until _execute's own guard takes over: a delivery reload can land after the
     # early raise and before _execute's restore, and nothing else re-asserts the floor in
     # that gap (2026-11-19 03:03:48Z senses RED).
-    wake_memory.ensure_wake_memory_high(unit)
-    guard = wake_memory.MemoryFloorGuard(unit).start()
+    wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
+    guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
     try:
         # Recorded before the held return: a start that only returns "held" still spends the host's
         # start-limit budget, so resume_owed must see it (DM 300359).

@@ -64,15 +64,11 @@ SLICE = "/mishe-plants.slice/"
 PROC = pathlib.Path("/proc")
 
 
-def declared_floor(home: pathlib.Path | None = None) -> int:
-    """The floor the unit generator declares, from the bytes this plant runs.
-
-    The duty runs this check from the checkout while the units come from the pinned
-    release, so the release's own ``units`` module is the honest source; the checkout
-    copy is used only when the package is already importable from here.
-    """
+def _load_declared(home: pathlib.Path | None = None):
+    """The running release's ``units`` module, or Undecidable when it cannot be read."""
     try:
-        from mishe_tauftauf.units import WAKE_MEMORY_HIGH_BYTES
+        from mishe_tauftauf import units
+        return units
     except Exception as first:
         if home is None:
             raise Undecidable(f"cannot learn the declared floor: {type(first).__name__}: {first}") from first
@@ -81,13 +77,41 @@ def declared_floor(home: pathlib.Path | None = None) -> int:
             raise Undecidable(f"cannot learn the declared floor: {first}; {release} is not a directory") from first
         sys.path.insert(0, str(release))
         try:
-            from mishe_tauftauf.units import WAKE_MEMORY_HIGH_BYTES
+            from mishe_tauftauf import units
+            return units
         except Exception as exc:
             raise Undecidable(f"cannot learn the declared floor: {type(exc).__name__}: {exc}") from exc
-    value = int(WAKE_MEMORY_HIGH_BYTES)
+
+
+def declared_floor(home: pathlib.Path | None = None) -> int:
+    """The shared floor the unit generator declares, from the bytes this plant runs."""
+    value = int(_load_declared(home).WAKE_MEMORY_HIGH_BYTES)
     if value <= 0:
         raise Undecidable(f"the declared floor is not a positive byte count: {value}")
     return value
+
+
+def declared_floors(home: pathlib.Path | None = None) -> dict:
+    """Per-unit floors: every role's declared MemoryHigh, producers at the shared floor.
+
+    A wake role with an exception (``units.WAKE_MEMORY_HIGH_BY_ROLE``) must sit
+    at its own higher floor; judging it against the shared floor would pass a
+    discover wake that fell back to 1536M and stalls again.
+    """
+    units = _load_declared(home)
+    floors = {}
+    for role, declared in getattr(units, "WAKE_MEMORY_HIGH_BY_ROLE", {}).items():
+        value = int(str(declared).rstrip("M")) * 1024 * 1024
+        prefix = getattr(units, "WAKE_UNIT_PREFIX", "mishe-wake@")
+        floors[f"{prefix}{role}.service"] = value
+    return floors
+
+
+def floor_for(unit: str, floor, exceptions: dict | None = None) -> int:
+    """The floor one unit leaf is judged against."""
+    if exceptions and unit in exceptions:
+        return int(exceptions[unit])
+    return int(floor)
 
 
 class Undecidable(Exception):
@@ -175,16 +199,17 @@ def read_high(cgroup: pathlib.Path):
         return None
 
 
-def inspect(leaves: dict[str, pathlib.Path], floor: int) -> list[dict]:
-    """Read every guarded leaf once, naming the ones below the floor."""
+def inspect(leaves: dict[str, pathlib.Path], floor, exceptions: dict | None = None) -> list[dict]:
+    """Read every guarded leaf once, naming the ones below its own floor."""
     rows = []
     for unit, cgroup in sorted(leaves.items()):
         high = read_high(cgroup)
         gone = high is GONE
-        rows.append({"unit": unit, "cgroup": cgroup,
+        want = floor_for(unit, floor, exceptions)
+        rows.append({"unit": unit, "cgroup": cgroup, "floor": want,
                      "high": None if gone else high, "gone": gone,
                      "unreadable": high is None,
-                     "below": isinstance(high, int) and high < floor})
+                     "below": isinstance(high, int) and high < want})
     return rows
 
 
@@ -197,11 +222,12 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         floor = args.floor if args.floor is not None else declared_floor(args.home)
+        exceptions = {} if args.floor is not None else declared_floors(args.home)
         leaves = guarded_leaves()
     except Undecidable as exc:
         print(f"wake-memory-floor: {exc}", file=sys.stderr)
         return 3
-    first = [row for row in inspect(leaves, floor) if not row["gone"]]
+    first = [row for row in inspect(leaves, floor, exceptions) if not row["gone"]]
     suspects = [row for row in first if row["below"]]
     unreadable = [row for row in first if row["unreadable"]]
     if suspects:
@@ -216,7 +242,7 @@ def main(argv=None) -> int:
         except Undecidable as exc:
             print(f"wake-memory-floor: {exc}", file=sys.stderr)
             return 3
-        again = {row["unit"]: row for row in inspect(live, floor) if not row["gone"]}
+        again = {row["unit"]: row for row in inspect(live, floor, exceptions) if not row["gone"]}
         still_below = []
         for row in suspects:
             if row["unit"] not in live:
@@ -234,7 +260,7 @@ def main(argv=None) -> int:
         # /proc scan for unreadable units can fail.
         for row in suspects:
             print(f"wake-memory-floor: RED {row['unit']} memory.high={row['high']} below the "
-                  f"declared floor {floor} for {args.persist:g}s", file=sys.stderr)
+                  f"declared floor {row['floor']} for {args.persist:g}s", file=sys.stderr)
         return 2
     if unreadable:
         # A oneshot whose last process exits between the /proc listing and the

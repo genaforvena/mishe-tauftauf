@@ -59,6 +59,22 @@ def wake_debounce_seconds(role: str) -> int:
 # engine budget instead (2026-11-10: five MiniMax wakes timed out at 1800 s at the 1 GiB mark).
 WAKE_MEMORY_HIGH = "1536M"
 WAKE_MEMORY_HIGH_BYTES = FLOOR_BYTES
+# Per-role wake floors above the shared one. discover's retention scan holds
+# ~1.65 GB of Path objects for tens of minutes (2026-12-13: 34-min episode,
+# peak 1694 MB, memory PSI some avg10 62.15 in operator/unit-psi.jsonl while
+# every other wake only touches its 1536M high briefly). The leaf, not a
+# neighbour, is the reclaim source when slice swap is exhausted. 1792M stays
+# under MemoryMax=2G; retire this exception when discover's streaming walk
+# lands, or revert it if a discover episode still stalls at the new high.
+WAKE_MEMORY_HIGH_BY_ROLE = {"discover": "1792M"}
+
+
+def wake_memory_high_bytes(role: str) -> int:
+    """The declared MemoryHigh floor in bytes for one wake role."""
+    declared = WAKE_MEMORY_HIGH_BY_ROLE.get(role)
+    if declared is None:
+        return WAKE_MEMORY_HIGH_BYTES
+    return int(declared.rstrip("M")) * 1024 * 1024
 
 # The producer's own memory throttle. The protected host drop-in shadows the
 # generated value with ``MemoryHigh=1G``, so the declared value alone never
@@ -266,6 +282,9 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         slice_name = cfg.lifeline_slice if role in cfg.lifeline_roles else cfg.plants_slice
         if slice_name:
             files[f"{p}-wake@{role}.service.d/10-slice.conf"] = _file(f"[Service]\nSlice={slice_name}")
+        if role in WAKE_MEMORY_HIGH_BY_ROLE:
+            files[f"{p}-wake@{role}.service.d/10-memory.conf"] = _file(
+                f"[Service]\nMemoryAccounting=yes\nMemoryHigh={WAKE_MEMORY_HIGH_BY_ROLE[role]}\nMemoryMax=2G\n")
         watched = [f"PathChanged={cfg.home}/inbox/{role}"]
         # A failed wake writes its own failure signal through OnFailure. Triggering on those would let two roles
         # re-fire each other (health <-> genome) and hit StartLimitBurst; the wake still reads them in its dossier.

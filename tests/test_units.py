@@ -66,6 +66,16 @@ def test_lifeline_roles_get_the_lifeline_slice_dropin(cfg):
     assert "Slice=mishe-plants.slice" in files["mishe-wake@docs.service.d/10-slice.conf"]
 
 
+def test_role_memory_exception_renders_only_for_that_role(cfg):
+    files = units.render(cfg, ["discover", "docs"])
+    drop = files["mishe-wake@discover.service.d/10-memory.conf"]
+    assert "MemoryHigh=1792M" in drop
+    assert "MemoryMax=2G" in drop
+    assert "mishe-wake@docs.service.d/10-memory.conf" not in files
+    assert units.wake_memory_high_bytes("discover") == 1792 * 1024 * 1024
+    assert units.wake_memory_high_bytes("docs") == units.WAKE_MEMORY_HIGH_BYTES
+
+
 def test_no_alert_units_and_one_failure_target(cfg):
     names = units.render(cfg, ROLES)
     assert "mishe-failed@.service" in names

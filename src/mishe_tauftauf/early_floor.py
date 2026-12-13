@@ -17,6 +17,19 @@ from pathlib import Path
 FLOOR_BYTES = 1536 * 1024 * 1024
 """The declared floor. ``units`` derives both of its byte constants from this."""
 
+WAKE_FLOOR_BYTES_BY_ROLE = {"discover": 1792 * 1024 * 1024}
+"""Per-role wake floors above the shared one; ``units.WAKE_MEMORY_HIGH_BY_ROLE``
+declares the same exception (2026-12-13 discover retention scan)."""
+
+
+def floor_for_unit(unit: str) -> int:
+    """The floor this unit's own cgroup must reach: its role exception, else the shared floor."""
+    prefix, suffix = "mishe-wake@", ".service"
+    if unit.startswith(prefix) and unit.endswith(suffix):
+        role = unit[len(prefix):-len(suffix)]
+        return WAKE_FLOOR_BYTES_BY_ROLE.get(role, FLOOR_BYTES)
+    return FLOOR_BYTES
+
 GUARDED_PREFIXES = ("mishe-wake@", "mishe-producer-")
 SLICE = "/mishe-plants.slice/"
 
@@ -83,18 +96,19 @@ def raise_own_floor() -> dict:
     if before is None:
         record["reason"] = "memory.high unreadable"
         return record
-    if before >= FLOOR_BYTES:
+    floor = floor_for_unit(unit)
+    if before >= floor:
         return record
     maximum = _byte_value(control, "memory.max")
-    if maximum is not None and maximum < FLOOR_BYTES:
+    if maximum is not None and maximum < floor:
         record["reason"] = "hard ceiling below the floor"
         return record
     try:
-        (control / "memory.high").write_text(str(FLOOR_BYTES), encoding="utf-8")
+        (control / "memory.high").write_text(str(floor), encoding="utf-8")
     except OSError:
         record["reason"] = "memory.high not writable"
         return record
     after = _byte_value(control, "memory.high")
     record["after"] = after
-    record["applied"] = after is not None and after >= FLOOR_BYTES
+    record["applied"] = after is not None and after >= floor
     return record

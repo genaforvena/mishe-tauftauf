@@ -80,3 +80,22 @@ def test_a_missing_cgroup_is_silent(monkeypatch, tmp_path):
 def test_declared_floors_share_the_early_value():
     assert units.WAKE_MEMORY_HIGH_BYTES == FLOOR
     assert units.PRODUCER_MEMORY_HIGH_BYTES == FLOOR
+
+
+def test_discover_wake_floor_is_its_own_higher_value(monkeypatch, tmp_path):
+    assert early_floor.floor_for_unit("mishe-wake@discover.service") == 1792 * 1024 * 1024
+    assert early_floor.floor_for_unit("mishe-wake@operator.service") == FLOOR
+    assert early_floor.floor_for_unit("mishe-producer-devto.service") == FLOOR
+    leaf = plant(monkeypatch, tmp_path, unit="mishe-wake@discover.service", high=str(FLOOR))
+    record = early_floor.raise_own_floor()
+    assert record["applied"] is True
+    assert record["after"] == 1792 * 1024 * 1024
+    assert leaf.joinpath("memory.high").read_text().strip() == str(1792 * 1024 * 1024)
+
+
+def test_declared_role_floors_agree_between_early_and_units():
+    for role, declared in units.WAKE_MEMORY_HIGH_BY_ROLE.items():
+        expected = int(declared.rstrip("M")) * 1024 * 1024
+        assert units.wake_memory_high_bytes(role) == expected
+        assert early_floor.WAKE_FLOOR_BYTES_BY_ROLE[role] == expected
+        assert early_floor.floor_for_unit(f"mishe-wake@{role}.service") == expected

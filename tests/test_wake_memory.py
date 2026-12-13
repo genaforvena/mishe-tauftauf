@@ -228,7 +228,7 @@ def test_a_failed_dossier_write_still_stops_the_guard(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wake, "_restore_memory_floor",
                         lambda home, role, key: {"unit": "mishe-wake@genome.service"})
-    monkeypatch.setattr(wake, "_start_memory_guard", lambda record: Guard())
+    monkeypatch.setattr(wake, "_start_memory_guard", lambda record, floor=None: Guard())
     monkeypatch.setattr(wake.dossier, "build", lambda *args, **kwargs: (_ for _ in ()).throw(
         RuntimeError("dossier build failed")))
 

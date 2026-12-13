@@ -54,6 +54,20 @@ def test_a_leaf_below_the_floor_is_red_and_names_it(check, monkeypatch, capsys, 
     assert "1073741824" in text and str(FLOOR) in text
 
 
+def test_a_role_exception_leaf_at_the_shared_floor_is_red(check, tmp_path):
+    """discover's declared floor is its own 1792M, not the shared 1536M: a
+    discover leaf sitting at the shared floor has fallen back and stalls."""
+    disc = leaf(tmp_path, "disc", FLOOR)
+    op = leaf(tmp_path, "op", FLOOR)
+    rows = check.inspect({"mishe-wake@discover.service": disc},
+                         FLOOR, {"mishe-wake@discover.service": 1879048192})
+    assert rows[0]["below"] is True
+    assert rows[0]["floor"] == 1879048192
+    rows = check.inspect({"mishe-wake@operator.service": op},
+                         FLOOR, {"mishe-wake@discover.service": 1879048192})
+    assert rows[0]["below"] is False
+
+
 def test_a_low_reading_that_recovers_is_a_repair_not_a_fault(check, monkeypatch, capsys, tmp_path):
     directory = leaf(tmp_path, "w", 1073741824)
 
