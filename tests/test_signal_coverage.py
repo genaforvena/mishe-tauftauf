@@ -316,6 +316,57 @@ def test_disposition_before_current_red_turn_does_not_answer_it(tmp_path, monkey
                for c in report["causes"])
 
 
+def test_predates_clause_names_registered_resolver_beside_answer_author(tmp_path, monkeypatch):
+    """The answer's author need not be the role registered to resolve the signal. A cause that
+    says only "that resolver" sends the reader to the author while the registration names
+    someone else, so both are said when they differ (observed live 2026-12-13: rssi-motion's
+    lapsed answer is senses' while the reader has only the cause text)."""
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    entry = {**register_entry(), "reoffer": 3600.0, "resolver": "genome"}
+    home, sigdir = site(tmp_path, {"phones": entry})
+    turned = NOW - 3 * MAX_AGE
+    observed(sigdir, "phones", "RED", at=turned, seen=NOW - 60)
+    wake_file(home, "steward", turned + 60, yield_at=turned + 120)
+    dispositions.set_disposition(home, "phones", "known", "senses", "only the previous incident",
+                                 ttl=7200, now=turned - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    cause = [c for c in report["causes"] if c.startswith("ignored: phones")]
+    assert cause, report["causes"]
+    assert "known disposition by senses (registered resolver genome) predates" in cause[0]
+
+
+def test_predates_clause_does_not_repeat_a_matching_resolver(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    from mishe_tauftauf import dispositions
+    entry = {**register_entry(), "reoffer": 3600.0, "resolver": "senses"}
+    home, sigdir = site(tmp_path, {"phones": entry})
+    turned = NOW - 3 * MAX_AGE
+    observed(sigdir, "phones", "RED", at=turned, seen=NOW - 60)
+    wake_file(home, "steward", turned + 60, yield_at=turned + 120)
+    dispositions.set_disposition(home, "phones", "known", "senses", "only the previous incident",
+                                 ttl=7200, now=turned - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    cause = [c for c in report["causes"] if c.startswith("ignored: phones")]
+    assert cause, report["causes"]
+    assert "known disposition by senses predates" in cause[0]
+    assert "(registered resolver" not in cause[0]
+
+
+def test_ignored_without_disposition_names_the_subscriber(tmp_path, monkeypatch):
+    """Live 2026-12-13: ci, outer-pane-code, vartmp-fs-stall and audio-hint-livingroom read
+    beyond bound with no disposition, and the cause named no owner at all."""
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"phones": register_entry(subscribers=("genome",))})
+    observed(sigdir, "phones", "RED", at=NOW - 3 * MAX_AGE, seen=NOW - 60)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    cause = [c for c in report["causes"] if c.startswith("ignored: phones")]
+    assert cause, report["causes"]
+    assert "no disposition; subscriber genome owns the answer" in cause[0]
+
+
 def test_known_disposition_for_an_older_red_still_answers_a_later_unknown(tmp_path, monkeypatch):
     """2026-12-09 household-phones: the record was renewed while the signal read UNKNOWN,
     after an older RED. The stored reading's observed_at is the newest UNKNOWN edge, but

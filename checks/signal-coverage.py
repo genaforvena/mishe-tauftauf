@@ -543,9 +543,23 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                             elif attended is False:
                                 cause += f"; resolver {owner} not woken since the lapse"
                     else:
-                        cause += (f"; known disposition by {inactive.get('owner')} predates "
-                                  "the current reading — recheck that resolver")
+                        # An unexpired answer that predates this turn is written by some
+                        # role, not necessarily the one registered to resolve the signal:
+                        # a reader told only "that resolver" rechecks the wrong mind.
+                        # Name the resolver the duty registered, which the registry entry
+                        # only carries when the authority registered it (declared()).
+                        declared = entry.get("resolver") if isinstance(entry.get("resolver"), str) else None
+                        author = inactive.get("owner")
+                        who = (f"{author} (registered resolver {declared})"
+                               if declared and author and declared != author else author)
+                        cause += (f"; known disposition by {who} predates "
+                                  f"the current reading — recheck that resolver")
                         identity += f":predates:{inactive.get('owner')}:{inactive['created']:.0f}"
+                elif owners:
+                    # No disposition at all: the registry's subscribers are the only
+                    # registered owner, so name them instead of leaving the reader to
+                    # guess whose attention the unchanged reading is waiting for.
+                    cause += f"; no disposition; subscriber {', '.join(owners)} owns the answer"
                 causes.append(cause)
                 identities.append(identity)
                 continue
