@@ -2211,7 +2211,11 @@ def test_camera_supply_names_a_short_day_band_beside_a_worse_night(tmp_path):
                        bedroom_night=(10, 9))
     line = mt.camera_supply_line(site, NOW)
     assert "bedroom (night) captured" in line       # below the threshold: the standing gap
-    assert "day bands short of 75%: bedroom (day) captured" in line
+    # The band's raw counts are omitted: the gap text above already carries
+    # them when the same band is below the shared threshold, and the repeat made
+    # the line's last wrapped row a single word (live 2026-12-13 07:32Z).
+    assert "day bands short of 75%: bedroom (day) 70%, all 78 lost frames unavailable" in line
+    assert "bedroom (day) captured" not in line
 
 
 def test_camera_supply_does_not_repeat_a_day_band_below_both_thresholds(tmp_path):

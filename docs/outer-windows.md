@@ -701,11 +701,12 @@ band reports delivered captures out of recorded attempts, for example
 same denominator. A band below half is named as a standing gap; the overall share is not printed,
 since it is the bands' sum.
 A day band that is above half but below 75% is also named, in a trailing
-`day bands short of 75%: bedroom (day) captured 831 of 1120 (74%), all 289 lost frames unavailable`
+`day bands short of 75%: bedroom (day) 74%, all 289 lost frames unavailable`
 clause, because a 74% day share beside a 15% night share would otherwise read as healthy when most
-of its recorded attempts did not produce a usable frame. That clause repeats the band's delivered
-count and loss split; its total is still recorded attempts, though the compact output omits that
-label there. It is not the
+of its recorded attempts did not produce a usable frame. That clause gives the band's share and
+loss split but not its raw counts: when the band is also below half, the standing-gap text above
+already carries them, and the repeat made the line's last wrapped row a single word in the live
+pane (2026-12-13). It is not the
 standing-gap claim, and a day band at or above 75% adds nothing.
 A named band also says why attempts failed to produce a usable frame: `all N lost frames unavailable`
 means the camera or its host did not answer (reachability), `all N lost frames blind` means the lens

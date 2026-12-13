@@ -2643,10 +2643,14 @@ def _camera_supply_status_line(site, now, window_s, window_name, min_hours):
             short.append((label, pct, cap, exp, lost_un, lost_bl, lost_df))
     short_text = ""
     if short:
+        # The band's share and its losses, without the raw counts: the gap text
+        # above carries them when the same band is also below the shared
+        # threshold, and repeating "captured N of M" pushed the line's last row
+        # to a single word ("dark/flat") in the live pane (2026-12-13 07:32Z).
         short_text = "; day bands short of %d%%: %s" % (
             CAMERA_SUPPLY_DAY_GAP_PCT,
-            "; ".join("%s captured %d of %d (%d%%)%s" % (
-                label, cap, exp, pct, _lost_text(lost_un, lost_bl, lost_df))
+            "; ".join("%s %d%%%s" % (
+                label, pct, _lost_text(lost_un, lost_bl, lost_df))
                 for label, pct, cap, exp, lost_un, lost_bl, lost_df in short))
     if not gaps:
         return "%s: %s of recorded capture attempts; every room above the %d%% threshold%s%s" % (
