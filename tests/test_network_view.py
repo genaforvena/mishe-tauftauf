@@ -2241,6 +2241,27 @@ def test_fit_pane_outage_cut_leaves_room_for_the_rows_below():
     assert episodes[-1] == "  DOWN 12-40 09:35Z to 09:45Z (10 min)", fitted
 
 
+def test_fit_pane_wide_outage_shortening_marks_the_omission():
+    # Release 194b25f5 review: on a wide pane the outage loop replaced a
+    # wrapped DOWN episode with _one_row(w[0]) -- the first wrapped fragment
+    # already fits, so it was kept unchanged and w[1:] vanished with no
+    # ellipsis. Shortening the source row must mark the omission.
+    episode = ("  DOWN 12-01 09:35Z to 09:45Z (10 min); probe detail "
+               + "x " * 50
+               + "; cause: cable unplugged at gateway, still investigating upstream trace")
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)"]
+            + [episode] * 20
+            + ["  (over the last 1440 probes in 3.5 days)",
+               "  VPN           sing-box running", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=23, max_cols=192)
+    assert len(fitted) <= 23, fitted
+    assert all(len(r) <= 192 for r in fitted), fitted
+    episodes = [r for r in fitted if r.startswith("  DOWN ")]
+    assert episodes, fitted
+    for kept in episodes:
+        assert kept.rstrip().endswith("…"), kept
+
+
 def test_fit_pane_cuts_a_section_with_its_wrapped_rows():
     # Live 2026-12-12 11:40Z: cutting by row left continuation rows behind
     # ("TCP counters)", a stray sparkline, "marker and trip records)"), so the

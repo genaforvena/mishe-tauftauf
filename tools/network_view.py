@@ -3802,7 +3802,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         if i is None:
             break
         s, w = groups[i]
-        groups[i] = [s, [_one_row(w[0], max_cols)]]
+        # Shorten the source row, not w[0]: the first wrapped fragment already
+        # fits, so _one_row(w[0]) would return it unchanged and silently drop
+        # w[1:] with no marker (release 194b25f5 review). _one_row(s) cuts s
+        # (which exceeded max_cols) at a clause boundary and marks the omission.
+        groups[i] = [s, [_one_row(s, max_cols)]]
     if max_cols < NARROW_COLS:
         # A narrow pane ranks the how-is-it-now readings over the trend
         # commentary: on 2026-12-13 05:11Z USUAL, SPIKES, SLOW SINCE, WHERE
