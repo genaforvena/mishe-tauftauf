@@ -622,6 +622,17 @@ def test_unwritable_samples_path_does_not_change_the_verdict(tmp_path, capsys):
     assert "host-load-tripwire: GREEN" in capsys.readouterr().out
 
 
+def test_unrecorded_pressure_only_red_is_not_debounced(tmp_path, capsys):
+    # With no retained history every run looks like a first burst, so if the samples
+    # file cannot be written a sustained pressure-only RED would stay GREEN forever.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    blocked = tmp_path / "samples.jsonl"
+    blocked.mkdir()  # a directory cannot be replaced by a file
+    for _ in range(2):
+        assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(blocked)]) == tw.RED
+    assert "host-load-tripwire: RED" in capsys.readouterr().out
+
+
 def fake_rss(proc, pid, rss_pages, cgroup="/user.slice/mishe.slice/mishe-wake@field-review.service"):
     base = Path(proc) / str(pid)
     base.mkdir(exist_ok=True)

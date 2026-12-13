@@ -44,6 +44,9 @@ below the floor; requiring two consecutive would have REDed 12 samples in 8 runs
 suppressed the 13 single-sample wakes (one was a peer wake's repo-wide grep, gone within
 90 s). Headroom trips (MemAvailable below the floor) and UNKNOWN stay immediate: a host
 actually short on memory cannot wait a tick, and unreadable evidence is never GREEN.
+An unrecorded run is never debounced: when the samples file cannot be written, the
+next run has no history and would read every sustained burst as its first, so a
+pressure-only RED whose sample was not retained is reported RED at once.
 """
 import argparse
 import json
@@ -257,14 +260,17 @@ def _judge(available: int | None, io: tuple[float, float] | None,
     return GREEN, f"GREEN {summary}"
 
 
-def debounced(code, line, available, io, mem, prior_run: int):
+def debounced(code, line, available, io, mem, prior_run: int, recorded: bool = True):
     """Soften a first pressure-only RED to GREEN; sustained pressure stays RED.
 
     Only a complete pressure-only reading (every field readable) can be softened:
     headroom RED and UNKNOWN verdicts pass through unchanged. The retained sample
     still records the raw reading, so the interval gate is unaffected.
+    ``recorded`` false means this run's sample could not be retained: with no history
+    to debounce against, every later run would look like a first burst and stay GREEN,
+    so an unrecorded pressure-only RED is reported as RED.
     """
-    if (code == RED and prior_run < PRESSURE_RUNS_REQUIRED - 1
+    if (code == RED and recorded and prior_run < PRESSURE_RUNS_REQUIRED - 1
             and io is not None and mem is not None
             and is_pressure_only(available, io, mem)):
         detail = line[len("RED "):] if line.startswith("RED ") else line
@@ -582,7 +588,7 @@ def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]
 
 
 def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
-                   cpu: tuple[float, float] | None = None) -> None:
+                   cpu: tuple[float, float] | None = None) -> bool:
     """Append one interval line and rewrite the file without lines older than SAMPLES_KEEP_S.
 
     ``holders`` is recorded only on an elevated reading: the top resident-memory units
@@ -590,8 +596,10 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
     above its limit, joined by ``"; "`` when both trip. The aggregate PSI number says
     a stall happened, not who held the resource, and the retained samples are the only
     place a spike can be explained after the fact.
-    Best effort: a samples file that cannot be read or written must not change the verdict,
-    so a failure is silent and the detector still prints its reading.
+    Returns whether the row was retained. A samples file that cannot be read or written
+    must not change the verdict, so a failure is silent and the detector still prints its
+    reading; but the caller needs the fact, because a pressure-only RED that could not be
+    recorded has no history for the next run to debounce against and must not be softened.
     """
     now = time.time()
     row = json.dumps({"at": round(now, 1), "available_kb": available,
@@ -619,7 +627,8 @@ def _append_sample(path: str, available: int | None, io, mem, holders: str = "",
             handle.writelines(kept)
         os.replace(tmp, path)
     except OSError:
-        pass
+        return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -662,6 +671,7 @@ def main(argv: list[str] | None = None) -> int:
             # result suppressed the memory holders below, leaving the spike unexplained.
             if args.samples and io is not None and io[0] > MAX_IO_AVG10:
                 holders = io_holders(args.proc, before, after)
+    recorded = True
     if args.samples:
         # The holders describe the same moment as the readings stored beside them, so the
         # memory scan runs after the window too, never on a quiet sample.
@@ -675,9 +685,9 @@ def main(argv: list[str] | None = None) -> int:
             holders = "; ".join(part for part in (memory_holders_str, slices_str, holders) if part)
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
-        _append_sample(args.samples, available, io, mem, holders,
-                       cpu=read_cpu(args.proc))
-    code, line = debounced(code, line, available, io, mem, prior_run)
+        recorded = _append_sample(args.samples, available, io, mem, holders,
+                                  cpu=read_cpu(args.proc))
+    code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
 
