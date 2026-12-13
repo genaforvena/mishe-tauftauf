@@ -1259,8 +1259,22 @@ def test_phone_body_coverage_line_names_longest_nonok_span_in_7d():
         {"t": now - 100, "redmi10": {"status": "ok"}},
     ]
     line = hv.phone_body_coverage_line(now, detail, rows)
-    assert "longest non-ok span 37.0 h in 7d" in line
+    # The longest run starts at the 7d window edge: first-to-last is a lower
+    # bound and its onset predates the window, so both facts are named.
+    assert "longest non-ok span at least 37.0 h in 7d" in line
+    assert "begins at the 7d window edge, onset not shown" in line
     assert "fresh in 100% of 1 samples in 24h" in line
+    # An interior run (an ok row precedes it in the window) keeps the plain
+    # lower-bound wording and no edge clause.
+    interior = [
+        {"t": now - 4 * 86400, "redmi10": {"status": "ok"}},
+        {"t": now - 3 * 86400, "redmi10": {"status": "stale"}},
+        {"t": now - 3 * 86400 + 37 * 3600, "redmi10": {"status": "stale"}},
+        {"t": now - 100, "redmi10": {"status": "ok"}},
+    ]
+    line = hv.phone_body_coverage_line(now, detail, interior)
+    assert "longest non-ok span at least 37.0 h in 7d" in line
+    assert "begins at the 7d window edge" not in line
 
 
 def test_phone_body_coverage_line_omits_span_when_all_ok_or_window_empty():

@@ -546,21 +546,23 @@ def phone_body_coverage_line(now=None, detail=None, rows=None):
     parts = [p if isinstance(p, dict) else {} for p in (r.get("redmi10") for r in window)]
     fresh = sum(1 for p in parts if p.get("status") == "ok")
 
-    span = _longest_nonok_span(rows, now)
+    span, span_at_edge = _longest_nonok_span(rows, now) or (None, False)
     span_text = ""
     if span is not None:
-        span_text = "; longest non-ok span %.1f h in 7d" % (span / 3600.0)
+        edge_text = " (begins at the 7d window edge, onset not shown)" if span_at_edge else ""
+        span_text = "; longest non-ok span at least %.1f h in 7d%s" % (span / 3600.0, edge_text)
     return (f"  phone bodies: {current} of 2 current (note3 body app {app_status}, "
             f"redmi10 {redmi_status}) — redmi10 fresh in {100 * fresh // len(parts)}% "
             f"of {len(parts)} samples in 24h{span_text}")
 
 
 def _longest_nonok_span(rows, now, window_s=None):
-    """Longest redmi10 non-ok run span in the trailing window, in seconds.
+    """(span, at_edge) of the longest redmi10 non-ok run in the trailing window.
 
     A run spans its first to its last non-ok row, so the span is a lower
-    bound. None when there is no usable window, mirroring
-    `redmi10_stability`'s fail-closed contract.
+    bound. ``at_edge`` is True when the longest run starts at the window's
+    oldest row: its onset predates the window and is not shown. None when
+    there is no usable window, mirroring `redmi10_stability`'s contract.
     """
     window_s = STABILITY_WINDOW_S if window_s is None else window_s
     window = [r for r in rows
@@ -574,15 +576,21 @@ def _longest_nonok_span(rows, now, window_s=None):
     if any(not isinstance(s, str) for s in statuses):
         return None
     longest = 0.0
+    longest_at_edge = False
     start = None
-    for row, status in zip(window, statuses):
+    start_at_edge = False
+    for index, (row, status) in enumerate(zip(window, statuses)):
         if status != "ok":
             if start is None:
                 start = row["t"]
-            longest = max(longest, row["t"] - start)
+                start_at_edge = index == 0
+            span = row["t"] - start
+            if span > longest:
+                longest = span
+                longest_at_edge = start_at_edge
         else:
             start = None
-    return longest or None
+    return (longest, longest_at_edge) if longest else None
 
 
 def signal_stability(name, now, window_s=None):
