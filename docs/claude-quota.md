@@ -49,9 +49,15 @@ verdict and names the window and rule that triggered a RED. The tracked publishe
 that signal with no subscribers, so a site that wants the verdict routed registers its own
 resolver. The codex-a verdict appears in the publisher's result and the household budget
 view. The `budget-codex` duty (`checks/budget-codex.py`, resolver `steward`) judges
-the codex-a 5h and 7d windows every ten minutes. It checks the snapshot's publication
-time and each window's observation and reset times. An unreadable, invalid or expired
-snapshot yields UNKNOWN. A still-current FRESH window used past 90% yields RED, even
+the codex-a 5h and 7d windows every ten minutes. The windows are read from the codex CLI's
+own rollout files; when the newest reading is 720 s old a producer run starts one tiny
+`codex exec` probe. The 900 s freshness limit leaves only 180 s after that threshold, while
+the duty interval can be 725 s (600 s plus up to 120 s jitter and 5 s accuracy). A reading
+near the threshold can therefore expire before the next producer run; the current interval
+does not guarantee freshness. A probe that produces no reading starts a 1800 s cooldown
+instead of being repeated every tick. The duty checks the snapshot's publication time and
+each window's observation and reset times. An unreadable, invalid or expired snapshot yields
+UNKNOWN. A still-current FRESH window used past 90% yields RED, even
 when the other window is unmeasured. With no current spent window, missing, malformed
 or expired window evidence yields UNKNOWN. An UNKNOWN run leaves the last signal's
 freshness stamp alone so that the previous reading expires on its original schedule.
