@@ -980,7 +980,12 @@ hourly living-room light and camera movement over the whole window. It reads
 `contains the darkest and quietest hour` when both fall inside 21-05Z (the
 darkest living-room hour is usually 03Z, inside the window); otherwise it prints
 `unvalidated` with the measured hours, the window means, and which hours fall
-outside. The verdict parenthetical opens with `living room luma only`, because
+outside. Each hour is named before its own value (`03Z luma 16; quietest 04Z
+activity 0.002`): the two are separate minima and often different hours, so one
+hour's luma beside the activity read as if that hour were both. The darkest hour
+comes first, and its hour before its luma, so the luma stays on the first wrapped
+row (`darkest 03Z, luma 16` pushed it to row 2 at the live width). The verdict
+parenthetical opens with `living room luma only`, because
 the luma curve is one camera's, and it is said first: the pane keeps this line's
 first wrapped row only, so a scope clause at the end was cut before a reader
 ever saw it. It prints `timing UNKNOWN` when either hourly curve is missing, older

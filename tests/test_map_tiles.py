@@ -1171,11 +1171,11 @@ def _night_state(evidence="night prior 21-05 UTC (assumed local night); last lab
 
 
 def test_night_prior_line_counts_a_dark_hour_inside_the_window():
-    # 21Z is lamp-lit and 11Z is sunny, but the darkest and quietest hour, 03Z, is inside
-    # 21-05Z: the window holds and must not be called unvalidated for its bright start.
+    # 21Z is lamp-lit and 11Z is sunny, but the darkest hour (03Z) is inside 21-05Z:
+    # the window holds and must not be called unvalidated for its bright start.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z" in line
+    assert "night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16" in line
     assert "window mean luma" in line
     # Only 21Z and 03Z are in both curves here; the line must say so rather than imply all 8.
     assert "(scored 2 of 8 window hours)" in line
@@ -1192,12 +1192,23 @@ def test_night_prior_scope_survives_the_first_wrapped_row():
     assert "living room luma only" in first
 
 
+def test_night_prior_line_names_the_quietest_hour_apart_from_the_darkest():
+    # Live 2026-12-13: darkest 03Z (luma 16.0) but quietest 04Z (activity 0.0015 vs 0.0016
+    # at 03Z). One hour's luma beside the activity read as if that hour were both, so
+    # each minimum is labelled with its own hour.
+    daylight, activity = _night_curves()
+    daylight["rooms"]["living room"]["hours"]["04"] = {"median_luma": 17.7, "samples": 400}
+    activity["rooms"]["living room"]["buckets"].append({"utc": "04:00Z", "activity": 0.001})
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z luma 16; quietest 04Z activity 0.001" in line
+
+
 def test_night_prior_line_names_an_hour_fed_by_one_room():
     # The quietest hour's buckets came from the living room alone: the depth may be that
     # room's quiet, not the apartment's, so the line must say which room it rests on.
     daylight, activity = _night_curves()
     line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
-    assert "03Z activity from living room only" in line
+    assert "quietest 03Z activity 0.002; 03Z activity from living room only" in line
     # A bedroom bucket at the same hour makes it pooled, and the note goes away.
     daylight, activity = _night_curves(bedroom_buckets=[{"utc": "03:15Z", "activity": 0.004}])
     assert "activity from" not in mt._night_prior_text(daylight, 60, activity, 60, _night_state())

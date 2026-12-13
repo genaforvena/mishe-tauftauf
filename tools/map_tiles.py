@@ -1871,9 +1871,14 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         one_room = [h for h in window if len(act_rooms.get(h, ())) == 1]
         window_scope = ("; %d of %d scored window hours rest on one room only "
                         "(their quiet may be that room's)" % (len(one_room), len(window))) if one_room else ""
+        # The darkest and quietest hours are separate minima (live 2026-12-13: darkest 03Z,
+        # quietest 04Z), so one hour's luma beside the activity read as if that hour were
+        # both. Name each hour before its own value, and keep the darkest hour first: the
+        # pane reserves this line's first wrapped row, and `darkest 03Z, luma 16` pushed the
+        # luma to row 2 at the live width, while `03Z luma 16; quietest 04Z` keeps it in row 1.
         return (prefix + " contains the darkest and quietest hour (living room luma only; "
-                "%02dZ, luma %.0f, activity %.3f%s); window mean luma %.0f, activity %.3f%s%s"
-                % (dark_h, lumas[dark_h], acts[dark_h], quiet, mean_l, mean_a, window_scope,
+                "%02dZ luma %.0f; quietest %02dZ activity %.3f%s); window mean luma %.0f, activity %.3f%s%s"
+                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], quiet, mean_l, mean_a, window_scope,
                    partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
