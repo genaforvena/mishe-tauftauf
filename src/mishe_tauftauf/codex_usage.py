@@ -25,6 +25,25 @@ TAIL_BYTES = 2 * 1024 * 1024  # bytes read from the end of each rollout (reading
 LIMIT_ID = "codex"
 
 
+def codex_executable() -> str:
+    """Absolute codex CLI path, PATH first then the standard user install.
+
+    Transient review-retry units run under the user manager without
+    ``~/.local/bin`` on PATH, so a bare ``codex`` died with
+    ``No such file or directory: '/home/mesh-home/codex'`` (measured
+    2026-12-13) while the same probe matched the installed CLI. Mirror
+    ``wall_review.reviewer_executable`` for claude; fall back to the bare
+    name so the OS reports a genuinely missing CLI.
+    """
+    found = shutil.which("codex")
+    if found:
+        return found
+    installed = Path.home() / ".local" / "bin" / "codex"
+    if installed.is_file():
+        return str(installed)
+    return "codex"
+
+
 def _tail_lines(path: Path) -> list[str]:
     with path.open("rb") as fh:
         fh.seek(0, os.SEEK_END)
@@ -101,7 +120,11 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
 
 
 PROBE_MODEL = "gpt-6-luna"
-PROBE_AFTER_S = 480.0      # a reading older than this is refreshed (the producer's freshness rule is 900 s)
+PROBE_AFTER_S = 720.0      # a reading older than this is refreshed: 180 s inside the 900 s freshness rule
+#                           (480 s left 420 s of slack over the 725 s worst case of a 600 s timer with
+#                           its 120 s jitter and 5 s accuracy, so one delayed producer tick made
+#                           codex-a STALE and engine-routing UNKNOWN between two successful probes,
+#                           2026-12-13 01:34-01:52Z)
 PROBE_TIMEOUT_S = 90
 PROBE_COOLDOWN_S = 1800.0
 """How long a probe that produced no reading blocks the next probe.
@@ -159,7 +182,7 @@ def refresh(now: float, sessions: Path = SESSIONS, *, run=subprocess.run, home: 
         last_failed = _last_failed_probe(home)
         if last_failed is not None and now - last_failed < PROBE_COOLDOWN_S:
             return False
-    cli = shutil.which("codex")
+    cli = codex_executable() if (shutil.which("codex") or (Path.home() / ".local" / "bin" / "codex").is_file()) else None
     if cli is None:
         return False
     with tempfile.TemporaryDirectory(prefix="codex-probe-") as empty:

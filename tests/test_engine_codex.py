@@ -17,11 +17,27 @@ def _stream(tmp_path: Path, rows: list) -> Path:
 
 def test_command_reads_prompt_from_stdin_and_names_the_sandbox(tmp_path):
     cmd = engine_codex.command("gpt-6-luna", tmp_path, thinking="high")
-    assert cmd[:2] == ["codex", "exec"]
+    assert cmd[0].endswith("codex") and cmd[1] == "exec"
     assert cmd[cmd.index("-s") + 1] == engine_codex.SANDBOX
     assert cmd[cmd.index("-m") + 1] == "gpt-6-luna"
     assert cmd[-1] == "-"
     assert 'model_reasoning_effort="high"' in cmd
+
+
+def test_codex_executable_falls_back_to_the_standard_install(tmp_path, monkeypatch):
+    """A transient unit's PATH has no ~/.local/bin (measured 2026-12-13:
+    bare `codex` died as /home/mesh-home/codex). The resolver must still
+    name the installed CLI absolutely, and fall back to the bare name
+    only when neither PATH nor the standard install has it."""
+    monkeypatch.setattr(codex_usage.shutil, "which", lambda name: None)
+    fake_home = tmp_path / "home"
+    cli = fake_home / ".local" / "bin" / "codex"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("")
+    monkeypatch.setenv("HOME", str(fake_home))
+    assert codex_usage.codex_executable() == str(cli)
+    cli.unlink()
+    assert codex_usage.codex_executable() == "codex"
 
 
 def test_unsupported_model_before_any_command_is_rejected_not_exhausted(tmp_path):
@@ -104,6 +120,7 @@ def test_other_limit_ids_and_missing_sessions_give_no_row(tmp_path):
 
 def test_refresh_probes_only_when_the_reading_is_old(tmp_path, monkeypatch):
     calls = []
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
     monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
     run = lambda argv, **kw: calls.append((argv, kw))
     assert codex_usage.refresh(1_000_000.0, sessions=tmp_path, run=run) is True  # no reading at all
@@ -183,6 +200,24 @@ def test_a_successful_probe_does_not_hold_back_the_next_one(tmp_path, monkeypatc
     # have started a cooldown that would block it.
     assert codex_usage.refresh(now + codex_usage.PROBE_AFTER_S + 1.0, sessions=tmp_path, run=probe, home=home) is True
     assert len(calls) == 2
+
+
+def test_the_probe_is_due_before_the_window_can_read_stale():
+    """The probe must be due before the reading can age out of the 900 s freshness rule.
+
+    The newest reading is at most as old as the last producer run when it was taken: the
+    timer is 600 s with up to 120 s random delay and 5 s accuracy, so runs are at most 725 s
+    apart. A trigger at 480 s could therefore let the reading reach 1205 s and read STALE
+    between two successful probes (2026-12-13 01:34-01:52Z); the guard keeps a later edit
+    from reopening that gap.
+    """
+    from mishe_tauftauf import budget_producer, duties, units
+
+    repo = Path(__file__).resolve().parents[1]
+    every = next(d["every"] for d in duties.load(repo) if d["name"] == "budget-codex")
+    longest_gap = every + units.timer_jitter(every) + units.TIMER_ACCURACY_S
+    assert codex_usage.PROBE_AFTER_S < budget_producer.MAX_AGE_S
+    assert longest_gap < budget_producer.MAX_AGE_S - codex_usage.PROBE_AFTER_S + every
 
 
 def test_the_cooldown_state_survives_the_producer_process(tmp_path, monkeypatch):

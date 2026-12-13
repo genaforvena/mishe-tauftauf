@@ -34,7 +34,8 @@ UNSUPPORTED_MARKERS = ("is not supported when using codex with a chatgpt account
 def command(model: str, cwd: Path, sandbox: str = SANDBOX, thinking: str | None = None) -> list[str]:
     # No --ephemeral: the rollout the CLI writes carries the account's rate_limits reading, the only
     # evidence codex_usage has. Without it codex-a stays UNREADABLE and the router never picks a codex route.
-    cmd = ["codex", "exec", "--skip-git-repo-check", "-s", sandbox,
+    from .codex_usage import codex_executable
+    cmd = [codex_executable(), "exec", "--skip-git-repo-check", "-s", sandbox,
            "-m", model, "--json", "-C", str(cwd)]
     if sandbox == "workspace-write":
         # workspace-write makes /tmp and $TMPDIR writable roots and puts a protective '.git' placeholder

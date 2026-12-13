@@ -766,6 +766,19 @@ def _review_pythonpath(home):
     return str(Path(home)/"runtime"/"current"/"src")
 
 
+def _review_path(home):
+    """PATH for a review unit: the site bin, the standard user install, then the inherited PATH.
+
+    Transient ``systemd-run`` review units inherit the user manager's bare
+    PATH, which lacks ``~/.local/bin`` where claude/codex are installed, so a
+    bare-name lookup died with ``/home/mesh-home/codex`` (measured
+    2026-12-13). Name it explicitly, the way generated producer units do.
+    """
+    prefix = os.pathsep.join([str(Path(home) / "bin"), str(Path.home() / ".local" / "bin")])
+    inherited = os.environ.get("PATH", "")
+    return prefix + (os.pathsep + inherited if inherited else "")
+
+
 def enqueue_review(home, record):
     root = Path(home)/"work/reviews"; root.mkdir(parents=True, exist_ok=True)
     path = review_queue_path(home, record)
@@ -781,12 +794,14 @@ def enqueue_review(home, record):
     write_json(path, dict(sha=record["sha"], release_id=record["id"], release_ids=[record["id"]], state="pending"))
     unit_key = record["sha"][:12] + ("-" + record["previous"][:12] if record.get("previous") else "")
     pythonpath = _review_pythonpath(home)
+    review_path = _review_path(home)
     subprocess.run(["systemd-run", "--user", "--collect", f"--unit=mishe-release-review-{unit_key}",
                     "--slice=mishe-plants.slice",
                     "--setenv=PYTHONPATH=" + pythonpath,
+                    "--setenv=PATH=" + review_path,
                     "--setenv=MISHE_SEED_HOME=" + str(home),
                     sys.executable, "-m", "mishe_tauftauf", "--home", str(home), "release", "review", "--id", record["id"]],
-                   env=dict(os.environ, PYTHONPATH=pythonpath), capture_output=True, timeout=15, check=True)
+                   env=dict(os.environ, PYTHONPATH=pythonpath, PATH=review_path), capture_output=True, timeout=15, check=True)
 
 
 REVIEW_RETRY_BASE_S = 1800
@@ -984,17 +999,18 @@ def schedule_review_retry(home, record, *, due, runner=None):
     at = max(int(due), int(time.time()) + 1)
     unit = f"mishe-release-review-retry-{record['sha'][:12]}-{at}"
     pythonpath = _review_pythonpath(home)
+    review_path = _review_path(home)
     run(["systemd-run", "--user", "--collect", f"--unit={unit}",
          f"--on-calendar={_calendar_time(at)}",
          "--slice=mishe-plants.slice",
          "--setenv=PYTHONPATH=" + pythonpath,
+         "--setenv=PATH=" + review_path,
          "--setenv=MISHE_SEED_HOME=" + str(home),
          sys.executable, "-m", "mishe_tauftauf", "--home", str(home),
          "release", "review", "--id", record["id"]],
-        env=dict(os.environ, PYTHONPATH=pythonpath),
+        env=dict(os.environ, PYTHONPATH=pythonpath, PATH=review_path),
         capture_output=True, timeout=15, check=True)
     return at
-
 
 def _announce_exhausted_review_retry(home, current):
     """Make a spent review-retry ladder an obligation instead of silence.

@@ -218,7 +218,8 @@ def codex_fallback(request: dict, home: Path | None, failure: Exception) -> dict
     # (measured 2026-12-13: "No such file or directory: '/home/mesh-home/codex'"
     # on every retry, while /home/mesh-home/.local/bin/codex matched the probe).
     # Name the installed CLI absolutely, the way the claude reader already does.
-    cli = shutil.which("codex") or str(Path.home() / ".local" / "bin" / "codex")
+    from .codex_usage import codex_executable
+    cli = codex_executable()
     from .codex_review import MAX_INPUT_CHARS, review as codex_review
     from .wall_patch import MAX_REVIEW_REQUEST_BYTES
     # Two independent ceilings: bytes for the 2 MB stdin transport, characters for

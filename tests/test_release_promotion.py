@@ -337,6 +337,7 @@ def test_review_retry_runs_the_pin_not_the_reviewed_tree(tree):
     p.schedule_review_retry(home,dict(id="old",sha=sha,previous=old,source=str(reviewed)),
                             due=time.time()+60,runner=lambda argv,**kw:launched.append(argv))
     assert f"--setenv=PYTHONPATH={home / 'runtime/current/src'}" in launched[0]
+    assert any(a.startswith("--setenv=PATH=") and (".local/bin" in a) for a in launched[0])
     assert str(reviewed) not in " ".join(launched[0])
 
 
