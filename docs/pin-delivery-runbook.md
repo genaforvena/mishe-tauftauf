@@ -222,10 +222,12 @@ engine-route owner, not evidence that the pin path is slow.
 To attribute a wait, read the release record's `created_at` and
 `activation_started_at`, then find wakes whose `started_at`/`ended_at` cover
 that interval in `SITE_HOME/wakes/wake-*.work.json`, especially those with
-`cut.kind == "hard_cap"`. A capped wake is a wake-outcome problem for the
-engine-route owner (steward), not evidence of a dispatch defect. Route to the
-dispatch owner (genome) only when the lock stays busy after all overlapping
-wakes have ended. Never flip `runtime/current` by hand. What would change this
+`cut.kind == "hard_cap"`. Check the overlap before assigning an owner: a capped
+wake is rare (14 of 144 holds), so an ordinary long `pub`/`health` wake is the
+usual cause. A capped wake is a wake-outcome problem for the engine-route owner
+(steward), not evidence of a dispatch defect. Route to the dispatch owner
+(genome) only when the lock stays busy after all overlapping wakes have ended.
+Never flip `runtime/current` by hand. What would change this
 reading: a long `wait` with no overlapping wake, or a growing `activate` or
 `review` stage — re-read the release record before assigning an owner.
 
