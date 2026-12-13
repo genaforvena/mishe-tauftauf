@@ -348,20 +348,33 @@ _COMMAND_ATTEMPTS = 5
 
 _COMMAND_RETRY_SECONDS = 2.0
 
-_FAILED_CONCLUSIONS: Final[frozenset[str]] = frozenset(("failure", "timed_out", "cancelled", "action_required"))
-"""Conclusions that count as a CI failure (a cancelled or action-required run is not a pass)."""
+_FAILED_CONCLUSIONS: Final[frozenset[str]] = frozenset(("failure", "timed_out", "action_required"))
+"""Conclusions that count as a CI failure. ``cancelled`` is deliberately absent: a run
+cancelled because a newer push superseded it (the workflow's concurrency group) made no
+verdict on its sha, so it reads as pending/no-verdict, never as a failure or a pass."""
+
+_CANCELLED_CONCLUSION = "cancelled"
 
 
 def _state_for(matches: list[dict], sha: str) -> dict[str, str]:
-    """One CI state for the newest run of every workflow registered for ``sha``."""
+    """One CI state for the newest run of every workflow registered for ``sha``.
+
+    A cancelled run carries no verdict: a commit whose runs are all cancelled reads
+    ``pending`` (its successor's run is the one that will answer), and a cancelled row
+    beside a real failure still fails, beside a real pass it does not block the pass.
+    """
     failed = [row for row in matches if row.get("status") == "completed" and
               row.get("conclusion") in _FAILED_CONCLUSIONS]
-    pending = [row for row in matches if row.get("status") != "completed"]
-    row = max(failed or pending or matches, key=lambda item: int(item["databaseId"]))
+    cancelled = [row for row in matches if row.get("status") == "completed" and
+                 row.get("conclusion") == _CANCELLED_CONCLUSION]
+    live = [row for row in matches if row not in cancelled]
+    pending = [row for row in live if row.get("status") != "completed"]
+    pool = live or matches
+    row = max(failed or pending or pool, key=lambda item: int(item["databaseId"]))
     conclusion = str(row.get("conclusion") or "")
     status = str(row.get("status") or "")
-    state = "fail" if failed else "pending" if pending else (
-        "pass" if all(item.get("conclusion") == "success" for item in matches) else "unknown")
+    state = "fail" if failed else "pending" if (pending or cancelled and not live) else (
+        "pass" if all(item.get("conclusion") == "success" for item in live) else "unknown")
     return {"state": state, "sha": sha, "run": str(row["databaseId"]),
             "url": str(row["url"]), "detail": f"{status}/{conclusion or 'none'}"}
 
@@ -521,8 +534,12 @@ def read_completed(home: Path, *, workspace: Path | None = None,
         commits: dict[str, list[dict]] = {}
         for (commit_sha, _workflow), row in current.items():
             commits.setdefault(commit_sha, []).append(row)
+        # A commit whose newest runs were all cancelled (superseded by a newer push, see
+        # _FAILED_CONCLUSIONS) carries no verdict, so it is not a finished result either:
+        # the newest group with a real verdict wins instead of a cancelled one.
         finished = [group for group in commits.values()
-                    if all(row.get("status") == "completed" for row in group)]
+                    if all(row.get("status") == "completed" for row in group)
+                    and any(row.get("conclusion") != _CANCELLED_CONCLUSION for row in group)]
         if not finished:
             # Nothing on the branch has a complete result yet (a young branch, or every run still
             # going): the caller keeps whatever it last observed.

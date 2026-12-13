@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
 
+# One run per ref: a newer push cancels the run it supersedes instead of queueing
+# behind it. Pushes land every ~2 min and a run takes ~11 min, so without this the
+# newest five runs were all in flight at once (2026-12-13) and only the newest
+# mattered. Cancelled runs read as no-verdict in ci_watch, not as failures.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   core:
     runs-on: ubuntu-latest

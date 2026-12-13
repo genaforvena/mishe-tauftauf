@@ -227,6 +227,39 @@ def test_read_completed_ignores_finished_runs_that_are_not_branch_pushes(tmp_pat
     with patch.object(ci_watch, "_command", side_effect=[metadata, json.dumps(rows)]):
         assert ci_watch.read_completed(tmp_path / "site")["state"] == "pending"
 
+def test_cancelled_runs_are_no_verdict_not_failures():
+    sha = "a" * 40
+    # All cancelled (superseded by a newer push): pending, never a failure or a pass.
+    cancelled = [_run(sha, "CI", 10, "completed", "cancelled")]
+    assert ci_watch._state_for(cancelled, sha)["state"] == "pending"
+    # A cancelled verdict beside a real pass does not block the pass.
+    mixed = [_run(sha, "CI", 10, "completed", "cancelled"),
+             _run(sha, "Security", 11, "completed", "success")]
+    assert ci_watch._state_for(mixed, sha)["state"] == "pass"
+    # A real failure beside a cancelled run still fails.
+    failing = [_run(sha, "CI", 12, "completed", "cancelled"),
+               _run(sha, "Security", 13, "completed", "failure")]
+    assert ci_watch._state_for(failing, sha)["state"] == "fail"
+
+
+def test_read_completed_skips_a_commit_whose_runs_were_all_cancelled(tmp_path):
+    metadata = json.dumps({"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}})
+    rows = [
+        # newest commit: superseded, every run cancelled by the concurrency group
+        _run("b" * 40, "CI", 20, "completed", "cancelled"),
+        # previous commit: finished green
+        _run("a" * 40, "CI", 11, "completed", "success"),
+    ]
+    with patch.object(ci_watch, "_command", side_effect=[metadata, json.dumps(rows)]):
+        result = ci_watch.read_completed(tmp_path / "site")
+    assert result["state"] == "pass"
+    assert result["sha"] == "a" * 40
+    # With nothing but cancelled runs on the branch, read_completed stays pending:
+    # no verdict exists yet, so the caller keeps its standing value (no flapping RED).
+    only_cancelled = [_run("b" * 40, "CI", 20, "completed", "cancelled")]
+    with patch.object(ci_watch, "_command", side_effect=[metadata, json.dumps(only_cancelled)]):
+        assert ci_watch.read_completed(tmp_path / "site")["state"] == "pending"
+
 
 def test_cause_line_names_only_a_different_commit_as_the_newer_run():
     failed = {"state": "fail", "sha": "c" * 40, "run": "10", "url": "https://example/run/10"}
