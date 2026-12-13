@@ -56,6 +56,63 @@ def line(text: str) -> str:
     return "".join(c if c.isprintable() else "?" for c in text)[:MAX_COLS]
 
 
+def usage_rows(home: Path, name: str, now: float) -> list[str]:
+    """One fleet-wide line: token use per plant over the usage window.
+
+    ``fleet_budget`` writes the per-plant totals locally to
+    ``engine/plant-usage.json`` (and into each sibling's mirrored
+    ``budget.json``) every cycle, naming the plant that burned a shared
+    window.  A missing, errored or stale file reads UNKNOWN with the reason,
+    never as a calm zero; a zero with a recent ``last_seen_at`` is shown as
+    such, because spend under an unmapped folder is a mapping question.
+    """
+    usage = read_json(home / "engine" / "plant-usage.json")
+    if usage is None:
+        return ["  usage: UNKNOWN (engine/plant-usage.json missing or unreadable)"]
+    if usage.get("error"):
+        return [f"  usage: UNKNOWN ({str(usage['error'])[:100]})"]
+    observed = usage.get("observed_at")
+    if not isinstance(observed, (int, float)) or not 0 <= now - observed <= STALE_S:
+        return ["  usage: UNKNOWN (per-plant usage stale or unobserved)"]
+    by_plant = usage.get("by_plant")
+    if not isinstance(by_plant, dict):
+        return ["  usage: UNKNOWN (no per-plant totals in engine/plant-usage.json)"]
+    window = usage.get("window") if isinstance(usage.get("window"), str) else "24h"
+
+    def _fmt(row) -> str | None:
+        if not isinstance(row, dict):
+            return None
+        tokens, requests = row.get("tokens"), row.get("requests")
+        if not isinstance(tokens, (int, float)) or isinstance(tokens, bool):
+            return None
+        if not isinstance(requests, (int, float)) or isinstance(requests, bool):
+            return None
+        return f"{tokens:,.0f} tok / {requests:,.0f} req"
+
+    own = _fmt(by_plant.get(name))
+    if own is None:
+        return [f"  usage {window}: UNKNOWN (no row for {name})"]
+    bits = [f"{name} {own}"]
+    own_row = by_plant[name] if isinstance(by_plant[name], dict) else {}
+    last_seen = own_row.get("last_seen_at")
+    if own_row.get("tokens") == 0 and isinstance(last_seen, (int, float)):
+        bits.append(f"last run {fmt_age(now, last_seen / 1000)}")
+    others = []
+    for plant in sorted(by_plant):
+        if plant == name or plant == "unassigned":
+            continue
+        row = by_plant[plant]
+        text = _fmt(row)
+        if text and isinstance(row, dict) and row.get("tokens"):
+            others.append((row["tokens"], f"{plant} {text}"))
+    others.sort(reverse=True)
+    bits.extend(text for _, text in others)
+    unassigned = by_plant.get("unassigned")
+    if isinstance(unassigned, dict) and unassigned:
+        bits.append("unassigned " + ", ".join(sorted(unassigned)))
+    return [f"  usage {window}: " + "; ".join(bits)]
+
+
 def plant_rows(home: Path, now: float, *, accounts_detail=True) -> list[str]:
     """Rows for one plant site: budget copy state, budget-free signal, home path."""
     budget = read_json(home / "engine" / "budget.json")
@@ -138,7 +195,7 @@ def main(argv=None) -> int:
         tag = "" if is_mirrored else "  NOT in fleet.json mirror list"
         exists = h.is_dir()
         header = f"{name}  ({h}){tag}" if exists else f"{name}  ({h})  UNKNOWN (site missing)"
-        block = [header] + (plant_rows(h, now, accounts_detail=idx == 0 or args.details) if exists else []) + [""]
+        block = [header] + (plant_rows(h, now, accounts_detail=idx == 0 or args.details) if exists else []) + (usage_rows(home, own_prefix, now) if idx == 0 and exists else []) + [""]
         # Never show a plant cut mid-block: the block fits whole, or it (and
         # every plant after it) is replaced by one line naming what is omitted.
         omitted = len(plants) - idx

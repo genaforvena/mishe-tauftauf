@@ -82,3 +82,46 @@ def test_signal_uses_latest_reason_and_expires(tmp_path):
         store.observe(home, "budget-free", "GREEN", now=now + offset, source="fleet-budget", reason=reason)
     assert "GREEN (three routes)" in view.plant_rows(home, now + 2)[-1]
     assert "UNKNOWN" in view.plant_rows(home, now + 902)[-1]
+
+
+def _usage_site(tmp_path, usage):
+    home = _site(tmp_path, "mishe")
+    if usage is not None:
+        (home / "engine" / "plant-usage.json").write_text(json.dumps(usage))
+    return home
+
+
+def test_usage_line_names_each_plant_that_burned(tmp_path):
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now,
+        "by_plant": {
+            "mishe": {"tokens": 83304546, "requests": 511, "last_seen_at": now * 1000},
+            "gk": {"tokens": 1200, "requests": 3},
+            "tgft": {"tokens": 0, "requests": 0},
+        }})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == ["  usage 24h: mishe 83,304,546 tok / 511 req; gk 1,200 tok / 3 req"]
+
+
+def test_usage_zero_with_last_seen_is_not_read_as_idle(tmp_path):
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now,
+        "by_plant": {"mishe": {"tokens": 0, "requests": 0, "last_seen_at": int((now - 3600) * 1000)}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == ["  usage 24h: mishe 0 tok / 0 req; last run 60 min ago"]
+
+
+def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
+    now = 1_800_000_060
+    missing = _usage_site(tmp_path / "a", None)
+    assert view.usage_rows(missing, "mishe", now) == [
+        "  usage: UNKNOWN (engine/plant-usage.json missing or unreadable)"]
+    errored = _usage_site(tmp_path / "b", {"window": "24h", "observed_at": now, "error": "stats db gone"})
+    assert view.usage_rows(errored, "mishe", now) == ["  usage: UNKNOWN (stats db gone)"]
+    stale = _usage_site(tmp_path / "c", {
+        "window": "24h", "observed_at": now - 7200,
+        "by_plant": {"mishe": {"tokens": 5, "requests": 1}}})
+    assert view.usage_rows(stale, "mishe", now) == [
+        "  usage: UNKNOWN (per-plant usage stale or unobserved)"]
