@@ -37,6 +37,12 @@ stall and resume 5 min after, so that episode reads "unmeasured" rather than
 pgscan_direct +30.4M pages and a 146 MiB growth of /mnt/mishe-scratch/swap.img
 just before: reclaim I/O to a swapfile on the same disk.
 
+The FAIL line also names any containment trip stamped inside a stall's span, with
+its reason, so the reader can tell a guard stop from a plain slow disk. It is
+annotation only: the exit code stays RED either way. "host filesystem probe
+unavailable" is the most common trip reason on this host (28 of 101 archives), so
+an unnamed trip there leaves the cause to be rediscovered by hand each time.
+
 Exit status:
   0  fresh /var/tmp probe history has no >=5 s sample in 24 h
   2  a /var/tmp probe took >=5 s in 24 h
@@ -46,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import sys
 import time
@@ -65,6 +72,34 @@ PEER = "scratch"
 """The other probe directory on the same disk; its stalls corroborate a shared-disk wait."""
 PEER_DELTA_S = 2.0
 """Matches EPISODE_CLUSTER_S: one host-wide cliff reports within milliseconds from both probes."""
+CONTAINMENT_STATE = Path("/var/lib/mishe-containment")
+"""The host guard's state directory: the live latch and one archive per past trip."""
+
+
+def containment_trips(state: Path, start: float, end: float) -> list[tuple[float, str]]:
+    """(epoch seconds, reason) for each trip stamped inside [start, end], oldest first.
+
+    A trip stops mishe-plants.slice with cgroup.kill, so it is the likely end of a stall
+    that straddles it. Read-only and optional: a missing directory or an unreadable or
+    malformed record is skipped, never guessed, and never changes the exit code.
+    """
+    trips = []
+    paths = [state / "tripped"] if (state / "tripped").is_file() else []
+    try:
+        paths += sorted(state.glob("tripped-*.json"))
+    except OSError:
+        pass
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = record.get("at") if isinstance(record, dict) else None
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and start <= at <= end:
+            reason = record.get("reason")
+            trips.append((float(at), reason if isinstance(reason, str) and reason else "guard tripped"))
+    trips.sort()
+    return trips
 
 
 def dominant_op(record: dict) -> tuple[str, float]:
@@ -82,7 +117,8 @@ def dominant_op(record: dict) -> tuple[str, float]:
     return op, seconds
 
 
-def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
+def evaluate(records: list[dict], now: float, *,
+             containment_state: Path = CONTAINMENT_STATE) -> tuple[int, list[str]]:
     seen = [r for r in records if r.get("dir") == TARGET and isinstance(r.get("at"), (int, float))]
     if not seen:
         return 3, ["no /var/tmp probe records"]
@@ -122,15 +158,22 @@ def evaluate(records: list[dict], now: float) -> tuple[int, list[str]]:
     if partial:
         attribution += (f"; {partial}/{len(stalls)} overlap a shorter {PEER} slow probe (>=1s, "
                         "below a full stall: partial corroboration only)")
+    span_start = min(r["at"] for r in stalls)
+    span_end = max(r["at"] + (r.get("total") or 0) for r in stalls)
     swap = stall.stall_span_swap(
         sorted((r for r in records if r.get("event") == "swap"
                 and isinstance(r.get("at"), (int, float)) and r["at"] <= now),
                key=lambda r: r["at"]),
-        min(r["at"] for r in stalls), max(r["at"] + (r.get("total") or 0) for r in stalls))[0]
+        span_start, span_end)[0]
+    trips = containment_trips(containment_state, span_start, span_end)
+    trip_note = ""
+    if trips:
+        trip_note = "; containment trip in a stall span: " + ", ".join(
+            f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))} ({reason})" for at, reason in trips)
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
                f"({same_op}/{len(stalls)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
-               f"{swap}"]
+               f"{swap}{trip_note}"]
 
 
 def main(argv: list[str] | None = None) -> int:

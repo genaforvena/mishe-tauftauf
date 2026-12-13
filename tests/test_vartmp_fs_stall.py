@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
@@ -139,3 +140,43 @@ def test_stall_with_no_bracketing_swap_sample_reads_unmeasured_not_zero():
                swap(NOW - 200, pswpout=5000)]
     lines = mod.evaluate(records, NOW)[1]
     assert "swap across stalls: unmeasured (no nearby bracketing samples)" in lines[0]
+
+
+def _tripped(state: Path, at: float, reason="host filesystem probe unavailable"):
+    state.mkdir(parents=True, exist_ok=True)
+    (state / f"tripped-{int(at * 1e9)}.json").write_text(
+        json.dumps({"at": at, "reason": reason, "observation": {}}))
+
+
+def test_trip_inside_a_stall_span_is_named_with_its_reason(tmp_path):
+    # 2026-12-13 02:05Z live shape: the guard's own /var/tmp probe timed out and the
+    # trip is stamped inside the worst stall, so the FAIL line names it.
+    state = tmp_path / "containment"
+    _tripped(state, NOW - 58)
+    records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
+    code, lines = mod.evaluate(records, NOW, containment_state=state)
+    assert code == 2
+    assert "containment trip in a stall span: 1970-01-01T02:45:42Z (host filesystem probe unavailable)" in lines[0]
+
+
+def test_trip_outside_every_stall_span_is_not_named(tmp_path):
+    state = tmp_path / "containment"
+    _tripped(state, NOW - 600)
+    records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
+    lines = mod.evaluate(records, NOW, containment_state=state)[1]
+    assert "containment trip" not in lines[0]
+
+
+def test_missing_containment_state_still_reports_red(tmp_path):
+    records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
+    code, lines = mod.evaluate(records, NOW, containment_state=tmp_path / "absent")
+    assert code == 2 and "containment trip" not in lines[0]
+
+
+def test_malformed_trip_record_is_skipped_not_guessed(tmp_path):
+    state = tmp_path / "containment"
+    state.mkdir()
+    (state / "tripped-bad.json").write_text("{not json")
+    records = [row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)]
+    lines = mod.evaluate(records, NOW, containment_state=state)[1]
+    assert "containment trip" not in lines[0]
