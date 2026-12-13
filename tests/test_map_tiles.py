@@ -2563,3 +2563,40 @@ def test_derived_cut_note_names_every_section_without_clipping():
     assert len(notes) == 1, lines
     assert notes[0].endswith("(night prior, priors, cameras, audio, phones)"), notes
     assert len(notes[0]) <= mt.MAX_WIDTH, notes
+
+def test_frame_keeps_night_prior_verdict_above_the_cut():
+    # Live 2026-12-13 00:06Z: budget 4 rows (attempt 1 + vantages 2 + note);
+    # the night-prior line (2 wrapped rows) was cut whole, so the legend's
+    # bedroom guess showed with none of the evidence that validates the
+    # 21-05Z night window. Its first wrapped row (verdict + darkest hour)
+    # is now reserved after vantages; the window-mean/scope tail falls to
+    # the named cut. The vantages tail clause must still survive.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": ("rssi (Redmi10): UNKNOWN, redmi10 stale: newest RSSI row is "
+        "249995.4 s old after the 23.7 s phone clock lag (stale > 60 s); "
+        "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    # Live-shaped vantages (2 wrapped rows; a longer stale clause wraps to
+    # 3 and eats the whole budget before the night reserve runs).
+    model["status"].append("rssi vantages: redmi10 stale 76.5h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (03Z, luma 16, activity 0.002; window mean luma 37, activity 0.003) (luma from the living room camera only)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("night prior 21-05Z contains the darkest and quietest hour (03Z") for l in lines), lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any(l.startswith("rssi vantages:") for l in lines), lines
+    assert any("96% last hour" in l for l in lines), lines
+    assert any(l.startswith("map confidence") for l in lines), lines
+    assert any("derived status line(s) cut" in l for l in lines), lines

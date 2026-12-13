@@ -1543,6 +1543,14 @@ def _fit_pane(out, logical):
     # rows in order up to the budget, then remaining blocks whole. Splitting
     # vantages tail loses its last clause; losing the attempt line loses the
     # camera verdict entirely, so the attempt block wins the reserve.
+    # The night-prior verdict is reserved next as its FIRST row only: it is
+    # the validity evidence for the bedroom guess the legend shows, and at
+    # the live budget (4 rows: attempt 1 + vantages 2 + note, 2026-12-13
+    # 00:06Z) it was cut whole while vantages filled the room. Its first
+    # wrapped row carries the verdict and the darkest/quietest hour; the
+    # window-mean and one-room scope clauses fall to the named cut, which
+    # the note still lists. Reserving it whole would push the router's
+    # "current" clause (vantages row 2) below the cut instead.
     def _block_at(rows, start):
         block = [rows[start]]
         j = start + 1
@@ -1570,8 +1578,15 @@ def _fit_pane(out, logical):
         take = rest[vantage_at:vantage_at + min(room, vlen)]
         shown.extend(take)
         room -= len(take)
-        rest = rest[:vantage_at] + rest[vantage_at + vlen:]
     j = 0
+    # Reserve the night-prior verdict row after vantages: its first wrapped
+    # row carries the verdict; the rest stays in `rest` for the whole-block
+    # fill below and the named cut.
+    night_at = next((i for i, r in enumerate(rest) if r.startswith("night prior")), None)
+    if night_at is not None and room > 0:
+        shown.append(rest[night_at])
+        room -= 1
+        rest = rest[:night_at] + rest[night_at + 1:]
     while j < len(rest) and room > 0:
         block = _block_at(rest, j)
         if len(block) > room:
