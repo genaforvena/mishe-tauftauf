@@ -96,3 +96,46 @@ def test_read_unit_cpu_is_unknown_when_the_slice_is_unreadable(tmp_path: Path) -
         reading = unit_cpu.read_unit_cpu(cgroup_root=tmp_path)
     assert reading["state"] == "unknown"
     assert "not measured, not calm" in reading["sample"]
+
+
+def test_sub_slice_child_is_attributed(tmp_path: Path) -> None:
+    slice_path = tmp_path / unit_cpu.SLICE
+    _write_cpu(slice_path, 1_000)
+    _write_cpu(slice_path / "mishe-plants-android.slice", 100)
+    _write_cpu(slice_path / "a.service", 200)
+
+    def advance(_seconds: float) -> None:
+        _write_cpu(slice_path, 1_000 + 300_000)
+        _write_cpu(slice_path / "mishe-plants-android.slice", 100 + 180_000)
+        _write_cpu(slice_path / "a.service", 200 + 120_000)
+
+    module_time = SimpleNamespace(sleep=advance, monotonic=time.monotonic)
+    with patch("mishe_tauftauf.unit_cpu.time", module_time):
+        reading = unit_cpu.read_unit_cpu(cgroup_root=tmp_path, sample_seconds=0.3)
+    assert reading["state"] == "verified"
+    assert reading["unit_sum_usec"] == 300_000
+    assert {row["unit"] for row in reading["units"]} == {"mishe-plants-android.slice", "a.service"}
+
+
+def test_snapshot_brackets_the_root_read(tmp_path: Path) -> None:
+    # The root counter advances during the unit listing (a fake slice whose root file is
+    # rewritten between the two root reads): the snapshot must use the mean of the two
+    # root reads, not the first. The verdict reconciles because the bracketed delta
+    # matches the unit sum; an unbracketed first-read root would overstate the delta.
+    slice_path = tmp_path / unit_cpu.SLICE
+    _write_cpu(slice_path, 1_000)
+    _write_cpu(slice_path / "a.service", 100)
+    reads = {"n": 0}
+
+    def advancing_usage(path: Path) -> int | None:
+        if path == slice_path:
+            reads["n"] += 1
+            return 1_000 + (reads["n"] - 1) * 10_000
+        return 100
+
+    with patch("mishe_tauftauf.unit_cpu._usage", advancing_usage):
+        snapshot = unit_cpu._snapshot(slice_path)
+    assert snapshot is not None
+    root, units = snapshot
+    assert root == 6_000  # mean of 1_000 (first) and 11_000 (second)
+    assert units == {"a.service": 100}

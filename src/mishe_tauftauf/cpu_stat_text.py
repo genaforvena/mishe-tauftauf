@@ -86,11 +86,11 @@ def parse_cpu_max_period(text: str | None) -> int | None:
         return None
 
 
-UNIT_SUFFIXES = (".service", ".scope")
+UNIT_SUFFIXES = (".service", ".scope", ".slice")
 
 
 def is_unit_entry(name: str) -> bool:
-    """True when a cgroup directory entry names a systemd unit (``.service`` or ``.scope``)."""
+    """True when a cgroup directory entry names a systemd unit (``.service``, ``.scope`` or ``.slice``)."""
     return name.endswith(UNIT_SUFFIXES)
 
 
