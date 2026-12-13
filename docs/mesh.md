@@ -21,7 +21,8 @@ views](#roles-and-live-views) and [work, authority, and delivery](#work-authorit
 *coupling* is a place where work passes between parts of the plant and can be seen to land or to
 stall. For a short journey through how a mind chooses and completes a piece of work, see [How a mind
 chooses what to do](how-a-mind-chooses.md). For system units, wake limits and the launcher details,
-see [How it works](how-it-works.md).
+see [Operating](operating.md) and the [reference for how a turn is started, bounded and
+closed](reference-turns.md).
 
 ## The pieces in one table
 
