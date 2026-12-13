@@ -168,3 +168,20 @@ def test_durable_unit_keeps_the_short_bound(check):
     code, line = check.sample(run, uptime=1000 + 5400, max_age=3600)
     assert code == 2
     assert "plant-y.service 90 min" in line
+
+
+def test_real_short_unix_journal_line_names_its_unit(check):
+    # journalctl -o short-unix emits "<stamp> <host> <ident>[<pid>]: <unit>: Failed with result ...";
+    # the fixture above starts at the unit, so a parser that only reads the line's first field
+    # passes there while naming nothing on a real journal (2026-12-13: the tgft repeating units were
+    # listed only by count, never by name).
+    listing = "tgft-doctor.service loaded failed failed Doctor\n"
+    journal = ("1797132410.868926 mesh-home systemd[1107]: tgft-doctor.service: Failed with result 'exit-code'.\n"
+               "1797132707.113117 mesh-home systemd[1107]: tgft-doctor.service: Failed with result 'exit-code'.\n"
+               "1797133007.552265 mesh-home systemd[1107]: tgft-doctor.service: Failed with result 'exit-code'.\n")
+    # The unit itself is fresh (60 s since it failed): only the journal repeats can make it RED,
+    # so a parser that names the wrong token yields GREEN and fails this test.
+    run = fake_run(listing, {"tgft-doctor.service": str(9000 * 1_000_000)}, journal=journal)
+    code, line = check.sample(run, uptime=9000 + 60, max_age=3600)
+    assert code == 2
+    assert "tgft-doctor.service x3 over 10 min" in line
