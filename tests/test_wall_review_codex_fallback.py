@@ -51,12 +51,17 @@ def test_claude_prompt_text_is_unchanged_prefix():
     assert wall_review.PATCH_INSTRUCTIONS.startswith("You independently review a scoped software patch.")
     assert "Return only JSON with version=1" in wall_review.PATCH_INSTRUCTIONS
 
-def test_codex_fallback_names_the_installed_cli_when_path_lacks_it(tmp_path, monkeypatch,):
+def test_codex_fallback_names_the_installed_cli_when_path_lacks_it(tmp_path, monkeypatch):
     """A retry unit runs with the user manager's PATH, which has no ~/.local/bin.
     The fallback must still name the installed CLI absolutely instead of letting
     codex_review fail with FileNotFoundError (measured 2026-12-13)."""
     monkeypatch.setenv("MISHE_WALL_CODEX_PROBE", "/p/probe.json")
     monkeypatch.setattr(wall_review.shutil, "which", lambda name: None)
+    fake_home = tmp_path / "home"
+    installed = fake_home / ".local" / "bin" / "codex"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("")
+    monkeypatch.setenv("HOME", str(fake_home))
     seen = {}
 
     def fake_review(request, probe_path=None, instruction_text=None, **_):
@@ -65,7 +70,7 @@ def test_codex_fallback_names_the_installed_cli_when_path_lacks_it(tmp_path, mon
 
     monkeypatch.setattr(codex_review, "review", fake_review)
     wall_review.codex_fallback(REQUEST, tmp_path, FAILURE)
-    assert seen["kwargs"]["cli"] == str(Path.home() / ".local" / "bin" / "codex")
+    assert seen["kwargs"]["cli"] == str(installed)
 
 
 def test_oversize_request_fails_closed_with_budget_reason(tmp_path, monkeypatch):
