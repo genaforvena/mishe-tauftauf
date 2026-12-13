@@ -16,6 +16,12 @@ several cores of slice load an unbracketed root sampled first would systematical
 disagree with the unit sum by the CPU burned during the listing (measured 2026-12-13:
 live paired trials, mean |gap| 4.6% unbracketed vs 0.9% bracketed).
 
+The listing reads each unit in a bounded thread pool (``LISTING_WORKERS``): every unit
+read spawns the decoder binary, so a sequential listing of ~70 units took ~80-170ms and
+the window a short-lived unit can be born and die inside grew with it. 2026-12-13
+interleaved trials at SUB_WINDOWS=5: sequential median |gap| 1.0%, pooled median 0.4%,
+and 0/8 drift pooled against 1/8 sequential.
+
 The window is accumulated over ``SUB_WINDOWS`` bracketed sub-windows (2026-12-13 live
 paired trials: current 2-snapshot drifted 2/8 and 1/4 with gaps to 38%; 5 sub-windows
 gave |gap| 1.0-1.6%, 10 sub-windows 0/8 drift). Short-lived producers born and dead
@@ -27,6 +33,7 @@ from __future__ import annotations
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .cpu_stat_text import is_unit_entry, parse_cpu_stat, read_cpu_stat_file
@@ -38,6 +45,9 @@ RECONCILE_TOLERANCE = 0.05
 TOP_UNITS = 8
 SAMPLE_SECONDS = 1.0
 SUB_WINDOWS = 5
+# Each unit read spawns the decoder binary; the listing is I/O plus process
+# startup, so a bounded pool shortens the window a short-lived unit can hide in.
+LISTING_WORKERS = 8
 
 def _usage(path: Path) -> int | None:
     counters = parse_cpu_stat(read_cpu_stat_file(path / "cpu.stat"), ("usage_usec",))
@@ -54,16 +64,13 @@ def _snapshot(slice_path: Path) -> tuple[int, dict[str, int]] | None:
     if root_first is None:
         return None
     try:
-        names = os.listdir(slice_path)
+        names = [name for name in os.listdir(slice_path)
+                 if is_unit_entry(name) and (slice_path / name).is_dir()]
     except OSError:
         return None
-    units: dict[str, int] = {}
-    for name in names:
-        if not is_unit_entry(name) or not (slice_path / name).is_dir():
-            continue
-        usage = _usage(slice_path / name)
-        if usage is not None:
-            units[name] = usage
+    with ThreadPoolExecutor(max_workers=LISTING_WORKERS) as pool:
+        usages = list(pool.map(lambda name: _usage(slice_path / name), names))
+    units = {name: usage for name, usage in zip(names, usages) if usage is not None}
     root_second = _usage(slice_path)
     if root_second is None:
         return None
