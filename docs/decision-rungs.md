@@ -954,7 +954,10 @@ commits touched only `checks/`, `tests/` and `docs/` (a detector edit with its
 test and its page, e.g. "rung-candidates: a non-additive vote diff excludes a
 path rule"), and a docs page beside a detector cannot move a rung either: the
 rule authority is the source table, never prose. A commit without a path list is
-judged by area alone. What the exclusion leaves is still a low-yield signal: over
+judged by area alone. A comment-only `src` edit is not excluded either (2026-12-13:
+over the last 400 commits only 2 of 187 code commits changed nothing but comment
+lines, too few to justify reading every diff). What the exclusion leaves is still a
+low-yield signal: over
 the 15 days to 2026-12-11 the 480 settled `repo-change-system1` wakes yielded
 `changed` 126 times (0.26, 17 of them co-fired with another reason). Joined to the
 newest code commit at each wake's start (604 settled wakes since 2026-11-20), the

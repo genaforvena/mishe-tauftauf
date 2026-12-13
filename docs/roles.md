@@ -65,4 +65,7 @@ job in prose, then any standing limits, grants or handoff notes. Some charters o
 with a `Goal:` line. The only code that reads it is the wall-goal retention check
 (`wall_goal.py`), which compares it with a `Goal:` line on the role's wall: a wall goal
 must match the charter's exactly, and a charter without one reads `unknown`, never
-`retained`. After writing the file, run `mishe sync` and `mishe doctor`.
+`retained`. To add a role, write that file as `SITE_HOME/charters/ROLE.md`, run
+`mishe sync` so its units are generated, then run `mishe view ROLE` to check it is
+seated: before the sync, `mishe view ROLE` refuses with `unknown role 'ROLE'` and
+names the charter file to create. After writing the file, run `mishe sync` and `mishe doctor`.
