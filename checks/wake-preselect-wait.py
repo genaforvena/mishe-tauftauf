@@ -27,9 +27,14 @@ re-waking its resolver hourly for it would hide a real worsening.
 
 The detail also splits the tail by whether the wake queued slot-full: a wake
 whose key epoch fell inside at least ``wake-concurrency.json`` max other
-wakes' [select, outcome) spans. Measured 2026-12-12 13:35Z (586 paired):
-slot-full wakes were 310 with 105 waiting >= 300 s; slot-free wakes were 276
-with 21 waiting >= 300 s (those named at-capacity/cooling in their trail).
+wakes' [select, outcome) spans.
+Measurement 2026-12-12 13:35Z (586 paired): slot-full wakes were 310 with 105
+waiting >= 300 s; slot-free wakes were 276 with 21 waiting >= 300 s (those
+named at-capacity/cooling in their trail). Remeasured 2026-12-13 02:50Z (718
+paired): slot-full 379 with 81 >= 300 s (p50 129 s), slot-free 339 with 29
+>= 300 s (p50 ~2 s, max 1001 s -- a wake keyed while no other wake ran still
+waited 1001 s with an eligible candidate named), so full slots still hold
+most of the long tail but not all of it.
 The split is reporting only; it does not change any verdict threshold.
 
 * GREEN (0): p90 under 300 s, under a quarter of the last 100 paired wakes

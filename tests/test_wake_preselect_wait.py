@@ -114,8 +114,10 @@ def test_paired_waits_uses_first_select_only(pw):
 
 def test_slot_full_split_counts_holders_at_key(pw):
     # Five holders select at NOW-2000 and finish at NOW-100; a sixth wake keyed
-    # at NOW-1900 selecting at NOW-1500 waited 400 s slot-full, while a seventh
-    # keyed after the holders finished waits short slot-free.
+    # at NOW-1900 queued while all five held slots, so it reads slot-full even
+    # though it only selected at NOW-1500. A seventh, keyed after the holders
+    # finished, waits short slot-free. Holders are counted at the KEY epoch: a
+    # wake that queued slot-free is not reclassified by later starts.
     events = []
     for i in range(5):
         wake = f"wake-docs-{int((NOW - 2000) * 1e9) - i}"
