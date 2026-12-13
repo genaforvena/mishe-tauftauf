@@ -1861,19 +1861,20 @@ def _wifi_severity(rate, usual):
 
 
 def _wifi_run_baseline(earlier, lifetime):
-    """A 'usual' share the newest bad run cannot define, and whether the lifetime share was used.
+    """A 'usual' share the newest bad run cannot define, and how long that run is.
 
     A trailing median includes the very hours being flagged: once a bad run fills half the
     window the median becomes the bad rate and the flag quietly vanishes while the radio is
     still busy. Look for the longest newest run whose every hour is worse than the median of
     the hours before it, and take that earlier median as the baseline. When no calm hour is
     left in the window, use the lifetime since-boot share instead: thirteen days of counter
-    history cannot be captured by one bad day. Returns (baseline, used_lifetime); a hole breaks the
-    reported duration in the caller but must not hide a long bad run behind its own bad baseline.
+    history cannot be captured by one bad day. Returns (baseline, run_hours, used_lifetime):
+    run_hours is the newest run's length, 0 when the baseline is the plain median. A hole breaks
+    the reported duration in the caller but must not hide a long bad run behind its own baseline.
     """
     known = [hour for hour in earlier if hour is not None]
     if len(known) < WIFI_USUAL_MIN_HOURS:
-        return None, False
+        return None, 0, False
     # Known hours still inform the baseline; only the duration requires continuity.
     n = len(known)
     for split in range(n, WIFI_BASELINE_RUN_MIN - 1, -1):
@@ -1881,8 +1882,8 @@ def _wifi_run_baseline(earlier, lifetime):
         before = lifetime if split == n else statistics.median(older) if older else None
         if before is None or not all(_wifi_severity(h, before) for h in known[:split]):
             continue
-        return before, split == n
-    return statistics.median(known), False
+        return before, split, split == n
+    return statistics.median(known), 0, False
 
 
 def wifi_usuality(rate, earlier, lifetime=None):
@@ -1897,7 +1898,7 @@ def wifi_usuality(rate, earlier, lifetime=None):
     blip. A hole or a quiet hour stops the count; the rolling hour is never counted as a completed
     one.
     """
-    usual, used_lifetime = _wifi_run_baseline(earlier, lifetime)
+    usual, run_hours, used_lifetime = _wifi_run_baseline(earlier, lifetime)
     if usual is None:
         return ", no usual yet"
     since_boot = " since boot" if used_lifetime else ""
@@ -1911,7 +1912,19 @@ def wifi_usuality(rate, earlier, lifetime=None):
         hours += 1
     span = f" for at least {hours} h" if hours else ""
     label = "much worse than usual" if severity == 2 else "worse than usual"
-    return f", {label}{span} (usual {usual:.1f}%{since_boot})"
+    # A baseline found behind a long run is the level the band rested at before it, not a steady
+    # state: live 2026-12-13 18:37Z the 5 GHz receive share was 76% against a baseline of one
+    # quiet hour (11.8%) while its other 20 hours ran 19-88%, so a reader of "much worse than
+    # usual" would wait for a return to normal that never was the normal. The run length counts
+    # known hours only (holes are skipped), so it says "at least", and the median beside it is
+    # the 24 h level a reader can compare with the usual figure.
+    if run_hours:
+        spread = [h for h in earlier if h is not None]
+        since = (f"; the band has run above it for at least {run_hours} h, "
+                 f"median of the last 24 h {statistics.median(spread):.1f}%")
+    else:
+        since = ""
+    return f", {label}{span} (usual {usual:.1f}%{since_boot}{since})"
 
 
 def wifi_quality_line(now=None):

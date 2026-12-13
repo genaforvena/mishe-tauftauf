@@ -1945,6 +1945,30 @@ def test_host_downtime_only_names_a_shutdown_that_ended_inside_the_window(monkey
     # a silence that ended before the host came back is not explained by a later boot
     assert view.host_downtime(a, view.nb.utc_epoch("2026-12-13T16:00:00Z")) is None
 
+def test_wifi_usuality_names_the_run_a_single_quiet_hour_baseline_sits_behind():
+    # Live 2026-12-13 18:37Z: the 5 GHz receive share was 76% and the line said "much worse
+    # than usual (usual 11.8%)" -- that 11.8% was one quiet hour 23 h back while the other
+    # completed hours ran 19-88%. A reader of the bare figure would wait for a return to a
+    # normal the band never had, so the line says how long it has run high and the 24 h median.
+    earlier = [66.5, None, None, 73.0, 63.7, 82.7, 88.4, 54.9, 83.3, 42.5, 25.7, 22.7,
+               46.4, 19.4, 44.6, 25.4, 20.0, 19.4, 20.3, 35.0, 49.8, 42.9, 11.8, None]
+    text = view.wifi_usuality(76.2, earlier, 32.0)
+    assert "much worse than usual" in text, text
+    assert "usual 11.8%" in text, text
+    assert "run above it for at least 20 h" in text, text
+    # 21 known hours: (66.5, 73.0, 63.7, 82.7, 88.4, 54.9, 83.3, 42.5, 25.7, 22.7, 46.4, 19.4,
+    # 44.6, 25.4, 20.0, 19.4, 20.3, 35.0, 49.8, 42.9, 11.8) -> median 42.9
+    assert "median of the last 24 h 42.9%" in text, text
+
+
+def test_wifi_usuality_steady_band_keeps_the_plain_baseline():
+    # No run to explain: the baseline is the band's own level, so no run note is added.
+    text = view.wifi_usuality(31.0, [30.0] * 10, 30.0)
+    assert text == ", about usual", text
+    text = view.wifi_usuality(50.0, [30.0] * 10, 30.0)
+    assert "worse than usual" in text and "run above it" not in text, text
+    assert "usual 30.0%" in text, text
+
 
 def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknown():
     # A cold draw used to ask the journal once per gap, serially (~0.4 s each in the live pane).

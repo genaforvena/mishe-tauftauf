@@ -599,6 +599,12 @@ also refreshes the cached line; a failed one keeps the older number.
   not from a median the run would inflate: a radio busy for twelve hours still reads "worse than
   usual" instead of quietly becoming its own normal. If every completed hour is in the run, the
   baseline is the lifetime share since router boot and the line says `(usual N% since boot)`.
+  When the baseline was found behind such a run, the line also says how long the band has run
+  above it and the median of the loaded 24 h (`usual 11.8%; the band has run above it for at
+  least 20 h, median of the last 24 h 42.9%`): one quiet hour can be the baseline while the band's
+  ordinary level is several times higher, and a bare `usual` figure would make a reader wait for a
+  normal that never was the normal (2026-12-13, 5 GHz receive share 76% against 19-88% hours).
+  The run counts known hours only, so it reads `at least`.
   When the current hour is flagged, consecutive completed hours that cleared the `worse` bar add
   `for at least N h`, so a five-hour streak does not read like a fresh blip;
   a calm hour or a hole in the log stops the count; a hole does not let a long bad run become its own
