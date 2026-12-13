@@ -118,7 +118,9 @@ retained row more than five minutes before this run — or two retained rows
 further apart than that — does not count as the prior run, so after a
 producer outage the first fresh reading starts a new run instead of
 inheriting the stale tail. The retained sample still records the
-raw reading, so the interval gate is unaffected. Measured 2026-12-13
+raw reading, so the interval gate is unaffected. If this run's pressure-only
+RED sample cannot be retained, the RED stays immediate: without a recorded
+sample there is no history to safely soften against. Measured 2026-12-13
 (159 rows, 6 h): 34 pressure-only samples in 21 runs, 13 singletons, and
 `MemAvailable` never below the floor — the old rule woke Health for 13 sub-
 two-minute bursts every 6 h (one was a peer wake's repo-wide grep, gone within
