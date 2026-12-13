@@ -143,13 +143,15 @@ line (not valid JSON, or a reading that is not a number, as a half-written or
 misquoted sample is), an unreadable reading or a missing or stale file is
 UNKNOWN, never GREEN; a sample below the `MemAvailable` limit is RED, as
 is a window whose median IO PSI is above 15 or whose median memory PSI is at
-or above 10, or a window in which a PSI reading stays at its limit for more
-than five consecutive samples. That last guard is there because a median is a
+or above 10, or a window with more than five consecutive samples at a PSI
+trip level: IO above 15, memory at or above 10 (the same comparisons as the
+moment reading, pinned in `tests/test_host_load_interval.py`), where one
+sample below its level breaks the run — five high, one quiet, five high is
+not a run of ten. That last guard is there because a median is a
 50 % step, not a burst filter: a window holds about 14 samples, and measured on
 the retained series the median crossed exactly at half the samples high (the
 largest such fraction among GREEN windows was 0.50, the smallest among RED
 0.50), so a six-sample run (about 15 minutes) rode under it. So a fresh GREEN
-`host-load-headroom` with an UNKNOWN interval means the moment is quiet but the
 quiet stretch is not proven. Health resolves it too.
 
 Read the two together in both orders: a GREEN interval does not mean every moment
