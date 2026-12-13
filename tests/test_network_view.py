@@ -2002,6 +2002,23 @@ def test_singbox_counts_skip_malformed_prestamp_lines_without_parse(tmp_path):
     assert total == 1, (counts, total, newest)  # only the well-formed in-window line
     assert sum(counts) == 1
 
+def test_singbox_counts_skip_shifted_stamps_before_any_parse(tmp_path):
+    # Reader point on 5251057: a stamp whose hour is not zero-padded shifts every field one
+    # place left, and an offset stamp puts its sign where Z would be. The fixed-width Z guard
+    # rejects both before any parse, so neither can reach a minute count or the total.
+    now = 1796814000  # 2026-12-09 11:00Z
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    log.write_text(
+        f"{stamp(now - 30 * 60)} x sing-box[1]: ERROR[1] a\n"
+        "2026-12-09T10:31:00Z x sing-box[1]: ERROR[2] in window\n"
+        "2026-12-09T9:31:00Z x sing-box[1]: ERROR[3] non-padded hour\n"
+        "2026-12-09T10:32:00+00:00 x sing-box[1]: ERROR[4] offset stamp\n")
+    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    assert total == 2, (counts, total, newest)
+    assert sum(counts) == 2
+    assert newest == 1796812260  # 10:31Z, the newest accepted stamp
+
 
 def test_singbox_line_is_unknown_without_a_log_and_stale_with_a_dead_collector(tmp_path):
     now = 1796814000
