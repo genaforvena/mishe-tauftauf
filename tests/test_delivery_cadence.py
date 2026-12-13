@@ -350,6 +350,22 @@ def test_gate_sees_a_sibling_plant_delivery_unit(monkeypatch, tmp_path):
     assert "tgft-moving-pin-delivery-123" in cadence.gate_running(tmp_path), \
         "a sibling plant's running delivery must block this cadence, named in the reason"
 
+
+def test_gate_without_pgrep_says_it_could_not_check(monkeypatch, tmp_path):
+    """A missing pgrep must read as "could not rule out", never as a free gate.
+
+    ``_running`` returns False both when no process matches and when the command
+    could not start, so without ``shutil.which`` a host with no pgrep would skip
+    every tick silently while the cadence signal stayed GREEN.
+    """
+    monkeypatch.setattr(cadence, "_admission_held", lambda home: False)
+    monkeypatch.setattr(cadence, "_running", lambda cmd: False)
+    monkeypatch.setattr(cadence, "_units_running", lambda: "")
+    monkeypatch.setattr(cadence.shutil, "which", lambda name: None)
+    assert "could not rule out a running promotion" in cadence.gate_running(tmp_path)
+    monkeypatch.setattr(cadence.shutil, "which", lambda name: "/usr/bin/pgrep")
+    assert cadence.gate_running(tmp_path) == "", "pgrep present and nothing running: the gate is free"
+
 def test_should_defer_only_to_an_earlier_served_sibling():
     """Longest-waiting fairness: yield only when a sibling was served strictly earlier."""
     assert cadence.should_defer(2000.0, [1000.0]) == 1000.0

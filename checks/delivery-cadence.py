@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -350,7 +351,15 @@ def gate_running(home) -> str:
     for pattern in RUNNING_PROCESSES:
         if _running(["pgrep", "-f", pattern]):
             return f"a process matches {pattern}"
-    return _units_running()
+    units = _units_running()
+    if units:
+        return units
+    if shutil.which("pgrep") is None:
+        # "no promotion" and "could not look" must not read the same: a tick that
+        # skipped silently on a missing pgrep would let the pin stall with the
+        # cadence signal still GREEN.
+        return "could not rule out a running promotion: pgrep is not installed"
+    return ""
 
 
 def should_start(pin: str, head: str, newest_at: float, last: tuple | None, now: float,
