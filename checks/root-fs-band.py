@@ -495,6 +495,34 @@ def slice_swap_cap(slice_dir: Path, warn: float = SWAP_CAP_WARN_SHARE) -> dict |
     return {"current": current, "max": cap, "share": current / cap}
 
 
+SWAP_HOLDER_TOP_N = 3
+"""How many leaves the swap-cap clause names: the holders a reader can act on, not the tail."""
+
+
+def swap_holders(slice_dir: Path, limit: int = SWAP_HOLDER_TOP_N) -> list[dict]:
+    """The slice's direct children holding the most swap, largest first.
+
+    ``memory.swap.current`` on the slice is hierarchical, so a spent cap names no owner.
+    Evidence 2026-12-13 08:40Z: 224MiB of 256MiB held while the band was quiet, with
+    mishe-audio-listener.service at 69MiB and tmux scopes at 3-10MiB each - a reader who
+    sees "88% used" cannot tell an idle listener from a leak without this. A child whose
+    file is unreadable is skipped; an empty result says nothing rather than zero.
+    """
+    rows = []
+    try:
+        leaves = list(slice_dir.iterdir())
+    except OSError:
+        return []
+    for leaf in leaves:
+        try:
+            used = int((leaf / "memory.swap.current").read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if used > 0:
+            rows.append({"unit": leaf.name, "swap": used})
+    return sorted(rows, key=lambda r: r["swap"], reverse=True)[:limit]
+
+
 
 def throttled_units_detail(slice_dir: Path | None = None, warn: float = THROTTLE_WARN_SHARE) -> str:
     """Name the live units that own the slice's reclaim, or say none is near its throttle.
@@ -538,13 +566,15 @@ def slice_swap_detail(slice_dir: Path | None = None) -> str:
     cannot page out instead.
     """
     try:
-        row = slice_swap_cap(slice_dir or plant_slice())
+        slice_dir = slice_dir or plant_slice()
+        row = slice_swap_cap(slice_dir)
     except OSError as exc:
         return f"; slice swap cap: unmeasured ({exc})"
     if row is None:
         return ""
+    held = ", ".join(f"{r['unit']} {r['swap'] / 2**20:.0f}MiB" for r in swap_holders(slice_dir))
     return (f"; slice swap cap: {row['current'] / 2**20:.0f}MiB of {row['max'] / 2**20:.0f}MiB used "
-            f"({row['share']:.0%})")
+            f"({row['share']:.0%}{'; top holders: ' + held if held else ''})")
 
 
 SIBLING_TOP_N = 3

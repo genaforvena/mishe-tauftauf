@@ -423,6 +423,34 @@ def test_an_unreadable_swap_cap_says_nothing(tmp_path):
     assert mod.slice_swap_detail(tmp_path / "missing") == ""
 
 
+def slice_holder(slice_dir, name, swap):
+    leaf = slice_dir / name
+    leaf.mkdir(parents=True, exist_ok=True)
+    (leaf / "memory.swap.current").write_text(f"{swap}\n", encoding="utf-8")
+    return leaf
+
+
+def test_a_spent_swap_cap_names_its_largest_holders(tmp_path):
+    # 2026-12-13 08:40Z: 224MiB of 256MiB held while the band was quiet; the hierarchical
+    # slice counter names no owner, so the clause names the leaves that hold it.
+    slice_dir = slice_swap(tmp_path, 234_905_600, 268_435_456)
+    slice_holder(slice_dir, "mishe-audio-listener.service", 72_413_184)
+    slice_holder(slice_dir, "mishe-plants-android.slice", 32_567_296)
+    slice_holder(slice_dir, "tmux-spawn-a.scope", 5_517_312)
+    slice_holder(slice_dir, "mishe-idle.service", 0)
+    detail = mod.slice_swap_detail(slice_dir)
+    assert "224MiB of 256MiB used (88%; top holders: mishe-audio-listener.service 69MiB, " \
+           "mishe-plants-android.slice 31MiB, tmux-spawn-a.scope 5MiB)" in detail
+    assert "mishe-idle.service" not in detail
+
+
+def test_a_spent_cap_with_no_readable_holder_names_no_holders(tmp_path):
+    # An unreadable child is unmeasured, not a zero-swap holder: the clause keeps the cap
+    # reading and says nothing about holders rather than claiming none.
+    detail = mod.slice_swap_detail(slice_swap(tmp_path, 234_905_600, 268_435_456))
+    assert "88%" in detail and "top holders" not in detail
+
+
 def sibling(root, name, anon, file=0, swap=0, high=0, current=None, leaf=None, leaf_anon=0):
     """A slice cgroup directory with the files ``sibling_pressure`` reads."""
     d = root / name
