@@ -3196,6 +3196,14 @@ def _singbox_kind(text):
     """The short kind of one sing-box log line, in the log's own wording."""
     if "i/o timeout" in text:
         return "dial timeout"
+    # "report handshake success" first: sing-box wraps it around a failed
+    # write of the inbound's reply AFTER the outbound dial succeeded
+    # (route/conn.go), and the wrapped error is often "connection refused".
+    # Such a line names no outbound and no destination, so counted as a plain
+    # "connection refused" beside a flood of dial timeouts it would read as
+    # the same failure when it is the other half of the connection.
+    if "connection refused" in text and "report handshake success" in text:
+        return "handshake reply refused"
     if "connection refused" in text:
         return "connection refused"
     if "icmp is not supported" in text:
@@ -3288,7 +3296,10 @@ def singbox_line(now=None, path=None, status_path=None):
     the status file's last success says whether the collector is alive: a dead collector is UNKNOWN,
     never a quiet router. The log keeps everything since it started, so the total is named as
     "stored". The hour's count covers only the time the newest stored line actually reaches: a
-    log whose newest line is an hour old says "over the last 0 s", not a calm hour.
+    log whose newest line is an hour old says "over the last 0 s", not a calm hour. The dominant
+    kind is `_singbox_kind`'s: "handshake reply refused" is kept apart from a dial's "connection
+    refused", because it is sing-box failing to write the inbound's reply after the outbound
+    connected, and a reader would otherwise pair it with the dial timeouts it does not belong to.
     """
     now = time.time() if now is None else now
     status_path = status_path or SINGBOX_STATUS

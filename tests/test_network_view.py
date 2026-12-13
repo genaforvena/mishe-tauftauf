@@ -2048,6 +2048,27 @@ def test_singbox_line_names_no_destination_when_the_flood_is_spread_out(tmp_path
     assert "mostly" not in after_log and " to " not in after_log
 
 
+def test_singbox_line_counts_a_refused_reply_apart_from_a_refused_dial(tmp_path):
+    # Live 2026-12-13: the hour's lines were "report handshake success: connection
+    # refused" -- sing-box failing to write the inbound's reply after the outbound
+    # connected -- and counting them as plain "connection refused" put them beside
+    # dial timeouts as if they were the same failure. They must be their own kind.
+    now = 1796814000
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    minute = now - 30 * 60
+    log.write_text(
+        f"{stamp(minute)} x sing-box[1]: ERROR[1] report handshake success: connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[2] report handshake success: connection refused\n"
+        f"{stamp(minute)} x sing-box[1]: ERROR[3] connection refused\n")
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
+    text = view.singbox_line(now=now, path=log, status_path=status)
+    assert "mostly handshake reply refused (2 of 3)" in text
+    counts, _total, _newest, kinds, _dests, _outbounds = view._singbox_counts(now, path=log)
+    assert kinds == {"handshake reply refused": 2, "connection refused": 1}
+
+
 def test_singbox_line_separates_the_tunnel_from_direct_dials(tmp_path):
     now = 1796814000
     stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
