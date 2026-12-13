@@ -139,12 +139,33 @@ def newest_first(wakes: Path) -> list[Path]:
     return [path for _, path in listed]
 
 
+SETTLED_QUIET_S = 120
+"""Seconds without a write before a retained output counts as settled. A wake still
+running (producer at 11:44:42Z sampled wake-system1-…2057589602688 while it was
+written until 11:46:41Z) ends mid-line: the renderer cites the partial record as an
+UNKNOWN stream record for a known type, minting a false RED. An output still being
+written is not evidence about the renderer; the next settled output for the model is."""
+
+
+def is_settled(path: Path, now: float | None = None) -> bool:
+    """A retained output is settled once it has been quiet for SETTLED_QUIET_S.
+    An unreadable file (removed after listing) is not settled: nothing to render."""
+    import time
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    return (time.time() if now is None else now) - mtime >= SETTLED_QUIET_S
+
+
 def newest_per_model(wakes: Path, limit: int) -> dict[str, Path]:
     paths = newest_first(wakes)[:limit]
     newest: dict[str, Path] = {}
     for path in paths:
         if path.suffix not in ('.json', '.jsonl'):
             continue
+        if not is_settled(path):
+            continue  # still being written: its tail is a partial record, not renderer evidence
         name = model_name(path)
         if name and name not in newest:
             newest[name] = path

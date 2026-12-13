@@ -34,6 +34,9 @@ def clean_events(model):
 def write_out(wakes: Path, key: str, model: str, body: str, suffix=".prompt.out.jsonl"):
     path = wakes / f"{key}{suffix}"
     path.write_text(body, encoding="utf-8")
+    # Retained samples are settled (quiet past the detector's bound) unless a test says otherwise.
+    settled = check.SETTLED_QUIET_S + 60
+    os.utime(path, (settled, settled))
     return path
 
 
@@ -316,6 +319,7 @@ def test_output_removed_before_sort_does_not_raise(tmp_path, monkeypatch):
     kept = wakes / "wake-2.prompt.out.json"
     for p in (gone, kept):
         p.write_text(json.dumps({"modelUsage": {"m-kept": {}}}), encoding="utf-8")
+        _age(p, check.SETTLED_QUIET_S + 60)
     real_stat = Path.stat
 
     def vanished_stat(self, *args, **kwargs):
@@ -421,3 +425,38 @@ def test_only_role_json_files_count_as_configured_models(tmp_path):
     (home / "engines" / "docs.json.haiku-fallback").write_text(
         json.dumps({"engine": "claude", "model": "claude-haiku-5-5"}), encoding="utf-8")
     assert check.configured_models(home) == {"genome": ("omp", "gpt-6.1-terra")}
+
+
+def _age(path: Path, seconds_ago: int) -> Path:
+    import time
+    at = time.time() - seconds_ago
+    os.utime(path, (at, at))
+    return path
+
+
+def test_live_partial_output_is_skipped_for_next_settled_sample(tmp_path):
+    # Producer 11:44:42Z sampled wake-system1-…2057589602688 while it was still being
+    # written (until 11:46:41Z); its mid-line tail rendered as an UNKNOWN stream record
+    # for a known type and minted a false RED. A still-live output is skipped.
+    home = site(tmp_path, {"genome": "gpt-6.1-terra"})
+    settled = write_out(home / "wakes", "wake-genome-1", "gpt-6.1-terra",
+                        omp_lines("gpt-6.1-terra", *clean_events("gpt-6.1-terra")))
+    live = home / "wakes" / "wake-genome-2.prompt.out.jsonl"
+    live.write_text('{"type":"message_end","message":{"role":"assistant","model":"gpt-6.1-terra","content":[{"type":"text","text":"par', encoding="utf-8")
+    _age(live, 10)
+    assert check.newest_per_model(home / "wakes", 50)["gpt-6.1-terra"] == settled
+    code, lines = check.evaluate(home, REPO, 50, False)
+    assert code == 0, lines
+    assert any("sample wake-genome-1" in line for line in lines)
+
+
+def test_settled_corrupt_output_still_fails_after_aging(tmp_path):
+    # retained-failure evidence and still exits 2. The body is long enough that the
+    # renderer's bounded excerpt carries an envelope key (toolCallId), as in the
+    # 2026-12-13 sample, whose excerpt tripped the envelope-key rule.
+    home = site(tmp_path, {"genome": "gpt-6.1-terra"})
+    bad = write_out(home / "wakes", "wake-genome-3", "gpt-6.1-terra",
+                    '{"type":"tool_execution_update","toolCallId":"call_x","toolName":"bash","model":"gpt-6.1-terra","args":{"command":"' + "y" * 400)
+    assert check.newest_per_model(home / "wakes", 50)["gpt-6.1-terra"] == bad
+    code, lines = check.evaluate(home, REPO, 50, False)
+    assert code == 2, lines
