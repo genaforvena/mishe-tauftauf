@@ -113,7 +113,11 @@ reclaim/IO burst (wake fan-out over a cgroup `MemoryHigh`, measured 2026-12-12:
 RED samples all had 17 GB or more free). It is debounced: the first consecutive
 pressure-only reading prints `GREEN burst (pressure-only, 1/2 runs):` and stays
 GREEN; a second consecutive one is RED, printing
-`RED pressure-only (headroom intact):`. The retained sample still records the
+`RED pressure-only (headroom intact):`. "Consecutive" is bounded by time: a
+retained row more than five minutes before this run — or two retained rows
+further apart than that — does not count as the prior run, so after a
+producer outage the first fresh reading starts a new run instead of
+inheriting the stale tail. The retained sample still records the
 raw reading, so the interval gate is unaffected. Measured 2026-12-13
 (159 rows, 6 h): 34 pressure-only samples in 21 runs, 13 singletons, and
 `MemAvailable` never below the floor — the old rule woke Health for 13 sub-

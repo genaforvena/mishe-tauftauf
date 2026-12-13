@@ -309,9 +309,11 @@ def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
     assert calls == [red, red]
 
 
-def _sample_row(path, available_kb=24 * 1024 * 1024, io_avg10=40.0, mem_avg10=0.0):
+def _sample_row(path, available_kb=24 * 1024 * 1024, io_avg10=40.0, mem_avg10=0.0, at=None):
+    import time as _time
     path.write_text(json.dumps(
-        {"at": 1.0, "available_kb": available_kb, "io_avg10": io_avg10, "mem_avg10": mem_avg10,
+        {"at": _time.time() - 60 if at is None else at,
+         "available_kb": available_kb, "io_avg10": io_avg10, "mem_avg10": mem_avg10,
          "cpu_avg10": 0.0, "cpu_full_avg10": 0.0, "holders": ""}) + "\n")
 
 
@@ -354,6 +356,23 @@ def test_pressure_run_ignores_a_torn_or_unreadable_tail(tmp_path):
     _sample_row(path, io_avg10=None)
     assert tw.prior_pressure_run(str(path)) == 0
     assert tw.prior_pressure_run(str(tmp_path / "missing.jsonl")) == 0
+
+def test_pressure_run_ignores_a_stale_or_gapped_tail(tmp_path):
+    import time as _time
+    now = _time.time()
+    path = tmp_path / "samples.jsonl"
+    kb = 24 * 1024 * 1024
+    # Tail row from before a producer outage: it must not confirm a burst.
+    _sample_row(path, at=now - 3600)
+    assert tw.prior_pressure_run(str(path), now=now) == 0
+    # Two pressure-only rows a gap apart are not consecutive runs either.
+    path.write_text("\n".join(
+        json.dumps({"at": t, "available_kb": kb, "io_avg10": 40.0, "mem_avg10": 0.0})
+        for t in (now - 400, now - 60)) + "\n")
+    assert tw.prior_pressure_run(str(path), now=now) == 1
+    # An undated row confirms nothing, however fresh the file looks.
+    path.write_text('{"available_kb": %d, "io_avg10": 40.0, "mem_avg10": 0.0}\n' % kb)
+    assert tw.prior_pressure_run(str(path), now=now) == 0
 
 
 def test_main_rejudges_pressure_after_the_window_and_keeps_the_window_reader(tmp_path, capsys, monkeypatch):

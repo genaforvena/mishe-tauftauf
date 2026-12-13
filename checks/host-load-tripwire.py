@@ -58,6 +58,7 @@ MAX_IO_AVG10 = 15.0
 MAX_MEMORY_AVG10 = 10.0
 SAMPLES_KEEP_S = 6 * 3600  # interval evidence: drop lines older than this on each append
 PRESSURE_RUNS_REQUIRED = 2  # consecutive pressure-only RED readings before the verdict goes RED
+PRIOR_RUN_MAX_GAP_S = 300  # retained rows further apart than this are not consecutive runs
 GREEN, RED, UNKNOWN = 0, 2, 3
 
 
@@ -158,13 +159,16 @@ def is_pressure_only(available, io, mem) -> bool:
     mem_hit = mem is not None and mem[0] >= MAX_MEMORY_AVG10
     return io_hit or mem_hit
 
-
-def prior_pressure_run(samples_path: str | None) -> int:
+def prior_pressure_run(samples_path: str | None, now: float | None = None) -> int:
     """Consecutive pressure-only RED readings ending at the tail of the retained samples.
 
     Reads the samples file before this run appends its own row. A missing/unreadable
     file, a torn last line, or a row with an unreadable field ends the run at 0:
     missing evidence never confirms a burst, it just means no debounce credit.
+    A tail row dated more than PRIOR_RUN_MAX_GAP_S before this run, or two tail rows
+    further apart than that, is not a consecutive run either: after a producer
+    outage the first fresh reading starts a new run instead of inheriting the
+    stale tail as its prior run.
     """
     if not samples_path:
         return 0
@@ -172,11 +176,17 @@ def prior_pressure_run(samples_path: str | None) -> int:
         lines = Path(samples_path).read_text().splitlines()
     except OSError:
         return 0
+    if now is None:
+        now = time.time()
     run = 0
+    newer_at = now
     for line in reversed(lines[-PRESSURE_RUNS_REQUIRED:]):
         try:
             row = json.loads(line)
         except (TypeError, ValueError):
+            break
+        at = row.get("at")
+        if not isinstance(at, (int, float)) or newer_at - at > PRIOR_RUN_MAX_GAP_S:
             break
         available = row.get("available_kb")
         io_avg10 = row.get("io_avg10")
@@ -185,9 +195,12 @@ def prior_pressure_run(samples_path: str | None) -> int:
             break
         if is_pressure_only(available, (io_avg10, float("nan")), (mem_avg10, float("nan"))):
             run += 1
+            newer_at = at
         else:
             break
     return run
+
+
 
 
 def _judge(available: int | None, io: tuple[float, float] | None,
