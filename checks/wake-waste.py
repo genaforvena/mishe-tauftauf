@@ -37,6 +37,16 @@ from mishe_tauftauf.router_text import opencode_go_terminal_error, stream_events
 WINDOW_S = 2 * 3600
 MIN_STREAM_BYTES = 1_000_000
 
+RECURRENCE_S = 24 * 3600
+"""The repeat window named beside a candidate in the 2 h message.
+
+The 2 h window keeps one incident at a time (that is what an arrival edge is), but it cannot
+tell a candidate that lost one wake from one that has lost eight in a day: on 2026-12-13 the
+muse-ember free candidate had 8 first-output cuts across 7 roles in 24 h and every row read
+"repeat 1", because the router's timeout count is cleared by the next successful yield. Counted
+from the same ledger rows over a longer window, so it adds context and never changes the RED.
+"""
+
 
 def decode(line):
     try:
@@ -61,6 +71,29 @@ def recovery_note(ev):
     if isinstance(repeats, int) and not isinstance(repeats, bool) and repeats > 0:
         note += f" (repeat {repeats})"
     return note
+
+
+def recurrence_note(events, key, now):
+    """Losses on ``key`` over RECURRENCE_S beside the 2 h count, or empty when there is one.
+
+    Same rows and the same loss test as the 2 h window, only a longer window: a timeout, or a
+    no-yield with work evidence, counts. It names how many roles they hit and how many ended
+    at the first-output bound, because that is the class whose router cool-off stays role-only.
+    """
+    losses, roles, first_output = 0, set(), 0
+    for ev in events:
+        if ev is None or ev["event"] != "outcome" or ev["key"] != key or ev["outcome"] == "yielded":
+            continue
+        if not 0 <= now - ev["at"] <= RECURRENCE_S:
+            continue
+        losses += 1
+        roles.add(ev["role"])
+        if "no first output" in ev["reason"]:
+            first_output += 1
+    if losses < 2:
+        return ""
+    note = f"; {losses} loss(es) in {RECURRENCE_S // 3600} h across {len(roles)} role(s)"
+    return note + (f", {first_output} at the first-output bound" if first_output else "")
 
 
 TAIL_BYTES = 2 * 1024 * 1024
@@ -408,7 +441,8 @@ def evaluate(events, home, now):
         classes = ", ".join(f"{n}x {c}" for c, n in sorted(slot["classes"].items(), key=lambda x: -x[1]))
         parts.append(f"{key}: {slot['count']} incident(s) ({classes}) for {','.join(sorted(slot['roles']))}, "
                      f"{slot['bytes'] / 1e6:.1f} MB, most recent {(now - slot['newest_at']) / 60:.0f} min ago"
-                     + (f"; recovery: {slot['recovery']}" if slot["recovery"] else ""))
+                     + (f"; recovery: {slot['recovery']}" if slot["recovery"] else "")
+                     + recurrence_note(events, key, now))
     total = sum(s["count"] for _, s in ranked)
     if incidents:
         # A new discard has a later timestamp; expirations of older rows leave the newest untouched.

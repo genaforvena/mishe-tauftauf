@@ -285,6 +285,14 @@ A no-yield outcome now records `scope: "all"` (the router cools the key globally
 duration and repeat count; the cooled key is in `SITE_HOME/engine/routing-state.json`.
 The note describes what the router recorded, not proof that the model is healthy when the wait ends.
 
+Beside that note each candidate also carries its losses over 24 h when there was more than one:
+`14 loss(es) in 24 h across 8 role(s), 8 at the first-output bound`. The router's repeat count is
+one candidate's consecutive failures and a successful yield clears it, so on 2026-12-13 the
+muse-ember free candidate showed `repeat 1` on every row while it had lost 8 first-output wakes
+across 7 roles in a day, each cooled for that role only. The longer count is read from the same
+ledger rows with the same loss test as the two-hour window; it adds context and does not change
+the RED decision.
+
 Recover the last investigated RED sample and its UTC time from the producer journal.
 Each run replaces the detail file, so use the journal for earlier samples.
 

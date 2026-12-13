@@ -457,3 +457,21 @@ def test_a_guard_trip_outside_the_wakes_lifetime_is_not_borrowed(tmp_path, monke
         {"at": NOW - 7200, "reason": "cgroup OOM"}))
     _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
     assert "containment guard" not in msg
+
+
+def test_a_candidate_lost_across_roles_names_its_24h_recurrence(tmp_path):
+    # 2026-12-13: the muse-ember free candidate lost 8 first-output wakes across 7 roles in a
+    # day, each cooled role-only with "repeat 1": the 2 h window showed one incident at a time.
+    reason = "engine timed out: no first output within 120s"
+    events = [ev(key=GO, role=role, reason=reason, at=NOW - 1800 * (i + 1), wake=f"w{i}")
+              for i, role in enumerate(["senses", "steward", "pub", "genome"])]
+    _, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert "4 loss(es) in 24 h across 4 role(s), 4 at the first-output bound" in msg
+
+
+def test_one_loss_names_no_recurrence_and_an_old_loss_is_outside_24h(tmp_path):
+    _, msg, _ = mod.evaluate([ev(key=GO)], tmp_path, NOW)
+    assert "loss(es) in 24 h" not in msg
+    old = ev(key=GO, at=NOW - mod.RECURRENCE_S - 60, wake="old")
+    _, msg, _ = mod.evaluate([old, ev(key=GO)], tmp_path, NOW)
+    assert "loss(es) in 24 h" not in msg
