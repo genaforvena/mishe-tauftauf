@@ -475,6 +475,16 @@ phone stream's own age. An absent, negative, non-finite or future-dated count or
 omitted rather than shown as a zero age. A row without a reason does not inherit an older
 row's cause. Missing acceleration is never displayed as `motion=0%`,
 which would imply measured stillness.
+The dense line times stretches ("runs") of consecutive acceleration rows of
+one kind inside a bounded tail of the phone queue, and a run's span is the gap
+between its first and last row. The tail's first line is a window edge, not the
+queue's start, so the first run may have begun earlier: daac347 (2026-12-13)
+reports whether the file was cut and marks that run's longest number with `>`
+(`longest=value:2s/stale:>1029s`), naming it in details as a span that is at
+least that long because its start precedes the tail. A `>` is a lower bound,
+never a shrunk exact span; runs wholly inside the window are unchanged. The
+structured fields `longest_value_run_lower_bound` / `longest_stale_run_lower_bound`
+carry the same fact for a consumer.
 
 The `senses-map` window has a renderer behind it: the `map-render` duty in
 `duties.json` runs `tools/map_render.py` every 180 s as the
