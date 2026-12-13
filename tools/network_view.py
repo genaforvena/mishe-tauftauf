@@ -1340,7 +1340,7 @@ def devices_line(now=None):
             steady = nb.device_ping_steady_problem(result)
             if steady is None:
                 plain += (f", {result['steady_avg_ms']:.0f} ms avg when spaced out"
-                          f" (burst up to {result['steady_max_ms']:.0f} ms)")
+                          f" (spaced out up to {result['steady_max_ms']:.0f} ms)")
             else:
                 # A spaced pass that did not answer is a reading we do not have, never a fast link.
                 plain += f", steady pass {steady} (UNKNOWN)"

@@ -236,7 +236,7 @@ def test_steady_pass_shapes_a_slow_burst_without_hiding_the_spikes(monkeypatch, 
         }}},
     ])
     line = view.devices_line(now=now)
-    assert "iMac-Rozalia 172 ms burst avg, 1 ms avg when spaced out (burst up to 419 ms)" in line
+    assert "iMac-Rozalia 172 ms burst avg, 1 ms avg when spaced out (spaced out up to 419 ms)" in line
     assert "ms burst avg, steady pass" not in line  # the spaced pass answered: never named UNKNOWN
 
 
