@@ -21,6 +21,7 @@ window command runs from the checkout). The unit directory is ``~/.config/system
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -113,6 +114,120 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     return [f"  usage {window}: " + "; ".join(bits)]
 
 
+FAILED_UNIT_S = 3600.0
+
+
+def _unit_prefixes(plants: dict) -> dict:
+    """{"<prefix>-": plant} for every plant, so a failed user unit is charged to its plant.
+
+    A unit is named ``<prefix>-<unit>`` (``tgft-producer-budget.service``). Two plants whose
+    prefixes nest (``mishe`` and ``mishe-tauftauf``) are separated by the ``-`` that follows
+    the prefix, and the longest prefix wins, exactly like stats folder labels.
+    """
+    return {f"{name}-": name for name in plants}
+
+
+def failed_units(plants: dict) -> tuple[dict, str | None]:
+    """({plant: failed unit count}, error) from one ``systemctl --user`` read.
+
+    A failed unit is live evidence a plant is broken, and the fleet view showed none of it:
+    on 2026-12-13 tgft had 12 failed producer/wake units while its budget block read FRESH.
+    The read is one call for the whole host; a systemctl failure is the error, never a calm
+    zero, and a failed unit naming no registered plant stays visible under ``unassigned``.
+    """
+    try:
+        result = subprocess.run(["systemctl", "--user", "list-units", "--state=failed", "--all", "--plain", "--no-legend"],
+                                capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
+    prefixes = _unit_prefixes(plants)
+    counts = {name: 0 for name in plants}
+    unassigned = []
+    for unit in plant_view_boundary.failed_unit_names(result.stdout):
+        hits = [p for p in prefixes if unit[:len(p)] == p]
+        if hits:
+            counts[prefixes[max(hits, key=len)]] += 1
+        else:
+            unassigned.append(unit)
+    if unassigned:
+        counts["unassigned"] = len(unassigned)
+    return counts, None
+
+
+def yield_rate(home: Path, now: float) -> tuple[dict, str | None]:
+    """({1h, 6h, 24h: yields, newest_at}, error) from the wake files' own names.
+
+    Every wake writes ``wakes/wake-<role>-<ns>.(prompt.md|yield.json|...)``; the nanosecond
+    stamp in the name is the wake's start, so no file is opened and no clock is trusted
+    beyond the directory listing (0.03 s for 43772 entries here). A yield is a wake that
+    reached its hand-back; a plant with no recent yield is stalled even when its units are
+    not failed. A missing directory is UNKNOWN, never zero.
+    """
+    directory = Path(home) / "wakes"
+    windows = {1: 0, 6: 0, 24: 0}
+    newest = None
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                stamp = plant_view_boundary.yield_stamp(entry.name)
+                if stamp is None or stamp > now + 3600 or stamp < 0:
+                    continue
+                if newest is None or stamp > newest:
+                    newest = stamp
+                age = now - stamp
+                for hours in windows:
+                    if age <= hours * 3600:
+                        windows[hours] += 1
+    except OSError as exc:
+        return {}, f"{type(exc).__name__}: {exc}"[:120]
+    return {"windows": windows, "newest_at": newest}, None
+
+
+def _urgent(block: list) -> bool:
+    """True when a plant block carries a RED finding: failed units, or no yield in 24 h."""
+    text = "\n".join(block)
+    return ("failed units: UNKNOWN" in text or "failed units: 0 (none)" not in text
+            or "wakes: none in 24h" in text)
+
+
+def _newest_yield(home: Path) -> tuple[float | None, str | None]:
+    """Newest yield stamp (s) in the whole wake history, or (None, error).
+
+    Read only when the 24 h window is empty, so an idle plant's age is still named without
+    two scans in the common case.
+    """
+    newest = None
+    try:
+        with os.scandir(Path(home) / "wakes") as entries:
+            for entry in entries:
+                stamp = plant_view_boundary.yield_stamp(entry.name)
+                if stamp is not None and (newest is None or stamp > newest):
+                    newest = stamp
+    except OSError as exc:
+        return None, f"{type(exc).__name__}: {exc}"[:120]
+    return newest, None
+
+
+def pin_rows(home: Path) -> str:
+    """One line: the release this plant runs, from the pointer-backed record.
+
+    ``runtime/current`` is the pin; ``health/runtime-release.json`` is its mirror written
+    on every pointer move. Disagreement between them is shown, not resolved here (the
+    pointer is the authority), so a stale record is visible instead of silent.
+    """
+    record = read_json(Path(home) / "health" / "runtime-release.json") or {}
+    sha = record.get("sha") if isinstance(record.get("sha"), str) else ""
+    link = Path(home) / "runtime" / "current"
+    pointed = Path(os.path.realpath(link)).name if os.path.islink(link) else ""
+    if not sha and not pointed:
+        return "  pin: UNKNOWN (runtime/current and runtime-release.json unreadable)"
+    if sha and pointed and sha != pointed:
+        return f"  pin: {pointed[:9]} (record says {sha[:9]}: STALE record)"
+    return f"  pin: {(pointed or sha)[:9]}"
+
+
 def plant_rows(home: Path, now: float, *, accounts_detail=True) -> list[str]:
     """Rows for one plant site: budget copy state, budget-free signal, home path."""
     budget = read_json(home / "engine" / "budget.json")
@@ -191,19 +306,58 @@ def main(argv=None) -> int:
             if h:
                 plants.append((name, Path(h), name in mirrored))
 
-    for idx, (name, h, is_mirrored) in enumerate(plants):
+    blocks = []
+    for name, h, is_mirrored in plants:
         tag = "" if is_mirrored else "  NOT in fleet.json mirror list"
         exists = h.is_dir()
         header = f"{name}  ({h}){tag}" if exists else f"{name}  ({h})  UNKNOWN (site missing)"
-        block = [header] + (plant_rows(h, now, accounts_detail=idx == 0 or args.details) if exists else []) + (usage_rows(home, own_prefix, now) if idx == 0 and exists else []) + [""]
-        # Never show a plant cut mid-block: the block fits whole, or it (and
-        # every plant after it) is replaced by one line naming what is omitted.
-        omitted = len(plants) - idx
-        if len(out) + len(block) + int(omitted > 1) > MAX_ROWS:
-            names = ", ".join(n for n, _, _ in plants[idx:])
-            out.append(line(f"... {omitted} more plant(s) omitted to fit this window: {names}"))
-            break
-        out.extend(block)
+        rows = plant_rows(h, now, accounts_detail=name == own_prefix or args.details) if exists else []
+        if exists:
+            rows.append(pin_rows(h))
+            yields, yield_error = yield_rate(h, now)
+            if yield_error:
+                rows.append(f"  wakes: UNKNOWN ({yield_error})")
+            else:
+                windows = yields["windows"]
+                if windows[24] == 0:
+                    # No yield in the window: show the age of the last one ever, so a stale plant is
+                    # told apart from a brand-new one instead of both reading "never".
+                    seen, seen_error = _newest_yield(h)
+                    age = fmt_age(now, seen) if seen is not None else ("UNKNOWN" if seen_error else "never")
+                    rows.append(f"  wakes: none in 24h; last yield {age}")
+                else:
+                    rows.append(f"  wakes: {windows[24]} in 24h ({windows[6]} in 6h, {windows[1]} in 1h); "
+                                f"last yield {fmt_age(now, yields['newest_at'])}")
+            failed, failed_error = failed_units(registry or {})
+            if failed_error:
+                rows.append(f"  failed units: UNKNOWN ({failed_error})")
+            else:
+                count = failed.get(name, 0)
+                rows.append(f"  failed units: {count}" + ("" if count else " (none)"))
+        blocks.append((name, [header] + rows + (usage_rows(home, own_prefix, now) if name == own_prefix and exists else []) + [""]))
+
+    # Never show a plant cut mid-block: a block fits whole or is named as omitted, in
+    # document order.  A RED finding (failed units, no yield in 24 h) outranks a calm plant
+    # for the remaining rows: on 2026-12-13 tgft's 12 failed units were the very block cut
+    # for length while four healthy plants were shown.
+    order = sorted(range(len(blocks)), key=lambda i: (not _urgent(blocks[i][1]), i))
+    kept, skipped = {}, []
+    used = len(out)
+    for idx in order:
+        remaining = len(blocks) - len(kept) - 1
+        reserve = sum(len(blocks[j][1]) + 1 for j in order
+                      if j not in kept and j not in skipped and _urgent(blocks[j][1]))
+        if used + len(blocks[idx][1]) + reserve + int(remaining > 0) > MAX_ROWS:
+            skipped.append(idx)
+            continue
+        kept[idx] = blocks[idx][1]
+        used += len(blocks[idx][1])
+    for idx, block in enumerate(blocks):
+        if idx in kept:
+            out.extend(kept[idx])
+    if skipped:
+        names = ", ".join(blocks[i][0] for i in sorted(skipped))
+        out.append(line(f"... {len(skipped)} more plant(s) omitted to fit this window: {names}"))
 
     for row in [line(r) for r in out[:MAX_ROWS]]:
         print(row)

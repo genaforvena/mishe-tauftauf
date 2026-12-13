@@ -19,6 +19,34 @@ def fleet_arguments(argv=None):
     return parser.parse_args(argv)
 
 
+WAKE_YIELD = re.compile(r"-(\d{15,20})\.yield\.json$")
+
+
+def failed_unit_names(output: str) -> list[str]:
+    """Unit names from ``systemctl --plain --no-legend`` rows, one per line; the rest is opaque."""
+    names = []
+    for row in output.splitlines():
+        fields = row.split()
+        if fields:
+            names.append(fields[0])
+    return names
+
+
+def first_line(text: object, limit: int = 100) -> str:
+    """A command's error text as one short display line; no interpretation."""
+    return brief(text, limit)
+
+
+def yield_stamp(name: str) -> float | None:
+    """Seconds since the epoch from a ``wake-<role>-<ns>.yield.json`` name, or None.
+
+    The nanosecond stamp is the wake's start, written by the wake itself; a name that does
+    not carry one is not a yield record.
+    """
+    match = WAKE_YIELD.search(name)
+    return int(match.group(1)) / 1e9 if match else None
+
+
 def safe(text: object) -> str:
     return ''.join(c if c in '\n\t' or c.isprintable() else '?' for c in str(text))
 

@@ -353,6 +353,17 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   a plant that ran between cap rows ago and now. A plant absent from the aggregate has an
   UNKNOWN age, never an implied idle. A failed read is recorded as `error` (and
   `last_seen_error` for the age read), never as an idle plant with zero use.
+- **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
+  release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
+  a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest
+  one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
+  file is opened; a plant with no yield in the window shows the age of its last one ever),
+  and the count of failed user units charged to it by unit prefix from one
+  `systemctl --user list-units --state=failed` read (a failed unit naming no registered
+  plant is counted under `unassigned`, and a systemctl failure reads UNKNOWN, never zero).
+  A block with a RED finding is kept when the window is full and a calm block is the one
+  named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
+  for length.
 - **Age**: every window and every ledger-derived number carries its own `observed_at` /
   `at`. A number older than its max age is shown `STALE`/`UNKNOWN`, never fresh.
   The mirrored signals beside the budget are the exception to read carefully: the

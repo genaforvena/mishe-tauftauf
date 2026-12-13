@@ -65,10 +65,12 @@ def test_unreadable_account_shows_its_reason(tmp_path):
 
 
 def test_shared_accounts_leave_room_for_every_site(monkeypatch, tmp_path, capsys):
-    names = [f"plant{i}" for i in range(6)]
+    # Two siblings fit with the pin/wakes/failed-unit rows; the shared accounts still appear
+    # once, under the first plant, and every shown site keeps its own budget-free line.
+    names = [f"plant{i}" for i in range(2)]
     lines = _run(monkeypatch, tmp_path, capsys, names)
     assert sum("a0: FRESH" in row for row in lines) == 1
-    assert sum("budget-free signal: UNKNOWN" in row for row in lines) == 7
+    assert sum("budget-free signal: UNKNOWN" in row for row in lines) == 3
     assert all(any(row.startswith(name + " ") for row in lines) for name in names)
     assert len(lines) <= view.MAX_ROWS
 
@@ -125,3 +127,79 @@ def test_usage_missing_error_or_stale_is_unknown_never_zero(tmp_path):
         "by_plant": {"mishe": {"tokens": 5, "requests": 1}}})
     assert view.usage_rows(stale, "mishe", now) == [
         "  usage: UNKNOWN (per-plant usage stale or unobserved)"]
+
+
+def _wakes(home, stamps):
+    (home / "wakes").mkdir(exist_ok=True)
+    for role, ns in stamps:
+        (home / "wakes" / f"wake-{role}-{ns}.yield.json").write_text("{}")
+
+
+def test_yield_rate_counts_the_windows_from_wake_names(tmp_path):
+    now = 1_800_000_000
+    home = _site(tmp_path, "mishe")
+    _wakes(home, [("docs", int(now * 1e9) - 10**9), ("docs", int(now * 1e9) - 3 * 3600 * 10**9),
+                  ("genome", int(now * 1e9) - 20 * 3600 * 10**9), ("genome", int(now * 1e9) + 3 * 86400 * 10**9)])
+    report, error = view.yield_rate(home, now)
+    assert error is None
+    assert report["windows"] == {1: 1, 6: 2, 24: 3}   # a future stamp is not evidence
+    assert report["newest_at"] == now - 1
+
+
+def test_yield_rate_of_a_missing_directory_is_unknown_not_zero(tmp_path):
+    report, error = view.yield_rate(tmp_path / "nowhere", 1_800_000_000)
+    assert report == {} and "FileNotFoundError" in error
+
+
+def test_failed_units_are_charged_by_unit_prefix(monkeypatch):
+    output = ("tgft-producer-budget.service  loaded failed failed Mishe producer budget\n"
+              "gk-bot-watch.service loaded failed failed check gk-bot\n"
+              "stray.service loaded failed failed nobody\n")
+    monkeypatch.setattr(view.subprocess, "run", lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, output, ""))
+    counts, error = view.failed_units({"mishe": {}, "gk": {}, "tgft": {}})
+    assert error is None
+    assert counts == {"mishe": 0, "gk": 1, "tgft": 1, "unassigned": 1}
+
+
+def test_failed_units_read_failure_is_unknown_never_zero(monkeypatch):
+    def boom(*a, **k):
+        raise OSError("systemd not reachable")
+    monkeypatch.setattr(view.subprocess, "run", boom)
+    counts, error = view.failed_units({"mishe": {}})
+    assert counts == {} and "systemd not reachable" in error
+
+
+def test_pin_names_the_pointer_and_flags_a_stale_record(tmp_path):
+    home = _site(tmp_path, "mishe")
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    (home / "runtime" / "current").symlink_to(tmp_path / "releases" / "abc123")
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "abc123def"}))
+    assert view.pin_rows(home) == "  pin: abc123 (record says abc123def: STALE record)"
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "old999"}))
+    assert "STALE record" in view.pin_rows(home)
+    (home / "runtime" / "current").unlink()
+    (home / "health" / "runtime-release.json").unlink()
+    assert view.pin_rows(home).startswith("  pin: UNKNOWN")
+
+
+def test_a_failing_plant_is_shown_before_a_calm_one(monkeypatch, tmp_path, capsys):
+    # 9 plants do not fit; tgft is last in document order and has failed units, so it must be
+    # shown while a calm plant is the one named as omitted (2026-12-13: tgft's 12 failures
+    # were the block cut for length).
+    names = [f"plant{i}" for i in range(7)]
+    home = _site(tmp_path, "mishe")
+    others = {n: _site(tmp_path, n) for n in names}
+    failed = {"tgft": 3}
+    monkeypatch.setenv("MISHE_TAUFTAUF_HOME", str(home))
+    from mishe_tauftauf import plant_lock
+    monkeypatch.setattr(plant_lock, "registry", lambda unit_dir: {n: {"home": str(h)} for n, h in {**others, "tgft": _site(tmp_path, "tgft")}.items()})
+    monkeypatch.setattr(plant_lock, "site_prefix", lambda h: "mishe")
+    monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
+    monkeypatch.setattr(view, "failed_units", lambda plants: ({**{p: 0 for p in plants}, **failed}, None))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fleet.json").write_text(json.dumps({"plants": []}))
+    assert view.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any(l.startswith("tgft ") for l in lines)
+    assert "  failed units: 3" in lines, lines
