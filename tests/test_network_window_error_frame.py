@@ -76,3 +76,29 @@ def test_view_error_frame_carries_the_duty_marker(monkeypatch):
         raise ValueError("boom")
     monkeypatch.setattr(view, "draw", broken_draw)
     assert care.WINDOW_ERROR_MARKER in view.render_frame()
+
+
+class _FakeProc:
+    """A launched copy whose stdout is a pipe pre-filled with one frame, still running."""
+
+    def __init__(self, frame: str):
+        self.stdout_r, self.stdout_w = __import__("os").pipe()
+        __import__("os").write(self.stdout_w, frame.encode())
+        self.stdout = __import__("os").fdopen(self.stdout_r, "rb", buffering=0)
+
+    def poll(self):
+        return None
+
+
+def test_first_frame_status_distinguishes_error_from_healthy():
+    # The healthy header carries "derived numbers only"; the error frame also starts
+    # "MISHE NETWORK" but carries WINDOW ERROR. The reload gate must tell them apart:
+    # approving the error frame is how a mid-edit copy replaced the pane on 2026-12-13.
+    healthy = ("MISHE NETWORK  03:00:00Z   derived numbers only; UNKNOWN when not measured\n"
+               "  HOME INTERNET: OK\n")
+    assert view.first_frame_status(_FakeProc(healthy)) == ("ok", "")
+    status, detail = view.first_frame_status(_FakeProc(ERROR_FRAME))
+    assert status == "error"
+    assert "WINDOW ERROR" in detail
+    assert view.first_frame_seen(_FakeProc(ERROR_FRAME)) is False
+    assert view.first_frame_seen(_FakeProc(healthy)) is True

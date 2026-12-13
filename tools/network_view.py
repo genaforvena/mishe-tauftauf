@@ -155,29 +155,46 @@ def copy_starts(path=None):
     return False, " ".join((lines[-1] if lines else f"exit {r.returncode}").split())
 
 
-def first_frame_seen(proc):
-    """Whether the launched copy has written its window header within FIRST_FRAME_S.
+def first_frame_status(proc):
+    """What the launched copy drew first: ('ok', ''), ('error', '<WINDOW ERROR line>') or ('none', '').
 
-    Liveness alone cannot tell a view from a truncated loop that spins without drawing: both stay
-    up.  The frame line is what a reader sees, so the copy must draw before it may replace the pane.
+    The healthy frame's header carries "derived numbers only"; the error frame from
+    render_frame() carries "the window cannot draw" and a WINDOW ERROR line. Accepting any
+    "MISHE NETWORK" bytes approved a copy that drew only the error frame (2026-12-13 01:00Z:
+    a mid-edit copy replaced the pane for a minute), so the two are told apart here, by the
+    bytes actually drawn, within FIRST_FRAME_S.
     """
     deadline = time.time() + FIRST_FRAME_S
     buf = b""
     while True:
-        if b"MISHE NETWORK" in buf:
-            return True
+        if b"WINDOW ERROR" in buf:
+            line = next((ln.decode(errors="replace").strip() for ln in buf.splitlines()
+                         if b"WINDOW ERROR" in ln), "WINDOW ERROR")
+            return "error", line
+        if b"derived numbers only" in buf:
+            return "ok", ""
         if proc.poll() is not None:
-            return False
+            return "none", ""
         left = deadline - time.time()
         if left <= 0:
-            return False
+            return "none", ""
         ready, _, _ = select.select([proc.stdout], [], [], min(0.05, left))
         if not ready:
             continue
         chunk = os.read(proc.stdout.fileno(), 4096)
         if not chunk:
-            return False
+            return "none", ""
         buf += chunk
+
+
+def first_frame_seen(proc):
+    """Whether the launched copy has drawn a healthy window header within FIRST_FRAME_S.
+
+    Liveness alone cannot tell a view from a truncated loop that spins without drawing: both stay
+    up.  The frame line is what a reader sees, so the copy must draw a real frame before it may
+    replace the pane; a WINDOW ERROR frame is not a frame (see first_frame_status).
+    """
+    return first_frame_status(proc)[0] == "ok"
 
 
 def last_stderr_line(proc):
@@ -208,7 +225,10 @@ def copy_survives(path=None):
         except (OSError, subprocess.SubprocessError) as exc:
             return False, f"{type(exc).__name__}: {exc}"
         try:
-            if not first_frame_seen(proc):
+            status, detail = first_frame_status(proc)
+            if status == "error":
+                return False, f"the copy draws an error frame instead of a window: {detail}"
+            if status != "ok":
                 # A copy that closed its stdout but has not been reaped yet looks alive for a
                 # moment; settle that brief exit before calling it a silent spin.
                 try:
