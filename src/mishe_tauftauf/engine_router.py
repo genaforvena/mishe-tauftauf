@@ -265,6 +265,8 @@ def record(home, event: dict, *, now_ms: float) -> None:
         handle.write(json.dumps(line, sort_keys=True) + "\n")
 
 
+RUNNING_SETTLE_GRACE_S = 120.0
+"""Settling slack past a select's own ceiling before it stops counting as running."""
 def _at_ms(value) -> float | None:
     """A ledger timestamp as epoch milliseconds, or None when it cannot be read."""
     return iso_ms(value)
@@ -275,8 +277,13 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
 
     A ``select`` opens an attempt on a candidate; the matching ``outcome`` or ``fallback``
     closes it. An attempt whose wake never reported an outcome (an interrupted wake) stops
-    counting once it is older than the horizon, so a dead wake cannot hold a candidate at its
-    parallelism cap for ever.
+    counting once it is older than its own stamped ceiling plus settling grace, or the site
+    horizon when the select carries none, so a dead wake cannot hold a candidate at its
+    parallelism cap for the site horizon when its own candidate would have been cut far
+    sooner (2026-12-13 measurement: 12 never-closed blocker wakes across 10 of 138 at-capacity
+    none rows; per-ceiling expiry would have changed 2 of 350 at-capacity verdicts, so most
+    cap denials are wakes genuinely still running — the residual risk is a wake dying with
+    no outcome row at all, which this bounds at ceiling+grace instead of the site horizon).
     """
     counts: dict = {}
     open_at: dict = {}
@@ -289,12 +296,12 @@ def running_candidates(home, *, now_ms: float, horizon_s: float) -> dict:
         if at is None:
             continue
         if event.get("event") == "select":
-            open_at[(wake, key)] = at
+            open_at[(wake, key)] = (at, event.get("ceiling_s"))
         elif event.get("event") in ("outcome", "fallback"):
             open_at.pop((wake, key), None)
-    horizon_ms = horizon_s * 1000
-    for (_wake, key), at in open_at.items():
-        if now_ms - at > horizon_ms:
+    for (_wake, key), (at, ceiling_s) in open_at.items():
+        horizon = ceiling_s if _is_num(ceiling_s) and ceiling_s > 0 else horizon_s
+        if now_ms - at > (horizon + RUNNING_SETTLE_GRACE_S) * 1000:
             continue
         counts[key] = counts.get(key, 0) + 1
     return counts
@@ -411,8 +418,10 @@ def _admit(home, role: str, candidates: list, *, status, now_ms: float, exclude:
         choice = choose(role, candidates, status, cooling, now_ms, exclude=exclude, running=running,
                         credential_ok=credential_ok, retired=retired_keys(load_routes(home)))
         if choice["candidate"] is not None:
-            record(home, {"role": role, "event": "select", "key": choice["key"], "trail": choice["trail"],
-                          **event}, now_ms=now_ms)
+            ceiling = choice["candidate"].get("hard_timeout_s")
+            stamp = min(float(ceiling), float(horizon_s)) if _is_num(ceiling) and ceiling > 0 else float(horizon_s)
+            record(home, {"role": role, "event": "select", "key": choice["key"],
+                          "trail": choice["trail"], **event, "ceiling_s": stamp}, now_ms=now_ms)
     return choice
 
 

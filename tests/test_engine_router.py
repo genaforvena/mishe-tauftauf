@@ -1025,6 +1025,38 @@ def test_running_candidates_counts_open_selections_from_the_ledger(tmp_path):
     assert stale == {}
 
 
+def test_running_candidates_expires_an_open_select_at_its_own_ceiling(tmp_path):
+    """A never-closed select stops counting at its stamped ceiling, not the site horizon."""
+    d = tmp_path / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / router.LEDGER).write_text(
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:a:-", "wake": "w1", "ceiling_s": 300}\n'
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:b:-", "wake": "w2"}\n')
+    at = router._at_ms("2026-11-10T10:00:00Z")
+    # inside its ceiling+grace the stamped select still counts; an unstamped one uses the horizon
+    assert router.running_candidates(tmp_path, now_ms=at + 400_000, horizon_s=3600) == {"omp:a:-": 1, "omp:b:-": 1}
+    # past 300 s + 120 s grace it expires even though the 3600 s horizon has not passed
+    assert router.running_candidates(tmp_path, now_ms=at + 421_000, horizon_s=3600) == {"omp:b:-": 1}
+    # a malformed ceiling behaves as unstamped rather than expiring the wake at once
+    (d / router.LEDGER).write_text(
+        '{"at": "2026-11-10T10:00:00Z", "event": "select", "key": "omp:a:-", "wake": "w1", "ceiling_s": "soon"}\n')
+    assert router.running_candidates(tmp_path, now_ms=at + 421_000, horizon_s=3600) == {"omp:a:-": 1}
+
+
+
+def test_admit_stamps_the_select_with_the_candidates_own_ceiling(routed):
+    """The select carries min(candidate cap, site horizon) so expiry uses the attempt's own bound."""
+    capped = dict(GO, max_parallel=1, hard_timeout_s=1500)
+    Flat = FakeEngine
+    Flat.script = {GO["model"]: "yield"}
+    routes = {"version": 1, "hard_timeout_s": 4200, "roles": {"health": [capped]}}
+    (routed / "engine" / "routes.json").write_text(json.dumps(routes))
+    eng = router.for_role(routed, "health")
+    assert eng.run(routed / "p.md", env=_env(routed, "k41"), cwd=routed, timeout=5) == 0
+    selects = [json.loads(x) for x in (routed / "engine" / router.LEDGER).read_text().splitlines()
+               if json.loads(x)["event"] == "select"]
+    assert selects[-1]["ceiling_s"] == 1500.0
+
 def test_a_capped_candidate_makes_the_wake_take_the_next_one(routed):
     """The site case: longcat at its cap, so the wake goes to the next candidate instead of failing."""
     capped = dict(GO, max_parallel=2)
