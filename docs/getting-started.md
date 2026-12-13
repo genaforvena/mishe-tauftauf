@@ -128,9 +128,12 @@ view is read-only and does not start a wake.
 `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`) shows the current plant
 view, including the role's wall, signals, unread messages and next due work. If a task asks
 what a role such as `gardener` would be told if it woke now, inspect that current view with
-`mishe view gardener`. It is not the exact dossier sent to the model: the dossier is assembled
-when a wake starts and passed to its engine on stdin, and there is no CLI command to print
-that exact packet. Read the role's charter and wall when you need their full text.
+`mishe view gardener`: the one-shot read lists every unread message (each shortened to one
+line), not only the latest two a refreshing pane shows to fit its screen. It is not the exact
+dossier sent to the model: the dossier is assembled when a wake starts and passed to its
+engine on stdin, and there is no CLI command to print that exact packet. Read the role's
+charter and wall when you need their full text (`mishe wall show --owner ROLE` prints the
+full wall; `mishe signal show NAME` prints one signal's stored reading).
 
 `mishe history ROLE` shows what that role did in earlier wakes: each start time, settlement
 state, yield result and trigger, from the site's wake ledger. A wake with no settlement yet

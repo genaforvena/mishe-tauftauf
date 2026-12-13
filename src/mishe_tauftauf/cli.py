@@ -307,7 +307,7 @@ def cmd_pain_render(args) -> int:
         # only a renderer failure plus stale blocks in its place.
         import time
         from . import plant_view
-        sys.stdout.write(plant_view.render(args.home, slug, now=time.time()).rstrip("\n") + "\n")
+        sys.stdout.write(plant_view.render(args.home, slug, now=time.time(), all_mail=True).rstrip("\n") + "\n")
         return 0
     rendered = compose_frame(args.home, slug, args.timeout)
     sys.stdout.write(rendered.body)
@@ -339,7 +339,7 @@ def cmd_view(args) -> int:
     try:
         while True:
             try:
-                text = plant_view.render(args.home, slug, now=time.time())
+                text = plant_view.render(args.home, slug, now=time.time(), all_mail=not args.follow)
             except Exception as exc:  # the view must outlive any input, as plant_view's own follower does
                 text = f"View UNKNOWN: {type(exc).__name__}: {exc}"
             sys.stdout.write((clear if args.follow else "") + text.rstrip("\n") + "\n")

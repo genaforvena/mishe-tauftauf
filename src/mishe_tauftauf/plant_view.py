@@ -295,13 +295,21 @@ def _next_due(home, role, now) -> str:
     return cut(f'Next due: {timing} — {brief(first.get("note", ""), 90)}{more}')
 
 
-def _mail_lines(home, role, cursor_start):
+def _mail_lines(home, role, cursor_start, *, all_mail=False):
     mail = _mail(home, cursor_start)
     mine = [e for e in mail if addressed(e, role)]
     head = f'Unread mail for {role}: {len(mine)}'
-    if len(mine) > 2:
-        head += ' (latest 2 shown; earlier omitted from screen, none marked read)'
-    return [head] + [cut(f'#{e.sequence} {brief(e.body, 200)}') for e in mine[-2:]]
+    if all_mail:
+        # One-shot reads (mishe view without --follow, pain read) are the documented
+        # "what would it be told" answer, so they must not hide the task question
+        # behind the pane's latest-2 screen bound (2026-12-13, gardener T07).
+        # Each message is still shortened to one line by brief/cut below.
+        shown = mine
+    else:
+        if len(mine) > 2:
+            head += ' (latest 2 shown; earlier omitted from screen, none marked read)'
+        shown = mine[-2:]
+    return [head] + [cut(f'#{e.sequence} {brief(e.body, 200)}') for e in shown]
 
 
 # --- the views ----------------------------------------------------------------
@@ -569,7 +577,7 @@ def _dialogue_block(home) -> list[str]:
     return out
 
 
-def render(home, role: str, *, now: float, output=False) -> str:
+def render(home, role: str, *, now: float, output=False, all_mail=False) -> str:
     home = Path(home)
     if not valid_role(role):
         raise ValueError('invalid role')
@@ -597,7 +605,7 @@ def render(home, role: str, *, now: float, output=False) -> str:
         out.append(f'Intentions UNKNOWN: {safe(exc)}')
     try:
         cursor = read_json(owed.cursor_path(home, role)) or {}
-        out += _mail_lines(home, role, cursor.get('tape_seq', 0) + 1)
+        out += _mail_lines(home, role, cursor.get('tape_seq', 0) + 1, all_mail=all_mail)
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         out.append(f'Mail UNKNOWN: {safe(exc)}')
     return '\n'.join(out)

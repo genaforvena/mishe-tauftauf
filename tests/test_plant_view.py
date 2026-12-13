@@ -56,6 +56,22 @@ def test_large_wall_and_mail_do_not_drown_current_view(tmp_path):
     assert len(text.splitlines()) < 20
 
 
+def test_one_shot_view_shows_every_unread_message_not_only_the_latest_two(tmp_path):
+    # 2026-12-13 gardener T07: docs/getting-started.md sends a reader to
+    # `mishe view gardener` for "what it would be told", but the pane bound hid
+    # unread #1 (the task question) behind "earlier omitted". The one-shot
+    # read expands all unread; the refreshing pane keeps its screen bound.
+    (tmp_path / 'walls').mkdir()
+    (tmp_path / 'walls/genome.md').write_text('current question\n')
+    for n in range(4):
+        Feed(tmp_path).append('health', f'[dm] to=genome\nmessage {n} unique-{n}')
+    pane = view.render(tmp_path, 'genome', now=100)
+    assert 'message 0 unique-0' not in pane and 'latest 2 shown' in pane
+    full = view.render(tmp_path, 'genome', now=100, all_mail=True)
+    assert all(f'message {n} unique-{n}' in full for n in range(4))
+    assert 'latest 2 shown' not in full and 'Unread mail for genome: 4' in full
+
+
 @pytest.mark.parametrize('state', ['started', 'unknown', 'completed', 'failed'])
 def test_bottom_keeps_actual_output_and_lifecycle(tmp_path, state):
     write_json(tmp_path / 'dispatch/genome.json', dict(role='genome', key='wake-genome-1', state=state))
