@@ -84,6 +84,29 @@ def test_expired_disposition_brings_the_reoffer_back(tmp_path):
     assert "disposition-standing-fault" not in ids
 
 
+def test_settle_clears_a_known_disposition_once_the_signal_is_healthy(tmp_path):
+    # An expired known answer for a now-GREEN signal is residue, not evidence: settle
+    # retires the record so signal-coverage's expired-healthy count cannot accumulate
+    # (2026-12-13 steward: 10 such records, owners health/senses/genome/pub).
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "recovered", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "recovered", "RED", now=10, source="test")
+    dispositions.set_disposition(home, "recovered", "known", "resolver", "evidence", ttl=3600, now=20)
+    signal_store.observe(home, "recovered", "GREEN", now=30, source="test")
+    _open(home, "genome", "wake-g-1"); _settle(home, "genome", "wake-g-1", 40)
+    assert dispositions.active(home, "recovered", now=40) is None
+    assert not (home / "dispositions" / "recovered.json").exists()
+
+
+def test_settle_keeps_the_known_disposition_while_the_signal_is_still_red(tmp_path):
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "still-red", max_age=900, subscribers=["genome"], reoffer=3600, now=10)
+    signal_store.observe(home, "still-red", "RED", now=10, source="test")
+    dispositions.set_disposition(home, "still-red", "known", "resolver", "evidence", ttl=3600, now=20)
+    _open(home, "genome", "wake-g-1"); _settle(home, "genome", "wake-g-1", 30)
+    assert dispositions.active(home, "still-red", now=30) is not None
+
+
 
 def test_unknown_edge_after_the_answer_still_arms_its_recheck(tmp_path):
     # 2026-12-09: budget-opencode-go and household-phones were answered during a RED, then

@@ -248,6 +248,11 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
         # The same id would have been overwritten by the add above. A superseded condition left behind would
         # fire on the next tick anyway (it is met), so this yield would still spend the wake it just avoided.
         intentions.remove(home, role, f"when-{when['signal']}")
+    from . import dispositions as _dispositions_pre
+    try:
+        _known_dispositions = {row.get("key") for row in _dispositions_pre.listing(home, now=now) if row.get("kind") == "known"}
+    except Exception:  # noqa: BLE001 - a broken store clears nothing; findings stay visible
+        _known_dispositions = set()
     for name, entry in sorted(signal_store.registry(home).items()):
         if role in entry.get("subscribers", []) and "reoffer" in entry:
             sig = signal_store.read(home, name, now=now)
@@ -274,6 +279,8 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
             else:                                             # clear again: the re-offer is residue, not a standing fault
                 intentions.remove(home, role, f"reoffer-{name}")
                 intentions.remove(home, role, f"disposition-{name}")
+                if name in _known_dispositions and sig.state == "OK" and sig.value in ("GREEN", "VERIFIED"):
+                    dispositions.clear(home, name)
     intentions.add(home, role, IDLE_ID, note="idle initiative: look for useful work",
                    due=now + idle, spontaneous=True)
     from . import work_state
