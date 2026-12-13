@@ -68,11 +68,16 @@ def log_path(home) -> Path:
 
 
 def dossier_inputs(snap, mail) -> dict:
-    """The decision-relevant inputs of one wake, as plain sorted data (no bodies, no times)."""
+    """The decision-relevant inputs of one wake, as plain sorted data (no bodies, no times).
+
+    ``mail`` is the read entries, or None when the read raised: an unknown read must not
+    hash like "nothing unread", or the next wake would look like the same dossier and
+    could be verified without mail it never saw.
+    """
     return {
         "reasons": sorted(str(r) for r in snap.reasons),
         "signal_revs": {str(k): int(v) for k, v in sorted(snap.signal_revs.items())},
-        "mail": sorted(int(seq) for seq, _ in mail),
+        "mail": None if mail is None else sorted(int(seq) for seq, _ in mail),
         "held": sorted(str(h) for h in snap.held),
         "consumed": sorted(str(c) for c in snap.consumed),
     }
@@ -223,5 +228,21 @@ def record_end(home, role: str, key: str, *, state: str, detail: str) -> None:
             result = receipt.get("result")
         _append(log_path(home), {"kind": "end", "role": role, "key": key, "ts": int(time.time()),
                                  "state": state, "result": result, "detail": (detail or "")[:200]})
+    except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
+        return
+
+
+def record_aborted(home, role: str, key: str, *, snap, mail, now: float, detail: str) -> None:
+    """Append the start/end pair for a wake that failed before its engine could run. Never raises.
+
+    The mail read happens before ``wake._execute`` writes its rows, and a read that raises ends
+    the wake right there (the supervisor settles the dispatch UNKNOWN and re-raises). Without
+    this pair such a wake is invisible to every reader of the ledger, and ``mishe history``
+    says "no wakes recorded yet" although the wake really ran (DM 312970, 2026-12-12).
+    """
+    try:
+        record_start(home, role, key, snap=snap, mail=mail, now=now)
+        _append(log_path(home), {"kind": "end", "role": role, "key": key, "ts": int(time.time()),
+                                 "state": "unknown", "result": None, "detail": (detail or "")[:200]})
     except Exception:  # noqa: BLE001 - shadow logging must not affect the wake
         return

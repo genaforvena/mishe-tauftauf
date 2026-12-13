@@ -29,6 +29,15 @@ def test_hash_ignores_message_bodies_and_order(tmp_path):
     assert wake_gate_log.dossier_hash(a) != wake_gate_log.dossier_hash(c)
 
 
+def test_an_unknown_mail_read_hashes_differently_from_no_mail(tmp_path):
+    # A read that raised must not hash like "nothing unread": the next wake would then look
+    # like the same dossier and could be verified without mail it never saw.
+    snap = _snap(["inbox"], {})
+    read = wake_gate_log.dossier_inputs(snap, [])
+    failed = wake_gate_log.dossier_inputs(snap, None)
+    assert wake_gate_log.dossier_hash(read) != wake_gate_log.dossier_hash(failed)
+
+
 def test_same_dossier_after_verified_wake_is_the_system0_verdict(tmp_path):
     snap = _snap(["intention:again"], {"s": 1})
     wake_gate_log.record_start(tmp_path, "system1", "k1", snap=snap, mail=[], now=1.0)

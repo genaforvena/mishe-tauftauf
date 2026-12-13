@@ -669,7 +669,15 @@ class _Worker:
         snap = owed.check(self.home, role, now=self.now)
         if not snap.reasons:
             return WorkerResult("skipped", "nothing owed")
-        mail = _read_mail(self.home, role, key, self.mail_reader)
+        try:
+            mail = _read_mail(self.home, role, key, self.mail_reader)
+        except BaseException as exc:
+            # The mail read precedes _execute's rows, and a raised read ends the wake in the
+            # supervisor's UNKNOWN settlement. Record the start/end pair first so the wake is
+            # visible to the wake-gate ledger's readers, `mishe history` included (DM 312970).
+            wake_gate_log.record_aborted(self.home, role, key, snap=snap, mail=None, now=self.now,
+                                        detail=f"mail read raised: {supervisor.describe_exception(exc)}")
+            raise
         state, detail = _execute(self.home, role, key, engine=self.engine, now=self.now, snap=snap,
                                  mail=mail, reconcile_of=None, repo=self.repo, timeout=self.timeout,
                                  on_start=dispatch.payload.get("publish_pid"))
@@ -772,7 +780,12 @@ def _reconcile(home, role, record, supervisor, engine, now, mail_reader, repo, t
             return WakeResult("blocked", f"worker pid {record.pid} still alive")
         snap = owed.check(home, role, now=now)
         key = _key(role, int(now * 1e9) + os.getpid())
-        mail = _read_mail(home, role, key, mail_reader)
+        try:
+            mail = _read_mail(home, role, key, mail_reader)
+        except BaseException as exc:
+            wake_gate_log.record_aborted(home, role, key, snap=snap, mail=None, now=now,
+                                        detail=f"mail read raised: {supervisor.describe_exception(exc)}")
+            raise
         state, detail = _execute(home, role, key, engine=engine, now=now, snap=snap, mail=mail,
                                  reconcile_of=record, repo=repo, timeout=timeout,
                                  on_start=lambda pid: store.write(DispatchRecord(

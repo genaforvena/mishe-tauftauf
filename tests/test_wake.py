@@ -424,7 +424,10 @@ def test_production_wake_mail_read_is_observed(home, monkeypatch, scenario, expe
             assert sample[field] >= 0
     starts = [row for row in rows if row["kind"] == "start" and row["key"] == sample["key"]]
     if scenario == "failed":
-        assert not starts
+        # The read raised before the engine: the wake is still recorded, as UNKNOWN.
+        assert len(starts) == 1
+        ends = [row for row in rows if row["kind"] == "end" and row["key"] == sample["key"]]
+        assert ends[-1]["state"] == "unknown" and "mail read raised" in ends[-1]["detail"]
     else:
         assert len(starts) == 1
 
@@ -1195,3 +1198,25 @@ def test_settle_after_an_accepted_start_survives_a_ledger_timeout(home, monkeypa
     assert "ledger settle after start of genome skipped" in capsys.readouterr().err
     # The write-ahead record is kept, so the next start still spaces against it.
     assert json.loads((home / wake.START_LEDGER).read_text())["genome"] > NOW + 200
+
+
+def test_a_mail_read_failure_is_a_visible_unknown_wake_in_history(home):
+    # DM 312970: a wake whose mail read raised settled its dispatch UNKNOWN but wrote no
+    # wake-gate rows, so `mishe history` said "no wakes recorded yet" although it ran.
+    from mishe_tauftauf import history
+    owed.touch_inbox(home, "genome")
+
+    def fail_read(*args):
+        raise OSError("controlled mail failure")
+
+    engine = FakeEngine(do_yield)
+    with pytest.raises(OSError, match="controlled mail failure"):
+        wake.run_wake(home, "genome", roles=ROLES, engine=engine, now=NOW,
+                      mail_reader=fail_read, starter=lambda _: None)
+    assert engine.calls == []
+
+    entries = history.wakes(home, "genome")
+    assert len(entries) == 1 and entries[0]["state"] == "unknown"
+    assert entries[0]["result"] is None
+    assert "mail read raised" in entries[0]["detail"] and "controlled mail failure" in entries[0]["detail"]
+    assert "1 recorded wake(s)" in history.format_history("genome", entries)
