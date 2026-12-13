@@ -311,11 +311,14 @@ def _running(cmd: list) -> bool:
     return done.returncode == 0 and bool(done.stdout)
 
 
-def _units_running() -> bool:
+def _units_running() -> str:
+    """The running promotion/heal units, space-joined, or "" when none."""
     units = subprocess.run(
         ["systemctl", "--user", "list-units", "--no-legend", "--state=activating,active,running", *RUNNING_UNITS],
         capture_output=True, text=True)
-    return units.returncode == 0 and bool(units.stdout)
+    if units.returncode != 0:
+        return ""
+    return " ".join(line.split()[0] for line in units.stdout.splitlines() if line.split())
 
 
 def _admission_held(home: Path) -> bool:
@@ -334,13 +337,19 @@ def _admission_held(home: Path) -> bool:
     return (Path(home) / "work" / "delivery-admission.json").exists()
 
 
-def gate_running(home) -> bool:
-    """True when a delivery, request promotion or patch gate is already running, so the cadence must skip."""
+def gate_running(home) -> str:
+    """Why the cadence must skip now: what holds admission, or "" when the gate is free.
+
+    The reason names the holder, so a journal line says whether this plant waits
+    behind its own promotion, a sibling plant's, a request or the patch gate
+    (2026-12-13: six main ticks read only "admission held" while tgft's promotion
+    held the gate).
+    """
     if _admission_held(Path(home)):
-        return True
+        return "a delivery request holds admission"
     for pattern in RUNNING_PROCESSES:
         if _running(["pgrep", "-f", pattern]):
-            return True
+            return f"a process matches {pattern}"
     return _units_running()
 
 
@@ -392,8 +401,9 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
     if os.environ.get("MISHE_WAKE_KEY"):
         _log("inside a wake: skip")
         return 0
-    if gate_running(home):
-        _log("a delivery, request promotion or gate is running (admission held): skip")
+    held = gate_running(home)
+    if held:
+        _log(f"a delivery, request promotion or gate is running ({held}): skip")
         return 0
     src_repo = source_repo(home, repo, source_override)
     pin = pin_sha(home)

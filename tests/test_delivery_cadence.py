@@ -106,7 +106,7 @@ def test_check_failed_retry_stops_after_the_attempt_budget(tmp_path):
 
 def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -136,7 +136,7 @@ def test_run_retries_a_check_failed_head_after_the_bound(monkeypatch, tmp_path, 
 def test_run_skips_inside_a_wake_without_anything(monkeypatch):
     called = []
     monkeypatch.setenv("MISHE_WAKE_KEY", "wake-1")
-    monkeypatch.setattr(cadence, "gate_running", lambda home: called.append("gate") or False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: called.append("gate") or "")
     monkeypatch.setattr(cadence.subprocess, "run", lambda *a, **k: called.append("run"))
     assert cadence.run(Path("."), Path("."), now=0.0) == 0
     assert called == [], "nothing is inspected or started from inside a wake"
@@ -148,7 +148,7 @@ def test_run_does_not_start_a_promotion_when_the_pin_is_head(monkeypatch):
         return subprocess.CompletedProcess(args, 0, out, "")
 
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: HEAD)
     monkeypatch.setattr(cadence, "_git", fake_git)
     started = []
@@ -159,7 +159,7 @@ def test_run_does_not_start_a_promotion_when_the_pin_is_head(monkeypatch):
 
 def test_missing_delivery_launcher_reports_unknown_and_does_not_suppress_retry(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -174,7 +174,7 @@ def test_missing_delivery_launcher_reports_unknown_and_does_not_suppress_retry(m
 
 def test_failed_delivery_launcher_reports_unknown(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -189,7 +189,7 @@ def test_failed_delivery_launcher_reports_unknown(monkeypatch, tmp_path):
 
 def test_uncertain_launch_remains_unknown_during_retry_bound(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -205,7 +205,7 @@ def test_uncertain_launch_remains_unknown_during_retry_bound(monkeypatch, tmp_pa
 
 def test_timed_out_launcher_preserves_uncertain_attempt(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -224,7 +224,7 @@ def test_timed_out_launcher_preserves_uncertain_attempt(monkeypatch, tmp_path):
 
 def test_successful_launcher_records_started_attempt(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -240,7 +240,7 @@ def test_successful_launcher_records_started_attempt(monkeypatch, tmp_path):
 
 def test_launcher_is_handed_the_checked_head_as_target(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -260,7 +260,7 @@ def test_launcher_is_handed_the_checked_head_as_target(monkeypatch, tmp_path):
 @pytest.mark.parametrize("launcher_exit", [0, 1])
 def test_run_retries_a_delivery_busy_refusal_only_once(monkeypatch, tmp_path, capsys, launcher_exit):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     def fake_git(repo, *args):
@@ -301,17 +301,18 @@ def test_gate_sees_a_delivery_request_holding_admission(monkeypatch, tmp_path):
     by mishe-wake@genome.service, so no argv or moving-pin-delivery unit named it; only
     work/delivery-admission.json existed for its whole check stage.
     """
-    monkeypatch.setattr(cadence, "_units_running", lambda: False)
+    monkeypatch.setattr(cadence, "_units_running", lambda: "")
     monkeypatch.setattr(cadence, "_running", lambda cmd: False)
-    assert not cadence.gate_running(tmp_path), "no admission and no unit: the cadence may start"
+    assert cadence.gate_running(tmp_path) == "", "no admission and no unit: the cadence may start"
     (tmp_path / "work").mkdir()
     (tmp_path / "work" / "delivery-admission.json").write_text("{}")
-    assert cadence.gate_running(tmp_path), "the cadence would start a second promotion beside a live one"
+    assert "delivery request holds admission" in cadence.gate_running(tmp_path), \
+        "the cadence would start a second promotion beside a live one, and the reason names the request"
 
 
 def test_gate_sees_a_release_advance_started_outside_its_unit(monkeypatch, tmp_path):
     """`mishe-promote`'s promote-head.sh execs release advance, so a hand-run one is seen."""
-    monkeypatch.setattr(cadence, "_units_running", lambda: False)
+    monkeypatch.setattr(cadence, "_units_running", lambda: "")
     proc = subprocess.Popen(
         ["bash", "-c", 'exec -a "python -m mishe_tauftauf release advance" sleep 30'],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -320,7 +321,8 @@ def test_gate_sees_a_release_advance_started_outside_its_unit(monkeypatch, tmp_p
             if cadence.gate_running(tmp_path):
                 break
             time.sleep(0.05)
-        assert cadence.gate_running(tmp_path), "the cadence would start a second promotion beside a live one"
+        assert "release advance" in cadence.gate_running(tmp_path), \
+            "the cadence would start a second promotion beside a live one, and the reason names the process"
     finally:
         proc.kill()
         proc.wait()
@@ -337,15 +339,16 @@ def test_gate_sees_a_sibling_plant_delivery_unit(monkeypatch, tmp_path):
     """
     seen = []
 
-    def fake_units_running(patterns=None):
-        seen.append(patterns)
-        return any("*-moving-pin-delivery-*" == p for p in (patterns or cadence.RUNNING_UNITS))
+    def fake_units_running():
+        seen.append(cadence.RUNNING_UNITS)
+        return "tgft-moving-pin-delivery-123"
 
     monkeypatch.setattr(cadence, "_admission_held", lambda home: False)
     monkeypatch.setattr(cadence, "_running", lambda cmd: False)
     monkeypatch.setattr(cadence, "_units_running", fake_units_running)
     assert "*-moving-pin-delivery-*" in cadence.RUNNING_UNITS
-    assert cadence.gate_running(tmp_path), "a sibling plant's running delivery must block this cadence"
+    assert "tgft-moving-pin-delivery-123" in cadence.gate_running(tmp_path), \
+        "a sibling plant's running delivery must block this cadence, named in the reason"
 
 def test_should_defer_only_to_an_earlier_served_sibling():
     """Longest-waiting fairness: yield only when a sibling was served strictly earlier."""
@@ -386,7 +389,7 @@ def test_sibling_last_served_counts_a_served_sibling_trailing_its_head(tmp_path,
 def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, capsys):
     """tgft served earlier and still trailing: main defers once, then proceeds."""
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [900.0])
@@ -410,7 +413,7 @@ def test_run_defers_one_tick_to_a_longer_waiting_sibling(monkeypatch, tmp_path, 
 def test_run_proceeds_when_no_sibling_is_due(monkeypatch, tmp_path):
     """Unreadable sibling evidence must never wedge this plant's promotion."""
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [])
@@ -436,7 +439,7 @@ def test_run_proceeds_when_this_plant_waited_longer_than_the_sibling(monkeypatch
     served. Only a sibling served strictly earlier than this plant defers it.
     """
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
     monkeypatch.setattr(cadence, "_sibling_last_served", lambda home: [18000.0])
@@ -487,7 +490,7 @@ def _git_with_unpushed_head(pushed):
 
 def test_unpushed_head_promotes_the_newest_pushed_tip(monkeypatch, tmp_path):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_git", _git_with_unpushed_head(PUSHED))
     monkeypatch.setattr(cadence, "_remote_ci", lambda *args: "unknown")
@@ -505,7 +508,7 @@ def test_unpushed_head_promotes_the_newest_pushed_tip(monkeypatch, tmp_path):
 
 def test_unpushed_head_with_nothing_newer_pushed_does_not_launch(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_git", _git_with_unpushed_head(PIN))
     started = []
@@ -528,7 +531,7 @@ def _git_with_pushed_behind_pin(rc=0, out="0\n"):
 
 def test_unpushed_head_behind_pin_does_not_launch(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_git", _git_with_pushed_behind_pin())
     started = []
@@ -541,7 +544,7 @@ def test_unpushed_head_behind_pin_does_not_launch(monkeypatch, tmp_path, capsys)
 
 def test_unpushed_head_with_unreadable_ahead_count_is_unknown(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_git", _git_with_pushed_behind_pin(rc=128, out=""))
     started = []
@@ -553,7 +556,7 @@ def test_unpushed_head_with_unreadable_ahead_count_is_unknown(monkeypatch, tmp_p
 
 def test_run_reports_unknown_when_origin_main_is_unreadable(monkeypatch):
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "_git", _git_with_origin_main(128))
     started = []
@@ -577,7 +580,7 @@ def test_run_refuses_a_pin_foreign_to_the_source_clone(monkeypatch, tmp_path, ca
     # Without a derivation the cadence promoted finest-tunes HEAD fa5f0784 and the
     # promoter died on an invalid reference. It must refuse (UNKNOWN), never launch.
     monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
-    monkeypatch.setattr(cadence, "gate_running", lambda home: False)
+    monkeypatch.setattr(cadence, "gate_running", lambda home: "")
     monkeypatch.setattr(cadence, "pin_sha", lambda home: PIN)
     monkeypatch.setattr(cadence, "source_repo", lambda home, repo, override=None: repo)
     def fake_git(repo, *args):
