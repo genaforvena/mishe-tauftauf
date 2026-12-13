@@ -945,6 +945,7 @@ def camera_attempt_line(site, now):
     last_usable, _usable_truncated = _last_usable_bedroom_age(lines, row_idx if row_idx is not None else len(lines), now)
     if last_usable is not None:
         result += "; last usable image %s%s ago" % (">" if _usable_truncated else "", _age_text(last_usable))
+    result += _preceding_blind_clause(lines, row_idx if row_idx is not None else len(lines), now)
     return "latest bedroom camera attempt %s ago: UNKNOWN (%s)" % (age_text, result)
 
 def _last_usable_clause(lines, row_idx, now):
@@ -1036,6 +1037,47 @@ def _blind_run_age(lines, before_idx, now):
         truncated = False
     return max(0.0, now.timestamp() - run_start), truncated
 
+
+def _preceding_blind_clause(lines, row_idx, now):
+    """`; blind on camera for <age> before that` when an unreachable suffix follows a blind run, or ''.
+
+    A camera can answer with near-black flat frames for an hour and only then
+    stop answering upload (live 2026-12-13: blind 13:36-14:13Z, unreachable
+    from 14:17Z). The unreachable line alone then reads as minutes unseen,
+    hiding the longer blind period; name it so the room's unseen span is not
+    shrunk to the last failure kind. The run age itself comes from
+    _blind_run_age, so gap-break and the '>' tail lower bound match the blind
+    branch exactly. Fails closed to '' on any unreadable record in the suffix
+    walk, when the newest row is not mac_unreachable, or when no dark_flat
+    run precedes the suffix.
+    """
+    idx = row_idx
+    seen_unreachable = False
+    while idx >= 0:
+        raw = lines[idx]
+        if not raw.strip():
+            idx -= 1
+            continue
+        try:
+            candidate = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            return ""
+        if not isinstance(candidate, dict):
+            return ""
+        if candidate.get("room") != "bedroom":
+            idx -= 1
+            continue
+        if candidate.get("reason_code") == "mac_unreachable":
+            seen_unreachable = True
+            idx -= 1
+            continue
+        break
+    if not seen_unreachable or idx < 0:
+        return ""
+    run_age, run_truncated = _blind_run_age(lines, idx + 1, now)
+    if run_age is None:
+        return ""
+    return "; blind on camera for %s%s before that" % (">" if run_truncated else "", _age_text(run_age))
 
 def _last_usable_bedroom_age(lines, before_idx, now):
     """(age, truncated) of the newest bedroom ok, non-dark-flat row before lines[before_idx].

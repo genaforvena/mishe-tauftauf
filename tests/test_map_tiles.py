@@ -581,6 +581,64 @@ def test_camera_attempt_line_blind_tail_truncation_reads_as_lower_bound(tmp_path
                     "for >60 min; last usable image >60 min ago"), line
 
 
+def test_camera_attempt_line_unreachable_names_preceding_blind_run(tmp_path):
+    # Live 2026-12-13: usable 13:13Z, ok-dark_flat then blind 13:36-14:13Z,
+    # mac_unreachable from 14:17Z. The unreachable branch must name the blind
+    # period before it, not shrink the unseen span to the upload failure.
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": t - 5400},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 3600},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": t - 3000},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "captured_at_epoch_s": t - 2400},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": t - 600},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt 60 s ago: UNKNOWN (Mac connection unavailable; "
+        "last usable image 90 min ago; blind on camera for 60 min before that)")
+
+
+def test_camera_attempt_line_unreachable_without_blind_run_omits_clause(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "captured_at_epoch_s": t - 5400},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "blind on camera" not in line, line
+    assert "last usable image 90 min ago" in line, line
+
+
+def test_camera_attempt_line_preceding_blind_fails_closed_on_bad_stamp(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    t = now.timestamp()
+    rows = [
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "captured_at_epoch_s": "bad"},
+        {"room": "bedroom", "status": "unavailable", "reason_code": "mac_unreachable",
+         "captured_at_epoch_s": t - 60},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    line = mt.camera_attempt_line(str(tmp_path), now)
+    assert "blind on camera" not in line, line
+
+
 def test_camera_attempt_line_blind_gap_break_is_not_truncated(tmp_path):
     # A continuity gap inside the window ends the run exactly: older dark
     # rows before the gap must not inflate it, and the '>' lower-bound mark
