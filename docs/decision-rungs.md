@@ -782,7 +782,9 @@ share alone, decides a threshold.
 
 The signal also reports, per trigger class over the trailing 24 hours,
 `changed_by_trigger` and `changed_by_signal` (a wake co-firing on several
-signals counts once per name). The changed rate uses wakes that settled as
+signals counts once per name). Each entry carries `changed` and `verified`
+beside `yielded`, so a low rate can be read as mostly-verified rather than
+wasted. The changed rate uses wakes that settled as
 `yielded` with a recorded result, and is null when there are none.
 `changed_rate_all` keeps the whole ended population as its denominator.
 `retirement_candidates` lists signals with at least 20 ended wakes and a changed
