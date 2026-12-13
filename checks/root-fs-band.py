@@ -141,6 +141,16 @@ def rise_side_detail(seen: list[dict], now: float) -> str:
     it stays because it is cheap and honest, and a claimed lead would need a different
     measurement.
 
+    2026-12-13 re-measurement over the 50.2 h retained in /dev/shm/dual-probe.jsonl, minute by
+    minute with this reader and a 1-minute cliff definition (a root probe >= 5 s): the rising
+    verdict predicts a cliff in the next 30 min on 28.9% of fires against a 16.0% base rate
+    (lift 1.81), and in the next hour 37.6% against 28.2% (lift 1.33); it caught 22 of 29
+    cliffs in the prior hour. Raising the floor to 8 or 12 probe-seconds lifts the next-hour
+    rate to 0.44-0.50 but drops recall to about half. A rise with no full stall in the prior
+    30 min predicts a next-hour cliff at 26.7%, the base rate, while one after a stall predicts
+    44.9%: the count is largely one cliff and its aftermath, so the 30 min horizon is the
+    honest lead and the floor stays 5.
+
     A full stall is itself a >= 1 s probe, so it is excluded from the sub-threshold set; the
     lead test caught that the first version could never reach its lead branch.
     """
