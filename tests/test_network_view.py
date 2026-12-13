@@ -1922,6 +1922,22 @@ def test_singbox_line_counts_only_stored_lines_in_the_last_hour(tmp_path):
     assert "STALE" not in text
 
 
+def test_singbox_counts_skip_malformed_prestamp_lines_without_parse(tmp_path):
+    # A pre-window stamp with the right separators but non-digit fields must not be counted in
+    # `total` by the cheap shape path: only a shape-exact stamp earns the skip, else it parses
+    # (and fails) exactly as before.
+    now = 1796814000  # 2026-12-09 11:00Z
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    log = tmp_path / "stream.log"
+    log.write_text(
+        f"{stamp(now - 30 * 60)} x sing-box[1]: ERROR[1] a\n"
+        "2026-aa-bbTcc:dd:eeZ x sing-box[1]: ERROR[2] bad digits\n"
+        "2026-12-09T08:xx:00Z x sing-box[1]: ERROR[3] bad minute\n")
+    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    assert total == 1, (counts, total, newest)  # only the well-formed in-window line
+    assert sum(counts) == 1
+
+
 def test_singbox_line_is_unknown_without_a_log_and_stale_with_a_dead_collector(tmp_path):
     now = 1796814000
     assert view.singbox_line(now=now, path=tmp_path / "missing.log",

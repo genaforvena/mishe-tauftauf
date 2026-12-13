@@ -3118,6 +3118,14 @@ def _singbox_counts(now, path=None, minutes=60):
     named by what it is, not only by how many lines it made. `outbounds` counts the hour's lines by
     `_singbox_outbound` (a line naming neither outbound is not counted): the tunnel's own failures
     and a direct dial's failures are different problems and must not share one number.
+
+    Only the last `minutes` are counted in detail, but `total` and `newest` cover the whole log.
+    A cold draw used to parse every stored stamp (~155k lines, ~1.5 s): the stamps are fixed-width
+    UTC, so a line whose stamp sorts before the window start (lexicographic order is chronological
+    for this format, shape-checked first) can only add to `total` — no parse. `newest` is the max
+    over the parsed window lines; a pre-window line cannot be newer than the window start, so
+    skipping its parse cannot hide a newer stamp. When no line falls in the window, `newest` stays
+    None and the caller names no covered span, as before.
     """
     path = path or SINGBOX_LOG
     counts = [0] * minutes
@@ -3126,19 +3134,40 @@ def _singbox_counts(now, path=None, minutes=60):
     outbounds = {}
     total = 0
     newest = None
+    window_start = now - minutes * 60
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(window_start))
+    # Fixed-position shape: digits and separators of "%Y-%m-%dT%H:%M:%SZ" at their places.
+    # The shape verdict depends only on the minute prefix (everything but the seconds), and a
+    # day of log spans ~5k minutes, so cache it per prefix: the per-line cost left is the string
+    # compare against the cutoff. A cached verdict is exact for every stamp sharing the prefix.
+    def _shaped(s):
+        return (len(s) == 20 and s[4] == "-" and s[7] == "-" and s[10] == "T"
+                and s[13] == ":" and s[16] == ":" and s[19] == "Z"
+                and s[:4].isdigit() and s[5:7].isdigit() and s[8:10].isdigit()
+                and s[11:13].isdigit() and s[14:16].isdigit())
+    shape_by_minute = {}
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 stamp = line[:20]
+                if not stamp.endswith("Z"):
+                    continue
+                # Shape first: lexicographic order is chronological only for this exact format.
+                if stamp < cutoff:
+                    verdict = shape_by_minute.get(stamp[:16])
+                    if verdict is None:
+                        verdict = _shaped(stamp)
+                        shape_by_minute[stamp[:16]] = verdict
+                    if verdict and stamp[17:19].isdigit():
+                        total += 1
+                        continue
                 try:
-                    t = nb.utc_epoch(stamp) if stamp.endswith("Z") else None
+                    t = nb.utc_epoch(stamp)
                 except (ValueError, TypeError):
-                    t = None
-                if t is None:
                     continue
                 total += 1
                 newest = t if newest is None else max(newest, t)
-                idx = int((t - (now - minutes * 60)) // 60)
+                idx = int((t - window_start) // 60)
                 if 0 <= idx < minutes:
                     counts[idx] += 1
                     kind = _singbox_kind(line)

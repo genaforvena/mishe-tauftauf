@@ -62,6 +62,42 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("each inside a containment pause", phrase)
         self.assertNotIn("UNKNOWN not calm", phrase)
 
+    def test_pause_lookups_run_concurrently_and_a_failed_lookup_stays_unknown(self):
+        # A cold draw used to ask the journal once per silent run, serially (~0.5 s each live).
+        # The runs are known upfront, so the lookups overlap; a lookup that raises is no pause
+        # (UNKNOWN), never an exception out of the phrase.
+        import threading
+        import time as _time
+        rows = [
+            row(NOW - 20000, False), row(NOW - 19800, False), row(NOW - 19400, True),
+            row(NOW - 9000, False), row(NOW - 8800, False), row(NOW - 8600, True),
+            row(NOW - 1000, False), row(NOW - 800, False), row(NOW - 60, True),
+        ]
+        lock = threading.Lock()
+        inflight = {"now": 0, "max": 0}
+
+        def paused(a, b):
+            with lock:
+                inflight["now"] += 1
+                inflight["max"] = max(inflight["max"], inflight["now"])
+            _time.sleep(0.3)
+            with lock:
+                inflight["now"] -= 1
+            return None
+
+        start = _time.time()
+        phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=paused)
+        elapsed = _time.time() - start
+        self.assertIn("3 with no containment trip logged, UNKNOWN not calm", phrase)
+        self.assertGreaterEqual(inflight["max"], 2, inflight)
+        self.assertLess(elapsed, 0.85, elapsed)  # serial would be ~0.9 s of sleeps alone
+
+        def boom(a, b):
+            raise RuntimeError("journal gone")
+
+        phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=boom)
+        self.assertIn("3 with no containment trip logged, UNKNOWN not calm", phrase)
+
     def test_unreadable_or_future_rows_are_skipped(self):
         rows = [{"ts": "x", "devices": {NAME: {"ok": False}}}, row(NOW + 500, False), row(NOW - 60, True)]
         self.assertEqual(nb.device_outage_phrase(rows, NAME, NOW), "")

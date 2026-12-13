@@ -9,6 +9,7 @@ import math
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -637,7 +638,24 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
             else f"last ended {time.strftime('%H:%MZ', time.gmtime(runs[-1][1]))}")
     noun = "run" if len(runs) == 1 else "runs"
     # A run with no containment pause logged across it is an unexplained silence, never a calm line.
-    unexplained = sum(1 for s, e in runs if not (paused is not None and paused(s, e)))
+    # The runs are known before any wording, so look their pauses up concurrently: each lookup
+    # waits on its own subprocess (a journal read), and a cold draw otherwise pays them serially
+    # (~0.5 s each). A lookup that raises is no pause, exactly as a failed serial read was.
+    if paused is None:
+        unexplained = len(runs)
+    elif len(runs) == 1:
+        try:
+            unexplained = 0 if paused(runs[0][0], runs[0][1]) else 1
+        except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
+            unexplained = 1
+    else:
+        def _lookup(run):
+            try:
+                return paused(run[0], run[1])
+            except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
+                return None
+        with ThreadPoolExecutor(max_workers=min(len(runs), 8)) as pool:
+            unexplained = sum(1 for pause in pool.map(_lookup, runs) if not pause)
     why = (f"; {unexplained} with no containment trip logged, UNKNOWN not calm" if unexplained else
            "; each inside a containment pause")
     return (f"{name} silent in {len(runs)} {noun} over the last 24 h (longest {longest_h:.1f} h, "
