@@ -602,11 +602,11 @@ also refreshes the cached line; a failed one keeps the older number.
   When the baseline was found behind such a run, the line also says how long the band has run
   above it and the median of the loaded 24 h (`usual 5.0%; the band has run above it for at
   least 13 h, median of the last 24 h 15.0%`), because a run can hide how elevated the band is.
-  A run is only reported when the baseline is the band's typical hour, not its quietest: at
-  least half of the hours behind it must sit within one severity step of it. On a band that
-  swings all day (2026-12-13, 5 GHz receive share 19-88% in 24 h) the median of those hours was
-  one quiet hour (11.8%) and `much worse than usual (usual 11.8%)` sent a reader to wait for a
-  normal the band never had, so such a run is refused and the plain 24 h median is used.
+  A run is only reported when the baseline is the band's typical hour, not its quietest: with at
+  least three hours behind it, at least half of them must read about usual against it. On a band
+  that swings all day (2026-12-13, 5 GHz receive share 19-88% in 24 h) the median of those hours
+  was one quiet hour (11.8%) and `much worse than usual (usual 11.8%)` sent a reader to wait for
+  a normal the band never had, so such a run is refused and the plain 24 h median is used.
   The run counts known hours only, so it reads `at least`.
   When the current hour is flagged, consecutive completed hours that cleared the `worse` bar add
   `for at least N h`, so a five-hour streak does not read like a fresh blip;
