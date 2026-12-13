@@ -103,6 +103,12 @@ def classify(ev):
     if ev.get("yield_receipt"):
         return "timeout after yield receipt"
     reason = ev["reason"]
+    if "no first output" in reason:
+        # The provider never emitted a first event within FIRST_OUTPUT_S (120 s, engine_omp):
+        # a dead/slow start, not a run that burned its soft or hard deadline making progress.
+        # 12 such cuts in the 48 h to 2026-12-13 04:00Z (incl. system1 03:47Z) all read as the
+        # generic timeout class; name the boundary so a reader can tell start latency from a burn.
+        return "no first output"
     if "hard cap" in reason:
         return "hard cap"
     if "tool wait ran past" in reason:

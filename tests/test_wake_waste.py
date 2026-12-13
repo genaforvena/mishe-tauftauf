@@ -57,6 +57,15 @@ def test_a_live_tool_wait_past_grace_is_not_named_no_output(tmp_path):
     _, msg, _ = mod.evaluate([ev(wake="grace", reason=reason)], tmp_path, NOW)
     assert "tool wait past grace" in msg and "no output" not in msg
 
+def test_no_first_output_is_named_distinctly(tmp_path):
+    # 2026-12-13: system1 03:47Z and 11 other wakes in 48 h were cut at the 120 s first-output
+    # bound (provider never started) and all read as the generic timeout class in wake-waste.
+    reason = "engine timed out: no first output within 120s"
+    code, msg, _ = mod.evaluate([ev(wake="slowstart", reason=reason)], tmp_path, NOW)
+    assert code == 2 and "1x no first output" in msg
+    _, hard_msg, _ = mod.evaluate([ev(wake="hard")], tmp_path, NOW)
+    assert "no first output" not in hard_msg
+
 
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
