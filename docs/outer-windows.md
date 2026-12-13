@@ -332,10 +332,11 @@ clue, not a permission: the guard stays human-only, and the restart of an alread
 follows the standing approval. A trip outside the gap, or unreadable trip records, produces no line.
 
 The `units-after-trip` duty also recovers this case without a mind waiting for the next wake: while
-the guard latch is clear, an enabled listener whose latest start event was skipped by that latch is
-started once after a 120-second grace. Ilya's standing "enable" grant covers that restart; the guard
-itself remains untouched. A listener stopped without a containment skip is not revived, so an explicit
-stop still wins.
+the guard latch is clear, an enabled unit in the containment's stopped subtrees whose latest start
+was skipped by that latch is started once after a 120-second grace, and a unit whose restarts the
+kill sweep took down to the start limit is reset-failed, then started once. Ilya's standing "enable"
+grant covers the listener restart; the guard itself remains untouched. A unit stopped without a
+containment skip or sweep is not revived, so an explicit stop still wins.
 
 The `TEXT AROUND US` section below the sound rows is the one place the senses window shows
 transcript text: the last 30 lines of today's private transcript, newest last, each wrapped to the
@@ -361,9 +362,11 @@ phones can supply a current body reading. A note3 collector row marked `ok` is a
 so it counts only when the detail says its body app is live; Redmi10 counts when its detail says
 `ok`. The trailing percentage is Redmi10's fresh-row share over 24 hours of collector rows, the
 same population as the seven-day stability line. When Redmi10 has a non-ok run inside the
-last seven days, the line also names the longest such span (`longest non-ok span … h in 7d`),
+last seven days, the line also names the longest such span (`longest non-ok span at least … h in 7d`),
 so a multi-day phone-vantage outage is visible beside the 24 h base rate instead of looking
-like an ordinary hourly dip; the span is omitted when the 7d window has no usable rows. It is a base rate, not a claim about who is home. The line
+like an ordinary hourly dip; the span is a lower bound (first to last row of the run), and when the
+run begins at the 7d window's oldest row the line says its onset predates the window. The span is
+omitted when the 7d window has no usable rows. It is a base rate, not a claim about who is home. The line
 reads UNKNOWN, with the reason in
 parentheses, when the phone detail is missing, malformed or lacks a body entry, when there are no
 collector rows, or when none falls in the last 24 hours; it never reads a count from a guess.

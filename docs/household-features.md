@@ -60,9 +60,12 @@ alone does not close them.
 `room_hours.<key>` also carries `night` and `night_unavailable`: the camera rows in the assumed
 night window (21-05Z) and how many of them had no usable frame. A frame the camera marked blind
 carries no image either, so it counts toward `night_unavailable` like an unavailable transfer
-(2026-12-13: two bedroom night hours were 13 of 13 blind and had read as observed). One usable
-night hour per date satisfies the day count, so the date count alone hides a mostly unobserved
-night; the map's line names that share when the day gate is met.
+(2026-12-13: two bedroom night hours were 13 of 13 blind and had read as observed). Rows written
+before the producer counted `dark_flat` carry no such key; when every usable frame in one is under
+the dark luma threshold (`luma_max` below 4.0) it counts as lost dark, not supply — the pre-key
+hours at ordinary luma still read as observed. One usable night hour per date satisfies the day
+count, so the date count alone hides a mostly unobserved night; the map's line names that share
+when the day gate is met.
 
 **Reading it.** One JSON object per line; `t` is the hour's start in epoch seconds, `hour` the same
 as text. Series for a prediction net are columns across rows, e.g. `camera["living room"].motion`.
