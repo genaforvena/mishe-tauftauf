@@ -322,14 +322,22 @@ boot-guard hold survive both and resume only through `hold off`.
     say whether the file memory is reclaimable or the working set exceeds
     the cap (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon
     481MiB and file 1083MiB, reclaim climbing ~170/s);
-  - the slice's own swap cap (`slice swap cap: N of M used (P%)`) when it is at
-    80% or more spent, read from the slice's `memory.swap.max`/`memory.swap.current`
-    beside the leaf rows: a leaf's swap.max can read `max` while the slice above
-    it caps the subtree, so a leaf at its high can be unable to page out because
+  - the slice's own swap cap (`slice swap cap: N of M used (P%; top
+    holders: unit XMiB, ...)`) when it is at 80% or more spent, read from
+    the slice's `memory.swap.max`/`memory.swap.current` beside the leaf
+    rows: a leaf's swap.max can read `max` while the slice above it caps
+    the subtree, so a leaf at its high can be unable to page out because
     the slice is out of swap, not because the leaf is out of memory
-    (2026-12-13 08:15Z: 227MiB of 256MiB while every live wake leaf read `max`).
-    An unreadable file is unmeasured, never zero, and below the threshold the
-    clause is omitted;
+    (2026-12-13 08:15Z: 227MiB of 256MiB while every live wake leaf read
+    `max`). The slice counter is hierarchical and names no owner, so the
+    clause lists the three direct children holding the most swap
+    (2026-12-13 08:40Z: 224MiB of 256MiB held while the band was quiet,
+    `mishe-audio-listener.service` at 69MiB and tmux scopes at 3-10MiB
+    each): that separates an idle listener from a leak. A child whose
+    file is unreadable is skipped, not counted as zero, so with no
+    readable holder the clause keeps the cap reading and says nothing
+    about holders. An unreadable file is unmeasured, never zero, and
+    below the threshold the clause is omitted;
   - the kernel reclaim counters the probe's slow-probe swap samples carry
     (`pgscan`/`pgsteal` for direct and kswapd, `pgmajfault`,
     `workingset_refault_anon` and `_file`) beside `pswpin`/`pswpout`, so a
