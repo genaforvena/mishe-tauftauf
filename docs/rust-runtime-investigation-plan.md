@@ -3264,3 +3264,25 @@ scale. Next seam candidate if a bounded change is wanted: none in this
 pass — the remaining costs are the stat (contract-pinned) and flat
 per-entry processing; look elsewhere (role-view fold, tape framing)
 with a fresh profile.
+
+### 10.163 `lstrip` matches CPython on every code point; the `Lines` proof now has a sibling (2026-12-13)
+
+`pytxt::lstrip` (the `[record]`/`{` prefix test in the record pass) is written
+as `trim_start_matches(is_python_space)`, and `is_python_space` is Rust's
+`char::is_whitespace` (Unicode White_Space plus the `\x1c`-`\x1f` separators).
+That is a claim about *Python's* definition of whitespace, which is
+`str.isspace` over the current Unicode tables, not White_Space, and the two
+have historically disagreed at points such as U+180E and U+200B. A wrong
+answer here would silently drop a `[record]` line from the pass.
+
+Differential against CPython `str.lstrip()` over a full code-point sweep
+(every scalar value followed by a marker) plus boundary shapes: 1,112,228
+cases, 0 mismatches (driver
+`artifacts/rust-plan-20261107/lstrip-fuzz/fuzz.py`; harness committed as
+`rust/mishe-records/examples/lstrip.rs`). So on this toolchain the Rust
+whitespace set equals Python's for every code point, and the hand-written
+`\x1c`-`\x1f` addition is exactly the difference that remains.
+
+The limit: this pins the *result*, not the mechanism. If either side's tables
+move (a Rust or CPython upgrade), the differential is the check to rerun, and
+it is cheap (<1 s).
