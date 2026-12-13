@@ -45,7 +45,9 @@ The destination already holds `/mnt/mishe-scratch/mishe-cargo-target` (the Rust 
   what produces the stall class: the 07:41-07:57Z measurement below shows a
   purely I/O-bound fsync cliff with `psi_mem 0.0`. Keep the fast swapfile as
   headroom and containment (the root file is 94 % full and cannot grow), not as
-  the remedy; the remedy is the move. fstab persistence is a small separate step
+  the remedy; the remedy is the move. For this plant its headroom stops at the
+  slice's 256 MiB swap cap — measured 2026-12-13 12:53Z below, the file's used
+  pages mostly belong to other tenants. fstab persistence is a small separate step
   if the operator wants it to survive reboot.
 
 ## Measured 2026-12-11 15:26Z: the fast swapfile had been inactive since the reboot

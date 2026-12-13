@@ -292,7 +292,9 @@ also refreshes the cached line; a failed one keeps the older number.
   maximum (`spaced out up to N ms`, from `steady_max_ms`; named `burst up to` before 2026-12-13, which
   read as the burst's max). Both passes' loss counts: when the spaced pass's loss differs from
   the burst's, the line names each (`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare
-  `0% loss` hid the spaced drops); equal losses stay as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
+  `0% loss` hid the spaced drops); an equal non-zero loss names both too (`20% loss burst, 20% loss
+  spaced out`), since a bare `N% loss` would let a reader attribute the drops to either pass. Only
+  the healthy equal 0%/0% stays as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
   (`steady pass no reply`), never a fast average. The line shows UNKNOWN when a device did
   not answer or its result is unreadable, and names the affected device. When the reading's
   neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says
