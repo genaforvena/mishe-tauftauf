@@ -488,7 +488,15 @@ confidence: below 0.5 agree 36 of 55, at or above 51 of 58 (+0.225, permutation 
 pairings +0.233, p 0.0071). That ordering is new: it is the first paired sample where the offer separates at the 0.5
 reading cut, and it holds at a 0.3 cut (+0.390, p 0.0033) but not at 0.6 (p 0.12). It still does not reach the gate:
 0.7 has one row above it (p 0.77), so 0.7 stays. Reasons for each label and the analysis script are in
-`SITE_HOME/artifacts/system1-20261213-wake1797140105322872211/`.
+`SITE_HOME/artifacts/system1-20261213-wake1797140105322872211/`. Eighth reading at 07:34Z on the same
+113 paired rows, split by the label the model offered instead of by confidence: the `ordinary` and
+`dispatch-path` offers keep 81 of 88 (0.92), while the `routine` and `delivery-path` offers keep 6 of 25 (0.24).
+Both tails are extreme under a label-blind shuffle of the paired agreement (exact permutation, p 5e-06
+each way), and by confidence band each label is flat (`ordinary` 0.92 below 0.5 and 0.98 above,
+`routine` 0.22 and 0.25, `delivery-path` 0.22 and 0.00). So the confidence cut is not what separates the
+reliable offers: `routine` and `delivery-path` are over-offered on commits a mind reads as `ordinary`,
+and the threshold alone would admit exactly those at a high score. That is a reason to calibrate per label
+rather than to lower 0.7 globally; 0.7 stays.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not
