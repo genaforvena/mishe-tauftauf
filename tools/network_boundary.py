@@ -640,24 +640,36 @@ def device_outage_phrase(rows, name, now, horizon=86400.0, paused=None):
     # A run with no containment pause logged across it is an unexplained silence, never a calm line.
     # The runs are known before any wording, so look their pauses up concurrently: each lookup
     # waits on its own subprocess (a journal read), and a cold draw otherwise pays them serially
-    # (~0.5 s each). A lookup that raises is no pause, exactly as a failed serial read was.
+    # (~0.5 s each). A lookup that raises is unchecked, NOT "no trip logged": containment_pause
+    # raises on a failed journal read, and counting that failure as a verified absence would make
+    # a dead journal read as N unexplained silences — fast, confident, and wrong. Verified
+    # absences and failed checks are therefore counted and worded separately.
     if paused is None:
-        unexplained = len(runs)
+        unexplained, unchecked = len(runs), 0
     elif len(runs) == 1:
         try:
-            unexplained = 0 if paused(runs[0][0], runs[0][1]) else 1
+            unexplained, unchecked = (0, 0) if paused(runs[0][0], runs[0][1]) else (1, 0)
         except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
-            unexplained = 1
+            unexplained, unchecked = 0, 1
     else:
         def _lookup(run):
             try:
-                return paused(run[0], run[1])
+                return paused(run[0], run[1]), False
             except Exception:  # noqa: BLE001 - one bad lookup must not blank the device line
-                return None
+                return None, True
         with ThreadPoolExecutor(max_workers=min(len(runs), 8)) as pool:
-            unexplained = sum(1 for pause in pool.map(_lookup, runs) if not pause)
-    why = (f"; {unexplained} with no containment trip logged, UNKNOWN not calm" if unexplained else
-           "; each inside a containment pause")
+            results = list(pool.map(_lookup, runs))
+        unexplained = sum(1 for pause, bad in results if not pause and not bad)
+        unchecked = sum(1 for _pause, bad in results if bad)
+    if unchecked and unexplained:
+        why = (f"; {unexplained} with no containment trip logged, UNKNOWN not calm; "
+               f"{unchecked} not checked (pause lookup failed), UNKNOWN not calm")
+    elif unchecked:
+        why = (f"; {unchecked} not checked (pause lookup failed), UNKNOWN not calm")
+    elif unexplained:
+        why = f"; {unexplained} with no containment trip logged, UNKNOWN not calm"
+    else:
+        why = "; each inside a containment pause"
     return (f"{name} silent in {len(runs)} {noun} over the last 24 h (longest {longest_h:.1f} h, "
             f"{last}{why})")
 

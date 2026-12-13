@@ -62,10 +62,11 @@ class DeviceHistory(unittest.TestCase):
         self.assertIn("each inside a containment pause", phrase)
         self.assertNotIn("UNKNOWN not calm", phrase)
 
-    def test_pause_lookups_run_concurrently_and_a_failed_lookup_stays_unknown(self):
+    def test_pause_lookups_run_concurrently_and_a_failed_lookup_is_unchecked_not_unexplained(self):
         # A cold draw used to ask the journal once per silent run, serially (~0.5 s each live).
-        # The runs are known upfront, so the lookups overlap; a lookup that raises is no pause
-        # (UNKNOWN), never an exception out of the phrase.
+        # The runs are known upfront, so the lookups overlap. A lookup that raises is unchecked,
+        # never "no trip logged": a dead journal fails every lookup at once, and counting each
+        # failure as a verified absence would read fast while being wrong.
         import threading
         import time as _time
         rows = [
@@ -96,7 +97,18 @@ class DeviceHistory(unittest.TestCase):
             raise RuntimeError("journal gone")
 
         phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=boom)
-        self.assertIn("3 with no containment trip logged, UNKNOWN not calm", phrase)
+        self.assertIn("3 not checked (pause lookup failed), UNKNOWN not calm", phrase)
+        self.assertNotIn("with no containment trip logged", phrase)
+
+    def test_a_failed_single_run_lookup_is_unchecked_not_unexplained(self):
+        rows = [row(NOW - 18000, False), row(NOW - 17800, False), row(NOW - 60, True)]
+
+        def boom(a, b):
+            raise RuntimeError("journal gone")
+
+        phrase = nb.device_outage_phrase(rows, NAME, NOW, paused=boom)
+        self.assertIn("1 not checked (pause lookup failed), UNKNOWN not calm", phrase)
+        self.assertNotIn("with no containment trip logged", phrase)
 
     def test_unreadable_or_future_rows_are_skipped(self):
         rows = [{"ts": "x", "devices": {NAME: {"ok": False}}}, row(NOW + 500, False), row(NOW - 60, True)]

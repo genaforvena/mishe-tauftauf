@@ -1868,7 +1868,9 @@ def test_probe_gaps_look_up_pauses_concurrently_and_a_failed_lookup_stays_unknow
         raise RuntimeError("journal gone")
 
     gaps = view.probe_gaps(data, boom)
-    assert len(gaps) == 3 and all(line.endswith("UNKNOWN, not calm") for _, line in gaps), gaps
+    # A failed check is unchecked, not a verified absence: every gap line must say the
+    # pause check itself failed (the correlated-failure case a reader named on 5251057).
+    assert len(gaps) == 3 and all("pause check failed" in line for _, line in gaps), gaps
 
 
 def test_containment_pause_reads_the_skip_lines_of_the_network_producers(monkeypatch):
@@ -1896,13 +1898,20 @@ def test_containment_pause_reads_the_skip_lines_of_the_network_producers(monkeyp
     assert (view.hhmm(start), view.hhmm(end)) == ("16:14", "16:40")
 
 
-def test_a_failed_journal_read_is_no_pause_so_the_gap_stays_unknown(monkeypatch):
+def test_a_failed_journal_read_raises_so_the_gap_stays_unchecked(monkeypatch):
     def boom(*args, **kwargs):
         raise OSError("no journalctl")
 
     view._pause_cache.clear()
     monkeypatch.setattr(view.subprocess, "run", boom)
-    assert view.containment_pause(1795536000, 1795540000) is None
+    try:
+        view.containment_pause(1795536000, 1795540000)
+    except view.PauseCheckFailed:
+        pass
+    else:
+        raise AssertionError("a failed journal read must raise, not return a verified None")
+    # The failed verdict is not cached: a later copy must retry, not inherit a pinned None.
+    assert (1795536000, 1795540000) not in view._pause_cache
 
 
 def _fresh_pause_state(monkeypatch, tmp_path):
@@ -1946,9 +1955,15 @@ def test_a_failed_journal_read_is_not_persisted_as_a_pause_verdict(monkeypatch, 
 
     _fresh_pause_state(monkeypatch, tmp_path)
     monkeypatch.setattr(view.subprocess, "run", boom)
-    assert view.containment_pause(1795536000, 1795540000) is None
+    try:
+        view.containment_pause(1795536000, 1795540000)
+    except view.PauseCheckFailed:
+        pass
+    else:
+        raise AssertionError("a failed journal read must raise, not return a verified None")
     # Nothing verified, so nothing may be written for later copies to pin UNKNOWN.
     assert not (tmp_path / "pause-cache.json").exists()
+    assert (1795536000, 1795540000) not in view._pause_cache
 
 
 def test_singbox_line_counts_only_stored_lines_in_the_last_hour(tmp_path):

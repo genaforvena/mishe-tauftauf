@@ -503,19 +503,24 @@ def probe_gaps(seen, paused=None):
             spans.append((before, after, a, b))
     # A cold draw asked the journal once per gap, serially (~0.4 s each). The gaps are known
     # before any line is drawn, so look them up concurrently: a bounded pool, and each lookup
-    # releases the GIL waiting on its subprocess. A lookup that raises is no pause (UNKNOWN),
-    # exactly as a failed serial read was; containment_pause itself already never raises.
+    # releases the GIL waiting on its subprocess. A lookup that fails is NOT a verified "no
+    # pause" — containment_pause raises PauseCheckFailed and the line says the pause check
+    # itself failed, because a dead journal fails every lookup at once and each one counted
+    # as "no trip logged" would read fast while being wrong.
     pauses = {}
+    failed = set()
     if paused is not None and spans:
         def _lookup(item):
             index, span = item
             try:
-                return index, paused(span[2], span[3])
+                return index, paused(span[2], span[3]), False
             except Exception:  # noqa: BLE001 - one bad lookup must not blank the outage list
-                return index, None
+                return index, None, True
         with ThreadPoolExecutor(max_workers=min(len(spans), 8)) as pool:
-            for index, pause in pool.map(_lookup, enumerate(spans)):
+            for index, pause, bad in pool.map(_lookup, enumerate(spans)):
                 pauses[index] = pause
+                if bad:
+                    failed.add(index)
     gaps = []
     for index, (before, after, a, b) in enumerate(spans):
         span_txt = f"{at_short(before['at'])} to {at_short(after['at'])} ({(b - a) / 60:.0f} min)"
@@ -523,6 +528,9 @@ def probe_gaps(seen, paused=None):
         if pause:
             gaps.append((a, f"  NO PROBES {span_txt}: host paused by containment trip "
                             f"{hhmm(pause[0])}Z to {hhmm(pause[1])}Z, UNKNOWN not calm"))
+        elif index in failed:
+            gaps.append((a, f"  NO PROBES {span_txt}: UNKNOWN, not calm "
+                            "(pause check failed: journal unread, silence unexplained AND unchecked)"))
         else:
             gaps.append((a, f"  NO PROBES {span_txt}: UNKNOWN, not calm"))
     return gaps
@@ -579,19 +587,31 @@ def _pause_store():
         pass
 
 
+class PauseCheckFailed(RuntimeError):
+    """The journal did not answer a containment-pause check.
+
+    A failed read is not a verified "no pause": callers must count it as
+    unchecked and say so, never as an unexplained silence. The correlated
+    case matters — a dead journal fails every lookup at once, and a pane
+    that renders fast while counting each failure as "no trip logged" has
+    traded a slow alarm for a confident wrong answer.
+    """
+
+
 def containment_pause(a, b):
     """(start, end) epochs of the containment skips of the network producers inside [a, b], or None.
 
     Read from the journal, where systemd logs each producer skipped by its unmet condition check,
-    not from the trip file (the trip file can be gone by the time the gap is drawn). A failed or
-    timed-out read is None, so the gap stays plain UNKNOWN rather than being explained away.
+    not from the trip file (the trip file can be gone by the time the gap is drawn). A successful
+    read that finds no skip is None — a verified verdict, cached and persisted. A failed or
+    timed-out read raises PauseCheckFailed instead: it is never cached, never persisted, and the
+    caller surfaces the gap as unchecked rather than explained away.
     """
     key = (int(a), int(b))
     _pause_load()
     if key in _pause_cache:
         return _pause_cache[key]
     found = None
-    verified = False
     try:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(a - 60))
         until = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(b + 60))
@@ -601,22 +621,23 @@ def containment_pause(a, b):
         run = subprocess.run(["nice", "-n", "10", "journalctl", "-t", "systemd", "--grep", relevant,
                               "--since", since, "--until", until, "--no-pager", "-o", "short-iso"],
                              capture_output=True, text=True, errors="replace", timeout=8)
-        if run.returncode == 0:
-            verified = True
-            for line in run.stdout.splitlines():
-                if CONTAINMENT_SKIP not in line or NETWORK_UNIT_PREFIX not in line:
-                    continue
-                stamp = nb.utc_epoch(line[:25].replace("+00:00", "Z")) if len(line) > 25 else None
-                if stamp is None or not (a <= stamp <= b):
-                    continue
-                found = (stamp, stamp) if found is None else (found[0], stamp)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        found = None
-    # Only a verdict the journal actually answered is persisted: a failed read
-    # returns None for this draw but must not pin UNKNOWN for every later copy.
+        if run.returncode != 0:
+            raise PauseCheckFailed(f"journalctl rc={run.returncode}")
+        for line in run.stdout.splitlines():
+            if CONTAINMENT_SKIP not in line or NETWORK_UNIT_PREFIX not in line:
+                continue
+            stamp = nb.utc_epoch(line[:25].replace("+00:00", "Z")) if len(line) > 25 else None
+            if stamp is None or not (a <= stamp <= b):
+                continue
+            found = (stamp, stamp) if found is None else (found[0], stamp)
+    except PauseCheckFailed:
+        raise
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise PauseCheckFailed(str(exc)) from exc
+    # Only a verdict the journal actually answered reaches here: cache and persist it.
+    # A failed read raised above, so it can neither pin UNKNOWN nor be pinned by later copies.
     _pause_cache[key] = found
-    if verified:
-        _pause_store()
+    _pause_store()
     return found
 
 
