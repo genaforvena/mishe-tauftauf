@@ -509,44 +509,51 @@ floor, where motion is unmeasurable by construction: the pane line gains
 `dim, motion unmeasurable` and the svg footer gains
 `dim: motion unmeasurable at this luma` beside the number, so a low activity
 value there reads as a floor reading, not as a still room. The room's state,
-bar and number are unchanged. A `historical` room prints `not current` in the
-footer. Any parenthesis after it
-names the room's current camera state, not a past gap: when the room's newest
+bar and number are unchanged.
+
+A `historical` room prints `not current` in the footer. Any parenthesis after
+it names the room's current camera state, not a past gap: when the room's newest
 frame is inside the 30-minute freshness window the footer and the room's reason
-say `camera frame recent, newest N min old, but no usable activity bucket`, and a
-retained unknown interval is named `camera unreachable or blind` only when the
-room has no recent frame. An UNKNOWN room's reason carries the same cause, though
-its footer line only says `activity UNKNOWN`. So `historical`
-means "no recent usable camera data", never "the room is empty". A healthy
-camera can read an 18-minute-old bucket at a draw just before the next bucket
-completes — bucket cadence, not a camera failure. The shared `camera frame` line
-reports the producer's shared frame timestamp, and the renderer labels it
-`one room only`; it is not room-specific camera health and must not be read as
-evidence for both rooms. When the producer supplies per-room stamps, their ages
-ride on that same shared line as `last usable: living-room 50 s, bedroom 3 h`
-(only stamped rooms are listed; a supplied but undated or malformed room stamp
-reads `UNKNOWN` there); without any room stamps the line reads `one room only;
-see activity below`. The shared line reads `camera frame UNKNOWN` when its own
-timestamp is absent or invalid. These frame
-ages are separate from per-room activity freshness and the 30-minute render
-staleness above. In each person's evidence phrase, `camera busiest room` cites
-the room with the highest current activity and the age of its newest usable
-bucket; it is camera evidence only and never raises that person's confidence. A
-tolerated timestamp up to one minute in the future is described as
-`less than 1 min in future`, not as a negative age. The `phone Redmi10` bar is
-not a reliability score: it measures only the newest collector row's age, so a
-phone that reported seconds ago reads a full bar however often it was silent
-before. The `phone history` line counts each transition from a `current` row to
-an `unavailable` row between consecutive collector samples in the trailing seven
-days, then gives the current share of those samples, not elapsed time. For
-example,
+say `camera frame recent, newest N min old, but no usable activity bucket`, and
+a retained unknown interval is named `camera unreachable or blind` only when
+the room has no recent frame. An UNKNOWN room's reason carries the same cause,
+though its footer line only says `activity UNKNOWN`. So `historical` means
+"no recent usable camera data", never "the room is empty".
+
+A healthy camera can read an 18-minute-old bucket at a draw just before the
+next bucket completes — bucket cadence, not a camera failure.
+
+The shared `camera frame` line reports the producer's shared frame timestamp,
+and the renderer labels it `one room only`; it is not room-specific camera
+health and must not be read as evidence for both rooms. When the producer
+supplies per-room stamps, their ages ride on that same shared line as
+`last usable: living-room 50 s, bedroom 3 h` (only stamped rooms are listed; a
+supplied but undated or malformed room stamp reads `UNKNOWN` there); without
+any room stamps the line reads `one room only; see activity below`. The shared
+line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
+These frame ages are separate from per-room activity freshness and the
+30-minute render staleness above.
+
+In each person's evidence phrase, `camera busiest room` cites the room with the
+highest current activity and the age of its newest usable bucket; it is camera
+evidence only and never raises that person's confidence. A tolerated timestamp
+up to one minute in the future is described as `less than 1 min in future`, not
+as a negative age.
+
+The `phone Redmi10` bar is not a reliability score: it measures only the newest
+collector row's age, so a phone that reported seconds ago reads a full bar
+however often it was silent before. The `phone history` line counts each
+transition from a `current` row to an `unavailable` row between consecutive
+collector samples in the trailing seven days, then gives the current share of
+those samples, not elapsed time. For example,
 `phone history: Redmi10 current-to-unavailable 6 times in 7d; current 18% of 4506 samples`.
 Collector rows are samples, not continuous phone uptime; with no usable history
-the line says `phone history UNKNOWN` instead of claiming a quiet zero. Under
-the `PHONES` heading, each phone gets at most one physical `signal` line: its
-fragments — a silent body app, an ok-but-note, or a non-ok reason — are joined
-with `; ` onto that one line and capped to fit the pane width, so a silent body
-app beside an ok sampler reads as one line (for example
+the line says `phone history UNKNOWN` instead of claiming a quiet zero.
+
+Under the `PHONES` heading, each phone gets at most one physical `signal` line:
+its fragments — a silent body app, an ok-but-note, or a non-ok reason — are
+joined with `; ` onto that one line and capped to fit the pane width, so a
+silent body app beside an ok sampler reads as one line (for example
 `signal <phone> body app silent: <reason>; ok, but <note>`); when the ok-note
 already embeds that same body-app reason (the Note3 producer's "sampler fresh,
 but <reason>; the raw light above comes from the sampler only"), the repeat is
@@ -555,87 +562,110 @@ above comes from the sampler only"), so the line names the reason once and the
 fit cap cuts at a word boundary instead of mid-word; a note whose embedded
 reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone
-that is not current gives the reason from the
-household-phones signal detail (for example the Redmi10 row age against its
-limit, and since commit ffeb860f the UTC time the phone last sent a row, such
-as `last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok prints no
-line unless its detail carries a note, in which case its fragment reads
+that is not current gives the reason from the household-phones signal detail
+(for example the Redmi10 row age against its limit, and since commit ffeb860f
+the UTC time the phone last sent a row, such as
+`last sent a row at 09:47:48Z (7.8 h ago)`); a phone that is ok prints no line
+unless its detail carries a note, in which case its fragment reads
 `ok, but <note>` (the Redmi10 case: fresh lux and battery while the Wi-Fi RSSI
 is not current, so the ok is not presence evidence and the note says so; the
 GREEN verdict itself is unchanged), a body with no entry in the detail prints
 `signal <body> UNKNOWN (no entry in detail)`, and a missing or unreadable
 detail prints a `signal` line naming
 `household-phones detail: UNKNOWN (no readable detail)` (or
-`(malformed detail)`), never ok. The `night prior 21-05Z` line checks the
-assumed local-night window against measured living-room daylight and activity:
-it says `contains the darkest and quietest hour` only when both of those hours
-fall inside the window (the living-room curve's darkest hour is usually 03Z, not
-21Z, so judging the first hour alone would call a sound window wrong). It prints
-the window's mean luma and activity, and `unvalidated` with the hours that fall
-outside the window when they do not; it names `scored N of M window hours` when a
-curve is thin, and stays `timing UNKNOWN` when a
-curve is missing or older than 30 minutes, or the renderer publishes a different
-window. The legend's person lines date the last label instead of counting its
-hours, for example
+`(malformed detail)`), never ok.
+
+The `night prior 21-05Z` line checks the assumed local-night window against
+measured living-room daylight and activity: it says
+`contains the darkest and quietest hour` only when both of those hours fall
+inside the window (the living-room curve's darkest hour is usually 03Z, not
+21Z, so judging the first hour alone would call a sound window wrong). It
+prints the window's mean luma and activity, and `unvalidated` with the hours
+that fall outside the window when they do not; it names
+`scored N of M window hours` when a curve is thin, and stays `timing UNKNOWN`
+when a curve is missing or older than 30 minutes, or the renderer publishes a
+different window.
+
+The legend's person lines date the last label instead of counting its hours,
+for example
 `? Ilya: UNKNOWN, last known bedroom (label on 2026-11-11, 8.7d ago)`: the date
 comes from the label's own timestamp when it is a valid ISO date, a missing or
 malformed timestamp falls back to `h old` rather than claiming a day it cannot
-be in another room. A guess whose renderer evidence names the hand-set prior
-(`hand-set prior` in the marker's guess evidence, the witness `room_prior`
-returns for every withheld, rejected or stale learned value) reads
+be in another room.
+
+A guess whose renderer evidence names the hand-set prior (`hand-set prior` in
+the marker's guess evidence, the witness `room_prior` returns for every
+withheld, rejected or stale learned value) reads
 `guess bedroom (40% hand-set, unvalidated)` instead of the plain
 `(40% unvalidated)`, so the legend names that provenance even when the
 `learned night prior` / `learned Brier` lines fall in the pane cut; a learned
 value in use, absent or malformed evidence keeps the plain form, never
-claiming hand-set without that witness, and a line that would exceed the
-pane width shortens to `(40% hand-set)` rather than wrapping. A last label in a room the floorplan does not draw is named
-with `(not drawn on this map)` and gets no sprite, so a recorded place is never
-reported as `no place recorded`. The `rssi` line is one Wi-Fi feature, not a
-room claim: its `nearest` or `tie between` wording only names the closest
-labelled room in dBm, and when every label reads the same dBm the line appends
+claiming hand-set without that witness, and a line that would exceed the pane
+width shortens to `(40% hand-set)` rather than wrapping.
+
+A last label in a room the floorplan does not draw is named with
+`(not drawn on this map)` and gets no sprite, so a recorded place is never
+reported as `no place recorded`.
+
+The `rssi` line is one Wi-Fi feature, not a room claim: its `nearest` or
+`tie between` wording only names the closest labelled room in dBm, and when
+every label reads the same dBm the line appends
 `(all 3 labels -60 dBm, no room spread)`, because equal values cannot rank
 rooms. The leave-one-out count against the majority baseline is what says
 whether the feature places anyone at all; a missing phone table or stale live
 vector reads `rssi UNKNOWN`, never a guess.
-The tile map also carries a `latest bedroom camera attempt` line, kept separate from the
-per-room `last usable` ages on the shared `camera frame` line: those ages say when the last usable picture arrived,
-the attempt line says how the newest capture attempt ended. It reads only a bounded 256 KiB
-tail of the derived `signatures.jsonl` status log — never frame grids or camera content —
-so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess. Within the
-900-second freshness window it prints the attempt's age and result: `image captured` for a
-success, `dark frame (not a usable image)` for a frame that was captured but is near-black
-and flat (the producer still records it `ok` until the run is long enough to be declared
-blind, so calling it a capture would contradict the supply line and the last-usable age),
-`frame marked blind` for a blind frame, or `UNKNOWN` with a sanitized reason such
-as `Mac connection unavailable` for a failure; raw log text like addresses or paths never
-reaches the pane. A dark frame names its run age and `last usable image` exactly as a blind
-one does. The retained failure row names the stage and the exit (or timeout), with
-the host address where the stage reached it (`scp exited 255 to ilya@192.168.8.214` at
-upload, but a bare `ssh exited 255` when the capture command never connected): the attempt
-line reads that host address for its Wi-Fi/ARP clause, so the host stays while the full
-scp command — pin path included — never enters the reason.
-For `Mac connection unavailable`, a fresh successful router client list (at most 15
-minutes old) adds whether the target host is still listed on Wi-Fi or is absent.
-When it is still listed, the line also reads the local neighbour table for the attempt's own
-address and says which it is: `answered a network probe (it is reachable, so why the capture
-fails is UNKNOWN)` when the entry is REACHABLE/STALE/DELAY/PROBE, `did not answer a network
-probe (asleep, off or off the network all fit)` when it is FAILED/INCOMPLETE, and otherwise
-`that listing does not prove it answers` for an absent or unsettled entry. The listing is
-the router's view of the host's Wi-Fi association, not a reachability test: measured
-2026-12-11, the Mac stayed listed in every fresh router read while every capture attempt
-failed and ping/ssh to its address got no ARP answer. This clue appears only when the attempt
-address resolves to a host name and the router sample is current and readable. A missing,
-stale or failed router sample, a malformed router row, or an unresolved address adds no Wi-Fi
-claim. A failed attempt also names `last usable image <age> ago` from the newest bedroom
-`ok`, non-`dark_flat` row in that same tail, so the outage length is readable on the attempt line itself;
-when that row is absent or unreadable the clause is omitted, never guessed. A blind attempt
-names the same clause (`frame marked blind for <age>; last usable image …`): a `dark_flat` frame inside
-the run that later confirms blind was never a usable image, so it cannot reset that age. When the
-blind run or the last usable row sits older than the bounded tail the attempt line reads, the age
-carries a `>` prefix: it is a lower bound measured from the tail's oldest row, never a shrunk exact
-age. An attempt
-older than 900 seconds reads `UNKNOWN` with the last result named in parentheses,
-because an old success is not a current observation.
+
+The tile map also carries a `latest bedroom camera attempt` line, kept separate
+from the per-room `last usable` ages on the shared `camera frame` line: those
+ages say when the last usable picture arrived, the attempt line says how the
+newest capture attempt ended. It reads only a bounded 256 KiB tail of the
+derived `signatures.jsonl` status log — never frame grids or camera content —
+so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess.
+Within the 900-second freshness window it prints the attempt's age and result:
+`image captured` for a success, `dark frame (not a usable image)` for a frame
+that was captured but is near-black and flat (the producer still records it
+`ok` until the run is long enough to be declared blind, so calling it a capture
+would contradict the supply line and the last-usable age), `frame marked blind`
+for a blind frame, or `UNKNOWN` with a sanitized reason such as
+`Mac connection unavailable` for a failure; raw log text like addresses or
+paths never reaches the pane.
+
+A dark frame names its run age and `last usable image` exactly as a blind one
+does. The retained failure row names the stage and the exit (or timeout), with
+the host address where the stage reached it (`scp exited 255 to
+ilya@192.168.8.214` at upload, but a bare `ssh exited 255` when the capture
+command never connected): the attempt line reads that host address for its
+Wi-Fi/ARP clause, so the host stays while the full scp command — pin path
+included — never enters the reason.
+
+For `Mac connection unavailable`, a fresh successful router client list (at
+most 15 minutes old) adds whether the target host is still listed on Wi-Fi or
+is absent. When it is still listed, the line also reads the local neighbour
+table for the attempt's own address and says which it is: `answered a network
+probe (it is reachable, so why the capture fails is UNKNOWN)` when the entry is
+REACHABLE/STALE/DELAY/PROBE, `did not answer a network probe (asleep, off or
+off the network all fit)` when it is FAILED/INCOMPLETE, and otherwise
+`that listing does not prove it answers` for an absent or unsettled entry. The
+listing is the router's view of the host's Wi-Fi association, not a
+reachability test: measured 2026-12-11, the Mac stayed listed in every fresh
+router read while every capture attempt failed and ping/ssh to its address got
+no ARP answer. This clue appears only when the attempt address resolves to a
+host name and the router sample is current and readable. A missing, stale or
+failed router sample, a malformed router row, or an unresolved address adds no
+Wi-Fi claim.
+
+A failed attempt also names `last usable image <age> ago` from the newest
+bedroom `ok`, non-`dark_flat` row in that same tail, so the outage length is
+readable on the attempt line itself; when that row is absent or unreadable the
+clause is omitted, never guessed. A blind attempt names the same clause
+(`frame marked blind for <age>; last usable image …`): a `dark_flat` frame
+inside the run that later confirms blind was never a usable image, so it cannot
+reset that age. When the blind run or the last usable row sits older than the
+bounded tail the attempt line reads, the age carries a `>` prefix: it is a
+lower bound measured from the tail's oldest row, never a shrunk exact age.
+
+An attempt older than 900 seconds reads `UNKNOWN` with the last result named
+in parentheses, because an old success is not a current observation.
 
 The `camera supply 7d` line answers a different question from both of those: what share of each
 room's recorded capture attempts produced a usable frame over the trailing week. It reads the
