@@ -122,10 +122,18 @@ def room_of(value):
 
 
 def newest_labels():
-    """Per person: (newest label of any kind, newest label that names a room)."""
+    """Per person: (newest label of any kind, newest label that names a room).
+
+    labels.tsv holds optional human labels; a plant without it renders every person
+    UNKNOWN instead of failing.
+    """
     any_ = {p: None for p in PEOPLE}
     room = {p: None for p in PEOPLE}
-    with open(LABELS, encoding="utf-8") as fh:
+    try:
+        fh = open(LABELS, encoding="utf-8")
+    except FileNotFoundError:
+        return any_, room
+    with fh:
         for line in fh:
             m = TS.match(line)
             if not m:

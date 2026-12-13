@@ -387,6 +387,15 @@ def test_saved_twin_keeps_unknown_status_lines_when_sources_are_missing(tmp_path
     assert "night prior 21-05Z: timing UNKNOWN" in twin
     assert "audio livingroom UNKNOWN (no audio log)" in twin
 
+def test_missing_labels_file_renders_with_every_person_unknown(tmp_path):
+    # labels.tsv is optional human input: a plant without it must still render a map
+    site = _site(tmp_path, _activity({}))
+    (site / "spatial/work/household/labels.tsv").unlink()
+    state, _ = _render(site)
+    assert all(row["room"] is None and row["confidence"] == "UNKNOWN"
+               and row["why"] == "no label ever recorded" for row in state["markers"].values())
+
+
 
 
 def test_rssi_fresh_live_without_labels_is_unknown_not_a_tie(tmp_path):
