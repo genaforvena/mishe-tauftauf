@@ -239,6 +239,21 @@ def test_steady_pass_shapes_a_slow_burst_without_hiding_the_spikes(monkeypatch, 
     assert "iMac-Rozalia 172 ms burst avg, 1 ms avg when spaced out (spaced out up to 419 ms)" in line
     assert "ms burst avg, steady pass" not in line  # the spaced pass answered: never named UNKNOWN
 
+def test_spaced_loss_is_named_when_it_differs_from_burst_loss(monkeypatch, tmp_path):
+    """Live 2026-12-13: the burst lost 0% while the spaced pass lost 7%; a bare
+    "0% loss" hid the drops. Both passes are named when their losses differ."""
+    now = 10_000.0
+    point_at(monkeypatch, tmp_path, [
+        {"ts": now - 60, "devices": {"iMac-Rozalia": {
+            "ok": True, "avg_ms": 38.5, "loss_pct": 0.0,
+            "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+            "steady_loss_pct": 6.98, "steady_avg_ms": 26.2, "steady_max_ms": 424.0,
+        }}},
+    ])
+    line = view.devices_line(now=now)
+    assert "0% loss burst, 7% loss spaced out" in line
+    assert ", 0% loss;" not in line  # the bare burst-only form would hide the spaced drops
+
 
 def test_missing_steady_pass_is_named_unknown_not_a_pass(monkeypatch, tmp_path):
     """A dead or stopped steady pass is UNKNOWN, never a fast average."""
