@@ -409,6 +409,46 @@ def scan_target(command: str) -> str | None:
     return " ".join(positional[1:]) if len(positional) >= 2 else None
 
 
+SCAN_MEASURE_S = 1.0
+
+
+def scan_breadth(proc: str, pid: int, target: str) -> str | None:
+    """``N files M MiB`` under the first searched path, or None when nothing is there to measure.
+
+    A unit name plus a path still does not say the size of the work: on 2026-12-13
+    a pub wake's ``grep -rn --include=... -e PATTERN -- .`` read 1.2 GB from a
+    16 GiB site home, and the retained row could not be told apart from a
+    one-megabyte scan. The measure is bounded (SCAN_MEASURE_S) and marked
+    ``so far`` when it stops at that bound, so a truncated reading never passes
+    for the whole tree. A relative target resolves against the scanner's cwd, as
+    in ``scan_is_site_home``; an unreadable cwd or a non-directory target is None.
+    """
+    first = target.split(" ")[0]
+    if os.path.isabs(first):
+        path = first
+    else:
+        try:
+            path = os.path.join(os.readlink(os.path.join(proc, str(pid), "cwd")), first)
+        except OSError:
+            return None
+    path = os.path.normpath(path)
+    if not os.path.isdir(path):
+        return None
+    deadline = time.monotonic() + SCAN_MEASURE_S
+    files = 0
+    size = 0
+    for root, _, names in os.walk(path):
+        for name in names:
+            try:
+                size += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                continue
+            files += 1
+        if time.monotonic() > deadline:
+            return f"{files} files {size / 2**20:.1f} MiB so far"
+    return f"{files} files {size / 2**20:.1f} MiB"
+
+
 def site_home() -> str | None:
     """The absolute site home named by the environment, or None.
 
@@ -499,7 +539,9 @@ def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
     unit name alone could not tell that scan from ordinary wake I/O). A scan
     inside the site home reads ``[site-home scan: path]`` instead: that is the
     one the search rule forbids, and the path alone did not say it (2026-12-13,
-    a 36 GB site home scanned through rtk).
+    a 36 GB site home scanned through rtk). The tag ends with the bounded
+    breadth of the searched tree (``N files M MiB``, ``so far`` when the measure
+    hit its bound) so a few-megabyte scan and a whole-site-home scan read apart.
     """
 
     parts = []
@@ -510,7 +552,8 @@ def io_holders(proc: str, before: dict, after: dict, limit: int = 3) -> str:
         label = f"{unit} {total / 1048576:.0f} MB"
         if scan >= 1048576 and target:
             kind = "site-home scan" if scan_is_site_home(proc, pid, target) else "grep-scan"
-            label += f" [{kind}: {target}]"
+            breadth = scan_breadth(proc, pid, target)
+            label += f" [{kind}: {target}" + (f", {breadth}]" if breadth else "]")
         parts.append(label)
     return "io " + ", ".join(parts) if parts else ""
 

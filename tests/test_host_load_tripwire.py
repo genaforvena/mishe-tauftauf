@@ -547,6 +547,8 @@ def test_io_holders_names_a_site_home_scan_as_such(tmp_path, monkeypatch):
     # directory the search rule forbids, so the tag must.
     home = tmp_path / "site"
     home.mkdir()
+    (home / "wakes").mkdir()
+    (home / "wakes" / "a.json").write_text("x" * 2048)
     (tmp_path / "proc").mkdir()
     monkeypatch.setenv("MISHE_SEED_HOME", str(home))
     argv = ["grep", "-rln", "engine-routing", "--include=*.json", str(home)]
@@ -556,7 +558,31 @@ def test_io_holders_names_a_site_home_scan_as_such(tmp_path, monkeypatch):
     fake_pid(tmp_path / "proc", 10, 200 << 20, start=50, command="grep", argv=argv,
              cgroup="/mishe.slice/mishe-wake@steward.service")
     assert tw.io_holders(str(tmp_path / "proc"), before, tw.process_io(str(tmp_path / "proc"))) == (
-        f"io mishe-wake@steward.service 200 MB [site-home scan: {home}]")
+        f"io mishe-wake@steward.service 200 MB [site-home scan: {home}, 1 files 0.0 MiB]")
+
+
+def test_scan_breadth_is_bounded_and_says_so(tmp_path, monkeypatch):
+    # A whole-site-home measure must never spend the tripwire's own run on the
+    # tree it is judging: past the bound the reading is marked `so far`, never
+    # passed off as the complete tree.
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    for i in range(5):
+        (tree / f"{i}.json").write_text("x")
+    clock = iter([0.0] + [0.2] * 3 + [2.0] * 10)
+    monkeypatch.setattr(tw.time, "monotonic", lambda: next(clock))
+    assert tw.scan_breadth(str(tmp_path), 10, str(tree)) == "5 files 0.0 MiB"
+    clock = iter([0.0, 2.0] + [2.0] * 10)
+    monkeypatch.setattr(tw.time, "monotonic", lambda: next(clock))
+    assert tw.scan_breadth(str(tmp_path), 10, str(tree)).endswith("MiB so far")
+
+
+def test_scan_breadth_is_none_for_an_unmeasurable_target(tmp_path):
+    fake_pid(tmp_path, 10, 0, start=50)
+    assert tw.scan_breadth(str(tmp_path), 10, "missing/") is None
+    (tmp_path / "a-file").write_text("x")
+    assert tw.scan_breadth(str(tmp_path), 10, str(tmp_path / "a-file")) is None
+    assert tw.scan_breadth(str(tmp_path), 99, ".") is None
 
 
 def test_io_holders_keeps_plain_grep_scan_for_a_scan_outside_the_site_home(tmp_path, monkeypatch):
