@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import select
+import shutil
 import statistics
 import subprocess
 import sys
@@ -3458,10 +3459,17 @@ def draw():
     out.append("")
     out.append("  note: pings to public addresses are not used: the router answers them itself,")
     out.append("  so they look fast even when the internet is down. Internet checks are secure page loads.")
-    return "\n".join(_fit_pane(out))
+    size = shutil.get_terminal_size()
+    # The printed frame ends with a newline, so leave one row for it. Floors
+    # keep a degenerate inherited size from hiding the verdict; ceilings
+    # keep the assumed large pane unchanged. The live plants pane is 80x24,
+    # so the 41-row default scrolled the header and verdict off the top.
+    max_rows = min(PANE_ROWS, max(8, size.lines - 1))
+    max_cols = min(PANE_COLS, max(40, size.columns))
+    return "\n".join(_fit_pane(out, max_rows=max_rows, max_cols=max_cols))
 
 
-PANE_ROWS, PANE_COLS = 41, 192  # the live outer pane (192x42); keep the HOME INTERNET verdict in view
+PANE_ROWS, PANE_COLS = 41, 192  # defaults for a large pane; draw() fits the actual terminal
 
 
 # DEVICE PING is cut last: _fit_pane truncates it to one short row (the trend
@@ -3626,7 +3634,9 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # verdict) and the last rows (EXIT NODE, the closing note) stay.
     while rows_left() > max_rows and len(groups) > 4:
         i = next((i for i in range(len(groups) - 2, 1, -1)
-                  if groups[i][0].strip() and not groups[i][0].startswith("  EXIT NODE")),
+                  if groups[i][0].strip()
+                  and not groups[i][0].startswith("  EXIT NODE")
+                  and not groups[i][0].startswith("  note: ")),
                  None)
         if i is None:
             break

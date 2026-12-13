@@ -205,6 +205,8 @@ def test_live_wifi_listing_resumes_after_router_self_limit(tmp_path, monkeypatch
 
 
 def test_wifi_line_fits_one_pane_row_even_with_a_long_device_name(monkeypatch):
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((192, 42)))
     # The note beside the line grew a threshold legend once and wrapped the WI-FI row, pushing the
     # frame's title off the pane. Keep the whole row inside the pane's 172 columns.
     long_text = ("6 clients (2.4 GHz 5; 5 GHz 1), weakest A-Very-Long-Household-Device-Name "
@@ -216,6 +218,8 @@ def test_wifi_line_fits_one_pane_row_even_with_a_long_device_name(monkeypatch):
 
 
 def test_wifi_rows_fit_the_pane_when_several_devices_are_weak(monkeypatch):
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((192, 42)))
     # Naming every weak client makes the listing much longer than the old single-minimum wording.
     # All of it must stay on the pane: a wrapped row pushes the frame's title and code header away.
     long_text = ("7 clients (2.4 GHz 5; 5 GHz 2), weak devices: "
@@ -2113,6 +2117,21 @@ def test_draw_fits_the_pane_and_keeps_the_verdict(monkeypatch):
     assert any("HOME INTERNET:" in l for l in drawn), drawn
     assert drawn[0].startswith("MISHE NETWORK"), drawn
     assert any("cut to fit the pane" in l for l in drawn), drawn
+
+
+def test_draw_fits_a_small_actual_pane(monkeypatch):
+    # Live 2026-12-13 03:12Z: the plants pane is 80x24, but draw fitted
+    # 192x41, so the header and HOME INTERNET verdict scrolled off the top.
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((80, 24)))
+    monkeypatch.setattr(view, "wifi_line", lambda: "6 clients; read 1 s ago")
+    monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
+    drawn = view.draw().splitlines()
+    assert len(drawn) <= 23, drawn
+    assert all(len(l) <= 80 for l in drawn), [len(l) for l in drawn]
+    assert drawn[0].startswith("MISHE NETWORK"), drawn
+    assert any("HOME INTERNET:" in l for l in drawn), drawn
+    assert any(l.startswith("  note: pings to public addresses") for l in drawn), drawn
 
 
 def test_fit_pane_wraps_and_names_the_cut():
