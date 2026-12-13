@@ -353,6 +353,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   a plant that ran between cap rows ago and now. A plant absent from the aggregate has an
   UNKNOWN age, never an implied idle. A failed read is recorded as `error` (and
   `last_seen_error` for the age read), never as an idle plant with zero use.
+  `tools/fleet_view.py` renders that failure instead of an idle zero: a
+  present `last_seen_error` appends `last_seen UNKNOWN (<error>, cut to 80
+  characters)` to the usage line, and a sibling with zero in-window tokens
+  but a fresh `last_seen_at` is listed with `last run <age>` rather than hidden.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
   a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest

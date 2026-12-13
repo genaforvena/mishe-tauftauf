@@ -167,9 +167,11 @@ refuses a request over its own 1,048,576-character turn limit, which the byte
 bound does not imply (a request under the byte bound can still exceed the turn
 limit). For that second ceiling the fallback first shrinks optional context
 instead of refusing: it drops context modules (least-recent first), then the
-described-path entries (unchanged files supplied only for traceability, with an
-empty diff), naming each in `omitted_over_limit` and marking the request
-incomplete. Changed-file diffs, test output and recovery evidence are never
+described-path entries (unchanged files supplied only for traceability: an
+empty diff and unchanged modes), naming each in `omitted_over_limit` and
+marking the request incomplete. A mode-only change also has an empty diff,
+but its differing modes are mandatory evidence, so the drop keeps it.
+Changed-file diffs, test output and recovery evidence are never
 dropped; if the request still exceeds the limit with nothing optional left, the
 fallback names the ceiling and re-raises the Claude failure before the call. An
 unknown Codex result also keeps the record `review_pending` and re-raises the

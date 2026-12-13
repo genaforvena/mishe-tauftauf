@@ -394,6 +394,11 @@ the process exits 1 with a traceback and prints no result. A missing `--probe-re
 is an argument error from argparse. Malformed stdin is an uncaught exception, also with
 no result. Errors raised inside the review (OS, subprocess, schema or value errors)
 are caught and printed as an unknown result, which is never a clear.
+  A nonzero CLI exit names the last line of stderr or stdout, and an
+  `error`/`turn.failed` event names the provider's refusal text (read at the
+  `codex_text.error_message` boundary), so a spent window — measured
+  2026-12-13 as a `turn.failed` carrying "You've hit your usage limit … try
+  again at 5:15 AM" — reads as that refusal rather than a bare exit code.
 
 This adapter is a bounded classification invocation in an isolated temporary
 directory, not a repository-editing session. It requests the read-only OS sandbox,

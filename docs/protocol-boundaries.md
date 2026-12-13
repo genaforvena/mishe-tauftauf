@@ -303,7 +303,10 @@ router consumes:
   TimeoutStartSec mid-`load_routes`) or when an abandoned `.routes.json.*.tmp`
   sibling names an in-place rewrite that a cut wake left behind.
 - `codex_text.py` — the codex CLI's session rollouts under `~/.codex/sessions`
-  (rate_limits readings) and the JSONL event stream of a `codex exec` run.
+  (rate_limits readings) and the JSONL event stream of a `codex exec` run;
+  `error_message` reads the refusal text of an `error`/`turn.failed` event
+  (top-level `error.message`, or a top-level `message`) so a spent usage
+  window is named at the boundary instead of read as a generic CLI failure.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
   (five-hour and seven-day windows, percentage used and reset times). The
   optional five-hour elapsed annotation accepts minute, hour, or hour-and-minute
