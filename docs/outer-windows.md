@@ -988,54 +988,56 @@ room: `rooms.<key>` holds one room's prior and its own night gate in
 `rooms.<key>.night_gate`, and `room_hours.<key>` the availability counts behind that gate,
 so a blocked camera in one room cannot make another room's gate look thin.
 
-The `learned night prior (bedroom)` line reads the bedroom gate — the room whose night prior the
-renderer scores — and separates the best per-hour cell from that room's night aggregate:
-`best 20h/20 20d/20` is that one hour's held-out counts, while `night 63h/19d (need 20d)`
-counts the aggregate across the assumed night. Once the day count is met, the parenthesis
-never names a day gate the night already passed, and instead says which gate still holds it
-back: `(days met, Brier not beaten)` when the aggregate is refused on held-out Brier score,
-`(days met, hour count short)` when it is adopted but has fewer than 20 held-out hours, and
-`(days met)` when both are satisfied. It
-then also names the share of camera-night hours with no usable frame
-(`61% of camera-night hours unavailable`) when `room_hours.<key>` carries the `night` and
-`night_unavailable` counts, because one usable night hour per date satisfies the day count while
-most of the night may go unobserved. Both the renderer's 20-hour/20-day gates and
-the aggregate's adoption state are shown, so a cell that clears a gate cannot make a thin
-aggregate look adopted. Only an adopted aggregate and a night hour with at least 20 held-out
-hours from 20 distinct dates, a numeric `p_active`, and a score that beats the hand-set
-Brier can supply a learned value: a cell without `p_active` clears the counts in the line
-yet still keeps the hand-set prior in `room_prior`, so the line does not count it either.
-A bedroom hour counts as usable only when its `p_active` also exceeds the renderer's 0.4
-hand-set night prior; a value at or below 0.4 cannot raise the maximum over the fallback
-and does not drive a guess. This probability threshold is separate from the held-out Brier
-comparison, which decides whether the cell beats the hand-set rate in validation.
-A daytime bedroom hour is not counted either, and cannot supply the `best` clause: the
-renderer asks for the bedroom prior only in 21-05Z (it reads the living-room prior in
-the same window and keeps the higher), and uses the living-room prior by day, so a
-strong 12Z bedroom cell would otherwise advertise a night guess that never happens.
-All other hours keep the hand-set prior. The counts prevent many repeated hours from a few
-days from looking like broad evidence. When the night aggregate is not adopted, hours that clear
-the hour gates are still counted, but the verdict reads `Nh clear the hour gates, but the aggregate
-is not adopted: none in use`: the renderer keeps the hand-set prior for every night hour of a
-non-adopted gate, so those hours are not in use, and `hand-set only` appears only when no hour
-clears the gates. A gate whose artifact carries no adoption verdict at all is not called
-non-adopted: the line already names it `adoption UNKNOWN`, and the verdict then reads
-`Nh clear the hour gates, but the aggregate's adoption is UNKNOWN: none in use`, since the
-renderer consumes a learned hour only when the gate is adopted.
-A day count short of the 20-day gate can mean weak validation or blocked sensors, and the two read
-the same in the number, so the line names the sensor ceiling when it can: a `camera 19d` clause
-beside the count means the artifact holds fewer camera-available nights than the gate, because an
-independent date only exists where the camera produced at least one usable night hour — a
-blocked camera (the mac's scp failing overnight) caps the gate, and more data alone will not close
-that. `tools/map_priors.py` writes that count per room as the `camera_night_dates` field of
-`room_hours.<key>`, and the line reads the scored room's own count. When the ceiling rides in the
-count clause the `best` clause is dropped rather than letting the line overflow the pane, and the
-clause stays silent when the artifact carries no camera-night count or the day gate is not short.
-Legacy artifacts without the validation marker or day counts, and missing, stale (over 48 h),
-future-dated or malformed artifacts, read `UNKNOWN` or keep the hand-set value, never a zero.
-A cell carrying one of those fields with a non-numeric value is malformed evidence, not a thin
-one: the whole line reads `UNKNOWN (malformed night hour cell)` rather than reporting the other
-hours as if the artifact were sound.
+The `learned night prior (bedroom)` line reports the bedroom gate, the room whose
+night prior the renderer scores at night, and its verdict is the rule a reader
+needs: an hour is in use only when the aggregate gate is adopted, the hour has at
+least 20 held-out hours from 20 distinct dates, a numeric `p_active` above 0.4 and
+a score that beats the hand-set prior. A cell without `p_active` can clear the
+counts and still not count. The 0.4 threshold is the renderer's hand-set night
+prior (`map_render.NIGHT_BEDROOM`): a value at or below it cannot raise the
+maximum over the fallback, and the rule is separate from the held-out Brier
+comparison that decides whether the cell beats the hand-set rate in validation.
+A daytime bedroom hour never counts: the renderer asks for this prior only in
+21-05Z (it reads the living-room prior in the same window and keeps the higher)
+and uses the living-room prior by day. Both the 20-hour/20-day gates and the
+aggregate's adoption state are shown, so a cell that clears a gate cannot make a
+thin aggregate look adopted.
+
+The line prints its clauses in this order:
+
+- the adoption verdict, `adopted`, `not adopted` or `adoption UNKNOWN`, from the
+  room's own night gate;
+- `best Nh/20 Nd/20` for the one night hour with the most held-out hours, then
+  dates: one hour's counts, not the night's;
+- `night Nh/Nd (…)` for the aggregate across the assumed night. Once the day count
+  is met the parenthesis names what still holds it back rather than a gate the
+  night already passed: `days met, Brier not beaten` when the aggregate is refused
+  on held-out Brier, `days met, hour count short` when it is adopted but has fewer
+  than 20 held-out hours, `days met` when both hold. Below the gate it reads
+  `need 20d`, with `, camera Nd` appended when the artifact holds fewer
+  camera-available nights than the gate: an independent date exists only where the
+  camera produced a usable night hour, so a blocked camera caps the gate and more
+  data alone will not close it (`room_hours.<key>.camera_night_dates`, written by
+  `tools/map_priors.py`). The `best` clause is dropped when that ceiling rides
+  here, to stay inside the pane;
+- `, N% of camera-night hours unavailable` inside the same parenthesis when
+  `room_hours.<key>` carries the `night` and `night_unavailable` counts: one usable
+  night hour per date satisfies the day count while most of the night goes
+  unobserved;
+- the verdict: `Nh usable, rest hand-set`, carrying `(level-only)` when the
+  learned Brier does not beat the no-hour night base rate, so the per-hour cells
+  add nothing over one rate; `hand-set only` when no hour is in use; and, when
+  hours clear the hour gates but none is in use, `Nh clear the hour gates, but the
+  aggregate is not adopted: none in use`, `… but none beats the hand-set prior:
+  none in use` for an adopted aggregate, or `… but the aggregate's adoption is
+  UNKNOWN: none in use`. A gate with no adoption verdict is never called `not
+  adopted`.
+
+Legacy artifacts without the validation marker or day counts, and missing, stale
+(over 48 h), future-dated or malformed artifacts, read `UNKNOWN` or keep the
+hand-set value, never a zero. A cell whose field is present but not a number is
+malformed evidence, not thin: the whole line reads `UNKNOWN (malformed night hour
+cell)` rather than reporting the other hours as if the artifact were sound.
 The next line, `learned Brier (bedroom)`, names the accuracy gate the count line cannot fit: it
 prints the artifact's held-out Brier score against the hand-set one, and against the night base
 rate when the artifact carries it (`learned Brier (bedroom):
