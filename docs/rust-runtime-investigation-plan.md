@@ -3190,8 +3190,11 @@ boundaries by UTF-8 lookahead), so `entry` reads only the first line,
 the second and the `[record]`-selected lines instead of materialising
 every line of every body. `read_entry` also parses its five header
 fields in place and reuses one body buffer. A unit test pins the
-iterator to actual CPython `splitlines()` outputs for 17 boundary
-shapes.
+iterator to actual CPython `splitlines()` outputs for 16 boundary
+shapes, and `rust/mishe-records/examples/lines.rs` (`7a84844a2`)
+lets that set be fuzzed against CPython on generated boundary
+combinations — 60,648 cases, 0 mismatches at landing; the fuzz
+driver stays in the rust-plan artifacts, not the repo.
 
 - Paired A/B, same snapshot and input, interleaved, 5 runs each on the
   same binary pair: decisions byte-identical (one output sha256 for all
