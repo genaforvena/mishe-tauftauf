@@ -1024,6 +1024,26 @@ def test_sound_lines_show_listener_state_even_without_a_log(tmp_path, monkeypatc
     assert lines[0].startswith("  LISTENER: UNKNOWN")
     assert "no audio log" in lines[1]
 
+def test_rms_spark_is_on_a_fixed_scale_not_the_loudest_row():
+    # A quiet window must read quiet: the old max-relative scaling drew a
+    # full-height block for any window, however low its levels.
+    def rank(value):
+        return hv.SPARK.index(value)
+
+    quiet = hv.rms_spark([200, 210, 217, 250])
+    gate = hv.rms_spark([300])
+    loud = hv.rms_spark([1200])
+    assert max(rank(c) for c in quiet) < rank(gate) < rank(loud)
+    # Equal levels draw equal heights in different windows (comparable windows).
+    assert hv.rms_spark([500])[0] == hv.rms_spark([500, 900])[0]
+    # One loud sample no longer flattens the rest of the window to a block.
+    mixed = hv.rms_spark([250, 600, 250])
+    assert rank(mixed[1]) > rank(mixed[0])
+    assert hv.rms_spark([1e6]) == hv.SPARK[-1]  # the scale is capped, not stretched
+    # An explicit top keeps the old relative shape for callers that pass one.
+    assert hv.rms_spark([50, 100], top=100) == "▄█"
+    assert hv.rms_spark([]) == ""
+
 
 def test_phones_signal_lines_name_the_stale_phone_and_its_reason(tmp_path, monkeypatch):
     import json

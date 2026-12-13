@@ -56,6 +56,7 @@ STAMP = None
 DRAW_EVERY = 10
 SHADES = " .:-=+*#%@"
 SPARK = "▁▂▃▄▅▆▇█"
+MIC_FULL_SCALE_RMS = 2000  # the living-room mic's top of scale: a 90th-percentile analysed row is ~2262
 MAX_ROWS, MAX_COLS = 41, 170
 
 spec = importlib.util.spec_from_file_location("camsig", Path(__file__).with_name("camera_signature.py"))
@@ -987,11 +988,22 @@ def last_ok_stamp(path, room):
     return None
 
 
-def rms_spark(values):
+def rms_spark(values, top=None):
+    """Level sparkline on a fixed scale, so equal heights mean equal loudness across windows.
+
+    Scaling to the loudest row of the window made every window fill the scale:
+    at 13:57Z on 2026-12-13 the last 40 rows were all dropped at the energy gate
+    (RMS 217 and below) yet the spark drew a full-height block, which reads as a
+    loud room, and two windows could not be compared at all. ``MIC_FULL_SCALE_RMS``
+    is the living-room mic's observed range: dropped rows have a median near 244,
+    analysed rows a median near 1168 and a 90th percentile near 2262, so 2000
+    keeps ordinary speech in the upper half and a quiet room near the floor.
+    An explicit ``top`` keeps the old relative shape for other callers.
+    """
     if not values:
         return ""
-    top = max(max(values), 1.0)
-    return "".join(SPARK[min(7, int(v / top * 7.999))] for v in values)
+    top = max(top or MIC_FULL_SCALE_RMS, 1.0)
+    return "".join(SPARK[min(7, max(0, int(v / top * 7.999)))] for v in values)
 
 
 def audio_listener_line(now):
