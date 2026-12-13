@@ -243,3 +243,51 @@ def test_the_local_usage_copy_is_written_for_the_view(tmp_path, monkeypatch):
     monkeypatch.setattr(fleet_budget, "plant_usage", lambda now, db_path=None, unit_dir=None: usage)
     fleet_budget.publish(repo, main, units, now=NOW)
     assert json.loads((main / "engine" / "plant-usage.json").read_text()) == usage
+
+
+def _colliding_release(sib):
+    """A sibling pin that starts the main plant's wake and next-due units."""
+    release = sib.parent / "release"
+    pkg = release / "src" / "mishe_tauftauf"
+    pkg.mkdir(parents=True)
+    (pkg / "units.py").write_text('MARKER = "# sib-generated: sibling runtime"\n', encoding="utf-8")
+    (pkg / "release_promotion.py").write_text(
+        "args = argparse.Namespace(command='sync', prefix='sib')\n", encoding="utf-8")
+    (pkg / "wake.py").write_text(
+        'cmd = ["systemctl", "--user", "start", "--no-block", f"mishe-wake@{role}.service"]\n',
+        encoding="utf-8")
+    (pkg / "arm.py").write_text(
+        'def timer_base(prefix):\n    return f"mishe-next-due-{tag}"\n', encoding="utf-8")
+    (sib / "runtime").mkdir()
+    (sib / "runtime" / "current").symlink_to(release, target_is_directory=True)
+
+
+def test_a_sibling_pin_that_starts_our_units_is_a_carried_finding(tmp_path):
+    # The mirror is what the sibling's roles need, so it is still written; the pin that
+    # would run its wakes in our slice is named in the copy and in the verdict text.
+    repo, main, units, sib, _ = _world(tmp_path)
+    _colliding_release(sib)
+    result = fleet_budget.publish(repo, main, units, now=NOW)
+    assert result["sib"].startswith("ok; release isolation:") and "starts our mishe-* units" in result["sib"]
+    assert fleet_budget.verdict(result)[0] == 0
+    copy = json.loads((sib / "engine" / "budget.json").read_text())
+    assert "starts our mishe-* units" in copy["fleet"]["release_isolation"]
+
+
+def test_a_clean_sibling_pin_carries_no_finding(tmp_path):
+    repo, main, units, sib, _ = _world(tmp_path)
+    assert fleet_budget.publish(repo, main, units, now=NOW) == {"sib": "ok"}
+    assert "release_isolation" not in json.loads((sib / "engine" / "budget.json").read_text())["fleet"]
+
+
+def test_release_isolation_judges_only_the_listed_plant(tmp_path):
+    # "other" is bound and its pin collides, but fleet.json does not list it: the writer
+    # must not name a neighbour it never mirrors into.
+    repo, main, units, sib, other = _world(tmp_path)
+    _colliding_release(other)
+    registry = {"mishe": {"home": str(main)}, "sib": {"home": str(sib)}, "other": {"home": str(other)}}
+    config = {"plants": ["sib"]}
+    assert fleet_budget.release_isolation_problems(main, registry, config) == {}
+    config = {"plants": ["sib", "other"]}
+    found = fleet_budget.release_isolation_problems(main, registry, config)
+    assert set(found) == {"other"} and "starts our mishe-* units" in found["other"]

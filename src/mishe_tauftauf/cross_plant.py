@@ -74,19 +74,25 @@ def _start_prefixes(tree: ast.Module, *, unit: bool, timer: bool) -> set[str]:
     return found
 
 
-def _siblings(home: Path) -> list[tuple[str, Path]]:
-    """Other plants beside this site home, identified by their own pointer."""
+def _siblings(home: Path, only: str | None = None) -> list[tuple[str, Path]]:
+    """Other plants beside this site home, identified by their own pointer.
+
+    ``only`` keeps one sibling by name, so a caller that already knows which plant it
+    is writing into (the fleet view mirrors a fixed list) judges just that plant
+    instead of every neighbour.
+    """
     try:
         site = home.resolve()
         root = site.parent.parent          # <plant>/<SITE_DIR> -> <host>/<plant> -> <host>
         return sorted((p.name, p) for p in root.iterdir()
-                      if p.is_dir() and p != site.parent
+                      if p.is_dir() and p != site.parent and (only is None or p.name == only)
                       and (p / SITE_DIR / "runtime" / "current").is_symlink())
     except OSError:
         return []
 
 
-def release_problems(home: Path, *, our_prefix: str, our_marker: str) -> list[str]:
+def release_problems(home: Path, *, our_prefix: str, our_marker: str,
+                     only: str | None = None) -> list[str]:
     """Every sibling release whose source would write or start our units.
 
     Returns [] when a sibling cannot be read or does not carry this runtime's
@@ -94,9 +100,10 @@ def release_problems(home: Path, *, our_prefix: str, our_marker: str) -> list[st
     collision-causing facts are judged — the unit prefix used at promotion and
     the names passed to systemd on start. A sibling's duty manifest is its own
     plant policy (fork change 2) and is deliberately out of scope here.
+    ``only`` judges one named sibling, for a caller that mirrors a fixed list.
     """
     problems = []
-    for name, root in _siblings(home):
+    for name, root in _siblings(home, only):
         try:
             release = (root / SITE_DIR / "runtime" / "current").resolve()
         except OSError:

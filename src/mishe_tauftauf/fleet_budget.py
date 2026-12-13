@@ -25,7 +25,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import budget_producer, engine_router, plant_lock, signal_store, stats_boundary, token_usage
+from . import (budget_producer, cross_plant, engine_router, plant_lock, signal_store,
+               stats_boundary, token_usage, units)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -234,6 +235,32 @@ def _mirror_signal(src_home, dst_home, name: str, now: float, value, reason: str
         signal_store.observe(dst_home, name, value, now=now, source=SOURCE, reason=reason)
 
 
+def release_isolation_problems(home, registry: dict, config: dict) -> dict:
+    """{plant: why} for a listed sibling whose pinned release would start this plant's units.
+
+    The budget mirror is how a sibling's roles get their budget evidence, so a sibling
+    pin that starts ``mishe-*`` wake or next-due units is a budget-allocation finding:
+    its wakes and timers would run in this plant's slice.  ``cross_plant`` reads only the
+    sibling's pinned source; each listed, registered sibling is judged alone so an
+    unrelated neighbour is not named.  Carried as a finding, not a write refusal: the
+    mirror is what the sibling needs, and the pinned release is fixed by its promotion.
+    """
+    out = {}
+    prefix = plant_lock.site_prefix(Path(home)) or "mishe"
+    for plant in config.get("plants", []):
+        bound = (registry.get(plant) or {}).get("home")
+        if not bound:
+            continue
+        # A plant's label (its unit prefix) is not its directory name: tgft lives in
+        # finest-tunes/. Judge the directory this plant is actually bound to.
+        root = str(Path(bound).resolve().parent)
+        problems = cross_plant.release_problems(
+            Path(home), our_prefix=prefix, our_marker=units.MARKER, only=Path(root).name)
+        if problems:
+            out[plant] = "; ".join(problems)[:200]
+    return out
+
+
 def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     """Mirror the budget view into every listed sibling.  Returns {plant: "ok" | error text}."""
     now = time.time() if now is None else now
@@ -263,7 +290,9 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     if "budget-free" in config.get("derived", []):
         _mirror_signal(home, home, "budget-free", now, *signals["budget-free"])
     out = {}
-    crossed = isolation_problems(plant_lock.registry(Path(unit_dir)), unit_dir)
+    registry = plant_lock.registry(Path(unit_dir))
+    crossed = isolation_problems(registry, unit_dir)
+    release = release_isolation_problems(home, registry, config)
     for plant, dst in sibling_homes(config, unit_dir, home).items():
         if plant in crossed:
             out[plant] = f"refused: {crossed[plant]}"
@@ -271,18 +300,21 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
         try:
             copy = dict(budget)
             copy["fleet"] = {"from": plant_lock.site_prefix(home) or home.parent.name, "copied_at": now}
+            if plant in release:
+                copy["fleet"]["release_isolation"] = release[plant]
             copy["plant_usage"] = usage
             write_json(dst / "engine" / "budget.json", copy)
             for name, (value, reason, max_age) in signals.items():
                 _mirror_signal(home, dst, name, now, value, reason, max_age)
-            out[plant] = "ok"
+            out[plant] = f"ok; release isolation: {release[plant]}" if plant in release else "ok"
         except (OSError, ValueError) as exc:
             out[plant] = f"{type(exc).__name__}: {exc}"[:200]
     return out
 
 
 def verdict(result: dict) -> tuple[int, str]:
-    bad = {p: r for p, r in result.items() if r != "ok"}
+    # An "ok; ..." entry mirrored fine and carries a finding; only a non-ok result is a failure.
+    bad = {p: r for p, r in result.items() if not r.startswith("ok")}
     if not result:
         return 3, "no sibling plant is bound to a site named in fleet.json"
     if bad:
