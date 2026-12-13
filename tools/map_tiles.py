@@ -41,6 +41,7 @@ MAX_WIDTH = 100       # panes are 192 columns; the map never exceeds this
 STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
 DIM_LUMA = 20.0   # mirrors map_render.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
+DARK_LUMA = 4.0   # mirrors map_priors.DARK_LUMA / household_collector.BLIND_DARK_LUMA: no usable ok frame exists under it
 ASSUMED_NIGHT_UTC = (21, 5)   # mirrors map_render.NIGHT_UTC; a published mismatch fails the check closed
 NIGHT_CURVE_MAX_AGE_S = 1800  # the daylight and activity duties renew their curves about every 10 min
 NIGHT_MIN_SAMPLES = 30        # hours with fewer samples do not carry a median luma
@@ -2418,6 +2419,12 @@ def _camera_supply(site, now, window_s=CAMERA_SUPPLY_WINDOW_S, min_hours=CAMERA_
             un = cam.get("unavailable") if isinstance(cam.get("unavailable"), int) else 0
             blind = cam.get("blind") if isinstance(cam.get("blind"), int) else 0
             dark = cam.get("dark_flat") if isinstance(cam.get("dark_flat"), int) else 0
+            # Rows written before the producer counted dark_flat carry no key:
+            # when every usable ok frame is under DARK_LUMA (luma_max), those
+            # captures were dark pairs, not supply. The explicit count, when
+            # present, already names them.
+            if "dark_flat" not in cam and _num(cam.get("luma_max")) and cam["luma_max"] < DARK_LUMA:
+                dark = max(0, n - un - blind)
             for key in (((room, band),) if band else ((room,))):
                 cap, exp, lost_un, lost_bl, lost_df = out.get(key, (0, 0, 0, 0, 0))
                 out[key] = (cap + max(0, n - un - blind - dark), exp + n,

@@ -54,6 +54,10 @@ MIN_HELDOUT_DAYS = 20
 STALE_HOURS = 48
 HAND_NIGHT = 0.4
 NIGHT_UTC = (21, 5)  # same assumed window as tools/map_render.py
+# household_collector.BLIND_DARK_LUMA: a usable ok frame under this luma does
+# not exist (dark-flat frames are excluded producer-side). Only used to read
+# store rows written before the producer counted dark_flat.
+DARK_LUMA = 4.0
 ROOM_KEYS = {"bedroom": "bedroom", "living room": "living_room"}  # camera room -> priors.json room key
 
 
@@ -119,6 +123,15 @@ def _room_series(rows, camera_room):
         # carried a motion number from dark pairs and counted as observed supply.
         no_image = ((cam.get("unavailable", 0) or 0) + (cam.get("blind", 0) or 0)
                     + (cam.get("dark_flat", 0) or 0))
+        # Rows written before the producer counted dark_flat carry no key, so
+        # the count above reads 0 for exactly the dark hours. Their usable ok
+        # frames are the luma the producer kept: when every one is under
+        # DARK_LUMA there was no usable frame, the same no-image reading the
+        # explicit count gives. Live: 2026-12-12 21Z/22Z are the only two
+        # store hours ever written with luma_max < 4 and neither carries the key.
+        if "dark_flat" not in cam and isinstance(cam.get("luma_max"), (int, float)) \
+                and cam["luma_max"] < DARK_LUMA:
+            no_image = n_frames
         some_frame_ok = n_frames > 0 and no_image < n_frames
         usable = (isinstance(cam.get("motion"), (int, float))
                   and (no_image < n_frames or n_frames == 0))

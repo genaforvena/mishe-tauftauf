@@ -116,6 +116,23 @@ def test_night_supply_counts_dark_flat_only_hours_as_unavailable(tmp_path):
     # The dark_flat hour's motion number is not usable evidence either.
     assert cell["camera_available"] == 12
 
+def test_night_supply_reads_pre_dark_flat_key_hours_from_luma(tmp_path):
+    # Store rows written before the producer counted dark_flat carry no key, so
+    # the explicit count reads 0 for exactly the dark hours. Live 2026-12-12
+    # 21Z/22Z: no dark_flat key, luma_max 0.96/0.67, motion from dark pairs;
+    # both counted observed. A pre-key hour whose every usable frame is under
+    # the producer dark threshold is no-image; one at ordinary night luma is not.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [{"t": _row(0, 21, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 4, "blind": 0,
+                                     "luma_max": 0.96, "motion": 0.00107}}},
+             {"t": _row(0, 22, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 0, "blind": 2,
+                                     "luma_max": 16.0, "motion": 0.00138}}}]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
+    assert cell["night"] == 2 and cell["night_unavailable"] == 1
+    assert cell["camera_available"] == 13
+
 def test_partly_available_hour_keeps_its_motion_reading(tmp_path):
     # One unavailable frame in an hour does not erase the hour: its motion is the
     # mean over the ok-frame pairs, so it is evidence. Only an hour with every

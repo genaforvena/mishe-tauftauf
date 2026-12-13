@@ -1920,6 +1920,22 @@ def test_camera_supply_counts_dark_flat_ok_frames_as_lost_not_captured(tmp_path)
     assert "all 208 lost frames dark/flat" in line
     assert "unavailable" not in line and "blind" not in line.replace("dark/flat", "")
 
+def test_camera_supply_reads_pre_dark_flat_key_rows_from_luma(tmp_path):
+    # Rows written before the producer counted dark_flat carry no key, so the
+    # explicit dark count reads 0 and every capture counted. Live 2026-12-12
+    # 21Z bedroom: luma_max 0.96, no key — supply read the dark pairs captured.
+    # A pre-key row at ordinary luma_max still counts captured.
+    site = _supply_site(tmp_path, 48, bedroom=(10, 0), living=(10, 0))
+    path = tmp_path / "site" / "features" / "house-hourly.jsonl"
+    rows = [json.loads(raw) for raw in path.read_text().splitlines()]
+    for row in rows:
+        row["camera"]["bedroom"]["luma_max"] = 0.96
+        row["camera"]["living room"]["luma_max"] = 16.0
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    line = mt.camera_supply_line(site, NOW)
+    assert "bedroom (day) captured 0 of 260 recorded attempts (0%)" in line
+    assert "all 260 lost frames dark/flat" in line
+
 
 def test_camera_supply_separates_a_night_only_gap(tmp_path):
     site = _supply_site(tmp_path, 48, bedroom=(10, 1), living=(10, 0),
