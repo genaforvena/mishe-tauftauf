@@ -244,8 +244,11 @@ boot-guard hold survive both and resume only through `hold off`.
   `dir=root`. A `vartmp-fs-stall` RED therefore covers the guard's fsync path
   without mixing it into root-drive measurements; it remains RED for 24 h after
   a >=5 s sample and UNKNOWN when its samples are missing or stale.
-- **Root-fs band:** `checks/root-fs-band.py` is the lead signal for
-  `root-fs-stall`. It reads the same root-filesystem probe logs
+- **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
+  `root-fs-stall`, not a lead: a probe field that precedes a stall has not been
+  found (2026-12-13: 0-1 band probes in the 10 min before each of 4 stall
+  clusters, with PSI, dirty and writeback also at background; see the duty's
+  `covers` note in `duties.json`). It reads the same root-filesystem probe logs
   (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps only this
   home's own records (rows whose `source` is this site), so another plant's
   stalls in the shared log never count here; it streams the logs rather than
