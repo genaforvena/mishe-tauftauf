@@ -85,22 +85,27 @@ outcome ends the wake without explaining a run past its ceiling, but it is read 
 the outcome itself. The `engine-unexplained-selects` signal carries that list
 continuously: RED while any such select is in the newest 2,000 ledger rows,
 GREEN when none is, UNKNOWN when the ledger or routes cannot be read.
-When a host containment trip on record (`/var/lib/mishe-containment/tripped`,
-or an archived `tripped-*.json`) happened while a reported select's attempt
-could still have been running, the trip explains that select: it is not counted
+When a host-stopping event on record happened while a reported select's attempt
+could still have been running, the event explains that select: it is not counted
 RED, and the GREEN line names it, for example `role=health wake=... by trip
-2026-12-13T02:05:21Z`. The trip stops the plant and kills every wake in the
-slice, so the wake writes no outcome row at all. The window is the select's own
-bound (its stamped ceiling, else the site horizon) plus 120 s of grace and 600 s
-of kill-observation slack; a trip outside it is never borrowed, so a select
-opened after the trip is still an unexplained death. This matching belongs to
-the signal alone: `mishe engine router unexplained` reads no trip and lists
-those selects like any other (2026-12-13: four listed, all explained by the
-02:05:21Z trip), and an explanation lasts only while the select stays in the
-ledger tail. A select the trip does not explain keeps the previous RED line,
-which appends the trip as `(killed by containment trip at ...: <reason>)` when
-one applies. A missing, unreadable or malformed trip record is skipped, never
-guessed.
+2026-12-13T02:05:21Z`. Two event kinds are read. A containment trip
+(`/var/lib/mishe-containment/tripped`, or an archived `tripped-*.json`) stops the
+plant and kills every wake in the slice, so the wake writes no outcome row at all.
+A host reboot (the previous boot's journal end and the current boot's kernel
+start, from `journalctl --list-boots`) SIGTERMs every wake unit at shutdown, so
+none of them writes an outcome row either; the line names it as `by host reboot
+<stamp>`. The window is the select's own bound (its stamped ceiling, else the
+site horizon) plus 120 s of grace and 600 s of kill-observation slack; an event
+outside it is never borrowed, so a select opened after the event is still an
+unexplained death. This matching belongs to the signal alone: `mishe engine
+router unexplained` reads no event record and lists those selects like any
+other (2026-12-13: four listed, all explained by the 02:05:21Z trip), and an
+explanation lasts only while the select stays in the ledger tail. A select no
+event explains keeps the previous RED line, which appends a matching trip or
+reboot as `(killed by containment trip at ...: <reason>)` or `(killed by host
+reboot at ...)` when one applies. A missing, unreadable or malformed trip record
+or boot list is skipped, never guessed: an unreadable boot list explains nothing
+and the select stays RED.
 A candidate named in the `retired` list of `engine/routes.json` is always skipped:
 no role may select it, whatever its capacity, budget or credentials.
 Before opening a dispatch, Mishe checks the same route admission rules the engine
