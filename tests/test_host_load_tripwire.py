@@ -181,7 +181,11 @@ def test_missing_memory_pressure_does_not_hide_high_io_pressure_or_attribution(
 
 def test_cli_exit_codes_follow_verdict(tmp_path, capsys):
     proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
-    assert tw.main(["--proc", proc]) == tw.RED
+    assert tw.main(["--proc", proc]) == tw.GREEN  # first pressure-only burst, debounce
+    assert "host-load-tripwire: GREEN burst" in capsys.readouterr().out
+    samples = tmp_path / "samples.jsonl"
+    _sample_row(samples)
+    assert tw.main(["--proc", proc, "--samples", str(samples)]) == tw.RED
     assert "host-load-tripwire: RED" in capsys.readouterr().out
 
 
@@ -301,8 +305,55 @@ def test_main_samples_only_on_red(tmp_path, capsys, monkeypatch):
     assert tw.main(["--proc", green, "--sample", "0.01"]) == tw.GREEN
     assert calls == []
     red = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
-    assert tw.main(["--proc", red, "--sample", "0.01"]) == tw.RED
+    assert tw.main(["--proc", red, "--sample", "0.01"]) == tw.GREEN  # first pressure-only burst
     assert calls == [red, red]
+
+
+def _sample_row(path, available_kb=24 * 1024 * 1024, io_avg10=40.0, mem_avg10=0.0):
+    path.write_text(json.dumps(
+        {"at": 1.0, "available_kb": available_kb, "io_avg10": io_avg10, "mem_avg10": mem_avg10,
+         "cpu_avg10": 0.0, "cpu_full_avg10": 0.0, "holders": ""}) + "\n")
+
+
+def test_first_pressure_only_red_is_a_green_burst_with_the_sample_recorded(tmp_path, monkeypatch):
+    # 2026-12-13: 34 pressure-only samples in 6 h, 13 singletons, MemAvailable never
+    # below the floor. One burst must not wake health; the retained row still records it.
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    path = tmp_path / "samples.jsonl"
+    monkeypatch.setattr(tw, "process_io",
+                        lambda _p: iter([{1: (0, 0, "r", "7")}, {1: (1 << 20, 0, "r", "7")}]).__next__())
+    monkeypatch.setattr(tw.time, "sleep", lambda _s: None)
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
+    rows = [json.loads(l) for l in path.read_text().splitlines()]
+    assert rows[0]["io_avg10"] == 40.0
+
+
+def test_second_consecutive_pressure_only_red_is_red(tmp_path, monkeypatch):
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 40.0)
+    path = tmp_path / "samples.jsonl"
+    _sample_row(path)
+    monkeypatch.setattr(tw, "process_io",
+                        lambda _p: iter([{1: (0, 0, "r", "7")}, {1: (1 << 20, 0, "r", "7")}]).__next__())
+    monkeypatch.setattr(tw.time, "sleep", lambda _s: None)
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+
+
+def test_headroom_red_is_immediate_without_a_prior_run(tmp_path, monkeypatch):
+    proc = fake_proc(tmp_path, int(5.5 * 1024 * 1024), 40.0)
+    monkeypatch.setattr(tw, "process_io",
+                        lambda _p: iter([{1: (0, 0, "r", "7")}, {1: (1 << 20, 0, "r", "7")}]).__next__())
+    monkeypatch.setattr(tw.time, "sleep", lambda _s: None)
+    assert tw.main(["--proc", proc, "--sample", "3"]) == tw.RED
+
+
+def test_pressure_run_ignores_a_torn_or_unreadable_tail(tmp_path):
+    path = tmp_path / "samples.jsonl"
+    path.write_text('{"at": 1, "available_kb": %d, "io_avg10": 40.0, "mem_avg10": 0.0}\nTORN\n'
+                    % (24 * 1024 * 1024))
+    assert tw.prior_pressure_run(str(path)) == 0
+    _sample_row(path, io_avg10=None)
+    assert tw.prior_pressure_run(str(path)) == 0
+    assert tw.prior_pressure_run(str(tmp_path / "missing.jsonl")) == 0
 
 
 def test_main_rejudges_pressure_after_the_window_and_keeps_the_window_reader(tmp_path, capsys, monkeypatch):
@@ -334,7 +385,7 @@ def test_main_names_the_reader_when_pressure_still_holds(tmp_path, capsys, monke
     samples = iter([before, after])
     monkeypatch.setattr(tw, "process_io", lambda proc: next(samples))
     monkeypatch.setattr(tw.time, "sleep", lambda seconds: None)
-    assert tw.main(["--proc", str(tmp_path), "--sample", "0.01"]) == tw.RED
+    assert tw.main(["--proc", str(tmp_path), "--sample", "0.01"]) == tw.GREEN  # first burst
     assert "top I/O pid 1 read 300 MB" in capsys.readouterr().out
 
 
@@ -365,7 +416,7 @@ def test_samples_record_io_holders_when_a_red_reading_is_attributed(tmp_path, mo
     monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
     monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
     path = tmp_path / "samples.jsonl"
-    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN  # first burst
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == "io mishe-wake@a.service 200 MB"
 
@@ -582,7 +633,7 @@ def test_samples_record_memory_holders_only_on_an_elevated_reading(tmp_path):
     assert tw.main(["--proc", quiet, "--sample", "0", "--samples", str(path)]) == tw.GREEN
     loud = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
     fake_rss(loud, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
-    assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path)]) == tw.RED
+    assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path)]) == tw.GREEN  # first burst
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == ""
     assert rows[1]["holders"] == "mishe-wake@a.service 4 MB"
@@ -601,7 +652,7 @@ def test_samples_record_memory_holders_on_memory_only_red_despite_io_movement(tm
     monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
     monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
     path = tmp_path / "samples.jsonl"
-    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == "mishe-wake@mem-heavy.service 4 MB"
 
@@ -617,7 +668,7 @@ def test_samples_record_both_holders_when_memory_and_io_both_trip(tmp_path, monk
     monkeypatch.setattr(tw, "process_io", lambda _proc: next(samples))
     monkeypatch.setattr(tw.time, "sleep", lambda _seconds: None)
     path = tmp_path / "samples.jsonl"
-    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.RED
+    assert tw.main(["--proc", proc, "--sample", "3", "--samples", str(path)]) == tw.GREEN
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == (
         "mishe-wake@mem-heavy.service 4 MB; io mishe-wake@io-heavy.service 200 MB")
@@ -664,7 +715,7 @@ def test_samples_record_slice_pressure_only_on_a_memory_trip(tmp_path):
     loud = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
     fake_rss(loud, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
     assert tw.main(["--proc", loud, "--sample", "0", "--samples", str(path),
-                    "--cgroup-root", str(root)]) == tw.RED
+                    "--cgroup-root", str(root)]) == tw.GREEN
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert rows[0]["holders"] == ""
     assert rows[1]["holders"] == (

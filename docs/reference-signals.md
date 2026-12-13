@@ -111,8 +111,16 @@ UNKNOWN, never GREEN, and a crossed limit stays RED even when memory PSI is the
 unreadable one. A PSI trip with `MemAvailable` still at or above 12 GB reads
 `RED pressure-only (headroom intact):` — a reclaim/IO burst (wake fan-out over a
 cgroup `MemoryHigh`, measured 2026-12-12: RED samples all had 17 GB or more free),
-not host exhaustion. The verdict stays RED; only the words change, so a reader
-need not open the retained samples to tell the two apart. The 12 GB floor is one
+A PSI trip with `MemAvailable` still at or above 12 GB is debounced: the first
+consecutive pressure-only reading prints `GREEN burst (pressure-only, 1/2 runs):`
+and stays GREEN; a second consecutive one is RED. The retained sample still
+records the raw reading, so the interval gate is unaffected. Measured 2026-12-13
+(159 rows, 6 h): 34 pressure-only samples in 21 runs, 13 singletons, and
+`MemAvailable` never below the floor — the old rule woke Health for 13 sub-
+two-minute bursts every 6 h (one was a peer wake's repo-wide grep, gone within
+90 s) while the two-run rule still REDs 12 samples in 8 sustained runs, at most
+one 120 s tick later. A low-`MemAvailable` RED and UNKNOWN stay immediate. The
+12 GB floor is one
 RTX 3060's VRAM: a model that fits in VRAM still places experts and context in
 host RAM. Both guard trips of the Qwen trial happened at 8.6 GB available, which
 the earlier 6 GB floor passed, and an idle host keeps 17 GB or more.

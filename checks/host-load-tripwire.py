@@ -33,6 +33,17 @@ host, and the plant slice lives under a 4.5-CPU quota, so the host number is mos
 plants' contention (2026-12-12: host some avg10 41% with full 0%, slice full avg300 32%).
 The retained series is what a grounded threshold would be chosen from; until then adding
 CPU to the verdict would trip this signal on neighbours' load, not on our own headroom.
+
+Pressure-only trips (MemAvailable at or above the floor, only a PSI limit crossed) are
+debounced: the verdict goes RED only after PRESSURE_RUNS_REQUIRED consecutive producer
+runs read pressure-only RED. A single burst GREENs with a `burst (` note naming the
+crossed limit; the retained sample still records the reading, so the 30-minute interval
+gate judges it exactly as before. Measured on the retained series 2026-12-13 (159 rows,
+6 h): 34 pressure-only samples in 21 runs, 13 of them singletons, MemAvailable never
+below the floor; requiring two consecutive would have REDed 12 samples in 8 runs and
+suppressed the 13 single-sample wakes (one was a peer wake's repo-wide grep, gone within
+90 s). Headroom trips (MemAvailable below the floor) and UNKNOWN stay immediate: a host
+actually short on memory cannot wait a tick, and unreadable evidence is never GREEN.
 """
 import argparse
 import json
@@ -40,11 +51,13 @@ import os
 import sys
 import shlex
 import time
+from pathlib import Path
 
 MIN_AVAILABLE_KB = 12 * 1024 * 1024
 MAX_IO_AVG10 = 15.0
 MAX_MEMORY_AVG10 = 10.0
 SAMPLES_KEEP_S = 6 * 3600  # interval evidence: drop lines older than this on each append
+PRESSURE_RUNS_REQUIRED = 2  # consecutive pressure-only RED readings before the verdict goes RED
 GREEN, RED, UNKNOWN = 0, 2, 3
 
 
@@ -133,6 +146,50 @@ def judge(available: int | None, io_avg10: float | None, mem_avg10: float | None
                   None if mem_avg10 is None else (mem_avg10, float("nan")))
 
 
+def is_pressure_only(available, io, mem) -> bool:
+    """A PSI limit crossed with MemAvailable at or above the floor: the burst shape.
+
+    Headroom itself (``available`` below ``MIN_AVAILABLE_KB``) or an unreadable
+    reading is not pressure-only and never waits for a second run.
+    """
+    if available is None or available < MIN_AVAILABLE_KB:
+        return False
+    io_hit = io is not None and io[0] > MAX_IO_AVG10
+    mem_hit = mem is not None and mem[0] >= MAX_MEMORY_AVG10
+    return io_hit or mem_hit
+
+
+def prior_pressure_run(samples_path: str | None) -> int:
+    """Consecutive pressure-only RED readings ending at the tail of the retained samples.
+
+    Reads the samples file before this run appends its own row. A missing/unreadable
+    file, a torn last line, or a row with an unreadable field ends the run at 0:
+    missing evidence never confirms a burst, it just means no debounce credit.
+    """
+    if not samples_path:
+        return 0
+    try:
+        lines = Path(samples_path).read_text().splitlines()
+    except OSError:
+        return 0
+    run = 0
+    for line in reversed(lines[-PRESSURE_RUNS_REQUIRED:]):
+        try:
+            row = json.loads(line)
+        except (TypeError, ValueError):
+            break
+        available = row.get("available_kb")
+        io_avg10 = row.get("io_avg10")
+        mem_avg10 = row.get("mem_avg10")
+        if available is None or io_avg10 is None or mem_avg10 is None:
+            break
+        if is_pressure_only(available, (io_avg10, float("nan")), (mem_avg10, float("nan"))):
+            run += 1
+        else:
+            break
+    return run
+
+
 def _judge(available: int | None, io: tuple[float, float] | None,
            mem: tuple[float, float] | None) -> tuple[int, str]:
     """The verdict for (avg10, avg60) pressure readings; only avg10 decides a limit.
@@ -185,6 +242,22 @@ def _judge(available: int | None, io: tuple[float, float] | None,
         details = f" ({summary})" if summary else ""
         return UNKNOWN, f"UNKNOWN unreadable: {', '.join(missing)}{details}"
     return GREEN, f"GREEN {summary}"
+
+
+def debounced(code, line, available, io, mem, prior_run: int):
+    """Soften a first pressure-only RED to GREEN; sustained pressure stays RED.
+
+    Only a complete pressure-only reading (every field readable) can be softened:
+    headroom RED and UNKNOWN verdicts pass through unchanged. The retained sample
+    still records the raw reading, so the interval gate is unaffected.
+    """
+    if (code == RED and prior_run < PRESSURE_RUNS_REQUIRED - 1
+            and io is not None and mem is not None
+            and is_pressure_only(available, io, mem)):
+        detail = line[len("RED "):] if line.startswith("RED ") else line
+        return GREEN, (f"GREEN burst (pressure-only, {prior_run + 1}/"
+                       f"{PRESSURE_RUNS_REQUIRED} runs): {detail}")
+    return code, line
 
 
 def process_io(proc: str) -> dict[int, tuple[int, int, str, str]]:
@@ -546,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cgroup-root", default=None,
                         help="cgroup v2 mount; when given, a memory trip also records slice pressure")
     args = parser.parse_args(argv)
+    prior_run = prior_pressure_run(args.samples)
     available = read_available_kb(args.proc)
     io = read_some(args.proc, "io")
     mem = read_some(args.proc, "memory")
@@ -590,6 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         # readings, and never passed to _judge (see the module docstring).
         _append_sample(args.samples, available, io, mem, holders,
                        cpu=read_cpu(args.proc))
+    code, line = debounced(code, line, available, io, mem, prior_run)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
 
