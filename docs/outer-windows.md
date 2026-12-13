@@ -625,9 +625,11 @@ derived `signatures.jsonl` status log â€” never frame grids or camera content â€
 so a missing, malformed, or unreadable log reads `UNKNOWN`, never a guess.
 Within the 900-second freshness window it prints the attempt's age and result:
 `image captured` for a success, `dark frame (not a usable image)` for a frame
-that was captured but is near-black and flat (the producer still records it
-`ok` until the run is long enough to be declared blind, so calling it a capture
-would contradict the supply line and the last-usable age), `frame marked blind`
+captured but near-black (mean luma under 4; `dark_flat` also needs flatness,
+so a near-black frame with texture counts here too) (the producer still records
+it `ok` until the run is long enough to be declared blind, so calling it a
+capture would contradict the supply line and the last-usable age),
+`frame marked blind`
 for a blind frame, or `UNKNOWN` with a sanitized reason such as
 `Mac connection unavailable` for a failure; raw log text like addresses or
 paths never reaches the pane.

@@ -225,7 +225,12 @@ boot-guard hold survive both and resume only through `hold off`.
   names `sha` and `previous` as commits the shared checkout still holds, not
   that its `source` directory exists, because `review()` re-materializes a
   pruned tree from Git. A record whose commits are gone is named as evidence
-  debt, the rest as re-runnable now. `work poll` is the consumer that
+  debt, the rest as re-runnable now. The re-runnable line also names the
+  scan's own state, read from the re-run ledger rather than restated as a
+  rule: `the scan is paused until <time> after two consecutive unknown
+  answers`, or `the scan is not paused`, plus how many of the re-runnable
+  records have already used at least one re-run attempt — so a paused scan
+  never reads as a re-run in progress. `work poll` is the consumer that
   re-runs those records: `schedule_inconclusive_reruns` arms at most three
   per poll, oldest first, each record at most three scheduled attempts in
   total, and pauses for a day after two consecutive `unknown` answers (an
@@ -246,7 +251,12 @@ boot-guard hold survive both and resume only through `hold off`.
   directories in the shared log, while `root-fs-stall` deliberately filters to
   `dir=root`. A `vartmp-fs-stall` RED therefore covers the guard's fsync path
   without mixing it into root-drive measurements; it remains RED for 24 h after
-  a >=5 s sample and UNKNOWN when its samples are missing or stale.
+  a >=5 s sample and UNKNOWN when its samples are missing or stale. It also
+  reads the `/mnt/mishe-scratch` probe rows from the same log: that directory
+  is on the same `nvme1n1p1` partition as `/var/tmp`, so a stall both probes
+  saw within 2 s is named `N/M coincide with a scratch stall (shared disk,
+  not /var/tmp-local)`. The verdict stays RED either way — the guard probes
+  `/var/tmp` and trips on the wait whatever queued it.
 - **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
   `root-fs-stall`, not a lead: a probe field that precedes a stall has not
   been found (2026-12-13: 0-1 band probes in the 10 min before each of 4
