@@ -3154,3 +3154,51 @@ verify. What would reopen it: a quiet `verify_ns` materially above the
 0.845-0.894 s band on current bytes, or a capped-build A/B that shows
 the wanted-set load is cheaper with the same view digest and decision
 split.
+
+### 10.161 The line split, not the stat, is the largest warm-pass cost; 30% CPU cut (2026-12-13)
+
+An exact-input snapshot finally made the verify pass priceable:
+`/mnt/mishe-scratch/rust-plan-verify-20261213` holds a copied records
+directory (193,631 files) and a store copied with the SQLite backup API
+(174,134 rows), fed with `mishe-tape frames chat.log` -- 312,955
+entries, 198,472 record references, 174,134 distinct digests, 256 MiB.
+Every warm run of the installed `d484a247` made identical decisions
+(`114481 S  198472 V`): wall 1.07-1.30 s, user 0.70-0.83 s, sys
+0.34-0.40 s, RSS ~44 MB. The first run on the fresh copy was cold
+(152.9 s wall, 29.4 user + 13.4 sys); nothing below uses it.
+
+- `strace`: 199,108 `newfstatat` (87.75% of syscall time), of which
+  198,472 are the per-reference record stat -- one per reference, and
+  the records directory holds every cited digest, so each is a warm hit.
+  A Python micro-check of the same stat on the same directory costs
+  1.49 us sys / 2.27 us wall per call, so the stat path is ~0.3 sys-s.
+- `perf` is unavailable (`perf_event_paranoid=4`), so the CPU split came
+  from callgrind in a capped scope. Contrary to the stat-first reading,
+  `pytxt::splitlines` is 58.4% of the pass's instructions (4.93 G of
+  8.44 G), `Pass::entry` 80.23% inclusive; the store map lookup is
+  12.15%, formatting ~11%, and `read_entry`'s per-entry `Vec<&[u8]>`
+  field split 3.25%.
+- Real bodies contain no exotic Python line boundary: zero `\r`,
+  `\x0b`, `\x0c`, `\x85`, `\u2028` or `\u2029` across 340,599 body lines.
+
+The cut: `pytxt::Lines`, a lazy byte-wise iterator over exactly
+`str.splitlines()`'s boundaries (`\r\n` as one, the three multi-byte
+boundaries by UTF-8 lookahead), so `entry` reads only the first line,
+the second and the `[record]`-selected lines instead of materialising
+every line of every body. `read_entry` also parses its five header
+fields in place and reuses one body buffer. A unit test pins the
+iterator to actual CPython `splitlines()` outputs for 17 boundary
+shapes.
+
+- Paired A/B, same snapshot and input, interleaved, 5 runs each on the
+  same binary pair: decisions byte-identical (one output sha256 for all
+  10 runs). OLD user 0.69-0.83 s / wall 1.06-1.32 s; NEW user
+  0.55-0.63 s / wall 0.90-1.03 s. User CPU drops ~18-20% and wall
+  ~10-15%; sys is unchanged (~0.37 s), as expected from a CPU-only cut.
+- `tests/test_mishe_records_verify.py` against the new binary: 17
+  passed.
+
+Next seam: the per-reference stat still dominates system time; the
+wanted-set store load remains unpriced. What would reopen the line cut:
+a body set with exotic boundaries, where the lazy scan must still
+match CPython exactly (the unit test covers it, no live body exercises it).

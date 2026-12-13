@@ -97,23 +97,36 @@ impl Pass {
     /// decision line first and then calls [`Pass::advance`], exactly as the
     /// binary does, so a flush fault surfaces after the last decision.
     pub fn entry(&mut self, entry: &Entry) -> Result<(Decision, Option<String>), Fault> {
-        let lines = pytxt::splitlines(&entry.body);
-        let refs: Vec<&str> = lines
-            .iter()
-            .copied()
-            .filter(|line| pytxt::lstrip(line).starts_with("[record]"))
-            .collect();
-        if refs.is_empty() {
+        let mut lines = pytxt::Lines::new(&entry.body);
+        let first = lines.next();
+        let second = lines.next();
+        // Every line that `lstrip`s to a `[record]` prefix, in order; the pass
+        // needs only their count and the first one, and stops at the second.
+        let mut refs = 0usize;
+        let mut first_ref = None;
+        for line in first.into_iter().chain(second).chain(lines) {
+            if pytxt::lstrip(line).starts_with("[record]") {
+                refs += 1;
+                if first_ref.is_none() {
+                    first_ref = Some(line);
+                } else {
+                    break;
+                }
+            }
+        }
+        if refs == 0 {
             return Ok((Decision::Skip, None));
         }
         self.context()?;
-        if lines.len() > 1 && pytxt::lstrip(lines[1]).starts_with('{') {
-            return Err(Fault::Verify("mixed legacy JSON and immutable record reference".to_string()));
+        if let Some(second) = second {
+            if pytxt::lstrip(second).starts_with('{') {
+                return Err(Fault::Verify("mixed legacy JSON and immutable record reference".to_string()));
+            }
         }
-        if refs.len() != 1 {
+        if refs != 1 {
             return Err(Fault::Verify("missing or invalid immutable record reference".to_string()));
         }
-        let Some((digest, expected)) = pytxt::parse_reference(refs[0]) else {
+        let Some((digest, expected)) = pytxt::parse_reference(first_ref.expect("one reference line")) else {
             return Err(Fault::Verify("missing or invalid immutable record reference".to_string()));
         };
         if digest != expected {
@@ -363,5 +376,35 @@ mod tests {
     fn fdops_rejects_a_path_with_an_interior_nul() {
         assert!(fdops::lstat_path("a\0b").is_err());
         assert!(CString::new("a\0b").is_err());
+    }
+
+    /// The lazy line scan must equal CPython's `str.splitlines()` exactly: these
+    /// are actual `python3 -c` outputs for every boundary shape, including the
+    /// multi-byte ones and the `\r\n` pairs.
+    #[test]
+    fn lines_matches_python_splitlines() {
+        use crate::pytxt::Lines;
+        let cases: &[(&str, &[&str])] = &[
+            ("", &[]),
+            ("a", &["a"]),
+            ("a\n", &["a"]),
+            ("a\r\nb", &["a", "b"]),
+            ("a\rb", &["a", "b"]),
+            ("a\r\r", &["a", ""]),
+            ("\x0b\x0c\x1c\x1d\x1e\u{85}\u{2028}\u{2029}", &["", "", "", "", "", "", "", ""]),
+            ("a\n\nb", &["a", "", "b"]),
+            ("a\nb\n", &["a", "b"]),
+            ("\r\n\r\n", &["", ""]),
+            ("x\u{2028}y\u{2029}z", &["x", "y", "z"]),
+            ("a\x0bb", &["a", "b"]),
+            ("\u{85}", &[""]),
+            ("a\u{85}", &["a"]),
+            ("a\r\n\rb", &["a", "", "b"]),
+            ("é\u{2028}ü", &["é", "ü"]),
+        ];
+        for (text, expected) in cases {
+            let got: Vec<&str> = Lines::new(text).collect();
+            assert_eq!(&got, expected, "{text:?}");
+        }
     }
 }

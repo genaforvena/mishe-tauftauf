@@ -8,32 +8,65 @@
 /// `str.splitlines()`: the Unicode line boundaries Python splits on are not just `\n`.
 ///
 /// A trailing separator produces no final empty line, and `\r\n` counts once.
+#[cfg(test)]
 pub fn splitlines(s: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    let mut it = s.char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if is_line_boundary(c) {
-            out.push(&s[start..i]);
-            if c == '\r' {
-                if let Some(&(_, '\n')) = it.peek() {
-                    it.next();
-                }
-            }
-            start = it.peek().map(|(j, _)| *j).unwrap_or(s.len());
-        }
-    }
-    if start < s.len() {
-        out.push(&s[start..]);
-    }
-    out
+    Lines::new(s).collect()
 }
 
-fn is_line_boundary(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-    )
+/// The same split, lazily: the pass needs only the first line, the second and
+/// the `[record]`-selected lines of each body, so materialising every line is
+/// wasted work (58% of the warm pass's instructions, plan 10.161).
+///
+/// The scan is byte-wise: a line boundary is always ASCII except `\x85`,
+/// `\u2028` and `\u2029`, so only those three need a UTF-8 lookahead, and a body
+/// without them costs one pass with no per-character decode.
+pub struct Lines<'a> {
+    text: &'a str,
+    start: usize,
+}
+
+impl<'a> Lines<'a> {
+    pub fn new(text: &'a str) -> Lines<'a> {
+        Lines { text, start: 0 }
+    }
+}
+
+impl<'a> Iterator for Lines<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let bytes = self.text.as_bytes();
+        if self.start >= bytes.len() {
+            return None;
+        }
+        let mut end = self.start;
+        while end < bytes.len() {
+            let byte = bytes[end];
+            // `\n` and the ASCII separators are single bytes; `\r` may absorb a `\n`.
+            let boundary = match byte {
+                b'\n' | 0x0b | 0x0c | 0x1c | 0x1d | 0x1e => Some(1),
+                b'\r' => Some(if bytes.get(end + 1) == Some(&b'\n') { 2 } else { 1 }),
+                // A UTF-8 lead byte for `\x85` (0xc2 0x85), `\u2028` (0xe2 0x80 0xa8)
+                // or `\u2029` (0xe2 0x80 0xa9).
+                0xc2 if bytes.get(end + 1) == Some(&0x85) => Some(2),
+                0xe2 if bytes.get(end + 1) == Some(&0x80)
+                    && matches!(bytes.get(end + 2), Some(0xa8) | Some(0xa9)) =>
+                {
+                    Some(3)
+                }
+                _ => None,
+            };
+            if let Some(width) = boundary {
+                let line = &self.text[self.start..end];
+                self.start = end + width;
+                return Some(line);
+            }
+            end += 1;
+        }
+        let line = &self.text[self.start..];
+        self.start = bytes.len();
+        Some(line)
+    }
 }
 
 /// `str.lstrip()`: Python's whitespace, which is Unicode `White_Space` plus the

@@ -39,8 +39,11 @@ fn main() {
     let mut out = BufWriter::new(stdout.lock());
     let stdin = std::io::stdin();
     let mut reader = BufReader::new(stdin.lock());
+    // One body buffer for the whole pass: entries are read one at a time and the
+    // largest seen so far sizes the next allocation, not each entry's own.
+    let mut body = Vec::new();
     loop {
-        let entry = match read_entry(&mut reader) {
+        let entry = match read_entry(&mut reader, &mut body) {
             Ok(Some(entry)) => entry,
             Ok(None) => break,
             Err(fault) => exit_with(&mut out, fault),
@@ -129,7 +132,7 @@ fn parse_args(argv: Vec<String>) -> Result<Args, String> {
 
 /// Read one `mishe-tape frames` entry: `E <sequence> <timestamp> <source> <body-bytes>`,
 /// the body bytes, and the newline the framer writes after them.
-fn read_entry(reader: &mut impl BufRead) -> Result<Option<Entry>, Fault> {
+fn read_entry(reader: &mut impl BufRead, body: &mut Vec<u8>) -> Result<Option<Entry>, Fault> {
     let mut header = Vec::new();
     let read = reader
         .read_until(b'\n', &mut header)
@@ -141,8 +144,14 @@ fn read_entry(reader: &mut impl BufRead) -> Result<Option<Entry>, Fault> {
         return Err(Fault::Unknown("mishe-records input truncated mid-header".to_string()));
     }
     header.pop();
-    let fields: Vec<&[u8]> = header.splitn(5, |byte| *byte == b' ').collect();
-    if fields.len() != 5 || fields[0] != b"E" {
+    // Five space-separated fields, parsed in place: no Vec of slices per entry.
+    let mut fields = header.splitn(5, |byte| *byte == b' ');
+    let tag = fields.next().unwrap_or(b"");
+    let sequence = fields.next().ok_or_else(|| Fault::Unknown("mishe-records input is not a framed entry stream".to_string()))?;
+    let _timestamp = fields.next().ok_or_else(|| Fault::Unknown("mishe-records input is not a framed entry stream".to_string()))?;
+    let _source = fields.next().ok_or_else(|| Fault::Unknown("mishe-records input is not a framed entry stream".to_string()))?;
+    let length = fields.next().ok_or_else(|| Fault::Unknown("mishe-records input is not a framed entry stream".to_string()))?;
+    if tag != b"E" || fields.next().is_some() {
         return Err(Fault::Unknown("mishe-records input is not a framed entry stream".to_string()));
     }
     let parse = |raw: &[u8], what: &str| -> Result<u64, Fault> {
@@ -151,14 +160,15 @@ fn read_entry(reader: &mut impl BufRead) -> Result<Option<Entry>, Fault> {
             .and_then(|text| text.parse().ok())
             .ok_or_else(|| Fault::Unknown(format!("mishe-records input {what} invalid")))
     };
-    let sequence = parse(fields[1], "sequence")?;
-    let length = parse(fields[4], "body length")? as usize;
+    let sequence = parse(sequence, "sequence")?;
+    let length = parse(length, "body length")? as usize;
     if length > MAX_BODY {
         return Err(Fault::Unknown("mishe-records input body exceeds 64 MiB".to_string()));
     }
-    let mut body = vec![0u8; length];
+    body.clear();
+    body.resize(length, 0);
     reader
-        .read_exact(&mut body)
+        .read_exact(body)
         .map_err(|error| Fault::io("mishe-records input error", error))?;
     let mut terminator = [0u8; 1];
     reader
@@ -167,9 +177,9 @@ fn read_entry(reader: &mut impl BufRead) -> Result<Option<Entry>, Fault> {
     if terminator[0] != b'\n' {
         return Err(Fault::Unknown("mishe-records input body length disagrees with header".to_string()));
     }
-    let body = String::from_utf8(body)
+    let body = std::str::from_utf8(body)
         .map_err(|_| Fault::Unknown("mishe-records input body is not UTF-8".to_string()))?;
-    Ok(Some(Entry { sequence, body }))
+    Ok(Some(Entry { sequence, body: body.to_string() }))
 }
 
 fn write_out(out: &mut impl Write, text: &str) -> Result<(), Fault> {
