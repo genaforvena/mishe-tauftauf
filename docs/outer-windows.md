@@ -1006,6 +1006,15 @@ evidence and a held-out loss, so a reader can tell why a learned value was
 withheld. A stopped feature-update chain therefore cannot leave an old learned
 value presented as current.
 
+The pooled activity median weights every 15-minute row equally, so the quietest
+hour can be the room that wrote the most rows rather than the apartment's
+quiet: live 04Z had 144 living-room rows against 15 bedroom ones (pooled median
+0.0015, bedroom alone 0.0183), and weighting the two rooms equally makes 03Z the
+quietest hour instead. When one room wrote more than half the quiet hour's rows
+and more than one room reported it, the line appends
+`(pooled median; N% of rows <room>)`; a one-room hour already reads
+`from <room> only`, and a balanced hour claims no share.
+
 The separate `bedroom quietest` line summarizes the retained bedroom
 camera-activity buckets by UTC hour: it reports the lowest and highest per-hour
 median, total buckets and newest-bucket age. It also compares weekday and

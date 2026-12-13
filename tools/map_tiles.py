@@ -1787,14 +1787,17 @@ def _luma_by_hour(daylight):
 def _activity_by_hour(activity):
     """Median activity per UTC hour, pooled over every room the curve reports.
 
-    Returns (hours, sources): sources[hour] is the set of rooms that contributed a bucket.
-    A single-room hour is named at the call site, because a quiet hour can then rest on the
-    one room whose camera happens to be reachable rather than on the whole apartment.
+    Returns (hours, sources, rows): sources[hour] is the set of rooms that contributed a
+    bucket, rows[hour] how many usable buckets each room wrote. A single-room hour is
+    named at the call site, because a quiet hour can then rest on the one room whose
+    camera happens to be reachable rather than on the whole apartment. The pooled median
+    weights every row equally, so a room that wrote more rows pulls the hour toward its
+    own activity; rows is what lets the call site say whose hour it is.
     """
     rooms = activity.get("rooms") if isinstance(activity, dict) else None
     if not isinstance(rooms, dict):
-        return {}, {}
-    by_hour, sources = {}, {}
+        return {}, {}, {}
+    by_hour, sources, rows = {}, {}, {}
     for room, info in rooms.items():
         buckets = info.get("buckets") if isinstance(info, dict) else None
         if not isinstance(buckets, list):
@@ -1812,8 +1815,11 @@ def _activity_by_hour(activity):
             if 0 <= hour <= 23:
                 by_hour.setdefault(hour, []).append(value)
                 sources.setdefault(hour, set()).add(room)
+                counts = rows.setdefault(hour, {})
+                counts[room] = counts.get(room, 0) + 1
     return ({h: statistics.median(vals) for h, vals in by_hour.items()},
-            {h: frozenset(rooms) for h, rooms in sources.items()})
+            {h: frozenset(rooms) for h, rooms in sources.items()},
+            rows)
 
 
 def _night_window_published(state):
@@ -1841,7 +1847,7 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
             or daylight_age > NIGHT_CURVE_MAX_AGE_S or activity_age > NIGHT_CURVE_MAX_AGE_S):
         return prefix + ": timing UNKNOWN (no fresh daylight and activity curve)"
     lumas = _luma_by_hour(daylight)
-    acts, act_rooms = _activity_by_hour(activity)
+    acts, act_rooms, act_rows = _activity_by_hour(activity)
     window = [h for h in range(24) if (h >= start or h < end) and h in lumas and h in acts]
     if not window:
         return prefix + ": timing UNKNOWN (no window hour in both curves)"
@@ -1866,6 +1872,19 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         quiet_rooms = act_rooms.get(quiet_h, ())
         quiet = "; %02dZ activity from %s only" % (quiet_h, next(iter(quiet_rooms))) \
             if len(quiet_rooms) == 1 else ""
+        # The pooled median weights every row equally, so the quietest hour can be the
+        # room that wrote the most rows rather than the apartment's quiet. Live 04Z: 144
+        # living-room rows against 15 bedroom ones, pooled median 0.0015 while the
+        # bedroom's own median was 0.0183 -- weighting rooms equally makes 03Z quietest
+        # and 04Z the loudest night hour. Name the exposure whenever one room wrote more
+        # than half the hour's rows; a one-room hour already says "from ... only".
+        hour_rows = act_rows.get(quiet_h, {})
+        total_rows = sum(hour_rows.values())
+        lead_room = max(hour_rows, key=hour_rows.get) if hour_rows else None
+        exposure = " (pooled median; %d%% of rows %s)" % (
+            round(100 * hour_rows[lead_room] / total_rows), lead_room) \
+            if lead_room and total_rows and len(quiet_rooms) > 1 \
+            and hour_rows[lead_room] * 2 > total_rows else ""
         # Count the scored window hours that rest on one room, so a reader sees how much of
         # the window's activity is one room's rather than the whole apartment's.
         one_room = [h for h in window if len(act_rooms.get(h, ())) == 1]
@@ -1877,9 +1896,9 @@ def _night_prior_text(daylight, daylight_age, activity, activity_age, state):
         # pane reserves this line's first wrapped row, and `darkest 03Z, luma 16` pushed the
         # luma to row 2 at the live width, while `03Z luma 16; quietest 04Z` keeps it in row 1.
         return (prefix + " contains the darkest and quietest hour (living room luma only; "
-                "%02dZ luma %.0f; quietest %02dZ activity %.3f%s); window mean luma %.0f, activity %.3f%s%s"
-                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], quiet, mean_l, mean_a, window_scope,
-                   partial))
+                "%02dZ luma %.0f; quietest %02dZ activity %.3f%s%s); window mean luma %.0f, activity %.3f%s%s"
+                % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], quiet, exposure, mean_l, mean_a,
+                   window_scope, partial))
     return (prefix + " is unvalidated: darkest hour %02dZ (luma %.0f) and quietest %02dZ (activity %.3f) "
             "are outside it; window mean luma %.0f, activity %.3f%s"
             % (dark_h, lumas[dark_h], quiet_h, acts[quiet_h], mean_l, mean_a, partial))

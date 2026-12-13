@@ -1226,6 +1226,51 @@ def test_night_prior_line_counts_window_hours_fed_by_one_room():
     assert "03Z activity from" not in line
 
 
+def test_night_prior_line_names_the_room_that_dominates_the_quiet_hour():
+    # The pooled median weights every row equally. Live 04Z: 144 living-room rows against
+    # 15 bedroom ones, pooled median 0.0015 while the bedroom's own was 0.0183; weighting
+    # rooms equally makes 03Z the quietest hour instead. A reader must see whose rows the
+    # quiet hour mostly is, or take one reachable camera's quiet for the apartment's.
+    daylight, activity = _night_curves(bedroom_buckets=[{"utc": "03:15Z", "activity": 0.9}])
+    activity["rooms"]["living room"]["buckets"].extend(
+        {"utc": "03:%02dZ" % minute, "activity": 0.001} for minute in (20, 40, 50))
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "quietest 03Z activity 0.001 (pooled median; 80% of rows living room)" in line
+
+
+def test_night_prior_exposure_is_silent_when_rows_are_balanced():
+    # Two rows each: neither room wrote more than half, so the pooled median is not one
+    # room's median and no share is claimed.
+    daylight, activity = _night_curves()
+    activity["rooms"]["bedroom"] = {"buckets": [
+        {"utc": "03:15Z", "activity": 0.5}, {"utc": "03:45Z", "activity": 0.5},
+        {"utc": "21:15Z", "activity": 0.5}, {"utc": "21:45Z", "activity": 0.5},
+    ]}
+    activity["rooms"]["living room"]["buckets"].append({"utc": "03:30Z", "activity": 0.001})
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "pooled median" not in line
+
+
+def test_night_prior_exposure_is_silent_for_a_one_room_hour():
+    # A one-room hour already reads "from ... only"; a second share clause would repeat it.
+    daylight, activity = _night_curves()
+    line = mt._night_prior_text(daylight, 60, activity, 60, _night_state())
+    assert "03Z activity from living room only" in line
+    assert "pooled median" not in line
+
+
+def test_activity_by_hour_counts_rows_per_room():
+    # rows is the exposure evidence the night prior reads; a null activity row is not a row
+    # of usable activity and must not be counted.
+    _daylight, activity = _night_curves(bedroom_buckets=[
+        {"utc": "03:15Z", "activity": 0.004}, {"utc": "03:45Z", "activity": None}])
+    acts, sources, rows = mt._activity_by_hour(activity)
+    assert sources[3] == frozenset({"living room", "bedroom"})
+    assert rows[3] == {"living room": 1, "bedroom": 1}
+    assert acts[3] == 0.003  # median of [0.002, 0.004]
+    assert mt._activity_by_hour(None) == ({}, {}, {})
+
+
 def test_night_prior_line_reports_dark_hour_outside_the_window():
     daylight, activity = _night_curves()
     daylight["rooms"]["living room"]["hours"]["11"]["median_luma"] = 5.0
