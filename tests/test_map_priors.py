@@ -88,6 +88,18 @@ def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     assert "camera-available" in out["room_hours"]["bedroom"]["note"]
     assert "bedroom" not in out["rooms"]
 
+def test_night_supply_counts_blind_only_hours_as_unavailable(tmp_path):
+    # A blind frame carries no image, exactly like an unavailable transfer, but the
+    # producer counts it under "blind". An hour with every frame blind must not read
+    # as observed night supply just because n > 0 and unavailable == 0: live
+    # 2026-12-13, two bedroom night hours were 13 of 13 blind and counted observed.
+    rows = [_row(0, h, 0.9) for h in range(6, 18)]
+    rows += [{"t": _row(0, 22, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 13, "unavailable": 0, "blind": 13}}},
+             _row(0, 21, 0.9, unavailable=14)]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
+    assert cell["night"] == 2 and cell["night_unavailable"] == 2
+
 def test_partly_available_hour_keeps_its_motion_reading(tmp_path):
     # One unavailable frame in an hour does not erase the hour: its motion is the
     # mean over the ok-frame pairs, so it is evidence. Only an hour with every

@@ -107,7 +107,13 @@ def _room_series(rows, camera_room):
         # and calling it unavailable would overstate the loss. Only the
         # usable-evidence series needs a motion number.
         n_frames = cam.get("n") or 0
-        some_frame_ok = n_frames > 0 and cam.get("unavailable", 0) < n_frames
+        # A frame the camera itself marked blind carries no image either: it is as
+        # unobserved as an unavailable transfer, and the producer counts it under
+        # "blind", not "unavailable". Live 2026-12-13 01Z: the bedroom camera was
+        # blind for 13 of 13 frames in each of two night hours, and those hours
+        # counted as observed night supply on the strength of n alone.
+        no_image = (cam.get("unavailable", 0) or 0) + (cam.get("blind", 0) or 0)
+        some_frame_ok = n_frames > 0 and no_image < n_frames
         usable = (isinstance(cam.get("motion"), (int, float))
                   and (cam.get("unavailable", 0) < n_frames or n_frames == 0))
         if in_night(t.hour):
