@@ -25,8 +25,9 @@ Outcomes are judged from the wake's own yield receipt, not from the engine exit
 code alone. A candidate that does not start falls through to the next one within
 the same wake (no effect happened). A candidate whose wake times out, exits
 without a yield, or leaves no receipt cools off for ``cool_off_s``. The first
-timeout is role-scoped, except a silent stall (no live child before the deadline),
-which cools the candidate globally on first occurrence. An exit without a yield
+timeout is role-scoped, except a silent stall (no live child before the deadline)
+or a first-output cut (no output at the first-output bound), which cool the
+candidate globally on first occurrence. An exit without a yield
 also cools the candidate globally, and a repeat of either doubles the wait (up
 to four windows). A yield clears the repeat count. A provider rate limit (HTTP 429) before any tool
 call is refusal-class: the wake falls through at once and the candidate cools off
@@ -1080,8 +1081,9 @@ class RoutedEngine:
                     return 0
                 event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
                 try:
-                    off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=getattr(exc, "cut", None) == "stall")
-                    event.update(scope="all" if repeats >= 2 or getattr(exc, "cut", None) == "stall" else "role", repeats=repeats, cool_off_s=off / 1000)
+                    global_cut = getattr(exc, "cut", None) in ("stall", "first_output")
+                    off, repeats = self._cool_after_failure(cand, now, timed_out=True, silent=global_cut)
+                    event.update(scope="all" if repeats >= 2 or global_cut else "role", repeats=repeats, cool_off_s=off / 1000)
                 finally:
                     # The wake-waste detector needs the outcome even if routing state cannot be updated.
                     record(self.home, event, now_ms=now)

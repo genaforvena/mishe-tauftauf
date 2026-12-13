@@ -338,6 +338,8 @@ class FakeEngine:
             raise EngineNotStarted("missing binary")
         if action == "timeout":
             raise EngineTimeout("exceeded")
+        if action == "timeout-first-output":
+            raise EngineTimeout("no first output within 120s", cut="first_output")
         if action == "timeout-after-yield":
             path = yielding.receipt_path(env["MISHE_SEED_HOME"], env["MISHE_WAKE_KEY"])
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -480,6 +482,25 @@ def test_timeout_cools_only_that_role(routed):
     assert router.choose("senses", [GO, MINI], st, cooling, NOW_MS)["key"] == router.candidate_key(GO)
     rows = router.cooling_table(cooling, NOW_MS)
     assert rows[0]["role"] == "health" and rows[0]["candidate"] == router.candidate_key(GO)
+
+def test_first_output_timeout_cools_candidate_globally_on_first_occurrence(routed):
+    """A first-output cut means the candidate produced nothing: a route fault, not a role task.
+
+    2026-12-13: muse-ember first-output cuts hit senses, system1 then pub inside 28 min,
+    each role-scoped at repeat 1, so the next role paid the same 120 s stall.
+    """
+    routes_file(routed, {"health": [GO, MINI, HAIKU], "senses": [GO, MINI, HAIKU]})
+    FakeEngine.script = {GO["model"]: "timeout-first-output"}
+    with pytest.raises(EngineTimeout):
+        router.for_role(routed, "health").run(routed / "p.md", env=_env(routed, "kfo1"), cwd=routed, timeout=5)
+    cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
+    key = router.candidate_key(GO)
+    assert cooling[key] == NOW_MS + 1_800_000
+    assert router.role_key("health", key) not in cooling
+    st = router.live_status(routed)
+    assert router.choose("senses", [GO, MINI], st, cooling, NOW_MS)["key"] == router.candidate_key(MINI)
+    outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
+    assert outcome["scope"] == "all" and outcome["repeats"] == 1
 
 
 def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):
