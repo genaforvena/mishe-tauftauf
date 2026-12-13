@@ -686,6 +686,28 @@ def test_binary_provenance_flags_crate_source_newer_than_the_installed_bytes(tmp
     assert facts["broken"] == []
 
 
+def test_binary_provenance_examples_change_is_not_drift(tmp_path):
+    # 2026-12-13: the records differential harnesses added under
+    # rust/mishe-records/examples/ made the hourly duty read RED against
+    # install 5014c639 even though no compiled input changed. Cargo builds
+    # examples as separate targets never linked into the installed binary,
+    # so the drift pathspec covers only src/ plus the manifest files; a
+    # real src/ change after the install must still flag.
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    home = tmp_path / "site"
+    _install_all(home, repo)
+    (repo / "rust" / "mishe-tape" / "examples").mkdir(parents=True)
+    (repo / "rust" / "mishe-tape" / "examples" / "harness.rs").write_text("fn main() {}\n")
+    (repo / "rust" / "mishe-tape" / "CONTRACT.md").write_text("# contract\n")
+    _commit(repo, "example harness and contract after the install")
+    facts = mod.binary_provenance(home, repo)
+    assert facts["drift"] == [] and facts["broken"] == []
+    (repo / "rust" / "mishe-tape" / "src" / "main.rs").write_text("fn main() { }\n")
+    _commit(repo, "compiled source after the install")
+    facts = mod.binary_provenance(home, repo)
+    assert len(facts["drift"]) == 1 and "mishe-tape" in facts["drift"][0]
+
 def test_binary_provenance_covers_the_role_view_the_verified_read_execs(tmp_path):
     # Plan 10.141: the role-view fold is most of a verified role read, and it
     # was missing from the provenance map, so a drifted or broken role-view

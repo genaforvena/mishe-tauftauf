@@ -190,9 +190,19 @@ def _shallow_hides(repo: Path, pin: str, source: str) -> bool:
                for commit in commits for tip in (source, pin))
 
 
-def _crate_pathspec(crate: str) -> str:
-    """Every path in one crate whose change alters its compiled bytes."""
-    return (f":(glob)rust/{crate}/*.rs", f":(glob)rust/{crate}/**/*.rs",
+def _crate_pathspec(crate: str) -> tuple[str, ...]:
+    """Every path in one crate whose change alters its compiled bytes.
+
+    Only the ``src/`` tree and the manifest files feed the installed binary:
+    Cargo compiles examples, benches and tests as separate targets that are
+    never linked into it, so a change there (the records differential
+    harnesses under ``examples/``, 2026-12-13) is not drift. A ``src`` file
+    pulled in by ``include!`` or ``#[path]`` still counts, because it lives
+    under ``src/``; a nonstandard bin/lib path outside ``src/`` would need
+    its manifest entry added here deliberately.
+    """
+    return (f":(glob)rust/{crate}/src/**/*.rs",
+            f":(glob)rust/{crate}/src/*.rs",
             *(f"rust/{crate}/{name}" for name in SOURCE_NAMES))
 
 
