@@ -596,8 +596,11 @@ def _commit_rows(tmp_path, rows):
 
 
 def _commit(at, source, reason=None, *, label=None, outcome=None, final_label=None):
-    return {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x",
-            "label": label, "outcome": outcome, "final_label": final_label}
+    row = {"at": at, "source": source, "reason": reason, "sha": "x", "subject": "x",
+           "label": label, "outcome": outcome, "final_label": final_label}
+    if outcome is not None:
+        row["outcome_basis"] = s.OUTCOME_BASIS
+    return row
 
 
 def test_rules_measure_the_deterministic_share_in_window(tmp_path):
@@ -617,6 +620,7 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
     numbers = s.measure(tmp_path, now=NOW)["rules"]
     assert numbers == {"ledger": "ok", "system0": 3, "path_rule": 2, "subject_rule": 1,
                        "system1": 3, "escalate": 2, "rule_share": 0.375, "outcomes": {},
+                       "outcome_bases": {},
                        "rung_strata": {"rows": 0, "z": None},
                        "malformed": 1}
 
@@ -679,6 +683,25 @@ def test_rules_group_aged_outcomes_by_source_and_label(tmp_path):
     }
 
 
+def test_rules_exclude_unrecognized_outcome_bases_but_report_them(tmp_path):
+    _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
+    _budget(tmp_path)
+    recognized = _commit(NOW - 100, "system1", "decided", label="ordinary", outcome="followed")
+    other = _commit(NOW - 90, "system1", "decided", label="ordinary", outcome="clean")
+    other["outcome_basis"] = "hunk-overlap"
+    missing = _commit(NOW - 80, "system0", "path rule", label="routine", outcome="followed")
+    del missing["outcome_basis"]
+    _commit_rows(tmp_path, [recognized, other, missing])
+
+    rules = s.measure(tmp_path, now=NOW)["rules"]
+    assert rules["outcomes"] == {"system1:ordinary": {"rows": 1, "followed": 1}}
+    assert rules["outcome_bases"] == {
+        "fix-or-revert-on-same-paths-within-72h": 1,
+        "hunk-overlap": 1,
+        "missing-or-invalid": 1,
+    }
+
+
 def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_path):
     _write_rows(tmp_path, _wake("a", NOW - 10, "inbox", False, "changed"))
     _budget(tmp_path)
@@ -687,7 +710,8 @@ def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_
     assert code == s.GREEN
     assert rules == {"ledger": "missing", "system0": None, "path_rule": None,
                      "subject_rule": None, "system1": None, "escalate": None,
-                     "rule_share": None, "outcomes": None, "rung_strata": None, "malformed": None}
+                     "rule_share": None, "outcomes": None, "outcome_bases": None,
+                     "rung_strata": None, "malformed": None}
 
 
 def test_empty_commit_ledger_claims_no_share(tmp_path):

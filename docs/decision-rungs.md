@@ -105,6 +105,10 @@ missing, pending or unscored rows, and it leaves a row with a different non-null
 `outcome_basis` unchanged. `commit-risk-outcomes --repo … --ledger … --write`
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
+`system1_savings` only pools the named same-path basis in `rules.outcomes` and
+`rules.rung_strata`; its `rules.outcome_bases` counts other and missing bases
+separately. A future hunk-based measure therefore stays visible without being
+mixed into this weaker proxy until its interpretation is added explicitly.
 
 2026-12-12, on 3,438 rows (2026-11-14..12-12): System 0 rules decided 1,851
 scored rows (248 followed, 13%), the model 439 (65 followed, 15%) and

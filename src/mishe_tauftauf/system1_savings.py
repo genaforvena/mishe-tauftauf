@@ -63,6 +63,7 @@ MAX_SIGNAL_CHANGED_RATE = 0.15
 COMMIT_LOG = "decision-log/commit-risk.jsonl"
 #: The outcomes ``commit_risk_outcomes`` scores: a later fix or revert on the same paths, or none.
 OUTCOMES = ("clean", "followed")
+OUTCOME_BASIS = "fix-or-revert-on-same-paths-within-72h"
 #: Path-count strata for ``_rung_strata``: this many changed paths and above share a bucket.
 STRATA_MAX_PATHS = 8
 
@@ -690,9 +691,11 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     if not path.exists():
         return {"ledger": "missing", "system0": None, "path_rule": None,
                 "subject_rule": None, "system1": None, "escalate": None,
-                "rule_share": None, "outcomes": None, "rung_strata": None, "malformed": None}
+                "rule_share": None, "outcomes": None, "outcome_bases": None,
+                "rung_strata": None, "malformed": None}
     counts = Counter()
     outcomes: dict[str, dict[str, int]] = {}
+    outcome_bases: Counter[str] = Counter()
     strata: dict[int, dict[str, int]] = {}
     malformed = 0
     since = now - window_s
@@ -708,6 +711,16 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         # model, so the group is keyed by the deciding source too and a rung's own
         # follow rate stays readable instead of being pooled with another's.
         outcome = row.get("outcome")
+        if outcome in OUTCOMES:
+            basis = row.get("outcome_basis")
+            if isinstance(basis, str) and basis:
+                outcome_bases[basis] += 1
+            else:
+                outcome_bases["missing-or-invalid"] += 1
+            # Keep future or legacy outcome definitions visible, but do not pool them
+            # into the same-path proxy's comparisons without an explicit interpretation.
+            if basis != OUTCOME_BASIS:
+                outcome = None
         if outcome in OUTCOMES:
             source = row.get("source") or "unknown-source"
             if source == "escalate":
@@ -760,6 +773,7 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         "escalate": counts["escalate"],
         "rule_share": _rate(counts["system0"], total),
         "outcomes": outcomes,
+        "outcome_bases": dict(sorted(outcome_bases.items())),
         "rung_strata": _rung_strata(strata),
         "malformed": malformed,
     }
