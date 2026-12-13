@@ -105,10 +105,11 @@ missing, pending or unscored rows, and it leaves a row with a different non-null
 `outcome_basis` unchanged. `commit-risk-outcomes --repo … --ledger … --write`
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
-`system1_savings` only pools the named same-path basis in `rules.outcomes` and
-`rules.rung_strata`; its `rules.outcome_bases` counts other and missing bases
-separately. A future hunk-based measure therefore stays visible without being
-mixed into this weaker proxy until its interpretation is added explicitly.
+`system1_savings` only pools the named same-path basis in `rules.outcomes`,
+`rules.rung_strata` and `rules.offer_strata`; its `rules.outcome_bases` counts
+other and missing bases separately. A future hunk-based measure therefore stays
+visible without being mixed into this weaker proxy until its interpretation is
+added explicitly.
 
 2026-12-12, on 3,438 rows (2026-11-14..12-12): System 0 rules decided 1,851
 scored rows (248 followed, 13%), the model 439 (65 followed, 15%) and
@@ -501,6 +502,22 @@ and 9 of 10). So the confidence cut is not what separates the
 reliable offers: offered `routine` and `delivery-path` are over-offered on commits a mind reads as
 `ordinary`, and the threshold alone would admit exactly those at a high score. That is a reason to
 calibrate per label rather than to lower 0.7 globally; 0.7 stays.
+
+Ninth reading at 07:55Z, asking whether the label split matters for consequences rather than only
+for agreement. The fix-or-revert outcome on the 69 scored escalation rows that carried an offer
+(script `SITE_HOME/work/system1-20261213-per-label/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-per-label-20261213.txt`) does not follow the offer: `ordinary` 4 of 41
+followed (0.10), `routine` 2 of 11 (0.18), `dispatch-path` 2 of 9 (0.22), `delivery-path` 0 of 7.
+The `ordinary`+`dispatch-path` offers against the rest is a difference of -0.04 in followed rate
+(two-sided label-shuffled permutation p 0.70), and stratified by changed-path count the
+Mantel-Haenszel z is 0.94 (`rules.offer_strata` in the live report). The proxy is also a worse forecast
+of the offer than a constant: Brier 0.113 for the base rate against 0.302 for `1 - confidence`,
+0.220 for `1 -` the chosen probability and 0.123 for a leave-one-out per-offer constant. So the
+per-label split is a real agreement finding with no measured consequence yet, on a small
+scored sample: a per-label gate would need an outcome that separates the labels, and none does.
+The per-offer agreement split by criteria text: all 93 old-text pairs carry the `routine` (3 of 13)
+and `delivery-path` (1 of 10) over-calls, while the 20 paired new-text rows offer only `ordinary`
+(10 of 11), `dispatch-path` (6 of 8) and `delivery-path` (1 of 1, agreed), with 4 still unpaired.
 
 Log: `.mishe-tauftauf/decision-log/commit-risk.jsonl`, one row per answered commit. A commit the service did not answer is not recorded, so a later
 pass asks again. Dated replay counts from earlier passes are in this file's git history (`git log -- docs/decision-rungs.md`). They are evidence, not

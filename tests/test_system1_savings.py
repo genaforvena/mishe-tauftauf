@@ -622,6 +622,7 @@ def test_rules_measure_the_deterministic_share_in_window(tmp_path):
                        "system1": 3, "escalate": 2, "rule_share": 0.375, "outcomes": {},
                        "outcome_bases": {},
                        "rung_strata": {"rows": 0, "z": None},
+                       "offer_strata": {"rows": 0, "z": None},
                        "malformed": 1}
 
 
@@ -647,6 +648,25 @@ def test_rung_strata_pool_the_two_rungs_by_path_count(tmp_path):
 
 def test_rung_strata_are_none_without_a_stratum_of_both_rungs():
     assert s._rung_strata({1: {"rows": 3, "system1": 3, "system1_followed": 1, "followed": 1}}) == {
+        "rows": 3, "z": None}
+
+
+def test_offer_strata_flip_the_raw_rate_when_path_count_explains_it():
+    # Raw: reliable offers followed 9 of 11 (0.82), other offers 22 of 26 (0.85), so the
+    # reliable label looks no better. Within path count it is: at one path five of five
+    # reliable rows were followed against 22 of 24 others, and at eight paths four of
+    # six against none of the two others. The strata, not the raw rate, are the
+    # comparison the helper exists to make.
+    strata = {1: {"rows": 29, "reliable": 5, "reliable_followed": 5, "followed": 27},
+              8: {"rows": 8, "reliable": 6, "reliable_followed": 4, "followed": 4}}
+    assert s._offer_strata(strata) == {"rows": 37, "z": 1.6}
+
+
+def test_offer_strata_are_none_when_unmeasured_or_unmixed():
+    # No scored row is unmeasured, not zero.
+    assert s._offer_strata({}) == {"rows": 0, "z": None}
+    # Every row offered the reliable labels: no comparison, so no z.
+    assert s._offer_strata({1: {"rows": 3, "reliable": 3, "reliable_followed": 1, "followed": 1}}) == {
         "rows": 3, "z": None}
 
 
@@ -711,7 +731,7 @@ def test_missing_commit_ledger_is_unknown_block_without_unknowning_the_duty(tmp_
     assert rules == {"ledger": "missing", "system0": None, "path_rule": None,
                      "subject_rule": None, "system1": None, "escalate": None,
                      "rule_share": None, "outcomes": None, "outcome_bases": None,
-                     "rung_strata": None, "malformed": None}
+                     "rung_strata": None, "offer_strata": None, "malformed": None}
 
 
 def test_empty_commit_ledger_claims_no_share(tmp_path):

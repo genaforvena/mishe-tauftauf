@@ -67,6 +67,9 @@ OUTCOMES = ("clean", "followed")
 OUTCOME_BASIS = "fix-or-revert-on-same-paths-within-72h"
 #: Path-count strata for ``_rung_strata``: this many changed paths and above share a bucket.
 STRATA_MAX_PATHS = 8
+#: Offered labels that survived paired agreement above every other offer; the split
+#: ``_offer_strata`` tests. A reading, not a gate: nothing decides from it.
+RELIABLE_OFFERS = ("ordinary", "dispatch-path")
 
 
 def _trigger_class(trigger) -> str:
@@ -670,6 +673,33 @@ def _rung_strata(outcomes: dict[int, dict[str, int]]) -> dict:
     return {"rows": sum(group["rows"] for group in outcomes.values()), "z": round(num / math.sqrt(var), 2)}
 
 
+def _offer_strata(outcomes: dict[int, dict[str, int]]) -> dict:
+    """Scored escalation rows offered a ``RELIABLE_OFFERS`` label versus the rest, by changed-path count.
+
+    Per-offer agreement says the ``routine`` and ``delivery-path`` offers are
+    over-called; whether that matters is a question about consequences, so this
+    reads the fix/revert outcome instead. The path-count strata keep the proxy's
+    own composition out of the answer (see ``_rung_strata``): a positive ``z``
+    means the reliable offers' rows were followed *more* than other offers' rows
+    of the same path count, a negative one less. ``None`` z when no stratum has
+    both a reliable and another row with a mixed outcome, and ``None`` rows when
+    no row is scored at all: an empty tally is unmeasured, not zero.
+    """
+    num = var = 0.0
+    for bucket in sorted(outcomes):
+        group = outcomes[bucket]
+        n = group["rows"]
+        if n < 2:
+            continue
+        reliable, followed = group["reliable"], group["followed"]
+        num += group["reliable_followed"] - reliable * followed / n
+        var += reliable * (n - reliable) * followed * (n - followed) / (n * n * (n - 1))
+    rows = sum(group["rows"] for group in outcomes.values())
+    if var <= 0:
+        return {"rows": rows, "z": None}
+    return {"rows": rows, "z": round(num / math.sqrt(var), 2)}
+
+
 def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     """Decisions the deterministic rung took in the trailing window, from the advisory ledger.
 
@@ -690,18 +720,22 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
     ``escalate:unlabelled`` pool would hide the consequence of the label a mind chose.
     An unscored row is left out, never counted as clean. ``rung_strata`` pools the same
     scored rows of the two deciding rungs by changed-path count, because the raw rates
-    are not comparable across rungs (see ``_rung_strata``).
+    are not comparable across rungs (see ``_rung_strata``). ``offer_strata`` tests the
+    same scored escalation rows by the label the model *offered* rather than the one a
+    mind settled: per-offer agreement says which offer minds reject, and this says
+    whether the rejected offers' commits were followed more or less (see ``_offer_strata``).
     """
     path = home / COMMIT_LOG
     if not path.exists():
         return {"ledger": "missing", "system0": None, "path_rule": None,
                 "subject_rule": None, "system1": None, "escalate": None,
                 "rule_share": None, "outcomes": None, "outcome_bases": None,
-                "rung_strata": None, "malformed": None}
+                "rung_strata": None, "offer_strata": None, "malformed": None}
     counts: Counter[str] = Counter()
     outcomes: dict[str, dict[str, int]] = {}
     outcome_bases: Counter[str] = Counter()
     strata: dict[int, dict[str, int]] = {}
+    offer_strata: dict[int, dict[str, int]] = {}
     malformed = 0
     since = now - window_s
     for row in _json_lines_with_torn(path):
@@ -736,6 +770,22 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
                                         {"rows": 0, "followed": 0})
             group["rows"] += 1
             group["followed"] += outcome == "followed"
+            # A settled escalation keeps the label the model offered beside the one a
+            # mind chose: per-offer agreement says which offer minds reject, but only
+            # the outcome says whether rejecting it mattered, so the offer is tallied
+            # by the same path strata rather than by the mind's final label.
+            offered = row.get("proposed_label")
+            paths = row.get("n_paths")
+            if (source == "escalate" and isinstance(offered, str)
+                    and isinstance(paths, int) and not isinstance(paths, bool) and paths >= 0):
+                bucket = offer_strata.setdefault(min(paths, STRATA_MAX_PATHS),
+                                                 {"rows": 0, "reliable": 0, "reliable_followed": 0,
+                                                  "followed": 0})
+                reliable = offered in RELIABLE_OFFERS
+                bucket["rows"] += 1
+                bucket["reliable"] += reliable
+                bucket["reliable_followed"] += reliable and outcome == "followed"
+                bucket["followed"] += outcome == "followed"
             if source in ("system0", "system1"):
                 paths = row.get("n_paths")
                 if isinstance(paths, int) and not isinstance(paths, bool) and paths >= 0:
@@ -780,6 +830,7 @@ def _rules(home: Path, now: float, window_s: float = WINDOW_S) -> dict:
         "outcomes": outcomes,
         "outcome_bases": dict(sorted(outcome_bases.items())),
         "rung_strata": _rung_strata(strata),
+        "offer_strata": _offer_strata(offer_strata),
         "malformed": malformed,
     }
 
