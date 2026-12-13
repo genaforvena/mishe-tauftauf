@@ -641,10 +641,14 @@ also refreshes the cached line; a failed one keeps the older number.
   an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
   line over 120 columns is shortened to one row at a whole clause boundary — as many
   leading `;`-separated clauses (followed only at parenthesis depth 0, so never
-  mid-parenthesis) as fit the pane width — falling back to the last `;` or `,` before
-  column 118 only when no whole clause fits; the `; read N min ago` tail is kept and
-  marked `(trend cut)`, so a truncated line still shows how fresh the silence is instead
-  of reading like a current failure.
+  mid-parenthesis) as fit the pane width and the age marker together — falling back to the
+  last `;` or `,` before column 118 only when no whole clause fits; the `; read N min ago`
+  tail is kept and marked `(trend cut)`, so a truncated line still shows how fresh the
+  silence is instead of reading like a current failure. The cut never lands inside a loss
+  clause (`0% loss burst,` alone reads as the whole loss while the wrapped `5% loss spaced
+  out` looks like other detail; live 2026-12-13 13:49Z at 120 columns), and the marker is
+  atomic: a pane too narrow for both loses head words, never `ago (trend cut)` onto a
+  second row.
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the EXIT NODE line and the closing note are never cut, and
   the cut note takes a row of its own first (on 2026-12-12 the insert pushed the closing

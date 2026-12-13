@@ -2409,6 +2409,23 @@ def test_fit_pane_device_ping_cut_keeps_loss():
     assert "0% loss" in device_row, device_row
     assert "read 2 min ago" in device_row, device_row
 
+def test_fit_pane_device_ping_never_splits_a_loss_pair_or_the_marker():
+    # Live 2026-12-13 13:49Z (0% burst loss, 5% spaced): at 120 columns the cut
+    # landed after "0% loss burst," and textwrap put "5% loss spaced out" on the
+    # next row, so the drops read like other detail. At 130 columns the head
+    # plus the age marker exceeded the width and "ago (trend cut)" wrapped onto
+    # a second row, which says nothing about the reading.
+    row = ("  DEVICE PING   iMac-Rozalia 200 ms burst avg, 36 ms avg when spaced out "
+           "(spaced out up to 519 ms), 0% loss burst, 5% loss spaced out; "
+           "spaced trend x; day trend y; read 1 min ago")
+    for cols in (120, 121, 130, 140):
+        fitted = view._fit_pane([row], max_rows=10, max_cols=cols)
+        assert len(fitted) == 1, (cols, fitted)
+        assert len(fitted[0]) <= cols, (cols, fitted)
+        assert "loss burst," not in fitted[0] or "loss spaced out" in fitted[0], (cols, fitted[0])
+        assert fitted[0].endswith("(trend cut)"), (cols, fitted[0])
+    wide = view._fit_pane([row], max_rows=10, max_cols=192)
+    assert "0% loss burst, 5% loss spaced out" in wide[0], wide
 
 def test_fit_pane_cuts_speed_only_after_router_counters():
     # Live 2026-12-13 03:52Z: at 80x24 the pane cut SPEED/UPLOAD in the

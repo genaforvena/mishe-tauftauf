@@ -3764,14 +3764,42 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                     depth = max(0, depth - 1)
                 elif ch == ";" and depth == 0:
                     bounds.append(i)
+            # Never cut inside a loss clause: "0% loss burst," alone reads as
+            # the whole loss and the wrapped "5% loss spaced out" then looks
+            # like other detail (live 2026-12-13 13:49Z at 120 columns).
+            def _inside_loss(at):
+                start = max(row.rfind(";", 0, at), row.rfind(",", 0, at)) + 1
+                return "loss" in row[start:at + 1]
+            marker = " …" + (f"{tail} (trend cut)" if tail else "")
+            if len(marker) > max_cols // 2:
+                # A pane narrower than the age tail cannot keep it whole: the
+                # marker then wraps and "(trend cut)" is what falls off.
+                marker = " … (trend cut)"
             cut_at = -1
             for b in bounds:
-                if b + 1 <= max_cols - len(tail) - len(" … (trend cut)"):
+                if b + 1 + len(marker) <= max_cols and not _inside_loss(b):
                     cut_at = b
             if cut_at <= 40:
                 cut_at = max(row.rfind(";", 0, 118), row.rfind(",", 0, 118))
-            head = (row[:cut_at + 1] if cut_at > 40 else row[:117].rstrip())
-            row = head + (" …" if not tail else f" …{tail} (trend cut)")
+                # A fallback inside a loss clause still shows half a pair
+                # ("0% loss burst," with the spaced drops wrapped away), so
+                # back up to the boundary before it.
+                while cut_at > 40 and _inside_loss(cut_at):
+                    cut_at = max(row.rfind(";", 0, cut_at), row.rfind(",", 0, cut_at))
+                # Cutting before the pair (rather than after it) keeps the
+                # read age: the loss is then hidden by a marked cut, not
+                # shown as half a pair.
+            head = row[:cut_at + 1].rstrip() if cut_at > 40 else row[:117].rstrip()
+            if len(head) + len(marker) > max_cols:
+                # The marker is atomic: a pane this narrow loses head words,
+                # never "ago (trend cut)" onto a second row, and the head
+                # stays paren-balanced.
+                limit = max_cols - len(marker)
+                head = head[:limit]
+                while head and (head[-1] not in ";," or head.count("(") != head.count(")")):
+                    head = head[:-1]
+                head = head.rstrip(";,")
+            row = head + marker
         if len(row) <= max_cols:
             groups.append([row, [row]])
             continue
