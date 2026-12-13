@@ -2130,3 +2130,42 @@ def test_review_refuses_a_shrunk_answer_when_the_request_already_fits(tmp_path, 
     monkeypatch.setattr(wall_patch, "_worker", worker)
     with pytest.raises(ValueError, match="hash mismatch"):
         wall_patch.review(home, record)
+
+
+def _shrink_request(modules, files):
+    return {"version": 1, "input_hash": "h1",
+            "questions": [{"id": "PATCH", "question": "q"}],
+            "context": {"context_complete": True,
+                        "patch": {"files": files,
+                                  "context_modules": {"modules": modules, "omitted_over_limit": [],
+                                                      "truncated": False, "unresolved": [], "budget": {}}}}}
+
+
+def test_shrink_hash_describes_the_patch_it_returns():
+    """Review finding on release c17ffdbcb: omitted_over_limit was sorted after
+    input_hash was computed, so the hash named a different order than the patch
+    the fallback sent. The returned hash must be the digest of the returned patch."""
+    import hashlib
+    request = _shrink_request({"z9": {"text": "t"}},
+                              {"a0.py": {"source_diff": "", "after_text": "y" * 50}})
+    limit = len(json.dumps(request)) - 5
+    shrunk = wall_patch.shrink_to_turn_limit(request, limit)
+    assert shrunk is not None
+    patch = shrunk["context"]["patch"]
+    assert patch["context_modules"]["omitted_over_limit"] == ["a0.py", "z9"]
+    assert shrunk["input_hash"] == hashlib.sha256(
+        json.dumps(patch, sort_keys=True).encode()).hexdigest()
+
+
+def test_shrink_keeps_a_mode_only_change():
+    """A mode-only change has an empty source_diff but different modes; that is
+    mandatory evidence, so the described-path drop must not delete it."""
+    files = {"script.sh": {"source_diff": "", "after_text": "same\n", "modes": {"before": 0o644, "after": 0o755}},
+             "unchanged.py": {"source_diff": "", "after_text": "z" * 50, "modes": {"before": 0o644, "after": 0o644}}}
+    request = _shrink_request({"m": {"text": "t"}}, files)
+    limit = len(json.dumps(request)) - 20
+    shrunk = wall_patch.shrink_to_turn_limit(request, limit)
+    assert shrunk is not None
+    patch = shrunk["context"]["patch"]
+    assert "script.sh" in patch["files"]
+    assert "unchanged.py" not in patch["files"]

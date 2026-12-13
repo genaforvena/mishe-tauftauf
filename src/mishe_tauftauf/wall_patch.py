@@ -1048,12 +1048,14 @@ def shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
     budget = modules.get("budget")
 
     def fits():
+        # The hash must describe the request exactly as returned: sort the
+        # omission list first, since sorting it after hashing left the hash
+        # naming a different order than the patch the fallback sent (review
+        # finding on release c17ffdbcb).
+        modules["omitted_over_limit"] = sorted(set(omitted))
         shrunk["context"]["context_complete"] = False
         shrunk["input_hash"] = hashlib.sha256(json.dumps(patch, sort_keys=True).encode()).hexdigest()
-        if len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit:
-            modules["omitted_over_limit"] = sorted(set(omitted))
-            return True
-        return False
+        return len(json.dumps(shrunk, ensure_ascii=False, allow_nan=False)) <= limit
 
     while modules["modules"]:
         label, _ = modules["modules"].popitem()
@@ -1065,9 +1067,16 @@ def shrink_to_turn_limit(request: dict, limit: int) -> dict | None:
     files = patch.get("files")
     if isinstance(files, dict):
         # A described path is an unchanged entry: before, runtime_before and
-        # after are the same bytes, so its source_diff is empty.
-        for path in sorted(name for name, entry in files.items()
-                           if isinstance(entry, dict) and not entry.get("source_diff")):
+        # after are the same bytes, so its source_diff is empty. A mode-only
+        # change has the same empty diff but different modes, which is
+        # mandatory evidence: keep it (review finding on release c17ffdbcb).
+        def described(entry):
+            if not isinstance(entry, dict) or entry.get("source_diff"):
+                return False
+            modes = entry.get("modes")
+            return not (isinstance(modes, dict) and len(set(modes.values())) > 1)
+
+        for path in sorted(name for name, entry in files.items() if described(entry)):
             del files[path]
             omitted.append(path)
             if fits():
