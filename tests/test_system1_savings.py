@@ -387,8 +387,8 @@ def test_per_signal_rates_from_reasons_with_cofiring(tmp_path):
     _budget(tmp_path)
     out = s.measure(tmp_path, now=NOW)
     assert out["changed_by_signal"] == {
-        "a": {"ended": 1, "yielded": 1, "changed": 1, "changed_rate": 1.0},
-        "b": {"ended": 2, "yielded": 2, "changed": 1, "changed_rate": 0.5},
+        "a": {"ended": 1, "yielded": 1, "changed": 1, "verified": 0, "changed_rate": 1.0},
+        "b": {"ended": 2, "yielded": 2, "changed": 1, "verified": 1, "changed_rate": 0.5},
     }
     assert set(out["sole_signal_receipts"]) == {"b"}
     assert out["retirement_candidates"] == []

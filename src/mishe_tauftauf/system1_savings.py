@@ -19,11 +19,12 @@ skipped blocking wake loses work too, plus the decision calls and spend. Exit 0 
 the budget is unusable. The wake-gate ledger needs a readable start row, even when
 none of its starts fall inside the window.
 
-It also reports per-signal changed rates (from each start's ``signal:`` reasons) and flags
-signals with at least ``MIN_SIGNAL_ENDED`` ended wakes and a changed rate below
-``MAX_SIGNAL_CHANGED_RATE`` as ``retirement_candidates``. This is a detector only: the flag
-never skips a wake. The volume floor exempts rare-event detectors, whose low changed rate is
-their purpose, not waste.
+It also reports per-signal changed rates (from each start's ``signal:`` reasons) with the
+verified count beside the changed one, so a low rate can be read as "mostly verified" or
+"wasted", and flags signals with at least ``MIN_SIGNAL_ENDED`` ended wakes and a changed
+rate below ``MAX_SIGNAL_CHANGED_RATE`` as ``retirement_candidates``. This is a detector
+only: the flag never skips a wake. The volume floor exempts rare-event detectors, whose low
+changed rate is their purpose, not waste.
 
 For clean yields whose only reason was one signal, the report also counts recorded artifacts
 and attributed commits from the corresponding work receipts. Unknown receipts stay visible.
@@ -481,6 +482,7 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
     signal_yielded = Counter()
     signal_changed = Counter()
     signal_changed_cofired = Counter()
+    signal_verified = Counter()
     signal_receipts = defaultdict(Counter)
     for start, end in ended:
         names = _signal_names(start)
@@ -494,6 +496,8 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
             if not clean:
                 continue
             signal_yielded[name] += 1
+            if result == "verified":
+                signal_verified[name] += 1
             if changed:
                 signal_changed[name] += 1
                 if _cofired(start, name):
@@ -514,6 +518,7 @@ def measure(home, *, now: float, window_s: float = WINDOW_S, repo: Path | None =
             "ended": signal_ended[name],
             "yielded": signal_yielded[name],
             "changed": signal_changed[name],
+            "verified": signal_verified[name],
             "changed_rate": _rate(signal_changed[name], signal_yielded[name]),
         }
         for name in sorted(signal_ended)
