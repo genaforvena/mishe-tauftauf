@@ -332,6 +332,17 @@ those 18 rescues are the label `ordinary`, which a constant answer already gets:
 the constant, not 18. Script `SITE_HOME/work/system1-20261212-rank/measure.py`, artifact
 `SITE_HOME/artifacts/commit-risk-rank-20261212.txt` (the top-2 null above is not in that artifact: it was recomputed for
 this passage, seed 0, finals shuffled across rows with each row keeping its own probability vector).
+
+Direction, not just agreement, was measured on 2026-12-13 over the same 101 paired rows (script
+`SITE_HOME/work/system1-20261213-correction-direction/measure.py`, artifact
+`SITE_HOME/artifacts/commit-risk-correction-direction-20261213.txt`). Ordering the labels by consequence
+(`routine` < `ordinary` < `delivery-path` < `dispatch-path`, `unclear` at delivery-path level), a mind moved
+11 offers safer and 14 riskier, and 76 stayed at the same risk. The later fix-or-revert outcome does not
+distinguish the two: same-risk rows were followed 8 of 47 (0.17), mind-riskier 1 of 11, mind-safer 0 of 6, so
+the proxy gives no evidence that either direction was the better call and none that the offer was calibrated
+against consequence. What the gate would decide, if lowered, is likewise balanced: at 0.5 it would decide 50
+rows containing 3 under-calls and 3 over-calls, at 0.6 31 rows with 2 and 3, at 0.65 15 rows with 0 and 1.
+The gate is not the lever the direction data points at; the offer's own label order is.
 The later fix-or-revert outcome
 does not follow confidence either: 6 of 35 scored model rows were followed, 1 of 10 at confidence 0.3-0.5. The outcome follows the settled
 label instead: of the 373 scored escalation rows, a mind-settled `ordinary` was followed 4 of 48, `dispatch-path` 2 of 9, and unsettled rows
