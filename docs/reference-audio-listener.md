@@ -81,6 +81,11 @@ A fresh silent segment is a live listener, not a stall. When the newest row is
 segment was dropped, naming the gate's own measured level after the colon (for example
 `silence (RMS 280 < threshold 300)`), so a quiet room reads differently from a deaf
 microphone: no analysed audio, so still UNKNOWN for a call, but not a stale-row reason.
+The reason then names how long the listener has analysed nothing — `last analysed
+N min ago`, walked from a bounded 4 MB tail of the log (capped at a day, or
+`no analysed segment in the last 4 MB of the log` when the tail holds none) — so one
+quiet segment does not read the same as an hour of quiet. The clause is added only
+for this fresh dropped-silence reason, never for a stale row or an active household stop.
 Only an analysed segment turns it GREEN. An old silent row reads as a
 stall by its age, unless an active household stop takes precedence and reports the
 suspension. The age bound is the hint signal's own registered `max_age` (150 s in
