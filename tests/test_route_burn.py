@@ -193,6 +193,41 @@ def test_a_non_cap_no_yield_is_not_counted_as_a_cut():
     assert code == 0
 
 
+def _cut_row(at, key, role, cut, reason):
+    """One timeout outcome whose recorded bound and prose may disagree."""
+    import datetime
+
+    stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return json.dumps({"at": stamp, "event": "outcome", "key": key, "outcome": "timeout",
+                       "reason": reason, "cut": cut, "role": role, "wake": f"wake-{role}-{int(at)}"})
+
+
+def test_the_recorded_cut_names_a_burn_even_when_the_reason_does_not():
+    """The ledger's cut field is the bound that ended the run; prose cannot demote a hard cap."""
+    at = 900_000.0
+    lines = [_cut_row(at + i, "omp:x/y:-", "docs", "hard_cap", "exceeded 4200s") for i in range(4)]
+    code, message, _digest = _evaluate(lines, at + 500)
+    assert code == 2
+    assert "omp:x/y:-" in message
+
+
+def test_a_non_cap_cut_is_not_a_burn_even_when_the_reason_says_hard_cap():
+    """A stall or first-output cut did not spend the slot at the ceiling, whatever the text says."""
+    at = 900_000.0
+    lines = [_cut_row(at + i, "omp:x/y:-", "docs", "first_output", "hard cap reached before output")
+             for i in range(4)]
+    code, _message, _digest = _evaluate(lines, at + 500)
+    assert code == 0
+
+
+def test_rows_without_a_cut_field_keep_the_reason_fallback():
+    """Historical rows predate the field: their hard-cap prose still counts."""
+    at = 900_000.0
+    lines = _rows(at, "omp:x/y:-", "docs", cut=4)
+    code, _message, _digest = _evaluate(lines, at + 500)
+    assert code == 2
+
+
 def test_non_cap_no_yields_are_reported_as_context_alongside_cuts():
     at = 900_000.0
     lines = _rows(at, "omp:x/y:-", "docs", cut=6, yielded=0, other=4)

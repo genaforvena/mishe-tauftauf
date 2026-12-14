@@ -25,8 +25,9 @@ artifacts, attributed commits and checks in readable per-wake work records. Thes
 observations: missing prose or work records do not establish that the wake made no progress, and
 shared observed commits are not attributed results. The added detail does not change the RED decision.
 
-A full-span count must use the same literal cut definition as the detector: an outcome reason
-containing ``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
+A full-span count must use the same cut definition as the detector (:func:`is_cut`): an outcome
+whose recorded ``cut`` is ``hard_cap``, or, for older rows without that field, a reason containing
+``hard cap``. In the retained ledger from 2026-11-26 through 2026-12-02, the candidate
 had 112 outcomes: 29 hard-cap cuts, 56 yields, and 27 other outcomes. The earlier count of 56 cuts
 misclassified the 56 yields. All 29 cut streams were readable; 28 wrote no assistant prose (median
 **0** text characters per cut wake, with 48 assistant turns per wake at the median). All 56 yielded
@@ -81,9 +82,20 @@ def decode(line):
         ev = json.loads(line)
         at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
-                "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at}
+                "cut": ev.get("cut"), "role": ev.get("role", "?"), "key": ev.get("key", "?"),
+                "wake": ev.get("wake", ""), "at": at}
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def is_cut(ev):
+    """Whether one outcome row is a cut at the engine ceiling: a full slot spent without a yield.
+
+    The ledger's ``cut`` field names the bound that ended the run, so it is the direct evidence.
+    Rows written before the router recorded it carry only free text; their reason containing the
+    hard-cap literal is the fallback, and an unknown or missing value keeps that old test.
+    """
+    return ev.get("cut") == "hard_cap" if ev.get("cut") else HARD_CAP_REASON in ev["reason"]
 
 
 def tally(events, now, window):
@@ -120,7 +132,7 @@ def tally(events, now, window):
             if duration is not None:
                 slot["yield_seconds"] += duration
                 slot["timed_yields"] += 1
-        elif HARD_CAP_REASON in ev["reason"]:
+        elif is_cut(ev):
             # A cut at the engine's ceiling: a full slot elapsed without a recorded yield.
             slot["cuts"] += 1
             slot["roles"].add(ev["role"])
