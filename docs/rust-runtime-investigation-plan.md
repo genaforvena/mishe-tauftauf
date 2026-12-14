@@ -3612,3 +3612,31 @@ code changed. What would reopen it: a run at 99% CPU and calm pressure above
 (reader 0.255 + children 1.151 CPU-s for senses, both view-equal, cache hit),
 and `binary_provenance` returned 8 checked with drift, broken and ahead empty,
 closing the 14:39Z stale-bytes RED in bytes as well as behaviour.
+
+### 10.176 The IO bar, not the load bar, separates a usable rust-measurement sample; the suite no longer binds the live checkout (2026-12-14)
+
+Two facts from this wake's retained evidence, both from
+`SITE_HOME/artifacts/rust-plan-20261107/rust-measurement-history.jsonl` (644 rows,
+2026-11-17 to 2026-12-14):
+
+- Forced-fold CPU-s medians split almost entirely by IO pressure and hardly at all
+  by load band. At io `some avg10` < 10: genome 1.75, senses 1.79 CPU-s; at io >= 10:
+  genome 7.29, senses 7.93. Inside io < 10 the load band moves the median only from
+  1.74-1.78 (load >= 4.5) to 1.84-2.07 (load < 4.5). So the 02:50Z load-bar change
+  (f9d892185) stays defensible, but the io bar is what decides whether a sample
+  measures the fold or descheduling. The hourly sample at 02:35Z was correctly
+  UNKNOWN/skipped on io 11.65; no seam can be priced while it is busy.
+- `tests/test_rust_measurement.py` failed 5/67 at 03:17Z, every failure "release
+  source has uncommitted or untracked changes", because those tests pass
+  `--repo` the one shared checkout and a peer had an uncommitted edit to
+  `src/mishe_tauftauf/owed.py`. They passed again once that peer committed
+  (e03e9b72b). An autouse session fixture now exports HEAD (`git archive HEAD src
+  rust duties.json`), commits it in a tmp dir, and points `REPO` there, so a peer's
+  working edit cannot flip them. The snapshot also gets `__pycache__/` in its own
+  `.gitignore`: the fold child imports it and writes bytecode, which would
+  otherwise read as untracked changes and turn identity UNKNOWN.
+
+Checks: full suite 67 passed (PYTHONPATH=src). Controlled exercise in a shared
+clone with an untracked `src/mishe_tauftauf/_wip_probe.py`: the new file passes the
+two tests while the old one fails both on the same dirty tree. What would reopen
+it: a test that genuinely needs the live checkout's working tree rather than HEAD.

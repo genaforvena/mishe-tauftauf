@@ -23,6 +23,36 @@ CHECK = Path(__file__).resolve().parents[1] / "checks" / "rust-measurement.py"
 REPO = CHECK.parents[1]
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _head_snapshot(tmp_path_factory):
+    """Point REPO at a committed copy of HEAD, not the shared live checkout.
+
+    Release identity is UNKNOWN while `src` has uncommitted changes, so binding
+    these tests to the one shared checkout made five of them fail on a peer's
+    in-progress edit (03:17Z, `owed.py`) and pass again after that peer
+    committed. A snapshot of HEAD is the tree under test: exported and committed
+    fresh, so a peer's working edit cannot reach it.
+    """
+    global REPO
+    repo = tmp_path_factory.mktemp("head") / "release"
+    repo.mkdir()
+    archive = subprocess.run(["git", "-C", str(REPO), "archive", "HEAD",
+                              "src", "rust", "duties.json"],
+                             capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(repo)], input=archive.stdout, check=True)
+    # The fold child imports this snapshot and writes bytecode beside it; the
+    # live checkout's .gitignore is not part of the export, so without this the
+    # __pycache__ files count as untracked changes and identity reads UNKNOWN.
+    (repo / ".gitignore").write_text("__pycache__/\n")
+    for command in (["init", "-q"],
+                    ["add", "-A"],
+                    ["-c", "user.email=t@example.invalid",
+                     "-c", "user.name=t", "commit", "-qm", "HEAD snapshot"]):
+        subprocess.run(["git", "-C", str(repo), *command], check=True,
+                       capture_output=True)
+    REPO = repo
+
+
 def run(home: Path, *extra: str) -> subprocess.CompletedProcess:
     # Generous pressure bars: these tests drive the verdict and child-fold paths.
     # The host guard's own bars are exercised by test_busy_host_is_unknown_not_green
