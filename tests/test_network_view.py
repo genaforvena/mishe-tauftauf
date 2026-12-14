@@ -2159,6 +2159,21 @@ def test_singbox_counts_skip_shifted_stamps_before_any_parse(tmp_path):
     assert sum(counts) == 2
     assert newest == 1796812260  # 10:31Z, the newest accepted stamp
 
+def test_singbox_counts_a_stamp_exactly_at_the_cutoff_in_the_first_bucket(tmp_path):
+    # Reader point on 5251057: stamp == cutoff is not < cutoff, so the lexicographic
+    # shortcut must not skip it -- it falls through to the parser and lands in bucket 0.
+    now = 1796814000  # 2026-12-09 11:00Z; the 60-minute cutoff is 10:00:00Z
+    log = tmp_path / "stream.log"
+    log.write_text(
+        "2026-12-09T09:59:59Z x sing-box[1]: ERROR[1] before\n"
+        "2026-12-09T10:00:00Z x sing-box[1]: ERROR[2] at cutoff\n"
+        "2026-12-09T10:00:01Z x sing-box[1]: ERROR[3] after\n")
+    counts, total, newest, kinds, dests, outbounds = view._singbox_counts(now, path=log, minutes=60)
+    assert total == 3, (counts, total, newest)
+    assert sum(counts) == 2  # the at-cutoff and after lines; the before line only adds to total
+    assert counts[0] == 2
+    assert newest == 1796810401  # 10:00:01Z
+
 
 def test_singbox_line_is_unknown_without_a_log_and_stale_with_a_dead_collector(tmp_path):
     now = 1796814000
