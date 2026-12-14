@@ -295,14 +295,14 @@ value is a reason to gather more pairings, not to move the threshold on its own.
 
 Agreement with a mind is not consequence, so the same line now also joins the later fix-or-revert
 outcome to the paired rows and splits them at the same 0.5 and 0.7 cuts: `by fix-or-revert outcome on
-76 scored paired row(s) (lower is better): …`. A row is scored only once its 72 h window has closed,
+N scored paired row(s) (lower is better): …`. A row is scored only once its 72 h window has closed,
 so an unscored row is left out rather than counted clean, and `followed` (a later fix or revert on the
-same paths) is the bad outcome, the opposite direction from the agreement bands above. On 2026-12-14
-this read: at the 0.5 cut 2 of 34 followed below and 7 of 42 at or above; at the 0.7 gate cut 8 of 75
+same paths) is the bad outcome, the opposite direction from the agreement bands above. Re-read 2026-12-14 (12:44Z):
+at the 0.5 cut 2 of 38 followed below and 7 of 42 at or above; at the 0.7 gate cut 8 of 79
 below and 1 of 1 at or above. Read together with the decided rows (every `system1` answer, which is
-by construction at or above the gate) at 67 of 473 followed against 37 of 388 for the escalated
+by construction at or above the gate) at 67 of 475 followed against 37 of 392 for the escalated
 rows, the gate does not order consequence by confidence; the decided label does more of that
-(`dispatch-path` 26 of 92 followed, `ordinary` 24 of 280), which is a label-order question, not a
+(`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is a label-order question, not a
 reason to move the threshold.
 
 On 2026-12-11 a mind paired every post-cutoff escalation (75 rows): 56 agree with the offer, 36.2 expected by chance (exact p 3.7e-06). The
