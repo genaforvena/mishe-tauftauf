@@ -65,7 +65,7 @@ The built-in signals are easy to misread from their names alone:
   pin and compares each file's bytes with the pin's copy (the same content test the
   outer-pane check uses), so an unchanged promotion never reads as drift.
   A resident whose cmdline names no release is read through its working directory instead:
-  a shell loop sitting in an old release and running `python tools/x.py` names the release
+  a shell loop sitting in an old release and running `python3 tools/x.py` names the release
   only there, and that gap read `verified` while a stale tmux view held changed bytes
   (2026-12-14 17:59Z). Processes naming the pin or `runtime/current`, a working
   directory outside any release, and processes running no script are not residents of a
