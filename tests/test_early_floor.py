@@ -99,3 +99,26 @@ def test_declared_role_floors_agree_between_early_and_units():
         assert units.wake_memory_high_bytes(role) == expected
         assert early_floor.WAKE_FLOOR_BYTES_BY_ROLE[role] == expected
         assert early_floor.floor_for_unit(f"mishe-wake@{role}.service") == expected
+
+
+def test_temp_moves_to_the_spare_drive(monkeypatch, tmp_path):
+    monkeypatch.setattr(early_floor, "SPARE_TMP", str(tmp_path))
+    monkeypatch.setattr(early_floor.os.path, "ismount", lambda path: str(path) == str(tmp_path))
+    monkeypatch.delenv("TMPDIR", raising=False)
+    assert early_floor.point_temp_at_spare_drive() == str(tmp_path)
+    assert early_floor.os.environ["TMPDIR"] == str(tmp_path)
+
+
+def test_an_explicit_tmpdir_is_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(early_floor, "SPARE_TMP", str(tmp_path))
+    monkeypatch.setattr(early_floor.os.path, "ismount", lambda path: True)
+    monkeypatch.setenv("TMPDIR", "/somewhere/else")
+    assert early_floor.point_temp_at_spare_drive() is None
+    assert early_floor.os.environ["TMPDIR"] == "/somewhere/else"
+
+
+def test_temp_stays_default_without_a_separate_spare_drive(monkeypatch):
+    monkeypatch.setattr(early_floor.os.path, "ismount", lambda path: False)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    assert early_floor.point_temp_at_spare_drive() is None
+    assert "TMPDIR" not in early_floor.os.environ

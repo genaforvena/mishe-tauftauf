@@ -59,13 +59,21 @@ def test_build_cache_prefers_a_separate_writable_scratch_mount(tmp_path, monkeyp
     assert dc.build_cache(tmp_path, "/site") == dc.SCRATCH_MOUNT / "mishe-cargo-target"
 
 
-def test_build_cache_falls_back_when_scratch_is_absent_or_read_only(tmp_path, monkeypatch):
+def test_build_cache_falls_back_when_no_separate_mount_is_writable(tmp_path, monkeypatch):
     monkeypatch.delenv("MISHE_BUILD_CACHE", raising=False)
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: False)
     assert dc.build_cache(tmp_path, "/site") == Path("/site") / "cache" / "cargo-target"
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: True)
     monkeypatch.setattr(dc.os, "access", lambda p, mode: False)
     assert dc.build_cache(tmp_path, "/site") == Path("/site") / "cache" / "cargo-target"
+
+
+def test_build_cache_uses_the_spare_drive_when_the_scratch_mount_is_absent(tmp_path, monkeypatch):
+    monkeypatch.delenv("MISHE_BUILD_CACHE", raising=False)
+    monkeypatch.setattr(dc.os.path, "ismount", lambda p: p == dc.SPARE_TMP_MOUNT)
+    monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
+    assert dc.build_cache(tmp_path, "/site") == dc.SPARE_TMP_MOUNT / "mishe-cargo-target"
+
 
 
 def test_build_cache_without_a_site_home_uses_the_tree(tmp_path, monkeypatch):

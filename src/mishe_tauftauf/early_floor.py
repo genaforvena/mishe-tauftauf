@@ -12,7 +12,9 @@ guard remains the authority and the detector keeps observing recurrence.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
 
 FLOOR_BYTES = 1536 * 1024 * 1024
 """The declared floor. ``units`` derives both of its byte constants from this."""
@@ -29,6 +31,41 @@ def floor_for_unit(unit: str) -> int:
         role = unit[len(prefix):-len(suffix)]
         return WAKE_FLOOR_BYTES_BY_ROLE.get(role, FLOOR_BYTES)
     return FLOOR_BYTES
+
+
+SPARE_TMP = "/var/tmp"
+"""The spare drive's temp directory: its own filesystem, not the root drive."""
+
+
+def spare_tmp_dir() -> Path | None:
+    """The spare drive's temp directory when it is a separate, writable filesystem, else None.
+
+    ``/tmp`` is on the root drive here, and a multi-hundred-MB write there
+    (2026-12-14 04:11Z: a wake copied the 286 MB chat tape into ``/tmp``) blocks
+    the fsync of every unit sharing that drive. Stdlib only: this runs before
+    any package import.
+    """
+    spare = Path(SPARE_TMP)
+    try:
+        if os.path.ismount(spare) and os.access(spare, os.W_OK):
+            return spare
+    except OSError:
+        pass
+    return None
+
+
+def point_temp_at_spare_drive() -> str | None:
+    """Set ``TMPDIR`` to the spare drive for this unit and its children; the value when set.
+
+    The operator's explicit ``TMPDIR`` wins, and nothing is set when the spare
+    drive is not a separate writable filesystem, so this only moves temp off the
+    root drive. Never raises: a unit must start even when this cannot.
+    """
+    spare = spare_tmp_dir()
+    if spare is None or os.environ.get("TMPDIR"):
+        return None
+    os.environ["TMPDIR"] = str(spare)
+    return str(spare)
 
 GUARDED_PREFIXES = ("mishe-wake@", "mishe-producer-")
 SLICE = "/mishe-plants.slice/"

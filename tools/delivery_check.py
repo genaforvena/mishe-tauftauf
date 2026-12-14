@@ -133,18 +133,19 @@ def is_elf(path: Path) -> bool:
 def build_cache(root: Path, home: str | None) -> Path:
     """Where the shared cargo target dirs live.
 
-    ``MISHE_BUILD_CACHE`` wins; otherwise the scratch mount when it is a separate, writable
-    filesystem (a multi-second root fsync stall while a build runs would otherwise recur); otherwise
-    the site cache, or ``root/target-delivery-check`` when the site home is unset.
+    ``MISHE_BUILD_CACHE`` wins; otherwise a mount that is a separate, writable filesystem
+    (a multi-second root fsync stall while a build runs would otherwise recur): the scratch
+    mount, else the spare drive; otherwise the site cache, or ``root/target-delivery-check``
+    when the site home is unset.
     """
     override = os.environ.get("MISHE_BUILD_CACHE")
     if override:
         return Path(override)
     if home is None:
         return root / "target-delivery-check"
-    scratch = scratch_mount()
-    if scratch is not None:
-        return scratch / "mishe-cargo-target"
+    separate = scratch_mount() or spare_tmp_mount()
+    if separate is not None:
+        return separate / "mishe-cargo-target"
     return Path(home) / "cache" / "cargo-target"
 
 
