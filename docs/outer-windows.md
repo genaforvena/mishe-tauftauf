@@ -224,9 +224,12 @@ A first-output timeout is often not the named candidate's own failure: a provide
 outage times out every candidate selected in the same minutes, and then one candidate's share
 counts another's failures as its own. The row therefore also counts the first-output timeouts
 that fall within ten minutes of another first-output timeout on a different candidate, as
-`N in a multi-candidate incident`. Read the share for a candidate whose timeouts are mostly
-shared as an upper bound on its own burn, not as a measured one; the count is context and does
-not change the RED decision.
+`N in a multi-candidate incident`, and reports the share with exactly those rows removed,
+`M of T (P%) of its own`, beside it. Read the first share for a candidate whose timeouts are
+mostly shared as an upper bound on its own burn, not as a measured one; the second shows how
+much of it is the candidate's own (live 2026-12-14: minimax 10 of 14 raw, 6 of 10 own after
+4 shared first-output rows in one outage). Both are context and neither changes the RED
+decision.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed

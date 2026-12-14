@@ -278,9 +278,29 @@ def test_first_output_timeouts_shared_with_another_candidate_are_named():
                                        timeout_window=7 * 24 * 3600)
     assert code == 2
     assert "omp:x/shared:-" in message and "4 in a multi-candidate incident" in message
+    # 7 timeouts of 10 wakes, 4 of them another candidate's outage: own share is 3 of 6.
+    assert "3 of 6 (50%) of its own" in message
     assert "omp:x/lonely:-" in message
     lonely = [part for part in message.split("; ") if part.startswith("omp:x/lonely:-")]
     assert lonely and "multi-candidate" not in lonely[0]
+
+
+def test_the_own_share_drops_when_the_whole_burn_was_shared():
+    """A candidate whose only timeouts are a shared outage has no burn of its own. The
+    reported share stays an upper bound; the own share shows the remainder is its yields."""
+    at = 900_000.0
+    lines = []
+    for i in range(5):
+        lines.append(outcome(at + i, "omp:x/bystander:-", "docs", "timeout", "no first output within 120s"))
+        lines.append(outcome(at + i, "omp:x/peer:-", "pub", "timeout", "no first output within 120s"))
+    # 5 timeouts of 10 wakes is exactly the half ratio, so the raw count is RED while every
+    # one of those timeouts was shared: the own share is 0 of 5.
+    lines += _timeout_rows(at + 5000, "omp:x/bystander:-", "docs", timeouts=0, yielded=5)
+    code, message, _digest = _evaluate(lines, at + 10_000, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "5 in a multi-candidate incident" in message
+    assert "0 of 5 (0%) of its own" in message
 
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0

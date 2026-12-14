@@ -173,15 +173,34 @@ def shared_timeout_rows(events, now, window):
     return shared
 
 
+def own_timeout_share(slot):
+    """The candidate's timeout share with the shared first-output rows taken out, or None.
+
+    The reported share is an upper bound when some of its timeouts belong to a
+    multi-candidate incident (see :func:`shared_timeout_rows`). Removing exactly those rows
+    keeps the yields, so a candidate whose whole burn was shared falls back toward its normal
+    rate while one with its own hard caps stays high. Context for the reader; it does not
+    change the RED decision.
+    """
+    if not slot["shared"]:
+        return None
+    timeouts = slot["timeouts"] - slot["shared"]
+    total = timeouts + slot["yielded"]
+    return timeouts, total, timeouts / total if total else 0.0
+
+
 def _timeout_label(key, slot, share, now):
     """One timeout row as a reader sees it: share, roles, newest, bound mix, shared, other."""
     bounds = ",".join(f"{name} {count}" for name, count in
                       sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
+    own = own_timeout_share(slot)
     return (f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
             f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
             + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
             + (f"; bounds {bounds}" if bounds else "")
-            + (f"; {slot['shared']} in a multi-candidate incident" if slot["shared"] else "")
+            + (f"; {slot['shared']} in a multi-candidate incident"
+               + (f", {own[0]} of {own[1]} ({own[2]:.0%}) of its own" if own else "")
+               if slot["shared"] else "")
             + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
 
 
