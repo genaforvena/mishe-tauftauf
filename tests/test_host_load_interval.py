@@ -271,3 +271,17 @@ def test_a_sustained_run_red_attributes_memory_only(key, over, holders):
         assert "pressure in user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice (its share of psystem 19.28)" in line, line
     else:
         assert "pressure in" not in line, line
+
+
+def test_a_memory_psi_red_names_the_hottest_unit():
+    # 2026-12-14 09:26Z: host memory PSI median 10.655, peak 57.33, 21.5 GB free;
+    # the RED named only the parent mishe.slice while mishe-wake@discover carried
+    # PSI 23-85 in unit-psi.jsonl. The units segment must surface that unit.
+    sample = rows(mem_avg10=20.0)
+    sample[10]["mem_avg10"] = 57.33
+    sample[10]["holders"] = (
+        "mishe-wake@discover.service 1945 MB (9 pid); slices "
+        "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 60.49; "
+        "units mishe-wake@discover.service 74.27, mishe-wake@quiet.service 3.0")
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "hottest unit mishe-wake@discover.service memPSI 74.27" in line, line

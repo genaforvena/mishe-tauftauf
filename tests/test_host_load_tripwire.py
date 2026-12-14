@@ -894,3 +894,18 @@ def test_main_names_stalling_slice_in_verdict_but_not_samples_duplication(tmp_pa
     assert "; slice gk-plants.slice memPSI 50.45" in out
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert "slices gk.slice/gk-plants.slice 50.45" in rows[0]["holders"]
+
+
+def test_cgroup_unit_pressure_names_only_hot_leaf_units(tmp_path):
+    # 2026-12-14 09:21-09:32Z: host memory PSI 42-57 with 22 GB free while the
+    # per-unit sampler showed mishe-wake@discover at PSI 23-85 inside
+    # mishe-plants.slice; slice-only samples named only the parent slice.
+    # Only leaf units at the limit are returned, largest first.
+    fake_slice(tmp_path, "user.slice/mishe.slice/mishe-plants.slice/mishe-wake@discover.service", 74.27)
+    fake_slice(tmp_path, "user.slice/mishe.slice/mishe-plants.slice/mishe-wake@quiet.service", 3.0)
+    fake_slice(tmp_path, "user.slice/mishe.slice/mishe-plants.slice/tmux-spawn-x.scope", 22.68)
+    (tmp_path / "user.slice/mishe.slice/mishe-plants.slice/mishe-wake@parent.service/child.service").mkdir(parents=True)
+    assert tw.cgroup_unit_pressure(str(tmp_path)) == [
+        (74.27, "mishe-wake@discover.service"),
+        (22.68, "tmux-spawn-x.scope"),
+    ]

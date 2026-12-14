@@ -139,26 +139,43 @@ def _dominant_cgroup(hint: str) -> str:
     A memory-PSI RED is usually a neighbour cgroup's reclaim under its own
     MemoryHigh, not host exhaustion (the 2026-12-12 measurement in the docstring), and
     the reader's next question is which cgroup. The tripwire's holder hint already
-    lists the slice PSI some avg10 readings it saw; name the largest. Prose only: the
-    verdict never depends on it, and an empty or unparseable hint adds nothing.
+    lists the slice PSI some avg10 readings it saw; name the largest. When the
+    hint also carries a `units` segment (leaf service/scope PSI at the limit,
+    recorded since 2026-12-14), append the hottest unit: on 2026-12-14 the
+    slice line alone named only the parent `mishe-plants.slice` while
+    `mishe-wake@discover` carried PSI 23-85 inside it. Prose only: the verdict
+    never depends on it, and an empty or unparseable hint adds nothing.
     """
     best_name, best_value = None, 0.0
-    for part in re.split(r"[;,]", hint):
-        part = part.strip()
-        if part.startswith("slices "):
-            part = part[len("slices "):]
-        fields = part.rsplit(" ", 1)
-        if len(fields) != 2 or "/" not in fields[0]:
-            continue  # only slice paths; a process's "N MB (M pid)" is not a PSI share
-        try:
-            value = float(fields[1])
-        except ValueError:
-            continue
-        if value > best_value:
-            best_name, best_value = fields[0], value
+    unit_name, unit_value = None, 0.0
+    for chunk in re.split(r";", hint):
+        chunk = chunk.strip()
+        in_units = chunk.startswith("units ")
+        if chunk.startswith("slices "):
+            chunk = chunk[len("slices "):]
+        elif in_units:
+            chunk = chunk[len("units "):]
+        for part in re.split(r",", chunk):
+            part = part.strip()
+            fields = part.rsplit(" ", 1)
+            if len(fields) != 2:
+                continue
+            try:
+                value = float(fields[1])
+            except ValueError:
+                continue
+            if in_units:
+                if fields[0].endswith((".service", ".scope")) and value > unit_value:
+                    unit_name, unit_value = fields[0], value
+            elif "/" in fields[0] and value > best_value:
+                # only slice paths; a process's "N MB (M pid)" is not a PSI share
+                best_name, best_value = fields[0], value
+    suffix = ""
+    if unit_name is not None and unit_value >= MAX_MEM_AVG10:
+        suffix = f"; hottest unit {unit_name} memPSI {unit_value:g}"
     if best_name is None:
-        return ""
-    return f"; pressure in {best_name} (its share of psystem {best_value:g})"
+        return suffix
+    return f"; pressure in {best_name} (its share of psystem {best_value:g}){suffix}"
 
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:

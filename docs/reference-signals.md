@@ -185,11 +185,14 @@ not a run of ten. That last guard is there because a median is a
 the retained series the median crossed exactly at half the samples high (the
 largest such fraction among GREEN windows was 0.50, the smallest among RED
 0.50), so a six-sample run (about 15 minutes) rode under it. So a fresh GREEN
-quiet stretch is not proven. When the memory run is what turns the window RED,
 the line names the slice holding the pressure (`; pressure in <slice> (its share
 of psystem <n>)`, from the holders recorded in the run's last sample) so the
-reader knows whose reclaim to look at; an IO run stays unattributed because
-wake I/O is spread across plants. Health resolves it too.
+reader knows whose reclaim to look at, and appends the hottest leaf unit at
+the limit (`; hottest unit <unit> memPSI <n>`, from the `units` segment the
+tripwire records beside `slices` since 2026-12-14 — on 2026-12-14 09:21Z the
+slice alone named only the parent `mishe-plants.slice` while
+`mishe-wake@discover` carried PSI 23–85 inside it); an IO run stays
+unattributed because wake I/O is spread across plants. Health resolves it too.
 
 Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
 `SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read

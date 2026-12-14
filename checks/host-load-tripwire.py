@@ -680,6 +680,35 @@ def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]
         out.append((value, os.path.relpath(dirpath, cgroup_root)))
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
+def cgroup_unit_pressure(cgroup_root: str, limit: int = 3) -> list[tuple[float, str]]:
+    """(`memory.pressure` some avg10, leaf unit) for leaf service/scope cgroups at the limit.
+
+    Slice PSI alone could not name the holder on 2026-12-14: host memory PSI ran
+    42-57 for twelve minutes while every verdict named only the parent
+    ``mishe-plants.slice``; the per-unit sampler showed ``mishe-wake@discover``
+    carrying PSI 23-85 inside it. Only leaf ``.service``/``.scope`` cgroups at or
+    above ``MAX_MEMORY_AVG10`` are returned, largest first: a quiet unit names
+    nothing, and a non-leaf unit inherits its children's stall. Unreadable
+    entries are skipped, never raised.
+    """
+    out: list[tuple[float, str]] = []
+    for dirpath, dirnames, _ in os.walk(cgroup_root):
+        if dirpath == cgroup_root or dirnames:
+            continue
+        leaf = os.path.basename(dirpath)
+        if not leaf.endswith((".service", ".scope")):
+            continue
+        try:
+            with open(os.path.join(dirpath, "memory.pressure"), encoding="utf-8") as handle:
+                first = handle.readline()
+            fields = dict(part.split("=", 1) for part in first.split() if "=" in part)
+            value = float(fields["avg10"])
+        except (OSError, ValueError, KeyError):
+            continue
+        if value >= MAX_MEMORY_AVG10:
+            out.append((value, leaf))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
 def stalling_slice(cgroup_root: str | None) -> str:
     """``; slice <name> memPSI <value>`` for the top stalling slice, or "".
 
@@ -863,10 +892,15 @@ def main(argv: list[str] | None = None) -> int:
             memory_holders_str = "; ".join(f"{unit} {charged / 2**20:.0f} MB ({pids} pid)"
                                            for charged, unit, pids in charged_units)
             slices_str = ""
+            units_str = ""
             if args.cgroup_root:
                 slices_str = "slices " + ", ".join(f"{path} {value:g}"
                                                    for value, path in cgroup_pressure(args.cgroup_root))
-            holders = "; ".join(part for part in (memory_holders_str, slices_str, holders) if part)
+                units_str = "units " + ", ".join(f"{unit} {value:g}"
+                                                 for value, unit in cgroup_unit_pressure(args.cgroup_root))
+                if units_str == "units ":
+                    units_str = ""
+            holders = "; ".join(part for part in (memory_holders_str, slices_str, units_str, holders) if part)
             # The unit rows start from RSS, so a resident process in a neighbour's
             # slice crowds out a unit whose charge lives in a cgroup with no process
             # above the cut (measured 2026-12-13 19:39Z: moving-pin-delivery-193645
