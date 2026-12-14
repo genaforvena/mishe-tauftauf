@@ -81,13 +81,30 @@ def holder_cause(row: dict) -> str:
 
     A plain "timeout" count pooled the pre-deadline silent stall with the hard cap and the
     post-deadline no-output watchdog, so the delivery line disagreed with wake-waste and
-    wake-view on the same ledger row (2026-12-08).
+    wake-view on the same ledger row (2026-12-08). The recorded ``cut`` kind is the bound that
+    ended the run, so it decides the class first; the reason text is only the fallback for
+    older rows and unknown future cut values (wake-waste made the same move).
     """
     if row.get("outcome") != "timeout":
         return str(row.get("outcome") or "UNKNOWN")
+    cut_classes = {
+        "hard_cap": "hard cap",
+        "stall": "silent stall",
+        "idle_gap": "no output",
+        "first_output": "no first output",
+        "tool_wait_grace": "tool wait past grace",
+        "soft_deadline": "soft deadline",
+    }
+    cut = row.get("cut")
+    if isinstance(cut, str) and cut in cut_classes:
+        return cut_classes[cut]
     reason = str(row.get("reason") or "").lower()
+    if "no first output" in reason:
+        return "no first output"
     if "hard cap" in reason:
         return "hard cap"
+    if "tool wait ran past" in reason:
+        return "tool wait past grace"
     if "no output" in reason:
         return "no output"
     if "silent" in reason and "deadline" in reason:
@@ -364,16 +381,17 @@ def fence_holders(events: list[dict] | None, delivered: list[dict]) -> dict[str,
 
 
 def _wake_outcomes(events: list[dict] | None) -> dict[str, dict[str, str]]:
-    """Last recorded outcome and reason of each wake, so spans can name engine timeouts."""
-    latest: dict[str, tuple[float, str, str]] = {}
+    """Last recorded outcome, reason and cut kind of each wake, so spans can name engine timeouts."""
+    latest: dict[str, tuple[float, str, str, str]] = {}
     for ev in events or []:
         wake, at = ev.get("wake"), ev.get("at")
         if ev.get("event") != "outcome" or not wake or type(at) not in (int, float):
             continue
         if wake not in latest or at >= latest[wake][0]:
-            latest[wake] = (at, str(ev.get("outcome") or ""), str(ev.get("reason") or ""))
-    return {wake: {"outcome": outcome, "reason": reason}
-            for wake, (_, outcome, reason) in latest.items()}
+            latest[wake] = (at, str(ev.get("outcome") or ""), str(ev.get("reason") or ""),
+                            str(ev.get("cut") or ""))
+    return {wake: {"outcome": outcome, "reason": reason, "cut": cut}
+            for wake, (_, outcome, reason, cut) in latest.items()}
 
 
 def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict | None:
@@ -408,11 +426,11 @@ def fence_wake_spans(events: list[dict] | None, delivered: list[dict]) -> dict |
             overlap = min(ac, b) - max(ws, a)
             if overlap <= 0:
                 continue
-            end = outcomes.get(wake, {"outcome": "", "reason": ""})
+            end = outcomes.get(wake, {"outcome": "", "reason": "", "cut": ""})
             rows.append({"wake": wake, "role": role, "candidate": key,
                          "start": a, "end": b, "span_s": b - a, "overlap_s": overlap,
                          "over_cap": breaches.get(wake),
-                         "outcome": end["outcome"], "reason": end["reason"],
+                         "outcome": end["outcome"], "reason": end["reason"], "cut": end["cut"],
                          "origin": ("pre-existing" if a < ws else
                                     "quiet-poll start" if a < poll_end else "after hold")})
         if not rows:

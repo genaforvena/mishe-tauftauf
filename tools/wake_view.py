@@ -54,7 +54,7 @@ def decode(line: str) -> dict | None:
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")),
                 "reason": str(ev.get("reason", "")), "role": ev.get("role", "?"),
                 "key": ev.get("key", "?"), "wake": str(ev.get("wake", "")), "at": at,
-                "ceiling_s": ev.get("ceiling_s")}
+                "ceiling_s": ev.get("ceiling_s"), "cut": ev.get("cut")}
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -125,18 +125,32 @@ def interval_coverage(intervals: list[tuple[float, float]], start: float, end: f
     return sum(b - a for a, b in merged) / (end - start)
 
 
-def classify(outcome: str, reason: str) -> str:
+def classify(outcome: str, reason: str, cut: str | None = None) -> str:
     """Cause class of a finished wake, aligned with checks/wake-waste.py:classify.
 
-    The pre-deadline silent stall is named apart from a generic timeout: the wrapper cuts a
-    childless engine that has been quiet before its soft deadline, and a reader who sees only
-    "timeout" cannot tell that boundary from a run that used its whole slot (2026-11-30 docs
-    wake; the same split is in wake-waste). The tool-wait cut and the context-overflow cut
-    carry their own classes there too: a live child outliving its grace is not a provider
-    that went silent, and an oversized prompt is a different repair from a timeout. This
-    function once fell behind on both, so the two views disagreed about one ledger row.
+    The recorded ``cut`` kind is the bound that actually ended the run, so it decides the
+    class first; the reason text is only the fallback for older rows and unknown future cut
+    values. Deciding from the text alone mislabeled a cut whose wording mentioned another
+    boundary (wake-waste made the same move). The pre-deadline silent stall is named apart
+    from a generic timeout: the wrapper cuts a childless engine that has been quiet before
+    its soft deadline, and a reader who sees only "timeout" cannot tell that boundary from a
+    run that used its whole slot (2026-11-30 docs wake). The tool-wait cut and the
+    context-overflow cut carry their own classes too: a live child outliving its grace is not
+    a provider that went silent, and an oversized prompt is a different repair from a timeout.
     """
+    cut_classes = {
+        "hard_cap": "hard cap",
+        "stall": "silent stall",
+        "idle_gap": "no output",
+        "first_output": "no first output",
+        "tool_wait_grace": "tool wait past grace",
+        "soft_deadline": "soft deadline",
+    }
+    if isinstance(cut, str) and cut in cut_classes:
+        return cut_classes[cut]
     text = reason.lower()
+    if "no first output" in text:
+        return "no first output"
     if "hard cap" in text:
         return "hard cap"
     if "tool wait ran past" in text:
@@ -190,7 +204,8 @@ def evaluate(events: list[dict], now: float, window_s: float) -> dict:
         duration = None if start is None or start > ev["at"] else ev["at"] - start
         rows.append({"wake": ev["wake"], "role": ev["role"], "key": ev["key"],
                      "at": ev["at"], "outcome": ev["outcome"], "reason": ev["reason"],
-                     "class": classify(ev["outcome"], ev["reason"]), "duration_s": duration,
+                     "class": classify(ev["outcome"], ev["reason"], ev.get("cut")),
+                     "duration_s": duration,
                      "ceiling_s": ev.get("ceiling_s")})
     measured = [(r["duration_s"], r["ceiling_s"]) for r in rows if r["duration_s"] is not None]
     by_role: dict[str, list[float]] = defaultdict(list)

@@ -1046,7 +1046,7 @@ def test_fence_wake_spans_keeps_full_and_clipped_span_per_holder():
     assert rows["w1"] == {"wake": "w1", "role": "health", "candidate": "hy4-flash-free",
                           "start": 1900.0, "end": 2500.0, "span_s": 600.0,
                           "overlap_s": 400.0, "origin": "pre-existing", "over_cap": None,
-                          "outcome": "yielded", "reason": ""}
+                          "outcome": "yielded", "reason": "", "cut": ""}
     assert rows["w2"]["span_s"] == rows["w2"]["overlap_s"] == 150.0
     assert rows["w2"]["origin"] == "quiet-poll start"
 
@@ -1123,6 +1123,17 @@ def test_holder_span_tail_distinguishes_no_output_hard_cap_and_silent_stall():
     assert (tail["long_yielded"], tail["long_unknown"]) == (1, 1)
     assert ("3/5 long holders ended by engine timeout (1 no-output, 1 hard cap, 1 silent stall);"
             " 1 yielded; 1 UNKNOWN") in view.holder_span_tail_line(tail)
+
+
+def test_holder_cause_prefers_the_recorded_cut_kind():
+    # Same rule as wake-waste and wake-view: the cut is the bound that ended the run.
+    row = {"outcome": "timeout", "reason": "hard cap reached before output", "cut": "first_output"}
+    assert view.holder_cause(row) == "no first output"
+    assert view.holder_cause({"outcome": "timeout", "reason": "exceeded 2100s", "cut": "hard_cap"}) == "hard cap"
+    # No cut (older rows) or an unknown one falls back to the reason text.
+    assert view.holder_cause({"outcome": "timeout", "reason": "exceeded 2100s (hard cap)"}) == "hard cap"
+    assert view.holder_cause({"outcome": "timeout", "reason": "silent 600s before deadline",
+                              "cut": "future_cut"}) == "silent stall"
 
 
 def test_report_prints_long_holder_timeout_tally(tmp_path):

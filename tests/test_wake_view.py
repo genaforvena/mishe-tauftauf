@@ -55,6 +55,26 @@ def test_classes_align_with_wake_waste():
     assert view.classify("timeout", "context overflow: prompt exceeds the available context") == "context overflow"
     assert view.classify("no yield (exit 1)", "") == "no yield"
 
+
+def test_recorded_cut_is_the_primary_classification():
+    # The cut kind is the bound that ended the run; the reason text can name another boundary.
+    assert view.classify("timeout", "hard cap reached before output", "first_output") == "no first output"
+    assert view.classify("timeout", "exceeded 2100s", "hard_cap") == "hard cap"
+    assert view.classify("timeout", "exceeded 1800s (no output for 300s)", "tool_wait_grace") == "tool wait past grace"
+
+
+def test_missing_or_unknown_cut_falls_back_to_reason_text():
+    assert view.classify("timeout", "exceeded 2100s (hard cap)") == "hard cap"
+    assert view.classify("timeout", "no first output within 120s", "future_cut") == "no first output"
+
+
+def test_decode_keeps_the_cut_kind():
+    line = json.dumps({"at": "2026-11-20T03:41:00Z", "event": "outcome", "wake": "w1",
+                       "outcome": "timeout", "reason": "opaque", "cut": "first_output"})
+    ev = view.decode(line)
+    assert ev["cut"] == "first_output"
+    assert view.classify(ev["outcome"], ev["reason"], ev["cut"]) == "no first output"
+
 def test_a_pre_deadline_silent_stall_is_not_counted_as_a_generic_timeout():
     # The reason distinguishes a quiet cut from a run that used its slot; the class must too,
     # or the view and wake-waste disagree about the same ledger row.
