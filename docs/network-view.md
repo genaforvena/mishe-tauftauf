@@ -562,7 +562,9 @@ also refreshes the cached line; a failed one keeps the older number.
   reads, at least 10 minutes apart), and the driver's `Rx with CRC` share over the last hour from
   the same reads (`RX with CRC N% last hour`, or UNKNOWN when the driver printed no rx counters or
   a reboot restarted them). This is a driver counter, not a diagnosis of interference or proof of
-  client impact. The CRC share gets the same usual comparison as the attempts share (the median of the last
+  client impact. The router's station rows carry device name, band, signal and RX/TX rates, but no
+  per-client CRC or retry counters; this radio-wide share cannot identify which device drove it.
+  The CRC share gets the same usual comparison as the attempts share (the median of the last
   24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
   hour reads `worse than usual for at least 3 h (usual 26.4%)` instead of a bare number that
   looks the same every hour,
