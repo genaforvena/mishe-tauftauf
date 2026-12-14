@@ -432,12 +432,14 @@ FLEET_NO_YIELD_S = 86400.0
 PROBE_STALE_S = 300
 
 
-def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
-    """(newest yield stamp in the window or None, error) from wake file names.
+def _newest_yield(home, now: float, *, window_s: float | None = FLEET_NO_YIELD_S):
+    """(newest yield stamp or None, error) from wake file names; only the window when given.
 
-    Only the window is scanned for a stamp (a plant encountered in practice yields daily),
-    and an unreadable wakes directory is an error, never a silent plant: a missing
-    directory is UNKNOWN, exactly as the fleet view's yield_rate reads it.
+    A window is scanned for the finding (a plant encountered in practice yields daily), and
+    ``window_s=None`` scans the whole history: an empty window then names the last yield ever
+    instead of reading the same for a plant idle an hour and one dead three weeks.  An
+    unreadable wakes directory is an error, never a silent plant: a missing directory is
+    UNKNOWN, exactly as the fleet view's yield_rate reads it.
     """
     from . import plant_view_boundary
     newest = None
@@ -447,11 +449,22 @@ def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
                 stamp = plant_view_boundary.yield_stamp(entry.name)
                 if stamp is None or stamp > now + 3600 or stamp < 0:
                     continue
-                if now - stamp <= window_s and (newest is None or stamp > newest):
+                if window_s is not None and now - stamp > window_s:
+                    continue
+                if newest is None or stamp > newest:
                     newest = stamp
     except OSError as exc:
         return None, f"{type(exc).__name__}: {exc}"[:120]
     return newest, None
+
+
+def _age_phrase(seconds: float) -> str:
+    """An age a reader judges at a glance: minutes, hours, then days (display only)."""
+    if seconds < 5400:
+        return f"{seconds / 60:.0f} min"
+    if seconds < 48 * 3600:
+        return f"{seconds / 3600:.1f} h"
+    return f"{seconds / 86400:.1f} d"
 
 FAILED_NAMES_SHOWN = 6
 
@@ -618,7 +631,16 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
         if error:
             findings.append(f"{name}: UNKNOWN (wakes unreadable: {error})")
         elif newest is None:
-            findings.append(f"{name}: no yield in 24h")
+            # Name the last yield ever, not only the empty window: "no yield in 24h" reads
+            # the same for a plant idle an hour and one dead for weeks.
+            last, last_error = _newest_yield(home, now, window_s=None)
+            if last_error:
+                detail = f"last yield UNKNOWN ({last_error})"
+            elif last is None:
+                detail = "no yield record ever"
+            else:
+                detail = f"last yield {_age_phrase(now - last)} ago"
+            findings.append(f"{name}: no yield in 24h; {detail}")
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")

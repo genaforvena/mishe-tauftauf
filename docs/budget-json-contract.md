@@ -428,7 +428,9 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   read. So a stalled sibling (on 2026-12-13, tgft with 12 failed units under a
   FRESH budget block) reddens the signal steward subscribes to, not only the
   on-demand fleet view. The signal's text names each finding
-  (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: no yield in 24h`).
+  (`tgft: 12 failed unit(s): tgft-….service, … (+6 more); nginx2root: no yield in 24h; last yield 24.3 d ago`).
+  An empty 24 h window names the last yield ever (`no yield record ever` when there is none),
+  so an hour-idle plant and a weeks-dead one do not read the same.
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
   for length.

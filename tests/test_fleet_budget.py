@@ -502,11 +502,21 @@ def test_fleet_findings_cap_the_failed_unit_names(tmp_path):
     assert "tgft-producer-00.service" in line and "tgft-producer-12.service" not in line, line
 
 
-def test_fleet_findings_no_yield_in_24h_is_red_not_silent(tmp_path):
+def test_fleet_findings_no_yield_in_24h_names_the_last_yield(tmp_path):
+    # The empty window alone reads the same for an hour-idle plant and a weeks-dead one.
     now = NOW
     stale = _fleet_home(tmp_path, "stale", yields=[now - 90000])
     findings = fleet_budget.fleet_findings(now, plants={"stale": str(stale)}, runner=_fake_systemctl(""))
-    assert any("stale: no yield in 24h" in f for f in findings), findings
+    assert any("stale: no yield in 24h; last yield 25.0 h ago" in f for f in findings), findings
+
+
+def test_fleet_findings_no_yield_ever_says_so(tmp_path):
+    # A readable wakes directory with no yield record: the age is unknown, not a number.
+    now = NOW
+    bare = _fleet_home(tmp_path, "bare")
+    (bare / "wakes").mkdir()
+    findings = fleet_budget.fleet_findings(now, plants={"bare": str(bare)}, runner=_fake_systemctl(""))
+    assert any("bare: no yield in 24h; no yield record ever" in f for f in findings), findings
 
 
 def test_fleet_findings_unreadable_wakes_and_systemctl_failure_are_unknown(tmp_path):
