@@ -585,27 +585,39 @@ def cpu_budget() -> float:
     return cpus if quota is None else min(cpus, quota)
 
 
-def _slice_cpu_pressure_full() -> float | None:
-    """This slice's cpu.pressure `full` avg10, or None when unreadable.
+def _slice_cpu_pressure_full() -> tuple[bool, float | None]:
+    """(slice_present, full avg10) for this plant slice's cpu.pressure.
 
     The path is the plant slice `plant-cpu-throttle` judges
     (`checks/plant-cpu-throttle.py` DEFAULT_SLICE), resolved for this uid;
     `full` is the fraction of the window in which every runnable slice task
     stalled — the quota binding on real work — not host-wide contention.
+    An absent slice (a GitHub runner hosts no mishe-plants slice) reports
+    ``(False, None)``: absence is environmental (no plant slice here to
+    stall), so the guard records a fact and admits. A present but
+    unreadable/unparseable file reports ``(True, None)`` and stays a skip.
+    CI run 49262087155 (7579065b) failed 19 rust-measurement tests on
+    exactly the absence case.
     """
     uid = os.getuid()
     path = Path(
         f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
         "mishe.slice/mishe-plants.slice/cpu.pressure")
     try:
-        for line in path.read_text().splitlines():
-            if line.startswith("full "):
-                for field in line.split()[1:]:
-                    if field.startswith("avg10="):
-                        return float(field.split("=", 1)[1])
-    except (OSError, ValueError):
-        return None
-    return None
+        text = path.read_text()
+    except FileNotFoundError:
+        return False, None
+    except OSError:
+        return True, None
+    for line in text.splitlines():
+        if line.startswith("full "):
+            for field in line.split()[1:]:
+                if field.startswith("avg10="):
+                    try:
+                        return True, float(field.split("=", 1)[1])
+                    except ValueError:
+                        return True, None
+    return True, None
 
 
 def pressure_some_avg10(path: Path) -> float | None:
@@ -656,12 +668,16 @@ def host_guard(max_load: float | None, min_free_kb: int,
                   "cpu_budget": round(budget, 3)})
     if max_load is not None and load1 > bar:
         return f"loadavg {load1:.2f} above the {bar:g} bar over a {budget:g}-CPU budget", facts
-    slice_full = _slice_cpu_pressure_full()
-    if slice_full is None:
+    slice_present, slice_full = _slice_cpu_pressure_full()
+    if not slice_present:
+        facts["slice_cpu_full_avg10"] = None
+        facts["slice_cpu_unavailable_reason"] = "no mishe-plants slice on this host"
+    elif slice_full is None:
         return "slice cpu pressure unreadable (mishe-plants slice cpu.pressure)", facts
-    facts["slice_cpu_full_avg10"] = slice_full
-    if slice_full > max_slice_cpu_full:
-        return f"slice cpu pressure full avg10 {slice_full:g} above the {max_slice_cpu_full:g} bar", facts
+    else:
+        facts["slice_cpu_full_avg10"] = slice_full
+        if slice_full > max_slice_cpu_full:
+            return f"slice cpu pressure full avg10 {slice_full:g} above the {max_slice_cpu_full:g} bar", facts
 
     try:
         meminfo = Path("/proc/meminfo").read_text()

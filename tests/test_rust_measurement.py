@@ -377,7 +377,7 @@ def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
     # records it but must not skip on it (plan 10.180). Only a caller-supplied
     # --max-load judges load.
     mod = check_module()
-    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: 0.0)
+    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: (True, 0.0))
     monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
     home = tmp_path / "site"
     home.mkdir()
@@ -390,6 +390,24 @@ def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
     assert skip is not None and "loadavg" in skip
     skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0, max_slice_cpu_full=-1.0)
     assert skip is not None and "slice cpu pressure full" in skip
+
+
+def test_absent_slice_admits_but_present_unreadable_skips(monkeypatch):
+    # A GitHub runner hosts no mishe-plants slice (CI 49262087155, 19 failures):
+    # absence is environmental and admits with the reason recorded, while a
+    # present-but-unreadable pressure file still skips (never GREEN on a
+    # reading we failed to take from a slice that exists).
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
+    calls = {"reader": lambda: (False, None)}
+    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: calls["reader"]())
+    skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0)
+    assert skip is None
+    assert facts["slice_cpu_full_avg10"] is None
+    assert "no mishe-plants slice" in facts["slice_cpu_unavailable_reason"]
+    calls["reader"] = lambda: (True, None)
+    skip, _ = mod.host_guard(None, 0, 100.0, 100.0, 100.0)
+    assert skip is not None and "slice cpu pressure unreadable" in skip
 
 
 def test_default_cpu_pressure_bar_admits_the_measured_busy_host():
