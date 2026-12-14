@@ -6,8 +6,8 @@ A wake's *settlement* is its recorded close: the yield, or the failure that stan
 A wake's *dispatch* is its recorded start, and its *engine* is the model runner that executes the turn. The
 *engine router* chooses which candidate engine runs a wake (`mishe engine router choose ROLE` shows the choice). The
 *soft deadline* is the time the engine is asked to finish by; the *hard cap* is an absolute ceiling, counted from the
-start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline does not apply at all: that run is cut
-at the soft deadline. The *idle gap* is how long the engine may go without
+start, that no run passes, even while it is still producing output. A hard cap no higher than the soft deadline adds
+no separate ceiling: the soft deadline remains the effective ceiling. The *idle gap* is how long the engine may go without
 producing output, past the soft deadline, before it is cut — even below the hard cap. A run that has gone
 quiet is not allowed to carry on silently. Not all output counts: a window of the last 60 tool calls using
 at most 3 distinct calls reads as a loop, and its output is not progress.
@@ -21,8 +21,10 @@ awaited tools or job, last job states), a first-output cut records the state at 
 stream bytes written, whether tools were awaiting), and a clean finish records `none`, so a cut never reads as a finish.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
 after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
-silent provider. An `omp` or `codex` run is also cut as `first_output` after 120 seconds without a
-first provider event; for codex only an `item.*` event counts, since
+silent provider. An `omp` or `codex` run asks for a first-provider-event bound and is cut as
+`first_output` after 120 seconds without that event, even when its route hard cap is at or below the
+soft deadline. That first-output timer is checked while the soft deadline remains the effective
+ceiling; for codex only an `item.*` event counts, since
 `thread.started`/`turn.started` are written before the provider answers.
 
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
