@@ -245,6 +245,11 @@ def test_malformed_ledger_cannot_clear_the_window(tmp_path, monkeypatch, capsys,
     ("403 An active OpenCode Go subscription is required to use OpenCode Go models.",
      "OpenCode Go subscription required"),
     ("429 Rate limit exceeded. Please try again later. retry-after-ms=11494000", "HTTP 429"),
+    # novice 2026-12-14 18:55Z: three 503 retries, then agent_end with stopReason error;
+    # the stream is well over the short-stream bound, so only the tail label can name it.
+    ("503 Upstream request failed: Endpoint is unavailable. retry-after-ms=5000\n"
+     "Upstream request failed: Endpoint is unavailable. (type=server_error)",
+     "upstream HTTP 503 (retry-after 5000)"),
 ])
 def test_opencode_loss_names_the_terminal_provider_error(tmp_path, error, label):
     (tmp_path / "wakes").mkdir()

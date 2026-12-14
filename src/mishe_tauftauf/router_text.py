@@ -103,12 +103,17 @@ Every event before it belongs to an attempt that has ended; only what follows it
 whether the current attempt is answering (engine_omp.saw_provider_output).
 """
 
+UPSTREAM_ERROR_RE = re.compile(r"\b(5\d\d)\b")
+"""A provider 5xx status in an assistant errorMessage."""
+RETRY_AFTER_RE = re.compile(r"retry-after-ms=(\d+)")
+"""The provider's retry hint beside a 5xx, when it prints one."""
+
 
 def opencode_go_terminal_error(path: Path) -> str | None:
     """Read a bounded Omp stream tail and label the last completed assistant error.
 
     Labels cover provider refusals seen on any OMP candidate, not only OpenCode Go:
-    a missing key, a missing subscription and HTTP 429.
+    a missing key, a missing subscription, HTTP 429 and an upstream 5xx.
     """
     tail_bytes = 2 * 1024 * 1024
     with path.open("rb") as stream:
@@ -140,6 +145,13 @@ def opencode_go_terminal_error(path: Path) -> str | None:
             return "OpenCode Go subscription required"
         if isinstance(error, str) and "429" in error:
             return "HTTP 429"
+        upstream = UPSTREAM_ERROR_RE.search(error) if isinstance(error, str) else None
+        if upstream:
+            # A 5xx is the provider's answer, not a local fault: the wake lost its hand-back
+            # because the request was refused upstream (novice 2026-12-14 18:55Z: three 503
+            # "Endpoint is unavailable" retries, then agent_end with stopReason error).
+            retry = RETRY_AFTER_RE.search(error)
+            return f"upstream HTTP {upstream.group(1)}" + (f" (retry-after {retry.group(1)})" if retry else "")
         return None
     return None
 
