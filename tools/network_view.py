@@ -2806,44 +2806,85 @@ def _phase_medians(rows):
     return medians, len(complete), statistics.median(sum(t) for t in complete)
 
 
-def _slowdown_note(facts):
-    """One indented line naming the phase behind a flagged slowdown; '' when it is not measurable.
+def _slowdown_phase(facts):
+    """(field, label, current ms, typical ms) of the phase behind a flagged slowdown, or None.
 
-    The newest probe can look ordinary while the ten-probe median stays slow, so WHERE TIME GOES
-    alone cannot say which phase moved. This uses the same samples and baseline as USUAL, and
-    speaks only when one phase accounts for at least half the extra time (and at least 20 ms). The
-    typical comes from the day's phase-measured rows before the recent window, so the line names
-    those rows' own span beside it; the web baseline spans more rows and would overstate coverage.
-    With partial support the recent minutes likewise span only the phase-measured rows.
-    A median built from too few measured rows is not a ten-probe median: say UNKNOWN with the
-    support counts instead of turning one measured probe into a claim about the whole window.
+    The newest probe can look ordinary while the ten-probe median stays slow. This uses the same
+    samples and baseline as USUAL, and names a phase only when it accounts for at least half the
+    extra time (and at least 20 ms). A median built from too few measured rows is not a ten-probe
+    median, so the caller states the support counts instead of turning one measured probe into a
+    claim about the whole window.
+
+    The one choice is shared by the long WHERE TIME GOES note and the short SLOW PHASE row a
+    narrow pane keeps, so the two can never disagree about which leg moved.
     """
-    if facts is None or facts.get("compare") in (None, "about usual") or facts.get("stale"):
-        return ""
-    recent_n = facts.get("phase_support", 0)
-    base_n = facts.get("phase_base_support", 0)
-    window_n = facts.get("window_count", 0)
-    if recent_n < (window_n + 1) // 2 or base_n < PHASE_BASELINE_MIN:
-        return (f"\n                slowdown phase UNKNOWN (phases measured on {recent_n} of "
-                f"{window_n} recent probes, {base_n} baseline rows)")
     cur, base = facts.get("phase_cur"), facts.get("phase_base")
     cur_total, base_total = facts.get("phase_total_cur"), facts.get("phase_total_base")
     if not cur or not base or cur_total is None or base_total is None:
-        return ""
+        return None
     extra = cur_total - base_total
-    if extra <= 0:
-        return ""
     deltas = {f: cur[f] - base[f] for f, _ in PHASE_LABELS
               if cur.get(f) is not None and base.get(f) is not None}
-    if not deltas:
-        return ""
+    if extra <= 0 or not deltas:
+        return None
     field = max(deltas, key=deltas.get)
     if deltas[field] < max(20.0, 0.5 * extra):
+        return None
+    return field, dict(PHASE_LABELS)[field], cur[field], base[field]
+
+
+def _slowdown_support(facts):
+    """Whether a flagged slowdown has enough measured phases to name one: True, False or None.
+
+    None means there is no flagged slowdown to explain; False means there is one but the phase
+    evidence is too thin, which the pane must say as UNKNOWN rather than leave blank.
+    """
+    if facts is None or facts.get("compare") in (None, "about usual") or facts.get("stale"):
+        return None
+    recent_n, base_n = facts.get("phase_support", 0), facts.get("phase_base_support", 0)
+    return recent_n >= (facts.get("window_count", 0) + 1) // 2 and base_n >= PHASE_BASELINE_MIN
+
+
+def _slowdown_note(facts):
+    """One indented line naming the phase behind a flagged slowdown; '' when it is not measurable.
+
+    WHERE TIME GOES alone cannot say which phase moved; this is its detail line. The typical comes
+    from the day's phase-measured rows before the recent window, so the line names those rows' own
+    span beside it; the web baseline spans more rows and would overstate coverage. With partial
+    support the recent minutes likewise span only the phase-measured rows.
+    """
+    support = _slowdown_support(facts)
+    if support is None:
         return ""
-    label = dict(PHASE_LABELS)[field]
+    if not support:
+        return (f"\n                slowdown phase UNKNOWN (phases measured on "
+                f"{facts.get('phase_support', 0)} of {facts.get('window_count', 0)} recent probes, "
+                f"{facts.get('phase_base_support', 0)} baseline rows)")
+    phase = _slowdown_phase(facts)
+    if phase is None:
+        return ""
+    _, label, cur_ms, base_ms = phase
+    recent_n, window_n = facts.get("phase_support", 0), facts.get("window_count", 0)
     source = facts["window"] if recent_n == window_n else f"{facts['phase_window']} measured"
     return (f"\n                slowdown is in the {label}: {source} "
-            f"{cur[field]:.0f} ms vs typical {base[field]:.0f} ms ({facts['phase_base_span']} of samples)")
+            f"{cur_ms:.0f} ms vs typical {base_ms:.0f} ms ({facts['phase_base_span']} of samples)")
+
+
+def _slowdown_brief(facts):
+    """The phase behind a flagged slowdown in one short clause; '' when there is nothing to say.
+
+    A narrow pane cuts the whole WHERE TIME GOES row first (80x24 omitted it every frame), so a
+    reader saw "much slower than usual" with no hint which leg moved. Same support test and the
+    same phase as the note, but only the label and the two medians, so it survives shortening.
+    """
+    support = _slowdown_support(facts)
+    if not support:
+        return "phase UNKNOWN" if support is False else ""
+    phase = _slowdown_phase(facts)
+    if phase is None:
+        return ""
+    _, label, cur_ms, base_ms = phase
+    return f"{label}: {cur_ms:.0f} ms vs usual {base_ms:.0f}"
 
 
 def _sample_span(stamps):
@@ -3644,6 +3685,13 @@ def draw():
     out.append(dns_line(data))
     out.append(host_busy_line(data))
     out.append("  WHERE TIME GOES  " + phase_line(data, facts=facts, baseline_data=history))
+    # A flagged slowdown gets one short row of its own on a narrow pane: there
+    # WHERE TIME GOES is cut first (80x24 omitted it every frame), so the
+    # phase behind the headline was invisible exactly when it mattered. A wide
+    # pane already shows the note below with the same phase and its span.
+    brief = _slowdown_brief(facts) if shutil.get_terminal_size().columns < NARROW_COLS else ""
+    if brief:
+        out.append("  SLOW PHASE    " + brief)
     out.append("  TUNNEL TRANSFER  " + transfer_line(down=verdict(last, a).startswith("DOWN")) + "   (read-only; 1 MB each way)")
     # A long run's clause can exceed the 172-column pane: continue it on an indented row, not a wrap
     slow_rows = textwrap.wrap(slow_since_line(data), width=172 - 16, break_long_words=False) or [""]
@@ -4197,6 +4245,10 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # fault from an ISP one. The last-probe header is spared the same
         # way (live 2026-12-14 17:58Z at 80x24 it was cut while its age and
         # cadence govern every reading below it).
+        # SLOW PHASE is a reading (the leg behind the headline), not trend
+        # commentary, so it survives the fallback that cuts WHERE TIME GOES.
+        if r.startswith("  SLOW PHASE"):
+            return True
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  last probe:", "  SPEED ", "  UPLOAD ",
              "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",

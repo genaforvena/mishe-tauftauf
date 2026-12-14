@@ -485,6 +485,12 @@ also refreshes the cached line; a failed one keeps the older number.
   the line names the measured count and the span of those rows, for example `5 of last 10 probes
   (14 min) measured`: the minutes come from the five phase-measured probes, not all ten web-good
   probes that supplied the web median.
+  On a narrow pane (below 120 columns) that whole section is cut first, so while a slowdown is
+  flagged the view prints one short `SLOW PHASE` row instead: the same phase and support test,
+  reduced to the label and both medians (`SLOW PHASE    secure handshake: 375 ms vs usual 220`),
+  or `phase UNKNOWN` when the checkpoints are too sparse. It is a reading, not trend commentary,
+  so the fitting spares it while the surrounding trend rows go. Wide panes do not get it: there
+  the full line above already names the phase and its baseline span.
   When the newest handshake is at least twice the direct WAN figure (`DIRECT_HANDSHAKE_MS`, 200 ms:
   measured 0.15-0.17 s on 2026-12-11 and 0.086 s on 2026-12-09 from the router, source-bound curl
   on eth0), one more indented line says `direct WAN path was ~200 ms, so the tunnel is the slow
@@ -767,7 +773,8 @@ also refreshes the cached line; a failed one keeps the older number.
   section was cut anyway and an outage episode's continuation rows go first
   (each episode keeps its first row),
   the trend rows (HOST BUSY, USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER)
-  rank before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block (both WI-FI QUALITY
+  rank before SPEED/UPLOAD (the `SLOW PHASE` row is not with them: it is the phase behind the
+  headline, so it is spared), and SPEED, UPLOAD, the WI-FI block (both WI-FI QUALITY
   bands, including the 5 GHz continuation row), EXIT NODE, VPN and DEVICE PING are
   the last readings a narrow pane gives up. The WI-FI QUALITY radio-temperature
   continuation is not spared with the bands: at 80×24 on 2026-12-14 13:47Z it was

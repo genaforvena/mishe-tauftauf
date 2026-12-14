@@ -1662,6 +1662,49 @@ def test_phase_line_names_the_phase_behind_a_sustained_slowdown():
     assert all(len(part) <= 172 for part in line.split("\n"))  # the pane is 172 columns
 
 
+def test_slowdown_brief_names_the_phase_a_narrow_pane_would_lose():
+    # At 80x24 WHERE TIME GOES is cut every frame, so a reader saw "much slower
+    # than usual" with no hint which leg moved. The brief keeps the same phase
+    # as the note, in a clause short enough to survive the row's shortening.
+    now = time.time()
+    rows = _timed_phase_rows(200, now, 204, 70.0, 290.0)
+    for row in rows[-10:]:
+        for check in row["internet"].values():
+            check["tls_ms"] = 445.0
+            check["total_ms"] = 515.0
+    facts = view.usuality_facts(rows, now=now)
+    brief = view._slowdown_brief(facts)
+    assert brief.startswith("secure handshake: 375 ms vs usual ")
+    assert "slowdown is in the secure handshake" in view._slowdown_note(facts)
+    assert len("  SLOW PHASE    " + brief) <= 80
+
+
+def test_slowdown_brief_is_silent_without_a_flagged_slowdown():
+    now = time.time()
+    facts = view.usuality_facts(_timed_phase_rows(200, now, 204, 70.0, 290.0), now=now)
+    assert view._slowdown_brief(facts) == ""
+
+
+def test_slowdown_brief_says_unknown_when_the_phases_are_too_thin():
+    # A flagged slowdown with one measured recent probe must not be turned into
+    # a phase claim; the brief says UNKNOWN, the same as the note.
+    now = time.time()
+    rows = _timed_phase_rows(200, now, 204, 70.0, 290.0)
+    for row in rows[-10:-1]:
+        for check in row["internet"].values():
+            for field in ("connect_ms", "tls_ms"):
+                check.pop(field, None)
+    for row in rows[-10:]:
+        for check in row["internet"].values():
+            check["tls_ms"] = 445.0
+            check["total_ms"] = 515.0
+    facts = view.usuality_facts(rows, now=now)
+    assert facts["compare"] not in (None, "about usual")
+    assert facts["phase_support"] == 1
+    assert view._slowdown_brief(facts) == "phase UNKNOWN"
+    assert "slowdown phase UNKNOWN" in view._slowdown_note(facts)
+
+
 def test_phase_line_has_no_slowdown_note_when_the_page_is_usual():
     now = time.time()
     line = view.phase_line(_timed_phase_rows(200, now, 204, 70.0, 290.0), now=now)
