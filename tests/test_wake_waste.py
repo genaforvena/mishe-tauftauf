@@ -96,6 +96,14 @@ def test_decode_preserves_cut_field():
            "at": "2026-12-14T05:00:00Z", "cut": "hard_cap"}
     assert mod.decode(json.dumps(row))['cut'] == "hard_cap"
 
+def test_decode_preserves_first_output_latency():
+    # The latency series the 120 s bound is judged by: 393 ledger rows carry it, so the
+    # detector's view of a row must not drop it.
+    row = {"event": "outcome", "outcome": "yielded", "reason": "", "at": "2026-12-14T18:57:49Z",
+           "first_output_s": 15.0}
+    assert mod.decode(json.dumps(row))['first_output_s'] == 15.0
+    assert mod.decode(json.dumps({**row, "first_output_s": None}))['first_output_s'] is None
+
 
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.

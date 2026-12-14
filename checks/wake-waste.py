@@ -59,7 +59,8 @@ def decode(line):
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
                 "cut": ev.get("cut"),
                 "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at,
-                "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats")}
+                "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats"),
+                "first_output_s": ev.get("first_output_s")}
     except (ValueError, KeyError, TypeError):
         return None
 
