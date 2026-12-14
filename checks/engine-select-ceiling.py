@@ -14,7 +14,9 @@ the running code can have produced), and only *discriminating* rows: a select wh
 candidate's cap is below its limit, where the old and new formulas disagree. A correct newest
 discriminating stamp is GREEN; a wrong one is RED (the delivered code is not the code that
 ran, or ran old bytes). No discriminating row in the era yet is UNKNOWN — the case has not
-occurred live, and that is not success. Unreadable routes, ledger or pin is UNKNOWN, never GREEN.
+occurred live, and that is not success; era selects whose candidate has since left
+``routes.json`` cannot be judged, so the UNKNOWN line counts them as unjudged rather than
+letting the line say the case never occurred. Unreadable routes, ledger or pin is UNKNOWN, never GREEN.
 
 Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
 """

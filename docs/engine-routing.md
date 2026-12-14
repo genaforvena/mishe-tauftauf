@@ -71,7 +71,15 @@ would have cut it, not for the full site horizon. A cap below the soft deadline
 does not shorten the run (the engine is cut at the soft deadline), so it must
 not shorten the stamp either, or a still-running wake stops counting against
 `max_parallel` before it ends. A legacy `select` with no
-stamp expires at the site horizon (plus the same grace). Measured 2026-12-13
+stamp expires at the site horizon (plus the same grace). The `engine-select-ceiling` signal
+(`checks/engine-select-ceiling.py`, every 15 minutes, Health resolves) judges the newest
+*discriminating* select in the current pin's era — one whose candidate cap sits below its limit,
+where the old raw-cap stamp and the delivered stamp disagree: GREEN when it carries the delivered
+stamp, RED when it carries the raw cap (the running code is not the pinned code), UNKNOWN until
+such a select occurs live. An era select whose candidate has since left `routes.json` cannot be
+judged, so the UNKNOWN line counts it (`; N select(s) in the era name a candidate no longer in
+routes, unjudged`) instead of claiming the case never occurred; the verdict stays UNKNOWN either
+way. Measured 2026-12-13
 over the full ledger: 12 of 436 blocker wakes never close, and per-ceiling
 expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials
 are wakes genuinely still running; no recorded attempt exceeded its
