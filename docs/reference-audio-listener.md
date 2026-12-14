@@ -71,7 +71,8 @@ energy gate is a fixed RMS 300, so the gain is the scale of every RMS and every 
 nightly floor of the mic moved about 4x across days (p10 1071 on 12-02, 232 on 12-12) and
 nothing recorded whether the mixer level moved with it. With the gain beside the levels, a
 floor change can be attributed to the room, the device or the gain instead of staying UNKNOWN.
-An unreadable card leaves the field null, never an assumed level.
+An unreadable card leaves the field null, never an assumed level: a failed read clears a
+level read earlier, so the field is the last tick's answer and not a remembered one.
 
 Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
 stopped listener is never counted as listening. The status file reports the suspended seconds

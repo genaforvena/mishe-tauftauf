@@ -559,9 +559,10 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
             if time.monotonic() - last_status >= STATUS_EVERY:
                 # One amixer read per status tick: the level can change under a restore,
                 # and every RMS in the window scales with it, so it is sampled beside them.
-                gain = capture_gain()
-                if gain is not None:
-                    ledger.gain = gain
+                # A failed read is UNKNOWN, not the last level: the card can be released and
+                # the level changed meanwhile, so keeping the old value would label new RMS
+                # with a gain that did not produce it.
+                ledger.gain = capture_gain()
                 write_status(site, status_doc(ledger, state))
                 last_status = time.monotonic()
     finally:

@@ -162,6 +162,28 @@ def test_status_doc_names_the_capture_gain_beside_the_coverage():
     assert al.status_doc(ledger, "LISTENING")["capture_gain"]["pct"] == 80
 
 
+def test_capture_loop_clears_the_gain_when_a_tick_cannot_read_it(monkeypatch, tmp_path):
+    """A good read, then a failed one: the status must say UNKNOWN, not keep the old level."""
+    reads = iter([{"raw": 6552, "pct": 80, "db": 25.58, "on": True}, None])
+    monkeypatch.setattr(al, "capture_gain", lambda: next(reads, None))
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: None)
+    monkeypatch.setattr(al, "read_chunk", lambda proc, n=al.BPS, timeout=5.0: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 0.0)  # every loop pass is a status tick
+    docs = []
+    monkeypatch.setattr(al, "write_status", lambda site, doc: docs.append(doc["capture_gain"]))
+    stop = al.threading.Event()
+
+    def fake_wait(seconds=None):
+        if len(docs) >= 2:
+            stop.set()
+        return False
+
+    stop.wait = fake_wait
+    al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:0,0", stop)
+    assert docs[:2] == [{"raw": 6552, "pct": 80, "db": 25.58, "on": True}, None]
+
+
 def test_hint_row_chains_call_watcher_and_silence_does_not(monkeypatch, tmp_path):
     chained = []
     monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))
