@@ -1326,6 +1326,13 @@ load (9.0 against the guard's 4.0 bar). Next: compare a single-pass Rust
 projection design against the 0.75 CPU-s baseline when the guard allows a
 cgroup-capped build outside the checkout.
 
+Later guard decisions supersede that bar: §10.44/§10.45 moved it to host
+saturation with PSI bars, and plan 10.180 (2026-12-14) stopped judging host
+loadavg by default entirely, because `/proc/loadavg` counts tasks outside the
+4.5-CPU plant slice (`checks/rust-measurement.py`, `host_guard`). A build is
+gated by the slice's own `cpu.pressure full`, not by the 4.0 load bar quoted
+above.
+
 ### 10.107 `mishe-tape-facts` retired: built, never consumed (2026-12-08, commit 1593187fc)
 
 The standing rule is that every path either goes ahead wired to a consumer or
