@@ -441,6 +441,27 @@ def test_a_wake_unit_active_for_a_while_does_not_clear_its_failure(tmp_path):
     assert store.read(tmp_path, name, now=later + 60).value == "GREEN"
 
 
+def test_activating_wake_retry_stays_red_until_journal_records_clean_exit(tmp_path, monkeypatch):
+    # 2026-12-14: systemd reset Result/ExecMainStatus during an activating retry while
+    # retaining the prior failed InactiveEnterTimestamp. Exercise the full recovery sweep.
+    from mishe_tauftauf import work_boundary
+
+    unit, name = "mishe-wake@witness.service", "failed-mishe-wake-witness-service"
+    failure.report(tmp_path, unit, now=NOW, notify=lambda *a: None)
+    monkeypatch.setattr(work_boundary, "unit_recovery_properties", lambda units: {unit: {
+        "Type": "oneshot", "ActiveState": "activating", "Result": "success",
+        "ExecMainStatus": "0", "ExecMainExitTimestamp": "",
+        "InactiveEnterTimestamp": "Mon 2026-12-14 06:57:56 UTC",
+    }})
+    monkeypatch.setattr(work_boundary, "_journal_last_exit", lambda u: (NOW + 20, False))
+    assert failure.clear_recovered(tmp_path, now=NOW + failure.RECOVERY_STABLE_S + 1) == []
+    assert store.read(tmp_path, name, now=NOW + failure.RECOVERY_STABLE_S + 1).value == "RED"
+
+    monkeypatch.setattr(work_boundary, "_journal_last_exit", lambda u: (NOW + 1200, True))
+    assert failure.clear_recovered(tmp_path, now=NOW + 1300) == [name]
+    assert store.read(tmp_path, name, now=NOW + 1300).value == "GREEN"
+
+
 def test_another_plants_oneshot_wake_does_not_clear_on_stable_activity(tmp_path):
     # 2026-12-11 22:08Z: the tgft plant's tgft-wake@trainer.service kept failing every ~3 min (account quota), yet
     # this site's sweep observed failed-tgft-wake-trainer-service GREEN after its path unit was active 10 min: the
