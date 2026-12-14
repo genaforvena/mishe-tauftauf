@@ -89,3 +89,20 @@ def declared_paths(text: str, *, binary: str | None = None) -> list[str]:
         if not path.startswith("/"):
             raise UnitPathsUnknown(f"mishe-unit-paths line outside contract: {path!r}")
     return paths
+
+def show_blocks_by_id(text: str, units: list[str]) -> dict[str, str | None]:
+    """Split batched ``systemctl show`` output into per-unit declaration text.
+
+    One blank-line-separated block per unit, each carrying its ``Id=`` line;
+    a unit absent from the output maps to None (unreadable). This is the
+    boundary's own split of the ``show`` shape it already decodes; callers
+    pass the text through ``declared_paths`` and never read the blocks
+    themselves.
+    """
+    blocks: dict[str, str] = {}
+    for block in text.split("\n\n"):
+        for line in block.splitlines():
+            if line.startswith("Id="):
+                blocks[line[3:].strip()] = block
+                break
+    return {unit: blocks.get(unit) for unit in units}

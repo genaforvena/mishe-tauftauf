@@ -544,3 +544,43 @@ def test_probe_groups_processes_by_mishe_slice_unit(tmp_path):
     gone = read_drift_across_sites(OURS, proc_root=tmp_path, declared=lambda unit: None,
                                    cgroup_of=lambda pid: cgroups.get(pid))
     assert gone["state"] == "unknown"
+
+def test_probe_batches_the_unit_shows_into_one_call(tmp_path, monkeypatch):
+    """The default probe asks systemctl once for every unit, not once per unit.
+
+    One ``show`` per unit cost ~21 s of a discovery sample over ~70 mishe-slice
+    units (measured 2026-12-14); the batched argv carries them all and the
+    ``Id=`` blocks split back per unit. A failed batch reads unknown, never calm.
+    """
+    import subprocess as _sp
+    from mishe_tauftauf import replacement_readings as rr
+    cgroups = {}
+    def proc(pid, cgroup, cwd):
+        d = tmp_path / pid
+        d.mkdir()
+        cgroups[pid] = cgroup
+        (d / "cmdline").write_bytes(b"python3\0-m\0x\0")
+        (d / "cwd").symlink_to(cwd)
+    proc("100", "/mishe.slice/mishe-plants.slice/senses.service", OURS)
+    proc("101", "/mishe.slice/mishe-plants.slice/light.service", FOREIGN)
+    calls = []
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        out = (
+            f"Id=senses.service\nExecStart={{ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 {OURS}/.mishe-tauftauf/s.py }}\nWorkingDirectory=\n\n"
+            f"Id=light.service\nExecStart={{ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 {FOREIGN}/.mishe-tauftauf/l.py }}\nWorkingDirectory=\n")
+        return _sp.CompletedProcess(argv, 0, stdout=out, stderr="")
+    monkeypatch.setattr(rr.subprocess, "run", fake_run)
+    result = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
+    assert result["state"] == "drift" and "light.service" in result["sample"]
+    assert len(calls) == 1
+    assert "senses.service" in calls[0] and "light.service" in calls[0]
+    monkeypatch.setattr(rr.subprocess, "run",
+                        lambda argv, **kw: _sp.CompletedProcess(argv, 1, stdout="", stderr=""))
+    failed = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
+    assert failed["state"] == "unknown"  # a batch that cannot run verifies nothing
+    def boom(argv, **kw):
+        raise OSError("no systemctl")
+    monkeypatch.setattr(rr.subprocess, "run", boom)
+    gone = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
+    assert gone["state"] == "unknown"

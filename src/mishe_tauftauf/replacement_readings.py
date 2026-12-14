@@ -444,8 +444,33 @@ def _run_user_show(unit: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def _run_user_show_batch(units: list[str]) -> dict[str, str | None] | None:
+    """One ``systemctl --user show`` for every unit, keyed by ``Id=``; None when it cannot run.
+
+    A sample walks ~70 mishe-slice units, most of them ephemeral tmux scopes;
+    one subprocess each cost ~21 s of the discovery sample (measured 2026-12-14),
+    while one batched show of the 20 services took 1.2 s. ``systemctl show``
+    prints one blank-line-separated block per unit and exits 0 even for a unit
+    it does not know (an ``Id=``-only block), so a unit missing from the output
+    maps to None (unreadable) and a present block is its declaration text,
+    exactly as the per-unit call returned it. The ``Id=`` block split belongs
+    to the ``unit_paths`` boundary; the property values are decoded there too.
+    """
+    if not units:
+        return {}
+    try:
+        done = subprocess.run(["systemctl", "--user", "show", *units, "-p", "Id",
+                               "-p", "ExecStart", "-p", "WorkingDirectory"],
+                              capture_output=True, text=True, timeout=DRIFT_SITES_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return unit_paths.show_blocks_by_id(done.stdout, units)
+
+
 def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc"),
-                            declared=_run_user_show,
+                            declared=None,
                             cgroup_of=proc_table.read_cgroup_path) -> dict[str, object]:
     """Thin probe: group same-uid processes by mishe slice unit and judge their homes.
 
@@ -480,10 +505,16 @@ def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc")
         home = unit_properties.site_home(cwd)
         if home:
             row["live"].add(home)
+    if declared is None:
+        batch = _run_user_show_batch(
+            [unit for unit, row in units.items() if row["readable"]])
+        declared_any = (lambda unit: batch.get(unit)) if batch is not None else (lambda unit: None)
+    else:
+        declared_any = declared
     for unit, row in units.items():
         if not row["readable"]:
             continue
-        text = declared(unit)
+        text = declared_any(unit)
         if text is None:
             row["readable"] = False
         else:
