@@ -60,14 +60,16 @@ The built-in signals are easy to misread from their names alone:
 - `sense.runtime.stale-resident-code` names resident processes still running code from a
   superseded release: moving the pin does not restart a long-lived consumer, so on
   2026-12-14 the audio listener kept a pre-normalization worker for hours after the pin
-  passed the fix. The reading walks process cmdlines for `releases/<sha>/<path>` references
-  to a sha other than the pin and compares each file's bytes with the pin's copy (the same
-  content test the outer-pane check uses), so an unchanged promotion never reads as drift.
+  passed the fix. The reading walks process cmdlines (and, where argv names no release,
+  working directories) for `releases/<sha>/<path>` references to a sha other than the
+  pin and compares each file's bytes with the pin's copy (the same content test the
+  outer-pane check uses), so an unchanged promotion never reads as drift.
   A resident whose cmdline names no release is read through its working directory instead:
   a shell loop sitting in an old release and running `python tools/x.py` names the release
   only there, and that gap read `verified` while a stale tmux view held changed bytes
-  (2026-12-14 17:59Z). Processes naming the pin, `runtime/current` or no release are not
-  residents of a release. Any stale resident reads `drift`; an unreadable pin, release root,
+  (2026-12-14 17:59Z). Processes naming the pin or `runtime/current`, a working
+  directory outside any release, and processes running no script are not residents of a
+  release. Any stale resident reads `drift`; an unreadable pin, release root,
   process table, cwd of a script-running process or compared file reads UNKNOWN, never a
   clean count.
 
