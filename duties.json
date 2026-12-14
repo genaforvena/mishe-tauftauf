@@ -2817,6 +2817,27 @@
       },
       "replaces": [],
       "covers": "the whole large-local-model load gate as one reading: GREEN only when gpu-free is GREEN (10 GiB free), host-load-interval is GREEN (a retained 30-minute below-threshold interval, memory PSI avg10 < 10 included) and the host guard trip latch is absent, all judged in the same run by loading the two component checks beside it; RED when a component is RED or the guard is tripped, UNKNOWN when a component cannot decide and none is RED. Added 2026-12-12 so the gate is one signal instead of two signals ANDed by hand each wake at different freshness (that wake: interval GREEN 12:00Z while gpu-free RED 11:58Z, both GREEN five minutes later). The component duties keep running and naming causes; GREEN here is the gate, not the load's other preconditions. Registered wake_on=state (same day): the gate is a condition to consult when a load is planned, not an alarm with a repair, and it flapped RED/GREEN 11 times in 6 h on ordinary host I/O (16 of 160 samples RED: IO PSI over 15 in 11, memory PSI at or above 10 in 10), waking operator for nothing. With state, only a not-OK reading (stale, unreadable) wakes it, plus the first RED of an incident; a repeated RED verdict or a GREEN recovery inside the reoffer no longer does; 2026-12-14: damped by operator verdict-coverage known disposition alongside gpu-free (voice-daemon RED edges dominate), rechecked on non-voice cause, guard trip or expiry."
+    },
+    {
+      "name": "linked-sites",
+      "command": [
+        "{python}",
+        "{repo}/checks/linked-sites.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 3600,
+      "timeout": 60,
+      "max_age": 7200,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "operator",
+      "replaces": [],
+      "covers": "cross-plant DM reciprocity: every peer in this site's health/linked-sites.json must name this site's home in its own registry, or _require_linked_site refuses cross-plant DMs at the target CLI and the message never reaches the target tape (2026-12-14: a DM from this plant to the finest-tunes trainer was lost this way and fixed by hand). RED names the peer home and the registry path to seed; a missing/invalid own registry is UNKNOWN, never GREEN. The retired checks/cross-plant-dm.py (ae163bef4) tested DM acceptance in a temp site, not live reciprocity, so it would not have caught the live gap."
     }
   ],
   "retired": [

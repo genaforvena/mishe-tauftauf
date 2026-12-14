@@ -39,8 +39,12 @@ def registered(duties_file: Path) -> set[str]:
     data = json.loads(duties_file.read_text(encoding="utf-8"))
     names = {duty["name"] for duty in data["duties"]}
     for entry in data.get("retired") or []:
-        if isinstance(entry, dict) and entry.get("name"):
-            names.add(entry["name"])
+        if isinstance(entry, dict):
+            # duties.json records a retirement by the units it removed (``units``),
+            # and sometimes only by a ``name``; both mean a book may explain it.
+            if entry.get("name"):
+                names.add(entry["name"])
+            names.update(entry.get("units") or [])
         elif isinstance(entry, str):
             names.add(entry)
     return names
