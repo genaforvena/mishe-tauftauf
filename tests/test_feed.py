@@ -302,6 +302,66 @@ class FeedTests(unittest.TestCase):
             self.assertNotIn(str(feed.path), feed_module._ENTRIES_CACHE)
 
     @requires_tape_binary
+    def test_scan_streams_the_whole_tape_and_discards_each_entry(self):
+        # The doctor scans the whole tape every run just for the tape-level
+        # checks and the length. Materializing the entry list made that read
+        # cross a 1 GiB memory-high threshold on a 313,481-entry tape
+        # (2026-12-14, mishe-doctor.service timeouts). The scan must keep only
+        # one framed entry at a time and still count every entry.
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            for n in range(1, 41):
+                feed.append("sensor/noise", f"entry {n}")
+            feed.append("operator", "[dm] to=health\nlast")
+            seen = []
+            original = feed_module._iter_streamed_feed
+
+            def measured(handle, **kwargs):
+                for entry in original(handle, **kwargs):
+                    seen.append(entry.sequence)
+                    yield entry
+
+            with patch.object(feed_module, "_iter_streamed_feed", measured):
+                self.assertEqual(feed.scan(), 41)
+            # Every entry passed through the stream exactly once, in order.
+            self.assertEqual(seen, list(range(1, 42)))
+
+    @requires_tape_binary
+    def test_scan_reports_a_framing_fault_as_feed_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            feed.append("seed", "first")
+            with feed.path.open("ab") as handle:
+                handle.write(b"not a framed entry\n")
+            with self.assertRaises(FeedError):
+                feed.scan()
+
+    @requires_tape_binary
+    def test_scan_refuses_a_count_that_disagrees_with_the_checkpoint(self):
+        # A checkpoint that describes this exact file is the canonical count:
+        # a scan that disagrees with it means the framer and the index differ.
+        with tempfile.TemporaryDirectory() as directory:
+            feed = Feed(directory)
+            for n in range(5):
+                feed.append("seed", f"entry {n}")
+            self.assertEqual(feed.scan(), 5)
+            index = json.loads(feed.index_path.read_text())
+            index["payload"]["sequence"] += 1
+            index["payload"]["tail_offset"] = feed.path.stat().st_size
+            payload = json.dumps(index["payload"], sort_keys=True, separators=(",", ":")).encode()
+            index["sha256"] = __import__("hashlib").sha256(payload).hexdigest()
+            feed.index_path.write_text(json.dumps(index))
+            with self.assertRaisesRegex(FeedError, "scan disagrees"):
+                feed.scan()
+
+    @requires_tape_binary
+    def test_scan_of_an_empty_or_missing_tape_counts_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(Feed(directory).scan(), 0)
+            Feed(directory).append("seed", "one")
+            self.assertEqual(Feed(directory).scan(), 1)
+
+    @requires_tape_binary
     def test_role_projection_persists_across_processes_and_never_outlives_its_prefix(self):
         with tempfile.TemporaryDirectory() as directory:
             feed = Feed(directory)

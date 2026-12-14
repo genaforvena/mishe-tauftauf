@@ -517,22 +517,29 @@ def _doctor_feed_calls(site, tmp_path, monkeypatch):
     return units_dir, seen
 
 
-def _fake_tape(monkeypatch, seen, length):
-    """Stand in for the tape: the whole-tape parse records "parse", a window records its start.
+def _fake_tape(monkeypatch, seen, length, scan=None):
+    """Stand in for the tape: the whole-tape scan records "parse", a window records its start.
 
-    The real framer is not needed to test the cursor, so these tests run without a built mishe-tape.
+    ``length`` is the current entry count (an int or a callable), and ``scan`` may
+    replace the scan's own side effect. The real framer is not needed to test the
+    cursor, so these tests run without a built mishe-tape.
     """
     from types import SimpleNamespace
     from mishe_tauftauf import feed as feed_mod
 
-    def fake(self, *a, **kw):
-        if kw.get("verify_records", True) is False:
-            seen.append("parse")
-            return []
+    def current():
+        return length() if callable(length) else length
+
+    def fake_scan(self):
+        seen.append("parse")
+        return scan() if scan is not None else current()
+
+    def fake_entries(self, *a, **kw):
         start = kw.get("start", 1)
         seen.append(start)
-        return [SimpleNamespace(sequence=s) for s in range(start, min(start + kw["limit"], length + 1))]
-    monkeypatch.setattr(feed_mod.Feed, "entries", fake)
+        return [SimpleNamespace(sequence=s) for s in range(start, min(start + kw["limit"], current() + 1))]
+    monkeypatch.setattr(feed_mod.Feed, "scan", fake_scan)
+    monkeypatch.setattr(feed_mod.Feed, "entries", fake_entries)
 
 
 def test_doctor_verifies_one_window_per_run_and_advances_cursor(site, tmp_path, monkeypatch):
@@ -585,9 +592,9 @@ def test_doctor_reads_malformed_stamp_json_as_head(site, tmp_path, monkeypatch):
 def test_doctor_stays_red_on_corrupt_tape_without_full_pass(site, tmp_path, monkeypatch):
     from mishe_tauftauf import feed as feed_mod
     units_dir, seen = _doctor_feed_calls(site, tmp_path, monkeypatch)
-    def boom(self, *a, **kw):
+    def boom(self):
         raise feed_mod.FeedError("bad line")
-    monkeypatch.setattr(feed_mod.Feed, "entries", boom)
+    monkeypatch.setattr(feed_mod.Feed, "scan", boom)
     assert cli("doctor", "--unit-dir", str(units_dir)) == 1
     assert store.read(site, "doctor", now=__import__("time").time()).value == "RED"
 
@@ -603,15 +610,14 @@ def test_doctor_feed_cycle_retains_coverage_while_tape_grows(site, tmp_path, mon
     tape = {"length": 3}
     verified = set()
 
-    def fake(self, *a, **kw):
-        if kw.get("verify_records", True) is False:
-            return []
+    def window(self, *a, **kw):
         start = kw.get("start", 1)
         end = min(start + kw["limit"] - 1, tape["length"])
         verified.update(range(start, end + 1))
         return [SimpleNamespace(sequence=s) for s in range(start, end + 1)]
 
-    monkeypatch.setattr(feed_mod.Feed, "entries", fake)
+    _fake_tape(monkeypatch, [], length=lambda: tape["length"])
+    monkeypatch.setattr(feed_mod.Feed, "entries", window)
     for _ in range(2):                                       # ceil(3/2) runs cover [1..3]
         assert cli("doctor", "--unit-dir", str(units_dir)) == 0
     assert verified == {1, 2, 3}
@@ -634,15 +640,17 @@ def test_doctor_reports_a_stalled_feed_cycle_so_lost_coverage_is_visible(site, t
     monkeypatch.setattr(rc, "FEED_VERIFY_STALL_FACTOR", 2)
     tape = {"length": 4}
 
-    def fake(self, *a, **kw):
-        if kw.get("verify_records", True) is False:
-            tape["length"] += 2                               # the tape outgrows one slice per run
-            return [SimpleNamespace(sequence=s) for s in range(1, tape["length"] + 1)]
+    def scan():
+        tape["length"] += 2                                   # the tape outgrows one slice per run
+        return tape["length"]
+
+    def window(self, *a, **kw):
         start = kw.get("start", 1)
         end = min(start + kw["limit"] - 1, tape["length"])
         return [SimpleNamespace(sequence=s) for s in range(start, end + 1)]
 
-    monkeypatch.setattr(feed_mod.Feed, "entries", fake)
+    _fake_tape(monkeypatch, [], length=4, scan=scan)
+    monkeypatch.setattr(feed_mod.Feed, "entries", window)
     states = []
     for _ in range(8):                                        # enough runs to cross the budget
         cli("doctor", "--unit-dir", str(units_dir))
@@ -663,17 +671,19 @@ def test_doctor_completes_a_cycle_under_slow_tape_growth_without_a_stall(site, t
     monkeypatch.setattr(rc, "FEED_VERIFY_STALL_FACTOR", 2)
     tape = {"length": 4, "runs": 0}
 
-    def fake(self, *a, **kw):
-        if kw.get("verify_records", True) is False:
-            tape["runs"] += 1
-            if tape["runs"] == 2:                             # one entry appended mid-cycle
-                tape["length"] += 1
-            return [SimpleNamespace(sequence=s) for s in range(1, tape["length"] + 1)]
+    def scan():
+        tape["runs"] += 1
+        if tape["runs"] == 2:                                 # one entry appended mid-cycle
+            tape["length"] += 1
+        return tape["length"]
+
+    def window(self, *a, **kw):
         start = kw.get("start", 1)
         end = min(start + kw["limit"] - 1, tape["length"])
         return [SimpleNamespace(sequence=s) for s in range(start, end + 1)]
 
-    monkeypatch.setattr(feed_mod.Feed, "entries", fake)
+    _fake_tape(monkeypatch, [], length=lambda: tape["length"], scan=scan)
+    monkeypatch.setattr(feed_mod.Feed, "entries", window)
     for _ in range(5):
         assert cli("doctor", "--unit-dir", str(units_dir)) == 0
     assert json.loads((site / "doctor-feed-verified.json").read_text())["verified_at"] > 0

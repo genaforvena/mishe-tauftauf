@@ -663,12 +663,16 @@ def _run_units(args, home: Path, now: float) -> int:
     if (home / "chat.log").exists():                   # the tape is the record; unreadable means not GREEN
         from .feed import Feed, FeedError
         from .state_files import read_json, write_json
-        # Every run parses the whole tape (tape-level checks, ~2-3 s). Record payload
-        # verification covers one FEED_VERIFY_SLICE window per run, starting at the
-        # stamped cursor and wrapping at the tape end, so a cold store (a full pass
-        # measured ~230 s, longer than the unit's start timeout) never kills doctor.
-        # The stamp keeps the cursor, the time the last full cycle completed, and the
-        # run count and tape length of the cycle in progress (the stall budget).
+        # Every run scans the whole tape for the tape-level checks, streaming each
+        # entry instead of materializing the list (~2-3 s, bounded memory: the
+        # 313,481-entry tape's list crossed the unit's 1 GiB memory-high threshold
+        # on 2026-12-14 and the run was throttled until its 300 s timeout). Record
+        # payload verification covers one FEED_VERIFY_SLICE window per run, starting
+        # at the stamped cursor and wrapping at the tape end, so a cold store (a full
+        # pass measured ~230 s, longer than the unit's start timeout) never kills
+        # doctor. The stamp keeps the cursor, the time the last full cycle
+        # completed, and the run count and tape length of the cycle in progress (the
+        # stall budget).
         stamp_path = home / "doctor-feed-verified.json"
         cursor, cycle_done, cycle_runs, cycle_entries = 1, 0.0, 0, 0
         try:
@@ -682,17 +686,17 @@ def _run_units(args, home: Path, now: float) -> int:
             cursor, cycle_done, cycle_runs, cycle_entries = 1, 0.0, 0, 0
         try:
             feed = Feed(home)
-            entries = feed.entries(verify_records=False)  # whole tape: the tape-level checks, and its length
+            length = feed.scan()                         # whole tape: the tape-level checks, and its length
             window = feed.entries(start=cursor, limit=FEED_VERIFY_SLICE)
             if len(window) < FEED_VERIFY_SLICE:           # reached the tape end: the cycle is complete
                 # The length now is the run budget for the next cycle, frozen there so
                 # growth during that cycle cannot inflate the expected count.
-                cursor, cycle_done, cycle_runs, cycle_entries = 1, now, 0, len(entries)
+                cursor, cycle_done, cycle_runs, cycle_entries = 1, now, 0, length
             else:
                 cursor = window[-1].sequence + 1
                 cycle_runs += 1
                 if not cycle_entries:                     # first run of a cycle from an empty stamp
-                    cycle_entries = len(entries)
+                    cycle_entries = length
             expected_runs = max(1, -(-cycle_entries // FEED_VERIFY_SLICE))
             if cycle_runs > expected_runs * FEED_VERIFY_STALL_FACTOR:
                 when = (f"last completed cycle {now - cycle_done:.0f}s ago" if cycle_done

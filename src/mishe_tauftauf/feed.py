@@ -1716,6 +1716,40 @@ class Feed:
                 self._store_entries(self.path, metadata, list(result), verify_records)
             return result
 
+    def scan(self) -> int:
+        """Structurally check the whole tape in bounded memory; return its entry count.
+
+        The canonical parse materializes every entry, which a resident checker
+        (the doctor) paid for on a 313,481-entry tape: the list alone crossed the
+        unit's 1 GiB memory-high threshold and the run was throttled until its
+        timeout. This reads the same bytes through the same framer and discards each
+        entry after framing, so a framing or UTF-8 fault still raises
+        FeedError and the peak is the largest single entry, not the tape.
+
+        A checkpoint that describes this exact file (same inode, size and
+        timestamps) is the canonical count, and a disagreement with it is a
+        fault. A tape that grew during the pass is a consistent prefix of the
+        entries read and is accepted.
+        """
+        if not self.path.exists():
+            if self.index_path.exists():
+                raise FeedError("feed missing while checkpoint exists")
+            return 0
+        with self.path.open("rb") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+            try:
+                self._assert_locked_path(handle)
+                checkpoint = self._read_checkpoint()
+                metadata = tuple(self._metadata(handle))
+                count = sum(1 for _ in _iter_streamed_feed(handle, home=self.home,
+                                                          size=metadata[1]))
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        if checkpoint is not None and tuple(checkpoint["metadata"]) == metadata:
+            if count != checkpoint["sequence"]:
+                raise FeedError("feed scan disagrees with canonical checkpoint")
+        return count
+
     def tail_sequence(self) -> int:
         """Return the verified canonical tail without replaying a current feed."""
         if not self.path.exists():

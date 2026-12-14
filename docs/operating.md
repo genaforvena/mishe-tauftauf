@@ -38,8 +38,9 @@ is printed on its own indented line. When a `doctor` signal is registered, the r
 also refreshes it with its GREEN or RED state; if the doctor stops running, that
 signal ages to UNKNOWN.
 
-Doctor also verifies feed record payloads. Each run parses the whole tape for the
-tape-level checks, then verifies one bounded window of record payloads from a cursor
+Doctor also verifies feed record payloads. Each run scans the whole tape for the
+tape-level checks (framing and UTF-8, one entry at a time, so its memory does not
+grow with the tape), then verifies one bounded window of record payloads from a cursor
 stamped in `SITE_HOME/doctor-feed-verified.json`, advancing the cursor and wrapping to
 the head at the tape end. A full cycle therefore covers every record, while no single
 run pays for a full pass (a cold full-tape pass is longer than the unit's timeout). The
