@@ -882,6 +882,22 @@ def test_camera_frame_age_fails_closed_on_missing_or_malformed_stamp():
     assert mt._frame_age({}, NOW) is None
 
 
+def test_host_reboot_is_named_only_when_it_explains_a_camera_gap():
+    # Live 2026-12-14 02:30Z: after a 4h37 shutdown the map read "bedroom 5 h"
+    # with nothing saying the host itself had been off, which points a reader
+    # at the bedroom camera. The clause is conditional so an ordinary host
+    # adds no row to the 41-row pane.
+    gap = mt._gap_text(5 * 3600)
+    line = mt.host_uptime_clause(NOW, [120, 5 * 3600], uptime_s=600)
+    assert line is not None and line.startswith("host rebooted 10 min ago (")
+    assert "include downtime, not only camera loss" in line
+    assert len(line) <= mt.MAX_WIDTH
+    assert gap  # the gap wording is the same band the camera line uses
+    assert mt.host_uptime_clause(NOW, [120, 5 * 3600], uptime_s=6 * 3600) is None
+    assert mt.host_uptime_clause(NOW, [], uptime_s=600) is None
+    assert mt.host_uptime_clause(NOW, [None, "x"], uptime_s=600) is None
+
+
 def test_every_frame_line_fits_one_hundred_columns():
     long_state = _state({"ilya": {"room": "bedroom", "confidence": "medium", "why": "x" * 400,
                                   "age_h": 0.1, "guess": {}}})

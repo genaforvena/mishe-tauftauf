@@ -398,6 +398,32 @@ def _gap_text(seconds):
         return "%.1fh" % (seconds / 3600)
     return "%.1fd" % (seconds / 86400)
 
+def host_uptime_clause(now, gaps, uptime_s=None):
+    """Name a host reboot when it explains a camera gap; None when it does not.
+
+    A camera age measures time since the last usable frame, but a host that was
+    off produced no frame for reasons no room or camera fix can address. Live
+    2026-12-14 02:30Z: the host had rebooted at 02:13Z after 4h37 down while the
+    map read ``bedroom 5 h``, which points a reader at the bedroom camera. The
+    clause appears only when the uptime is shorter than one of the given gaps,
+    so an ordinary long-running host adds no row. ``uptime_s`` defaults to the
+    live procfs reading; an unreadable uptime returns None, never a guess.
+    """
+    if uptime_s is None:
+        try:
+            with open("/proc/uptime", encoding="utf-8") as fh:
+                uptime_s = float(fh.read().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+    if not _num(uptime_s) or uptime_s < 0:
+        return None
+    longest = max((g for g in gaps if _num(g)), default=None)
+    if longest is None or uptime_s >= longest:
+        return None
+    booted = datetime.datetime.fromtimestamp(now.timestamp() - uptime_s, datetime.timezone.utc)
+    return ("host rebooted %s ago (%sZ): longer camera ages include downtime, not only camera loss"
+            % (_gap_text(uptime_s), booted.strftime("%H:%M")))
+
 RSSI_FRESH_S = {"redmi10": 60, "router-station": 330}  # each vantage's own staleness bound, as its reader applies it
 RSSI_ROUTER_POLL_S = 336  # measured median row gap of the router's RSSI polls (5.6 min); a cadence, not a bound
 RSSI_COVERAGE_WINDOW_S = 3600  # trailing hour for the time-weighted fresh-coverage share
@@ -1370,6 +1396,9 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
                 parts.append("%s %s" % (label, "UNKNOWN" if a is None else _age_text(a)))
         m["status"].append("camera frame %s old; last usable: %s"
                            % (_age_text(frame_age), ", ".join(parts)))
+    reboot = host_uptime_clause(now, [a for a in room_ages.values()] + [frame_age])
+    if reboot:
+        m["status"].append(reboot)
     # The bucket-age explainer ("activity age = ...") used to sit here as a
     # core line; demoted to derived_status_lines (2026-12-13) so its row
     # funds the night-prior exposure reserve in _fit_pane. Definitional
