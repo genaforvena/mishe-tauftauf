@@ -142,8 +142,10 @@ them. Updated 2026-11-15 after the operator DM 301336.
    0.89-0.90 CPU-s in the parent plus that framer cost. Only the Python share above
    pure draining of the pipe (about 0.75 CPU-s) is the loop, about 36% of the
    2.1 CPU-s `entries(facts=True)` read. That is below the 50% trigger, so candidate
-   4 is parked: no Rust framer that returns parsed records. Artifacts:
-   `framer-share-probe.py` (site-local).
+   4 is parked: no Rust framer that returns parsed records. Since 2026-12-14,
+   doctor uses `Feed.scan()` for its whole-tape framing and count check, streaming
+   entries one at a time; it does not return parsed records or change this
+   `entries(facts=True)` profile. Artifacts: `framer-share-probe.py` (site-local).
 
 5. **Role fold and record verification** (`src/mishe_tauftauf/feed.py` fold;
    verification in Python). The fold's byte part was cut in `741fca53c` (measured
