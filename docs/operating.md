@@ -226,7 +226,9 @@ fence — adoption claims only the exact bytes that poll already saw).
   HEAD. While a promotion is still running for this HEAD (a `work/releases`
   record in a non-terminal phase, no older than `--red-age`, and not known dead —
   canonical liveness says its process is gone, as with a superseded retry whose
-  pin already moved to a delivered record; when liveness is untellable the age
+  pin already moved to a delivered record, or when the record predates this boot
+  (a reboot ended its process; only readable, in-range uptime may say so, so an
+  untellable boot adds no deadness evidence); when liveness is untellable the age
   bound alone decides), a lag is progress and reads GREEN with the run's stage
   named; a promotion that outlives `--red-age` still reads RED. A sibling plant's promotion running on
   the shared user manager explains the lag the same way (the cadence skips
