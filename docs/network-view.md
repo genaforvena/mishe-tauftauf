@@ -788,7 +788,14 @@ also refreshes the cached line; a failed one keeps the older number.
   the 5 GHz band were cut; HOST BUSY now goes with the trend rows and DEVICE PING
   joins the spared readings, so that exact frame can no longer occur. The cut note is
   capped at two rows narrow (four wide): names fill whole lines and the rest is one `and N
-  more`, so a name is never split and the count stays exact.
+  more`, so a name is never split and the count stays exact. Each name is the row's own
+  label, not its first word: a ranked section uses its longest `_CUT_RANK` prefix, any other
+  row its leading run of uppercase words up to the label column (`HOST BUSY`, `SLOW SINCE`,
+  `WHERE TIME GOES`, `NO PROBES`), and only a row with no such label (a continuation) falls
+  back to one word, or two when the first is a number (`5 GHz`). Live 2026-12-14 22:44Z at
+  80×24 the note said `HOST`, `SLOW`, `WHERE` and `TUNNEL`, which a reader could not
+  attribute; the longer names cost list room (`and 18 more` instead of 13) but the count is
+  still exact.
 - The view redraws every 10 s and reloads its own edited files. A redraw that raises keeps the
   window: it prints `WINDOW ERROR <type>: <message>` and says that nothing in the pane is a reading
   until the error clears, so a partly edited or buggy view is visibly broken instead of making the

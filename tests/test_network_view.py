@@ -2762,6 +2762,22 @@ def test_fit_pane_cut_note_names_whole_sections_and_counts_the_rest():
     assert named + more == total, (note_text, fitted)
 
 
+def test_cut_label_keeps_a_multiword_row_label():
+    # Live 2026-12-14 22:44Z at 80x24: the cut note said HOST, SLOW, WHERE and
+    # TUNNEL for HOST BUSY, SLOW SINCE, WHERE TIME GOES and TUNNEL TRANSFER, so
+    # a reader could not tell which readings went.
+    assert view._cut_label("  HOST BUSY     CPU waiting 13% of the time") == "HOST BUSY"
+    assert view._cut_label("  SLOW SINCE    not slow in the newest hour") == "SLOW SINCE"
+    assert view._cut_label("  WHERE TIME GOES  reaching the site 2 ms") == "WHERE TIME GOES"
+    assert view._cut_label("  TUNNEL TRANSFER  tunnel 1.86 MB/s vs direct") == "TUNNEL TRANSFER"
+    assert view._cut_label("  NO PROBES 12-14 10:13Z to 12-14 12:13Z") == "NO PROBES"
+    # The label column's wide gap ends the run: the value is not a label even
+    # when it starts with an uppercase word.
+    assert view._cut_label("  OUTAGES (home internet DOWN, from the probes)") == "OUTAGES"
+    # A continuation row has no label; it still never reads as a bare number.
+    assert view._cut_label("                5 GHz 3.8% last 56 min") == "5 GHz"
+
+
 def test_one_row_keeps_head_and_age():
     # A shortened reading must look shortened and still show how fresh it is.
     row = ("  DNS lookup                 59 ms  " + "▆" * 40
@@ -2933,7 +2949,9 @@ def test_narrow_pane_keeps_device_ping_and_wifi_quality_bands():
     joined = "\n".join(fitted)
     assert "DEVICE PING" in joined and "iMac-Rozalia" in joined, fitted
     assert "5 GHz 10.0% of attempts failed" in joined, fitted
-    assert "HOST BUSY" not in joined, fitted
+    # The cut note may still name HOST BUSY (the cut-note label is now its
+    # whole two-word name); what must not survive is its row.
+    assert not any(r.startswith("  HOST BUSY") for r in fitted), fitted
     assert fitted[-1] == "  note: closing", fitted
 
 def test_narrow_pane_cuts_the_radio_temperature_before_a_wifi_band():
@@ -3107,6 +3125,10 @@ def test_narrow_cut_note_fills_the_first_line_before_reserving_its_tail():
     assert len(fitted) <= 6, fitted
     note = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
     assert len(note) == 2, fitted
-    assert note[0].endswith("SPIKES"), note
-    assert "UPLINK" in note[1], note
+    assert note[0].endswith("HOST BUSY"), note
+    # The first line grew until the next name could not fit beside it: no
+    # room was held back for the tail on a line that does not carry it.
+    nxt = note[1].strip().split(",")[0]
+    assert len(note[0]) + 1 + len(nxt) > 80, note
+    assert " and " in note[1] and note[1].endswith("more"), note
     assert fitted[-1] == "  note: closing", fitted

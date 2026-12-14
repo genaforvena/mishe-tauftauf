@@ -3974,14 +3974,43 @@ def _one_row(row, max_cols):
     return row[:cut_at + 1].rstrip() + marker
 
 
+_LABEL_MAX = 24  # a cut-note name is a glance, not a title
+
+
+def _leading_label(row):
+    """The row's own label: the run of uppercase words at its head.
+
+    Rows print as "  LABEL  value", and a label is one word (OUTAGES) or
+    several (HOST BUSY, WHERE TIME GOES, NO PROBES). The run ends at a wide gap
+    (the label column), at a word with no uppercase letter (the value, a date)
+    or at _LABEL_MAX characters. Live 2026-12-14 22:44Z at 80x24 the cut note
+    said HOST, SLOW, WHERE and TUNNEL for HOST BUSY, SLOW SINCE, WHERE TIME
+    GOES and TUNNEL TRANSFER, so a reader could not tell which rows went.
+    """
+    label, prev_end = [], None
+    for word in row.split():
+        start = row.find(word, prev_end if prev_end is not None else 0)
+        if prev_end is not None and start - prev_end > 1:
+            break  # the label column ended: this word is the value
+        if not any(c.isupper() for c in word) or any(c.islower() for c in word):
+            break
+        if label and len(" ".join(label + [word])) > _LABEL_MAX:
+            break
+        label.append(word)
+        prev_end = start + len(word)
+    return " ".join(label)
+
+
 def _cut_label(row):
     """The short name of a cuttable row, for the pane's cut note.
 
     The longest matching rank prefix, so "ROUTER LOAD" and "UPLINK RATE" are
     not both shown as "ROUTER"/"UPLINK" beside the plain counters. A row the
-    ranks do not name (an outage episode, a continuation row) is labelled by
-    its first word, or its first two when the first is a number ("5 GHz"), so
-    the note never says "5" or "(over" for a section.
+    ranks do not name gets its own leading label (_leading_label), so "HOST
+    BUSY" and "WHERE TIME GOES" are not cut to one word; a row with no such
+    label (a continuation row) is labelled by its first word, or its first two
+    when the first is a number ("5 GHz"), so the note never says "5" or
+    "(over" for a section.
     """
     best = ""
     for group in _CUT_RANK:
@@ -3990,6 +4019,9 @@ def _cut_label(row):
                 best = prefix
     if best:
         return best.strip()
+    label = _leading_label(row)
+    if label:
+        return label
     words = row.split()
     if not words:
         return "?"
