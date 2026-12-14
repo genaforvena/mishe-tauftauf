@@ -125,6 +125,34 @@ def test_repeat_cool_off_names_recovery_scope_after_two_losses(tmp_path):
     assert "recovery: cooled all roles for 3600s (repeat 2)" in msg
 
 
+def test_hard_cap_over_a_live_job_names_the_job(tmp_path):
+    # genome 2026-12-14 13:12Z: cut at the 2100s cap while its wait tool still
+    # reported bg_7 running (an 18-iteration gh run list poll). The bound worked;
+    # without the job name a reader cannot tell this from a hung engine.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{"id": "bg_7", "type": "bash", "status": "running"}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(heartbeat) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2
+    assert "hard cap over a live job (bg_7 still running)" in msg
+
+
+def test_hard_cap_without_a_running_job_keeps_the_plain_class(tmp_path):
+    # The earlier minimax flash cap had no live job: the plain class must stay.
+    (tmp_path / "wakes").mkdir()
+    heartbeat = {"type": "tool_execution_update", "toolCallId": "call-1", "toolName": "wait", "args": {},
+                 "partialResult": {"details": {"jobs": [{"id": "bg_1", "type": "bash", "status": "finished"}]}}}
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text(json.dumps(heartbeat) + "\n")
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2 and "1x hard cap" in msg and "live job" not in msg
+
+
+def test_hard_cap_with_no_stream_keeps_the_plain_class(tmp_path):
+    code, msg, _ = mod.evaluate([ev(cut="hard_cap")], tmp_path, NOW)
+    assert code == 2 and "1x hard cap" in msg and "live job" not in msg
+
+
 def test_first_role_scoped_cool_off_is_named(tmp_path):
     loss = ev(scope="role", role="docs", cool_off_s=1800, repeats=1)
     _, msg, _ = mod.evaluate([loss], tmp_path, NOW)

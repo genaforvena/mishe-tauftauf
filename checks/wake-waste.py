@@ -11,6 +11,10 @@ no-yield cases.
 For each candidate the message also carries the router's latest recorded cool-off scope, duration and
 repeat count when the ledger has them: a reader can tell whether a bad candidate is cooled for every
 role or only for the one that failed.
+A hard cap is named with the background job its last ``wait`` heartbeat still
+reported running, when the retained stream shows one: that cap is the bound
+working over a live job, not a hung engine, and a reader does not have to open
+the transcript to tell them apart.
 The declared event names the newest arrival, not the whole window: an older discard aging out leaves
 the event alone while the reading stays RED, so expiry does not wake a subscriber on its own.
 
@@ -320,6 +324,30 @@ def has_yield_receipt(home, wake):
         return False
 
 
+def live_job_at_cut(stream):
+    """The last job a ``wait`` heartbeat still reported ``running``, or None.
+
+    A hard cap over a live job is the bound working (the engine was polling a
+    backgrounded command), not a hung engine: the retained stream's last
+    ``details.jobs`` entry says which job held it. An unreadable stream is None,
+    and a stream with no job entry keeps the plain class.
+    """
+    if stream is None:
+        return None
+    running = None
+    try:
+        for event in stream_events(stream):
+            if event.get("type") != "tool_execution_update":
+                continue
+            details = (event.get("partialResult") or {}).get("details") or {}
+            for job in details.get("jobs") or ():
+                if isinstance(job, dict) and job.get("status") == "running" and job.get("id"):
+                    running = str(job["id"])
+    except OSError:
+        return None
+    return running
+
+
 def stream_size(home, wake):
     """Locate the wake's retained engine output and measure its size."""
     if not isinstance(wake, str) or not wake or Path(wake).name != wake:
@@ -405,6 +433,10 @@ def evaluate(events, home, now):
             if not worked:
                 continue
         cause = classify(ev)
+        if cause == "hard cap":
+            held = live_job_at_cut(stream)
+            if held:
+                cause = f"hard cap over a live job ({held} still running)"
         if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):
             try:
                 spoken = tool_call_as_text(stream)
