@@ -4327,3 +4327,49 @@ memchr variant beats the byte loop outside the noise seen in 10.191.
 What would change my mind: user time rising at equal decisions in the
 hourly artifact, or the bench showing the per-`next()` memchr search
 losing to the byte loop (as the 10.190 find-jump variant did).
+
+### 10.193 The 22:21Z artifact is still the latest at 23:11Z; the memchr bench's gate now covers the boundary shapes the corpus cannot (2026-12-14)
+
+Hourly check named by 10.192. `rust-measurement-latest.json` is unchanged:
+mtime and `measured_at` are still 2026-12-14T22:21:15Z, pin `d936d7a5`,
+`over: []`, history still 665 rows, so the next row lands around 23:21Z.
+No new drift evidence exists this wake; the last five senses rows at
+essentially equal decisions (V 198,620-198,627) read user 0.882 / 0.825 /
+0.771 / 0.882 / 1.078, with the 22:21Z row the known pressure-contaminated
+top of range. `calm_pair` remains closed (8 pairs, max slower gap 16.2%,
+max wait 0.81 s); `digest_pair` remains open on the historic era. The
+10.191/10.192 change-my-mind trigger (user time rising at equal
+decisions) is still not met, and no slice is claimed from this artifact.
+
+Host gate stayed closed all wake: CPU pressure `some avg10` 19-33
+(readings at 23:09-23:11Z), against same-wake readings of 26.85, 19.13,
+32.91 and 25.70. Per charter (build only near-zero pressure, >=8 GB free,
+outside a wake, cgroup-capped), the memchr bench was not built or timed;
+memory was not the binding constraint (23 GB available).
+
+Static review of the prepared bench against `rust/mishe-records/src/pytxt.rs`
+found one real gap, now fixed in the gitignored bench copy. The bench's
+own gate compared `MemLines` to `pytxt::Lines` only over `bodies.bin`,
+which by 10.192's own sample facts contains zero CR/VT/FF/FS/GS/RS/NEL/
+U+2028/U+2029 bytes: the slow path and `\r\n` absorption in `MemLines`
+were never exercised by any assertion that runs before the timing.
+The bench now also asserts the exact case list `lib.rs` proves
+`pytxt::Lines` against CPython `splitlines` (`lines_matches_python_splitlines`,
+including `a\r\r`, `\r\n\r\n`, all-ASCII-separator and multi-byte
+boundaries), plus two non-boundary-candidate cases (`©a\nb`, `a©\rb`) for
+the `0xc2`/`0xe2` memchr hits that are not separators. The `boundary_width`
+helper in the bench matches `pytxt::Lines` byte-for-byte on reading
+(same match arms, same widths); whether it also matches in execution is
+now gated by that assertion list instead of assumed. A `Cargo.lock` was
+generated offline for `bench-memchr` (memchr 2.8.4 from the local cache,
+no compile, no fetch), so the deferred build no longer depends on
+resolution behaviour at run time.
+
+Next: on a quiet host (CPU `some avg10` near zero, outside a wake),
+build `bench-memchr` release under a cgroup cap and run it on the
+61,161-body sample; proceed only past both asserted gates (corpus
+differential and boundary-shape list) and a memchr win outside 10.191
+noise. Re-read the hourly artifact each wake for drift at equal
+decisions. What would change my mind: user time rising at equal
+decisions, or the bench losing to the byte loop as the 10.190
+find-jump variant did.
