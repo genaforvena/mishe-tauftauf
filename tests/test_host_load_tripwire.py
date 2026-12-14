@@ -846,3 +846,31 @@ def test_samples_record_swap_and_anon_and_keep_unknown_when_meminfo_lacks_them(t
     assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path)]) == tw.GREEN
     last = json.loads(path.read_text().splitlines()[-1])
     assert last["swap_used_kb"] is None and last["anon_kb"] is None
+
+def test_stalling_slice_names_deepest_slice_and_only_at_threshold(tmp_path):
+    # 2026-12-14: host PSI 78.69 while gk-plants.slice read 78.63 and ours 0;
+    # the printed verdict carried none of it. Parent and child inherit one
+    # stall, so the name is the deepest slice carrying the top reading.
+    fake_slice(tmp_path, "user.slice/mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(tmp_path, "user.slice/gk.slice/gk-plants.slice", 78.63)
+    assert tw.stalling_slice(str(tmp_path)) == "; slice gk-plants.slice memPSI 78.63"
+    assert tw.stalling_slice(None) == ""
+    quiet = tmp_path / "quiet"
+    fake_slice(quiet, "a.slice", 3.0)
+    assert tw.stalling_slice(str(quiet)) == ""
+
+
+def test_main_names_stalling_slice_in_verdict_but_not_samples_duplication(tmp_path, capsys):
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(root, "gk.slice/gk-plants.slice", 50.45)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN  # first burst, debounced
+    out = capsys.readouterr().out
+    assert "; slice gk-plants.slice memPSI 50.45" in out
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert "slices gk.slice/gk-plants.slice 50.45" in rows[0]["holders"]

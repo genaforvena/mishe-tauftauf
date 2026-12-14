@@ -668,6 +668,32 @@ def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]
         out.append((value, os.path.relpath(dirpath, cgroup_root)))
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
+def stalling_slice(cgroup_root: str | None) -> str:
+    """``; slice <name> memPSI <value>`` for the top stalling slice, or "".
+
+    The host aggregate names no owner: on 2026-12-14 the verdict read
+    ``memory PSI some avg10 78.69`` while the retained row showed
+    ``gk.slice`` at 78.63 and ``mishe-plants.slice`` at 0, but the printed
+    line carried none of it, so the signal looked like our own exhaustion.
+    Parent and child slices inherit one stall, so the deepest slice whose
+    reading carries the top value (within
+    tolerance) names the owner, e.g. ``gk.slice/gk-plants.slice`` reads
+    ``gk-plants.slice``. Only a slice at the trip threshold is named; a
+    quiet top slice says nothing the host number does not.
+    """
+    if not cgroup_root:
+        return ""
+    rows = cgroup_pressure(cgroup_root, limit=64)
+    hot = [row for row in rows if row[0] >= MAX_MEMORY_AVG10]
+    if not hot:
+        return ""
+    top_value = hot[0][0]
+    near = [row for row in hot if row[0] >= top_value - 0.5]
+    # Deepest among near-top paths; ties keep the highest reading.
+    value, path = max(near, key=lambda row: (row[1].count("/"), row[0]))
+    leaf = path.rsplit("/", 1)[-1]
+    return f"; slice {leaf} memPSI {value:g}"
+
 
 def cgroup_charges(cgroup_root: str, floor: int = 0,
                    limit: int = 3) -> list[tuple[int, str]]:
@@ -851,6 +877,8 @@ def main(argv: list[str] | None = None) -> int:
         # readings, and never passed to _judge (see the module docstring).
         recorded = _append_sample(args.samples, available, io, mem, holders,
                                   cpu=read_cpu(args.proc), swap=read_swap(args.proc))
+    if memory_holders:
+        attribution = stalling_slice(args.cgroup_root) + attribution
     code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code
