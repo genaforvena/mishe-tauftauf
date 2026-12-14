@@ -321,13 +321,50 @@ def tick(root, config, *, now=None):
     now = time.time() if now is None else now
     root.mkdir(parents=True, exist_ok=True)
     try:
+        return _tick_locked(root, config, now=now, realtime=realtime)
+    except Exception as exc:
+        # A crashed tick must still leave evidence: at 20:42:44Z on 2026-12-14 one tick raised
+        # before recovery.save, the producer script discarded the traceback (exit=1, no output),
+        # and the guard aged past GUARD_MAX_AGE so the next healthy tick also read UNKNOWN.
+        # Fail closed with the reason retained in the row instead of dying silent.
+        row = {"version": 1, "checked_at": now, "max_age": 20, "observation": None,
+               "managed_units": [], "pending_stops": {}, "pending_starts": {},
+               "clear_since": None, "oom_delta": 0,
+               "scope": "resource capacity; not functional restoration",
+               "pressure_window": {"memory_full": "avg60 full", "io_full": "avg60 full"},
+               "state": "UNKNOWN", "limited": True, "resource_limited": True,
+               "slots": 1, "cooldown": 30, "render_timeout": 30,
+               "tick_error": f"{type(exc).__name__}: {exc}"[:500]}
+        try:
+            recovery.save(root / "host-capacity.json", row)
+        except Exception:
+            pass
+        try:
+            with (root / "host-samples.jsonl").open("a") as log:
+                import json
+                log.write(json.dumps(row, allow_nan=False) + "\n")
+        except Exception:
+            pass
+        try:
+            recovery.event(root, {"host_capacity": row, "resolver": "health", "backup": "genome",
+                                  "deadline_seconds": 300}, recipients=["health", "genome"])
+        except Exception:
+            pass
+        try:
+            guard(root, now=now)
+        except Exception:
+            pass
+        return row
+
+
+def _tick_locked(root, config, *, now, realtime):
+    try:
         with (root / "host-capacity.lock").open("a+") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                # Another tick holds the lock; busy is not a failure.
-                # Return the last observed row if fresh, otherwise UNKNOWN
-                # without crashing the systemd unit into a restart loop.
+                # Another tick holds the lock; busy is not a failure. Return the last
+                # observed row if fresh, otherwise UNKNOWN without crashing the unit.
                 path = root / "host-capacity.json"
                 if path.exists():
                     try:
@@ -358,8 +395,8 @@ def tick(root, config, *, now=None):
             guard_fresh = diagnostic["fresh"]
             row["guard_fresh"] = guard_fresh
             if not guard_fresh:
-                # Keep the rejected inputs in the sample so a stale guard, a wrong field and a
-                # read error can be told apart from the row alone.
+                # Keep the rejected inputs in the sample so a stale guard, a wrong field
+                # and a read error can be told apart from the row alone.
                 row["guard_diagnostic"] = diagnostic
                 row["action_error"] = row.get("action_error", "independent host guard missing or stale")
             if row.get("action_error"):
@@ -375,8 +412,9 @@ def tick(root, config, *, now=None):
                                       "deadline_seconds": 300}, recipients=["health", "genome"])
             return row
     except BlockingIOError:
-        # Fallback if lock file itself contended at open; treat as busy not failure
+        # Fallback if the lock file itself contended at open; treat as busy, not failure.
         return {"version": 1, "checked_at": now, "max_age": 20, "state": "UNKNOWN", "limited": True, "slots": 1, "cooldown": 30, "render_timeout": 30, "reason": "capacity controller busy; retry"}
+
 
 
 def guard(root, *, now=None):

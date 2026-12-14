@@ -404,3 +404,27 @@ def test_unreadable_slice_pressure_fails_closed_to_unknown(tmp_path, monkeypatch
     obs = host.observe(_slice_dir(tmp_path, with_pressure=False))
     assert obs["memory_full"] is None
     assert host.decide(None, obs, now=100.0)["state"] == "UNKNOWN"
+
+
+def test_raised_tick_still_writes_unknown_row_guard_and_sample(tmp_path, monkeypatch):
+    # 2026-12-14T20:42:44Z: one tick raised before recovery.save; the producer script
+    # discarded the traceback (exit=1, no output), the guard aged past GUARD_MAX_AGE,
+    # and the next healthy tick read UNKNOWN from the stale guard. A crashed tick must
+    # fail closed with the reason retained and the guard refreshed, not die silent.
+    def boom(_path):
+        raise RuntimeError("slice vanished mid-read")
+    monkeypatch.setattr(host, "observe", boom)
+    recovery.save(tmp_path / "host-capacity-guard.json", {"checked_at": 100., "state": "FRESH", "capacity": "NORMAL", "scope": host.GUARD_SCOPE})
+    row = host.tick(tmp_path, {"slice_path": "unused", "optional_units": []}, now=100. + host.GUARD_MAX_AGE)
+    assert row["state"] == "UNKNOWN" and row["limited"] and row["slots"] == 1
+    assert "RuntimeError" in row["tick_error"] and "slice vanished" in row["tick_error"]
+    saved = recovery.read_json(tmp_path / "host-capacity.json")
+    assert saved["state"] == "UNKNOWN" and saved["tick_error"] == row["tick_error"]
+    guard_row = recovery.read_json(tmp_path / "host-capacity-guard.json")
+    assert guard_row["checked_at"] == 100. + host.GUARD_MAX_AGE
+    samples = [json.loads(line) for line in (tmp_path / "host-samples.jsonl").read_text().splitlines() if line.strip()]
+    assert samples and samples[-1]["tick_error"] == row["tick_error"]
+    monkeypatch.setattr(host, "observe", lambda _: sample())
+    nxt = host.tick(tmp_path, {"slice_path": "unused", "optional_units": []}, now=100. + host.GUARD_MAX_AGE + 120)
+    assert nxt["guard_fresh"] is True and nxt["state"] in {"NORMAL", "LIMITED"}
+    assert "tick_error" not in nxt
