@@ -52,7 +52,7 @@ Terms used below:
 | senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first; the frame fits the 41-row pane (tiles, core status, legend and `map confidence` kept; a middle cut in core status or derived-detail lines is named in place); a copy loaded from a site release follows the pin itself — when the pinned map_view.py/map_tiles.py change, the new copy is probed (imports, draws a frame, stays up) and the pane re-execs onto it from the pinned release root, a copy that would not start is refused in the pane while the running copy keeps drawing, and a checkout run follows its own files instead |
 | network | tools/network_view.py | network | home network and connection; the frame is fitted to the actual pane size (`shutil.get_terminal_size`, capped at 41 rows × 192 columns, floored at 40 columns and 8 rows; the pane size follows the attached client, so read it from tmux rather than assuming 80×24) (HOME INTERNET verdict, WI-FI block with every band's quality rows, OUTAGES span note with the newest outage, and closing note kept; on a pane below 120 columns every row is shortened to one row at a clause boundary with its age tail kept and marked `…` instead of wrapping, on a wide pane long lines wrap, the oldest outages go first, trend rows go before SPEED/UPLOAD on a narrow pane, recorded-clients detail is cut first while the DEVICE PING line is truncated to one row at a whole clause boundary keeping its read age and cut only last, and the cut note is capped at 2 rows narrow / 4 wide with an exact `and N more` count, all with a named omission) |
 | delivery | tools/delivery_view.py (looped each minute by the window command) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
-| wake-view | tools/wake_view.py (looped each 5 min by the window command) | steward | where engine wall time goes across retained wakes |
+| wake-view | tools/wake_view.py (direct pane command; redraws every 5 min) | steward | where engine wall time goes across retained wakes |
 | house | tools/house_view.py (looped each minute by the window command) | senses | forecasts about the house written before each hour and scored after; see [House predictions](house-predictions.md) |
 | budget | operator/budget/budget_view.py (site-local) | budget | provider quota and spend |
 | fleet | tools/fleet_view.py (every minute) | steward | Shared accounts appear once under the local plant. Each registered plant keeps its own budget age, copy source and free-route reading. Unregistered or expired signals show UNKNOWN. Plants outside the mirror list are marked. The last line names plants whose whole block cannot fit. |
@@ -1341,6 +1341,12 @@ after the 17:05:56Z pin flip and the pane had already re-execed in place by
 cannot follow (for example a refused copy), where RED with the respawn command
 is still the honest reading. A pane outside any site release still REDs at
 once, grace or not.
+The `wake-view` pane follows the same rule since 2026-12-14: `tools/wake_view.py`
+watches the pinned `wake_view.py`, probes the changed copy (it must start and print a
+report) and re-execs from the release root; it runs as a direct pane command, not a
+shell loop. Its own loop is what the registry now starts, and its `in flight` report
+redraws every 5 minutes.
+
 If tmux or the pane evidence is unreadable,
 the check exits 3 and the producer logs the reason without refreshing the last
 reading. That reading expires 900 seconds after the last successful poll, and

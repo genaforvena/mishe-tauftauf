@@ -31,6 +31,7 @@ import calendar
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -286,12 +287,104 @@ def render(home: Path, window_s: float, now: float,
     return "\n".join(lines)
 
 
+SITE_PATH = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME")
+                 or ".mishe-tauftauf")
+REDRAW_EVERY = 300  # seconds, matching the window command's sleep
+
+
+def pin_dir():
+    """The release `runtime/current` names under the site, or None when unreadable."""
+    try:
+        pin = (SITE_PATH / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def loaded_release_root():
+    """The site release this process was loaded from, or None for a checkout run."""
+    releases = (SITE_PATH / "releases").resolve()
+    try:
+        rel = Path(__file__).resolve().relative_to(releases)
+    except ValueError:
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return releases / parts[0]
+    return None
+
+
+def reload_files():
+    """The files this copy must stay current with: the pin for a release copy,
+    its own files for a checkout run (a manual run is never moved onto the pin)."""
+    pin = pin_dir() if loaded_release_root() is not None else None
+    if pin is not None:
+        return (pin / "tools" / "wake_view.py",)
+    return (Path(__file__).resolve(),)
+
+
+def own_stamp():
+    """Identity of the watched files; the watched paths are part of it so a pin
+    move onto byte-identical copies still reads as a change."""
+    files = reload_files()
+    try:
+        return (tuple(str(p) for p in files), tuple(p.stat().st_mtime_ns for p in files))
+    except OSError:
+        return None
+
+
+def maybe_reexec(stamp):
+    """Re-run the current copy when the pin moved, after the new copy proves it
+    starts and stays up; otherwise keep drawing and retry on the next redraw.
+
+    Same rule as tools/map_view.py: a stale pane must heal itself instead of
+    waiting for a mind to respawn it. The exec chdirs to the release root first,
+    so the pane's cwd names the code it runs."""
+    files = reload_files()
+    now = own_stamp()
+    if now is None or stamp is None or now == stamp:
+        return stamp
+    main_file = files[0]
+    try:
+        compile(main_file.read_text(), str(main_file), "exec")
+    except (OSError, SyntaxError, ValueError):
+        return stamp
+    try:
+        # Started the way the exec starts it, with no arguments: the copy's stdout
+        # is a pipe, so it prints one report and exits instead of entering the loop.
+        probe = subprocess.run(
+            [sys.executable, str(main_file)],
+            capture_output=True, text=True, timeout=60, cwd=str(main_file.parent.parent))
+    except (OSError, subprocess.SubprocessError):
+        return stamp
+    if probe.returncode not in (0, 3) or not (probe.stdout.strip() or probe.stderr.strip()):
+        return stamp
+    sys.stdout.flush()
+    try:
+        os.chdir(main_file.parent.parent)
+    except OSError:
+        return stamp
+    os.execv(sys.executable, [sys.executable, str(main_file), *sys.argv[1:]])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--home", type=Path, default=DEFAULT_HOME)
     ap.add_argument("--window", type=float, default=DEFAULT_WINDOW_S)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--once", action="store_true", help="print one report and exit")
     a = ap.parse_args(argv)
+    if a.once or a.json or not sys.stdout.isatty():
+        return report(a)
+    stamp = own_stamp()
+    while True:
+        stamp = maybe_reexec(stamp)
+        sys.stdout.write("\x1b[2J\x1b[H" + render_report(a) + "\n")
+        sys.stdout.flush()
+        time.sleep(REDRAW_EVERY)
+
+
+def report(a) -> int:
     events = load_events(a.home)
     if events is None:
         print("wake-view: UNKNOWN: no readable routing ledger", file=sys.stderr)
@@ -303,6 +396,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(render(a.home, a.window, now, events, s))
     return 0
+
+
+def render_report(a) -> str:
+    events = load_events(a.home)
+    if events is None:
+        return f"wake-view: UNKNOWN: no readable routing ledger under {a.home}/engine"
+    now = time.time()
+    return render(a.home, a.window, now, events, evaluate(events, now, a.window))
 
 
 if __name__ == "__main__":
