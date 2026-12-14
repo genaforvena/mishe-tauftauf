@@ -387,9 +387,9 @@ mishe sync --uninstall                # remove this plant's generated units (oth
 The hold file belongs to whoever wrote it. A promotion or a root-migration flip that
 writes its own hold removes only a hold still carrying its own text. A manual `mishe hold on`
 and plant_boot's boot-guard hold have no timer: they survive every automatic path and stay
-until `mishe hold off`. The one automatic release is for a promotion hold whose writer is gone:
-the next delivery attempt clears it when the dispatch lock is free, and that resumes the owed
-wakes.
+until `mishe hold off`. A promotion hold whose writer is gone is the one automatic release:
+the next promotion clears it when the dispatch lock is free, or adopts those exact bytes at
+its fence and removes them when its block ends — either way the owed wakes resume.
 
 ## How a change lands
 

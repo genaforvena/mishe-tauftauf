@@ -92,7 +92,11 @@ The file belongs to whoever wrote it: a promotion or root-migration run that wri
 own hold removes only a hold still carrying its own text (a promotion hold carries
 `promotion: short activation hold; wakes resume automatically` plus its pid; the
 migration flip writes `root migration flip <pid>`), so a manual hold and plant_boot's
-boot-guard hold survive both and resume only through `hold off`.
+boot-guard hold survive both and resume only through `hold off`. The one exception is a
+promotion hold whose writer is dead: the next promotion either clears it while the dispatch
+lock is free, or adopts those exact bytes at its fence and removes them when its block ends
+(the hold's pid must prove the writer is gone; a live writer's hold and a legacy pid-less
+hold are never adopted).
 
 ## Changing the plant
 
