@@ -682,11 +682,11 @@ also refreshes the cached line; a failed one keeps the older number.
   five of them survived while eleven sections (UPLINK, WAN LINK, TCP RETRANS, …) were cut,
   so a rising drop counter hid behind whitespace. Then the ranked detail goes in a fixed
   order, each section whole with its wrapped continuation rows: the recorded-clients read
-  and the router load; then SPEED/UPLOAD/PAPERVPN END; then the router
-  counters (the padded `ROUTER` row, UPLINK, WAN LINK, UPLINK RATE, TCP RETRANS — not the
-  ROUTER AND LOCAL LINK heading or ROUTER LOAD, whose single-space prefixes once matched
-  the looser rank); then VPN, HOST GUARD and sing-box LOG; and DEVICE PING last, because
-  an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
+  and the router load; then the router counters (the padded `ROUTER` row, UPLINK,
+  WAN LINK, UPLINK RATE, TCP RETRANS) and PAPERVPN END — not the ROUTER AND LOCAL LINK
+  heading or ROUTER LOAD, whose single-space prefixes once matched the looser rank;
+  then VPN, HOST GUARD and sing-box LOG; then SPEED/UPLOAD; and DEVICE PING last,
+  because an UNKNOWN silent device is the reading itself. Before that last cut, a DEVICE PING
   line over 120 columns is shortened to one row at a whole clause boundary — as many
   leading `;`-separated clauses (followed only at parenthesis depth 0, so never
   mid-parenthesis) as fit the pane width and the age marker together — falling back to the
@@ -728,11 +728,13 @@ also refreshes the cached line; a failed one keeps the older number.
   2.4 GHz noise twice and lost the 5 GHz band. In that narrow mode a heading whose
   section was cut anyway and an outage episode's continuation rows go first
   (each episode keeps its first row),
-  the trend rows (USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER) rank
-  before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block and EXIT NODE are the last
-  readings a narrow pane gives up. The cut note is capped at two rows narrow (four
-  wide): names fill whole lines and the rest is one `and N more`, so a name is never
-  split and the count stays exact.
+  the trend rows (HOST BUSY, USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER)
+  rank before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block (both WI-FI QUALITY
+  bands, including the 5 GHz continuation row), EXIT NODE, VPN and DEVICE PING are
+  the last readings a narrow pane gives up (live 2026-12-14 08:54Z at 80×24 HOST BUSY
+  survived while DEVICE PING and the 5 GHz band were cut). The cut note is capped at
+  two rows narrow (four wide): names fill whole lines and the rest is one `and N
+  more`, so a name is never split and the count stays exact.
 - The view redraws every 10 s and reloads its own edited files. A redraw that raises keeps the
   window: it prints `WINDOW ERROR <type>: <message>` and says that nothing in the pane is a reading
   until the error clears, so a partly edited or buggy view is visibly broken instead of making the
