@@ -95,6 +95,20 @@ floor change can be attributed to the room, the device or the gain instead of st
 An unreadable card leaves the field null, never an assumed level: a failed read clears a
 level read earlier, so the field is the last tick's answer and not a remembered one.
 
+A long-running consumer keeps the code it started from: moving the pin does not
+restart it. On 2026-12-14 the pin carried the GigaAM level fix while the
+listener, started before it, ran the unnormalized worker for two hours, and
+every reading stayed GREEN with the same text collapse. The status therefore
+records `code_release` (the release this process was loaded from, read from its
+own script path under `SITE_HOME/releases`), `pin_release` (what
+`runtime/current` names now), `code_state` (`current`, `moved`, `stale` or
+`unknown`) and `started_s_ago`. The household `LISTENER` line appends the
+mismatch only when it is `stale` -- older than ten minutes -- because a pin move
+and the restart that follows it take a moment: `; code <running> for N min, pin
+<pinned> - restart to follow`. A pin that just moved reads `moved`, and a
+checkout run or a missing pin reads `unknown` and adds nothing: neither is
+evidence about the pinned code. Coverage alone cannot tell these apart.
+
 Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
 stopped listener is never counted as listening. The status file reports the suspended seconds
 separately. For fresh listening status, the household line includes how many minutes a stop held
