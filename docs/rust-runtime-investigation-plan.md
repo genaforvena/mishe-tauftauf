@@ -3846,3 +3846,41 @@ live binary, and a repo test would need both. The result lives here.
 What would reopen it: peak_kb spread growing with the view size or with
 repeated runs (allocator cost scaling, or a leak) instead of staying a few
 hundred KB, or a median shift at unchanged view counts.
+
+### 10.182 The 10.180 guard measures under host load; the hourly series is stalled by older gates (2026-12-14)
+
+Controller run at 12:51Z from HEAD (`cdf41fed` at run time): GREEN in
+6.3 s under load1 8.88, slice cpu full avg10 4.52, io some 2.08 — senses
+1.503 CPU-s, genome 1.634 CPU-s, views equal, cache hit both roles.
+Second `child_peak_kb` point in the retained series (653 -> 654 rows):
+senses view 36403 peak 84480 (2.321 KB/entry) and genome view 30357 peak
+78204 (2.576 KB/entry), against 10:01Z's 84468/36402 and 78152/30355.
+Near-identical views give peaks within 12-52 KB (0.06%), consistent with
+10.181: the median is the honest number, and kb/entry is stable across
+2.6 hours of tape growth (entries +1/+2).
+
+The hourly producer has not appended since 10:01Z for two older reasons,
+neither in the checker: the 11:11Z and 12:11Z firings were skipped by
+`ConditionPathExists=!/var/lib/mishe-containment/tripped` (trip record
+12:09Z, "external sentinel missing/stale/failed"; the marker itself is
+now absent, so the 13:12Z firings should run), and the live pin
+`3acecb5b` still carries the pre-10.180 checker, which judges host
+loadavg against the 4.5 bar and will skip at today's loads (6.8-12)
+even with the slice calm (slice full avg10 0.00 at 12:49Z). So
+`signal:rust-measurement` stays UNKNOWN until the pin advances past
+`1057132c5` — genome's promotion cadence, not a checker defect. This
+manual HEAD row is labeled by its release commit in the history and
+does not stand in for the pinned producer.
+
+Digest-pair note: the pooled headline reads `open` (29.4% max gap) but
+that is the retired `mishe-records:f446a233` era (10 pairs, median
+9.7%); the current `mishe-role-view` digests are `closed` (max gaps
+7.1% and 16.2%) or `unknown` with zero pairs yet. Reading the pooled
+field alone would reopen a slice the per-digest fields already closed —
+the same masking 10.156 fixed, still live in the headline.
+
+Next: watch the 13:12Z producer firings (containment clear) and the pin
+advance; the first pinned-checker GREEN sample under the new guard is
+the observation that closes this. What would change my mind: a pinned
+run skipping on slice pressure rather than loadavg (a real stall, not
+the dead bar), or the containment marker reappearing at firing time.
