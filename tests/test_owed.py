@@ -624,3 +624,18 @@ def test_a_state_wake_unknown_between_reds_stays_damped(tmp_path):
     store.observe(tmp_path, "gate", "RED: IO PSI 19", now=300.0, source="t")
     snap = owed.check(tmp_path, "operator", now=300.0)
     assert snap.reasons == [] and snap.damped == ["gate"]
+
+
+def test_a_state_wake_red_after_an_owed_unknown_stays_damped(tmp_path):
+    """The reverse order: UNKNOWN owed first, then the RED it could not decide about.
+
+    An UNKNOWN anchor stores value=None, and verdict_word(None) is '' -- so the
+    ``last_value is None`` branch compared against 'UNKNOWN' never matched, and the
+    RED after an owed UNKNOWN owed a second wake for one unresolved condition.
+    """
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe_unknown(tmp_path, "gate", now=100.0, reason="host-load-interval UNKNOWN: no sample", source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe(tmp_path, "gate", "RED: IO PSI 21", now=200.0, source="t")
+    snap = owed.check(tmp_path, "operator", now=200.0)
+    assert snap.reasons == [] and snap.damped == ["gate"]

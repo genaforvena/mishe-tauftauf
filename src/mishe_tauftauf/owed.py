@@ -134,11 +134,14 @@ def _same_state_fault(reading, last_value) -> bool:
     """
     word = _verdict(reading)
     last_word = verdict_text.verdict_word(last_value)
+    # An UNKNOWN anchor stores value=None, whose word is "" -- the None itself is the UNKNOWN.
+    if last_value is None:
+        last_word = "UNKNOWN"
     if word == last_word:
         return True
     if reading.value is None and word == "UNKNOWN":
         return last_word in ("RED", "UNKNOWN")
-    if last_value is None and last_word == "UNKNOWN":
+    if last_value is None:
         return word in ("RED", "UNKNOWN")
     return False
 
