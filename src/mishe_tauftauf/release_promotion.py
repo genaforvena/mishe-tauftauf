@@ -364,8 +364,8 @@ def clear_stale_hold(home, *, pid_alive=_pid_alive, now=time.time, legacy_max_ag
     hold.unlink(missing_ok=True)
     return True
 
-def _adoptable_promotion_hold(home):
-    """A dead writer's promotion hold still fencing new wakes, or None.
+def _adoptable_promotion_hold(home, seen_text):
+    """The dead-writer promotion hold this fence already saw, if it is still there.
 
     ``held_delivery_lock`` calls this when a promotion is about to fence: if a
     previous promotion died inside its activation window (2026-12-14 07:48Z,
@@ -373,21 +373,26 @@ def _adoptable_promotion_hold(home):
     without owning it -- ``held=True`` but ``held_text=None`` -- so nothing
     releases it when this promotion ends, and no wake can start meanwhile to
     clear it. Adopting means this call records the exact bytes as its own and
-    releases them on exit, the same as a hold it wrote itself. A live writer's
-    hold and a legacy (pid-less) hold are never adopted: the first belongs to a
-    running promotion, the second cannot prove its writer is gone.
+    releases them on exit, the same as a hold it wrote itself.
+
+    ``seen_text`` is the hold read in the busy poll that led here, and adoption
+    requires the file to still carry exactly those bytes: a hold that appeared
+    between the poll and this point belongs to its writer, and the exclusive
+    create below must leave it alone. A live writer's hold and a legacy
+    (pid-less) hold are never adopted: the first belongs to a running
+    promotion, the second cannot prove its writer is gone.
     """
-    hold = Path(home) / "hold"
-    try:
-        text = hold.read_text()
-    except FileNotFoundError:
+    if seen_text is None or not hold_text.is_promotion_hold(seen_text):
         return None
-    if not hold_text.is_promotion_hold(text):
-        return None
-    pid = hold_text.fields(text).get("pid", "")
+    pid = hold_text.fields(seen_text).get("pid", "")
     if not pid.isdigit() or _pid_alive(int(pid)):
         return None
-    return text
+    try:
+        if (Path(home) / "hold").read_text() != seen_text:
+            return None
+    except FileNotFoundError:
+        return None
+    return seen_text
 
 
 @contextmanager
@@ -430,7 +435,8 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
     stack = ExitStack()
     hold = Path(home) / "hold"
     held = False
-    held_text = None      # the exact bytes this call wrote, so it removes only its own hold
+    held_text = None      # the exact bytes this call wrote or adopted, so it removes only its own hold
+    seen_hold = None      # the hold read in this busy poll; adoption never claims one it did not see
     # Only a promotion hold with a dead writer is stale; a manual hold is not eligible.
     if clear_stale_hold(home):
         from . import wake
@@ -443,6 +449,10 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                 stack.enter_context(delivery_lock(home))
                 break
             except DeliveryBusy:
+                try:
+                    seen_hold = hold.read_text()
+                except FileNotFoundError:
+                    seen_hold = None
                 if timings["first_busy_at"] is None:
                     timings["first_busy_at"] = time.time()
                     try:
@@ -472,7 +482,7 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                     # and outlived it, since held=True with held_text=None never
                     # released anything). A live promotion's hold, a manual hold
                     # and the boot guard are never adopted or overwritten.
-                    adopted = _adoptable_promotion_hold(home)
+                    adopted = _adoptable_promotion_hold(home, seen_hold)
                     if adopted is not None:
                         held_text = adopted
                         timings["adopted_stale_hold"] = True

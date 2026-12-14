@@ -2904,6 +2904,27 @@ def test_held_lock_never_adopts_a_live_promotion_writers_hold(tmp_path):
     assert (tmp_path / "hold").read_text() == live and resumed == []
 
 
+def test_adoptable_hold_only_claims_bytes_the_busy_poll_already_saw(tmp_path):
+    # A hold written between the busy poll and the fence point belongs to its
+    # writer: the exclusive create must leave it alone, so adoption requires
+    # the poll's exact text to still be on disk. Without that guard a manual
+    # `mishe hold on` (or a fresh promotion's hold) racing the fence window
+    # would be adopted, released on the way out, and wakes resumed under it.
+    orphan = f"{p.HOLD_TEXT}\npid=999999 started=1797234503\n"
+    assert p._adoptable_promotion_hold(tmp_path, None) is None
+    (tmp_path / "hold").write_text(orphan)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(p, "_pid_alive", lambda pid: False)
+    try:
+        assert p._adoptable_promotion_hold(tmp_path, None) is None
+        assert p._adoptable_promotion_hold(tmp_path, "manual: keep the fence\n") is None
+        assert p._adoptable_promotion_hold(tmp_path, orphan) == orphan
+        (tmp_path / "hold").write_text("manual: keep the fence\n")
+        assert p._adoptable_promotion_hold(tmp_path, orphan) is None
+    finally:
+        mp.undo()
+
+
 def test_promote_does_not_overwrite_a_review_merged_after_its_last_save(tmp_path, tree, monkeypatch):
     # promote() used to rewrite the whole record after _promote returned and its delivery
     # lock closed, so a review poll's verdict merged in that gap was replaced by the stale
