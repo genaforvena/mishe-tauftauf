@@ -466,7 +466,8 @@ def add_guesses(rows, activity):
       - a ghost of the last room label, decaying by half-life 12 h but floored at 0.15;
       - a night prior during the assumed night: the higher of the bedroom and
         living-room hour priors (hand-set 0.4 unless a room's learned gate is adopted),
-        applied to Ilya and Rozalia.
+        applied to Ilya and Rozalia. On an equal prior the bedroom wins (the hand-set
+        prior is a bedroom prior) and both rooms' notes are named as a tie.
     Phone presence and camera activity are cited in the phrase only; they never
     raise a number, because the phone is not tied to a room and the camera
     names a room, not a person.
@@ -505,11 +506,25 @@ def add_guesses(rows, activity):
             for room_key in ("bedroom", "living_room"):
                 prior, prior_note = room_prior(room_key, NOW.hour)
                 candidates.append((prior, room_key, prior_note))
-            prior, prior_room, prior_note = max(candidates, key=lambda c: c[0])
+            # max() returns the first item on a tie, so listing the bedroom first
+            # made an equal living-room prior lose silently and its note (a learned
+            # hour's refusal or value) was discarded: the guess printed bedroom and
+            # only the bedroom's note, so a reader could not tell the living room had
+            # been considered at all. A tie is not a bedroom win; the hand-set prior
+            # it falls back to is a bedroom prior, so keep the bedroom as the room on
+            # a tie, but say it is a tie and name both rooms' notes.
+            top = max(c[0] for c in candidates)
+            prior, prior_room, _ = next(c for c in candidates if c[0] == top)
+            tied = [(room, note) for value, room, note in candidates if value == top]
+            if len(tied) > 1:
+                where = "tie at %.2f: %s" % (top, "; ".join(
+                    "%s %s" % (room, note) for room, note in tied))
+            else:
+                where = "%s; %s" % (prior_room, tied[0][1])
             if prior > best_conf:
                 best_room, best_conf = prior_room, prior
-                why = "night prior %02d-%02d UTC (assumed local night, %s; learned camera-motion proxy, not occupancy; %s); last label: %s" % (
-                    NIGHT_UTC[0], NIGHT_UTC[1], prior_room, prior_note, base_why)
+                why = "night prior %02d-%02d UTC (assumed local night, %s; learned camera-motion proxy, not occupancy); last label: %s" % (
+                    NIGHT_UTC[0], NIGHT_UTC[1], where, base_why)
         elif not night and person in ("ilya", "rozalia"):
             prior, prior_note = room_prior("living_room", NOW.hour)
             if prior > best_conf:

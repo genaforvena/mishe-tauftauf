@@ -710,6 +710,46 @@ def test_night_prior_uses_exact_twenty_hour_and_day_cell_only_when_adopted(tmp_p
     priors.write_text(json.dumps(doc))
     assert mr.night_bedroom_prior(23)[0] == mr.NIGHT_BEDROOM
 
+def test_night_prior_tie_names_both_rooms_and_keeps_the_bedroom(tmp_path):
+    # Live 23Z: bedroom hand-set 0.4 and living-room learned 0.4 tie; max() over
+    # (bedroom, living_room) kept the bedroom and printed only its hand-set
+    # refusal, so the pane read as if no living-room prior existed at that hour.
+    now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
+    site = Path(_site(tmp_path, _activity({})))
+    mr.configure(str(site), now)
+    priors = site / "senses/map/priors.json"
+    priors.parent.mkdir(parents=True, exist_ok=True)
+    living_cell = {"p_active": 0.4, "n": 30, "heldout_n": 20,
+                   "heldout_days": 20, "beats_hand_set": True}
+    priors.write_text(json.dumps({
+        "v": 2, "validation": "leave-one-day-out", "generated_utc": _iso(now),
+        "rooms": {"living_room": {
+            "by_hour_utc": {"23": living_cell},
+            "night_gate": {"adopted": True, "heldout_n": 20, "heldout_days": 20,
+                           "reason": "learned hour prior beats hand-set 0.4 on held-out night hours"}}}}))
+    rows = {p: {"room": None, "confidence": "UNKNOWN", "why": "no room label ever",
+                "age_h": 0.0} for p in mr.PEOPLE}
+    mr.add_guesses(rows, {})
+    # equal priors: the bedroom (the hand-set prior's room) stays the pick ...
+    assert rows["ilya"]["guess"]["room"] == "bedroom"
+    assert rows["ilya"]["guess"]["confidence"] == 0.4
+    # ... but the evidence names both rooms' notes rather than only the bedroom's
+    # refusal: the living room's learned 0.4 is a value, the bedroom's is a refusal
+    evidence = rows["ilya"]["guess"]["evidence"]
+    assert "tie at 0.40: bedroom hand-set prior 0.4" in evidence
+    assert "living_room learned prior 0.40" in evidence
+
+    # a strictly larger living-room prior still wins, and names only itself
+    living_cell["p_active"] = 0.6
+    priors.write_text(json.dumps({"v": 2, "validation": "leave-one-day-out",
+                                  "generated_utc": _iso(now),
+                                  "rooms": {"living_room": {
+                                      "by_hour_utc": {"23": living_cell},
+                                      "night_gate": {"adopted": True, "heldout_n": 20,
+                                                     "heldout_days": 20, "reason": "beats"}}}}))
+    mr.add_guesses(rows, {})
+    assert rows["ilya"]["guess"]["room"] == "living_room"
+    assert "night prior 21-05 UTC (assumed local night, living_room;" in rows["ilya"]["guess"]["evidence"]
 
 def test_night_prior_rejects_legacy_validation_and_missing_day_count(tmp_path):
     now = datetime.datetime(2026, 11, 30, 23, 0, tzinfo=UTC)
