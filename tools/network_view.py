@@ -4181,10 +4181,16 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # while the outage span line (a total over days) was spared. Protect
         # both web rows here and in the note-making drop below; the span
         # line is named in the cut note when it goes instead.
+        # The LAN router ping is spared the same way (replay 2026-12-14
+        # 15:22Z on the 56-line raw frame at 23 rows: sparing it kept every
+        # other survivor and spent the OUTAGES heading, which the "... N
+        # older outage episodes" note, the newest DOWN row and the span
+        # line still explain): gateway latency is how a reader tells a
+        # local fault from an ISP one.
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
              "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
-             "  gstatic.com", "  cloudflare.com")))
+             "  gstatic.com", "  cloudflare.com", "  router (LAN)")))
     def _outage_reading(i):
         # The heading, the newest DOWN episode and the span line are what a
         # reader asks the outage list: the trim above already drops the older
@@ -4280,7 +4286,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
                  "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
-                 "  gstatic.com", "  cloudflare.com"))
+                 "  gstatic.com", "  cloudflare.com", "  router (LAN)"))
         def _drop_for_note():
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER

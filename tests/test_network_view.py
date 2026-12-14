@@ -2911,3 +2911,33 @@ def test_narrow_pane_keeps_the_dns_lookup_line():
     assert "DNS lookup" in joined and "199 ms" in joined, fitted
     assert "DEVICE PING" in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
+
+def test_narrow_pane_keeps_the_lan_router_ping():
+    # Live 2026-12-14 15:22Z at 80x24: a 56-line raw frame replayed at 23 rows
+    # cut the LAN router ping while the outage span stayed; sparing it kept
+    # every other survivor and spent the OUTAGES heading instead (the
+    # "... N older outage episodes" note, the newest DOWN row and the span
+    # still explain the list). Gateway latency is how a reader tells a local
+    # fault from an ISP one, so spare it in the fallback and the note drop.
+    rows = ["  HOME INTERNET: OK",
+            "  router (LAN)              0.4 ms 0% loss; sample 3 s old",
+            "  gstatic.com               4424 ms; sample 3 s old",
+            "  cloudflare.com            1150 ms; sample 3 s old",
+            "  DNS lookup                308 ms; sample 3 s old",
+            "  SPEED         DOWN 35.4 Mbps; measured 13.1 h ago",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  DOWN 12-10 22:12Z to 22:19Z (7 min)",
+            "  DOWN 12-12 14:26Z to 14:50Z (24 min)",
+            "  (5 DOWN runs totalling 1.9 h; over the last 1440 probes in 3.8 days)",
+            "  WI-FI         7 clients; read 0 s ago",
+            "  VPN           sing-box running; read 1 s ago",
+            "  EXIT NODE     all GREEN"]
+    rows += ["  detail %02d reading filler filler filler" % i for i in range(9)]
+    rows += ["", "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=13, max_cols=80)
+    assert len(fitted) <= 13, fitted
+    joined = "\n".join(fitted)
+    assert "router (LAN)" in joined and "0.4 ms" in joined, fitted
+    assert "gstatic.com" in joined and "cloudflare.com" in joined, fitted
+    assert "12-12 14:26Z" in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted

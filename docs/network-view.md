@@ -725,7 +725,11 @@ also refreshes the cached line; a failed one keeps the older number.
   fallback's last bite while the outage span and the LAN router ping stayed, so the pane showed
   one web timing where the charter promises the reachability checks; both web rows are now
   spared in the fallback and in the note-making drop (which also no longer spends a WI-FI
-  QUALITY band continuation). The cut note takes a row of its own first (on
+  QUALITY band continuation). The LAN router ping (`router (LAN)`) is spared the same way:
+  replaying the live 56-line frame at 23 rows on 2026-12-14 15:22Z, sparing it kept every
+  other survivor and spent the OUTAGES heading instead -- which the `... N older outage
+  episodes` note, the newest DOWN row and the span line still explain -- while the ping is
+  how a reader tells a local fault from an ISP one. The cut note takes a row of its own first (on
   2026-12-12 the insert pushed the closing note off the pane).
   Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
