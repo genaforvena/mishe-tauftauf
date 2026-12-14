@@ -230,11 +230,12 @@ mostly shared as an upper bound on its own burn, not as a measured one; the seco
 much of it is the candidate's own (live 2026-12-14: minimax 10 of 14 raw, 6 of 10 own after
 4 shared first-output rows in one outage). Both are context and neither changes the RED
 decision.
-Grouping is per bound class and covers first-output and stall rows: stall durations vary
-(51 distinct durations over 59 live rows), so stall ends coinciding within seconds across
-candidates — 2026-12-12 14:33Z, four stall rows on two candidates ending within 4 s — mark a
-common cut. Hard-cap rows are not grouped: their duration is near-constant per cap setting
-(2100/3301 s), so simultaneous starts make ends coincide by construction.
+Grouping is per bound class and covers first-output and stall rows, clustered by outcome time
+(a run's end). A stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
+durations), so stall ends coinciding within seconds across candidates mark a common cut.
+Hard-cap rows are not grouped: their duration is near-constant per cap setting (in the same
+ledger most rows end at 2100, 2101 or 3301 s), so simultaneous starts make ends coincide by
+construction.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
