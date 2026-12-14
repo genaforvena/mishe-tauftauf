@@ -67,6 +67,36 @@ def test_no_first_output_is_named_distinctly(tmp_path):
     assert "no first output" not in hard_msg
 
 
+@pytest.mark.parametrize(("cut", "cause"), [
+    ("hard_cap", "hard cap"),
+    ("stall", "silent stall"),
+    ("idle_gap", "no output"),
+    ("first_output", "no first output"),
+    ("tool_wait_grace", "tool wait past grace"),
+    ("soft_deadline", "soft deadline"),
+])
+def test_timeout_cut_field_is_the_primary_classification(cut, cause):
+    assert mod.classify(ev(cut=cut, reason="legacy or misleading reason")) == cause
+
+
+def test_missing_or_unknown_cut_falls_back_to_reason_text():
+    assert mod.classify(ev(reason="exceeded 2100s (hard cap)")) == "hard cap"
+    assert mod.classify(ev(cut="future_cut", reason="no first output within 120s")) == "no first output"
+
+
+def test_recurrence_first_output_count_uses_cut_with_reason_fallback(tmp_path):
+    events = [ev(at=NOW - 30, wake="a", cut="first_output", reason="opaque"),
+              ev(at=NOW - 20, wake="b", reason="no first output within 120s")]
+    note = mod.recurrence_note(events, HARD, NOW, tmp_path)
+    assert "2 loss(es)" in note and "2 at the first-output bound" in note
+
+
+def test_decode_preserves_cut_field():
+    row = {"event": "outcome", "outcome": "timeout", "reason": "exceeded 2100s",
+           "at": "2026-12-14T05:00:00Z", "cut": "hard_cap"}
+    assert mod.decode(json.dumps(row))['cut'] == "hard_cap"
+
+
 def test_pre_deadline_silent_stall_is_named_distinctly(tmp_path):
     # A 2026-11-30 docs wake lost its slot to a silent engine; the generic timeout class hid the cut boundary.
     reason = "engine timed out: silent 600s before the 1800s deadline (no live child)"

@@ -53,6 +53,7 @@ def decode(line):
         ev = json.loads(line)
         at = calendar.timegm(time.strptime(ev["at"], "%Y-%m-%dT%H:%M:%SZ"))
         return {"event": ev["event"], "outcome": str(ev.get("outcome", "")), "reason": str(ev.get("reason", "")),
+                "cut": ev.get("cut"),
                 "role": ev.get("role", "?"), "key": ev.get("key", "?"), "wake": ev.get("wake", ""), "at": at,
                 "scope": ev.get("scope"), "cool_off_s": ev.get("cool_off_s"), "repeats": ev.get("repeats")}
     except (ValueError, KeyError, TypeError):
@@ -117,7 +118,7 @@ def recurrence_note(events, key, now, home):
             continue
         losses += 1
         roles.add(ev["role"])
-        if "no first output" in ev["reason"]:
+        if classify(ev) == "no first output":
             first_output += 1
     if losses < 2:
         return ""
@@ -218,6 +219,20 @@ def classify(ev):
     """Short cause class for a retained timeout or discarded wake."""
     if ev.get("yield_receipt"):
         return "timeout after yield receipt"
+    # Timeout rows now carry the exact EngineTimeout boundary. Keep reason parsing below for
+    # historical rows and unknown future cut values.
+    cut_classes = {
+        "hard_cap": "hard cap",
+        "stall": "silent stall",
+        "idle_gap": "no output",
+        "first_output": "no first output",
+        "tool_wait_grace": "tool wait past grace",
+        "soft_deadline": "soft deadline",
+    }
+    cut = ev.get("cut")
+    cut_class = cut_classes.get(cut) if isinstance(cut, str) else None
+    if cut_class:
+        return cut_class
     reason = ev["reason"]
     if "no first output" in reason:
         # The provider never emitted a first event within FIRST_OUTPUT_S (120 s, engine_omp):
