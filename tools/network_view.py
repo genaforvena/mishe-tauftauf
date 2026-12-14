@@ -4117,7 +4117,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # the whole WI-FI block by rank even though every row was one row after
     # the narrow shortening; at 07:59Z it likewise cut VPN whole, so the
     # narrow window never said whether sing-box/tun0 was running.
-    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING")
+    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup")
     cut = []
     # A heading whose section was cut anyway, and an outage episode's
     # continuation rows, are pure overhead: on 2026-12-13 05:00Z the 80x24 pane
@@ -4177,7 +4177,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     def _fallback_spare(r):
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-             "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  note: ")))
+             "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ")))
     def _outage_reading(i):
         # The heading, the newest DOWN episode and the span line are what a
         # reader asks the outage list: the trim above already drops the older
@@ -4269,7 +4269,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             # frame's contract; everything else goes first.
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  note: "))
+                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: "))
         def _drop_for_note():
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER

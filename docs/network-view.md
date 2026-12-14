@@ -712,7 +712,9 @@ also refreshes the cached line; a failed one keeps the older number.
   the whole clause — which is where a silent device's verdict and duration
   live (live 2026-12-13 14:28Z at 192 columns).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
-  only because it was dropped), the EXIT NODE line and the closing note are never cut, and
+  only because it was dropped), the DNS lookup row (the charter's name-resolution latency; live
+  2026-12-14 13:30Z at 80x24 the note-making drop cut it while trend rows survived in a synthetic
+  frame), the EXIT NODE line and the closing note are never cut, and
   the same holds for the outage list's last reading: the fallback drop after the ranks
   leaves the OUTAGES heading (while a reading of its section survives), the newest DOWN
   episode, the span note and the `... N older outage episodes cut` note. Live 2026-12-14

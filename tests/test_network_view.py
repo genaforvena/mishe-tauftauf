@@ -2831,3 +2831,29 @@ def test_narrow_pane_keeps_device_ping_and_wifi_quality_bands():
     assert "5 GHz 10.0% of attempts failed" in joined, fitted
     assert "HOST BUSY" not in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
+
+def test_narrow_pane_keeps_the_dns_lookup_line():
+    # Live 2026-12-14 13:30Z at 80x24: DNS lookup (the charter's name-resolution
+    # latency) was cut by the note-making drop while USUAL/SPIKES trend rows
+    # survived in a fuller synthetic frame, so spare every narrow cut path.
+    rows = ["  HOME INTERNET: OK",
+            "  DNS lookup                199 ms  spark; sample 129 s old",
+            "  HOST BUSY     CPU waiting 4% of the time (probe 1 min ago)",
+            "  USUAL         median 423 ms vs typical 356 ms (about usual)",
+            "  SPIKES        1 of the last 10 web probes over 1 s",
+            "  SPEED         DOWN 35.4 Mbps; measured 11.2 h ago",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 14:28Z",
+            "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; read 1 s ago",
+            "                5 GHz 10.0% of attempts failed; much worse than usual",
+            "  DEVICE PING   iMac-Rozalia 117 ms burst avg, 0% loss; read 2 min ago",
+            "  VPN           sing-box running, tun0 up on the router; read 1 s ago",
+            "  EXIT NODE     all GREEN"]
+    rows += ["  detail %02d reading filler filler filler" % i for i in range(6)]
+    rows += ["  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=11, max_cols=80)
+    assert len(fitted) <= 11, fitted
+    joined = "\n".join(fitted)
+    assert "DNS lookup" in joined and "199 ms" in joined, fitted
+    assert "DEVICE PING" in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted
