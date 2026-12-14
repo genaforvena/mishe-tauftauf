@@ -3796,8 +3796,13 @@ facts (`load1`, `load_bar`, `cpu_budget`) but never judged by default; only
 a caller-supplied `--max-load` still skips on it (forced busy-host
 exercises). The judged CPU fact is now the plant slice's own
 `cpu.pressure full` avg10 — whether runnable slice work actually stalls —
-barred at 10.0, the `plant-cpu-throttle` STALL_PRESSURE; an unreadable slice
-file skips as UNKNOWN, never GREEN (`--max-slice-cpu-full` overrides). Host
+barred at 10.0, the `plant-cpu-throttle` STALL_PRESSURE; a slice file that
+cannot be read skips as UNKNOWN, never GREEN (`--max-slice-cpu-full` overrides).
+Since `f60704b19` a host that does not expose the plant slice at all (a CI
+runner, a container with a read-only cgroup root) counts as having no slice
+rather than as an unreadable one, so it admits with `slice_cpu_full_avg10`
+recorded as None and its reason; the present-but-unreadable distinction stays
+for injected tests. Host
 CPU/memory/IO `some` PSI bars are unchanged, and the downstream calm-pair
 logic (`_calm`, PSI < 10 before/after) still decides which samples can pair,
 so admitting a slice-quiet sample under host load does not manufacture a
