@@ -563,7 +563,10 @@ def run(site: Path, now: float) -> tuple[int, dict]:
                   unobserved=sum(1 for r in records if r["state"] == "unobserved"), pending=len(state["pending"]),
                   chain=score["chain"]["state"], last_hour=time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(max(rows))))
     if stale:
-        detail["reason"] = "newest store hour is over 4 h old: no forecast was made"
+        newest = time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(max(rows)))
+        behind = int((c - max(rows)) // HOUR)
+        detail["reason"] = (f"newest store hour {newest} is {behind} h behind {time.strftime('%Y-%m-%dT%H:00Z', time.gmtime(c))}: "
+                            "no forecast was made (a host outage and a stopped features producer both leave this gap)")
         return 4, detail
     return 0, detail
 
