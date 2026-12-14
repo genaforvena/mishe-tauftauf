@@ -240,6 +240,12 @@ IO-hot sample names a non-own slice above 15 and no own slice above it. The
 memory `slices` segment is never borrowed for IO, a hot sample without the
 segment leaves the RED standing, and our slice hot in any hot sample keeps it.
 
+An IO median RED also names our own slice's hottest `slices-io` reading with
+its sample time (`; our slice mishe-plants.slice 22.14 at HH:MM:SSZ`), as the
+memory median RED already does, so a refused neighbour exit shows the reading
+that refused it. On 2026-12-14 20:43Z the IO median REDed with our slice at
+22.14 in the trip sample and the line named only the host reading.
+
 Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
 `SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read
 afterwards as swapped out or not: on 2026-12-13 two readings fell to 8 GB

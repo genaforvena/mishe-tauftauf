@@ -244,6 +244,25 @@ def _neighbour_only(window: list[dict], key: str, limit: float,
     return leaf
 
 
+def _own_note(window: list[dict], key: str, limit: float, segment: str = "slices",
+              strict: bool = False) -> str:
+    """`; our slice mishe-plants.slice X at HH:MM:SSZ` for the hottest own reading, or "".
+
+    The neighbour exit needs our slice at or over the limit in ONE hot sample, so a
+    refused RED must show the reading that refused it, with its sample.
+    """
+    def at(value: float) -> bool:
+        return value > limit if strict else value >= limit
+    own = [(value, row["at"]) for row in window if at(row[key])
+           for path, value in _slice_readings(str(row.get("holders") or ""), segment).items()
+           if OWN_SLICE_MARKER in path and at(value)]
+    if not own:
+        return ""
+    value, at_time = max(own)
+    return (f"; our slice mishe-plants.slice {value:g} at "
+            f"{time.strftime('%H:%M:%SZ', time.gmtime(at_time))}")
+
+
 def _neighbour_only_memory(window: list[dict]) -> str | None:
     """The memory exit: every memory-hot sample attributes the stall outside our slice."""
     return _neighbour_only(window, "mem_avg10", MAX_MEM_AVG10)
@@ -256,6 +275,7 @@ def _neighbour_only_io(window: list[dict]) -> str | None:
     the producer records only beside an IO trip; older rows never flip.
     """
     return _neighbour_only(window, "io_avg10", MAX_IO_AVG10, "slices-io", strict=True)
+
 
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
@@ -297,7 +317,8 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}: IO PSI some "
                      f"avg10 median {median_io:g} in {WINDOW_S} s (peak {peak['io_avg10']} at "
                      f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
-                     f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
+                     f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only"
+                     f"{_own_note(window, 'io_avg10', MAX_IO_AVG10, 'slices-io', strict=True)})")
     median_mem = statistics.median(row["mem_avg10"] for row in window)
     if median_mem >= MAX_MEM_AVG10:
         peak = max(window, key=lambda row: row["mem_avg10"])

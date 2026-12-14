@@ -6,6 +6,7 @@ line, an unreadable reading or a stale file is missing evidence, not a quiet str
 
 import importlib.util
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -391,6 +392,21 @@ def test_an_io_red_with_our_slice_hot_stays_red():
                              "user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 35")
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "median 20" in line, line
+
+
+def test_an_io_median_red_names_our_slice_from_any_sample():
+    # 2026-12-14 20:43Z: the IO median REDed (our slice 22.14 in the trip sample)
+    # but the line named only the host reading; the neighbour exit refuses when our
+    # slice is hot anywhere, so the line must show that reading and its sample.
+    sample = rows(io_avg10=20.0)
+    for row in sample:
+        row["holders"] = IO_NEIGHBOUR_HINT
+    sample[13]["holders"] = ("slices-io user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 22.14, "
+                             "user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 35")
+    at = time.strftime("%H:%M:%SZ", time.gmtime(sample[13]["at"]))
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED, line
+    assert f"our slice mishe-plants.slice 22.14 at {at}" in line, line
 
 
 def test_an_io_red_without_the_io_slices_segment_stays_red():
