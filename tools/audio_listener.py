@@ -69,6 +69,7 @@ STATUS_EVERY = 30.0
 STATUS_NAME = "audio-listener-status.json"
 STALE_S = 120.0
 CODE_STALE_S = 600.0  # a resident consumer running a release the pin has replaced is named after this long
+LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 LAST_HINTS = 5
 GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onnxruntime
 GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
@@ -256,7 +257,8 @@ class Ledger:
                     "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
                     "segments": self.segments, "restarts": self.restarts,
                     "analysed_n": counts["analysed"], "text_n": counts["text"],
-                    "passed_n": counts["gate_passed"],
+                    "passed_n": counts["gate_passed"], "loud_n": counts["loud"],
+                    "text_loud_n": counts["text_loud"],
                     "device": self.device, "capture_error": self.capture_error,
                     "gain": self.gain}
 
@@ -336,6 +338,10 @@ def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: fl
         "text_share": round(s["text_n"] / s["analysed_n"], 3) if s["analysed_n"] else None,
         "passed_1h": s["passed_n"],
         "text_share_passed": round(s["text_n"] / s["passed_n"], 3) if s["passed_n"] else None,
+        # Loud gate-passed segments (RMS>=LOUD_RMS_MIN) are the only ones that can judge
+        # yield: a 0% share over floor noise (300-800 RMS) says the room is quiet, not that
+        # the transcriber is dead (2026-12-14 17:30Z: 0% over 185 passed, only 7 loud).
+        "loud_1h": s["loud_n"], "text_loud_1h": s["text_loud_n"],
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
         "device": s["device"], "capture_error": s["capture_error"],
@@ -528,6 +534,10 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         ledger.add("analysed", seg.new_s)
         if str(row.get("gate", "")).startswith("PASS"):
             ledger.add("gate_passed", 0.0)
+            if float(row.get("rms") or 0) >= LOUD_RMS_MIN:
+                ledger.add("loud", 0.0)
+                if row.get("words"):
+                    ledger.add("text_loud", 0.0)
         if row.get("words"):
             ledger.add("text", 0.0)
     if row["status"] == "HINT":
@@ -706,6 +716,9 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     share = doc.get("text_share_passed")
     heard = (f"; {round(share * 100)}% of the segments transcribed returned text"
              if isinstance(share, (int, float)) else "")
+    loud, tloud = doc.get("loud_1h"), doc.get("text_loud_1h")
+    if isinstance(loud, (int, float)) and not isinstance(loud, bool):
+        heard += f"; text in {tloud or 0} of {int(loud)} loud (RMS>=800) segments"
     code = code_clause(doc)
     if cov_state == "RED":
         return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}{code}"

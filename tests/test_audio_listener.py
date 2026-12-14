@@ -120,6 +120,11 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
         "; 3% of the segments transcribed returned text")
     # An old status without the field keeps the plain reason; no share is not 0%.
     assert al.reading(dict(doc, text_share_passed=None), now) == ("GREEN", "coverage 0.994")
+    # Loud denominator: 0% over 185 passed with only 7 loud is a quiet room, not a verdict.
+    loud = dict(doc, text_share_passed=0.0, loud_1h=7, text_loud_1h=0)
+    assert al.reading(loud, now) == (
+        "GREEN", "coverage 0.994; 0% of the segments transcribed returned text"
+        "; text in 0 of 7 loud (RMS>=800) segments")
 
 
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):
@@ -260,6 +265,24 @@ def test_status_doc_reports_text_share_among_gate_passed_segments(monkeypatch, t
     assert (doc["analysed_1h"], doc["passed_1h"], doc["text_1h"]) == (2, 1, 0)
     assert doc["text_share_passed"] == 0.0  # gate passed one, transcriber returned nothing
     assert doc["text_share"] == 0.0
+    assert (doc["loud_1h"], doc["text_loud_1h"]) == (0, 0)  # RMS 10 passes the gate mock but is not loud
+
+
+def test_status_doc_counts_loud_gate_passed_segments_and_their_text(monkeypatch, tmp_path):
+    """A 0% yield over floor noise cannot judge the transcriber (2026-12-14 17:30Z:
+    0 text in 185 passed, only 7 of them loud). Loud counts name the judging denominator."""
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "hello there")
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 900")
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (900.0, 8 * ah.RATE))
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (500.0, 8 * ah.RATE))
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    doc = al.status_doc(ledger, "LISTENING")
+    assert (doc["passed_1h"], doc["text_1h"], doc["loud_1h"], doc["text_loud_1h"]) == (2, 2, 1, 1)
 
 
 def test_capture_loop_clears_the_gain_when_a_tick_cannot_read_it(monkeypatch, tmp_path):

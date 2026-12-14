@@ -1216,13 +1216,18 @@ def _text_share_clause(data):
     numbers = (analysed, text)
     if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in numbers):
         return ""
+    loud, tloud = data.get("loud_1h"), data.get("text_loud_1h")
+    loud_clause = ""
+    if isinstance(loud, (int, float)) and not isinstance(loud, bool):
+        loud_clause = "; text in %s of %d loud (RMS>=800) segments" % (
+            int(tloud) if isinstance(tloud, (int, float)) and not isinstance(tloud, bool) else 0, int(loud))
     if isinstance(passed, (int, float)) and not isinstance(passed, bool):
         if not passed:
             return "; nothing passed the energy gate in the last hour"
         if isinstance(share_passed, (int, float)) and not isinstance(share_passed, bool):
-            return "; text in %d of %d gate-passed segments (%d%%)" % (
-                text, passed, round(share_passed * 100))
-        return "; text in %d of %d gate-passed segments" % (text, passed)
+            return "; text in %d of %d gate-passed segments (%d%%)%s" % (
+                text, passed, round(share_passed * 100), loud_clause)
+        return "; text in %d of %d gate-passed segments%s" % (text, passed, loud_clause)
     if not analysed:
         return "; nothing analysed in the last hour"
     if isinstance(share, (int, float)) and not isinstance(share, bool):

@@ -418,7 +418,10 @@ not from the audio log. A fresh heartbeat names the process state and coverage (
 2026-11-20 17:19Z: `LISTENER: LISTENING, coverage GREEN (heartbeat 7s old)`). When the status carries
 `passed_1h`/`text_share_passed`, the line appends the transcriber's yield over the segments that
 passed the energy gate and were sent to transcription — `; text in N of M gate-passed segments
-(P%)`, or `; nothing passed the energy gate in the last hour` when none did. A status predating
+(P%)`, or `; nothing passed the energy gate in the last hour` when none did. When the status also
+carries `loud_1h`/`text_loud_1h` (gate-passed at RMS>=800), it appends `; text in N of M loud
+(RMS>=800) segments`: a 0% share over floor noise alone (300-800 RMS) is a quiet room, not a
+judgement on the transcriber. A status predating
 those keys falls back to the analysed denominator — `; text in N of M analysed segments (P%)`, or
 `; nothing analysed in the last hour` when the window is empty — and a status predating both adds
 nothing. The gate-passed denominator separates a quiet room (nothing passed) from a dead
