@@ -12,7 +12,7 @@ fails on:
 
   - an `UNKNOWN event` line for an event type the renderer knows;
   - an `UNKNOWN stream record` line whose raw record carries a known event type;
-  - consecutive duplicate tool-output blocks;
+  - a finished tool result the raw stream carries twice for one call id;
   - bookkeeping lines (turn_start, turn_end, message_start, session, ...);
   - raw JSON or dict syntax in the rendered text (the pane's own machine_syntax rules);
   - an exception raised by the renderer.
@@ -54,9 +54,6 @@ KNOWN_KINDS = frozenset({
 })
 BOOKKEEPING = re.compile(r'^(UNKNOWN event |\[)?(turn_start|turn_end|message_start|session|tool_stream_update|thinking_level_changed)(?=$|[\s;}\]])')
 TOOL_LABELS = ('[tool output]', '[tool error]')
-# A command that prints nothing renders as this placeholder. Two silent commands in a row are
-# two different calls with empty results (cp, rm, sed -i), not one result printed twice.
-EMPTY_OUTPUT = ('[tool output] [no output]',)
 # A renderer label is a bracketed word ([assistant], [tool bash], [agent_end]); a JSON array opener such as "[" or "[1," is content.
 # Only these labels are emitted by the stream renderer. Tool output can contain
 # its own bracketed labels (for example browser output's [eval] and [act ok]);
@@ -250,7 +247,7 @@ def configured_models(home: Path) -> dict[str, tuple[str, str]]:
     return out
 
 
-def lint(text: str) -> list[str]:
+def lint(text: str, repeated_calls: frozenset[str] = frozenset()) -> list[str]:
     """Every rule violation in one rendered output, as short descriptions."""
     problems = []
     lines = text.splitlines()
@@ -282,26 +279,41 @@ def lint(text: str) -> list[str]:
                     problems.append('raw JSON object line: ' + line.strip()[:60])
             except ValueError:
                 pass
-    blocks, current = [], None
-    for index, line in enumerate(lines):
-        if line.startswith(TOOL_LABELS):
-            current = (index, [line])
-            blocks.append(current)
-        elif RENDERER_LABEL.match(line) or line.startswith('UNKNOWN'):
-            current = None
-        elif current is not None:
-            current[1].append(line)
-    # The stream renderer counts a repeated result instead of printing it again, so a
-    # repeat it should have collapsed can only reach the pane as two identical blocks with nothing between
-    # them but tool-call lines. Two identical blocks separated by the mind's own words are that mind really
-    # running the same call twice (2026-11-17: three reads of one file): content, not a renderer repeat.
-    for (start_a, before), (start_b, after) in zip(blocks, blocks[1:]):
-        between = lines[start_a + len(before):start_b]
-        if ('\n'.join(after) == '\n'.join(before) and before[0].strip()
-                and tuple(before) != EMPTY_OUTPUT
-                and all(line.startswith('[tool ') and not line.startswith(TOOL_LABELS) for line in between)):
-            problems.append('consecutive duplicate tool output: ' + before[0][:60])
+    # The stream renderer groups a call's results by call id and counts a repeated result instead of
+    # printing it again (_collapse_repeated_results). Two equal blocks from *different* calls are
+    # different work: two scans both printing 41, or two silent commands, are not a renderer repeat
+    # (2026-12-14: wake-health-1797268516046439821 ran two greps that both printed nothing). So the
+    # only repeat the renderer can have missed is one call id whose finished result appears more than
+    # once, which repeated_calls names from the raw stream. Text alone cannot tell those apart.
+    for call in sorted(repeated_calls):
+        problems.append('tool result repeated for one call: ' + call[:60])
     return problems
+
+
+def repeated_calls(path: Path) -> frozenset[str]:
+    """Call ids whose finished result the raw stream carries more than once.
+
+    The renderer counts such a repeat instead of printing it again, so seeing one twice in the
+    pane is a renderer defect. Equal results from different calls are not: only the id decides.
+    """
+    try:
+        lines = path.read_text(errors='replace').splitlines()
+    except OSError:
+        return frozenset()  # an unreadable stream is the renderer's problem to report, not a repeat
+    seen: set[str] = set()
+    repeated: set[str] = set()
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get('type') != 'tool_execution_end':
+            continue
+        call = event.get('toolCallId')
+        if not isinstance(call, str):
+            continue
+        (repeated if call in seen else seen).add(call)
+    return frozenset(repeated)
 
 
 def render_modes(output_view) -> tuple[bool, ...]:
@@ -311,6 +323,7 @@ def render_modes(output_view) -> tuple[bool, ...]:
 
 def render_problems(path: Path, machine_syntax, output_view) -> tuple[list[str], str]:
     """Render one output in every pane mode the target supports, through its live code, and lint each."""
+    repeats = repeated_calls(path)
     problems = []
     for final in render_modes(output_view):
         try:
@@ -319,7 +332,7 @@ def render_problems(path: Path, machine_syntax, output_view) -> tuple[list[str],
         except Exception as exc:  # any renderer exception is a violation, not a crash of the check
             problems.append(f'render exception (final={final}): {type(exc).__name__}: {str(exc)[:120]}')
             continue
-        problems += [f'final={final}: {p}' for p in lint(text)]
+        problems += [f'final={final}: {p}' for p in lint(text, repeats)]
         # Only JSON structure and control bytes from the boundary's rules: agent output legitimately
         # carries paths, PIDs and timestamps, which are content, not renderer leaks.
         problems += [f'final={final}: {m}' for m in machine_syntax(text)

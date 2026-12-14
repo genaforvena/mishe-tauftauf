@@ -100,38 +100,40 @@ def test_bracketed_tool_output_labels_do_not_end_tool_content():
     assert check.lint(content) == []
 
 
-def test_consecutive_duplicate_tool_output_fails_and_distinct_outputs_pass():
-    dup = "[tool output] listing\nfile-a\nfile-b\n[tool output] listing\nfile-a\nfile-b\n"
-    assert any("consecutive duplicate tool output" in p for p in check.lint(dup))
-    distinct = "[tool output] one\nx\n[tool output] two\ny\n"
-    assert check.lint(distinct) == []
-
-
-def test_two_silent_commands_are_not_a_repeated_result():
-    # wake-health-1797023380817860112: `cp -a` then `sed -i` both printed nothing, so both rendered
-    # as the empty-output placeholder. They are different calls with empty results; a real repeated
-    # result (with content) between tool-call lines still fails.
+def test_equal_output_from_different_calls_is_not_a_renderer_repeat():
+    # The renderer groups by call id, so equal text from *different* calls is different work:
+    # wake-health-1797268516046439821 ran two greps that both printed nothing, and
+    # wake-steward-1796839456128293644 ran several scans that each printed 41. Only an id
+    # whose finished result the stream carries twice is a repeat the renderer should have counted.
     silent = ('[tool bash] cp -a /tmp/a /tmp/b\n[tool output] [no output]\n'
               '[tool bash] sed -i /x/d /tmp/b/u.json\n[tool output] [no output]\n')
     assert check.lint(silent) == []
-    assert any("consecutive duplicate tool output" in p for p in check.lint(
-        '[tool output] [no output]\n[tool read] path: /x\n[tool output] listing\nfile-a\n'
-        '[tool output] listing\nfile-a\n'))
+    same = '[tool output] 41\n[tool bash] grep -rn x\n[tool output] 41\n'
+    assert check.lint(same) == []
+    assert any('tool result repeated for one call' in p
+               for p in check.lint(same, frozenset({'call-b'})))
+
+
+def test_repeated_calls_reads_finished_results_by_call_id(tmp_path):
+    stream = ('{"type": "tool_execution_end", "toolCallId": "call-a", "result": {}}\n'
+              '{"type": "tool_execution_end", "toolCallId": "call-b", "result": {}}\n'
+              '{"type": "tool_execution_update", "toolCallId": "call-a", "partialResult": {}}\n'
+              '{"type": "tool_execution_end", "toolCallId": "call-a", "result": {}}\n'
+              '{"type": "tool_execution_end", "toolCallId": "call-c", "result": {}}\n')
+    path = tmp_path / 'wake-x.prompt.out.jsonl'
+    path.write_text(stream, encoding='utf-8')
+    # call-a finished twice; its update and the other calls' single results do not count.
+    assert check.repeated_calls(path) == frozenset({'call-a'})
 
 
 def test_identical_output_after_the_mind_spoke_is_not_a_renderer_repeat():
     # wake-genome-1794943237051468667: the mind read one file three times, so the pane printed the same
-    # result again with the agent's own words between. The renderer collapsed only the adjacent repeats it
-    # is meant to collapse; this is content, and it must not mint a RED that clears when the sample ages out.
+    # result again with the agent's own words between. Text alone never proves a repeat; the raw call id does.
     text = ('[tool output] [src/mishe_tauftauf/yielding.py#5A92]\n1:"""doc"""\n'
             '[assistant] You have received this identical output 3 times.\n'
             '[tool read] path: /x/yielding.py\n'
             '[tool output] [src/mishe_tauftauf/yielding.py#5A92]\n1:"""doc"""\n')
     assert check.lint(text) == []
-    # The repeat the renderer is supposed to count, with only the tool call between the two blocks, is a
-    # renderer printing one result twice.
-    assert any("consecutive duplicate tool output" in p for p in check.lint(
-        '[tool output] listing\nfile-a\n[tool read] path: /x\n[tool output] listing\nfile-a\n'))
 
 
 def test_raw_envelope_and_json_lines_fail_but_tool_content_does_not():
