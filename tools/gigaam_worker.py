@@ -49,6 +49,28 @@ def log_mel(samples: np.ndarray) -> np.ndarray:
     return np.log(np.clip(mel, 1e-9, 1e9)).T
 
 
+# The exported ONNX keeps the upstream log-mel front end outside the graph
+# (forward_for_export), so what the worker feeds it is the whole frontend. Raw
+# log-mel shifts by log(gain^2) when the mic level changes, and the encoder was
+# validated on room recordings around RMS 3000 counts: known speech scaled to
+# RMS 1000 lost all text here while the same speech at 3000 transcribed fully
+# (2026-12-14 control). Normalizing RMS to a fixed target removes a level the
+# model never asked to be invariant to; silence (RMS 0) is left untouched.
+TARGET_RMS = 3000 / 32768.0
+
+
+def normalized(samples: np.ndarray) -> np.ndarray:
+    """Scale samples so their RMS is TARGET_RMS, unless silent; peak-limited to full scale."""
+    rms = float(np.sqrt(np.mean(samples.astype(np.float64) ** 2))) if samples.size else 0.0
+    if rms == 0.0:
+        return samples.astype(np.float32)
+    out = samples.astype(np.float32) * (TARGET_RMS / rms)
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if peak > 1.0:
+        out *= 1.0 / peak
+    return out
+
+
 def ctc_decode(ids, labels: list[str]) -> str:
     """Greedy CTC: collapse repeats, then drop the blank (index len(labels))."""
     out, prev = [], None
@@ -79,7 +101,7 @@ def main(argv: list[str]) -> int:
     names = [node.name for node in session.get_inputs()]
     for line in sys.stdin:
         try:
-            feats = log_mel(read_wav(line.rstrip("\n")))[None]
+            feats = log_mel(normalized(read_wav(line.rstrip("\n"))))[None]
             length = np.array([feats.shape[2]], dtype=np.int64)
             probs, out_len = session.run(None, dict(zip(names, (feats, length))))[:2]
             ids = probs[0].argmax(-1)[: int(out_len.reshape(-1)[0])]

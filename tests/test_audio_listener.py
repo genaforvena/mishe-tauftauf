@@ -637,3 +637,19 @@ def test_worker_front_end_decodes_ctc_and_frames_like_the_model_expects():
     feats = gw.log_mel(np.zeros(gw.RATE, dtype=np.float32))
     assert feats.shape == (gw.N_MELS, 101)
     assert float(feats.max()) == pytest.approx(float(np.log(1e-9)))
+
+
+def test_worker_front_end_is_level_invariant_after_normalization():
+    """Quiet speech must not read as silence: the same waveform at two gains
+    normalizes to one log-mel, and silence stays at the clip floor."""
+    np = pytest.importorskip("numpy")
+    import gigaam_worker as gw
+    rng = np.random.default_rng(7)
+    speech = (0.3 * np.sin(2 * np.pi * 220 * np.arange(gw.RATE) / gw.RATE)
+              + 0.05 * rng.standard_normal(gw.RATE)).astype(np.float32)
+    loud = gw.log_mel(gw.normalized(speech))
+    quiet = gw.log_mel(gw.normalized(speech * 0.03))  # ~-30 dB: raw log-mel would shift by ~7
+    assert float(np.max(np.abs(loud - quiet))) < 1e-4
+    assert float(gw.log_mel(gw.normalized(np.zeros(gw.RATE, dtype=np.float32))).max()) == pytest.approx(
+        float(np.log(1e-9)))
+    assert float(np.sqrt(np.mean(gw.normalized(speech * 0.03) ** 2))) == pytest.approx(gw.TARGET_RMS, rel=1e-3)
