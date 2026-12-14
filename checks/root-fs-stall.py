@@ -561,7 +561,19 @@ def rate_counts(seen: list[dict], now: float) -> tuple[int, float, bool]:
 
 
 def is_rising(recent: int, baseline: float) -> bool:
-    return recent >= 2 * max(baseline, 1) and recent >= 5
+    return recent >= RATE_FACTOR * max(baseline, 1) and recent >= RATE_MIN_COUNT
+
+RATE_FACTOR = 2
+"""How far above the 6 h median a window must be to read as rising."""
+
+RATE_MIN_COUNT = 5
+"""Fewest probe-seconds in a window that may read as rising, whatever its baseline.
+
+A quiet 6 h median reads 1 (one probe-second in a window), so 2 * max(baseline, 1) is
+already 2 there: without this floor a single busy window reads as a rise. The band's
+backtest (root-fs-band.py's header) measured its 1.90 lift on fires of >= 5; below that
+nothing says a cliff follows.
+"""
 
 
 def load(paths: list[Path], *, source: str, target: str = TARGET) -> list[dict]:
