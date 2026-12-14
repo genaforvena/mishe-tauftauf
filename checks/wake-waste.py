@@ -103,15 +103,22 @@ def recurrence_note(events, key, now, home):
 
     Same rows and the same loss test as the 2 h window (``_is_loss``), only a longer
     window: a timeout, or a no-yield with work evidence, counts. It names how many
-    roles they hit and how many ended at the first-output bound, the classes a reader
-    compares against the 2 h cool-off scope. ``home`` is needed for the short-stream
-    work test, so the recurrence cannot be read from ledger rows alone.
+    roles they hit, how many ended at the first-output bound and how many outcomes
+    the losses are out of, the classes a reader compares against the 2 h cool-off
+    scope. The outcome total is what tells a burst from a bad candidate: on
+    2026-12-14 muse-ember read "11 losses" with no basis beside it while 600 wakes
+    in the same day yielded on it, so the reading looked like a dead route rather
+    than a 2% start-stall rate. ``home`` is needed for the short-stream work test,
+    so the recurrence cannot be read from ledger rows alone.
     """
-    losses, roles, first_output = 0, set(), 0
+    losses, roles, first_output, outcomes = 0, set(), 0, 0
     for ev in events:
-        if ev is None or ev["event"] != "outcome" or ev["key"] != key or ev["outcome"] == "yielded":
+        if ev is None or ev["event"] != "outcome" or ev["key"] != key:
             continue
         if not 0 <= now - ev["at"] <= RECURRENCE_S:
+            continue
+        outcomes += 1
+        if ev["outcome"] == "yielded":
             continue
         is_loss, _, _ = _is_loss(ev, home)
         if not is_loss:
@@ -122,7 +129,8 @@ def recurrence_note(events, key, now, home):
             first_output += 1
     if losses < 2:
         return ""
-    note = f"; {losses} loss(es) in {RECURRENCE_S // 3600} h across {len(roles)} role(s)"
+    note = (f"; {losses} loss(es) of {outcomes} outcome(s) in {RECURRENCE_S // 3600} h "
+            f"across {len(roles)} role(s)")
     return note + (f", {first_output} at the first-output bound" if first_output else "")
 
 

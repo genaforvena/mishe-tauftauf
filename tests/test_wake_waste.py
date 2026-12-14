@@ -88,7 +88,7 @@ def test_recurrence_first_output_count_uses_cut_with_reason_fallback(tmp_path):
     events = [ev(at=NOW - 30, wake="a", cut="first_output", reason="opaque"),
               ev(at=NOW - 20, wake="b", reason="no first output within 120s")]
     note = mod.recurrence_note(events, HARD, NOW, tmp_path)
-    assert "2 loss(es)" in note and "2 at the first-output bound" in note
+    assert "2 loss(es) of 2 outcome(s)" in note and "2 at the first-output bound" in note
 
 
 def test_decode_preserves_cut_field():
@@ -496,15 +496,30 @@ def test_a_candidate_lost_across_roles_names_its_24h_recurrence(tmp_path):
     events = [ev(key=GO, role=role, reason=reason, at=NOW - 1800 * (i + 1), wake=f"w{i}")
               for i, role in enumerate(["senses", "steward", "pub", "genome"])]
     _, msg, _ = mod.evaluate(events, tmp_path, NOW)
-    assert "4 loss(es) in 24 h across 4 role(s), 4 at the first-output bound" in msg
+    assert "4 loss(es) of 4 outcome(s) in 24 h across 4 role(s), 4 at the first-output bound" in msg
+
+
+def test_recurrence_outcome_total_names_the_basis_beside_the_losses(tmp_path):
+    # 2026-12-14: muse-ember read "11 losses" with no basis beside it while 600 wakes that day
+    # yielded on it. The total counts every outcome on the key in the window, so the reading
+    # shows a 2% start-stall rate rather than a dead route.
+    losses = [ev(key=GO, at=NOW - 1800 * (i + 1), wake=f"w{i}",
+                 reason="engine timed out: no first output within 120s") for i in range(2)]
+    wins = [ev(key=GO, outcome="yielded", reason="", at=NOW - 1800 * (i + 20), wake=f"y{i}")
+            for i in range(6)]
+    note = mod.recurrence_note(wins + losses, GO, NOW, tmp_path)
+    assert note.startswith("; 2 loss(es) of 8 outcome(s) in 24 h across 1 role(s)")
+    # The 2 h RED itself is unchanged: only the recurrence context grows.
+    code, msg, _ = mod.evaluate(wins + losses, tmp_path, NOW)
+    assert code == 2 and "2 loss(es) of 8 outcome(s)" in msg
 
 
 def test_one_loss_names_no_recurrence_and_an_old_loss_is_outside_24h(tmp_path):
     _, msg, _ = mod.evaluate([ev(key=GO)], tmp_path, NOW)
-    assert "loss(es) in 24 h" not in msg
+    assert "loss(es)" not in msg
     old = ev(key=GO, at=NOW - mod.RECURRENCE_S - 60, wake="old")
     _, msg, _ = mod.evaluate([old, ev(key=GO)], tmp_path, NOW)
-    assert "loss(es) in 24 h" not in msg
+    assert "loss(es)" not in msg
 
 def test_short_no_yield_without_work_is_not_a_recurrence_loss(tmp_path):
     # Review of f9f4cb187: one timeout plus one short no-yield stream with no
@@ -529,4 +544,4 @@ def test_short_no_yield_without_work_is_not_a_recurrence_loss(tmp_path):
     events[1] = ev(key=GO, outcome="no yield (exit 0)", reason="", wake="worked", at=NOW - 60)
     code, msg, _ = mod.evaluate(events, tmp_path, NOW)
     assert code == 2 and "2 incident(s)" in msg
-    assert "2 loss(es) in 24 h across 1 role(s)" in msg
+    assert "2 loss(es) of 2 outcome(s) in 24 h across 1 role(s)" in msg
