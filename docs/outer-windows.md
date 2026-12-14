@@ -216,7 +216,9 @@ wakes while one nearly did (live 2026-12-14: inkling-2-small 6 of 9 near; minima
 cleared the floor and was RED).
 The report also breaks a named candidate's timeouts down by the bound that ended each one:
 `hard-cap` (cut at the engine ceiling), `first-output` (no output before the first-output bound),
-`stall` (output started but stopped growing) or `other` (no recognised bound). The counts separate
+`stall` (output started but stopped growing, including the pre-deadline watchdog's
+`silent ... before the ... deadline` cut) or `other` (no recognised bound). A row's recorded `cut`
+field is read first when present, then its reason text. The counts separate
 a model that never starts from one that starts and then stalls; they do not change the RED decision.
 A first-output timeout is often not the named candidate's own failure: a provider or host
 outage times out every candidate selected in the same minutes, and then one candidate's share
