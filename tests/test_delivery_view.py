@@ -1200,6 +1200,34 @@ def test_holder_span_tail_is_unknown_without_a_paired_wake():
     assert view.holder_span_tail(None) is None
     assert view.holder_span_tail({"fences": [], "unmeasured": 2}) is None
 
+def test_fence_saturation_names_the_share_one_wake_explains_and_the_idle_tail():
+    # Fence [100, 400): the longest holder covers 250 of its 300 s; the last wake ends at 398.
+    fences = [{"at": 100.0, "fence_s": 300.0, "wakes": [
+        {"overlap_s": 50.0, "end": 180.0},
+        {"overlap_s": 250.0, "end": 398.0}]},
+        # Fence [500, 560): two short holders, longest 30 of 60 s.
+        {"at": 500.0, "fence_s": 60.0, "wakes": [
+            {"overlap_s": 30.0, "end": 540.0},
+            {"overlap_s": 20.0, "end": 559.0}]}]
+    sat = view.fence_saturation(fences)
+    assert sat["n"] == 2
+    assert sat["median_share"] == ((250 / 300) + (30 / 60)) / 2
+    assert sat["share_at_least_half"] == 2
+    assert sat["tail_median_s"] == (2 + 1) / 2
+    assert sat["tail_max_s"] == 2
+    assert view.fence_saturation_line(sat) == (
+        "  fence saturation: one wake covers >=50% of 2/2 fences"
+        " (median longest-holder share 67%); idle tail after the last release median 0m01s max 0m02s")
+
+
+def test_fence_saturation_excludes_unmeasured_fences_and_is_unknown_without_any():
+    # A fence with no wake span, or without a duration, is excluded, never counted as zero.
+    assert view.fence_saturation([{"at": 0.0, "fence_s": 60.0, "wakes": []},
+                                  {"at": 0.0, "wakes": [{"overlap_s": 10.0, "end": 10.0}]}]) is None
+    assert view.fence_saturation([]) is None
+    assert view.fence_saturation_line(None) == (
+        "  fence saturation UNKNOWN (no fence with a measured wake and duration)")
+
 def test_holder_span_tail_names_newest_fence_tail_holder():
     spans = {"fences": [
         {"at": 1000.0, "sha": "a" * 40, "wakes": [

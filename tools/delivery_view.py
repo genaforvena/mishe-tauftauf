@@ -502,6 +502,50 @@ def _tail_holder(fences: list[dict]) -> dict:
             "outcome": str(tail.get("outcome") or "")}
 
 
+def fence_saturation(fences: list[dict]) -> dict:
+    """How much of each fence one wake explains: shares of the longest holder, and idle tail.
+
+    A fence ends when the last holder releases the shared lock, so the longest-overlap
+    holder sets its length when one wake outlives the others. The share is
+    ``max(overlap_s) / fence_s``; the idle tail is ``fence_s - (last wake end - fence
+    start)``, the seconds between the last release and acquisition (a nonzero tail means
+    the delay is not a wake at all). Fences without a measured wake are excluded, never
+    counted as zero, and an empty list returns None so a broken ledger stays UNKNOWN.
+    """
+    shares, tails = [], []
+    for fence in fences:
+        wakes = fence.get("wakes") or []
+        fence_s = fence.get("fence_s")
+        if not wakes or not isinstance(fence_s, (int, float)) or fence_s <= 0:
+            continue
+        shares.append(max(w["overlap_s"] for w in wakes) / fence_s)
+        tails.append(fence_s - (max(w["end"] for w in wakes) - fence["at"]))
+    if not shares:
+        return None
+    shares.sort()
+    tails.sort()
+
+    def median(values: list[float]) -> float:
+        middle = len(values) // 2
+        return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+
+    return {"n": len(shares),
+            "median_share": median(shares),
+            "share_at_least_half": sum(1 for s in shares if s >= 0.5),
+            "tail_median_s": median(tails),
+            "tail_max_s": tails[-1]}
+
+
+def fence_saturation_line(sat: dict | None) -> str:
+    """One bounded line: how often one wake explains a fence, and the idle tail."""
+    if sat is None:
+        return "  fence saturation UNKNOWN (no fence with a measured wake and duration)"
+    return (f"  fence saturation: one wake covers >=50% of {sat['share_at_least_half']}/{sat['n']}"
+            f" fences (median longest-holder share {100 * sat['median_share']:.0f}%);"
+            f" idle tail after the last release median {fmt_s(sat['tail_median_s'])}"
+            f" max {fmt_s(sat['tail_max_s'])}")
+
+
 def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict | None:
     """Summarize cap verdicts and the fence seconds occupied by long holders."""
     if not spans or not spans.get("fences"):
@@ -1183,6 +1227,7 @@ def render(home: Path, repo: Path, window_s: float, now: float, *, max_rows: int
                 tail = holder_span_tail(spans)
                 if tail is not None:
                     lines.append(holder_span_tail_line(tail))
+                lines.append(fence_saturation_line(fence_saturation(spans["fences"])))
     # Recoveries are per-record rows; cap them (newest first) and name the omission, so a
     # bad window cannot push the waiting/owed/in-flight tail below the pane. The summary
     # counts below still cover every recovery.
