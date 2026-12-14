@@ -1208,6 +1208,21 @@ def test_outcome_tally_counts_hard_cap_timeouts_as_cuts():
     assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 1, "failed": 3, "cuts": 2}}
 
 
+def test_outcome_tally_prefers_the_recorded_cut_over_the_reason_text():
+    rows = [
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "hard_cap",
+         "reason": "exceeded 3300s"},
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "first_output",
+         "reason": "no first output within 120s"},
+        # A recorded non-cap cut is not a slot burn even if the text mentions the cap.
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "cut": "stall",
+         "reason": "silent 600s before the 2100s hard cap deadline (no live child)"},
+        # Older rows have no cut field and keep the reason fallback.
+        {"event": "outcome", "key": "omp:m:-", "outcome": "timeout", "reason": "exceeded 2100s (hard cap)"},
+    ]
+    assert router.outcome_tally(rows) == {"omp:m:-": {"yielded": 0, "failed": 4, "cuts": 2}}
+
+
 def test_the_tier_is_read_from_the_routes_file_and_must_be_a_non_negative_int(tmp_path):
     routes_file(tmp_path, {"steward": [dict(GO, tier=1), dict(MINI, tier=0)]})
     cands = router.load_routes(tmp_path)["roles"]["steward"]
