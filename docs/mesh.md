@@ -409,7 +409,10 @@ wake.
     wake writes one JSON document at the end, so its block says the engine reports its
     output when the wake ends. The block says the wake is still running; it is not a
     failure. The block is per wake, so several concurrent wakes each get their own.
-  - A wake that ends without a yield receipt (a timeout or a kill) prints
+  - A wake that ends without a yield receipt — the `wakes/<key>.yield.json`
+    file `mishe yield` writes last to record how the wake ended, distinct from
+    an *output receipt* (see [Work, authority, and delivery](#work-authority-and-delivery),
+    the factual record of an attributed commit or artifact) — (a timeout or a kill) prints
     `Settlement UNKNOWN: the engine ended without a yield receipt` above its last words,
     so a missing settlement is never read as success.
 
