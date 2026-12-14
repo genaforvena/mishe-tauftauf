@@ -208,6 +208,11 @@ at least half of timeout-plus-yield. Any `timeout` outcome counts there, whateve
 (first-output, no-output or hard cap); a candidate already named by the hard-cap rule is not named
 twice. `route-burn` may therefore name timeout-dominant candidates with no hard-cap burn, and its
 GREEN only claims both rules are quiet.
+A candidate that clears the timeout minimum and the share but not the ten-outcome floor is
+named as `near timeout-dominant` with the floor it misses, and the decision stays GREEN: six
+timeouts of nine wakes is 67% and worth reading, but nine wakes is a thin sample. Naming it
+keeps GREEN honest, since dropping it silently would claim no candidate timed out on half its
+wakes while one nearly did (live 2026-12-14: inkling-2-small 6 of 9, minimax 10 of 14).
 The report also breaks a named candidate's timeouts down by the bound that ended each one:
 `hard-cap` (cut at the engine ceiling), `first-output` (no output before the first-output bound),
 `stall` (output started but stopped growing) or `other` (no recognised bound). The counts separate

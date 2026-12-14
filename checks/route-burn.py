@@ -161,6 +161,18 @@ def shared_timeout_rows(events, now, window):
     return shared
 
 
+def _timeout_label(key, slot, share, now):
+    """One timeout row as a reader sees it: share, roles, newest, bound mix, shared, other."""
+    bounds = ",".join(f"{name} {count}" for name, count in
+                      sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
+    return (f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
+            f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
+            + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
+            + (f"; bounds {bounds}" if bounds else "")
+            + (f"; {slot['shared']} in a multi-candidate incident" if slot["shared"] else "")
+            + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
+
+
 def tally_timeouts(events, now, window):
     """Return {candidate: {"timeouts": n, "yielded": n, "other": n, "roles": set(),
     "newest": float, "bounds": {class: n}, "shared": n}}.
@@ -381,17 +393,22 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         rows.append((key, slot, share))
     hard_cap_keys = {key for key, _, _ in rows}
     timeout_rows = []
+    floored_timeouts = []
     for key, slot in tally_timeouts(events, now, timeout_window).items():
         total = slot["timeouts"] + slot["yielded"]
-        if total < timeout_min_outcomes or slot["timeouts"] < timeout_min_timeouts:
-            continue
-        if key in hard_cap_keys:
+        if slot["timeouts"] < timeout_min_timeouts:
             continue
         share = slot["timeouts"] / total if total else 0.0
-        if share < ratio:
+        if share < ratio or key in hard_cap_keys:
+            continue
+        if total < timeout_min_outcomes:
+            # Clears the timeout minimum and the share but not the outcome floor (6 timeouts
+            # of 9 wakes is 67%). Dropping it silently would let the GREEN message claim no
+            # candidate is timeout-dominant when one nearly is.
+            floored_timeouts.append((key, slot, share))
             continue
         timeout_rows.append((key, slot, share))
-    if not rows and not timeout_rows:
+    if not rows and not timeout_rows and not floored_timeouts:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
                        "in retained tail; cannot tell whether a candidate is burning slots"), None
@@ -439,30 +456,35 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             )
     timeout_parts = []
     for key, slot, share in sorted(timeout_rows, key=lambda row: (-row[2], -row[1]["timeouts"])):
-        bounds = ",".join(f"{name} {count}" for name, count in
-                          sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
-        timeout_parts.append(
-            f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
-            f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
-            + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
-            + (f"; bounds {bounds}" if bounds else "")
-            + (f"; {slot['shared']} in a multi-candidate incident" if slot["shared"] else "")
-            + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
+        timeout_parts.append(_timeout_label(key, slot, share, now))
+    near_parts = []
+    for key, slot, share in sorted(floored_timeouts, key=lambda row: (-row[2], -row[1]["timeouts"])):
+        near_parts.append(_timeout_label(key, slot, share, now)
+                          + f" below the {timeout_min_outcomes}-outcome floor")
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
-    worst = rows[0] if rows else (timeout_rows[0][0], timeout_rows[0][1], timeout_rows[0][2])
-    worst_count = worst[1]["cuts"] if rows else worst[1]["timeouts"]
-    digest = json.dumps([worst[0], worst_count], separators=(",", ":"))
+    if rows or timeout_rows:
+        worst = rows[0] if rows else timeout_rows[0]
+        worst_count = worst[1]["cuts"] if rows else worst[1]["timeouts"]
+        digest = json.dumps([worst[0], worst_count], separators=(",", ":"))
+    else:
+        digest = None
     uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""
     body = "; ".join(parts) + uncertainty
     if timeout_parts:
         body += ("; " if parts else "") + "timeout-dominant -> " + "; ".join(timeout_parts)
+    if near_parts:
+        body += ("; " if parts or timeout_parts else "") + "near timeout-dominant -> " + "; ".join(near_parts)
     if causes:
         body += "; cause from cut streams -> " + " | ".join(causes)
     if work_causes:
         body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
     total_bad = len(rows) + len(timeout_rows)
-    return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
-               + body), digest
+    if total_bad:
+        return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
+                   + body), digest
+    return 0, (f"route-burn: GREEN no candidate met the timeout rule; {len(near_parts)} "
+               f"candidate(s) with at least {timeout_min_timeouts} timeouts sit below the "
+               f"{timeout_min_outcomes}-outcome floor -> " + body), None
 
 
 def main(argv=None):

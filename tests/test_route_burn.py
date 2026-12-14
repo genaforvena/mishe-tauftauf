@@ -256,12 +256,28 @@ def test_first_output_timeouts_shared_with_another_candidate_are_named():
 
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0
-    # Too few outcomes to judge, and a mostly-yielding candidate with scattered timeouts.
-    few = _timeout_rows(at, "omp:x/few:-", "docs", timeouts=4, yielded=1)
+    # Too few timeouts to judge, and a mostly-yielding candidate with scattered timeouts.
+    few = _timeout_rows(at, "omp:x/few:-", "docs", timeouts=4, yielded=8)
     many = _timeout_rows(at + 100, "omp:x/many:-", "docs", timeouts=6, yielded=20)
     code, _, _ = _evaluate(few + many, at + 200, window=24 * 3600,
                            timeout_window=7 * 24 * 3600)
     assert code == 0
+
+
+def test_a_below_floor_timeout_candidate_is_named_green_not_dropped():
+    """6 timeouts of 9 wakes is 67%: the share and timeout minimums pass but the 10-outcome
+    floor does not. Dropping it silently made GREEN claim no candidate timed out on half its
+    wakes while one nearly did (live: inkling-2-small). The decision stays GREEN; the row is
+    named with the floor it misses."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/near:-", "docs", timeouts=6, yielded=3)
+    code, message, digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                      timeout_window=7 * 24 * 3600)
+    assert code == 0
+    assert digest is None
+    assert "near timeout-dominant" in message
+    assert "omp:x/near:-: 6 timeout(s) of 9 wake(s) (67%)" in message
+    assert "below the 10-outcome floor" in message
 
 
 def test_timeout_outcomes_outside_timeout_window_do_not_count():
