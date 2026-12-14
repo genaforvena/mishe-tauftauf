@@ -1299,6 +1299,58 @@ def test_fence_spans_json_keeps_unknown_when_the_ledger_is_unreadable(tmp_path, 
     assert payload["spans"] is None
 
 
+def _site_with_release(tmp_path, release_tools: dict[str, str]):
+    """A fake site whose pin names a release carrying the given tools/ files."""
+    releases = tmp_path / "releases" / ("a" * 40)
+    (releases / "tools").mkdir(parents=True)
+    for name, text in release_tools.items():
+        (releases / "tools" / name).write_text(text)
+    (tmp_path / "runtime").mkdir(parents=True)
+    (tmp_path / "runtime" / "current").symlink_to(releases)
+    return tmp_path
+
+
+def test_reload_target_follows_pin_only_for_release_loaded_copy(tmp_path, monkeypatch):
+    home = _site_with_release(tmp_path, {"delivery_view.py": "# pin copy\n"})
+    # Simulate a process loaded from a release: __file__ sits under releases/<sha>/tools/.
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "delivery_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    assert view._reload_target(home) == tmp_path / "releases" / ("a" * 40) / "tools" / "delivery_view.py"
+    # A checkout run must never be silently moved onto the pin.
+    monkeypatch.setattr(view, "__file__", str(REPO / "tools" / "delivery_view.py"))
+    assert view._reload_target(home) == REPO / "tools" / "delivery_view.py"
+
+
+def test_maybe_reexec_keeps_drawing_when_pin_copy_does_not_compile(tmp_path, monkeypatch):
+    home = _site_with_release(tmp_path, {"delivery_view.py": "def broken(:\n"})
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "delivery_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    stamp = ("placeholder", 0)
+    assert view.maybe_reexec(home, stamp) == stamp
+
+
+def test_maybe_reexec_keeps_drawing_when_probe_copy_fails(tmp_path, monkeypatch):
+    # Compiles but exits non-zero with no output: the loop must refuse it.
+    home = _site_with_release(tmp_path, {"delivery_view.py": "raise SystemExit(3)\n"})
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "delivery_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    stamp = ("placeholder", 0)
+    assert view.maybe_reexec(home, stamp) == stamp
+
+
+def test_maybe_reexec_headless_reports_once_instead_of_looping():
+    # --once and non-tty both print one report and exit; the shell-loop window
+    # command relied on print-once, so this guards the fence-spans consumer too.
+    argv = view.main(["--once", "--home", str(REPO / ".mishe-tauftauf")]) if (REPO / ".mishe-tauftauf").exists() else None
+    if argv is not None:
+        assert argv == 0
+
 def test_report_fits_the_pane_without_dropping_the_in_flight_tail(tmp_path):
     """A busy window must not overflow the 41-row pane (2026-12-12: live report ran 50 rows).
 

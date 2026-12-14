@@ -23,6 +23,14 @@ A failed recovery stays UNKNOWN and identifies the stage when the record carries
 Missing or unreadable evidence prints as UNKNOWN and never becomes a zero. This is a report,
 not a detector: it always exits 0 unless it cannot run. ``--fence-spans-json`` emits the
 per-fence, per-wake spans behind the hold-wait lines for a retained series.
+
+Run on a tty with no ``--once`` it redraws in place every 60 s and follows the
+pin: when ``runtime/current`` moves, the new copy is probed (prints one report)
+and this process re-execs onto it from the pinned release root, so the pane
+never sits on a superseded release until someone respawns it by hand. A copy
+run from a checkout instead follows its own file. A new copy that would not
+start is refused: the running pane keeps drawing. Non-tty and
+``--fence-spans-json`` runs print once and exit, as before.
 """
 
 from __future__ import annotations
@@ -1415,14 +1423,12 @@ def fit(lines: list[str], max_rows: int = MAX_ROWS) -> str:
     return "\n".join(kept)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--home", type=Path, default=DEFAULT_HOME, help="site home (default: env or .mishe-tauftauf)")
-    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
-    parser.add_argument("--window", type=float, default=DEFAULT_WINDOW_S, help="window in seconds")
-    parser.add_argument("--fence-spans-json", action="store_true",
-                        help="emit per-fence wake spans as JSON instead of the text report")
-    args = parser.parse_args(argv)
+REDRAW_EVERY_S = 60  # matches the old window-command sleep; the loop redraws in place
+
+
+def report(args) -> int:
+    """Print one report and return its exit code. The loop and the print-once
+    paths share this so a probe copy proves exactly what the loop runs."""
     if args.fence_spans_json:
         now = time.time()
         records, _ = load_records(args.home)
@@ -1434,6 +1440,107 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     print(render(args.home, args.repo, args.window, time.time()))
     return 0
+
+
+def _loaded_release_root(home: Path) -> Path | None:
+    """The site release this process was loaded from, or None for a checkout run."""
+    try:
+        releases = (home / "releases").resolve()
+        rel = Path(__file__).resolve().relative_to(releases)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return releases / parts[0]
+    return None
+
+
+def _pin_release_dir(home: Path) -> Path | None:
+    """The release `runtime/current` names under the site, or None when unreadable."""
+    try:
+        pin = (home / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def _reload_target(home: Path) -> Path:
+    """The copy this pane must stay current with: the pin copy for a
+    release-loaded pane, its own file for a checkout run (a manual run is
+    never silently moved onto the pin)."""
+    if _loaded_release_root(home) is not None:
+        pin = _pin_release_dir(home)
+        if pin is not None:
+            return pin / "tools" / "delivery_view.py"
+    return Path(__file__).resolve()
+
+
+def _own_stamp(home: Path) -> tuple | None:
+    """Identity of the watched file; the path is part of it so a pin move onto
+    a byte-identical copy still reads as a change."""
+    target = _reload_target(home)
+    try:
+        return (str(target), target.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def maybe_reexec(home: Path, stamp: tuple | None) -> tuple | None:
+    """Re-run the current copy in place when the pin moved, after the new copy
+    proves it starts; otherwise keep drawing and retry on the next redraw.
+
+    Same rule as tools/wake_view.py and tools/map_view.py: a stale pane must
+    heal itself instead of waiting for a mind to respawn it. The old shell-loop
+    window command re-ran the same relative path from the pane's old cwd, so a
+    delivery pane could sit on a superseded release until hand-respawned
+    (2026-12-14 outer-pane-code RED). The exec chdirs to the copy's release
+    root first, so the pane's cwd names the code it runs."""
+    target = _reload_target(home)
+    now = _own_stamp(home)
+    if now is None or stamp is None or now == stamp:
+        return stamp
+    try:
+        compile(target.read_text(), str(target), "exec")
+    except (OSError, SyntaxError, ValueError):
+        return stamp
+    try:
+        # Started the way the exec starts it — no arguments, stdout a pipe, so
+        # the copy prints one report and exits instead of entering the loop.
+        probe = subprocess.run(
+            [sys.executable, str(target)],
+            capture_output=True, text=True, timeout=60, cwd=str(target.parent.parent),
+            env={**os.environ, "MISHE_TAUFTAUF_HOME": str(home)})
+    except (OSError, subprocess.SubprocessError):
+        return stamp
+    if probe.returncode != 0 or not (probe.stdout.strip() or probe.stderr.strip()):
+        return stamp
+    sys.stdout.flush()
+    try:
+        os.chdir(target.parent.parent)
+    except OSError:
+        return stamp
+    os.execv(sys.executable, [sys.executable, str(target), *sys.argv[1:]])
+    return stamp  # unreachable; execv replaces this process
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home", type=Path, default=DEFAULT_HOME, help="site home (default: env or .mishe-tauftauf)")
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--window", type=float, default=DEFAULT_WINDOW_S, help="window in seconds")
+    parser.add_argument("--fence-spans-json", action="store_true",
+                        help="emit per-fence wake spans as JSON instead of the text report")
+    parser.add_argument("--once", action="store_true",
+                        help="print one report and exit (the default when stdout is not a tty)")
+    args = parser.parse_args(argv)
+    if args.once or args.fence_spans_json or not sys.stdout.isatty():
+        return report(args)
+    stamp = _own_stamp(args.home)
+    while True:
+        stamp = maybe_reexec(args.home, stamp)
+        sys.stdout.write("\x1b[2J\x1b[H" + render(args.home, args.repo, args.window, time.time()) + "\n")
+        sys.stdout.flush()
+        time.sleep(REDRAW_EVERY_S)
 
 
 if __name__ == "__main__":
