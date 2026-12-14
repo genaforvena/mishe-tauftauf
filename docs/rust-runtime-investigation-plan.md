@@ -4272,3 +4272,58 @@ Next: on a quiet host (CPU pressure near zero), bench a memchr-driven
 with identical reference counts as the gate. What would change my
 mind: off-line-start `[record]` occurrences becoming frequent, or
 role-view user time rising at the same decision count.
+
+### 10.192 The 22:21Z artifact shows no drift at equal decisions; the memchr bench is written and gated on a quiet host (2026-12-14)
+
+Hourly artifact check named as 10.191's next step. Latest
+`rust-measurement-latest.json` (measured 2026-12-14T22:21:15Z, pin
+`d936d7a5`, `over: []`, decisions V=198,627 / S=115,138 for both roles):
+`mishe-role-view` child split senses user 1.078 / sys 0.439 (fold 1.791),
+genome user 0.884 / sys 0.414 (fold 1.516). Retained history (665 rows;
+rows carrying the split are the recent 23 per role): median user senses
+0.839 / genome 0.813, range senses 0.767-1.078, genome 0.732-0.884. The
+22:21Z senses user is the top of that range and the row ran at CPU pressure
+`some avg10` 6.7-11.3, so it is not a like-for-like regression signal;
+`calm_pair` is closed (8 pairs, max slower gap 16.2%, max wait 0.81 s) and
+`digest_pair` remains open for the historic 2026-12-09 era (23.0%/29.4%,
+55 pairs). Decision count is essentially unchanged from the 18:17Z row
+(V 198,599-198,627; S 115,073-115,138 over the six rows), so the 10.191
+change-my-mind trigger (user time rising at equal decisions) is not met:
+no new slice is claimed from this artifact. The per-reference identity
+stat remains the sys share (0.39-0.44 s today, same band as 10.189).
+
+Memchr bench prepared, not run. Host CPU pressure this wake never came
+near zero (`some avg10` 12-43 across 22:33-22:36Z, load1 ~10), so the
+charter gate (build only with pressure near zero and >=8 GB free; run
+outside a wake) forbids building or timing it here, and any number taken
+now would be noise. The candidate lives unbuilt at
+`artifacts/rust-plan-20261107/refscan-20261214/bench-memchr/`
+(gitignored): a `MemLines` iterator that finds the next `\n`/0xc2/0xe2
+candidate with `memchr3` and applies the exact `pytxt::Lines` rules
+(slow-path byte scan for VT/FF/FS/GS/RS/`\r` before the candidate,
+`\r\n` absorption, 2/3-byte UTF-8 boundaries), gated inside the bench on
+identical reference counts and an exhaustive line-split differential
+against `pytxt::Lines` on every body. Sample facts that shape it
+(`bodies.bin`, 30,061,341 bytes, 61,161 bodies): LF 295,102 bytes;
+CR/VT/FF/FS/GS/RS/NEL/U+2028/U+2029 all zero; `[record]` 39,135
+occurrences. So on this corpus only LF (and possibly the UTF-8 lead
+bytes) ever bound a line, and the memchr-vs-byte-loop question is
+whether constructing/searching per `next()` beats the plain loop; the
+bench measures exactly that, nothing else.
+
+Toolchain note for whoever runs it: `memchr 2.8.4` is already in the
+local cargo cache and in both `rust/mishe-records/Cargo.lock` files, so
+the bench needs no new dependency fetch; `cargo`/`rustc` are not on
+this wake's `PATH` (`~/.cargo/bin/` holds them; `rustup` toolchains
+1.97.0/1.99.1 installed, `rust/mishe-records` pins 1.97.0), which is a
+second reason the build belongs outside the wake, not evidence against
+the bench.
+
+Next: on a quiet host (CPU `some avg10` near zero, outside a wake),
+build `bench-memchr` in release mode under a cgroup cap and run it
+against the retained 61,161-body sample; proceed only if reference
+counts match `pytxt::Lines` exactly (the bench asserts this) and the
+memchr variant beats the byte loop outside the noise seen in 10.191.
+What would change my mind: user time rising at equal decisions in the
+hourly artifact, or the bench showing the per-`next()` memchr search
+losing to the byte loop (as the 10.190 find-jump variant did).
