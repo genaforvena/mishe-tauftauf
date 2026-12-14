@@ -388,11 +388,14 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest
   one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
   file is opened; a plant with no yield in the window shows the age of its last one ever),
-  and the count of failed user units charged to it by unit prefix from one
+  and the failed user units charged to it by unit prefix from one
   `systemctl --user list-units --state=failed` read, taken once for the whole
-  host (a failed unit naming no registered plant is counted under `unassigned`
-  and rendered as its own footer row, `failed units unassigned to any plant: N`;
-  a systemctl failure reads UNKNOWN, never zero).
+  host. The row is count-first and names the units, `failed units: N: a, b, …`,
+  the first 3 names sorted then `(+k more)` (2026-12-14: a count could not tell
+  one missing producer tree from many faults). A failed unit naming no
+  registered plant is charged under `unassigned` and rendered as its own footer
+  row, `failed units unassigned to any plant: N: a, b, …` (6 names, then
+  `(+k more)`); a systemctl failure reads UNKNOWN, never zero.
   These per-plant findings also ride the `fleet-budget` signal itself: after a clean
   mirror, `checks/fleet-budget.py` runs `fleet_budget.fleet_findings` over every
   registered plant (read-only: wake file names, one `systemctl --user` failed-units
