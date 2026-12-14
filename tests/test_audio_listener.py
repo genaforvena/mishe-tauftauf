@@ -125,6 +125,13 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
     assert al.reading(loud, now) == (
         "GREEN", "coverage 0.994; 0% of the segments transcribed returned text"
         "; text in 0 of 7 loud (RMS>=800) segments")
+    # Very loud is a subset of loud: a sustained >=3400 stretch (2026-12-14 19h, 0/65 in
+    # the hour) must not read as 65 loud segments failing the transcriber.
+    very = dict(loud, loud_1h=72, text_loud_1h=0, very_loud_1h=65, text_very_loud_1h=0)
+    assert al.reading(very, now)[1].endswith(
+        "; text in 0 of 72 loud (RMS>=800) segments, including 0 of 65 very loud (RMS>=3400)")
+    assert al.reading(dict(very, very_loud_1h=0, text_very_loud_1h=0), now)[1].endswith(
+        "; text in 0 of 72 loud (RMS>=800) segments")  # zero very-loud adds nothing
 
 
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):
@@ -281,8 +288,12 @@ def test_status_doc_counts_loud_gate_passed_segments_and_their_text(monkeypatch,
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     monkeypatch.setattr(ah, "rms_of_wav", lambda p: (500.0, 8 * ah.RATE))
     al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (4000.0, 8 * ah.RATE))
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
     doc = al.status_doc(ledger, "LISTENING")
-    assert (doc["passed_1h"], doc["text_1h"], doc["loud_1h"], doc["text_loud_1h"]) == (2, 2, 1, 1)
+    assert (doc["passed_1h"], doc["text_1h"], doc["loud_1h"], doc["text_loud_1h"]) == (3, 3, 2, 2)
+    # The 4000-RMS segment is also very loud; 900 is loud only.
+    assert (doc["very_loud_1h"], doc["text_very_loud_1h"]) == (1, 1)
 
 
 def test_capture_loop_clears_the_gain_when_a_tick_cannot_read_it(monkeypatch, tmp_path):

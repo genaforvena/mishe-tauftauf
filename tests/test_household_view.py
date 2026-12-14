@@ -1045,6 +1045,15 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     os.utime(path, (now - 5, now - 5))
     line = hv.audio_listener_line(now)
     assert "text in 0 of 185 gate-passed segments (0%); text in 0 of 7 loud (RMS>=800) segments" in line
+    # Very-loud subset named when present; absent/zero adds nothing (old status).
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 185, "passed_1h": 185, "text_1h": 0,
+                                "text_share": 0.0, "text_share_passed": 0.0,
+                                "loud_1h": 72, "text_loud_1h": 0,
+                                "very_loud_1h": 65, "text_very_loud_1h": 0}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "text in 0 of 72 loud (RMS>=800) segments, including 0 of 65 very loud (RMS>=3400)" in line
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
                                 "analysed_1h": 514, "passed_1h": 0, "text_1h": 0,
                                 "text_share": 0.0, "text_share_passed": None}))
