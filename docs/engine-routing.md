@@ -17,9 +17,9 @@ its soft deadline) or a first-output cut (no output at the first-output bound) c
 candidate for every role on the first occurrence, because nothing about the role was exercised.
 An exit without a
 yield cools it for every role from the first occurrence. A repeat of either failure doubles
-the wait and cools the candidate for every role, up to four base windows. An `omp` candidate
+the wait and cools the candidate for every role, up to four base windows. An `omp` or `codex` candidate
 waits 120 seconds for the model's first provider event before the run is cut;
-every OMP model gets that same window. A
+every candidate on those engines gets that same window. A
 yield resets the repeat count. It also clears the candidate's cool-off, but only one written
 before that wake started: a wake that overlaps a peer's failure cannot erase the cool-off the
 failure wrote, so a silently failing candidate stays out of rotation for its window even if an

@@ -2127,6 +2127,13 @@ Not yet re-measured: the full CPU sample (the IO PSI was 14.8-16.5 and load1
 12.7 at 09:22Z, above the 10 bar and the load bar). That sample is the next run of
 the rust-measurement duty under a quiet host; the provenance RED is cleared
 independently of it.
+Later guard decisions supersede "the load bar" and "a quiet host" above:
+plan 10.180 (2026-12-14) stopped judging host loadavg by default, because
+`/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
+(`checks/rust-measurement.py`, `host_guard`); the judged facts are the
+slice's own `cpu.pressure full` and host some-PSI. A re-measurement is
+gated by the slice stalling, not by host load.
+
 
 Evidence: `SITE_HOME/components/mishe-records/promotions.jsonl` (latest promote
 event), `SITE_HOME/components/mishe-records/releases/b740485a7.../manifest.json`,
