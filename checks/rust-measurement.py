@@ -622,6 +622,50 @@ def _slice_cpu_pressure_full() -> tuple[bool, float | None]:
                         return True, None
     return True, None
 
+def _slice_pressure_avg10(resource: str, line_prefix: str) -> tuple[bool, float | None]:
+    """(slice_present, avg10) for one line of a plant-slice PSI file.
+
+    Same present/absent/unreadable contract as `_slice_cpu_pressure_full`:
+    FileNotFoundError is (False, None), any other OSError or unparseable
+    content is (True, None).
+    """
+    uid = os.getuid()
+    path = Path(
+        f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
+        f"mishe.slice/mishe-plants.slice/{resource}.pressure")
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return False, None
+    except OSError:
+        return True, None
+    for line in text.splitlines():
+        if line.startswith(line_prefix + " "):
+            for field in line.split()[1:]:
+                if field.startswith("avg10="):
+                    try:
+                        return True, float(field.split("=", 1)[1])
+                    except ValueError:
+                        return True, None
+    return True, None
+
+
+def _slice_memory_pressure_some() -> tuple[bool, float | None]:
+    """(slice_present, some avg10) for this plant slice's memory.pressure."""
+    return _slice_pressure_avg10("memory", "some")
+
+
+def plant_slice_memory_pressure() -> tuple[bool, float | None]:
+    """The plant slice's memory `some` avg10, or absence like `plant_slice_pressure`.
+
+    A present-but-unreadable file collapses to absence for the same CI reason
+    as the CPU reader; inject `slice_memory_pressure` to exercise the skip.
+    """
+    present, some = _slice_memory_pressure_some()
+    if present and some is None:
+        return False, None
+    return present, some
+
 
 def pressure_some_avg10(path: Path) -> float | None:
     """The `some avg10` stall percentage, or None when the PSI file is unreadable."""
@@ -641,7 +685,8 @@ def host_guard(max_load: float | None, min_free_kb: int,
                max_cpu_pressure: float, max_memory_pressure: float,
                max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE,
                max_slice_cpu_full: float = DEFAULT_MAX_SLICE_CPU_FULL,
-               slice_pressure=None
+               slice_pressure=None,
+               slice_memory_pressure=None
                ) -> tuple[str | None, dict]:
     """Return the reason the host is too loaded to measure, and the observed facts.
 
@@ -709,9 +754,23 @@ def host_guard(max_load: float | None, min_free_kb: int,
     if mem_psi is None:
         return "memory pressure unreadable (/proc/pressure/memory)", facts
     facts["memory_pressure_some_avg10"] = mem_psi
-    if mem_psi > max_memory_pressure:
-        return f"memory pressure some avg10 {mem_psi:g} above the {max_memory_pressure:g} bar", facts
-
+    # Judged memory fact is this slice's own stall (2026-12-14: host memory
+    # some avg10 37.6 while mishe-plants.slice read 0.00 and gk.slice stalled
+    # at 28.3 — same attribution as the slice CPU bar and health's dcca9c893).
+    # Present slice: host PSI is recorded, never judged. Absent slice: the
+    # host bar still judges, as before.
+    mem_present, mem_some = (slice_memory_pressure or plant_slice_memory_pressure)()
+    if not mem_present:
+        facts["slice_memory_some_avg10"] = None
+        facts["slice_memory_unavailable_reason"] = "no mishe-plants slice on this host"
+        if mem_psi > max_memory_pressure:
+            return f"memory pressure some avg10 {mem_psi:g} above the {max_memory_pressure:g} bar", facts
+    elif mem_some is None:
+        return "slice memory pressure unreadable (mishe-plants slice memory.pressure)", facts
+    else:
+        facts["slice_memory_some_avg10"] = mem_some
+        if mem_some > max_memory_pressure:
+            return f"slice memory pressure some avg10 {mem_some:g} above the {max_memory_pressure:g} bar", facts
     io_psi = pressure_some_avg10(Path("/proc/pressure/io"))
     if io_psi is None:
         return "io pressure unreadable (/proc/pressure/io)", facts

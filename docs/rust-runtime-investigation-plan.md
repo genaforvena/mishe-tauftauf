@@ -3978,3 +3978,41 @@ calm slower pair over the 20% bar under the current role-view digest
 (reopens a seam), or `verify_ns` above 0.9 s at 99% share (10.175).
 No measured seam clears the bar now: fold ~1.5-1.8 of the 5.0 trigger,
 live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.
+
+### 10.185 The guard judged the neighbour's memory stall; it now judges the slice's own (2026-12-14)
+
+The pin advanced 14:20Z to `2efecf336` (contains the directional fields
+plus health's `dcca9c893`), and the 14:13Z firing under the previous pin
+skipped on host memory pressure (`some avg10` 27.93 against the 10 bar,
+22,355 MB available) — closing 10.184's memory branch as a skip. But
+the attribution is wrong, and this wake measured it directly: at 14:25Z
+host memory PSI read some 37.58 / full 32.60 while `mishe-plants.slice`
+memory.pressure read 0.00/0.00 and its cpu.pressure full 1.37; the
+stalling slice is the neighbour `gk.slice` (some 28.27 / full 28.15).
+`host_guard` already judged the slice for CPU (`cpu.pressure full`) but
+still judged the host for memory — asymmetric, and while the neighbour
+stalls the hourly firing skips forever, so the directional fields never
+reach a published artifact. This is the same attribution health shipped
+in `dcca9c893` for the host-load gates today.
+
+Committed this wake: `host_guard` reads the slice's own
+`memory.pressure some` (bar: the existing `max_memory_pressure` 10) via
+`plant_slice_memory_pressure`, with the same present/absent/unreadable
+contract as the CPU reader. Present slice: host memory PSI is recorded
+in facts, never judged; the 8 GB MemAvailable floor still judges. Absent
+slice (a runner): the host bar still judges, unchanged. Present-but-
+unreadable slice memory skips. Two tests pin it: a neighbour stall at
+host 37.6 with a quiet slice admits and records both facts; own-slice
+stall at 50 skips with the host quiet, and the absent-slice host bar
+still skips. Checks: `tests/test_rust_measurement.py` 76 passed;
+`tools/check_parsing.py` PASS. Live exercise at 14:27Z under the new
+code: skip None, slice memory some 0.00, host memory some 27.61 recorded,
+slice cpu full 2.10, 21,625 MB available.
+
+Next: the next hourly firing under a pin containing this commit either
+runs and publishes GREEN with directional fields (slice memory still
+quiet) or skips on a genuine slice stall — both close this question.
+What would change my mind: slice memory `some` rising over the 10 bar
+alongside the host, or a completed sample under high host memory showing
+a distorted fold. No measured seam clears the bar: fold ~1.5-1.8 CPU-s
+of the 5.0 trigger, live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.

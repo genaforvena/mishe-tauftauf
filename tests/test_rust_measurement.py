@@ -399,6 +399,37 @@ def test_slice_cpu_full_guard_is_unknown_not_green(monkeypatch):
     skip, _ = mod.host_guard(None, 0, 100.0, 100.0, 100.0, max_slice_cpu_full=-1.0)
     assert skip is not None and "slice cpu pressure full" in skip
 
+def test_neighbour_memory_stall_admits_when_slice_is_quiet(monkeypatch):
+    # 2026-12-14: host memory some avg10 37.6 (gk.slice stalled) while
+    # mishe-plants.slice read 0.00; the guard skipped the hourly run forever.
+    # The judged memory fact is the slice's own stall, host PSI is recorded.
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10",
+                        lambda p: 37.6 if "memory" in str(p) else 0.0)
+    skip, facts = mod.host_guard(None, 0, 100.0, 10.0, 100.0,
+                                 slice_pressure=lambda: (True, 0.0),
+                                 slice_memory_pressure=lambda: (True, 0.0))
+    assert skip is None
+    assert facts["memory_pressure_some_avg10"] == 37.6
+    assert facts["slice_memory_some_avg10"] == 0.0
+
+
+def test_own_slice_memory_stall_skips_even_when_host_is_quiet(monkeypatch):
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
+    skip, _ = mod.host_guard(None, 0, 100.0, 10.0, 100.0,
+                             slice_pressure=lambda: (True, 0.0),
+                             slice_memory_pressure=lambda: (True, 50.0))
+    assert skip is not None and "slice memory pressure some" in skip
+    # Absent slice (a runner): the host bar still judges, as before.
+    monkeypatch.setattr(mod, "pressure_some_avg10",
+                        lambda p: 37.6 if "memory" in str(p) else 0.0)
+    skip, facts = mod.host_guard(None, 0, 100.0, 10.0, 100.0,
+                                 slice_pressure=lambda: (False, None),
+                                 slice_memory_pressure=lambda: (False, None))
+    assert skip is not None and "memory pressure some avg10 37.6" in skip
+    assert facts["slice_memory_some_avg10"] is None
+
 
 def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
     # Host loadavg counts tasks outside the 4.5-CPU slice; the default guard
