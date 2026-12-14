@@ -419,3 +419,147 @@ def verdict(result: dict) -> tuple[int, str]:
     if bad:
         return 2, "; ".join(f"{p}: {r}" for p, r in sorted(bad.items()))
     return 0, "mirrored to " + ", ".join(sorted(result))
+
+# --- per-plant fleet findings (charter step 2) ---
+# A failed unit or a silent plant is a finding on the fleet-budget signal itself, not only
+# in the on-demand fleet view: on 2026-12-13 tgft had 12 failed units while its budget block
+# read FRESH and fleet-budget read GREEN. The producer already runs every 5 min and already
+# reads every registered plant's wakes for wake_usage, so the same scan answers this without
+# a second duty. Thresholds mirror the fleet view's own urgent rule (_urgent in
+# tools/fleet_view.py): any failed unit, or no yield in 24 h.
+FLEET_NO_YIELD_S = 86400.0
+
+
+def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
+    """(newest yield stamp in the window or None, error) from wake file names.
+
+    Only the window is scanned for a stamp (a plant encountered in practice yields daily),
+    and an unreadable wakes directory is an error, never a silent plant: a missing
+    directory is UNKNOWN, exactly as the fleet view's yield_rate reads it.
+    """
+    from . import plant_view_boundary
+    newest = None
+    try:
+        with os.scandir(Path(home) / "wakes") as entries:
+            for entry in entries:
+                stamp = plant_view_boundary.yield_stamp(entry.name)
+                if stamp is None or stamp > now + 3600 or stamp < 0:
+                    continue
+                if now - stamp <= window_s and (newest is None or stamp > newest):
+                    newest = stamp
+    except OSError as exc:
+        return None, f"{type(exc).__name__}: {exc}"[:120]
+    return newest, None
+
+
+def _failed_units_by_prefix(plants: dict, *, runner=None) -> tuple[dict, str | None]:
+    """({plant: failed count}, error) from one ``systemctl --user`` read, longest prefix wins.
+
+    Mirrors tools/fleet_view.failed_units (including the unassigned bucket) so the signal
+    and the view cannot disagree about which plant a unit belongs to. A systemctl failure
+    is the error, never a calm zero. ``runner`` is injectable for tests.
+    """
+    import subprocess
+    from . import plant_view_boundary
+    run = runner
+    if run is None:
+        def run(argv, **kw):
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    try:
+        result = run(["systemctl", "--user", "list-units", "--state=failed", "--all",
+                      "--plain", "--no-legend"])
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
+    prefixes = {f"{name}-": name for name in plants}
+    counts = {name: 0 for name in plants}
+    unassigned = []
+    for unit in plant_view_boundary.failed_unit_names(result.stdout):
+        hits = [p for p in prefixes if unit[:len(p)] == p]
+        if hits:
+            counts[prefixes[max(hits, key=len)]] += 1
+        else:
+            unassigned.append(unit)
+    if unassigned:
+        counts["unassigned"] = len(unassigned)
+    return counts, None
+
+
+def _pin_problem(home) -> str | None:
+    """A finding when the pin record and the pointer disagree; None when they agree or neither reads.
+
+    Mirrors tools/fleet_view.pin_rows: ``runtime/current`` is the authority and
+    ``health/runtime-release.json`` its mirror, so a disagreement is shown, never silently
+    resolved. A plant with neither readable is UNKNOWN in the view but is not, by itself, a
+    fleet RED here: pin absence is a per-plant fact the view already names, and the no-yield
+    and failed-unit legs below catch a plant that is actually stalled.
+    """
+    home = Path(home)
+    record = read_json(home / "health" / "runtime-release.json")
+    sha = record.get("sha") if isinstance(record, dict) and isinstance(record.get("sha"), str) else ""
+    link = home / "runtime" / "current"
+    pointed = Path(os.path.realpath(link)).name if link.is_symlink() else ""
+    if sha and pointed and sha != pointed:
+        return f"pin record stale (pointer {pointed[:9]}, record {sha[:9]})"
+    return None
+
+
+def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, runner=None,
+                     homes: dict | None = None) -> list[str]:
+    """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin.
+
+    ``plants`` maps plant name to its site home (or a registry row carrying ``home``);
+    when omitted it is read from the plant registry in ``unit_dir``. Every registered
+    plant is judged, not only the fleet.json mirror list: a plant outside the mirror list
+    can still burn a shared window and stall unnoticed. A plant whose wakes directory is
+    unreadable contributes an UNKNOWN finding (never a silent zero), and a failed
+    systemctl read contributes one UNKNOWN rather than a calm fleet.
+    """
+    if plants is None:
+        plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
+    resolved: dict[str, str] = {}
+    for name, row in (plants or {}).items():
+        home = homes.get(name) if homes else None
+        if not home and isinstance(row, dict):
+            home = row.get("home")
+        if not isinstance(home, str):
+            home = row if isinstance(row, str) else None
+        if home:
+            resolved[name] = home
+    findings: list[str] = []
+    failed, failed_error = _failed_units_by_prefix(resolved, runner=runner)
+    if failed_error:
+        findings.append(f"fleet: UNKNOWN (failed units unreadable: {failed_error})")
+    for name in sorted(resolved):
+        home = resolved[name]
+        if not Path(home).is_dir():
+            findings.append(f"{name}: UNKNOWN (site missing)")
+            continue
+        if not failed_error and failed.get(name, 0):
+            findings.append(f"{name}: {failed[name]} failed unit(s)")
+        newest, error = _newest_yield(home, now)
+        if error:
+            findings.append(f"{name}: UNKNOWN (wakes unreadable: {error})")
+        elif newest is None:
+            findings.append(f"{name}: no yield in 24h")
+        problem = _pin_problem(home)
+        if problem:
+            findings.append(f"{name}: {problem}")
+    if "unassigned" in failed and failed["unassigned"]:
+        findings.append(f"fleet: {failed['unassigned']} failed unit(s) unassigned to any plant")
+    return findings
+
+
+def fleet_verdict(findings: list[str], *, plants_seen: int = 1) -> tuple[int, str]:
+    """(exit code, text) for ``checks/fleet-budget.py``: 0 GREEN, 2 RED, 3 no plants.
+
+    The boundary adapter maps 2 to RED and 3 to UNKNOWN (see the unit's
+    ``--red-codes 2 --unknown-codes 3``), so a finding is RED and an empty plant set is
+    UNKNOWN, never GREEN by absence of evidence.
+    """
+    if plants_seen <= 0:
+        return 3, "fleet UNKNOWN: no plant is bound in the registry"
+    if not findings:
+        return 0, "fleet green: every plant has failed units 0 and a yield in 24h"
+    return 2, "; ".join(findings)

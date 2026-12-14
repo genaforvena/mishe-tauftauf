@@ -409,3 +409,91 @@ def test_wake_usage_unreadable_site_is_an_error_not_idle(tmp_path):
     usage = fleet_budget.wake_usage(1_800_000_000.0, unit_dir=units)
     assert "error" in usage["by_plant"]["gone"]
     assert usage["by_plant"]["gone"]["tokens"] == 0
+
+
+# --- per-plant fleet findings (charter step 2) ---
+
+def _yield_file(home, stamp):
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True, exist_ok=True)
+    (wakes / f"wake-steward-{int(stamp * 1e9)}.yield.json").write_text("{}")
+
+
+def _fake_systemctl(units=""):
+    class R:
+        returncode = 0
+        stdout = units
+        stderr = ""
+    def runner(argv, **kw):
+        return R()
+    return runner
+
+
+def _fleet_home(tmp_path, name, yields=()):
+    home = tmp_path / name / ".mishe-tauftauf"
+    home.mkdir(parents=True)
+    for s in yields:
+        _yield_file(home, s)
+    return home
+
+
+def test_fleet_findings_green_when_every_plant_yielded_and_no_failed_units(tmp_path):
+    now = NOW
+    a = _fleet_home(tmp_path, "a", yields=[now - 60])
+    b = _fleet_home(tmp_path, "b", yields=[now - 3600])
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(a), "b": str(b)}, runner=_fake_systemctl(""))
+    assert findings == []
+    assert fleet_budget.fleet_verdict(findings)[0] == 0
+
+
+def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
+    now = NOW
+    tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])
+    findings = fleet_budget.fleet_findings(
+        now, plants={"tgft": str(tgft)},
+        runner=_fake_systemctl("tgft-producer-x.service loaded failed failed\nother-thing.service loaded failed failed\n"))
+    assert any("tgft: 1 failed" in f for f in findings), findings
+    assert any("unassigned" in f for f in findings), findings
+    assert fleet_budget.fleet_verdict(findings)[0] == 2
+
+
+def test_fleet_findings_no_yield_in_24h_is_red_not_silent(tmp_path):
+    now = NOW
+    stale = _fleet_home(tmp_path, "stale", yields=[now - 90000])
+    findings = fleet_budget.fleet_findings(now, plants={"stale": str(stale)}, runner=_fake_systemctl(""))
+    assert any("stale: no yield in 24h" in f for f in findings), findings
+
+
+def test_fleet_findings_unreadable_wakes_and_systemctl_failure_are_unknown(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    # no wakes/ dir -> scandir error -> UNKNOWN finding, never a calm zero
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert findings == []  # has yields
+    bare = tmp_path / "bare" / ".mishe-tauftauf"
+    bare.mkdir(parents=True)
+    findings = fleet_budget.fleet_findings(now, plants={"bare": str(bare)}, runner=_fake_systemctl(""))
+    assert any("UNKNOWN" in f for f in findings), findings
+    class Bad:
+        returncode = 1
+        stdout = ""
+        stderr = "boom"
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=lambda argv, **kw: Bad())
+    assert any("UNKNOWN" in f for f in findings), findings
+
+
+def test_fleet_findings_stale_pin_record_is_named(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "p", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "aaaaaaaaaaaa0000"}))
+    target = tmp_path / "bbbbbbbbbbbb1111"
+    target.mkdir()
+    (home / "runtime" / "current").symlink_to(target)
+    findings = fleet_budget.fleet_findings(now, plants={"p": str(home)}, runner=_fake_systemctl(""))
+    assert any("pin record stale" in f for f in findings), findings
+
+
+def test_fleet_verdict_empty_registry_is_unknown_not_green():
+    assert fleet_budget.fleet_verdict([], plants_seen=0)[0] == 3

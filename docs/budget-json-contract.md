@@ -393,6 +393,16 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   host (a failed unit naming no registered plant is counted under `unassigned`
   and rendered as its own footer row, `failed units unassigned to any plant: N`;
   a systemctl failure reads UNKNOWN, never zero).
+  These per-plant findings also ride the `fleet-budget` signal itself: after a clean
+  mirror, `checks/fleet-budget.py` runs `fleet_budget.fleet_findings` over every
+  registered plant (read-only: wake file names, one `systemctl --user` failed-units
+  read, and the pin pointer/record pair) and exits 2 — RED on the signal — when a plant
+  has any failed unit, no yield in 24 h, or a stale pin record, and 3 (UNKNOWN) when no
+  plant is bound. An unreadable wakes directory or a failed systemctl read is an UNKNOWN
+  finding, never a calm zero. So a stalled sibling (on 2026-12-13, tgft with 12 failed
+  units under a FRESH budget block) reddens the signal steward subscribes to, not only
+  the on-demand fleet view. The signal's text names each finding
+  (`tgft: 12 failed unit(s); nginx2root: no yield in 24h`).
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
   for length.

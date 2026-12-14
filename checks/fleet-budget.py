@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Producer: mirror the budget view into the sibling plants (src/mishe_tauftauf/fleet_budget.py).
 
-Exit 0 mirrored to every listed sibling, 2 a sibling could not be written, 3 the source
-(engine/budget.json) or the plant registry could not be read.
+Exit 0 mirrored to every listed sibling and no per-plant fleet finding, 2 a sibling could
+not be written or a plant has failed units / no yield in 24 h / a stale pin record, 3 the
+source (engine/budget.json) or the plant registry could not be read. The fleet findings are
+the charter's step-2 fleet signal: they ride this producer's own exit code, so the
+``fleet-budget`` signal goes RED on a stalled sibling instead of only the on-demand view
+showing it. ``--no-findings`` mirrors only (the pre-step-2 behaviour, kept for tests).
 """
 import argparse
 import sys
@@ -12,6 +16,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--home", required=True)
 ap.add_argument("--repo", required=True)
 ap.add_argument("--unit-dir", default=str(Path.home() / ".config" / "systemd" / "user"))
+ap.add_argument("--no-findings", action="store_true", help="mirror only; skip per-plant findings")
 args = ap.parse_args()
 try:
     from mishe_tauftauf import fleet_budget
@@ -25,5 +30,13 @@ except (OSError, ValueError) as exc:
     print(f"fleet-budget: {exc}")
     sys.exit(3)
 code, text = fleet_budget.verdict(result)
+if code == 0 and not args.no_findings:
+    import time
+    from mishe_tauftauf import plant_lock as _pl
+    _n = len(_pl.registry(Path(args.unit_dir)))
+    fcode, ftext = fleet_budget.fleet_verdict(
+        fleet_budget.fleet_findings(time.time(), unit_dir=args.unit_dir), plants_seen=_n)
+    if fcode != 0:
+        code, text = fcode, ftext
 print(text)
 sys.exit(code)
