@@ -1291,7 +1291,13 @@ def exit_line(now=None, paths=None, presence=None):
     if not entries:
         return "UNKNOWN (no exit-node reading yet)"
     bad = [e for e in entries if e["state"] != "GREEN"]
-    states = [f"{e['client'][:24]} {e['state']}" for e in entries]
+    # Non-GREEN first: a narrow pane cuts this row at a whole clause and keeps
+    # the head, so a green client listed first spent the width and the one
+    # client that is not GREEN fell off (live 2026-12-14 23:40Z at 80x24:
+    # "1 of 3 not GREEN: mesh-home GREEN …" with imac-rozalia UNKNOWN gone).
+    # Same reason DEVICE PING lists its problems first. sorted() is stable, so
+    # file order holds inside each group.
+    states = [f"{e['client'][:24]} {e['state']}" for e in sorted(entries, key=lambda e: e["state"] == "GREEN")]
     head = "all GREEN" if not bad else f"{len(bad)} of {len(entries)} not GREEN"
     tail = f"; oldest reading {max(ages):.0f} min ago" if ages else ""
     lines = [f"{head}: " + ", ".join(states) + tail]

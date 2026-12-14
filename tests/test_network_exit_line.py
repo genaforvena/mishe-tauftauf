@@ -152,3 +152,28 @@ def test_per_client_files_each_named(tmp_path):
     line = view.exit_line(now=now, paths=files, presence={})
     assert line.startswith("1 of 3 not GREEN")
     assert "mesh-home GREEN" in line and "note3 GREEN" in line and "imac-rozalia UNKNOWN" in line
+
+
+def test_a_narrow_pane_keeps_the_client_that_is_not_green(tmp_path):
+    """The row's whole point must survive the 80-column cut: which client is not GREEN.
+
+    Live 2026-12-14 23:40Z the pane showed "1 of 3 not GREEN: mesh-home GREEN …"
+    and the UNKNOWN imac-rozalia fell off, because the state list kept file order.
+    """
+    files = []
+    now = 1_000_000.0 + 60
+    for client, state in (("mesh-home", "GREEN"), ("note3", "GREEN")):
+        p = tmp_path / f"egress-{client}.json"
+        p.write_text(json.dumps({"results": [{"client": client, "state": state, "reasons": []}]}),
+                     encoding="utf-8")
+        os.utime(p, (1_000_000.0, 1_000_000.0))
+        files.append(p)
+    files.append(tmp_path / "egress-imac-rozalia.json")  # not written yet: UNKNOWN
+    line = view.exit_line(now=now, paths=files, presence={})
+    assert line.index("imac-rozalia") < line.index("mesh-home"), line
+    short = view._value_first("  EXIT NODE     " + line + "   (read-only, the egress duties' files)", 80)
+    assert len(short) <= 80, short
+    # At 80 columns the head is cut after the first value's unit, so the client
+    # name survives and the state word may not: the name is what identifies it,
+    # and the indented cause line (when the pane shows it) carries the state.
+    assert "imac-rozalia" in short, short

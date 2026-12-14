@@ -175,7 +175,9 @@ also refreshes the cached line; a failed one keeps the older number.
   config and pings each one via eth0, so an endpoint rotation is followed automatically. The
   `network-endpoint` detector (`checks/network-care.py`, subcommand `endpoint`) judges only the
   newest batch: GREEN when it is under 3 h old and every target in it answered, UNKNOWN otherwise.
-- `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age. A
+- `EXIT NODE`: each client's exit-node state from that client's `egress-<client>` duty file with the file's age,
+  the clients that are not GREEN named first (a narrow pane cuts the row at a clause and keeps the head, so a
+  green client listed first would push the one client that is not GREEN off the pane). A
   client that is not GREEN gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
