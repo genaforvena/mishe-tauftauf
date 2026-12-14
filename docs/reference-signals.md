@@ -217,6 +217,12 @@ tripwire records beside `slices` since 2026-12-14 — on 2026-12-14 09:21Z the
 slice alone named only the parent `mishe-plants.slice` while
 `mishe-wake@discover` carried PSI 23–85 inside it); an IO run stays
 unattributed because wake I/O is spread across plants. Health resolves it too.
+When the RED stands because our slice was hot, the line also names its own
+reading and sample (`; our slice mishe-plants.slice <n> at <time>`, the highest
+own-slice reading in the window): the exit only refuses because of it, so a
+line naming just the neighbour would read as "not us" (2026-12-14 20:08Z:
+median 21.65, `gk.slice` 89.51 named, our slice 12.48 two minutes later).
+
 A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own
 slice at or above the limit and no own slice at or above it; a hot sample

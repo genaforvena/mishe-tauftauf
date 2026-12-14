@@ -243,6 +243,22 @@ def test_a_memory_psi_red_without_holders_stays_short():
     assert code == interval.RED and line.endswith("pressure-only)"), line
 
 
+def test_a_memory_median_red_names_our_slice_from_any_sample():
+    # 2026-12-14 20:08Z: the window median REDed and named only gk.slice; the peak
+    # sample carried no own-slice reading, but mishe-plants.slice read 12.48 two
+    # minutes later. The neighbour exit refuses when our slice is hot anywhere, so
+    # the line must show that reading (and its sample), not just the neighbour.
+    sample = rows(mem_avg10=20.0)
+    for row in sample:
+        row["holders"] = ("slices user.slice/user-1000.slice/user@1000.service/gk.slice 89.51, "
+                          "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 0")
+    sample[10]["holders"] = ("slices user.slice/user-1000.slice/user@1000.service/gk.slice 89.51, "
+                             "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 12.48")
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED, line
+    assert "our slice mishe-plants.slice 12.48 at " in line, line
+
+
 def test_an_io_psi_red_does_not_claim_a_cgroup():
     # IO pressure is spread across concurrent wake I/O, not one cgroup's MemoryHigh,
     # so only the memory line attributes.

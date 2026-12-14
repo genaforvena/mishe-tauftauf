@@ -308,11 +308,24 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
                         f"is neighbour-memory-only ({neighbour}; peak {peak['mem_avg10']} "
                         f"at {stamp}, MemAvailable {peak.get('available_kb', 0) / 1048576:.1f} GB); "
                         f"every hot sample attributes the stall outside our slice")
+        # Our slice's own reading anywhere in the window, not only in the peak
+        # sample: 2026-12-14 20:08Z peaked at 86.7 with our slice absent from that
+        # hint while mishe-plants.slice carried 12.48 two minutes later. The exit
+        # needs our slice at or over the limit in ONE hot sample, so naming it
+        # with its sample is what makes the RED's refusal legible.
+        own = [(value, row["at"]) for row in window
+               for path, value in _slice_readings(str(row.get("holders") or "")).items()
+               if OWN_SLICE_MARKER in path and value >= MAX_MEM_AVG10]
+        own_note = ""
+        if own:
+            value, at = max(own)
+            own_note = (f"; our slice mishe-plants.slice {value:g} at "
+                        f"{time.strftime('%H:%M:%SZ', time.gmtime(at))}")
         return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}: memory PSI some "
                      f"avg10 median {median_mem:g} in {WINDOW_S} s (peak {peak['mem_avg10']} at "
                      f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
                      f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only"
-                     f"{_dominant_cgroup(str(peak.get('holders') or ''))})")
+                     f"{_dominant_cgroup(str(peak.get('holders') or ''))}{own_note})")
     for label, key, hit in (("IO", "io_avg10", lambda row: row["io_avg10"] > MAX_IO_AVG10),
                             ("memory", "mem_avg10", lambda row: row["mem_avg10"] >= MAX_MEM_AVG10)):
         run, run_end = _longest_run(window, hit)
