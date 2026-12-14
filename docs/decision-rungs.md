@@ -172,10 +172,13 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Re-measured 2026-12-14 on 475 decided model rows with aged outcomes: the follow-up rate does
-not rise with confidence. The bands are 0.7–0.8: 92 rows, 0.11; 0.8–0.9: 125 rows, 0.14; 0.9–0.95: 85 rows, 0.18; 0.95–1.0: 119 rows,
-0.13; exactly 1.0: 54 rows, 0.15. A five-band chi-square is 1.75 on four degrees of freedom, and the low half (below 0.9) does not differ from
-the high half (0.13 against 0.15).
+The threshold stays at 0.7 and is not calibrated. Re-measured 2026-12-14 18:55Z (script `SITE_HOME/artifacts/band-recompute-20261212.py`,
+artifact `SITE_HOME/artifacts/band-recompute-20261214.txt`, 4,147 ledger rows) on 561 decided model rows with aged outcomes: the follow-up
+rate does not rise with confidence. The bands are 0.7–0.8: 107 rows, 0.11; 0.8–0.9: 140 rows, 0.14; 0.9–0.95: 107 rows, 0.14; 0.95–1.0: 143 rows,
+0.12; exactly 1.0: 64 rows, 0.14. A five-band chi-square is 0.82 on four degrees of freedom (p 0.94), and the low half (below 0.9) does not differ
+from the high half (0.130 against 0.131). The source split over every aged row is System 0 3,066 (331 followed), the model 561 (73) and
+escalations 445 (41).
+
 The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
 same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,671 aged
 ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control — any later
