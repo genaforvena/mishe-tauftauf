@@ -40,6 +40,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 CHECK = REPO / "checks" / "check-scheduler-coverage.py"
@@ -117,6 +118,21 @@ def run_check(home: Path, repo: Path, *extra: str,
     return subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo), *extra],
         capture_output=True, text=True, env=environment)
+
+@pytest.fixture(scope="session")
+def _empty_systemctl(tmp_path_factory):
+    """One fake systemctl answering for an empty plant, shared all session."""
+    return write_fake_systemctl(tmp_path_factory.mktemp("empty-systemctl"), units={})
+
+
+@pytest.fixture(autouse=True)
+def _fake_systemctl_by_default(monkeypatch, _empty_systemctl):
+    """Default the check's systemctl to the empty fake; a test that needs a
+    plant passes its own ``MISHE_CHECK_SYSTEMCTL`` through ``run_check``'s env,
+    which overrides this. Asking the live user manager costs ~5.7 s a run
+    (measured 2026-12-14: ``list-unit-files`` 2.3 s + ``show`` 3.3 s) and no
+    test here asserts on the live plant's units."""
+    monkeypatch.setenv("MISHE_CHECK_SYSTEMCTL", _empty_systemctl)
 
 
 def write_fake_systemctl(tmp_path: Path, units: dict[str, list[str]],
