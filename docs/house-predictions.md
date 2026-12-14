@@ -22,7 +22,9 @@ A net that cannot forecast an hour does not block the two guesses from being sco
 **The log cannot be quietly changed.** `features/predictions.jsonl` is append-only and every line carries
 the hash of the line before it. If a line is edited or removed the chain reads `BROKEN` in the window. A
 forecast is never made from missing data, and an hour that was not measured is `unobserved`, never an error
-of zero. A store whose newest hour is over four hours old makes no forecast and reports UNKNOWN.
+of zero. A store whose newest hour is over four hours old makes no forecast and reports UNKNOWN, with
+the reason naming the newest hour, how many hours behind it is, and that a host outage and a stopped
+features producer both leave the same gap (the duty detail says which hour it saw, not which cause).
 
 **Live and replay stay apart.** The replay walks through stored history using only earlier hours. It gives
 the first scoreboard immediately, but it is retrospective and says nothing about live skill. The live board
