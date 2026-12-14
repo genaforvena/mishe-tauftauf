@@ -15,9 +15,10 @@ The interval is GREEN only when:
     IO PSI some avg10 and memory PSI some avg10 are at or below MAX_IO_AVG10 and
     below MAX_MEM_AVG10 respectively, and no PSI reading stays at its limit for
     more than MAX_PSI_RUN consecutive samples (a spike is not a stretch)
-  * OR the memory RED is neighbour-only: every hot sample's slices hint names
-    a non-own slice at or over the limit and no own slice at or over it (see
-    `_neighbour_only_memory`). IO and headroom REDs never take this exit.
+  * OR a PSI RED is neighbour-only: every hot sample's slice hint (memory
+    `slices`, IO `slices-io`) names a non-own slice at or over the limit and
+    no own slice at or over it (see `_neighbour_only_memory` and
+    `_neighbour_only_io`). Headroom REDs never take this exit.
 
 A missing field (an unreadable /proc reading at sample time) is UNKNOWN, never GREEN.
 A missing or stale file is UNKNOWN: evidence that is not fresh proves nothing.
