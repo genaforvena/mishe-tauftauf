@@ -136,6 +136,12 @@ covers. A newer fault is offered again; an acknowledged incident wait works the
 same way. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
+The `signal-coverage` check also looks for RED readings left unattended for more
+than 15 minutes. It counts a subscriber's wake active at or after the RED's turn;
+when no subscriber is registered, any role's wake counts for this measurement only.
+That does not subscribe the role or route the original signal to it. A RED or UNKNOWN
+from `signal-coverage` itself wakes health.
+
 A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary. The dossier also shows the check's own
 raw output from `signals/NAME.detail`, but only when that file was written for the
