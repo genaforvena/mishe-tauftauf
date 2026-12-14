@@ -330,7 +330,9 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
     waits for the flip's PID to disappear — identity-checked through `cmdline` — before
     restoring; if the flip is still alive at that bound it logs
     `not restoring under a live flip` and leaves the decision to a human. That
-    bound is `WATCHDOG_FLIP_WAIT_TICKS` (900 ticks of a 10 s poll = 9000 s), the
+    bound is `WATCHDOG_FLIP_WAIT_TICKS` (900 ticks at the default 10 s poll =
+    9000 s; `MIGRATION_POLL_SECONDS` overrides the poll and the counters advance
+    by it, so the bounds stay in seconds), the
     sum of the stage bounds below plus restart slack. It was a fixed 600 s and
     expired at 12:25:31Z on 2026-11-17 while the 12:00:40Z run still drained its
     engines: the watchdog then exited and left delta, verify and rename with no
@@ -482,7 +484,8 @@ running as the instrument. All commands `nice -n 19 ionice -c 3`.
     changing anything; `--execute` performs the cutover. Before anything is stopped it
     arms a watchdog transient unit (`mishe-root-migration-watchdog`, 900 s sleep for the
     scoped shape / 3600 s for `--full`, then it waits for the flip process to end, up to
-    `WATCHDOG_FLIP_WAIT_TICKS` = 9000 s, the sum of the stage bounds). Any
+    `WATCHDOG_FLIP_WAIT_TICKS` — 9000 s at the default 10 s poll, the sum of the
+    stage bounds; `MIGRATION_POLL_SECONDS` overrides the poll). Any
     ordinary failure — nonzero delta, NOT-CLEAN, a helper without a full verdict, a stage
     past its bound — is restored by the script's own EXIT trap within seconds: it rolls
     the rename back when the symlink half-happened and restarts the recorded units
