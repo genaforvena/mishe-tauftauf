@@ -240,22 +240,31 @@ def test_unpriced_xai_oauth_provider(tmp_path):
     assert result2["unpriced_requests"] == 0
 
 
-def test_stale_db_mtime(tmp_path):
+def test_fresh_mtime_with_a_frozen_newest_row_is_stale(tmp_path):
+    # A fresh mtime is not fresh content: the refresh rewrites the database even when it
+    # ingests nothing, so after the --no-session cutover a young file held a 54 h old row.
     db = tmp_path / "stats.db"
     create_messages_db(db)
-    insert_row(db, timestamp=NOW, total_tokens=10, input_tokens=10, cost_total=0.01)
+    now_ms = int(time.time() * 1000)
+    insert_row(db, timestamp=now_ms - 54 * 3600 * 1000, total_tokens=10, input_tokens=10, cost_total=0.01)
     home = tmp_path / "home"
     home.mkdir()
-    # set mtime 31 minutes ago -> stale (>1800s, the stats-refresh duty's max_age)
-    old = time.time() - 1860
-    os.utime(db, (old, old))
-    rep = token_usage.report(home, window="all", now_ms=int(time.time() * 1000), db_path=db)
+    os.utime(db, None)  # mtime now: the refresh just ran
+    rep = token_usage.report(home, window="all", now_ms=now_ms, db_path=db)
     assert rep["state"] == "STALE"
-    assert rep["age_seconds"] is not None and rep["age_seconds"] > 1800
-    # fresh
-    os.utime(db, None)
-    rep2 = token_usage.report(home, window="all", now_ms=int(time.time() * 1000), db_path=db)
-    assert rep2["state"] == "FRESH"
+    assert rep["newest_row_age_seconds"] > 53 * 3600
+    # A row inside the TTL is fresh.
+    insert_row(db, timestamp=now_ms - 60_000, total_tokens=10, input_tokens=10, cost_total=0.01)
+    assert token_usage.report(home, window="all", now_ms=now_ms, db_path=db)["state"] == "FRESH"
+
+
+def test_empty_db_is_unknown_not_fresh(tmp_path):
+    db = tmp_path / "stats.db"
+    create_messages_db(db)
+    home = tmp_path / "home"
+    home.mkdir()
+    # No row is nothing measured yet, never a fresh reading.
+    assert token_usage.report(home, window="all", now_ms=NOW, db_path=db)["state"] == "UNKNOWN"
 
 
 def test_missing_db_unknown(tmp_path):

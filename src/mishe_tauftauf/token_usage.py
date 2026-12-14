@@ -22,8 +22,10 @@ WINDOWS = {
     "all": None,
 }
 
-# Matches the stats-refresh duty's max_age (duties.json): the duty refreshes
-# stats.db every 900 s, so a 60 s TTL read STALE for most of every cycle.
+# Matches the stats-refresh duty's max_age (duties.json): the newest ingested row older
+# than this is STALE.  The file mtime is not freshness: the refresh rewrites the database
+# even when it ingests nothing, so after the omp one-shot engine's --no-session cutover a
+# young file held a 54 h old row (checks/stats-refresh.py judges the row for the same reason).
 TTL_MS = 1_800_000
 
 
@@ -111,6 +113,9 @@ def report(home, window="24h", provider=None, model=None, folder=None, now_ms=No
             provider=prov_filter,
             model=model_filter,
             folder=folder_filter,
+            # MAX(timestamp) rides the same aggregate: one GROUP BY pass, 0.34 s on the
+            # 931,969-row live database. No row means nothing measured, never fresh.
+            newest=True,
         )
     except Exception:
         result = {"rows": [], "error": "unreadable", "db_mtime": None, "unpriced_requests": 0}
@@ -123,6 +128,17 @@ def report(home, window="24h", provider=None, model=None, folder=None, now_ms=No
     age_seconds = None
     if db_mtime is not None:
         age_seconds = (now - db_mtime) / 1000.0
+    # The display window may hold no row while the writer is alive (nothing spent in it)
+    # or hold only old rows, so the newest timestamp is its own whole-table aggregate:
+    # the writer's heartbeat, never the file mtime the refresh rewrites every cycle.
+    try:
+        heartbeat = stats_boundary.query(db_path=resolved, group_by=None, newest=True)
+        stamps = [row.get("max_ts") for row in heartbeat.get("rows") or []
+                  if isinstance(row.get("max_ts"), (int, float))]
+    except Exception:
+        stamps = []
+    newest_ms = max(stamps) if stamps else None
+    newest_row_age_seconds = (now - newest_ms) / 1000.0 if newest_ms is not None else None
 
     if error is not None:
         state = "UNKNOWN"
@@ -148,6 +164,7 @@ def report(home, window="24h", provider=None, model=None, folder=None, now_ms=No
             "until_ms": None,
             "db_mtime": db_mtime,
             "age_seconds": age_seconds,
+            "newest_row_age_seconds": newest_row_age_seconds,
             "error": error,
             "totals": totals,
             "by_provider": {},
@@ -266,18 +283,13 @@ def report(home, window="24h", provider=None, model=None, folder=None, now_ms=No
     by_folder = sorted(folder_map.values(), key=lambda x: (-x["tokens"], x["folder"]))
     by_plant = list(by_folder)  # alias
 
-    # Determine state FRESH/STALE/UNKNOWN
-    if db_mtime is None:
+    # Determine state FRESH/STALE/UNKNOWN from the newest row, never the file mtime
+    if newest_row_age_seconds is None:
         state = "UNKNOWN"
+    elif newest_row_age_seconds <= TTL_MS / 1000:
+        state = "FRESH"
     else:
-        age_ms = now - db_mtime
-        if age_ms < 0:
-            # clock skew: treat as fresh if within 5s future
-            state = "FRESH" if age_ms > -5000 else "UNKNOWN"
-        elif age_ms <= TTL_MS:
-            state = "FRESH"
-        else:
-            state = "STALE"
+        state = "STALE"
 
     return {
         "state": state,
@@ -287,6 +299,7 @@ def report(home, window="24h", provider=None, model=None, folder=None, now_ms=No
         "until_ms": None,
         "db_mtime": db_mtime,
         "age_seconds": age_seconds,
+        "newest_row_age_seconds": newest_row_age_seconds,
         "error": None,
         "totals": totals,
         "by_provider": by_provider,
