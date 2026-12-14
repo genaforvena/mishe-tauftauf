@@ -255,6 +255,20 @@ def test_paired_detail_reports_the_gate_cut_beside_the_reading_cut(tmp_path):
     assert "by chosen probability at the 0.7 gate cut 1 of 1 below agree and 0 of 1 at or above" in detail
 
 
+def test_paired_detail_reports_the_scored_outcome_per_band(tmp_path):
+    # Agreement with a mind is not consequence: the same paired rows carry the later
+    # fix-or-revert outcome, and only scored rows may count. ``followed`` is the bad
+    # outcome, so the line reads followed of scored, with the unscored row left out
+    # rather than counted clean.
+    rows = [_escalation(sha="low", confidence=0.2, final_label="ordinary", outcome="followed"),
+            _escalation(sha="high", confidence=0.8, final_label="ordinary", outcome="clean"),
+            _escalation(sha="unscored", confidence=0.9, final_label="ordinary", outcome=None)]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert ("by fix-or-revert outcome on 2 scored paired row(s) (lower is better): at the 0.5 cut "
+            "1 of 1 followed below and 0 of 1 followed at or above") in detail
+
+
 def test_missing_evidence_fails_with_the_sha(tmp_path):
     for field in ("proposed_label", "probabilities"):
         row = _escalation(**{field: None})

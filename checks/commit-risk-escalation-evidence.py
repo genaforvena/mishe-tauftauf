@@ -41,6 +41,10 @@ GATE_CUT = 0.7
 # A paired row's offer came from the text live when the duty classified it, so the
 # two sides are reported apart: pooling them would silently mix two questions.
 CRITERIA_CHANGE = 1797047451.7955167
+# `commit_risk_outcomes.SCORED`: the two measured outcomes the hourly duty joins to
+# a row. ``followed`` means a later fix or revert touched the same paths.
+SCORED = ("clean", "followed")
+FOLLOWED = "followed"
 OK, FAIL, UNKNOWN = 0, 2, 3
 
 
@@ -172,6 +176,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     prob_disagreements: list[float] = []
     proposed_labels: list[str] = []
     final_labels: list[str] = []
+    outcome_bands: list[tuple[float, bool]] = []
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
     # Per offer and offer-text era: [paired, agree]. The by-offer line pools the two
@@ -244,6 +249,14 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 offer_probabilities.setdefault(proposed, []).append(prob)
         else:
             text_sides["new" if at >= CRITERIA_CHANGE else "old"][2] += 1
+        # A paired offer is calibrated against a mind's label; only the later
+        # fix-or-revert outcome says whether that label was right. Joined here on the
+        # same rows, banded by the same confidence, so a gate move can be read against
+        # consequence instead of agreement. ``followed`` means a later commit fixed or
+        # reverted the same paths, so lower is better.
+        outcome = row.get("outcome")
+        if final_label is not None and outcome in SCORED and known:
+            outcome_bands.append((float(confidence), outcome == FOLLOWED))
 
     # "newest" is the last offer, not the last pairing: the wall reads it to decide
     # whether the paired sample has moved since its last measurement, so it must
@@ -321,6 +334,21 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
             if prob_disagreements:
                 detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"
+        if outcome_bands:
+            # Scored rows only: a row whose 72 h window has not closed has no outcome,
+            # so it is left out rather than counted clean. Lower is better here, the
+            # opposite of the agreement bands above, so the counts read followed of
+            # scored, never agree.
+            low = [(value, hit) for value, hit in outcome_bands if value < BAND_CUT]
+            high = [(value, hit) for value, hit in outcome_bands if value >= BAND_CUT]
+            gate = [(value, hit) for value, hit in outcome_bands if value < GATE_CUT]
+            gate_high = [(value, hit) for value, hit in outcome_bands if value >= GATE_CUT]
+            def _followed(rows: list[tuple[float, bool]]) -> str:
+                return f"{sum(hit for _, hit in rows)} of {len(rows)} followed"
+            detail += (f"; by fix-or-revert outcome on {len(outcome_bands)} scored paired row(s) "
+                       f"(lower is better): at the {BAND_CUT:g} cut {_followed(low)} below and "
+                       f"{_followed(high)} at or above; at the {GATE_CUT:g} gate cut "
+                       f"{_followed(gate)} below and {_followed(gate_high)} at or above")
     return OK, (f"{detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 
