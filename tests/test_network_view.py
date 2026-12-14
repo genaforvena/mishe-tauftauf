@@ -2399,6 +2399,24 @@ def test_fit_pane_outage_cut_note_counts_only_down_episodes():
     assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
 
 
+def test_fit_pane_fallback_keeps_the_newest_outage_and_span():
+    # Live 2026-12-14 13:17Z, 80x24: after the outage trim had already halved
+    # the episodes, the fallback middle-drop ate the span line and the newest
+    # DOWN episode, so the pane kept only "OUTAGES (home internet DOWN)" and
+    # "... 4 older outage episodes cut to fit the pane" -- an outage list that
+    # read as empty. Only one DOWN episode and one span may ever exist after
+    # the trim, so they are never the fallback's to spend.
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)"]
+            + ["  NO PROBES 12-13 21:32Z to 12-14 02:17Z (285 min): UNKNOWN, not calm"] * 6
+            + ["  DOWN 12-12 14:26Z to 14:50Z (24 min)",
+               "  (5 DOWN runs totalling 1.9 h; over the last 1440 probes in 3.8 days)"]
+            + ["  WI-FI         8 clients; read 1 s ago", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=12, max_cols=80)
+    assert len(fitted) <= 12, fitted
+    assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
+    assert any(r.startswith("  (5 DOWN runs totalling") for r in fitted), fitted
+
+
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
     # stayed, so a band could look calm simply because its row was dropped.

@@ -4178,6 +4178,26 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
              "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  note: ")))
+    def _outage_reading(i):
+        # The heading, the newest DOWN episode and the span line are what a
+        # reader asks the outage list: the trim above already drops the older
+        # episodes by halves and names them, so the fallback must not then eat
+        # the last reading or its heading. Live 2026-12-14 13:17Z, 80x24: the
+        # span and the newest episode went, and the pane kept only "OUTAGES"
+        # and "... 4 older outage episodes cut" -- an outage list that read as
+        # empty. A heading alone is overhead (see the headings drop above), so
+        # it is spared only while a reading of its section survives.
+        src = groups[i][0]
+        if src.startswith("  ... ") and "older outage episode" in src:
+            return True
+        if src.startswith("  OUTAGES"):
+            return any(g[0].startswith(("  DOWN ", "  NO PROBES", "  ("))
+                       for g in groups[i + 1:])
+        if src.startswith("  ("):
+            return True
+        return (src.startswith("  DOWN ")
+                and not any(g[0].startswith("  DOWN ")
+                            for g in groups[i + 1:]))
     def _wifi_quality_continuation(i):
         # The 5 GHz half of WI-FI QUALITY rides on 16-space continuation rows.
         # Prefix spares ("  WI-FI ") never match them (live 2026-12-14 08:54Z:
@@ -4193,6 +4213,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         i = next((i for i in range(len(groups) - 2, 1, -1)
                   if groups[i][0].strip()
                   and not _fallback_spare(groups[i][0])
+                  and not _outage_reading(i)
                   and not _wifi_quality_continuation(i)),
                  None)
         if i is None:

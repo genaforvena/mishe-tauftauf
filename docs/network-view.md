@@ -713,8 +713,14 @@ also refreshes the cached line; a failed one keeps the older number.
   live (live 2026-12-13 14:28Z at 192 columns).
   What is cut is named in one pane line before the closing note. The WI-FI block (a band whose row was cut would look calm
   only because it was dropped), the EXIT NODE line and the closing note are never cut, and
-  the cut note takes a row of its own first (on 2026-12-12 the insert pushed the closing
-  note off the pane). Before 2026-12-12 the cut kept rows and dropped their continuations,
+  the same holds for the outage list's last reading: the fallback drop after the ranks
+  leaves the OUTAGES heading (while a reading of its section survives), the newest DOWN
+  episode, the span note and the `... N older outage episodes cut` note. Live 2026-12-14
+  13:17Z at 80x24 the trim had already halved the episodes, then the fallback ate the span
+  and the newest episode, so the pane showed only the heading and the cut note -- an
+  outage list that read as empty. The cut note takes a row of its own first (on
+  2026-12-12 the insert pushed the closing note off the pane).
+  Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
   and the note off the pane.
 - The actual pane size is honoured (`shutil.get_terminal_size`, floored at 40 columns and
