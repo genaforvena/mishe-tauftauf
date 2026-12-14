@@ -452,9 +452,21 @@ def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     findings = fleet_budget.fleet_findings(
         now, plants={"tgft": str(tgft)},
         runner=_fake_systemctl("tgft-producer-x.service loaded failed failed\nother-thing.service loaded failed failed\n"))
-    assert any("tgft: 1 failed" in f for f in findings), findings
-    assert any("unassigned" in f for f in findings), findings
+    assert any("tgft: 1 failed" in f and "tgft-producer-x.service" in f for f in findings), findings
+    assert any("unassigned" in f and "other-thing.service" in f for f in findings), findings
     assert fleet_budget.fleet_verdict(findings)[0] == 2
+
+
+def test_fleet_findings_cap_the_failed_unit_names(tmp_path):
+    # 13 failures from one missing tree must not flood the signal line: count first,
+    # first names shown, the rest summarised (+k more).
+    now = NOW
+    tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])
+    units = "".join(f"tgft-producer-{i:02d}.service loaded failed failed\n" for i in range(13))
+    findings = fleet_budget.fleet_findings(now, plants={"tgft": str(tgft)}, runner=_fake_systemctl(units))
+    line = next(f for f in findings if f.startswith("tgft:"))
+    assert "13 failed unit(s)" in line and "(+7 more)" in line, line
+    assert "tgft-producer-00.service" in line and "tgft-producer-12.service" not in line, line
 
 
 def test_fleet_findings_no_yield_in_24h_is_red_not_silent(tmp_path):

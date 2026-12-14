@@ -452,12 +452,17 @@ def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
     return newest, None
 
 
+FAILED_NAMES_SHOWN = 6
+
+
 def _failed_units_by_prefix(plants: dict, *, runner=None) -> tuple[dict, str | None]:
-    """({plant: failed count}, error) from one ``systemctl --user`` read, longest prefix wins.
+    """({plant: [failed unit names]}, error) from one ``systemctl --user`` read, longest prefix wins.
 
     Mirrors tools/fleet_view.failed_units (including the unassigned bucket) so the signal
-    and the view cannot disagree about which plant a unit belongs to. A systemctl failure
-    is the error, never a calm zero. ``runner`` is injectable for tests.
+    and the view cannot disagree about which plant a unit belongs to. Names are kept, not
+    only counts: a count cannot tell 13 failures from one missing producer tree (tgft,
+    2026-12-14) from 13 distinct faults, and the reader then re-runs systemctl to learn it.
+    A systemctl failure is the error, never a calm zero. ``runner`` is injectable for tests.
     """
     import subprocess
     from . import plant_view_boundary
@@ -473,17 +478,25 @@ def _failed_units_by_prefix(plants: dict, *, runner=None) -> tuple[dict, str | N
     if result.returncode != 0:
         return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
     prefixes = {f"{name}-": name for name in plants}
-    counts = {name: 0 for name in plants}
-    unassigned = []
+    names: dict[str, list[str]] = {name: [] for name in plants}
+    unassigned: list[str] = []
     for unit in plant_view_boundary.failed_unit_names(result.stdout):
         hits = [p for p in prefixes if unit[:len(p)] == p]
         if hits:
-            counts[prefixes[max(hits, key=len)]] += 1
+            names[prefixes[max(hits, key=len)]].append(unit)
         else:
             unassigned.append(unit)
     if unassigned:
-        counts["unassigned"] = len(unassigned)
-    return counts, None
+        names["unassigned"] = unassigned
+    return names, None
+
+
+def _failed_text(label: str, units: list[str]) -> str:
+    """`<label>: N failed unit(s): a, b, … (+k more)` — count first, names capped."""
+    shown = ", ".join(sorted(units)[:FAILED_NAMES_SHOWN])
+    rest = len(units) - FAILED_NAMES_SHOWN
+    tail = f" (+{rest} more)" if rest > 0 else ""
+    return f"{label}: {len(units)} failed unit(s): {shown}{tail}"
 
 
 def _pin_problem(home) -> str | None:
@@ -536,8 +549,8 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
         if not Path(home).is_dir():
             findings.append(f"{name}: UNKNOWN (site missing)")
             continue
-        if not failed_error and failed.get(name, 0):
-            findings.append(f"{name}: {failed[name]} failed unit(s)")
+        if not failed_error and failed.get(name):
+            findings.append(_failed_text(name, failed[name]))
         newest, error = _newest_yield(home, now)
         if error:
             findings.append(f"{name}: UNKNOWN (wakes unreadable: {error})")
@@ -546,8 +559,8 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")
-    if "unassigned" in failed and failed["unassigned"]:
-        findings.append(f"fleet: {failed['unassigned']} failed unit(s) unassigned to any plant")
+    if failed.get("unassigned"):
+        findings.append(_failed_text("fleet", failed["unassigned"]) + " unassigned to any plant")
     return findings
 
 
