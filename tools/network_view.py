@@ -4098,7 +4098,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # the whole WI-FI block by rank even though every row was one row after
     # the narrow shortening; at 07:59Z it likewise cut VPN whole, so the
     # narrow window never said whether sing-box/tun0 was running.
-    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ")
+    narrow_spare = ("  SPEED ", "  UPLOAD ", "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING")
     cut = []
     # A heading whose section was cut anyway, and an outage episode's
     # continuation rows, are pure overhead: on 2026-12-13 05:00Z the 80x24 pane
@@ -4126,7 +4126,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # commentary: on 2026-12-13 05:11Z USUAL, SPIKES, SLOW SINCE, WHERE
         # TIME GOES and TUNNEL TRANSFER filled rows while SPEED and UPLOAD
         # were the next thing the backward fallback ate.
-        for prefix in ("  USUAL", "  SPIKES", "  SLOW SINCE", "  WHERE TIME GOES",
+        # HOST BUSY goes with the trend commentary on a narrow pane: live
+        # 2026-12-14 08:54Z it survived at 80x24 while DEVICE PING (whether a
+        # household device answers) and the 5 GHz WI-FI QUALITY continuation
+        # were cut by rank. The web rows it explains already say slow/fast.
+        for prefix in ("  HOST BUSY", "  USUAL", "  SPIKES", "  SLOW SINCE", "  WHERE TIME GOES",
                        "  TUNNEL TRANSFER"):
             while rows_left() > max_rows:
                 src = drop(lambda r, p=prefix: r.startswith(p))
@@ -4154,11 +4158,23 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     def _fallback_spare(r):
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-             "  WI-FI ", "  EXIT NODE", "  VPN ", "  note: ")))
+             "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  note: ")))
+    def _wifi_quality_continuation(i):
+        # The 5 GHz half of WI-FI QUALITY rides on 16-space continuation rows.
+        # Prefix spares ("  WI-FI ") never match them (live 2026-12-14 08:54Z:
+        # the 2.4 GHz row stayed at 80x24 while "5 GHz … much worse than
+        # usual" was cut, so one band looked calm by omission).
+        if not groups[i][0].startswith(" " * 16):
+            return False
+        j = i - 1
+        while j >= 0 and groups[j][0].startswith(" " * 16):
+            j -= 1
+        return j >= 0 and groups[j][0].startswith("  WI-FI QUALITY")
     while rows_left() > max_rows and len(groups) > 4:
         i = next((i for i in range(len(groups) - 2, 1, -1)
                   if groups[i][0].strip()
-                  and not _fallback_spare(groups[i][0])),
+                  and not _fallback_spare(groups[i][0])
+                  and not _wifi_quality_continuation(i)),
                  None)
         if i is None:
             i = next((i for i in range(len(groups) - 2, 1, -1)
@@ -4209,11 +4225,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # near the top -- is dropped even though later groups rank lower.
         def spare(r):
             # The header, the verdict, SPEED/UPLOAD, the Wi-Fi block,
-            # EXIT NODE, VPN and the closing note are the frame's contract;
-            # everything else goes first.
+            # EXIT NODE, VPN, DEVICE PING and the closing note are the
+            # frame's contract; everything else goes first.
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  note: "))
+                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  note: "))
         def _drop_for_note():
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER

@@ -2771,3 +2771,30 @@ def test_narrow_cut_note_is_capped_at_two_rows():
     note = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
     assert 1 <= len(note) <= 2, (note, fitted)
     assert any("and " in r and "more" in r for r in note), note
+
+
+def test_narrow_pane_keeps_device_ping_and_wifi_quality_bands():
+    # Live 2026-12-14 08:54Z at 80x24: DEVICE PING (whether a household device
+    # answers) and the 5 GHz WI-FI QUALITY continuation were cut by rank
+    # while HOST BUSY (diagnostic context for surviving web rows) and the bare
+    # OUTAGES heading stayed. The charter asks who is weak on Wi-Fi; one band
+    # must not look calm because its row was dropped.
+    rows = ["  HOME INTERNET: OK",
+            "  HOST BUSY     CPU waiting 4% of the time (probe 1 min ago)",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  DOWN 12-12 14:26Z to 14:50Z (24 min); router restarted at 14:28Z",
+            "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; read 1 s ago",
+            "                5 GHz 10.0% of attempts failed; much worse than usual",
+            "                radio 59 C; read 1 s ago",
+            "  DEVICE PING   iMac-Rozalia 117 ms burst avg, 0% loss; read 2 min ago",
+            "  VPN           sing-box running, tun0 up on the router; read 1 s ago",
+            "  EXIT NODE     all GREEN"]
+    rows += ["  detail %02d reading filler filler filler" % i for i in range(6)]
+    rows += ["  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=11, max_cols=80)
+    assert len(fitted) <= 11, fitted
+    joined = "\n".join(fitted)
+    assert "DEVICE PING" in joined and "iMac-Rozalia" in joined, fitted
+    assert "5 GHz 10.0% of attempts failed" in joined, fitted
+    assert "HOST BUSY" not in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted
