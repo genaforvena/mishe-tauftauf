@@ -3555,13 +3555,13 @@ def _runtime_stale_resident_code(
     stale: list[str] = []
     unreadable = 0
     checked = 0
-    digests: dict[tuple[str, str], bytes | None] = {}
+    digests: dict[tuple[str, str], str | None] = {}
 
-    def _digest(release_sha: str, rel: str) -> bytes | None:
+    def _digest(release_sha: str, rel: str) -> str | None:
         key = (release_sha, rel)
         if key not in digests:
-            digests[key] = _file_digest(releases_dir / release_sha / rel) \
-                if qdigest_ok(releases_dir / release_sha / rel) else None
+            path = releases_dir / release_sha / rel
+            digests[key] = _file_digest(path) if qdigest_ok(path) else None
         return digests[key]
 
     for pid in sorted(cmdlines):
