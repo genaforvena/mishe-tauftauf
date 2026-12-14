@@ -138,6 +138,30 @@ def test_heartbeat_exit_codes(tmp_path, monkeypatch):
     assert al.main(["heartbeat", "--site", str(site)]) == al.EXIT_UNKNOWN
 
 
+def test_capture_gain_parses_amixer_and_reads_absent_as_none(monkeypatch):
+    """The mic level is kept with its percent and dB; an unreadable card is None, not a guess."""
+    out = ("Simple mixer control 'Mic',0\n"
+           "  Capabilities: cvolume cvolume-joined cswitch cswitch-joined\n"
+           "  Capture channels: Mono\n"
+           "  Limits: Capture 0 - 8191\n"
+           "  Mono: Capture 6552 [80%] [25.58dB] [on]\n")
+    monkeypatch.setattr(al.subprocess, "run",
+                        lambda *a, **k: al.subprocess.CompletedProcess(a, 0, stdout=out, stderr=""))
+    assert al.capture_gain() == {"raw": 6552, "pct": 80, "db": 25.58, "on": True}
+    monkeypatch.setattr(al.subprocess, "run",
+                        lambda *a, **k: al.subprocess.CompletedProcess(a, 1, stdout="", stderr="no card"))
+    assert al.capture_gain() is None
+
+
+def test_status_doc_names_the_capture_gain_beside_the_coverage():
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    ledger.add("analysed", 700.0)
+    assert al.status_doc(ledger, "LISTENING")["capture_gain"] is None
+    ledger.gain = {"raw": 6552, "pct": 80, "db": 25.58, "on": True}
+    assert al.status_doc(ledger, "LISTENING")["capture_gain"]["pct"] == 80
+
+
 def test_hint_row_chains_call_watcher_and_silence_does_not(monkeypatch, tmp_path):
     chained = []
     monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))

@@ -65,6 +65,14 @@ hours. The default device is the stable card name `plughw:CARD=Camera,DEV=0` (th
 camera that is the living-room microphone); a card *number* moves when another sound card
 appears.
 
+The status file also carries `capture_gain` (the mic's mixer level: raw value, percent, dB
+and whether capture is on), and every row written while it is known carries `gain_pct`. The
+energy gate is a fixed RMS 300, so the gain is the scale of every RMS and every drop: the
+nightly floor of the mic moved about 4x across days (p10 1071 on 12-02, 232 on 12-12) and
+nothing recorded whether the mixer level moved with it. With the gain beside the levels, a
+floor change can be attributed to the room, the device or the gain instead of staying UNKNOWN.
+An unreadable card leaves the field null, never an assumed level.
+
 Time when a spoken stop phrase has suspended capture is excluded from that wall time, so a
 stopped listener is never counted as listening. The status file reports the suspended seconds
 separately. For fresh listening status, the household line includes how many minutes a stop held

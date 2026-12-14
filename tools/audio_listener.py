@@ -37,6 +37,7 @@ import collections
 import json
 import os
 import queue
+import re
 import select
 import shutil
 import signal
@@ -72,6 +73,33 @@ GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onn
 GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
 GIGAAM_TIMEOUT_S = 60.0  # covers a cold load on a loaded host
 GIGAAM_RETRY_S = 60.0
+
+MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
+MIC_CONTROL = "Mic"
+
+
+def capture_gain(card: str = MIC_CARD, control: str = MIC_CONTROL) -> dict | None:
+    """The mic's capture level as the mixer reports it, or None when it cannot be read.
+
+    The energy gate is a fixed RMS 300, but the RMS scales with this gain: the
+    nightly floor of the living-room mic moved about 4x across days (p10 1071 on
+    12-02, 232 on 12-12) and nothing recorded whether the mixer level moved with
+    it, so a floor change could not be attributed to the room, the device or the
+    gain. amixer prints one `Mono: Capture 6552 [80%] [25.58dB] [on]` line; the
+    raw value, the percent and the dB are all kept, and a card or control that
+    does not answer is None, never an assumed level.
+    """
+    try:
+        p = subprocess.run(["amixer", "-c", card, "sget", control],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in p.stdout.splitlines():
+        m = re.match(r"\s*Mono: Capture (\d+) \[(\d+)%\] \[([-0-9.]+)dB\] \[(\w+)\]", line)
+        if m:
+            return {"raw": int(m.group(1)), "pct": int(m.group(2)),
+                    "db": float(m.group(3)), "on": m.group(4) == "on"}
+    return None
 
 
 class Worker:
@@ -189,6 +217,7 @@ class Ledger:
         self.restarts = 0
         self.capture_error = None  # arecord's last stderr line, so RESTARTING says why
         self.device = None
+        self.gain = None  # the mic's capture level as last read; every RMS scales with it
         self.started = time.time()
 
     def add(self, kind: str, value: float, extra=None) -> None:
@@ -218,7 +247,8 @@ class Ledger:
             return {"wall": sums["wall"], "captured": sums["captured"], "analysed": sums["analysed"],
                     "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
                     "segments": self.segments, "restarts": self.restarts,
-                    "device": self.device, "capture_error": self.capture_error}
+                    "device": self.device, "capture_error": self.capture_error,
+                    "gain": self.gain}
 
 
 def status_doc(ledger: Ledger, state: str) -> dict:
@@ -244,6 +274,10 @@ def status_doc(ledger: Ledger, state: str) -> dict:
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
         "device": s["device"], "capture_error": s["capture_error"],
+        # The energy gate is a fixed RMS, so the mic's capture level is the scale every
+        # RMS and every drop share. It is recorded beside them so a floor change can be
+        # attributed to the room, the device or the gain instead of staying UNKNOWN.
+        "capture_gain": s["gain"],
     }
 
 
@@ -408,6 +442,10 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         # Host 1-min load at the end of classify: lets the elapsed tail be tied
         # to CPU contention from other minds' wakes (health wall 2026-12-06).
         row["load1"] = round(os.getloadavg()[0], 2)
+        # The level the RMS above was measured at: same field on every row so a day's
+        # floor can be compared to the gain that produced it (see capture_gain).
+        if ledger.gain is not None:
+            row["gain_pct"] = ledger.gain.get("pct")
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, wave.Error) as exc:
         row["status"] = "UNKNOWN"
         row["reason"] = f"{type(exc).__name__}: {str(exc)[:200]}"
@@ -519,6 +557,11 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
                     for item in seg.feed(chunk, time.time()):
                         offer(q, item, ledger)
             if time.monotonic() - last_status >= STATUS_EVERY:
+                # One amixer read per status tick: the level can change under a restore,
+                # and every RMS in the window scales with it, so it is sampled beside them.
+                gain = capture_gain()
+                if gain is not None:
+                    ledger.gain = gain
                 write_status(site, status_doc(ledger, state))
                 last_status = time.monotonic()
     finally:
