@@ -50,6 +50,13 @@ The built-in signals are easy to misread from their names alone:
   or discard its preserved patch before pruning. Only a clean spare set reads "pruned beyond
   keep=8".
   An unreadable disk or size makes it UNKNOWN, never GREEN.
+- `sense.disk.trend` estimates the change in free space from retained disk samples. `drain` is
+  the net rate: positive means free space was consumed, negative means it grew. The `consume`
+  and `reclaim` rates expose the two sides that can cancel in that net; they use the same
+  seven-day anchor when that window is available, and `consume - reclaim` equals `drain`.
+  When no configured slope window fits the retained history, both use the whole retained
+  span. If neither case has two samples over time, the gross rates stay unknown rather than
+  treating an absent leg as zero.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's
