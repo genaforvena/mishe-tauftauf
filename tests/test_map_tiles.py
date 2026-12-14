@@ -3391,3 +3391,71 @@ def test_frame_keeps_bedroom_unavailable_row_above_the_cut():
     assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
     assert any("96% last hour" in l for l in lines), lines
     assert not any(l.startswith("activity age = ") for l in lines), lines
+
+
+def test_frame_keeps_day_prior_clustered_rows_when_room_remains():
+    # Live 2026-12-14 20:44Z: the learned-day-prior line wraps to 4 rows
+    # with both clustered caveats on rows 3-4, and _fit_pane spent the
+    # whole budget on attempt + vantages + night-prior, cutting the line
+    # whole while the cut note named "priors". When room remains after
+    # the validity reserves, keep row 0 (verdict) plus the caveat rows
+    # from the first "clustered by date" row; validity rows still win.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": "rssi UNKNOWN"}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale 81.3h; router-station current 234s")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    d = ("learned day prior (living room): adopted; 12 drive a guess, "
+         "but the margin is not significant once night hours are clustered by date (t -1.62)")
+    model["status"].append(d)
+    model["status"].append("activity age = newest usable 15-min bucket; bar is bucket age, not camera health")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any("hours are clustered by date (t -1.62)" in l for l in lines), lines
+    assert any(l.startswith("learned day prior (living room): adopted") for l in lines), lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any("router-station current 234s" in l for l in lines), lines
+    assert any("pooled median; 91% living room" in l for l in lines), lines
+
+
+def test_frame_day_prior_without_clustered_caveat_is_not_reserved():
+    # No clustered clause: no reserve is taken for the day-prior line, so
+    # it stays in list order and the validity rows above still win. Same
+    # live shape as the clustered test, with the caveat clauses removed.
+    phone = {"age_s": 227000.0, "status": "stale", "collector_t": NOW.timestamp() - 10,
+             "peer_delivery": {"state": "verified", "verdict": "peer-absent",
+             "peer_online": False, "delivery_age_seconds": 500,
+             "spool_overflow": {"dropped_rows": 777032,
+             "collected_epoch_s": 1796826942}},
+             "note3_body_app": {"status": "silent", "app_state_unknown": True,
+             "reason": "Note3 body-app stream silent 59.7 days (light and RSSI)"},
+             "note3_sample_age_s": 46.0}
+    state = _state(FRESH_ILYA)
+    state["rssi"] = {"text": ("rssi (Redmi10): UNKNOWN, redmi10 stale: newest RSSI row is "
+        "249995.4 s old after the 23.7 s phone clock lag (stale > 60 s); "
+        "leave-one-out 0/3, majority 0.33 (all 3 labels -60 dBm, no room spread)")}
+    model = mt.build_model(FLOOR, None, state, None, phone, NOW,
+                           stability=(8, 1115, 2857))
+    model["status"].append("rssi vantages: redmi10 stale 81.3h (60s bound): 0% last hour, 38% fresh, median 8 h; router-station current 234s (330s bound): 96% last hour, 92% fresh (148 no age), median 2 min")
+    model["status"].append("latest bedroom camera attempt 37 s ago: frame marked blind; last usable image 3 h ago")
+    model["status"].append("night prior 21-05Z contains the darkest and quietest hour (living room luma only; 03Z luma 16; quietest 04Z activity 0.002 (pooled median; 91% living room); bedroom 59% lost); window mean luma 37, activity 0.003")
+    model["status"].append("learned day prior (living room): adopted; 15 hours usable, 12 drive a guess (living room by day, competing with the night prior 21-05Z; held-out 593h/38d)")
+    for i in range(10):
+        model["status"].append("derived detail %d %s" % (i, "word " * 20))
+    lines = mt.frame(model, NOW, color=False).splitlines()
+    assert len(lines) <= mt.PANE_ROWS, lines
+    assert any(l.startswith("latest bedroom camera attempt") for l in lines), lines
+    assert any("96% last hour" in l for l in lines), lines
+    assert any("pooled median; 91% living room" in l for l in lines), lines

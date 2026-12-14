@@ -1884,6 +1884,29 @@ def _fit_pane(out, logical):
         shown.extend(rest[night_at:night_at + take_night])
         room -= take_night
         rest = rest[:night_at] + rest[night_at + take_night:]
+    # Reserve the living-room day-prior verdict when it carries an
+    # unconfirmed clustered margin (2026-12-14 20:44Z live: 4 wrapped
+    # rows, both caveats on rows 3-4, budget spent entirely on attempt +
+    # vantages + night-prior, so the line was cut whole while the cut
+    # note named "priors"). The caveat must not displace the validity
+    # rows above: it takes room only after attempt, vantages and the
+    # night reserve, and only when a clustered clause is present.
+    # Keep row 0 (adopted + counts) plus every row from the first row
+    # carrying "clustered by date" on, so a reader sees the verdict and
+    # its caveat, never a bare "(t ...)" tail. Rows between are named
+    # in the cut count.
+    day_at = next((i for i, r in enumerate(rest)
+                   if r.startswith("learned day prior")), None)
+    if day_at is not None and room > 0:
+        block = _block_at(rest, day_at)
+        caveat_at = next((k for k, r in enumerate(block)
+                          if "clustered by date" in r), None)
+        if caveat_at is not None:
+            keep = block[caveat_at:] if caveat_at == 0 else [block[0]] + block[caveat_at:]
+            if len(keep) <= room:
+                shown.extend(keep)
+                room -= len(keep)
+                rest = rest[:day_at] + rest[day_at + len(block):]
     while j < len(rest) and room > 0:
         block = _block_at(rest, j)
         if len(block) > room:

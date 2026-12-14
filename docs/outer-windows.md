@@ -981,6 +981,16 @@ core status to a derived line (named in the cut list above); only the
 window-mean scope tail can still fall to the named cut. It
 stays in the cut list above because that tail is still cuttable.
 
+The living-room day-prior verdict is reserved the same way when it
+carries an unconfirmed clustered margin: after the attempt, vantages and
+night-prior rows, its first wrapped row (adopted + counts) plus every
+row from the first `clustered by date` row on are kept when the room
+remains, so a reader sees the verdict and its caveat together rather
+than a bare tail after the line is cut whole (live 2026-12-14: 4-row
+line, both caveats on rows 3-4, budget spent on the validity rows). The
+reserve never displaces those validity rows; at the live budget it
+takes nothing, and the line stays in the cut list above.
+
 The `phone outages` line says what the seven-day fresh share hides: those rows arrive in
 blocks, not as a steady half-and-half dip. It counts contiguous non-ok collector runs,
 names how many observed spans lasted an hour or more (printed as `observed spans over 1 h`; the threshold is inclusive, so exactly one hour counts),
