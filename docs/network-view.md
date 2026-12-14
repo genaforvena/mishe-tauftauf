@@ -790,9 +790,10 @@ also refreshes the cached line; a failed one keeps the older number.
   capped at two rows narrow (four wide): names fill whole lines and the rest is one `and N
   more`, so a name is never split and the count stays exact. Each name is the row's own
   label, not its first word: a ranked section uses its longest `_CUT_RANK` prefix, any other
-  row its leading run of uppercase words up to the label column (`HOST BUSY`, `SLOW SINCE`,
-  `WHERE TIME GOES`, `NO PROBES`), and only a row with no such label (a continuation) falls
-  back to one word, or two when the first is a number (`5 GHz`). Live 2026-12-14 22:44Z at
+  row its leading run of uppercase words up to the label column or 24 characters
+  (`_LABEL_MAX`; `HOST BUSY`, `SLOW SINCE`, `WHERE TIME GOES`, `NO PROBES`), and only a row
+  with no such label (a continuation) falls back to one word, or two when the first is a
+  number (`5 GHz`). Live 2026-12-14 22:44Z at
   80×24 the note said `HOST`, `SLOW`, `WHERE` and `TUNNEL`, which a reader could not
   attribute; the longer names cost list room (`and 18 more` instead of 13) but the count is
   still exact.
