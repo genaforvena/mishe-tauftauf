@@ -12,10 +12,9 @@ unread messages, due follow-ups, watched signals (named readings a check
 publishes, such as CI status) and changes in the repository since the last
 wake. Start there instead of rebuilding context with commands.
 
-When a role has a work record, the dossier also gives a readable summary of its
-tasks. Each task gets its own line; a waiting task names who can resolve it and
-when it is due. This makes the next action visible without having to interpret a
-data file.
+If the site tracks tasks for a role, its dossier lists them in plain language.
+Each task gets its own line; a waiting task says who can resolve it and when it
+is due. The next action is visible without opening a data file.
 
 First decide what needs attention. An addressed message, a changed signal the
 mind follows, or a due follow-up is a reason to act. A still-open registered
