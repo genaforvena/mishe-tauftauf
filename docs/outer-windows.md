@@ -591,6 +591,13 @@ stamped rooms are listed; a supplied but undated or malformed room stamp
 reads `UNKNOWN` there, and the line carries no `one room only` label);
 without any room stamps the line reads `one room only; see activity below`.
 The shared line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
+A core line follows it when a host reboot explains a longer camera age:
+`host rebooted 10 min ago (02:13Z): longer camera ages include downtime, not only
+camera loss`. It appears only when the host's own uptime (from `/proc/uptime`) is
+shorter than the longest room or frame age on the line above, naming when the host
+came back; an ordinary long-running host adds no row, and an unreadable uptime
+adds nothing rather than guessing. Without it, a long age after the host itself
+was off points at a room's camera for what is really downtime.
 These frame ages are separate from per-room activity freshness and the
 30-minute render staleness above.
 
