@@ -630,7 +630,9 @@ also refreshes the cached line; a failed one keeps the older number.
 - Trends and weekday baselines are UNKNOWN until two days of comparable rows exist.
 - sing-box LOG: the error lines the router's sing-box logged in the last hour, counted from the
   collector's stored lines (`analysis/router-singbox-stream.log`, duty `network-singbox-stream`),
-  with the total stored since the log began, the collector's last successful read and a
+  with the total stored in the retained log (the collector drops lines older than three days,
+  `RETENTION_S`, so the file no longer grows without limit: it held 32.6 MB and 161,912 lines on
+  2026-12-14 and every run read all of it), the collector's last successful read and a
   per-minute spark once 40 minutes of the hour carry lines. When one error kind or one
   destination is at least half the hour's lines it is named after the count
   (`mostly dial timeout (1,144 of 1,327) to 45.15.184.29:443`), so a flood says what it is,

@@ -29,6 +29,7 @@ import network_boundary as nb  # noqa: E402  (stderr_summary helper shared with 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
 STREAM_NAME = "analysis/router-singbox-stream.log"
 STATUS_NAME = "analysis/router-singbox-stream.status.json"
+RETENTION_S = 3 * 86400  # stored lines older than this are dropped: the window reads one hour, 3 days keep a trend
 TIMEOUT_S = 15
 MSK = dt.timezone(dt.timedelta(hours=3))  # logread prints the router's local zone (MSK, UTC+3)
 # logread stamp: "Fri Nov 27 16:22:10 2026 " then the line body.
@@ -79,6 +80,32 @@ def write_status(home, now, ok, error=None, added=0):
     return status
 
 
+def prune(path, now, retention_s=RETENTION_S):
+    """Drop stored lines older than `retention_s`, in place; return how many lines were kept.
+
+    The log is append-only and was never trimmed (161,912 lines, 32.6 MB by 2026-12-14, growing
+    every 2 min), and each run reads the whole file twice (dedupe keys, then the view's hourly
+    count). The stamps are fixed-width UTC, so a line's stamp string compares chronologically and
+    a line whose stamp is missing or unreadable is kept, never silently dropped.
+    """
+    if not path.exists():
+        return 0
+    cutoff = dt.datetime.fromtimestamp(now - retention_s, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    kept = []
+    with path.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            stamp = line[:20]
+            if len(stamp) == 20 and stamp.endswith("Z") and stamp < cutoff:
+                continue
+            kept.append(line if line.endswith("\n") else line + "\n")
+    if len(kept) == sum(1 for _ in path.open(encoding="utf-8", errors="replace")):
+        return len(kept)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("".join(kept), encoding="utf-8")
+    os.replace(tmp, path)
+    return len(kept)
+
+
 def collect(home, now=None):
     """Pull once; append new lines; return the status dict. Never raises for a failed read."""
     now = now if now is not None else time.time()
@@ -108,6 +135,7 @@ def collect(home, now=None):
     if fresh:
         with stream.open("a", encoding="utf-8") as fh:
             fh.write("\n".join(fresh) + "\n")
+    prune(stream, now)
     return write_status(home, stamp, True, added=len(fresh))
 
 

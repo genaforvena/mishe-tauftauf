@@ -17,6 +17,19 @@ class StreamTest(unittest.TestCase):
     def test_unstamped_line_is_skipped(self):
         self.assertIsNone(ns.to_utc_line("garbage"))
 
+    def test_prune_drops_lines_past_retention_and_keeps_unstamped_ones(self):
+        # The log grew unbounded (32.6 MB, 161,912 lines by 2026-12-14) and every run read it
+        # whole. A line past retention goes; a line with no readable stamp is kept, never
+        # silently dropped, and a second prune changes nothing.
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "log"
+            now = dt.datetime(2026, 12, 14, 7, tzinfo=dt.timezone.utc).timestamp()
+            p.write_text("2026-12-10T00:00:00Z old\n2026-12-14T06:59:00Z new\nno stamp\n")
+            self.assertEqual(ns.prune(p, now), 2)
+            self.assertEqual(p.read_text(), "2026-12-14T06:59:00Z new\nno stamp\n")
+            self.assertEqual(ns.prune(p, now), 2)
+
     def test_dedupe_and_failure_status(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

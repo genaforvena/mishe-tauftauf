@@ -2122,7 +2122,7 @@ def test_singbox_line_counts_only_stored_lines_in_the_last_hour(tmp_path):
     status = tmp_path / "status.json"
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
-    assert text.startswith("2 error lines over the last 30 min, 3 stored since the log began")
+    assert text.startswith("2 error lines over the last 30 min, 3 stored in the retained log")
     assert "collector last read 1 min ago" in text
     assert "STALE" not in text
 
@@ -2205,7 +2205,7 @@ def test_singbox_line_names_no_destination_when_the_flood_is_spread_out(tmp_path
     status = tmp_path / "status.json"
     status.write_text(json.dumps({"ok": True, "last_success": stamp(now - 60)}))
     text = view.singbox_line(now=now, path=log, status_path=status)
-    after_log = text.split("stored since the log began")[1]
+    after_log = text.split("stored in the retained log")[1]
     assert "mostly" not in after_log and " to " not in after_log
 
 

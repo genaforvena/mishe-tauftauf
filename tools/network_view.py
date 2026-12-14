@@ -3519,7 +3519,7 @@ def singbox_line(now=None, path=None, status_path=None):
         kind = "1 error line"
     else:
         kind = f"{hour} error lines"
-    line = f"{kind}{span_txt}, {total} stored since the log began; {age_txt}{stale}"
+    line = f"{kind}{span_txt}, {total} stored in the retained log; {age_txt}{stale}"
     if hour:
         top_kind, top_n = max(kinds.items(), key=lambda kv: kv[1])
         if top_n >= hour * SINGBOX_DOMINANT:
