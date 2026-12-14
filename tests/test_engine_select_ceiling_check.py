@@ -92,3 +92,17 @@ def test_missing_ledger_is_unknown(tmp_path):
     (home / "engine" / "routing-ledger.jsonl").unlink()
     code, line = check.evaluate(home, SOFT)
     assert code == 3 and "ledger unreadable" in line
+
+
+def test_check_formula_agrees_with_the_router_that_writes_the_stamp(tmp_path):
+    """The check re-derives ``_admit``'s stamp; if the router changes, this fails before a
+    live select is misjudged. The router formula is read from the actual _admit write."""
+    from mishe_tauftauf import engine_router as router
+    (tmp_path / "engine").mkdir(parents=True)
+    (tmp_path / "engine" / "routes.json").write_text(json.dumps(
+        {"version": 1, "hard_timeout_s": 4200, "roles": {"novice": [dict(NOVICE_CAND, free=True)]}}))
+    router._admit(tmp_path, "novice", [dict(NOVICE_CAND, free=True)], status=None, now_ms=1797000000000.0,
+                  exclude=frozenset(), horizon_s=4200, soft_s=SOFT, event={"wake": "w", "tried": []})
+    row = json.loads((tmp_path / "engine" / router.LEDGER).read_text().splitlines()[-1])
+    assert row["event"] == "select"
+    assert row["ceiling_s"] == check.expected_stamp(NOVICE_CAND, 4200, SOFT)
