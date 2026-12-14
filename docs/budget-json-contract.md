@@ -399,10 +399,14 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   read, and the pin pointer/record pair) and exits 2 — RED on the signal — when a plant
   has any failed unit, no yield in 24 h, or a stale pin record, and 3 (UNKNOWN) when no
   plant is bound. An unreadable wakes directory or a failed systemctl read is an UNKNOWN
-  finding, never a calm zero. So a stalled sibling (on 2026-12-13, tgft with 12 failed
-  units under a FRESH budget block) reddens the signal steward subscribes to, not only
-  the on-demand fleet view. The signal's text names each finding
-  (`tgft: 12 failed unit(s); nginx2root: no yield in 24h`).
+  finding, never a calm zero. A failed-unit count that names no registered plant is
+  reported as `fleet: N failed unit(s) unassigned to any plant`, still RED, so a broken
+  unit cannot hide by having no plant prefix. When the findings are clean the exit stays 0
+  and the text reads `fleet green: every plant has failed units 0 and a yield in 24h`; a
+  mirror that already failed keeps its own exit and text and the findings are not read.
+  So a stalled sibling (on 2026-12-13, tgft with 12 failed units under a FRESH budget
+  block) reddens the signal steward subscribes to, not only the on-demand fleet view. The
+  signal's text names each finding (`tgft: 12 failed unit(s); nginx2root: no yield in 24h`).
   A block with a RED finding is kept when the window is full and a calm block is the one
   named as omitted: on 2026-12-13 tgft had 12 failed units while its block was the one cut
   for length.
