@@ -1395,6 +1395,13 @@ compare a Rust one-pass reader design (frame parse + verify dispatch +
 projection) against this 2.73 CPU-s baseline when the guard allows a
 cgroup-capped build outside the checkout.
 
+Later guard decisions supersede "still gated by host load" above: plan
+10.180 (2026-12-14) stopped judging host loadavg by default, because
+`/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
+(`checks/rust-measurement.py`, `host_guard`); the judged facts are the
+slice's own `cpu.pressure full` and host some-PSI. §10.109 built the
+prototype anyway.
+
 
 ### 10.109 The Rust one-pass reader prototype matches Python's view digest at ~2.3x less CPU (2026-12-09)
 
