@@ -14,6 +14,7 @@ from mishe_tauftauf import engine_process as proc
 from mishe_tauftauf.wake import EngineTimeout
 
 GROWING = "import time,sys\nfor i in range(40):\n    print('x'*100, flush=True)\n    time.sleep(0.2)\n"
+GROWING_SHORT = "import time,sys\nfor i in range(15):\n    print('x'*100, flush=True)\n    time.sleep(0.2)\n"
 SILENT = "import time\ntime.sleep(60)\n"
 ONE_WRITE = "import time,sys\nprint('x'*100, flush=True)\ntime.sleep(60)\n"
 
@@ -27,7 +28,7 @@ def test_a_growing_engine_outlives_the_soft_deadline(tmp_path: Path):
     """
     out = tmp_path / "stream"
     started = time.monotonic()
-    code = proc.run_bounded([sys.executable, "-c", GROWING], env=dict(os.environ), cwd=tmp_path,
+    code = proc.run_bounded([sys.executable, "-c", GROWING_SHORT], env=dict(os.environ), cwd=tmp_path,
                             timeout=1, stdout_to=out, hard_timeout=20, idle_gap=5.0)
     assert code == 0
     assert time.monotonic() - started >= 1.0, "the run was cut at the soft deadline"

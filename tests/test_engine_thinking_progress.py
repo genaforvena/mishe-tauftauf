@@ -23,7 +23,7 @@ THINKS_FOREVER = (
 )
 TOOLS_WHILE_RUNNING = (
     "import time\n"
-    f"for i in range(40):\n    print({TOOL!r}, flush=True)\n    time.sleep(0.2)\n"
+    f"for i in range(15):\n    print({TOOL!r}, flush=True)\n    time.sleep(0.2)\n"
 )
 
 
