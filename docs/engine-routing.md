@@ -92,7 +92,12 @@ M mismatched`, judged against current routes), so a stale sole row or an older w
 is visible beside the newest-row verdict. An era select whose candidate has since left
 `routes.json` cannot be judged, so the UNKNOWN line counts it (`; N select(s) in the era
 name a candidate no longer in `routes.json`, unjudged`) instead of claiming the case never
-occurred; the verdict stays UNKNOWN either way. Measured 2026-12-13
+occurred; the verdict stays UNKNOWN either way. A retired candidate is never selected
+again (below), so an era select naming one judges only pre-retirement bytes: it is
+skipped from the newest verdict and the era mismatch count, but counted and, when it is
+the newest discriminating row, named (`; N discriminating select(s) in era name a retired
+candidate, unjudged`), so a retired-only era reads UNKNOWN, never GREEN. A missing or
+malformed `retired` list in `routes.json` is UNKNOWN, as in route-burn. Measured 2026-12-13
 expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials
 are wakes genuinely still running; no recorded attempt exceeded its
 ceiling + 120 s (0 of 8423).
