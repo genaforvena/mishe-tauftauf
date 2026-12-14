@@ -216,7 +216,12 @@ sample the holder list is empty and no process scan runs.
 
 When memory PSI trips, the sample also names the top six cgroup slices by
 their own `memory.pressure` `some avg10` (`slices <path> <value>, ...`), read
-from `/sys/fs/cgroup` (the duty passes `--cgroup-root`).  The host aggregate
+from `/sys/fs/cgroup` (the duty passes `--cgroup-root`). The printed verdict
+line names the owner at once: when a slice is at or above the 10 threshold it
+appends `; slice <leaf> memPSI <value>` for the deepest slice carrying the
+top reading (parent and child inherit one stall, so the deepest near-top
+slice names it; added 2026-12-14 after the host read 78.69 while
+`mishe-plants.slice` read 0 and the line named no owner). The host aggregate
 alone cannot say whether our plant or a neighbour caused the stall: on
 2026-12-12 the host read 30-90 while `mishe-plants.slice` read 0 and another
 plant's `gk-plants.slice`, capped at 3 GB, read 50 under its own `MemoryHigh`.
