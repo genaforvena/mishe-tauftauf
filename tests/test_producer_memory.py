@@ -122,3 +122,28 @@ def test_the_floor_is_held_through_the_tail_after_the_check(home, monkeypatch):
     assert fake.high() == str(units.PRODUCER_MEMORY_HIGH_BYTES)
     record = json.loads((home / "signals" / "readings.memory.json").read_text())
     assert record["guard"]["repaired"] + record["guard"]["reverts"] >= 1
+
+
+def test_the_floor_is_held_through_the_after_tail(home, monkeypatch):
+    """A reload during the post-run arm tail must still be repaired (2026-12-14 17:46Z).
+
+    The check printed ``done`` at 17:46:03Z but the unit lived until 17:46:17Z in
+    ``armmod.arm`` outside the guard; three delivery reloads rewrote 1G and
+    ``wake-memory-floor`` went RED. ``after`` runs inside ``_floor_held``.
+    """
+    import time as _time
+    fake = FakeCgroup(home, memory_high="1073741824")
+    fake_unit(monkeypatch, "mishe-producer-readings.service", fake)
+    monkeypatch.setattr(producers.wake_memory, "FLOOR_POLL_SECONDS", 0.05)
+
+    def reload_during_arm():
+        (fake.dir / "memory.high").write_text("1073741824", encoding="utf-8")
+        deadline = _time.monotonic() + 6
+        while _time.monotonic() < deadline and fake.high() != str(units.PRODUCER_MEMORY_HIGH_BYTES):
+            _time.sleep(0.05)
+
+    assert producers.run(home, "readings", [PY, "-c", "pass"], now=NOW, timeout=10,
+                         after=reload_during_arm) == 0
+    assert fake.high() == str(units.PRODUCER_MEMORY_HIGH_BYTES)
+    record = json.loads((home / "signals" / "readings.memory.json").read_text())
+    assert record["guard"]["repaired"] + record["guard"]["reverts"] >= 1

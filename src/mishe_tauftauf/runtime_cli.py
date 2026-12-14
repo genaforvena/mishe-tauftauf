@@ -420,11 +420,14 @@ def run(args) -> int:
             import faulthandler
             import signal as _signal
             faulthandler.register(_signal.SIGTERM, file=sys.stderr, all_threads=True, chain=True)
+            # Arm inside the producer's floor guard (``after``): the arm tail can wait on locks
+            # while the unit is still live, and a delivery reload there left it at 1G unguarded
+            # (2026-12-14 17:46Z inotify-headroom RED).
             code = producers.run(home, args.name, command, now=now, timeout=args.timeout,
                                 red_codes=tuple(int(c) for c in args.red_codes.split(",") if c != "none"),
                                 unknown_codes=tuple(int(c) for c in args.unknown_codes.split(",") if c != "none"),
-                                green_codes=tuple(int(c) for c in args.green_codes.split(",") if c != "none"))
-            armmod.arm(home, scheduler=scheduler(home))
+                                green_codes=tuple(int(c) for c in args.green_codes.split(",") if c != "none"),
+                                after=lambda: armmod.arm(home, scheduler=scheduler(home)))
             return code
         elif args.signal_command == "retire":
             subscribers = signal_store.retire(home, args.name, now=now, reason=args.reason)
@@ -463,11 +466,11 @@ def run(args) -> int:
     if args.command == "produce":
         from . import producers
         try:
-            print(producers.produce(home, args.name, now=now))
+            print(producers.produce(home, args.name, now=now,
+                                    after=lambda: armmod.arm(home, scheduler=scheduler(home))))
         except producers.ObservationFailed as exc:
             print(f"mishe: {args.name}: observation failed: {exc}", file=sys.stderr)
             return 2
-        armmod.arm(home, scheduler=scheduler(home))
         return 0
     if args.command == "inbox":
         owed.touch_inbox(home, args.role)

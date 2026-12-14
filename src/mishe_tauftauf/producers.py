@@ -121,15 +121,22 @@ def _floor_held(home, name: str):
 
 
 def run(home, name: str, command: list, *, now: float, timeout: float, red_codes=(2,), unknown_codes=(),
-        green_codes=()) -> int:
+        green_codes=(), after=None) -> int:
     # The "ran" line is printed before the tail (heartbeat, detail write, observation, guard stop, exit).
     # Under load that tail took 12-43 s on producers whose check took 3-43 s, and systemd's start timeout
     # then killed a run that had already reported exit=0. This line times the whole call so the tail is measured.
+    # ``after`` runs inside the floor guard: the caller's post-run arm (next-due timer) can wait on
+    # locks for tens of seconds, and a delivery reload in that window rewrote 1G onto the still-live
+    # unit with nobody to repair it (2026-12-14 17:46Z: inotify-headroom sat at 1G through three
+    # reloads in its 14 s arm tail and tripped wake-memory-floor).
     clock = time.monotonic()
     try:
         with _floor_held(home, name):
-            return _run(home, name, command, now=now, timeout=timeout,
+            code = _run(home, name, command, now=now, timeout=timeout,
                         red_codes=red_codes, unknown_codes=unknown_codes, green_codes=green_codes)
+            if after is not None:
+                after()
+            return code
     finally:
         print(f"mishe: {name}: done total={time.monotonic() - clock:.1f}s at={_utc(time.time())}", file=sys.stderr)
 
@@ -508,29 +515,27 @@ BUILTIN = {"disk-budget": disk_budget, "dispatch": dispatch, "blocked-starts": b
            "memory-samples": memory_samples, "footprint": footprint, "repo-change": repo_change}
 
 
-def produce(home, name: str, *, now: float, **kw) -> str | None:
+def produce(home, name: str, *, now: float, after=None, **kw) -> str | None:
     """Run one builtin and store its reading; return the value.
 
     A builtin may return ``(value, reason)`` so that a not-OK reading carries its cause: the signal
-    stores it, the dossier prints it, and a resolver woken by the edge reads why without re-deriving it.
+    stores it, the dossier prints it, and a resolver woken by the edge reads why without re-deriving
+    it.
 
     Builtins run in this process under the same protected host drop-in as declared producers, so
     restore the floor and keep it applied while the builtin works, exactly as :func:`run` does for a
     bounded command. Without it a builtin that outlives the detector's persist window sits at the
-    drop-in's 1G and trips `wake-memory-floor` (2026-11-18, delivery-requests).
+    drop-in's 1G and trips `wake-memory-floor` (2026-11-18, delivery-requests). The guard is held
+    through the signal write and the caller's ``after`` (post-run arm) for the same reload reason
+    as :func:`run` (2026-12-14 17:46Z).
     """
-    floor = _restore_memory_floor(home, name)
-    guard = (wake_memory.MemoryFloorGuard(floor["unit"]).start()
-             if floor.get("unit") else None)
-    try:
+    with _floor_held(home, name):
         result = BUILTIN[name](home, now=now, **kw)
-    finally:
-        if guard is not None:
-            guard.stop()
-            wake_memory.record_guard(Path(home) / "signals" / f"{name}.memory.json", guard)
-    value, reason = result if isinstance(result, tuple) else (result, "")
-    if value is not None:
-        signal_store.observe(home, name, value, now=now, source=f"builtin:{name}", reason=reason)
+        value, reason = result if isinstance(result, tuple) else (result, "")
+        if value is not None:
+            signal_store.observe(home, name, value, now=now, source=f"builtin:{name}", reason=reason)
+        if after is not None:
+            after()
     return value
 
 
