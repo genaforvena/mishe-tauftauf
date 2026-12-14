@@ -21,7 +21,12 @@ from . import recovery_io as recovery
 # gets 2 of every 5 starts rejected, and each rejection leaves the guard row older than the window.
 # 180s tolerates one slightly late tick (120s cadence + slack) and no more. Widened from 90s only
 # as far as the 120s cadence needs; genome's review of b7f740c8 asked for 180, not 240.
-GUARD_MAX_AGE = 180
+# 300s (raised 2026-12-14): 180 turned one skipped tick into a cascade. After a silent crash at
+# 20:42:44Z the guard aged past 180s and the next healthy tick refused its own just-written guard,
+# reading UNKNOWN; 831 of 871 UNKNOWN rows are that one-tick episode. One missed tick plus the
+# next tick's own latency must stay inside the window, so 2*120 + slack. A guard older than that
+# still fails closed, and the failed-unit signal covers a producer that stops running.
+GUARD_MAX_AGE = 300
 
 
 def decide(previous, observation, *, now, stable_seconds=120, max_gap=20, anon_reading=False):
