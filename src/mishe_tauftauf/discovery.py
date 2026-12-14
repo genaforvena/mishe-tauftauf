@@ -2735,6 +2735,15 @@ and the signs of all of them are published, so a reader can see the
 disagreement instead of inheriting one window's number.
 """
 
+_DISK_TREND_LEGS_WINDOW_DAYS = 7
+"""The window the gross consume/reclaim legs are measured over.
+
+The net figure hides traffic that cancels: consumption and reclaim can each be
+several times the net, and the sign of the net is decided by when the last
+cleanup ran. The legs are published beside the net over this one window so a
+reader sees whether space was reclaimed or taken.
+"""
+
 _DISK_TREND_RECENT_WINDOWS_HOURS = (2, 6)
 
 RESET_STASH_WINDOW_SECONDS = 2
@@ -3337,7 +3346,11 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
     minimum below the near threshold) still carries the verdict on its own.
     The drain figure itself is a measurement over a named window and stays
     published, because a measured rate does not become untrue when another
-    window disagrees with it.
+    window disagrees with it. The net figure still hides its own traffic, so
+    the gross legs (``consume=``/``reclaim=``) are published beside it over
+    ``_DISK_TREND_LEGS_WINDOW_DAYS``: their difference is the net rate, and a
+    reader can see that a small or negative net is cancelled traffic rather
+    than a quiet disk.
     """
     current = datetime.now(timezone.utc) if now is None else now
     if now is not None and now.tzinfo is None:
@@ -3366,6 +3379,7 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
     # sample at or before its own cut-off as its anchor, so the windows share
     # the corpus and differ only in how far back they look.
     slopes: list[tuple[str, float]] = []
+    legs_anchor: datetime | None = None
     for window in _DISK_TREND_SLOPE_WINDOWS_DAYS:
         older = [r for r in rows if r[0] <= current - timedelta(days=window)]
         if not older:
@@ -3375,6 +3389,8 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
         if days <= 0:
             continue
         slopes.append((f"{window}d", (anchor_bytes - rows[-1][1]) / days))
+        if window == _DISK_TREND_LEGS_WINDOW_DAYS:
+            legs_anchor = anchor_at
     if not slopes:
         # The corpus is shorter than the shortest window: the whole retained
         # span is the only window there is, and it is named by its own span
@@ -3383,11 +3399,22 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
         days = (rows[-1][0] - oldest_at).total_seconds() / 86400.0
         if days > 0:
             slopes.append((f"span{days:.1f}d", (oldest_bytes - rows[-1][1]) / days))
+            legs_anchor = oldest_at
     drain_window, drain = slopes[-1] if slopes else ("unknown", 0.0)
     for label, value in slopes:
         if label == "7d":
             drain_window, drain = label, value
             break
+
+    consumed: float | None = None
+    reclaimed: float | None = None
+    if legs_anchor is not None:
+        segment = [r for r in rows if r[0] >= legs_anchor]
+        days = (segment[-1][0] - segment[0][0]).total_seconds() / 86400.0
+        if days > 0 and len(segment) >= 2:
+            deltas = [later - earlier for (_, earlier), (_, later) in zip(segment, segment[1:])]
+            consumed = -sum(d for d in deltas if d < 0) / days
+            reclaimed = sum(d for d in deltas if d > 0) / days
 
     def _sign(value: float) -> str:
         if value > 0:
@@ -3437,6 +3464,8 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
     parts = [f"min24={min24 / 2**30:.1f}GiB"]
     if slopes:
         parts.append(f"drain={drain / 2**30:.1f}GiB/day({drain_window})")
+        if consumed is not None and reclaimed is not None:
+            parts.append(f"consume={consumed / 2**30:.1f} reclaim={reclaimed / 2**30:.1f}GiB/day")
         parts.append("slopes=" + " ".join(f"{label}:{sign}" for label, sign in signs))
     else:
         parts.append("drain=unknown")
@@ -3453,6 +3482,8 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
     return {"id": "sense.disk.trend", "state": state, "sample": sample,
             "min24_bytes": min24, "drain_per_day": round(drain, 1),
             "drain_window": drain_window,
+            "consume_per_day": None if consumed is None else round(consumed, 1),
+            "reclaim_per_day": None if reclaimed is None else round(reclaimed, 1),
             "slope_windows": {label: round(value / 2**30, 2) for label, value in slopes},
             "projection_robust": projection_robust,
             "days_to_floor": (None if days_to_floor is None or not projection_robust

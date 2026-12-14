@@ -127,3 +127,37 @@ def test_disk_trend_withholds_a_countdown_while_the_last_two_hours_gain_space(tm
     assert result["recent_delta_gib"]["2h"] > 0
     assert result["drain_per_day"] > 0
     assert "trailing-24h minimum" in result["sample"]
+
+
+def test_disk_trend_publishes_gross_legs_beside_the_net_rate(tmp_path):
+    """A sawtooth corpus -- steady consumption with one large reclaim -- has a
+    small net rate that hides the traffic behind it. The legs are published
+    over the same window, so a reader can see that space was reclaimed rather
+    than taken as evidence the disk is quiet."""
+    home = tmp_path / "site"
+    home.mkdir()
+    now = datetime(2026, 10, 20, 12, 0, 0, tzinfo=timezone.utc)
+
+    def free_at(age_days: float) -> float:
+        # 30 GiB/day consumed for 7 days; at age 3 days a 90 GiB reclaim.
+        level = 300 - 30 * (7 - age_days) if age_days <= 7 else 300
+        if age_days <= 3:
+            level += 90
+        return level
+
+    _corpus(home, now, free_at)
+
+    result = discovery._disk_trend(home, now=now)
+
+    net = result["drain_per_day"]
+    consume = result["consume_per_day"]
+    reclaim = result["reclaim_per_day"]
+    assert consume is not None and reclaim is not None
+    # The legs are gross: the net is their difference, and each leg is the
+    # larger magnitude on one side of it. A reader of the net alone cannot
+    # tell a quiet disk from one whose traffic cancels.
+    assert abs((consume - reclaim) - net) < 1
+    assert consume > 0 and reclaim > 0
+    assert "consume=" in result["sample"]
+    assert "reclaim=" in result["sample"]
+    assert f"consume={consume / 2**30:.1f}" in result["sample"]
