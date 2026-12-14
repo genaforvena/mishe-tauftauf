@@ -281,14 +281,15 @@ explained, after the fact, because the journal line rotates away. On a quiet
 sample the holder list is empty and no process scan runs.
 
 When a PSI trip happens (memory at or above 10, or IO above 15), the sample
-also names every cgroup slice by its own `memory.pressure` `some avg10`
+also names up to 64 cgroup slices, hottest first, by their own
+`memory.pressure` `some avg10`
 (`slices <path> <value>, ...`), read from `/sys/fs/cgroup` (the duty passes
 `--cgroup-root`), and on an IO trip every slice's own `io.pressure`
-(`slices-io`; the interval note above says how it is used). All slices are
-listed, not a top few: the interval gate can only excuse a trip when every hot
-sample proves the stall outside our slice, and a truncated list that omits a
-quiet own slice is a hole in that proof. When memory PSI trips the sample also
-names, since 2026-12-14, up to three leaf `.service`/`.scope` cgroups at or
+(`slices-io`; the interval note above says how it is used). These segments are
+bounded at 64 entries. If that cutoff omits our own slice, the interval gate
+cannot prove the stall belongs to a neighbour and leaves the RED standing.
+When memory PSI trips, the sample also names, since 2026-12-14, up to three
+leaf `.service`/`.scope` cgroups at or
 above the same 10 threshold by their own `some avg10` (`units <unit> <value>,
 ...`), largest first, beside the slices segment. The printed moment verdict line
 names the owner at once: when a slice is at or above the 10 threshold it
@@ -303,10 +304,11 @@ alone cannot say whether our plant or a neighbour caused the stall: on
 plant's `gk-plants.slice`, capped at 3 GB, read 50 under its own `MemoryHigh`.
 Only `.slice` cgroups are listed in the `slices` segment; a service inherits its
 slices' numbers and would repeat one stall at every level, so services appear
-only in the separate leaf-only `units` segment.  A slice with no stall ranks last,
-so absence from a short list means quiet, not unreadable; the `slices` and
-`slices-io` segments on a trip are not cut (limit 64), because the interval gate
-reads them as proof.
+only in the separate leaf-only `units` segment. A slice with no stall ranks
+last, so it may be absent from a 64-entry segment when more than 64 slices are
+present; absence from the segment is not proof that the slice is quiet. The
+interval gate requires our own slice to be present before it can excuse a
+neighbour's pressure.
 
 The unit rows start from process RSS, so a unit charged in a cgroup with no
 process above that cut would be missing. The sample therefore adds
