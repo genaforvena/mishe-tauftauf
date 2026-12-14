@@ -201,6 +201,14 @@ def test_dual_probe_is_a_durable_restarting_monitor_routed_to_failure(cfg):
     assert "Type=oneshot" not in svc and "RuntimeMaxSec" not in svc
     assert "PYTHONPATH" not in svc      # stdlib-only probe: a release pin would make it a pinned non-oneshot
 
+def test_dual_probe_has_a_timer_so_a_containment_skip_is_retried(cfg):
+    # A start skipped by ConditionPathExists is never retried by systemd, and Restart=always
+    # covers a crash only: rtail/nginx2root probes stayed dead from 2026-12-13 to 16:07Z.
+    timer = units.render(cfg, ROLES)["mishe-dual-probe.timer"]
+    for needle in ("OnBootSec=5min", "OnUnitInactiveSec=5min", "Unit=mishe-dual-probe.service",
+                   "WantedBy=timers.target"):
+        assert needle in timer
+
 
 def test_dual_probe_has_no_slice_when_scratch_namespaces_are_used(cfg):
     scratch = units.Config(home=cfg.home, repo=cfg.repo, python=cfg.python, pythonpath=cfg.pythonpath,

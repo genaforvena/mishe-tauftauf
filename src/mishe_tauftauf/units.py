@@ -394,6 +394,15 @@ def render(cfg: Config, roles, *, producers=(), resolvers=None) -> dict:
         + "Restart=always\nRestartSec=60\n"
         + f"Slice={cfg.plants_slice}\n" * bool(cfg.plants_slice),
         "[Install]\nWantedBy=default.target")
+    # A probe whose start was skipped by the containment condition is never retried by systemd:
+    # ConditionPathExists=!/var/lib/mishe-containment/tripped is only evaluated at start, and
+    # Restart=always covers a crash, not a skipped start (rtail/nginx2root probes dead from the
+    # 2026-12-13 stop to 2026-12-14 16:07Z, restarted by hand). A timer restarts it once the
+    # condition clears; `start` on a running unit is a no-op, so this is safe while it is live.
+    files[f"{p}-dual-probe.timer"] = _file(
+        "[Unit]\nDescription=Restart the root-fs stall probe if a containment trip skipped it",
+        f"[Timer]\nOnBootSec=5min\nOnUnitInactiveSec=5min\nAccuracySec=30s\nUnit={p}-dual-probe.service",
+        "[Install]\nWantedBy=timers.target")
     for prod in producers:
         files[f"{p}-producer-{prod.name}.service"] = _file(
             f"[Unit]\nDescription=Mishe producer {prod.name}\n{failed}",
