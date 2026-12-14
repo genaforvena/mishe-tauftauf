@@ -348,6 +348,7 @@ def _capture_mac(out: Path, host: str) -> None:
         except subprocess.SubprocessError as exc:
             raise DeviceUnreachable(f"{stage}: {type(exc).__name__} to {host}", stage=stage) from exc
 
+    uploaded_ok = False
     try:
         uploaded = run_stage("upload", ["scp", "-q", "-o", "BatchMode=yes", str(SWIFT_SOURCE),
                              f"{host}:{remote}.swift"], capture_output=True, text=True, timeout=30)
@@ -355,8 +356,16 @@ def _capture_mac(out: Path, host: str) -> None:
             # Without check=True: CalledProcessError's string dumps the whole scp
             # command (pin path included) and truncated at 300 chars, leaving the
             # signal detail as unreadable JSON. The stage + exit + host carry the fact.
+            # Keep scp's own stderr tail too (2026-12-14 live: bare "exited 255" left a
+            # sleeping Mac, a refused connection and an auth failure indistinguishable
+            # in the pane; the map regex-reads the host IP from this reason, so the
+            # tail goes last and stays short).
+            text = (uploaded.stderr or "").strip() or (uploaded.stdout or "").strip()
+            tail = " | ".join(text.splitlines()[-3:])[-160:]
             raise DeviceUnreachable(
-                f"upload: scp exited {uploaded.returncode} to {host}", stage="upload")
+                f"upload: scp exited {uploaded.returncode} to {host}" + (f": {tail}" if tail else ""),
+                stage="upload")
+        uploaded_ok = True
         run = run_stage(
             "remote_capture",
             [*ssh, f"cd /tmp && swiftc {remote}.swift -o {remote} && {remote} {remote}.jpg"],
@@ -383,11 +392,14 @@ def _capture_mac(out: Path, host: str) -> None:
             raise DeviceCaptureIncomplete(
                 f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else ""))
     finally:
-        try:  # best-effort cleanup; a timed-out rm must not mask the capture's own failure code
-            subprocess.run([*ssh, f"rm -f {remote} {remote}.swift {remote}.jpg"],
-                           capture_output=True, timeout=30)
-        except subprocess.SubprocessError:
-            pass
+        # Nothing remote exists to remove when the upload itself failed; an ssh
+        # cleanup against an unreachable Mac only burns its ConnectTimeout.
+        if uploaded_ok:
+            try:  # best-effort cleanup; a timed-out rm must not mask the capture's own failure code
+                subprocess.run([*ssh, f"rm -f {remote} {remote}.swift {remote}.jpg"],
+                               capture_output=True, timeout=30)
+            except subprocess.SubprocessError:
+                pass
 
 
 def run(source: str, host: str | None, device: str, frame: Path | None) -> dict:

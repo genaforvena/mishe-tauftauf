@@ -228,11 +228,27 @@ def test_upload_scp_failure_names_stage_exit_and_host_not_the_command(monkeypatc
 
     monkeypatch.setattr(cam.subprocess, "run", scp_refused)
     out = cam.run("mac", "ilya@192.168.8.214", "", None)
-    assert out["reason_code"] == "mac_unreachable" and out["failure_stage"] == "upload"
-    assert out["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214"
+    assert out["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214: Connection closed"
     assert "mac_camera_snap" not in out["reason"] and "releases" not in out["reason"]
     assert "192.168.8.214" in out["reason"]
 
+
+
+def test_failed_upload_skips_cleanup_ssh(tmp_path, monkeypatch):
+    # Nothing remote exists after a failed upload; ssh-ing the cleanup anyway
+    # burns the 8s ConnectTimeout against an unreachable Mac on every attempt.
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 255, "", "Connection refused")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", fake_run)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["failure_stage"] == "upload"
+    assert not any("rm -f" in arg for call in calls for arg in call)
 
 def test_upload_timeout_names_stage_and_host_not_the_command(monkeypatch):
     def scp_times_out(args, **kwargs):

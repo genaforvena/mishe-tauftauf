@@ -368,7 +368,7 @@ def test_captured_unreachable_mac_record_exits_unknown(tmp_path, monkeypatch):
     assert hc.main(["camera", "--room", "bedroom", "--source", "mac", "--site", str(tmp_path)]) == 4
     row = json.loads((tmp_path / "spatial/work/household/signatures.jsonl").read_text().splitlines()[-1])
     assert row["reason_code"] == "mac_unreachable" and "grid" not in row
-    assert row["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214"
+    assert row["reason"] == "DeviceUnreachable: upload: scp exited 255 to ilya@192.168.8.214: Connection closed"
     assert "mac_camera_snap" not in row["reason"] and row["failure_stage"] == "upload"
 
 
