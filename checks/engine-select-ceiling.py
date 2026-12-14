@@ -12,10 +12,13 @@ under the 1800 s deadline).
 This check judges only rows written since the current pin's promotion was delivered (the era
 the running code can have produced), and only *discriminating* rows: a select whose chosen
 candidate's cap is below its limit, where the old and new formulas disagree. A correct newest
-discriminating stamp is GREEN; a wrong one is RED (the delivered code is not the code that
-ran, or ran old bytes). The line also reports the newest row's age and the era totals
-(discriminating selects and mismatches) judged against current routes, so a stale sole
-row or an older wrong stamp is visible rather than hidden behind the newest verdict.
+discriminating stamp is GREEN; one stamped exactly the old raw cap is RED (the delivered code is
+not the code that ran, or ran old bytes). A select row records no cap, so a stamp matching neither
+formula cannot be judged against today's routes: a routes.json edit since the row (a lowered cap)
+is UNKNOWN, named as drift, rather than a RED that would blame the running code. The line also
+reports the newest row's age and the era totals (discriminating selects and mismatches) judged
+against current routes, so a stale sole row or an older wrong stamp is visible rather than hidden
+behind the newest verdict.
 No discriminating row in the era yet is UNKNOWN — the case has not
 occurred live, and that is not success; era selects whose candidate has since left
 ``routes.json`` cannot be judged, so the UNKNOWN line counts them as unjudged rather than
@@ -153,10 +156,15 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         if want == old:
             continue  # non-discriminating: both formulas stamp the same value
         era_total += 1
-        if float(row["ceiling_s"]) != want:
+        got = float(row["ceiling_s"])
+        if got != want:
             era_mismatch += 1
         if newest is None:
-            newest = (row, cand, want, old)
+            # A mismatch is only the stale-code fingerprint when the stamp is exactly the old
+            # formula's. Any other value fits a routes.json edit since the row was written (the
+            # row records no cap): a lowered minimax cap turned a correct 3300 stamp into a
+            # "mismatch" on 2026-12-14, so RED for it would falsely blame the running code.
+            newest = (row, cand, want, old, "drift" if got != old else "stale")
     stamp = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if newest is None:
         tail = (f"; {unjudged} select(s) in the era name a candidate no longer in routes, unjudged"
@@ -164,7 +172,7 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the pin delivered "
                          f"{stamp} (no chosen candidate with a cap below the {soft_s:g}s soft deadline); "
                          f"the live case has not occurred{tail}, UNKNOWN")
-    row, cand, want, old = newest
+    row, cand, want, old, verdict = newest
     got = float(row["ceiling_s"])
     at = _parse_at(row.get("at"))
     age = f", {_age_label(time.time() - at)}" if at is not None else ""
@@ -174,10 +182,15 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         return GREEN, (f"engine-select-ceiling: GREEN newest discriminating select {where} stamped "
                        f"{got:g}s as delivered ({cand.get('model')} cap {cand.get('hard_timeout_s')}s "
                        f"under the {soft_s:g}s soft deadline; old formula would stamp {old:g}s){era})")
+    if verdict == "drift":
+        return UNKNOWN, (f"engine-select-ceiling: drift, newest discriminating select {where} stamped "
+                         f"{got:g}s, neither formula's value now: delivered stamps {want:g}s, old "
+                         f"{old:g}s ({cand.get('model')} cap {cand.get('hard_timeout_s')}s; routes.json "
+                         f"changed since the row was written, so this cannot judge the running code){era}, UNKNOWN")
     return RED, (f"engine-select-ceiling: RED newest discriminating select {where} stamped {got:g}s, "
-                 f"delivered formula stamps {want:g}s ({cand.get('model')} cap "
-                 f"{cand.get('hard_timeout_s')}s under the {soft_s:g}s soft deadline); "
-                 f"the running code is not the pinned code{era})")
+                 f"the old raw-cap formula exactly: delivered formula stamps {want:g}s "
+                 f"({cand.get('model')} cap {cand.get('hard_timeout_s')}s under the {soft_s:g}s soft "
+                 f"deadline); the running code is not the pinned code{era}")
 
 
 def main(argv=None) -> int:

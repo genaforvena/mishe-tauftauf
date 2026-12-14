@@ -53,6 +53,14 @@ def test_old_formula_stamp_is_red(tmp_path):
     assert code == 2 and "RED" in line and "1500" in line
 
 
+def test_stamp_matching_neither_formula_is_drift_unknown_not_red(tmp_path):
+    """A row records no cap, so a routes edit since it can move the expected stamp. 2100.0 is
+    neither today's delivered 1800 nor the old 1500: it was correct under an older 2100 cap, and
+    RED would falsely claim the running code is stale (minimax cap cut, 2026-12-14)."""
+    code, line = check.evaluate(_site(tmp_path, [_select("novice", AFTER, 2100.0)]), SOFT)
+    assert code == 3 and "drift" in line and "2100" in line
+
+
 def test_no_discriminating_row_is_unknown_not_green(tmp_path):
     code, line = check.evaluate(_site(tmp_path, []), SOFT)
     assert code == 3 and "no discriminating select" in line
