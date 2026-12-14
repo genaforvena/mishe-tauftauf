@@ -808,13 +808,13 @@ provenance and `unvalidated`), and only if that still overflows shortens
 to `(40% hand-set)` rather than wrapping.
 
 At night the guess takes the higher of the bedroom and living-room hour priors, and
-on an exact tie it keeps the bedroom (the hand-set prior it falls back to is a
-bedroom prior) but the evidence reads `tie at 0.40: bedroom ...; living_room ...`
+on an exact tie it keeps the bedroom (the first candidate) but the evidence reads
+`tie at 0.40: bedroom ...; living_room ...`
 with each room's own note. Before this, `max()` over the bedroom-first list kept the
 bedroom silently and printed only its note, so an adopted living-room hour at the
-same value (live 22Z 0.60) vanished from the line. A tie is still a fallback, not a
-validated bedroom prior: the legend's `hand-set` witness applies when any tied note
-is hand-set.
+same value (live 22Z 0.60) vanished from the line. The bedroom selection is the
+renderer's tie break; confidence and provenance still come from the tied priors, and
+the legend shows `hand-set` only when any tied note names it.
 
 A last label in a room the floorplan does not draw is named with
 `(not drawn on this map)` and gets no sprite, so a recorded place is never
