@@ -23,8 +23,8 @@ Terms used below:
 
 - **plants session**: the tmux session named `plants` that holds the outer windows. A **window** is one tab in it; a window can hold several **panes**
   (side-by-side or stacked terminal areas), and each pane runs one command.
-- **pin**: the `runtime/current` link naming the release that is running. Only the delivery path moves it; a pane keeps the pin it loaded until
-  restarted, as [the mesh overview](mesh.md) explains.
+- **pin**: the `runtime/current` link naming the release that is running. Only the delivery path moves it; some panes
+  follow a moved pin themselves and others keep the code they loaded until restarted, as [the mesh overview](mesh.md) explains.
 - **registry**: the file operator/window-registry.json in the site home, the list of windows and the `restore` flag the restorer reads (see "Restoring
   missing windows" below).
 - **duty**: a scheduled check listed in `duties.json`, run on its own interval. A duty wakes nobody by itself; [How a mind
@@ -1488,8 +1488,9 @@ with no registry entry, no live window, or a live window none of whose panes run
 in the window). A pane counts as running the view when its own process or a direct child's command line names
 `tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`), read from /proc. It is UNKNOWN when tmux or
 the registry cannot be read, or when a live pane's
-process identity cannot be read. A report tool that only
-prints once (such as `delivery_view.py`) runs in a looped window command, as `budget` does.
+process identity cannot be read. A tool that only prints once and exits (such as `house_view.py`)
+runs in a looped window command, as `budget` does; a view that redraws on a tty (`delivery_view.py`,
+`wake_view.py`, `map_view.py`, `network_view.py`, `household_view.py`) runs directly and follows the pin where its row says so.
 
 Create a window: `tmux new-window -t plants -d -n NAME 'env MISHE_TAUFTAUF_HOME=... python3 tools/X_view.py'`.
 Never type into another plant's panes. Keep this table current when a window is added or retired.
