@@ -179,6 +179,30 @@ def test_status_doc_reports_text_share_beside_green_coverage():
     # Counterexample: nothing analysed in the window is unknown, not a 0% yield.
     empty = al.status_doc(al.Ledger(), "LISTENING")
     assert empty["text_share"] is None
+    assert empty["passed_1h"] == 0 and empty["text_share_passed"] is None
+
+
+def test_status_doc_reports_text_share_among_gate_passed_segments(monkeypatch, tmp_path):
+    """Gate-dropped quiet must not dilute transcriber yield.
+
+    analysed counts SILENT_OR_DROPPED rows too, so text_share mixes a quiet room
+    with a dead transcriber. passed_1h counts only segments the gate sent to
+    transcription; text_share_passed is the yield on that denominator.
+    """
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "rms_of_wav", lambda p: (10.0, 8 * ah.RATE))
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "")
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    seg = al.Segment(1.0, b"\0" * (al.SEG_S * al.BPS), 7.0)
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "PASS rms 20")
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    monkeypatch.setattr(ah, "gate_wav", lambda wav: "DROP rms 1")
+    al.process(seg, ledger, tmp_path, vocab(), "livingroom", "plughw:0,0")
+    doc = al.status_doc(ledger, "LISTENING")
+    assert (doc["analysed_1h"], doc["passed_1h"], doc["text_1h"]) == (2, 1, 0)
+    assert doc["text_share_passed"] == 0.0  # gate passed one, transcriber returned nothing
+    assert doc["text_share"] == 0.0
 
 
 def test_capture_loop_clears_the_gain_when_a_tick_cannot_read_it(monkeypatch, tmp_path):

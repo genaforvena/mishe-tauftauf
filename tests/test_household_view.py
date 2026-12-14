@@ -1008,7 +1008,18 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     assert "nothing analysed in the last hour" in hv.audio_listener_line(now)
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0}))
     line = hv.audio_listener_line(now)
-    assert "analysed segments" not in line
+    assert "analysed segments" not in line and "gate-passed" not in line
+    # Gate-passed denominator preferred when present: separates quiet room from dead transcriber.
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 514, "passed_1h": 421, "text_1h": 2,
+                                "text_share": 0.004, "text_share_passed": 0.005}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "text in 2 of 421 gate-passed segments (0%)" in line
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 514, "passed_1h": 0, "text_1h": 0,
+                                "text_share": 0.0, "text_share_passed": None}))
+    assert "nothing passed the energy gate in the last hour" in hv.audio_listener_line(now)
 
 
 def test_audio_listener_line_does_not_show_green_while_suspended(tmp_path, monkeypatch):

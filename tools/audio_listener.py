@@ -254,6 +254,7 @@ class Ledger:
                     "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
                     "segments": self.segments, "restarts": self.restarts,
                     "analysed_n": counts["analysed"], "text_n": counts["text"],
+                    "passed_n": counts["gate_passed"],
                     "device": self.device, "capture_error": self.capture_error,
                     "gain": self.gain}
 
@@ -280,8 +281,13 @@ def status_doc(ledger: Ledger, state: str) -> dict:
         "coverage_state": coverage_state, "segments": s["segments"], "drops": s["drops"],
         # How many analysed segments returned any text in the window. Coverage alone can be
         # GREEN with a silent transcriber; this share is the counter-observation beside it.
+        # passed_1h counts only gate-PASS segments (those actually sent to transcription):
+        # text_share mixes gate-dropped quiet with transcriber yield, so a quiet room and a
+        # dead transcriber both read low. text_share_passed separates them (null when none passed).
         "analysed_1h": s["analysed_n"], "text_1h": s["text_n"],
         "text_share": round(s["text_n"] / s["analysed_n"], 3) if s["analysed_n"] else None,
+        "passed_1h": s["passed_n"],
+        "text_share_passed": round(s["text_n"] / s["passed_n"], 3) if s["passed_n"] else None,
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
         "device": s["device"], "capture_error": s["capture_error"],
@@ -466,6 +472,8 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
     ledger.count("segments")
     if row["status"] != "UNKNOWN":
         ledger.add("analysed", seg.new_s)
+        if str(row.get("gate", "")).startswith("PASS"):
+            ledger.add("gate_passed", 0.0)
         if row.get("words"):
             ledger.add("text", 0.0)
     if row["status"] == "HINT":

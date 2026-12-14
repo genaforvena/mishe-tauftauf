@@ -1205,10 +1205,24 @@ def rms_spark(values, top=None):
 
 
 def _text_share_clause(data):
-    """Transcriber yield beside coverage, or "" when the status predates it (no claim from absence)."""
+    """Transcriber yield beside coverage, or "" when the status predates it (no claim from absence).
+
+    Prefers the gate-passed denominator when present: segments actually sent to
+    transcription. The analysed denominator mixes gate-dropped quiet with yield,
+    so 0% there cannot separate a quiet room from a dead transcriber.
+    """
     analysed, text, share = data.get("analysed_1h"), data.get("text_1h"), data.get("text_share")
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (analysed, text)):
+    passed, share_passed = data.get("passed_1h"), data.get("text_share_passed")
+    numbers = (analysed, text)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in numbers):
         return ""
+    if isinstance(passed, (int, float)) and not isinstance(passed, bool):
+        if not passed:
+            return "; nothing passed the energy gate in the last hour"
+        if isinstance(share_passed, (int, float)) and not isinstance(share_passed, bool):
+            return "; text in %d of %d gate-passed segments (%d%%)" % (
+                text, passed, round(share_passed * 100))
+        return "; text in %d of %d gate-passed segments" % (text, passed)
     if not analysed:
         return "; nothing analysed in the last hour"
     if isinstance(share, (int, float)) and not isinstance(share, bool):
