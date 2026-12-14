@@ -64,7 +64,7 @@ def test_line_shows_since_boot_and_the_last_hour(tmp_path, monkeypatch):
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
     assert "2.4 GHz 1.0% last 49 min" in line, line
-    assert "2.2% of attempts failed since boot" in line, line
+    assert "2.2% failed since boot" in line, line
     assert "radio 61 C" in line and "read 60 s ago" in line, line
 
 def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
@@ -149,7 +149,7 @@ def test_line_names_a_band_whose_counters_are_missing(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz last hour UNKNOWN, 1.0% of attempts failed since boot" in line, line
+    assert "2.4 GHz last hour UNKNOWN, 1.0% failed since boot" in line, line
     assert "5 GHz transmission counters UNKNOWN (missing from the newest read)" in line, line
 
 
@@ -159,7 +159,7 @@ def test_line_names_a_band_that_vanished_from_the_newest_read(tmp_path, monkeypa
              "radios": [radio("2.4", {"tx_ok": 1000, "tx_fail": 10, "tx_per": 1.0})]}]
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz last hour UNKNOWN, 1.0% of attempts failed since boot" in line, line
+    assert "2.4 GHz last hour UNKNOWN, 1.0% failed since boot" in line, line
     assert "5 GHz transmission counters UNKNOWN (radio missing from the newest read)" in line, line
 
 
@@ -225,11 +225,20 @@ def test_narrow_pane_keeps_the_bad_hour_verdict_before_the_lifetime_share(tmp_pa
                            lambda t, now: 0.25 if t >= now - 3900 else 0.05)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert line.index("% last") < line.index("% of attempts failed since boot"), line
+    assert line.index("% last") < line.index("% failed since boot"), line
     row = "  WI-FI QUALITY " + line
     for width in (80, 120, 192):
         short = view._value_first(row, width)
         assert "worse 1h+" in short and "(usual 5.0%)" in short, (width, short)
+    # The since-boot share survives as soon as the budget fits verdict +
+    # share (120 cols): the 30-char "of attempts failed" clause was dropped
+    # whole beside a verdict at every narrow width (live 2026-12-14 12:36Z,
+    # 2.4 GHz showed "worse (usual 12.5%) …" with no 12.5% since-boot share
+    # while the calm 5 GHz row kept its). At 80 cols verdict+share need
+    # 48 chars against a 35-char budget, so the verdict correctly wins.
+    for width in (120, 192):
+        short = view._value_first(row, width)
+        assert "failed since boot" in short, (width, short)
 
 
 def test_a_bad_hour_is_named_much_worse_than_its_own_usual(tmp_path, monkeypatch):

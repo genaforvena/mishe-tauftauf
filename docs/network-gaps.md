@@ -110,9 +110,14 @@ Terms used below:
    (usual N%)`. For a baseline found behind a run, it also names the run length and the median of
    the loaded 24 h separately, so the baseline does not read as the band's current ordinary level
    (2026-12-13: 5 GHz receive share 76% against an 11.8% earlier baseline, with the other loaded
-   hours from 19% to 88%). **Decision 2026-11-18:** that comparison is shown, but it is not yet an alarm
-   duty. Reason: the attempts share counts retries, the retained log is two days, and the paired
-   error-rate history is hours old (20 reads over 1.8 hours by 07:05Z that day, flat at 3.4% on
+   hours from 19% to 88%). The lifetime share beside the hour reads `N% failed since boot`
+   (shortened from `N% of attempts failed since boot` on 2026-12-14: at 80 columns
+   the 30-char clause was dropped whole beside a verdict while the calm band kept
+   it; verdict+share need 48 chars against a 35-char budget there, so the verdict
+   correctly wins at 80 and both show from 120 columns). **Decision 2026-11-18:**
+   that comparison is shown, but it is not yet an alarm duty. Reason: the attempts
+   share counts retries, the retained log is two days, and the paired error-rate
+   history is hours old (20 reads over 1.8 hours by 07:05Z that day, flat at 3.4% on
    2.4 GHz and 0.1% on 5 GHz), so it cannot yet tell a busy radio from a failing one.
    **Precondition for an alarm:** at least a day of reads with `tx_per` on both bands, and at least
    one "much worse" hour in that history. The driver's rate cannot discriminate in that test even

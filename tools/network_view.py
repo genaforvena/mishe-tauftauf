@@ -2021,7 +2021,13 @@ def wifi_quality_line(now=None):
             rate = 100.0 * fails / sends
             text += f" {rate:.1f}% last {span / 60:.0f} min"
             text += wifi_usuality(rate, _hour_attempt_rates(reads, band, now), lifetime)
-        text += f", {lifetime:.1f}% of attempts failed since boot"
+        # Short form: at 80 columns the hour+verdict leaves ~13 chars, and the
+        # 30-char "of attempts failed" was dropped whole live (2026-12-14
+        # 12:36Z: 2.4 GHz kept "worse (usual 12.5%)" but lost its 12.5%
+        # since-boot share while the calm 5 GHz row kept it). "4.5% failed
+        # since boot" (21) fits beside a short verdict; "% failed" still
+        # names the attempts the rate counts.
+        text += f", {lifetime:.1f}% failed since boot"
         per = stats.get("tx_per")
         garbled = _radio_crc_window(reads, band, now - 3600, now)
         if garbled is None:
