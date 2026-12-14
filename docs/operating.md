@@ -250,7 +250,20 @@ fence — adoption claims only the exact bytes that poll already saw).
   next retry rung and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
-  past the grace, or a rung that never fired. A review that merged with no clear
+  past the grace, or a rung that never fired.
+  A review request larger than the checker's input budget is a further
+  such lane, named apart since 2026-12-14: the identical request is
+  rebuilt and refused identically on every retry, so
+  `schedule_review_retry_if_needed` marks the record `blocked: oversize`,
+  drops any stale due time and arms nothing (and the scan never re-arms
+  it), and the backlog detail names it `review request exceeds the
+  checker budget, no retry can fit it`, with its stale dues excluded from
+  the armed-rung line — mirroring the payment lane. The record stays
+  `review_pending` and owed: only splitting the release settles it, and
+  that arrives as a new commit (measured 2026-12-14: release
+  `97373defe6f4` carried the budget refusal with a rung 28800s out; the
+  live backlog named 9 such releases).
+  A review that merged with no clear
   verdict (`review_state` `inconclusive`) still owes a review: it is named on
   its own line with its release shas, and it does not borrow the stale failure
   reason of its earlier call, because only a re-run with the missing evidence

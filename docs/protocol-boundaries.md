@@ -318,6 +318,13 @@ router consumes:
   `insufficient_balance` and `credit balance is too low`). The quota and payment
   checks are independent: the last two balance phrases also match
   `is_quota_error`, which the Claude engine uses for its fallback and cooling path.
+  `is_oversize_review_error` (added 2026-12-14) matches the size guards'
+  own phrasing — `byte budget`, `exceeds checker input budget`,
+  `over the cli turn limit`, `no truncation permitted`, `no optional
+  context left to drop` — by mechanism, never a budget number. An
+  over-budget review request fails identically on every retry, so
+  `release_promotion.schedule_review_retry_if_needed` marks such a record
+  `blocked: oversize` and arms no rung (see [Operating](operating.md)).
   `reset_at` also reads the provider's UTC reset text, including time-only
   session resets; it uses the next occurrence when that time has passed. A
   time-only weekly reset has no weekday and remains unknown. Quota cool-off

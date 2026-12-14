@@ -520,6 +520,19 @@ the hour before (live 2026-12-13: blind 13:36–14:13Z, unreachable from
 14:17Z). The map's attempt line names the same preceding blind run, so the
 two panes cannot disagree about how long the room has been unseen.
 
+When no unavailable suffix follows — the newest row is still
+`status: blind` — the box names the ongoing run the same way:
+`camera: blind (no usable image)`, the last usable frame's age (or
+`UNKNOWN (no retained success)`), and `blind on camera for <age>`
+measured from the run's first retained near-black row to now (ok
+`dark_flat` rows before the status flipped plus the blind rows after,
+with `≥` when the retained rows start inside the run). Before
+2026-12-14 this case fell into the generic `camera: UNKNOWN` branch,
+whose reason is truncated at width, so a bedroom blind declared after
+dark rows read as a bare UNKNOWN with no duration (live 2026-12-14
+13:23Z). Unavailable suffixes after a blind run keep the preceding-run
+line above.
+
 Beside that reason, the row adds `still on Wi-Fi (N dBm): may be asleep` when the newest fresh router read still lists the Mac. The
 router lists a host that is associated with its Wi-Fi, which is not proof it answers: measured 2026-12-11, the Mac stayed listed
 in every fresh router read while ping and ssh to its address got no ARP answer. So the hint says the Mac may be asleep, not that
