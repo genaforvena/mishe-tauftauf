@@ -4098,3 +4098,31 @@ sub-second on a quiet host. What would change my mind: a verdict whose gap
 clears the bar while `max_wait_s` stays over it repeatedly under low PSI,
 which would mean the calm bar misses a descheduling source, or waits that
 never exceed the bar on fresh samples, which would retire the note.
+
+### 10.188 The pooled wait named no digest, and the stall sat on a different era's pair (2026-12-14)
+
+10.187 published the off-CPU wait on the pooled pair verdicts only. That is
+enough to see a stall but not to attribute it: the pooled `digest_pair`
+maximum is a union over nine `child:digest` eras, so the group a reader is
+looking at can show a clean gap while the headline's wait came from another
+era's pair. Replaying the retained history through the pinned checker makes
+the case: the pooled `digest_pair` wait is 30.2 s, and it belongs to
+`mishe-records:49104857` (26 pairs, largest slower gap 20.4%); the
+`mishe-records:f446a233` group that carries the 23.0% headline gap waits at
+most 3.6 s; every `mishe-role-view` group is under 0.5 s.
+
+Committed this wake: each `by_digest` entry now carries the waits of its own
+qualifying pairs into `_pair_state`, so it publishes `max_wait_s` and appends
+the same `; max wait N.Ns off-CPU` note. The pooled fields are unchanged.
+One test added (`test_digest_pair_by_digest_carries_the_off_cpu_wait`).
+Checks: `tests/test_rust_measurement.py` 82 passed; `tools/check_parsing.py`
+PASS.
+
+The 30.2 s wait is a 2026-12-09 senses pair (38.6 s elapsed against 8.4 CPU-s,
+then 8.9 s against 7.7) whose signed gap is -13.7%: a speedup, not the pair
+that opens the verdict. So no open verdict is explained by a stall today, and
+the note has not yet fired on a fresh sample that opens one. Next: the next
+hourly artifact under the pin that carries this change; if the per-digest
+`max_wait_s` stays under the bar while a group stays open, the note is
+evidence the gap is real, and if a stalled group opens, the calm bar is
+missing a descheduling source and gets the next look.

@@ -301,6 +301,25 @@ def test_digest_pair_by_digest_keeps_an_open_era_from_masking_a_closed_one():
     assert by_digest["mishe-role-view:rv2"]["max_psi"] is None
 
 
+
+def test_digest_pair_by_digest_carries_the_off_cpu_wait():
+    # Plan 10.187: the pooled wait is the max over every digest group, so the
+    # group that stalled must say so itself, or a reader of one era sees the
+    # gap without the stall that produced it.
+    mod = check_module()
+    rows = [
+        _calm_pair_row("2026-12-12T11:00:00Z", "pin-a", 1.0, digest="rv1",
+                       child="mishe-role-view", elapsed=2.0, fold=1.5),
+        _calm_pair_row("2026-12-12T12:00:00Z", "pin-b", 1.1, digest="rv1",
+                       child="mishe-role-view", elapsed=30.0, fold=1.4),
+    ]
+    state = mod.digest_pair_state(rows)
+    entry = state["by_digest"]["mishe-role-view:rv1"]
+    assert entry["max_wait_s"] == pytest.approx(28.6)
+    assert "max wait 28.6s off-CPU" in entry["reason"]
+    assert state["max_wait_s"] == pytest.approx(28.6)
+
+
 def test_by_digest_names_why_adjacent_pairs_were_refused():
     # Plan 10.157: an unknown/0 era must name its binding constraint. In the
     # retained role-view history every refused adjacent pair is not_calm

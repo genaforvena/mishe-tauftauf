@@ -1219,7 +1219,7 @@ def _calm_pair_gaps(rows: list[dict], key_of):
     waits = []
     max_cpu = None
     max_io = None
-    by_key: dict[str, dict] = {key: {"gaps": [], "max_cpu": None, "max_io": None,
+    by_key: dict[str, dict] = {key: {"gaps": [], "waits": [], "max_cpu": None, "max_io": None,
                                     "adjacent_considered": 0, "blocked": {}}
                                for key in groups}
     for key, group in groups.items():
@@ -1261,6 +1261,7 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                     wait = _wait_of(reading)
                     if wait is not None:
                         waits.append(wait)
+                        entry["waits"].append(wait)
                     for side in ("before", "after"):
                         cpu = reading.get(f"cpu_pressure_some_avg10_{side}")
                         io = reading.get(f"io_pressure_some_avg10_{side}")
@@ -1371,10 +1372,10 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     state["digests"] = [digest.split(":", 1)[-1][:8] for digest in digests]
     by_digest = {}
     for key in digests:
-        entry = by_key.get(key, {"gaps": [], "max_psi": None,
+        entry = by_key.get(key, {"gaps": [], "waits": [], "max_psi": None,
                                 "adjacent_considered": 0, "blocked": {}})
         verdict = _pair_state(
-            entry["gaps"], key_name="fold_child_digest",
+            entry["gaps"], entry["waits"], key_name="fold_child_digest",
             no_pair_reason=("no calm comparable pair under this fold-child "
                             "digest in retained history"),
             history_error=history_error, max_psi=entry["max_psi"])
@@ -1385,6 +1386,7 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
             "median_user_gap": verdict.get("median_user_gap"),
             "max_slower_user_gap": verdict.get("max_slower_user_gap"),
             "max_faster_user_gap": verdict.get("max_faster_user_gap"),
+            "max_wait_s": verdict.get("max_wait_s"),
             "max_psi": verdict["max_psi"],
             "reason": verdict["reason"],
             "adjacent_considered": entry["adjacent_considered"],
