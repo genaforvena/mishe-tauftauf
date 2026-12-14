@@ -162,6 +162,25 @@ def test_status_doc_names_the_capture_gain_beside_the_coverage():
     assert al.status_doc(ledger, "LISTENING")["capture_gain"]["pct"] == 80
 
 
+def test_status_doc_reports_text_share_beside_green_coverage():
+    """Coverage counts a NO_SPEECH segment as analysed, so GREEN can hide a silent transcriber.
+
+    The status carries how many analysed segments returned text in the window, so a person
+    reads "coverage 1.0, text 0 of 100" instead of a healthy-looking listener.
+    """
+    ledger = al.Ledger()
+    ledger.add("wall", 700.0)
+    for _ in range(4):
+        ledger.add("analysed", 175.0)
+    ledger.add("text", 0.0)
+    doc = al.status_doc(ledger, "LISTENING")
+    assert doc["coverage_state"] == "GREEN"
+    assert (doc["analysed_1h"], doc["text_1h"], doc["text_share"]) == (4, 1, 0.25)
+    # Counterexample: nothing analysed in the window is unknown, not a 0% yield.
+    empty = al.status_doc(al.Ledger(), "LISTENING")
+    assert empty["text_share"] is None
+
+
 def test_capture_loop_clears_the_gain_when_a_tick_cannot_read_it(monkeypatch, tmp_path):
     """A good read, then a failed one: the status must say UNKNOWN, not keep the old level."""
     reads = iter([{"raw": 6552, "pct": 80, "db": 25.58, "on": True}, None])

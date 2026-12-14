@@ -238,15 +238,22 @@ class Ledger:
         with self.lock:
             self._trim()
             sums = collections.Counter()
+            # Event counts beside the second sums: the share of analysed segments that
+            # returned text. Coverage counts a NO_SPEECH segment as analysed, so it can
+            # read GREEN while the transcriber returns nothing (2026-12-14: text share
+            # fell from 64% to 6% over five days at GREEN coverage).
+            counts = collections.Counter()
             hints = []
             for t, kind, value, extra in self.ev:
                 if kind == "hint":
                     hints.append(extra)
                 else:
                     sums[kind] += value
+                counts[kind] += 1
             return {"wall": sums["wall"], "captured": sums["captured"], "analysed": sums["analysed"],
                     "suspended": sums["suspended"], "hints": hints, "drops": self.drops,
                     "segments": self.segments, "restarts": self.restarts,
+                    "analysed_n": counts["analysed"], "text_n": counts["text"],
                     "device": self.device, "capture_error": self.capture_error,
                     "gain": self.gain}
 
@@ -271,6 +278,10 @@ def status_doc(ledger: Ledger, state: str) -> dict:
         "warming_need_s": round(max(0.0, MIN_WALL_S - wall), 1) if coverage_state == "WARMING" else None,
         "suspended_s": round(susp, 1),
         "coverage_state": coverage_state, "segments": s["segments"], "drops": s["drops"],
+        # How many analysed segments returned any text in the window. Coverage alone can be
+        # GREEN with a silent transcriber; this share is the counter-observation beside it.
+        "analysed_1h": s["analysed_n"], "text_1h": s["text_n"],
+        "text_share": round(s["text_n"] / s["analysed_n"], 3) if s["analysed_n"] else None,
         "restarts": s["restarts"], "hints_1h": len(s["hints"]),
         "last_hints": s["hints"][-LAST_HINTS:],
         "device": s["device"], "capture_error": s["capture_error"],
@@ -455,6 +466,8 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
     ledger.count("segments")
     if row["status"] != "UNKNOWN":
         ledger.add("analysed", seg.new_s)
+        if row.get("words"):
+            ledger.add("text", 0.0)
     if row["status"] == "HINT":
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]})
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did

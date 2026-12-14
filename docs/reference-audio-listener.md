@@ -56,6 +56,12 @@ Capture never waits for analysis: segments wait in a queue of three, and when th
 behind the oldest queued segment is dropped and counted. Dropped audio is not counted as covered.
 Its coverage is the share of the last hour's wall time that was analysed, and it reads UNKNOWN,
 not GREEN, when its heartbeat is missing, stale or stopped.
+Coverage counts a segment the transcriber answered with no text (NO_SPEECH) as analysed, so it
+can read GREEN while almost nothing is heard: on 2026-12-14 the share of PASS segments carrying
+text had fallen from 64% (12-09) to 6% while coverage stayed 1.0. The status therefore carries
+`analysed_1h`, `text_1h` and their ratio `text_share` for the same hour window; a null share means
+nothing was analysed, not a zero yield. A low share with loud rows points at the transcriber, a
+low share with quiet rows at the room, and the two are told apart by the rows' RMS.
 
 The status file names the capture `device` and, while capture keeps failing, the last
 `capture_error` line from arecord. A RESTARTING state with a rising restart count and
