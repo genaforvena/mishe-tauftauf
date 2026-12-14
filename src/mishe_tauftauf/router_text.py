@@ -145,8 +145,8 @@ def opencode_go_terminal_error(path: Path) -> str | None:
             return "OpenCode Go subscription required"
         if isinstance(error, str) and "429" in error:
             return "HTTP 429"
-        upstream = UPSTREAM_ERROR_RE.search(error) if isinstance(error, str) else None
-        if upstream:
+        upstream = UPSTREAM_ERROR_RE.search(error) if error else None
+        if error and upstream:
             # A 5xx is the provider's answer, not a local fault: the wake lost its hand-back
             # because the request was refused upstream (novice 2026-12-14 18:55Z: three 503
             # "Endpoint is unavailable" retries, then agent_end with stopReason error).
