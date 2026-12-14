@@ -639,6 +639,21 @@ def test_doctor_scans_the_pin_once_when_the_wrapper_names_the_same_directory(cfg
     assert len(seen) == 1, seen      # units pin and wrapper pin are one scan, not two
 
 
+def test_pin_import_check_reuses_a_parse_until_the_file_changes(tmp_path, monkeypatch):
+    # Doctor scans one pin several times per process; a cached parse must survive across
+    # calls but never stand in for a rewritten file (the cache key is the file's stat).
+    pin = _pin(tmp_path, {"__init__.py": "", "a.py": "from .b import helper\n", "b.py": "def helper():\n    pass\n"})
+    parses = []
+    real = units.ast.parse
+    monkeypatch.setattr(units.ast, "parse", lambda *a, **k: (parses.append(a), real(*a, **k))[1])
+    assert units._pin_import_problems(pin) == []
+    first = len(parses)
+    assert first == 3 and units._pin_import_problems(pin) == []
+    assert len(parses) == first          # unchanged files are not reparsed
+    (tmp_path / "pin" / "mishe_tauftauf" / "b.py").write_text("x = 1\n")
+    assert units._pin_import_problems(pin) == ["pin a.py: b does not define helper"]
+    assert len(parses) == first + 1      # only the rewritten file is reparsed
+
 def test_pin_import_check_accepts_a_name_the_package_init_exports_but_still_flags_a_missing_one(tmp_path):
     # Independent review of moving-pin: `from . import NAME` may name something __init__.py defines or imports, not only a module.
     pin = _pin(tmp_path, {"__init__.py": "VERSION = '1'\nfrom .b import helper\ndef util():\n    return 1\n",

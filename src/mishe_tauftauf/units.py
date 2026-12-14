@@ -22,6 +22,12 @@ from pathlib import Path
 
 from . import cross_plant, signal_store
 from .early_floor import FLOOR_BYTES
+# Per-process cache of a pin file's (text, AST) keyed by its stat: doctor runs the
+# same pin scan several times in one process (the units pin and the wrapper pin,
+# and every doctor call in one test), and parsing 384 files with a full ast.walk
+# each costs ~2.5 s per call. The stat key keeps a rewritten file from being reused.
+_PIN_FILE_CACHE: dict = {}
+
 
 MARKER = "# mishe-generated: observation runtime (edit nothing here; run `mishe sync`)"
 WAKE_TIMEOUT = 1800
@@ -762,21 +768,37 @@ def _pin_import_problems(pythonpath: str) -> list:
 
     # Parse each file once and reuse the trees: import-target _module_names lookups
     # would otherwise reparse the same modules per import (measured 4x the package's
-    # file count in parses per call, ~2 s of every doctor run on the live pin).
-    texts, trees = {}, {}
-    problems = []
-    for src in sorted(pkg.rglob("*.py")):
-        rel = src.relative_to(pkg)
+    # file count in parses per call, ~2 s of every doctor run on the live pin). The
+    # trees are also kept in _PIN_FILE_CACHE across calls in one process.
+    texts, trees, unreadable = {}, {}, {}
+    files = sorted(pkg.rglob("*.py"))
+    for src in files:
         try:
-            texts[src] = src.read_text(encoding="utf-8")
-            trees[src] = ast.parse(texts[src], filename=str(src))
+            stat = src.stat()
+            key = (str(src), stat.st_mtime_ns, stat.st_size)
+            cached = _PIN_FILE_CACHE.get(key)
+            if cached is None:
+                text = src.read_text(encoding="utf-8")
+                cached = _PIN_FILE_CACHE[key] = (text, ast.parse(text, filename=str(src)))
+            texts[src], trees[src] = cached
         except (SyntaxError, UnicodeDecodeError, OSError) as exc:
-            problems.append(f"pin {rel}: unreadable ({type(exc).__name__})")
+            unreadable[src] = type(exc).__name__
             texts[src] = trees[src] = None
+    # Grouped per file and flattened in file order at the end: exactly the list the
+    # single-pass scan produced (unreadable files interleaved where they sort), so
+    # consumers that assert on it see no change.
+    by_file = {}
+    for src in files:
+        problems = []
+        if src in unreadable:
+            by_file[src] = [f"pin {src.relative_to(pkg)}: unreadable ({unreadable[src]})"]
             continue
-        for node in ast.walk(trees[src]):
-            if not (isinstance(node, ast.ImportFrom) and node.level >= 1):
-                continue
+        rel = src.relative_to(pkg)
+        # One walk per file, collecting the relative imports: the per-import resolution below
+        # is unchanged, so the reported problems and their order stay identical.
+        relative_imports = [node for node in ast.walk(trees[src])
+                            if isinstance(node, ast.ImportFrom) and node.level >= 1]
+        for node in relative_imports:
             # A relative import resolves from the file's own package, one directory up per extra dot.
             anchor = src.parent
             for _ in range(node.level - 1):
@@ -802,7 +824,8 @@ def _pin_import_problems(pythonpath: str) -> list:
                 for alias in node.names:
                     if alias.name != "*" and not has_module(anchor, [alias.name]) and (exported is None or alias.name not in exported):
                         problems.append(f"pin {rel}: imports missing module {alias.name}")
-    return problems
+        by_file[src] = problems
+    return [problem for src in files for problem in by_file[src]]
 
 
 def _module_names(path: Path, trees=None, texts=None):
