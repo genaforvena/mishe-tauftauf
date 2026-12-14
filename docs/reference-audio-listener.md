@@ -5,9 +5,15 @@ The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#sig
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
-rather than sampling. Russian speech is transcribed by GigaAM
+Russian speech is transcribed by GigaAM
 (`tools/gigaam_worker.py`, one resident CPU process, model in
-`~/.mesh/models/gigaam-v2-ctc-onnx/`). Whisper's small `base` model runs only
+`~/.mesh/models/gigaam-v2-ctc-onnx/`). The exported ONNX keeps the log-mel
+frontend outside the graph, so the worker is the whole frontend: it
+normalizes each segment to RMS 3000 counts (peak-limited; silence left
+untouched) before the log-mel, because raw log-mel shifts with mic level and
+the encoder was validated around that level — known speech at RMS 1000 lost
+all text in a 2026-12-14 control while the same speech at 3000 transcribed
+fully. Whisper's small `base` model runs only
 when GigaAM is unavailable; it is much worse, and each audio row names the
 `engine` used so a fallback shows. There is no separate English pass, so English
 spoken in the room comes out as Russian-looking text or not at all.

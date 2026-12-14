@@ -402,9 +402,17 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   These per-plant findings also ride the `fleet-budget` signal itself: after a clean
   mirror, `checks/fleet-budget.py` runs `fleet_budget.fleet_findings` over every
   registered plant (read-only: wake file names, one `systemctl --user` failed-units
-  read, and the pin pointer/record pair) and exits 2 — RED on the signal — when a plant
-  has any failed unit, no yield in 24 h, or a stale pin record, and 3 (UNKNOWN) when no
-  plant is bound. An unreadable wakes directory or a failed systemctl read is an UNKNOWN
+  read, one `systemctl show` of each plant's own `<prefix>-dual-probe.service`,
+  the pin pointer/record pair, and `operator/dual-probe.jsonl`) and exits 2 —
+  RED on the signal — when a plant has any failed unit, no yield in 24 h, a
+  stale pin record, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
+  bound. A probe is dead when its own unit is not installed, is inactive
+  (including skipped by its containment condition and never restarted), or is
+  active but its newest sample is unreadable or older than 300 s; a failed
+  systemctl read of the probe state is an UNKNOWN finding, never calm
+  (2026-12-14: rtail's and nginx2root's probes had been dead since 2026-12-13
+  while the calm legs read green). An unreadable wakes directory or a failed
+  systemctl read (failed units) is an UNKNOWN
   finding, never a calm zero. Each failed-unit finding is count-first and names
   the units — `<plant>: N failed unit(s): a, b, …`, the first 6 names sorted,
   then `(+k more)` when there are more (since 2026-12-14: a missing producer

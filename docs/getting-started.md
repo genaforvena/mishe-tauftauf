@@ -235,6 +235,13 @@ file, so on a new machine it reads UNKNOWN/RED rather than GREEN.
   starts the role's wake when its inbox file or a signal it subscribes to changes) starts it.
 - producer timers: a *producer* is a timer that runs one check, writes its signal and exits.
   Producer timers are the only thing that polls, and they are what enables the paths and timers.
+- `<prefix>-dual-probe.service` (and its `.timer`): the root-filesystem stall
+  probe, a long-running monitor that samples `SITE_HOME/operator/dual-probe.jsonl`
+  every second. `Restart=always` covers a crash, not a start skipped by the
+  containment condition (the probe unit carries
+  `ConditionPathExists=!/var/lib/mishe-containment/tripped`, evaluated only at
+  start), so `<prefix>-dual-probe.timer` retries the start every 5 minutes
+  once that condition clears; starting an already-running probe is a no-op.
 - `mishe-failed@` and the doctor.
 
 `systemctl --user list-units 'mishe*'` shows them. Units are named under `--prefix`
