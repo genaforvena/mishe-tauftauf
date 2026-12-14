@@ -81,8 +81,13 @@ def derive_free(budget: dict, now: float) -> tuple[str | None, str]:
     produced = budget.get("produced_at")
     if not isinstance(produced, (int, float)) or now - produced > budget_producer.MAX_AGE_S:
         return None, "budget.json is older than its freshness bound"
+    # Retired is not capacity: a retired candidate is never selectable (engine_router.choose
+    # skips it), so counting it here let `budget-free` read GREEN while the only selectable
+    # free route was cooling. `in_routes` alone is not enough: budget.json's free row keeps
+    # `in_routes: true` for a key retired after the ledger tally, so the retired set decides.
+    retired = set((budget.get("retired_models") or {}))
     free = [k for k, v in (budget.get("free_models") or {}).items()
-            if isinstance(v, dict) and v.get("free") and v.get("in_routes")]
+            if isinstance(v, dict) and v.get("free") and v.get("in_routes") and k not in retired]
     if not free:
         return None, "no free route is registered"
     cooling = budget.get("cooling") or {}

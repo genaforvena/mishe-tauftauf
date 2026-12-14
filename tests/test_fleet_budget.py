@@ -100,6 +100,20 @@ def test_a_cooling_entry_past_its_until_does_not_read_as_cooled():
     assert fleet_budget.derive_free(budget, now) == ("GREEN", "1 of 1 free routes admit work")
 
 
+def test_a_retired_free_route_is_not_capacity():
+    # budget.json's free row keeps `in_routes: true` for a key retired after the ledger tally
+    # (2026-12-14: minimax-m3.1-flash and inkling-2-small were both retired and both counted),
+    # and the router never selects a retired key. Counting it made budget-free read GREEN
+    # ("1 of 2 free routes admit work") while the only selectable free route was cooling.
+    now = NOW
+    budget = {"produced_at": now,
+              "free_models": {"omp:live:-": {"free": True, "in_routes": True},
+                              "omp:dead:-": {"free": True, "in_routes": True}},
+              "retired_models": {"omp:dead:-": {"in_routes": False, "verdict": "RETIRED"}},
+              "cooling": {"omp:live:-": {"active": True, "until": (now + 3600) * 1000}}}
+    assert fleet_budget.derive_free(budget, now) == ("RED", "all 1 free routes are cooling")
+
+
 def test_unknown_source_signal_mirrors_as_unknown_not_green(tmp_path):
     repo, main, units, sib, _ = _world(tmp_path)
     signal_store.observe_unknown(main, "budget-claude", now=NOW - 1, source="t", reason="no collector")
