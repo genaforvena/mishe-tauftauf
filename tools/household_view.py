@@ -1204,6 +1204,17 @@ def rms_spark(values, top=None):
     return "".join(SPARK[min(7, max(0, int(v / top * 7.999)))] for v in values)
 
 
+def _text_share_clause(data):
+    """Transcriber yield beside coverage, or "" when the status predates it (no claim from absence)."""
+    analysed, text, share = data.get("analysed_1h"), data.get("text_1h"), data.get("text_share")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (analysed, text)):
+        return ""
+    if not analysed:
+        return "; nothing analysed in the last hour"
+    if isinstance(share, (int, float)) and not isinstance(share, bool):
+        return "; text in %d of %d analysed segments (%d%%)" % (text, analysed, round(share * 100))
+    return "; text in %d of %d analysed segments" % (text, analysed)
+
 def audio_listener_line(now):
     """Process state from the listener heartbeat, not inferred from the audio log."""
     try:
@@ -1229,10 +1240,10 @@ def audio_listener_line(now):
         progress = ("; %d of 600 s listened" % wall) if isinstance(wall, (int, float)) else ""
         stopped = (" (%d min suspended by a household stop)" % (susp // 60)
                    if isinstance(susp, (int, float)) and susp >= 60 else "")
-        return "  LISTENER: %s, coverage warming up%s%s (heartbeat %ds old)" % (
-            data.get("state", "?"), progress, stopped, age)
-    return "  LISTENER: %s, coverage %s (heartbeat %ds old)" % (
-        data.get("state", "?"), cov_state, age)
+        return "  LISTENER: %s, coverage warming up%s%s%s (heartbeat %ds old)" % (
+            data.get("state", "?"), progress, stopped, _text_share_clause(data), age)
+    return "  LISTENER: %s, coverage %s%s (heartbeat %ds old)" % (
+        data.get("state", "?"), cov_state, _text_share_clause(data), age)
 
 
 def containment_trip_line(now, heartbeat_mtime):

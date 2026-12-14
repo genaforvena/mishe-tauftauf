@@ -996,6 +996,19 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     assert "heartbeat 5s old" in line
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING"}))
     assert "coverage warming up" in hv.audio_listener_line(now) and "of 600 s" not in hv.audio_listener_line(now)
+    # Transcriber yield beside coverage: GREEN coverage with a silent transcriber must not read healthy.
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 100, "text_1h": 6, "text_share": 0.06}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "coverage GREEN" in line and "text in 6 of 100 analysed segments (6%)" in line
+    # Counterexample: nothing analysed is UNKNOWN yield, not 0%; an old status without the keys claims nothing.
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 0, "text_1h": 0, "text_share": None}))
+    assert "nothing analysed in the last hour" in hv.audio_listener_line(now)
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0}))
+    line = hv.audio_listener_line(now)
+    assert "analysed segments" not in line
 
 
 def test_audio_listener_line_does_not_show_green_while_suspended(tmp_path, monkeypatch):
