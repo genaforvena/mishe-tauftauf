@@ -391,9 +391,17 @@ m1 = pressure_some("memory")
 i1 = pressure_some("io")
 # The digest is taken after the timed window: hashing 36k rows is not fold work,
 # and the two variants are compared by this value.
-digest = hashlib.sha256("\n".join(
-    json.dumps(row if isinstance(row, dict) else getattr(row, "__dict__", str(row)),
-               sort_keys=True, default=str) for row in rows).encode()).hexdigest()[:16]
+_digest = hashlib.sha256()
+for _n, row in enumerate(rows):
+    # One row at a time, the same \n-joined text the one-shot join hashed: the
+    # join held every row's JSON and the final 36k-row string at once, 30 MB of
+    # transient overhead attributed to this harness's peak RSS (plan 10.178).
+    if _n:
+        _digest.update(b"\n")
+    _digest.update(json.dumps(
+        row if isinstance(row, dict) else getattr(row, "__dict__", str(row)),
+        sort_keys=True, default=str).encode())
+digest = _digest.hexdigest()[:16]
 print(json.dumps({
     "role": role,
     "feed_path": str(Path(feed_module.__file__).resolve()),
