@@ -663,6 +663,7 @@ def _run_units(args, home: Path, now: float) -> int:
             doctor_report.problems.append("HOLD local-plant-in-git: remove staged or tracked site files from the index")
         else:
             print("PASS local plant out of Git")
+    _phase("plant and release checks done, verifying tape")
     if (home / "chat.log").exists():                   # the tape is the record; unreadable means not GREEN
         from .feed import Feed, FeedError
         from .state_files import read_json, write_json
