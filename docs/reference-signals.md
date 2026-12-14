@@ -221,9 +221,18 @@ A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own
 slice at or above the limit and no own slice at or above it; a hot sample
 with no usable hint, or our slice hot in any hot sample, leaves the RED
-standing. Headroom and IO REDs never take this exit, and raw host readings
+standing. Headroom REDs never take this exit, and raw host readings
 stay in the retained samples either way. Older rows predate the hint and so
 never flip.
+
+An IO RED takes the same neighbour exit on its own segment: beside an IO trip
+the sample also records each slice's `io.pressure` `some avg10`
+(`slices-io <path> <value>, ...`, added 2026-12-14 after host IO PSI read 32
+with 22 GB free while the holders were our own wake I/O and gk's renders), and
+the interval verdict reads GREEN `neighbour-io-only (<leaf>)` when every
+IO-hot sample names a non-own slice above 15 and no own slice above it. The
+memory `slices` segment is never borrowed for IO, a hot sample without the
+segment leaves the RED standing, and our slice hot in any hot sample keeps it.
 
 Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
 `SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read
@@ -271,12 +280,17 @@ not who held the resource; without the holders a spike can only be seen, not
 explained, after the fact, because the journal line rotates away. On a quiet
 sample the holder list is empty and no process scan runs.
 
-When memory PSI trips, the sample also names the top six cgroup slices by
-their own `memory.pressure` `some avg10` (`slices <path> <value>, ...`), read
-from `/sys/fs/cgroup` (the duty passes `--cgroup-root`), and — since
-2026-12-14 — up to three leaf `.service`/`.scope` cgroups at or above the
-same 10 threshold by their own `some avg10` (`units <unit> <value>, ...`),
-largest first, beside the slices segment. The printed moment verdict line
+When a PSI trip happens (memory at or above 10, or IO above 15), the sample
+also names every cgroup slice by its own `memory.pressure` `some avg10`
+(`slices <path> <value>, ...`), read from `/sys/fs/cgroup` (the duty passes
+`--cgroup-root`), and on an IO trip every slice's own `io.pressure`
+(`slices-io`; the interval note above says how it is used). All slices are
+listed, not a top few: the interval gate can only excuse a trip when every hot
+sample proves the stall outside our slice, and a truncated list that omits a
+quiet own slice is a hole in that proof. When memory PSI trips the sample also
+names, since 2026-12-14, up to three leaf `.service`/`.scope` cgroups at or
+above the same 10 threshold by their own `some avg10` (`units <unit> <value>,
+...`), largest first, beside the slices segment. The printed moment verdict line
 names the owner at once: when a slice is at or above the 10 threshold it
 appends `; slice <leaf> memPSI <value>` for the deepest slice carrying the
 top reading (parent and child inherit one stall, so the deepest near-top
@@ -289,8 +303,10 @@ alone cannot say whether our plant or a neighbour caused the stall: on
 plant's `gk-plants.slice`, capped at 3 GB, read 50 under its own `MemoryHigh`.
 Only `.slice` cgroups are listed in the `slices` segment; a service inherits its
 slices' numbers and would repeat one stall at every level, so services appear
-only in the separate leaf-only `units` segment.  A slice with no stall ranks last and
-is cut by the limit, so absence means quiet, not unreadable.
+only in the separate leaf-only `units` segment.  A slice with no stall ranks last,
+so absence from a short list means quiet, not unreadable; the `slices` and
+`slices-io` segments on a trip are not cut (limit 64), because the interval gate
+reads them as proof.
 
 The unit rows start from process RSS, so a unit charged in a cgroup with no
 process above that cut would be missing. The sample therefore adds

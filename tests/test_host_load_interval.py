@@ -349,3 +349,39 @@ def test_an_io_run_never_takes_the_neighbour_exit():
         row["holders"] = NEIGHBOUR_HINT
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "consecutive samples" in line, line
+
+IO_NEIGHBOUR_HINT = ("slices-io user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 1, "
+                    "user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 35")
+
+
+def test_an_io_median_red_with_neighbour_only_io_is_green():
+    # 2026-12-14 19:15Z: host IO PSI 32 with 22 GB free while our slice read
+    # 6.7 and gk's renders held the disk. With proof in every hot sample the
+    # interval GREENs naming the neighbour instead of failing the load gate.
+    sample = rows(io_avg10=20.0)
+    for row in sample:
+        row["holders"] = IO_NEIGHBOUR_HINT
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK and "neighbour-io-only (gk-plants.slice;" in line, line
+
+
+def test_an_io_red_with_our_slice_hot_stays_red():
+    # Our slice above the IO limit in a hot sample: the stall is ours, and a
+    # neighbour's share does not excuse the window.
+    sample = rows(io_avg10=20.0)
+    for row in sample:
+        row["holders"] = IO_NEIGHBOUR_HINT
+    sample[13]["holders"] = ("slices-io user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 18, "
+                             "user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 35")
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "median 20" in line, line
+
+
+def test_an_io_red_without_the_io_slices_segment_stays_red():
+    # Older rows carry only the memory `slices` hint; IO cannot be attributed
+    # from it, so the RED stands rather than borrowing the memory proof.
+    sample = rows(io_avg10=20.0)
+    for row in sample:
+        row["holders"] = NEIGHBOUR_HINT
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "median 20" in line, line

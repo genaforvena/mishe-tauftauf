@@ -709,6 +709,30 @@ def cgroup_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]
         out.append((value, os.path.relpath(dirpath, cgroup_root)))
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
+
+def cgroup_io_pressure(cgroup_root: str, limit: int = 6) -> list[tuple[float, str]]:
+    """(`io.pressure` some avg10, cgroup path) for the slices under ``cgroup_root``, hottest first.
+
+    The memory twin only runs on a memory trip, so an IO-PSI RED carried no
+    per-cgroup split at all: on 2026-12-14 19:15Z the host read IO PSI 32 while
+    every retained sample with 19+ GB free named only wake units, and nothing
+    said whether our own slice or a neighbour's held the stall. Same walk and
+    ranking as ``cgroup_pressure``; absent means quiet, not unreadable.
+    """
+    out: list[tuple[float, str]] = []
+    for dirpath, _, _ in os.walk(cgroup_root):
+        if dirpath == cgroup_root or not dirpath.endswith(".slice"):
+            continue
+        try:
+            with open(os.path.join(dirpath, "io.pressure"), encoding="utf-8") as handle:
+                first = handle.readline()
+            fields = dict(part.split("=", 1) for part in first.split() if "=" in part)
+            value = float(fields["avg10"])
+        except (OSError, ValueError, KeyError):
+            continue
+        out.append((value, os.path.relpath(dirpath, cgroup_root)))
+    return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
+
 def cgroup_unit_pressure(cgroup_root: str, limit: int = 3) -> list[tuple[float, str]]:
     """(`memory.pressure` some avg10, leaf unit) for leaf service/scope cgroups at the limit.
 
@@ -764,6 +788,26 @@ def stalling_slice(cgroup_root: str | None) -> str:
     leaf = path.rsplit("/", 1)[-1]
     return f"; slice {leaf} memPSI {value:g}"
 
+def _hot_leaf(rows: list[tuple[float, str]], own_marker: str, limit: float) -> str | None:
+    """Deepest leaf of the hottest non-own cgroup at or over ``limit``, or None.
+
+    A cgroup's pressure is inherited from its descendants, so listing a parent
+    beside its child shows one stall many times. Only the rows at the top value
+    (within 0.5) count, and the deepest of those is the holder a reader can act
+    on. None means no proof: our own cgroup missing, or hot at the limit.
+    """
+    own = [value for value, path in rows if own_marker in path]
+    if not own or max(own) >= limit:
+        return None
+    hot = [row for row in rows if row[0] >= limit and own_marker not in row[1]]
+    if not hot:
+        return None
+    top = hot[0][0]
+    near = [row for row in hot if row[0] >= top - 0.5]
+    _, path = max(near, key=lambda row: (row[1].count("/"), row[0]))
+    return path.rsplit("/", 1)[-1]
+
+
 def neighbour_only_memory(cgroup_root: str | None) -> str | None:
     """Leaf name of the stalling neighbour slice, or None when the verdict cannot flip.
 
@@ -780,18 +824,22 @@ def neighbour_only_memory(cgroup_root: str | None) -> str | None:
     """
     if not cgroup_root:
         return None
-    rows = cgroup_pressure(cgroup_root, limit=64)
-    own = [value for value, path in rows if OWN_SLICE_MARKER in path]
-    if not own or max(own) >= MAX_MEMORY_AVG10:
+    return _hot_leaf(cgroup_pressure(cgroup_root, limit=64), OWN_SLICE_MARKER,
+                     MAX_MEMORY_AVG10)
+
+
+def neighbour_only_io(cgroup_root: str | None) -> str | None:
+    """Leaf name of the stalling neighbour slice for IO pressure, or None.
+
+    The same proof as ``neighbour_only_memory`` on each slice's own
+    ``io.pressure``: our slice present and at or below ``MAX_IO_AVG10`` while a
+    slice outside it stalls above. IO uses a strict comparison, as the host
+    reading does (15 exactly is not above the limit).
+    """
+    if not cgroup_root:
         return None
-    hot = [row for row in rows
-           if row[0] >= MAX_MEMORY_AVG10 and OWN_SLICE_MARKER not in row[1]]
-    if not hot:
-        return None
-    top = hot[0][0]
-    near = [row for row in hot if row[0] >= top - 0.5]
-    _, path = max(near, key=lambda row: (row[1].count("/"), row[0]))
-    return path.rsplit("/", 1)[-1]
+    return _hot_leaf(cgroup_io_pressure(cgroup_root, limit=64), OWN_SLICE_MARKER,
+                     MAX_IO_AVG10)
 
 
 def cgroup_charges(cgroup_root: str, floor: int = 0,
@@ -943,6 +991,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.samples:
         # The holders describe the same moment as the readings stored beside them, so the
         # memory scan runs after the window too, never on a quiet sample.
+        slices_str = ""
+        units_str = ""
+        slices_io_str = ""
+        if args.cgroup_root and (memory_holders or (io is not None and io[0] > MAX_IO_AVG10)):
+            # Any PSI trip records the slice split, all slices rather than the top few:
+            # the interval gate can only excuse a trip when EVERY hot sample proves the
+            # stall outside our slice, and a truncated list that omits a quiet own slice
+            # is a hole in that proof. IO gets its own segment because a slice can
+            # inherit its parent's memory stall while holding the IO itself.
+            slices_str = "slices " + ", ".join(f"{path} {value:g}"
+                                               for value, path in cgroup_pressure(args.cgroup_root, limit=64))
+            if io is not None and io[0] > MAX_IO_AVG10:
+                slices_io_str = "slices-io " + ", ".join(f"{path} {value:g}"
+                                                         for value, path in cgroup_io_pressure(args.cgroup_root, limit=64))
         if memory_holders:
             # One row per unit, charged by its cgroup memory.current (what counts
             # against MemoryHigh), not one row per process RSS fragment.
@@ -955,16 +1017,12 @@ def main(argv: list[str] | None = None) -> int:
                 return (f"{unit} {charged / 2**20:.0f} MB charged, "
                         f"anon {anon / 2**20:.0f} MB ({pids} pid)")
             memory_holders_str = "; ".join(_holder_text(*row) for row in charged_units)
-            slices_str = ""
-            units_str = ""
             if args.cgroup_root:
-                slices_str = "slices " + ", ".join(f"{path} {value:g}"
-                                                   for value, path in cgroup_pressure(args.cgroup_root))
                 units_str = "units " + ", ".join(f"{unit} {value:g}"
                                                  for value, unit in cgroup_unit_pressure(args.cgroup_root))
                 if units_str == "units ":
                     units_str = ""
-            holders = "; ".join(part for part in (memory_holders_str, slices_str, units_str, holders) if part)
+            holders = "; ".join(part for part in (memory_holders_str, units_str, holders) if part)
             # The unit rows start from RSS, so a resident process in a neighbour's
             # slice crowds out a unit whose charge lives in a cgroup with no process
             # above the cut (measured 2026-12-13 19:39Z: moving-pin-delivery-193645
@@ -983,6 +1041,8 @@ def main(argv: list[str] | None = None) -> int:
                                     for charged, unit in omitted)
             if omitted_str:
                 holders += f"; charged above {ceiling / 2**20:.0f} MB: {omitted_str}"
+        # The slice split goes last, beside every holder it explains.
+        holders = "; ".join(part for part in (holders, slices_str, slices_io_str) if part)
         # CPU is recorded for the retained series only: read here, beside the stored
         # readings, and never passed to _judge (see the module docstring).
         recorded = _append_sample(args.samples, available, io, mem, holders,
@@ -999,6 +1059,18 @@ def main(argv: list[str] | None = None) -> int:
         # still records the raw host reading for the interval gate.
         detail = line[len("RED "):] if line.startswith("RED ") else line
         code, line = GREEN, (f"GREEN neighbour-memory-only ({neighbour}): {detail}")
+    # The IO twin: an IO-only trip with headroom intact, our slice quiet and a
+    # neighbour above the limit in the same fresh read. On 2026-12-14 19:15Z the
+    # host read IO PSI 32 while every retained sample had 19+ GB free and the
+    # holders were our own wake I/O and gk's renders; only the per-slice reading
+    # can say whose the stall was, and without proof the RED stands.
+    if (code == RED and io is not None and io[0] > MAX_IO_AVG10
+            and (mem is None or mem[0] < MAX_MEMORY_AVG10)
+            and available is not None and available >= MIN_AVAILABLE_KB):
+        neighbour_io = neighbour_only_io(args.cgroup_root)
+        if neighbour_io is not None:
+            detail = line[len("RED "):] if line.startswith("RED ") else line
+            code, line = GREEN, (f"GREEN neighbour-io-only ({neighbour_io}): {detail}")
     code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code

@@ -980,3 +980,84 @@ def test_neighbour_only_memory_does_not_flip_without_our_slice_reading(tmp_path,
     _sample_row(path, io_avg10=1.0, mem_avg10=25.0)
     assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
                     "--cgroup-root", str(root)]) == tw.RED
+
+
+def fake_io_slice(root, path, avg10):
+    base = Path(root) / path
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "io.pressure").write_text(
+        f"some avg10={avg10:.2f} avg60=0.00 avg300=0.00 total=1\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+    return base
+
+
+def test_cgroup_io_pressure_ranks_slices_by_their_own_io(tmp_path):
+    # 2026-12-14 19:15Z: host IO PSI 32 with 22 GB free. The memory split said
+    # nothing about IO, so each slice's own io.pressure is what names the holder.
+    fake_io_slice(tmp_path, "mishe.slice/mishe-plants.slice", 1.0)
+    fake_io_slice(tmp_path, "gk.slice/gk-plants.slice", 26.5)
+    (tmp_path / "quiet.slice").mkdir()
+    (tmp_path / "quiet.slice" / "io.pressure").write_text("some avg10=0.00 total=0\n")
+    assert tw.cgroup_io_pressure(str(tmp_path)) == [
+        (26.5, "gk.slice/gk-plants.slice"), (1.0, "mishe.slice/mishe-plants.slice"),
+        (0.0, "quiet.slice")]
+
+
+def test_cgroup_io_pressure_skips_an_unreadable_slice(tmp_path):
+    fake_io_slice(tmp_path, "a.slice", 12.0)
+    (tmp_path / "b.slice").mkdir()
+    assert tw.cgroup_io_pressure(str(tmp_path)) == [(12.0, "a.slice")]
+
+
+def test_neighbour_only_io_flips_an_io_only_red(tmp_path, capsys):
+    # Our slice quiet at IO 1 while gk's slice holds IO 30: the host IO reading is
+    # a neighbour's stall, and the verdict names it instead of REDing our gate.
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_io_slice(root, "mishe.slice/mishe-plants.slice", 1.0)
+    fake_io_slice(root, "gk.slice/gk-plants.slice", 30.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 20.0, mem_avg10=0.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    assert "GREEN neighbour-io-only (gk-plants.slice)" in capsys.readouterr().out
+
+
+def test_neighbour_only_io_does_not_flip_when_our_slice_holds_the_io(tmp_path, capsys):
+    # Our own slice at the IO limit: the stall is ours, so the RED stands even
+    # while a neighbour is also busy. A neighbour's share does not excuse it.
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_io_slice(root, "mishe.slice/mishe-plants.slice", 18.0)
+    fake_io_slice(root, "gk.slice/gk-plants.slice", 30.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 20.0, mem_avg10=0.0)
+    _sample_row(path, io_avg10=20.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
+    assert "neighbour-io-only" not in capsys.readouterr().out
+
+
+def test_neighbour_only_io_does_not_flip_without_our_slice_reading(tmp_path, capsys):
+    # No own-slice IO reading: the quiet-ours half of the proof is missing.
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_io_slice(root, "gk.slice/gk-plants.slice", 30.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 20.0, mem_avg10=0.0)
+    _sample_row(path, io_avg10=20.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
+    assert "neighbour-io-only" not in capsys.readouterr().out
+
+
+def test_an_io_trip_records_the_slice_split(tmp_path):
+    # An IO-only trip must retain the slice split too, or the interval gate can
+    # never tell whose IO it was after the fact.
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_io_slice(root, "mishe.slice/mishe-plants.slice", 1.0)
+    fake_io_slice(root, "gk.slice/gk-plants.slice", 30.0)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 20.0, mem_avg10=0.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    row = json.loads(path.read_text().splitlines()[-1])
+    assert "slices " in row["holders"] and "gk.slice/gk-plants.slice 30" in row["holders"]
+    assert "slices-io " in row["holders"] and "mishe.slice/mishe-plants.slice 1" in row["holders"]

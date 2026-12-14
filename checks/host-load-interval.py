@@ -182,14 +182,20 @@ def _dominant_cgroup(hint: str) -> str:
     return f"; pressure in {best_name} (its share of psystem {best_value:g}){suffix}"
 
 
-def _slice_readings(hint: str) -> dict[str, float]:
-    """`{cgroup path: memPSI}` from a holders ``slices `` segment, or {} when absent."""
+def _slice_readings(hint: str, segment: str = "slices") -> dict[str, float]:
+    """`{cgroup path: PSI}` from a holders ``slices`` (or ``slices-io``) segment, or {}.
+
+    ``slices-io`` carries each slice's own ``io.pressure``; the two segments are
+    kept apart because a slice can inherit a parent's memory stall while holding
+    the IO itself.
+    """
     out: dict[str, float] = {}
+    prefix = f"{segment} "
     for chunk in re.split(r";", hint):
         chunk = chunk.strip()
-        if not chunk.startswith("slices "):
+        if not chunk.startswith(prefix):
             continue
-        for part in re.split(r",", chunk[len("slices "):]):
+        for part in re.split(r",", chunk[len(prefix):]):
             fields = part.strip().rsplit(" ", 1)
             if len(fields) != 2:
                 continue
@@ -200,38 +206,55 @@ def _slice_readings(hint: str) -> dict[str, float]:
     return out
 
 
-def _neighbour_only_memory(window: list[dict]) -> str | None:
-    """Leaf of the neighbour slice behind every hot sample, or None.
+def _neighbour_only(window: list[dict], key: str, limit: float,
+                    segment: str = "slices", strict: bool = False) -> str | None:
+    """Leaf of the neighbour cgroup behind every hot sample, or None.
 
-    The unflipped rule reads a memory RED (window median or run cap) as a
+    The unflipped rule reads a PSI RED (window median or run cap) as a
     failed interval even when every hot sample attributes the stall outside
     our own slice: on 2026-12-14 seven samples ran 13:40-13:54Z at host PSI
     30-48 with 20+ GB available while ``mishe-plants.slice`` read 0 and
     ``gk-wake@oracle`` stalled in ``gk.slice``, holding the load gate RED
     for a neighbour's reclaim. The flip needs proof in every hot sample:
-    a slices hint naming a non-own slice at or over the limit and no own
-    slice at or over it. A hot sample with no usable hint, or our slice hot
-    in any of them, returns None and the RED stands. Older rows predate the
-    hint and so never flip.
+    a hint naming a non-own slice at or over the limit and no own slice at
+    or over it. A hot sample with no usable hint, or our slice hot in any
+    of them, returns None and the RED stands. Older rows predate the hint
+    and so never flip. ``strict`` matches a host reading judged with ``>``
+    (IO): exactly at the limit is then not hot.
     """
+    def at(value: float) -> bool:
+        return value > limit if strict else value >= limit
     leaf = None
     for row in window:
-        if row["mem_avg10"] < MAX_MEM_AVG10:
+        if not at(row[key]):
             continue
-        readings = _slice_readings(str(row.get("holders") or ""))
+        readings = _slice_readings(str(row.get("holders") or ""), segment)
         if not readings:
             return None
-        if any(value >= MAX_MEM_AVG10 for path, value in readings.items()
-               if OWN_SLICE_MARKER in path):
+        if any(at(value) for path, value in readings.items() if OWN_SLICE_MARKER in path):
             return None
         hot = [(value, path) for path, value in readings.items()
-               if value >= MAX_MEM_AVG10 and OWN_SLICE_MARKER not in path]
+               if at(value) and OWN_SLICE_MARKER not in path]
         if not hot:
             return None
         top = max(hot)[0]
         near = [path for value, path in hot if value >= top - 0.5]
         leaf = max(near, key=lambda p: (p.count("/"), p)).rsplit("/", 1)[-1]
     return leaf
+
+
+def _neighbour_only_memory(window: list[dict]) -> str | None:
+    """The memory exit: every memory-hot sample attributes the stall outside our slice."""
+    return _neighbour_only(window, "mem_avg10", MAX_MEM_AVG10)
+
+
+def _neighbour_only_io(window: list[dict]) -> str | None:
+    """The IO exit: every IO-hot sample attributes the stall outside our slice.
+
+    Reads the ``slices-io`` segment (each slice's own ``io.pressure``), which
+    the producer records only beside an IO trip; older rows never flip.
+    """
+    return _neighbour_only(window, "io_avg10", MAX_IO_AVG10, "slices-io", strict=True)
 
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
@@ -263,6 +286,13 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     median_io = statistics.median(row["io_avg10"] for row in window)
     if median_io > MAX_IO_AVG10:
         peak = max(window, key=lambda row: row["io_avg10"])
+        neighbour = _neighbour_only_io(window)
+        if neighbour is not None:
+            stamp = time.strftime("%H:%M:%SZ", time.gmtime(peak["at"]))
+            return OK, (f"{stamp}: IO PSI median {median_io:g} in {WINDOW_S} s "
+                        f"is neighbour-io-only ({neighbour}; peak {peak['io_avg10']} "
+                        f"at {stamp}, MemAvailable {peak.get('available_kb', 0) / 1048576:.1f} GB); "
+                        f"every hot sample attributes the stall outside our slice")
         return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}: IO PSI some "
                      f"avg10 median {median_io:g} in {WINDOW_S} s (peak {peak['io_avg10']} at "
                      f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
@@ -287,15 +317,15 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         run, run_end = _longest_run(window, hit)
         if run > MAX_PSI_RUN:
             sample = max((row for row in window if row["at"] <= run_end), key=lambda row: row["at"])
-            if label == "memory":
-                neighbour = _neighbour_only_memory(window)
-                if neighbour is not None:
-                    stamp = time.strftime("%H:%M:%SZ", time.gmtime(run_end))
-                    return OK, (f"{stamp}: memory PSI at its limit for {run} consecutive "
-                                f"samples is neighbour-memory-only ({neighbour}; median "
-                                f"{statistics.median(row[key] for row in window):g}, MemAvailable "
-                                f"{sample.get('available_kb', 0) / 1048576:.1f} GB); every hot "
-                                f"sample attributes the stall outside our slice")
+            probe = _neighbour_only_memory if label == "memory" else _neighbour_only_io
+            neighbour = probe(window)
+            if neighbour is not None:
+                stamp = time.strftime("%H:%M:%SZ", time.gmtime(run_end))
+                return OK, (f"{stamp}: {label} PSI at its limit for {run} consecutive "
+                            f"samples is neighbour-{label.lower()}-only ({neighbour}; median "
+                            f"{statistics.median(row[key] for row in window):g}, MemAvailable "
+                            f"{sample.get('available_kb', 0) / 1048576:.1f} GB); every hot "
+                            f"sample attributes the stall outside our slice")
             attribution = (_dominant_cgroup(str(sample.get("holders") or ""))
                            if label == "memory" else "")
             return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(run_end))}: {label} PSI some "
