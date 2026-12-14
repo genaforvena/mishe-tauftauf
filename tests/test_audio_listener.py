@@ -104,6 +104,17 @@ def test_warming_reason_names_the_suspension_and_what_is_still_needed():
     # A short suspension (under a minute) is noise and stays out.
     _, why = al.reading(dict(green, suspended_s=12.0), now)
     assert why == "coverage 0.992"
+    # WARMING keeps the verdict UNKNOWN but no longer hides yield or a stale release: the
+    # ~10 min after a restart must not be blind to a silent transcriber or wrong-release bytes.
+    warm = dict(doc, suspended_s=0.0, text_share_passed=0.0, loud_1h=3, text_loud_1h=0,
+                very_loud_1h=2, text_very_loud_1h=0, code_state="stale",
+                code_release="384e1559e349", pin_release="abc123456789")
+    value, why = al.reading(dict(warm, started_s_ago=372), now)
+    assert value == "UNKNOWN"
+    assert why == ("warming up: 49 s more listening needed"
+                   "; 0% of the segments transcribed returned text"
+                   "; text in 0 of 3 loud (RMS>=800) segments, including 0 of 2 very loud (RMS>=3400)"
+                   "; running code 384e1559e for 6 min while the pin is abc123456 - this process keeps its started release")
 
 
 def test_reading_names_transcriber_yield_beside_green_coverage():

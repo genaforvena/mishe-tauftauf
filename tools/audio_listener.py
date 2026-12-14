@@ -718,14 +718,10 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     # (2026-12-10: 9 h of the day suspended, and a GREEN 0.992 covered only 16 min of the hour).
     stopped = (f" ({round(susp / 60)} min of the hour suspended by a household stop)"
                if isinstance(susp, (int, float)) and susp >= 60 else "")
-    if cov_state == "WARMING":
-        need = doc.get("warming_need_s")
-        more = f"{round(need)} s more listening needed" if isinstance(need, (int, float)) else ""
-        why = "; ".join(x for x in (stopped.strip(" ()"), more) if x)
-        return "UNKNOWN", "warming up: " + (why or "coverage not yet measured")
-    # The transcriber's yield sits beside coverage in the same reason: on 2026-12-14 coverage
-    # stayed GREEN 0.99 while text share fell to 5% (12-14 of ~4500 segments), so a GREEN
-    # line alone told a reader the listener worked while almost nothing was being heard.
+    # The yield/code clauses are built below for GREEN/RED; build them before the WARMING
+    # return too, or the ~10 min after every restart is blind to a silent transcriber and to
+    # a listener restarted onto the wrong release (2026-12-14 22:07Z restart: the WARMING
+    # signal hid loud/very-loud yield, readable only in the raw status JSON).
     share = doc.get("text_share_passed")
     heard = (f"; {round(share * 100)}% of the segments transcribed returned text"
              if isinstance(share, (int, float)) else "")
@@ -736,6 +732,14 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if isinstance(loud, (int, float)) and not isinstance(loud, bool) and isinstance(very, (int, float)) and not isinstance(very, bool) and very:
         heard += f", including {tvery or 0} of {int(very)} very loud (RMS>=3400)"
     code = code_clause(doc)
+    if cov_state == "WARMING":
+        need = doc.get("warming_need_s")
+        more = f"{round(need)} s more listening needed" if isinstance(need, (int, float)) else ""
+        why = "; ".join(x for x in (stopped.strip(" ()"), more) if x)
+        return "UNKNOWN", "warming up: " + (why or "coverage not yet measured") + heard + code
+    # The transcriber's yield sits beside coverage in the same reason: on 2026-12-14 coverage
+    # stayed GREEN 0.99 while text share fell to 5% (12-14 of ~4500 segments), so a GREEN
+    # line alone told a reader the listener worked while almost nothing was being heard.
     if cov_state == "RED":
         return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}{code}"
     if cov_state == "GREEN":

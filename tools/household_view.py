@@ -1279,8 +1279,8 @@ def audio_listener_line(now):
         progress = ("; %d of 600 s listened" % wall) if isinstance(wall, (int, float)) else ""
         stopped = (" (%d min suspended by a household stop)" % (susp // 60)
                    if isinstance(susp, (int, float)) and susp >= 60 else "")
-        return "  LISTENER: %s, coverage warming up%s%s%s (heartbeat %ds old)" % (
-            data.get("state", "?"), progress, stopped, _text_share_clause(data), age)
+        return "  LISTENER: %s, coverage warming up%s%s%s%s (heartbeat %ds old)" % (
+            data.get("state", "?"), progress, stopped, _text_share_clause(data), _code_clause(data), age)
     return "  LISTENER: %s, coverage %s%s%s (heartbeat %ds old)" % (
         data.get("state", "?"), cov_state, _text_share_clause(data), _code_clause(data), age)
 

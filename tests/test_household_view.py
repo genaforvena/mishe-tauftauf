@@ -1017,6 +1017,18 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     assert "heartbeat 5s old" in line
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING"}))
     assert "coverage warming up" in hv.audio_listener_line(now) and "of 600 s" not in hv.audio_listener_line(now)
+    # WARMING already carried the yield clause; it must also name a stale release, or the
+    # minutes right after a restart hide wrong-release bytes behind "warming up".
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "WARMING", "wall_s": 372.0,
+                                "suspended_s": 0.0, "analysed_1h": 52, "passed_1h": 52,
+                                "text_1h": 0, "text_share_passed": 0.0,
+                                "loud_1h": 3, "text_loud_1h": 0, "very_loud_1h": 0,
+                                "code_state": "stale", "code_release": "384e1559e349",
+                                "pin_release": "abc123456789", "started_s_ago": 372}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "coverage warming up" in line and "text in 0 of 3 loud (RMS>=800) segments" in line
+    assert "code 384e1559e for 6 min, pin abc123456 - restart to follow" in line
     # Transcriber yield beside coverage: GREEN coverage with a silent transcriber must not read healthy.
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
                                 "analysed_1h": 100, "text_1h": 6, "text_share": 0.06}))
