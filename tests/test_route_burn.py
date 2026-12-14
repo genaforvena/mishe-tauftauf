@@ -217,6 +217,24 @@ def test_a_timeout_dominant_candidate_is_red_even_without_hard_cap_cuts():
     assert digest == json.dumps(["omp:x/deep:-", 7], separators=(",", ":"))
 
 
+def test_the_timeout_report_names_the_bound_mix():
+    """Two candidates can share a timeout share for different reasons: one never produces
+    output, the other produces output and stalls. The bound counts separate them."""
+    at = 900_000.0
+    never = _timeout_rows(at, "omp:x/never:-", "docs", timeouts=8, yielded=2)
+    stalled = []
+    for i in range(8):
+        stalled.append(outcome(at + 10 + i, "omp:x/stalled:-", "pub", "timeout",
+                               "exceeded 1800s (a tool wait ran past its 600s grace; no output growth for 300s)"))
+    for i in range(2):
+        stalled.append(outcome(at + 20 + i, "omp:x/stalled:-", "pub", "yielded", ""))
+    code, message, _digest = _evaluate(never + stalled, at + 100, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "omp:x/never:-" in message and "bounds first-output 8" in message
+    assert "omp:x/stalled:-" in message and "bounds stall 8" in message
+
+
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0
     # Too few outcomes to judge, and a mostly-yielding candidate with scattered timeouts.

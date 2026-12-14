@@ -101,15 +101,37 @@ def is_cut(ev):
     """
     return ev.get("cut") == "hard_cap" if ev.get("cut") else HARD_CAP_REASON in ev["reason"]
 
+def timeout_bound(ev):
+    """Classify one timeout row by the bound that ended it.
+
+    ``first-output``: the engine saw no output at all before its first-output bound (the
+    ledger says ``no first output``). ``hard-cap``: the run was cut at the engine ceiling.
+    ``stall``: output had started but stopped growing (no-output / tool-wait grace). ``other``:
+    a timeout with no recognised bound, kept rather than guessed into a sharper class.
+    """
+    reason = ev["reason"]
+    if "no first output" in reason:
+        return "first-output"
+    if is_cut(ev):
+        return "hard-cap"
+    if "no output" in reason or "tool wait" in reason:
+        return "stall"
+    return "other"
+
+
 def tally_timeouts(events, now, window):
-    """Return {candidate: {"timeouts": n, "yielded": n, "other": n, "roles": set(), "newest": float}}.
+    """Return {candidate: {"timeouts": n, "yielded": n, "other": n, "roles": set(),
+    "newest": float, "bounds": {class: n}}}.
 
     Separate from the hard-cap tally: a candidate chosen a few times a day that times out on
     most selections never reaches the hard-cap thresholds above, yet every selection is a
     wasted wake. Any ``timeout`` outcome counts here, whatever bound ended it (first-output,
-    no-output or hard cap); the share is timeouts / (timeouts + yielded).
+    no-output or hard cap); the share is timeouts / (timeouts + yielded). Each timeout is also
+    counted under its bound class so a reader can tell a model that never starts from one
+    that starts and stalls.
     """
-    stats = defaultdict(lambda: {"timeouts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0})
+    stats = defaultdict(lambda: {"timeouts": 0, "yielded": 0, "other": 0, "roles": set(),
+                                 "newest": 0.0, "bounds": defaultdict(int)})
     for ev in events:
         if ev is None or ev["event"] != "outcome" or not 0 <= now - ev["at"] <= window:
             continue
@@ -118,6 +140,7 @@ def tally_timeouts(events, now, window):
             slot["yielded"] += 1
         elif ev["outcome"] == "timeout":
             slot["timeouts"] += 1
+            slot["bounds"][timeout_bound(ev)] += 1
             slot["roles"].add(ev["role"])
             slot["newest"] = max(slot["newest"], ev["at"])
         else:
@@ -371,10 +394,13 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     timeout_parts = []
     for key, slot, share in sorted(timeout_rows, key=lambda row: (-row[2], -row[1]["timeouts"])):
         ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
+        bounds = ",".join(f"{name} {count}" for name, count in
+                          sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
         timeout_parts.append(
             f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
             f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
             + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
+            + (f"; bounds {bounds}" if bounds else "")
             + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     worst = rows[0] if rows else (timeout_rows[0][0], timeout_rows[0][1], timeout_rows[0][2])

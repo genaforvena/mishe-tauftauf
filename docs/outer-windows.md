@@ -207,6 +207,10 @@ at least half of timeout-plus-yield. Any `timeout` outcome counts there, whateve
 (first-output, no-output or hard cap); a candidate already named by the hard-cap rule is not named
 twice. `route-burn` may therefore name timeout-dominant candidates with no hard-cap burn, and its
 GREEN only claims both rules are quiet.
+The report also breaks a named candidate's timeouts down by the bound that ended each one:
+`hard-cap` (cut at the engine ceiling), `first-output` (no output before the first-output bound),
+`stall` (output started but stopped growing) or `other` (no recognised bound). The counts separate
+a model that never starts from one that starts and then stalls; they do not change the RED decision.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
