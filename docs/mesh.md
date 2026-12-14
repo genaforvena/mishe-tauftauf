@@ -7,22 +7,19 @@ happened. A separate step then puts good changes into the running system and wat
 This page explains how those pieces fit together.
 
 **Where to start.** To install a plant (one running Mishe installation), go to
-[Getting started](getting-started.md). To understand a running plant, read in this order:
-
-1. [The pieces in one table](#the-pieces-in-one-table) and [One day, followed](#one-day-followed).
-   Together, they sketch the whole loop.
-2. The opening paragraph of each later section, marked "In plain words". They say what the section is
-   for without the detail.
-3. Each section links to a reference page that gives the exact rule. Read it when you need that rule, not before.
+[Getting started](getting-started.md). To understand a running plant, start with
+[the pieces in one table](#the-pieces-in-one-table) and [one day, followed](#one-day-followed),
+then follow [How a mind chooses what to do](how-a-mind-chooses.md) for one short journey from
+finding work to checking its result. The sections below explain the parts in more detail; begin
+with the one you need, using each section's opening paragraph marked "In plain words" as a guide.
+Each section links to a reference page for its exact rules.
 
 The sections are [signals and recovery](#signals-and-recovery), [minds and wakes](#minds-and-wakes),
 [what the couplings actually are](#what-the-couplings-actually-are), [roles and live
 views](#roles-and-live-views) and [work, authority, and delivery](#work-authority-and-delivery). A
 *coupling* is a place where work passes between parts of the plant and can be seen to land or to
-stall. For a short journey through how a mind chooses and completes a piece of work, see [How a mind
-chooses what to do](how-a-mind-chooses.md). For system units, wake limits and the launcher details,
-see [Operating](operating.md) and the [reference for how a turn is started, bounded and
-closed](reference-turns.md).
+stall. For system units, wake limits and launcher details, see [Operating](operating.md) and the
+[reference for how a turn is started, bounded and closed](reference-turns.md).
 
 ## The pieces in one table
 
