@@ -311,14 +311,17 @@ fence — adoption claims only the exact bytes that poll already saw).
 - **Linked sites:** `checks/linked-sites.py` (duty `linked-sites`, hourly) watches cross-plant
   message reciprocity. A cross-plant DM (`wall dm --source <site>/<role>`) is accepted only when
   `<site>` appears in the target site's `health/linked-sites.json` registry; without that entry
-  the target CLI refuses it and the message never reaches the target tape. So for each peer in
-  this site's own registry, the peer's registry must name this site's home back: a missing or
-  non-reciprocal entry is RED and names the peer home and the registry path to seed, and an
+  the target CLI refuses it and the message never reaches the target tape. Reciprocity is checked
+  both ways: for each peer in this site's own registry, the peer's registry must name this site's
+  home back (else our DMs to it are refused); and for each neighbouring site that names this site,
+  this site must name it too (else its DMs to us are refused at our CLI). A missing or
+  non-reciprocal entry is RED and names the site home and the registry path to seed, and an
   unreadable peer registry is RED with that distinction. A missing or invalid own registry is
   UNKNOWN, never GREEN — reciprocity cannot be judged from a registry that cannot be read.
   (Added 2026-12-14 after a DM from this plant to the finest-tunes trainer was silently lost
-  this way and fixed by hand; the retired `checks/cross-plant-dm.py` tested DM acceptance in a
-  temp site, not live reciprocity, so it would not have caught the live gap.)
+  this way and fixed by hand; the inbound half was added the same day after finest-tunes named
+  this site while this registry did not name it; the retired `checks/cross-plant-dm.py` tested DM
+  acceptance in a temp site, not live reciprocity, so it would not have caught the live gap.)
 - **Containment-probe filesystem:** `checks/vartmp-fs-stall.py` watches
   `/var/tmp`, where the host guard runs its 5 s bounded write/fsync/read probe.
   That directory is on `/dev/nvme1n1p1`; the root probe in

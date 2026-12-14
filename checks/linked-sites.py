@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detector: every linked peer site reciprocates this site in its registry.
+"""Detector: a linked peer and this site both name each other in their registries.
 
 A cross-plant DM (``wall dm --source <site>/<role>``) is accepted only when
 ``<site>`` appears in the *target* site's ``health/linked-sites.json``
@@ -9,15 +9,19 @@ target CLI and never reached the target tape, because finest-tunes had no
 registry entry for this site. A mind on the sending side sees only a failed
 command, if it looks.
 
-This detector closes the loop from the side that can observe it: for each
-peer named in this site's own ``health/linked-sites.json``, the peer's
-registry must contain an entry whose ``home`` resolves to this site's home.
-A missing or non-reciprocal peer is RED and names the peer home and the
+Reciprocity is checked in both directions, because a DM can travel either way:
+for each peer named in this site's own ``health/linked-sites.json``, the peer's
+registry must name this site's home back (else our outbound DMs to it are
+refused); and for each peer that names this site in *its* registry, this site
+must name that peer (else the peer's inbound DMs to us are refused at our CLI).
+Only peers in the same host directory (the site's grandparent) are scanned for
+the inbound half, so an unrelated site elsewhere on disk is never judged.
+A missing or non-reciprocal entry is RED and names the site home and the
 registry path to seed. A peer home that cannot be read at all is also RED
 with that distinction: the registry may be fine, the peer path is wrong.
 
 Exit status:
-  0  every peer reciprocates (or this site links no peers)
+  0  every peer reciprocates in both directions (or this site links no peers)
   2  a peer does not reciprocate, or its registry cannot be read
   3  this site's own registry is missing or invalid (UNKNOWN, never GREEN)
 
@@ -57,6 +61,22 @@ def _same_home(a: str, b: Path) -> bool:
         return False
 
 
+def _registry_path(home: Path) -> Path:
+    return home / "health" / "linked-sites.json"
+
+
+def _neighbours(home: Path) -> list[Path]:
+    """Other site homes beside this one on the same host, identified by their own pin."""
+    try:
+        site = home.resolve()
+        host = site.parent.parent            # <host>/<plant>/<SITE_DIR> -> <host>
+        return sorted(p / site.name for p in host.iterdir()
+                      if p.is_dir() and p != site.parent
+                      and (p / site.name / "runtime" / "current").is_symlink())
+    except OSError:
+        return []
+
+
 def check(home: Path) -> tuple[int, str]:
     own, reason = _load_registry(home)
     if own is None:
@@ -69,8 +89,17 @@ def check(home: Path) -> tuple[int, str]:
             gaps.append(f"{peer_home}: {peer_reason}")
         elif not any(_same_home(s["home"], home) for s in peer_sites):
             gaps.append(
-                f"{peer_home}: registry {peer_home / 'health' / 'linked-sites.json'} "
-                f"has no entry for {home.resolve()}"
+                f"{peer_home}: registry {_registry_path(peer_home)} "
+                f"has no entry for {home.resolve()} (our DMs to it are refused)"
+            )
+    for neighbour in _neighbours(home):
+        peer_sites, _ = _load_registry(neighbour)
+        if peer_sites is None or not any(_same_home(s["home"], home) for s in peer_sites):
+            continue                         # it does not name us; nothing arrives from it
+        if not any(_same_home(s["home"], neighbour) for s in own):
+            gaps.append(
+                f"{neighbour}: names {home.resolve()} in {_registry_path(neighbour)} but "
+                f"this registry {_registry_path(home)} has no entry for it (its DMs to us are refused)"
             )
     if gaps:
         return RED, "RED linked-sites not reciprocal: " + "; ".join(gaps)

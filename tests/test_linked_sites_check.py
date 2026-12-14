@@ -81,3 +81,40 @@ def test_symlinked_peer_home_still_reciprocates(tmp_path):
     alias.symlink_to(peer, target_is_directory=True)
     code, _ = linked.check(own)
     assert code == linked.GREEN
+
+
+def _plant(tmp_path: Path, name: str) -> Path:
+    """A site home laid out as <host>/<plant>/<SITE_DIR> with its own pin."""
+    home = tmp_path / "host" / name / "site"
+    (home / "runtime").mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(home / "release")
+    return home
+
+
+def test_peer_naming_us_without_our_entry_is_red(tmp_path):
+    # Inbound half: finest-tunes named us, we did not name it, so its DMs to us
+    # were refused at our CLI. The registry was seeded by hand on 2026-12-14.
+    own, peer = _plant(tmp_path, "ours"), _plant(tmp_path, "peer")
+    write_registry(own, [])
+    write_registry(peer, [str(own)])
+    code, message = linked.check(own)
+    assert code == linked.RED
+    assert str(peer) in message
+    assert "its DMs to us are refused" in message
+
+
+def test_mutual_entries_are_green(tmp_path):
+    own, peer = _plant(tmp_path, "ours"), _plant(tmp_path, "peer")
+    write_registry(own, [str(peer)])
+    write_registry(peer, [str(own)])
+    code, _ = linked.check(own)
+    assert code == linked.GREEN
+
+
+def test_peer_naming_us_is_ignored_once_we_name_it(tmp_path):
+    own, peer = _plant(tmp_path, "ours"), _plant(tmp_path, "peer")
+    write_registry(own, [str(peer)])
+    write_registry(peer, [str(own)])
+    code, message = linked.check(own)
+    assert code == linked.GREEN
+    assert "1 peer(s) reciprocate" in message
