@@ -278,7 +278,8 @@ router consumes:
   that latency field. It also reads the last terminal assistant error from a
   bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
   on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
-  subscription, or HTTP 429. When the tail cannot be read, the wake still counts as a
+  subscription, HTTP 429, or an upstream 5xx (named `upstream HTTP NNN`, with its
+  `retry-after-ms` hint when the error prints one). When the tail cannot be read, the wake still counts as a
   yield-less wake without the provider label, and the message names the missing detail
   tool, a missing terminal event or malformed JSON-shaped row leaves the result UNKNOWN.
   For a remaining generic no-yield wake with a readable stream, it reads at most the last

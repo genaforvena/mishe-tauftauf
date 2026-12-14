@@ -106,6 +106,15 @@ fence's length: a long wake that ended mid-fence did not. When the newest
 fence carries no role-bearing wake rows, the line reads `newest fence tail
 holder UNKNOWN` instead.
 
+The `fence saturation` line (added 2026-12-14) summarizes those hold-waits: how many fences one
+wake covers at least half of (its overlap share), the median longest-holder share, and the idle
+tail after the last wake releases the lock (median and max). Fences without a measured wake are
+excluded, never counted as zero; with none measured the line reads UNKNOWN. Measured over 500
+hold-wait fences, the longest single holder covers 99% of its fence at the median, and
+acquisition follows the last release by 4 s at the median — so a fence is usually one long wake
+plus a short drain tail, not several overlapping wakes summed, and the holder's own wake length
+is the lever.
+
 The wrong-pin count includes failed promotions whose cause was an active or queued
 consumer on the wrong pin, including cases where the rollback probe failed. A
 record that declares a non-promotion `kind` (such as a reviewer's
