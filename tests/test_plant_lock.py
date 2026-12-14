@@ -87,6 +87,44 @@ def test_syncs_do_not_interleave(world):
     assert order == ["slow-in", "slow-out", "fast"]
 
 
+def test_doctors_share_the_lock_but_a_sync_excludes_them(world):
+    """Two read-only callers hold the lock at once; a sync waits for them.
+
+    Doctor used to take the exclusive lock for its whole run, so one doctor
+    waiting behind another (or behind a sync) could be killed at its unit's
+    start limit (2026-12-14 03:39Z, 300 s, no phase output to show where).
+    """
+    units, a, _ = world
+    unit(units, "pa", a)
+    inside = threading.Event()
+    release = threading.Event()
+
+    def slow_doctor():
+        with pl.guard(a, "pa", units, live=True, bind=False):
+            inside.set()
+            release.wait(5)
+
+    t = threading.Thread(target=slow_doctor)
+    t.start()
+    assert inside.wait(5)
+    with pl.guard(a, "pa", units, live=True, bind=False):
+        pass                                          # a second reader proceeds while the first holds it
+    state = {"entered": False}
+
+    def sync():
+        with pl.guard(a, "pa", units, live=True, bind=True):
+            state["entered"] = True
+
+    w = threading.Thread(target=sync)
+    w.start()
+    time.sleep(0.2)
+    assert not state["entered"]                    # the writer waits for the reader
+    release.set()
+    t.join()
+    w.join()
+    assert state["entered"]
+
+
 def test_adopt_binds_consistent_plants_and_problems_report_clobbering(world):
     units, a, b = world
     unit(units, "pa", a)

@@ -12,11 +12,12 @@ The binding is two-way and explicit:
 * the site records its prefix (``plant.json`` in the site home);
 * the live unit directory records which site owns each prefix (``mishe-plants.json``).
 
-``sync`` and ``doctor`` are checked under an exclusive lock on the unit directory, so two
-syncs cannot interleave. A prefix with no record is adopted from evidence (its generated
-units already name this site) or claimed explicitly with ``--claim-prefix``; a record that
-names another site is never overridden silently (``--rebind-prefix`` says so out loud).
-Scratch unit directories are only checked against the site's own record.
+``sync`` takes an exclusive lock on the unit directory and ``doctor`` a shared one: two
+syncs cannot interleave, and read-only doctors do not queue behind each other (or behind a
+sync) for the length of a whole run. A prefix with no record is adopted from evidence (its
+generated units already name this site) or claimed explicitly with ``--claim-prefix``; a
+record that names another site is never overridden silently (``--rebind-prefix`` says so
+out loud). Scratch unit directories are only checked against the site's own record.
 """
 from __future__ import annotations
 
@@ -110,8 +111,14 @@ def guard(home: Path, prefix: str, unit_dir: Path, *, live: bool, bind: bool,
         return
     unit_dir = Path(unit_dir)
     unit_dir.mkdir(parents=True, exist_ok=True)
+    # Read-only callers (doctor) never write the registry, so they take a shared lock: the
+    # check below is a read, and an exclusive lock made every doctor wait behind every sync
+    # and behind every other doctor holding the lock for its whole (minutes-long, under
+    # memory throttle) run (2026-12-14 03:39Z: doctor killed at its 300 s start limit while
+    # another plant's doctor held the exclusive lock). Syncs still exclude each other and
+    # every reader.
     with open(unit_dir / LOCK, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        fcntl.flock(handle, fcntl.LOCK_EX if bind else fcntl.LOCK_SH)
         try:
             plants = registry(unit_dir)
             owner = plants.get(prefix, {}).get("home") if isinstance(plants.get(prefix), dict) else None

@@ -555,10 +555,12 @@ def run_units(args, home: Path, now: float) -> int:
         raise ValueError(f"site home does not exist: {home}")
     live = Path(args.unit_dir).resolve() == (Path.home() / ".config" / "systemd" / "user").resolve()
     binds = args.command == "sync" and not getattr(args, "uninstall", False)
+    _phase("waiting for the plant lock")
     try:
         with plant_lock.guard(home, args.prefix, args.unit_dir, live=live, bind=binds,
                               claim=getattr(args, "claim_prefix", False),
                               rebind=getattr(args, "rebind_prefix", False)):
+            _phase("plant lock held")
             return _run_units(args, home, now)
     except plant_lock.PlantLockError as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -579,6 +581,19 @@ def run_plants(args) -> int:
     for problem in problems:
         print(f"PROBLEM {problem}")
     return 1 if problems else 0
+def _phase(what: str) -> None:
+    """A timestamped phase line on stderr, so a TimeoutStartSec kill names where the run died.
+
+    Journald keeps partial lines, but a doctor run that prints nothing between start and the
+    SIGTERM leaves only the CPU and memory peak to guess from (2026-12-14 03:39Z: 8.5 s CPU,
+    1.0G peak, killed at 300 s, no way to tell reclaim from a lock wait). Elapsed seconds
+    since the run started separate a slow phase from a blocked one.
+    """
+    print(f"mishe: doctor phase {what} at {time.monotonic() - _PHASE_CLOCK:.1f}s",
+          file=sys.stderr, flush=True)
+
+
+_PHASE_CLOCK = time.monotonic()
 
 
 def _run_units(args, home: Path, now: float) -> int:
@@ -586,6 +601,7 @@ def _run_units(args, home: Path, now: float) -> int:
     from . import signal_store, units
     if not home.is_dir():                   # before anything writes: a bogus home must stay uncreated
         raise ValueError(f"site home does not exist: {home}")
+    _phase(f"{args.command} {home} (plant lock next)")
     cfg = units.Config(home=home, repo=Path(args.repo).resolve(), python=sys.executable,
                        pythonpath=args.pythonpath, unit_dir=args.unit_dir, prefix=args.prefix,
                        **({"plants_slice": None, "lifeline_slice": None} if args.no_slices else {}))
@@ -608,6 +624,7 @@ def _run_units(args, home: Path, now: float) -> int:
     declared = producers.load(home, python=sys.executable, declared=duties.declared(cfg.repo, home, source=source_repo),
                               register=register)
     declared += producers.load(home, python=sys.executable, register=register)
+    _phase("producers and duties loaded, rendering units")
     resolvers = duties.resolvers(source_repo, args.prefix)
     write_json(home / "resolvers.generated.json", resolvers)
     if args.command == "sync":
@@ -618,6 +635,7 @@ def _run_units(args, home: Path, now: float) -> int:
         if report.linked:
             print("linked " + ", ".join(report.linked))
         return 0
+    _phase("unit comparison done, verifying feed")
     doctor_report = units.doctor(cfg, roles, producers=declared, resolvers=resolvers)
     from . import plant_lock as _plants
     if Path(args.unit_dir).resolve() == live_units:
