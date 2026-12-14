@@ -30,6 +30,36 @@ class StreamTest(unittest.TestCase):
             self.assertEqual(p.read_text(), "2026-12-14T06:59:00Z new\nno stamp\n")
             self.assertEqual(ns.prune(p, now), 2)
 
+    def test_prune_keeps_malformed_variant_stamps_and_the_cutoff_line(self):
+        # diskbee on article 5251057: a non-padded hour shifts every field one
+        # place left and an offset stamp puts '+' where 'Z' would be, so neither
+        # is fixed-width shaped and prune must keep both (kept, never dropped);
+        # stamp == cutoff is not < cutoff, so the boundary line is kept too.
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "log"
+            now = dt.datetime(2026, 12, 14, 7, 0, 0, tzinfo=dt.timezone.utc).timestamp()
+            cutoff = dt.datetime.fromtimestamp(now - ns.RETENTION_S, dt.timezone.utc)
+            at_cutoff = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+            before = (cutoff - dt.timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            after = (cutoff + dt.timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            p.write_text(
+                f"{before} old\n"
+                f"{at_cutoff} boundary\n"
+                f"{after} new\n"
+                "2026-12-13T1:02:03Z non-padded hour\n"
+                "2026-12-13T00:31:13+00:00 offset stamp\n"
+                "no stamp\n")
+            kept = ns.prune(p, now)
+            text = p.read_text()
+            self.assertNotIn(" old\n", text)
+            self.assertIn(f"{at_cutoff} boundary\n", text)
+            self.assertIn(f"{after} new\n", text)
+            self.assertIn("2026-12-13T1:02:03Z non-padded hour\n", text)
+            self.assertIn("2026-12-13T00:31:13+00:00 offset stamp\n", text)
+            self.assertIn("no stamp\n", text)
+            self.assertEqual(kept, 5)
+
     def test_dedupe_and_failure_status(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
