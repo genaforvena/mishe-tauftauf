@@ -616,6 +616,31 @@
       "covers": "the signal of signals (Ilya DM #303234): every registered signal has a live producer, a subscriber and a response — unmeasured (never observed past the store's grace), stale freshness stamp, RED or UNKNOWN reading unchanged past 2*max_age, unheard orphan files, failed mishe-producer units and budget accounts with no measuring duty; unattended-red (Ilya DM #303254): a RED older than 15 min with no owner-role wake active since it turned, named with its owner, so a RED standing in a window with no mind awake reaches health and the resolver within one producer cadence instead of the hour reoffer; names itself RED when its own producer missed cadence, UNKNOWN when the registry is unreadable; wake_on state so only a RED/UNKNOWN verdict wakes a subscriber (steward resolves; health also subscribes so an unattended RED wakes the standing caretaker through the ordinary path trigger)"
     },
     {
+      "name": "silent-sources",
+      "command": [
+        "{python}",
+        "{repo}/checks/silent-sources.py",
+        "--home",
+        "{home}"
+      ],
+      "every": 1800,
+      "timeout": 120,
+      "max_age": 5400,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "replaces": [],
+      "signal": {
+        "subscribers": ["health"],
+        "wake_on": "state"
+      },
+      "covers": "no source the plant declares is forgotten while it is silent (Ilya 2026-12-10, after the Note3 body app stopped 2026-10-14 and a RED stood 56 days until a person asked): every registered signal or generated mishe-* unit whose last observation or journal activity is older than its bound is named with age, owner and, when the producer still runs, the fact that the input is missing; a RED or UNKNOWN unanswered for 3 days with no unexpired disposition is a cause of its own (a long-standing RED is a fault, not a fixture) and past 7 days names the operator escalation; site-only unit scripts and enabled duties whose resolver has no wake record are listed; UNKNOWN when the registry is unreadable; wake_on state so only a RED/UNKNOWN verdict wakes health"
+    },
+    {
       "name": "budget-view-mapping",
       "command": [
         "{python}",
