@@ -4175,9 +4175,16 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
     # last probe line, the WI-FI block, OUTAGES and DOWN episodes, so the
     # 80x24 pane showed neither speed nor Wi-Fi.
     def _fallback_spare(r):
+        # The two secure-web rows are the charter's "how well can we reach the
+        # internet" answer beside the verdict: live 2026-12-14 14:36Z at
+        # 80x24 gstatic survived but cloudflare was the fallback's last bite
+        # while the outage span line (a total over days) was spared. Protect
+        # both web rows here and in the note-making drop below; the span
+        # line is named in the cut note when it goes instead.
         return (not r.strip() or r.startswith(
             ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-             "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ")))
+             "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
+             "  gstatic.com", "  cloudflare.com")))
     def _outage_reading(i):
         # The heading, the newest DOWN episode and the span line are what a
         # reader asks the outage list: the trim above already drops the older
@@ -4272,7 +4279,8 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             # frame's contract; everything else goes first.
             return not r.strip() or r.startswith(
                 ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
-                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: "))
+                 "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
+                 "  gstatic.com", "  cloudflare.com"))
         def _drop_for_note():
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER
@@ -4283,7 +4291,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             if src is None:
                 src = drop(lambda r: not spare(r) and not r.startswith(" " * 16))
             if src is None:
-                src = drop(lambda r: not spare(r))
+                # The band continuations the fallback spares (see
+                # _wifi_quality_continuation) are not the note's to spend
+                # either: live 2026-12-14 14:40Z this branch ate the 5 GHz
+                # row to name the cuts, after the temperature row had gone.
+                src = drop(lambda r: not spare(r)
+                           and not (r.startswith(" " * 16) and "GHz" in r))
             return src
         while rows_left() + len(_note_rows()) > max_rows and len(groups) > 4:
             src = _drop_for_note()

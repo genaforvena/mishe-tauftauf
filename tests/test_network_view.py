@@ -2855,6 +2855,37 @@ def test_narrow_pane_cuts_the_radio_temperature_before_a_wifi_band():
     assert "radio 57 C" not in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
 
+def test_narrow_pane_keeps_both_web_timings_before_the_outage_span():
+    # Live 2026-12-14 14:36Z at 80x24: gstatic survived but cloudflare.com was
+    # cut while the outage span line (a total over days) and the LAN router
+    # ping were spared by the fallback. The secure-web rows are the charter's
+    # reachability answer beside the verdict, so they are spared in the
+    # fallback and in the note-making drop; at 13 rows the old code cut
+    # cloudflare and kept the span, the new code keeps both web rows.
+    rows = ["  HOME INTERNET: OK",
+            "  router (LAN)              0.5 ms 0% loss; sample 3 s old",
+            "  INTERNET (secure web pages, full time to finish)",
+            "  gstatic.com               434 ms; sample 3 s old",
+            "  cloudflare.com            509 ms; sample 3 s old",
+            "  DNS lookup                  1 ms; sample 3 s old",
+            "  SPEED         DOWN 35.4 Mbps; measured 12.3 h ago",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  DOWN 12-10 22:12Z to 22:19Z (7 min)",
+            "  DOWN 12-11 09:35Z to 09:45Z (10 min)",
+            "  DOWN 12-12 14:26Z to 14:50Z (24 min)",
+            "  (5 DOWN runs totalling 1.9 h; over the last 1440 probes in 3.8 days)",
+            "  WI-FI         7 clients; read 0 s ago",
+            "  VPN           sing-box running; read 1 s ago",
+            "  EXIT NODE     all GREEN"]
+    rows += ["  detail %02d reading filler filler filler" % i for i in range(9)]
+    rows += ["", "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=13, max_cols=80)
+    assert len(fitted) <= 13, fitted
+    joined = "\n".join(fitted)
+    assert "gstatic.com" in joined and "434 ms" in joined, fitted
+    assert "cloudflare.com" in joined and "509 ms" in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted
+
 def test_narrow_pane_keeps_the_dns_lookup_line():
     # Live 2026-12-14 13:30Z at 80x24: DNS lookup (the charter's name-resolution
     # latency) was cut by the note-making drop while USUAL/SPIKES trend rows

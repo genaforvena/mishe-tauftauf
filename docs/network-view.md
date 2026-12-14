@@ -720,7 +720,12 @@ also refreshes the cached line; a failed one keeps the older number.
   episode, the span note and the `... N older outage episodes cut` note. Live 2026-12-14
   13:17Z at 80x24 the trim had already halved the episodes, then the fallback ate the span
   and the newest episode, so the pane showed only the heading and the cut note -- an
-  outage list that read as empty. The cut note takes a row of its own first (on
+  outage list that read as empty. The two secure-web rows (`gstatic.com`, `cloudflare.com`) are
+  spared the same way: live 2026-12-14 14:36Z at 80x24 gstatic survived but cloudflare was the
+  fallback's last bite while the outage span and the LAN router ping stayed, so the pane showed
+  one web timing where the charter promises the reachability checks; both web rows are now
+  spared in the fallback and in the note-making drop (which also no longer spends a WI-FI
+  QUALITY band continuation). The cut note takes a row of its own first (on
   2026-12-12 the insert pushed the closing note off the pane).
   Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
