@@ -52,6 +52,10 @@ from pathlib import Path
 DEFAULT_WINDOW_S = 24 * 3600
 DEFAULT_RATIO = 0.5
 DEFAULT_MIN_CUTS = 3
+DEFAULT_TIMEOUT_WINDOW_S = 7 * 24 * 3600
+DEFAULT_TIMEOUT_MIN_OUTCOMES = 10
+DEFAULT_TIMEOUT_MIN_TIMEOUTS = 5
+TAIL_LINES = 30000
 DEFAULT_TAIL_LINES = 8000
 HARD_CAP_REASON = "hard cap"
 STREAM_SUFFIX = ".prompt.out.jsonl"
@@ -96,6 +100,29 @@ def is_cut(ev):
     hard-cap literal is the fallback, and an unknown or missing value keeps that old test.
     """
     return ev.get("cut") == "hard_cap" if ev.get("cut") else HARD_CAP_REASON in ev["reason"]
+
+def tally_timeouts(events, now, window):
+    """Return {candidate: {"timeouts": n, "yielded": n, "other": n, "roles": set(), "newest": float}}.
+
+    Separate from the hard-cap tally: a candidate chosen a few times a day that times out on
+    most selections never reaches the hard-cap thresholds above, yet every selection is a
+    wasted wake. Any ``timeout`` outcome counts here, whatever bound ended it (first-output,
+    no-output or hard cap); the share is timeouts / (timeouts + yielded).
+    """
+    stats = defaultdict(lambda: {"timeouts": 0, "yielded": 0, "other": 0, "roles": set(), "newest": 0.0})
+    for ev in events:
+        if ev is None or ev["event"] != "outcome" or not 0 <= now - ev["at"] <= window:
+            continue
+        slot = stats[ev["key"]]
+        if ev["outcome"] == "yielded":
+            slot["yielded"] += 1
+        elif ev["outcome"] == "timeout":
+            slot["timeouts"] += 1
+            slot["roles"].add(ev["role"])
+            slot["newest"] = max(slot["newest"], ev["at"])
+        else:
+            slot["other"] += 1
+    return stats
 
 
 def tally(events, now, window):
@@ -259,7 +286,10 @@ def diagnose_cut_work(home, wakes):
             "commit_observed": commit_observed}
 
 
-def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None):
+def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None,
+             timeout_window=DEFAULT_TIMEOUT_WINDOW_S,
+             timeout_min_outcomes=DEFAULT_TIMEOUT_MIN_OUTCOMES,
+             timeout_min_timeouts=DEFAULT_TIMEOUT_MIN_TIMEOUTS):
     """Return (exit_code, message, stable incident digest)."""
     rows = []
     malformed = sum(event is None for event in events)
@@ -279,13 +309,26 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         slot["count_share"] = count_share
         slot["time_share"] = time_share
         rows.append((key, slot, share))
-    if not rows:
+    hard_cap_keys = {key for key, _, _ in rows}
+    timeout_rows = []
+    for key, slot in tally_timeouts(events, now, timeout_window).items():
+        total = slot["timeouts"] + slot["yielded"]
+        if total < timeout_min_outcomes or slot["timeouts"] < timeout_min_timeouts:
+            continue
+        if key in hard_cap_keys:
+            continue
+        share = slot["timeouts"] / total if total else 0.0
+        if share < ratio:
+            continue
+        timeout_rows.append((key, slot, share))
+    if not rows and not timeout_rows:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
                        "in retained tail; cannot tell whether a candidate is burning slots"), None
         return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
                    f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
-                   f"{window // 3600} h"), None
+                   f"{window // 3600} h, and no candidate timed out on at least "
+                   f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
@@ -325,15 +368,28 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
                 f"{work['attributed']} attributed commit(s), {work['checks']} check record(s); "
                 f"{work['commit_observed']} commit-observed record(s)"
             )
+    timeout_parts = []
+    for key, slot, share in sorted(timeout_rows, key=lambda row: (-row[2], -row[1]["timeouts"])):
+        ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
+        timeout_parts.append(
+            f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
+            f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
+            + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
+            + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
-    digest = json.dumps([rows[0][0], rows[0][1]["cuts"]], separators=(",", ":"))
+    worst = rows[0] if rows else (timeout_rows[0][0], timeout_rows[0][1], timeout_rows[0][2])
+    worst_count = worst[1]["cuts"] if rows else worst[1]["timeouts"]
+    digest = json.dumps([worst[0], worst_count], separators=(",", ":"))
     uncertainty = f"; {malformed} malformed routing ledger record(s)" if malformed else ""
     body = "; ".join(parts) + uncertainty
+    if timeout_parts:
+        body += ("; " if parts else "") + "timeout-dominant -> " + "; ".join(timeout_parts)
     if causes:
         body += "; cause from cut streams -> " + " | ".join(causes)
     if work_causes:
         body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
-    return 2, (f"route-burn: {len(rows)} candidate(s) burning engine slots -> "
+    total_bad = len(rows) + len(timeout_rows)
+    return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
                + body), digest
 
 
@@ -346,18 +402,26 @@ def main(argv=None):
                     help="minimum cut/(cut+yielded) share to report (default 0.5)")
     ap.add_argument("--min-cuts", type=int, default=DEFAULT_MIN_CUTS,
                     help="minimum cuts before a candidate is reported (default 3)")
+    ap.add_argument("--timeout-window", type=float, default=DEFAULT_TIMEOUT_WINDOW_S,
+                    help="seconds of ledger history for the timeout-dominant rule (default 7 d)")
+    ap.add_argument("--timeout-min-outcomes", type=int, default=DEFAULT_TIMEOUT_MIN_OUTCOMES,
+                    help="minimum timeout+yielded outcomes for the timeout rule (default 10)")
+    ap.add_argument("--timeout-min-timeouts", type=int, default=DEFAULT_TIMEOUT_MIN_TIMEOUTS,
+                    help="minimum timeouts for the timeout rule (default 5)")
     a = ap.parse_args(argv)
     ledger = a.home / "engine" / "routing-ledger.jsonl"
     if not ledger.is_file():
         print("route-burn: no routing ledger; cannot tell", file=sys.stderr)
         return 3
     try:
-        events = [decode(line) for line in ledger.read_text().splitlines()[-DEFAULT_TAIL_LINES:]]
+        events = [decode(line) for line in ledger.read_text().splitlines()[-TAIL_LINES:]]
     except (OSError, UnicodeError) as exc:
         print(f"route-burn: ledger unreadable: {exc}", file=sys.stderr)
         return 3
     code, message, _digest = evaluate(events, time.time(), a.window, a.ratio, a.min_cuts,
-                                      home=a.home)
+                                      home=a.home, timeout_window=a.timeout_window,
+                                      timeout_min_outcomes=a.timeout_min_outcomes,
+                                      timeout_min_timeouts=a.timeout_min_timeouts)
     print(message, file=sys.stderr if code else sys.stdout)
     return code
 

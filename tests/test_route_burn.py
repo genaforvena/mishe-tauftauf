@@ -193,6 +193,47 @@ def test_a_non_cap_no_yield_is_not_counted_as_a_cut():
     assert code == 0
 
 
+def _timeout_rows(at, key, role, timeouts=0, yielded=0):
+    out = []
+    for _ in range(timeouts):
+        out.append(outcome(at, key, role, "timeout", "no first output within 120s"))
+        at += 1
+    for _ in range(yielded):
+        out.append(outcome(at, key, role, "yielded", ""))
+        at += 1
+    return out
+
+
+def test_a_timeout_dominant_candidate_is_red_even_without_hard_cap_cuts():
+    """A deep fallback chosen a few times a day that times out on most selections is waste
+    the hard-cap rule cannot see: its failures end at the first-output bound, not the cap."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/deep:-", "docs", timeouts=7, yielded=3)
+    code, message, digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                      timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "timeout-dominant" in message
+    assert "70%" in message
+    assert digest == json.dumps(["omp:x/deep:-", 7], separators=(",", ":"))
+
+
+def test_a_timeout_dominant_candidate_below_minimums_stays_green():
+    at = 900_000.0
+    # Too few outcomes to judge, and a mostly-yielding candidate with scattered timeouts.
+    few = _timeout_rows(at, "omp:x/few:-", "docs", timeouts=4, yielded=1)
+    many = _timeout_rows(at + 100, "omp:x/many:-", "docs", timeouts=6, yielded=20)
+    code, _, _ = _evaluate(few + many, at + 200, window=24 * 3600,
+                           timeout_window=7 * 24 * 3600)
+    assert code == 0
+
+
+def test_timeout_outcomes_outside_timeout_window_do_not_count():
+    now = 2_000_000.0
+    at = now - 8 * 24 * 3600
+    lines = _timeout_rows(at, "omp:x/old:-", "docs", timeouts=7, yielded=3)
+    code, _, _ = _evaluate(lines, now, window=24 * 3600, timeout_window=7 * 24 * 3600)
+    assert code == 0
+
 def _cut_row(at, key, role, cut, reason):
     """One timeout outcome whose recorded bound and prose may disagree."""
     import datetime
