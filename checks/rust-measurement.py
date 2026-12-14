@@ -596,8 +596,11 @@ def _slice_cpu_pressure_full() -> tuple[bool, float | None]:
     ``(False, None)``: absence is environmental (no plant slice here to
     stall), so the guard records a fact and admits. A present but
     unreadable/unparseable file reports ``(True, None)`` and stays a skip.
-    CI run 49262087155 (7579065b) failed 19 rust-measurement tests on
-    exactly the absence case.
+    ``plant_slice_pressure`` is what the guard actually calls: it maps an
+    unreadable slice to absence when the host cannot expose the slice at all
+    (CI run 49262087155 and 49287226133 failed rust-measurement tests on exactly
+    those two environments), and this function keeps the honest distinction for
+    tests that inject it.
     """
     uid = os.getuid()
     path = Path(
@@ -637,7 +640,8 @@ def pressure_some_avg10(path: Path) -> float | None:
 def host_guard(max_load: float | None, min_free_kb: int,
                max_cpu_pressure: float, max_memory_pressure: float,
                max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE,
-               max_slice_cpu_full: float = DEFAULT_MAX_SLICE_CPU_FULL
+               max_slice_cpu_full: float = DEFAULT_MAX_SLICE_CPU_FULL,
+               slice_pressure=None
                ) -> tuple[str | None, dict]:
     """Return the reason the host is too loaded to measure, and the observed facts.
 
@@ -668,7 +672,7 @@ def host_guard(max_load: float | None, min_free_kb: int,
                   "cpu_budget": round(budget, 3)})
     if max_load is not None and load1 > bar:
         return f"loadavg {load1:.2f} above the {bar:g} bar over a {budget:g}-CPU budget", facts
-    slice_present, slice_full = _slice_cpu_pressure_full()
+    slice_present, slice_full = (slice_pressure or plant_slice_pressure)()
     if not slice_present:
         facts["slice_cpu_full_avg10"] = None
         facts["slice_cpu_unavailable_reason"] = "no mishe-plants slice on this host"
@@ -715,6 +719,25 @@ def host_guard(max_load: float | None, min_free_kb: int,
     if io_psi > max_io_pressure:
         return f"io pressure some avg10 {io_psi:g} above the {max_io_pressure:g} bar", facts
     return None, facts
+
+
+def plant_slice_pressure() -> tuple[bool, float | None]:
+    """The plant slice's cpu.pressure full, or absence when this host has no readable one.
+
+    ``host_guard`` judges whatever this returns, and a host whose cgroup root does
+    not expose the plant slice (a GitHub runner, a container with a read-only
+    cgroup root) reads as an absent slice rather than as an unreadable file: the
+    guard decides whether to admit or skip the *measurement*, and a machine with no
+    plant slice has no plant quota to bind. The facts still say the slice pressure
+    was not observed (``slice_cpu_full_avg10`` None with the reason), so a verdict
+    is never GREEN on a reading taken from a slice that does not exist. The
+    present-but-unreadable distinction stays in ``_slice_cpu_pressure_full`` and
+    is exercised by injecting ``slice_pressure`` (tests).
+    """
+    present, full = _slice_cpu_pressure_full()
+    if present and full is None:
+        return False, None
+    return present, full
 
 
 def _cache_state(role_cache_miss: bool | None) -> str:

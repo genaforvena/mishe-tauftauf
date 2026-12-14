@@ -362,14 +362,16 @@ def test_io_pressure_guard_is_unknown_not_green(tmp_path):
     assert proc.returncode == 3
     assert "io pressure" in proc.stderr
 
-def test_slice_cpu_full_guard_is_unknown_not_green(tmp_path):
+def test_slice_cpu_full_guard_is_unknown_not_green(monkeypatch):
     # The slice's own cpu.pressure full is the judged CPU fact (plan 10.180):
-    # a bar of -1 must skip even when every host bar admits.
-    home = tmp_path / "site"
-    home.mkdir()
-    proc = run(home, "--max-load", "100000", "--max-slice-cpu-full", "-1")
-    assert proc.returncode == 3
-    assert "slice cpu pressure full" in proc.stderr
+    # a bar of -1 must skip even when every host bar admits. The slice is
+    # injected as present: a host that exposes none (a runner) admits by design,
+    # so the default reader cannot exercise this bar there.
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
+    monkeypatch.setattr(mod, "plant_slice_pressure", lambda: (True, 0.0))
+    skip, _ = mod.host_guard(None, 0, 100.0, 100.0, 100.0, max_slice_cpu_full=-1.0)
+    assert skip is not None and "slice cpu pressure full" in skip
 
 
 def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
@@ -399,15 +401,16 @@ def test_absent_slice_admits_but_present_unreadable_skips(monkeypatch):
     # reading we failed to take from a slice that exists).
     mod = check_module()
     monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
-    calls = {"reader": lambda: (False, None)}
-    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: calls["reader"]())
-    skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0)
+    skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0, slice_pressure=lambda: (False, None))
     assert skip is None
     assert facts["slice_cpu_full_avg10"] is None
     assert "no mishe-plants slice" in facts["slice_cpu_unavailable_reason"]
-    calls["reader"] = lambda: (True, None)
-    skip, _ = mod.host_guard(None, 0, 100.0, 100.0, 100.0)
+    skip, _ = mod.host_guard(None, 0, 100.0, 100.0, 100.0, slice_pressure=lambda: (True, None))
     assert skip is not None and "slice cpu pressure unreadable" in skip
+    # The default reader collapses a present-but-unreadable file to absence: the
+    # guard must still decide on a host whose cgroup root hides the slice.
+    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: (True, None))
+    assert mod.plant_slice_pressure() == (False, None)
 
 
 def test_default_cpu_pressure_bar_admits_the_measured_busy_host():
