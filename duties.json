@@ -588,7 +588,7 @@
       ],
       "resolver": "steward",
       "replaces": [],
-      "covers": "omp stats.db freshness for mishe stats: runs omp stats --json every 15 min under MemoryMax=2G and goes RED when stats.db is still older than 30 min after a successful refresh; UNKNOWN when the refresh fails or times out"
+      "covers": "omp stats.db freshness for mishe stats: runs omp stats --json every 15 min under MemoryMax=2G and goes RED when the database's newest row is still older than 30 min after a successful refresh (a fresh file mtime is not fresh content); UNKNOWN when the refresh fails or times out, the database is missing or unreadable, or it holds no rows"
     },
     {
       "name": "signal-coverage",
