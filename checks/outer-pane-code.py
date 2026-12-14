@@ -33,11 +33,15 @@ from mishe_tauftauf.state_files import read_json  # noqa: E402
 
 SESSION = "plants"
 RELEASE_COMPANIONS = {"map_view.py": ("map_tiles.py",)}
-# Seconds after a pin move during which a self-reexecing companion pane
-# (map_view.py) may still be running its previous copy: the pane checks the
-# pin once per 30 s redraw and probes a changed copy (up to ~11 s) before
-# re-execing in place, so 60 s covers one full cycle. A mismatch still
-# present after the grace is a pane that cannot follow: RED as before.
+# Views that redraw in place and re-exec onto the pin copy themselves
+# (maybe_reexec): a mismatch inside the grace is a pane about to heal.
+SELF_REEXEC_VIEWS = {"map_view.py", "delivery_view.py", "house_view.py", "fleet_view.py"}
+# Seconds after a pin move during which a self-reexecing pane may still be
+# running its previous copy: the pane checks the pin once per redraw
+# (30-60 s) and probes a changed copy before re-execing in place, so 60 s
+# covers one full cycle for the 30 s panes; the 60 s panes are judged on the
+# next outer-pane-code run (every 300 s) after their first redraw. A mismatch
+# still present after the grace is a pane that cannot follow: RED as before.
 PIN_MOVE_GRACE_S = 60
 
 
@@ -126,7 +130,7 @@ def evaluate(home: Path, entries: list[dict], view_names: list[str],
                 findings.append((3, f"{name}: pane {pid} cwd {cwd} does not identify "
                                  "a site release root; cannot tell"))
                 continue
-            in_grace = (script in RELEASE_COMPANIONS and pin_age_s is not None
+            in_grace = (script in SELF_REEXEC_VIEWS and pin_age_s is not None
                         and pin_age_s < PIN_MOVE_GRACE_S)
             for file, want in expected.items():
                 running = running_dir / "tools" / file

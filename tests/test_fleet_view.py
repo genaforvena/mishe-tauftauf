@@ -304,3 +304,44 @@ def test_wake_usage_row_stale_or_unreadable_is_unknown_not_zero():
         "mishe": {"tokens": 0, "wakes": 0}, "gone": {"tokens": 0, "wakes": 0, "error": "FileNotFoundError: nope"}}}
     row = view.wake_usage_row(wake, now)
     assert row.startswith("  wake usage 1h: gone UNKNOWN (FileNotFoundError")
+
+
+def _site_with_release(tmp_path, release_tools):
+    releases = tmp_path / "releases" / ("a" * 40)
+    (releases / "tools").mkdir(parents=True)
+    for name, text in release_tools.items():
+        (releases / "tools" / name).write_text(text)
+    (tmp_path / "runtime").mkdir(parents=True)
+    (tmp_path / "runtime" / "current").symlink_to(releases)
+    return tmp_path
+
+
+def test_reload_target_follows_pin_only_for_release_loaded_copy(tmp_path, monkeypatch):
+    home = _site_with_release(tmp_path, {"fleet_view.py": "# pin copy\n"})
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "fleet_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    assert view._reload_target(home) == tmp_path / "releases" / ("a" * 40) / "tools" / "fleet_view.py"
+    monkeypatch.setattr(view, "__file__", str(REPO / "tools" / "fleet_view.py"))
+    assert view._reload_target(home) == REPO / "tools" / "fleet_view.py"
+
+
+def test_maybe_reexec_keeps_drawing_when_pin_copy_does_not_compile(tmp_path, monkeypatch):
+    home = _site_with_release(tmp_path, {"fleet_view.py": "def broken(:\n"})
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "fleet_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    stamp = ("placeholder", 0)
+    assert view.maybe_reexec(home, stamp) == stamp
+
+
+def test_maybe_reexec_keeps_drawing_when_probe_copy_fails(tmp_path, monkeypatch):
+    home = _site_with_release(tmp_path, {"fleet_view.py": "raise SystemExit(3)\n"})
+    loaded = tmp_path / "releases" / ("b" * 40) / "tools" / "fleet_view.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text("# old copy\n")
+    monkeypatch.setattr(view, "__file__", str(loaded))
+    stamp = ("placeholder", 0)
+    assert view.maybe_reexec(home, stamp) == stamp

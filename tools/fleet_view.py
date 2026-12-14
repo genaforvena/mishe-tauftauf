@@ -17,6 +17,10 @@ outside that list is shown as NOT MIRRORED so the gap is visible, not hidden.
 Home resolution mirrors the other outer views: ``MISHE_TAUFTAUF_HOME`` /
 ``MISHE_SEED_HOME`` env, else ``.mishe-tauftauf`` relative to the cwd (the
 window command runs from the checkout). The unit directory is ``~/.config/systemd/user``. At most 41 rows by 170 columns, like the other windows.
+
+On a tty it redraws in place every 60 s and re-execs onto the pinned release
+copy when the pin moves (see maybe_reexec); --once and non-tty print once
+and exit.
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ from mishe_tauftauf import plant_view_boundary, signal_store  # noqa: E402
 from mishe_tauftauf.state_files import read_json as _boundary_read_json  # noqa: E402
 
 MAX_ROWS, MAX_COLS = 41, 170
+REDRAW_EVERY_S = 60  # matches the old window-command sleep; the loop redraws in place
 STALE_S = 900.0  # mirrors budget_producer.MAX_AGE_S / fleet_budget freshness
 
 
@@ -356,7 +361,9 @@ def plant_rows(home: Path, now: float, *, accounts_detail=True) -> list[str]:
     return rows
 
 
-def main(argv=None) -> int:
+def report(argv=None) -> int:
+    """Print one frame. The loop and the print-once paths share this so a
+    probe copy proves exactly what the loop runs."""
     from mishe_tauftauf import plant_lock
 
     args = plant_view_boundary.fleet_arguments(argv)
@@ -457,6 +464,97 @@ def main(argv=None) -> int:
     for row in [line(r) for r in out[:MAX_ROWS]]:
         print(row)
     return 0
+
+
+def _loaded_release_root(home: Path) -> Path | None:
+    """The site release this process was loaded from, or None for a checkout run."""
+    try:
+        releases = (home / "releases").resolve()
+        rel = Path(__file__).resolve().relative_to(releases)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return releases / parts[0]
+    return None
+
+
+def _pin_release_dir(home: Path) -> Path | None:
+    """The release `runtime/current` names under the site, or None when unreadable."""
+    try:
+        pin = (home / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def _reload_target(home: Path) -> Path:
+    """The copy this pane must stay current with: the pin copy for a
+    release-loaded pane, its own file for a checkout run (a manual run is
+    never silently moved onto the pin)."""
+    if _loaded_release_root(home) is not None:
+        pin = _pin_release_dir(home)
+        if pin is not None:
+            return pin / "tools" / "fleet_view.py"
+    return Path(__file__).resolve()
+
+
+def _own_stamp(home: Path) -> tuple | None:
+    """Identity of the watched file; the path is part of it so a pin move onto
+    a byte-identical copy still reads as a change."""
+    target = _reload_target(home)
+    try:
+        return (str(target), target.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def maybe_reexec(home: Path, stamp: tuple | None) -> tuple | None:
+    """Re-run the current copy in place when the pin moved, after the new copy
+    proves it starts; otherwise keep drawing and retry on the next redraw.
+
+    Same rule as tools/delivery_view.py: a stale pane must heal itself instead
+    of waiting for a mind to respawn it. The old shell-loop window command
+    re-ran the same relative path from the pane's old cwd, so a fleet pane
+    could sit on a superseded release until hand-respawned."""
+    target = _reload_target(home)
+    now = _own_stamp(home)
+    if now is None or stamp is None or now == stamp:
+        return stamp
+    try:
+        compile(target.read_text(), str(target), "exec")
+    except (OSError, SyntaxError, ValueError):
+        return stamp
+    try:
+        probe = subprocess.run(
+            [sys.executable, str(target)],
+            capture_output=True, text=True, timeout=60, cwd=str(target.parent.parent),
+            env={**os.environ, "MISHE_TAUFTAUF_HOME": str(home)})
+    except (OSError, subprocess.SubprocessError):
+        return stamp
+    if probe.returncode != 0 or not (probe.stdout.strip() or probe.stderr.strip()):
+        return stamp
+    sys.stdout.flush()
+    try:
+        os.chdir(target.parent.parent)
+    except OSError:
+        return stamp
+    os.execv(sys.executable, [sys.executable, str(target), *sys.argv[1:]])
+    return stamp  # unreachable; execv replaces this process
+
+
+def main(argv=None) -> int:
+    args = plant_view_boundary.fleet_arguments(argv)
+    home = Path(os.environ.get("MISHE_TAUFTAUF_HOME") or os.environ.get("MISHE_SEED_HOME") or ".mishe-tauftauf")
+    if args.once or not sys.stdout.isatty():
+        return report(argv)
+    stamp = _own_stamp(home)
+    while True:
+        stamp = maybe_reexec(home, stamp)
+        sys.stdout.write("\x1b[2J\x1b[H")
+        sys.stdout.flush()
+        report(argv)
+        time.sleep(REDRAW_EVERY_S)
 
 
 if __name__ == "__main__":

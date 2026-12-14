@@ -10,7 +10,9 @@ second, UNKNOWN when something was not measured. At most 41 rows by 170 columns.
 
 A net earns attention only by beating both on forecasts made BEFORE the hour; the replay is a
 retrospective walk-forward over stored history and is shown separately, never mixed into the live board.
-The window command loops this tool; it prints once and exits (3 = no score yet).
+On a tty it redraws in place every 60 s and re-execs onto the pinned release
+copy when the pin moves (see maybe_reexec); --once, --now and non-tty print
+once and exit (3 = no score yet).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import argparse
 import json
 import math
 import os
+import subprocess
 import sys
 import textwrap
 import time
@@ -28,6 +31,7 @@ HOUR = 3600
 SPARK = "▁▂▃▄▅▆▇█"
 STALE_S = 2700
 MAX_ROWS, MAX_COLS = 41, 170
+REDRAW_EVERY_S = 60  # matches the old window-command sleep; the loop redraws in place
 SECTIONS = {"lr_light": ("camera", "living room", "luma_mean"), "lr_motion": ("camera", "living room", "motion"),
             "br_light": ("camera", "bedroom", "luma_mean"), "br_motion": ("camera", "bedroom", "motion"),
             "lr_sound": ("audio", "livingroom", "rms_p50"), "lr_loud": ("audio", "livingroom", "rms_p90"),
@@ -187,26 +191,120 @@ def render(home: Path, now: float, score: dict, tail: dict, *, max_rows: int = M
     return "\n".join(lines)
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--home", type=Path, default=DEFAULT_HOME)
-    ap.add_argument("--now", type=float, default=None, help="epoch seconds (tests)")
-    a = ap.parse_args(argv)
-    score = read_json(a.home / "features" / "predictions-score.json")
+def report(home: Path, now: float | None = None) -> int:
+    """Print one frame. The loop and the print-once paths share this so a
+    probe copy proves exactly what the loop runs."""
+    score = read_json(home / "features" / "predictions-score.json")
     if score is None:
         print("house: UNKNOWN: no prediction score yet (features/predictions-score.json); the house-predictions duty writes it", file=sys.stderr)
         return 3
-    now = a.now if a.now is not None else time.time()
+    now = time.time() if now is None else now
     try:
         terminal_rows = os.get_terminal_size().lines
     except OSError:
         terminal_rows = 0
     # The trailing newline needs a row too. A redirected frame uses the default cap.
     max_rows = min(MAX_ROWS, max(1, terminal_rows - 1)) if terminal_rows else MAX_ROWS
-    frame = render(a.home, now, score, store_tail(a.home / "features" / "house-hourly.jsonl"),
+    frame = render(home, now, score, store_tail(home / "features" / "house-hourly.jsonl"),
                    max_rows=max_rows)
     print(frame, end="" if terminal_rows == 1 else "\n")
     return 0
+
+
+def _loaded_release_root(home: Path) -> Path | None:
+    """The site release this process was loaded from, or None for a checkout run."""
+    try:
+        releases = (home / "releases").resolve()
+        rel = Path(__file__).resolve().relative_to(releases)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    parts = rel.parts
+    if len(parts) >= 3 and parts[1] == "tools":
+        return releases / parts[0]
+    return None
+
+
+def _pin_release_dir(home: Path) -> Path | None:
+    """The release `runtime/current` names under the site, or None when unreadable."""
+    try:
+        pin = (home / "runtime" / "current").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return pin if pin.is_dir() else None
+
+
+def _reload_target(home: Path) -> Path:
+    """The copy this pane must stay current with: the pin copy for a
+    release-loaded pane, its own file for a checkout run (a manual run is
+    never silently moved onto the pin)."""
+    if _loaded_release_root(home) is not None:
+        pin = _pin_release_dir(home)
+        if pin is not None:
+            return pin / "tools" / "house_view.py"
+    return Path(__file__).resolve()
+
+
+def _own_stamp(home: Path) -> tuple | None:
+    """Identity of the watched file; the path is part of it so a pin move onto
+    a byte-identical copy still reads as a change."""
+    target = _reload_target(home)
+    try:
+        return (str(target), target.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def maybe_reexec(home: Path, stamp: tuple | None) -> tuple | None:
+    """Re-run the current copy in place when the pin moved, after the new copy
+    proves it starts; otherwise keep drawing and retry on the next redraw.
+
+    Same rule as tools/delivery_view.py: a stale pane must heal itself instead
+    of waiting for a mind to respawn it. The old shell-loop window command
+    re-ran the same relative path from the pane's old cwd, so a house pane
+    could sit on a superseded release until hand-respawned. Exit 3 (no score
+    yet) from the probe is a valid frame, not a broken copy."""
+    target = _reload_target(home)
+    now = _own_stamp(home)
+    if now is None or stamp is None or now == stamp:
+        return stamp
+    try:
+        compile(target.read_text(), str(target), "exec")
+    except (OSError, SyntaxError, ValueError):
+        return stamp
+    try:
+        probe = subprocess.run(
+            [sys.executable, str(target)],
+            capture_output=True, text=True, timeout=60, cwd=str(target.parent.parent),
+            env={**os.environ, "MISHE_TAUFTAUF_HOME": str(home)})
+    except (OSError, subprocess.SubprocessError):
+        return stamp
+    if probe.returncode not in (0, 3) or not (probe.stdout.strip() or probe.stderr.strip()):
+        return stamp
+    sys.stdout.flush()
+    try:
+        os.chdir(target.parent.parent)
+    except OSError:
+        return stamp
+    os.execv(sys.executable, [sys.executable, str(target), *sys.argv[1:]])
+    return stamp  # unreachable; execv replaces this process
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--home", type=Path, default=DEFAULT_HOME)
+    ap.add_argument("--now", type=float, default=None, help="epoch seconds (tests)")
+    ap.add_argument("--once", action="store_true",
+                    help="print one frame and exit (the default when stdout is not a tty)")
+    a = ap.parse_args(argv)
+    if a.once or a.now is not None or not sys.stdout.isatty():
+        return report(a.home, a.now)
+    stamp = _own_stamp(a.home)
+    while True:
+        stamp = maybe_reexec(a.home, stamp)
+        sys.stdout.write("\x1b[2J\x1b[H")
+        sys.stdout.flush()
+        report(a.home)
+        time.sleep(REDRAW_EVERY_S)
 
 
 if __name__ == "__main__":

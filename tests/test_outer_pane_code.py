@@ -232,3 +232,22 @@ def test_unrecognised_tmux_failure_is_unknown_not_green(tmp_path, monkeypatch, c
         out = capsys.readouterr()
         assert "GREEN" not in out.out + out.err, stderr
         assert "cannot tell" in out.err, stderr
+
+
+def test_pin_move_grace_holds_self_reexecing_house_and_fleet_panes(tmp_path):
+    for script, window in (("house_view.py", "house"), ("fleet_view.py", "fleet")):
+        pinned_tools = tmp_path / "releases" / PIN / "tools"
+        pinned_tools.mkdir(parents=True, exist_ok=True)
+        (pinned_tools / script).write_text("pinned code")
+        running_tools = tmp_path / "releases" / OLD / "tools"
+        running_tools.mkdir(parents=True, exist_ok=True)
+        (running_tools / script).write_text("old code")
+        entry = {"name": window, "command": ["python3", f"tools/{script}"]}
+        rows = {window: [("0", "1234")]}
+        assert check.evaluate(tmp_path, [entry], [script], rows,
+                              {"1234": release_cwd(tmp_path, OLD)}, PIN,
+                              pin_age_s=check.PIN_MOVE_GRACE_S - 1) == []
+        findings = check.evaluate(tmp_path, [entry], [script], rows,
+                                  {"1234": release_cwd(tmp_path, OLD)}, PIN,
+                                  pin_age_s=check.PIN_MOVE_GRACE_S)
+        assert [sev for sev, _ in findings] == [2]

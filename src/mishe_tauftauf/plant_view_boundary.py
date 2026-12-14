@@ -16,6 +16,7 @@ from pathlib import Path
 def fleet_arguments(argv=None):
     parser = argparse.ArgumentParser(description="Show plant budgets and free routes.")
     parser.add_argument("--details", action="store_true", help="include each sibling's account rows")
+    parser.add_argument("--once", action="store_true", help="print one frame and exit (the default when stdout is not a tty)")
     return parser.parse_args(argv)
 
 
