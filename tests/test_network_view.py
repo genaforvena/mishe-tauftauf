@@ -1954,7 +1954,7 @@ def test_wifi_usuality_does_not_call_one_quiet_hour_a_baseline():
     earlier = [66.5, None, None, 73.0, 63.7, 82.7, 88.4, 54.9, 83.3, 42.5, 25.7, 22.7,
                46.4, 19.4, 44.6, 25.4, 20.0, 19.4, 20.3, 35.0, 49.8, 42.9, 11.8, None]
     text = view.wifi_usuality(76.2, earlier, 32.0)
-    assert "much worse than usual" in text, text
+    assert "much worse" in text, text
     assert "usual 11.8%" not in text, text
     assert "run above it for at least 20 h" not in text, text
     # 21 known hours -> median 42.9
@@ -1966,7 +1966,7 @@ def test_wifi_usuality_steady_band_keeps_the_plain_baseline():
     text = view.wifi_usuality(31.0, [30.0] * 10, 30.0)
     assert text == ", about usual", text
     text = view.wifi_usuality(50.0, [30.0] * 10, 30.0)
-    assert "worse than usual" in text and "run above it" not in text, text
+    assert "worse" in text and "run above it" not in text, text
     assert "usual 30.0%" in text, text
 
 

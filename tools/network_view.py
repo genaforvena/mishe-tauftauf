@@ -1942,8 +1942,14 @@ def wifi_usuality(rate, earlier, lifetime=None):
         if past is None or not _wifi_severity(past, usual):  # a hole or calm hour stops the run
             break
         hours += 1
-    span = f" for at least {hours} h" if hours else ""
-    label = "much worse than usual" if severity == 2 else "worse than usual"
+    span = f" {hours}h+" if hours else ""
+    # Short labels: at 80 columns the band row has about 30 chars left after the rate,
+    # and the old "worse than usual for at least 2 h (usual 5.0%)" was 45, so the
+    # verdict was cut exactly when it mattered (live 2026-12-14 09:13Z). Measured this
+    # wake: "worse than usual 2h+ (usual 12.9%)" (35) is cut, while "worse 2h+
+    # (usual 12.9%)" (26) and "much worse 24h+ (usual 12.9%)" (32) survive; the
+    # parenthetical keeps the comparison, and "+" means at least (whole hours only).
+    label = "much worse" if severity == 2 else "worse"
     # A baseline found behind a long run is the level the band rested at before it, not a steady
     # state: live 2026-12-13 18:37Z the 5 GHz receive share was 76% against a baseline of one
     # quiet hour (11.8%) while its other 20 hours ran 19-88%, so a reader of "much worse than

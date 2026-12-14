@@ -579,7 +579,7 @@ also refreshes the cached line; a failed one keeps the older number.
   device drove it.
   The CRC share gets the same usual comparison as the attempts share (the median of the last
   24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
-  hour reads `worse than usual for at least 3 h (usual 26.4%)` instead of a bare number that
+  hour reads `worse 3h+ (usual 26.4%)` instead of a bare number that
   looks the same every hour,
   and the driver's transmit PER (`driver TX PER N%`, the `PER` the driver prints after its transmit
   fail counter) — then a short trailing line with the highest radio temperature, the caveat
@@ -608,23 +608,28 @@ also refreshes the cached line; a failed one keeps the older number.
   restarts the counters from zero, so only reads after it bracket a rate; with two post-reboot reads
   the line shows that shorter span instead of UNKNOWN. After the last-hour share the line says how
   that hour compares with the completed hours held in the two-day router
-  log (`about usual`; `worse than usual (usual N%)` at 1.5× and at least five points above it;
-  `much worse than usual (usual N%)` at 2× and at least ten points above; `no usual yet` with fewer
-  than three completed hours). The comparison is taken from the hours *before* a sustained bad run,
-  not from a median the run would inflate: a radio busy for twelve hours still reads "worse than
-  usual" instead of quietly becoming its own normal. If every completed hour is in the run, the
-  baseline is the lifetime share since router boot and the line says `(usual N% since boot)`.
+  log (`about usual`; `worse (usual N%)` at 1.5× and at least five points above it;
+  `much worse (usual N%)` at 2× and at least ten points above; `no usual yet` with fewer
+  than three completed hours). The labels are short on purpose: at 80 columns the band row has
+  about 30 characters left after the rate, and the earlier `worse than usual for at least 2 h
+  (usual 5.0%)` was 45 and was cut exactly when it mattered (live 2026-12-14 09:13Z). The comparison
+  is taken from the hours *before* a sustained bad run, not from a median the run would inflate:
+  a radio busy for twelve hours still reads "worse" instead of quietly becoming its own
+  normal.
+  If every completed hour is in the run, the baseline is the lifetime share since router boot
+  and the line says `(usual N% since boot)`.
   When the baseline was found behind such a run, the line also says how long the band has run
   above it and the median of the loaded 24 h (`usual 5.0%; the band has run above it for at
   least 13 h, median of the last 24 h 15.0%`), because a run can hide how elevated the band is.
   A run is only reported when the baseline is the band's typical hour, not its quietest: with at
   least three hours behind it, at least half of them must read about usual against it. On a band
   that swings all day (2026-12-13, 5 GHz receive share 19-88% in 24 h) the median of those hours
-  was one quiet hour (11.8%) and `much worse than usual (usual 11.8%)` sent a reader to wait for
+  was one quiet hour (11.8%) and `much worse (usual 11.8%)` sent a reader to wait for
   a normal the band never had, so such a run is refused and the plain 24 h median is used.
   The run counts known hours only, so it reads `at least`.
   When the current hour is flagged, consecutive completed hours that cleared the `worse` bar add
-  `for at least N h`, so a five-hour streak does not read like a fresh blip;
+  ` Nh+` (`2h+` = at least two whole completed hours), so a five-hour streak does not read like a
+  fresh blip;
   a calm hour or a hole in the log stops the count; a hole does not let a long bad run become its own
   baseline. An hour needs at least 50 minutes between readings and no gap over 15 minutes to count;
   insufficient history says `no usual yet`.
