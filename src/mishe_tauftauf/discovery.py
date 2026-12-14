@@ -1974,6 +1974,50 @@ def _child_pids(pid: int) -> list[int]:
     return [int(line) for line in result.stdout.split() if line.strip().isdigit()]
 
 
+UNIT_SHOW_TIMEOUT_S = 5
+"""Deadline for one batched ``systemctl --user show`` of the loaded site units."""
+
+UNIT_SHOW_BUDGET_S = 20
+"""Total time one root read may spend retrying halves after a batch expires."""
+
+
+def _unit_show(units: list[str], properties: str, environment: dict[str, str],
+               deadline: float | None = None) -> str | None:
+    """Stdout of one batched ``systemctl --user show``, or None when it cannot run.
+
+    A batch that exceeds ``UNIT_SHOW_TIMEOUT_S`` is retried as its two halves
+    while ``UNIT_SHOW_BUDGET_S`` remains: the batch's cost grows with the unit
+    count and the host load, and on 2026-12-14 the 214-unit show took 0.4 s
+    idle but 5-15 s under a loaded host, so one expired deadline returned no
+    roots at all and ``sense.runtime.sensor-coverage`` read "no imported root
+    to read" for a complete, healthy unit set. The deadline bounds the retry,
+    so a loaded host may still lose the roots of units it could not read in
+    time, but never all of them to one expired call.
+    """
+    if not units:
+        return ""
+    if deadline is None:
+        deadline = time.monotonic() + UNIT_SHOW_BUDGET_S
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    command = ["systemctl", "--user", "show", *units, "-p", properties]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True,
+                              timeout=min(UNIT_SHOW_TIMEOUT_S, remaining),
+                              env=environment)
+    except subprocess.TimeoutExpired:
+        if len(units) == 1:
+            return None
+        middle = len(units) // 2
+        halves = [_unit_show(units[:middle], properties, environment, deadline),
+                  _unit_show(units[middle:], properties, environment, deadline)]
+        return "\n\n".join(half for half in halves if half is not None) or None
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 def _unit_import_roots(units: list[str]) -> dict[str, str]:
     """The source root each named unit imports, keyed by unit.
 
@@ -1985,18 +2029,12 @@ def _unit_import_roots(units: list[str]) -> dict[str, str]:
         return {}
     environment = os.environ.copy()
     environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    try:
-        result = subprocess.run(["systemctl", "--user", "show", *units,
-                                 "-p", "Id,Environment,MainPID"],
-                                capture_output=True, text=True, timeout=5,
-                                env=environment)
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    if result.returncode:
+    output = _unit_show(units, "Id,Environment,MainPID", environment)
+    if output is None:
         return {}
     roots: dict[str, str] = {}
     fallback_roots: dict[str, tuple[int, str]] = {}
-    for block in result.stdout.split("\n\n"):
+    for block in output.split("\n\n"):
         values = dict(row.split("=", 1) for row in block.splitlines() if "=" in row)
         unit = str(values.get("Id", ""))
         items = values.get("Environment", "").split()
@@ -2055,14 +2093,9 @@ def _unit_import_roots(units: list[str]) -> dict[str, str]:
             if unit in roots:
                 break
     if fallback_roots:
-        try:
-            current = subprocess.run(
-                ["systemctl", "--user", "show", *fallback_roots, "-p", "Id,MainPID"],
-                capture_output=True, text=True, timeout=5, env=environment)
-        except (OSError, subprocess.SubprocessError):
-            return roots
-        if current.returncode == 0:
-            for block in current.stdout.split("\n\n"):
+        current = _unit_show(list(fallback_roots), "Id,MainPID", environment)
+        if current is not None:
+            for block in current.split("\n\n"):
                 values = dict(row.split("=", 1) for row in block.splitlines() if "=" in row)
                 unit = str(values.get("Id", ""))
                 candidate = fallback_roots.get(unit)

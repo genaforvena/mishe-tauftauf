@@ -5555,6 +5555,35 @@ def test_unit_import_roots_deduplicates_a_shared_path_component() -> None:
         roots = discovery._unit_import_roots(["mishe-a-senses.service",
                                               "mishe-a-witness.service"])
     assert roots == {"mishe-a-senses.service": "/releases/aaa"}
+
+
+def test_unit_import_roots_retries_an_expired_batch_as_halves() -> None:
+    """One expired 214-unit batch lost every root; the halves keep the readable ones."""
+    units = [f"mishe-a-{name}.service" for name in ("senses", "witness")]
+
+    def blocks(names):
+        return "\n\n".join(f"Id={name}\nEnvironment=PYTHONPATH=/releases/{name[8:-8]}/src"
+                           for name in names)
+
+    def fake_run(command, **_kwargs):
+        listed = [part for part in command if part.endswith(".service")]
+        if len(listed) > 1:
+            raise subprocess.TimeoutExpired(command, 5)
+        return subprocess.CompletedProcess(command, 0, blocks(listed), "")
+
+    with patch.object(discovery.subprocess, "run", side_effect=fake_run):
+        roots = discovery._unit_import_roots(units)
+    assert roots == {"mishe-a-senses.service": "/releases/senses",
+                     "mishe-a-witness.service": "/releases/witness"}
+
+
+def test_unit_show_gives_up_when_the_retry_budget_is_spent() -> None:
+    """An expired batch with no budget left reads None, not an endless split."""
+    with patch.object(discovery.time, "monotonic", return_value=1000.0):
+        assert discovery._unit_show(["mishe-a.service", "mishe-b.service"], "Id",
+                                    {}, deadline=999.0) is None
+
+
 def test_unit_import_roots_reads_wrapper_pythonpath_from_live_process() -> None:
     stdout = "\n".join([
         "Id=mishe-a-senses.service",
