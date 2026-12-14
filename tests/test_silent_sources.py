@@ -181,6 +181,35 @@ def test_disposition_younger_than_three_days_is_not_called_missing(tmp_path, mon
                    for n in report["detail"].splitlines())
 
 
+
+def test_dispositioned_silent_source_stays_a_cause_with_its_answer_named(tmp_path, monkeypatch):
+    """Silence is a delivery fact: an answer annotates the silent cause, never suppresses it.
+
+    Live 2026-12-14: budget-claude/budget-opencode-go/household-phones/rssi-motion were
+    all dispositioned yet printed as bare silent causes, while signal-coverage already
+    suppressed its own bound for them — demoting here would have flipped this check
+    GREEN over 70-267 h unobserved sources.
+    """
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="UNKNOWN", at=NOW - 2 * DAY, seen=NOW - 2 * DAY)
+    _dispose(home, "camera", created=NOW - DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    assert code == 2
+    cause = next(c for c in report["causes"] if c.startswith("silent: camera"))
+    assert "dispositioned known by senses" in cause and "still silent" in cause
+    assert report["counts"]["silent"] == 1
+
+
+def test_disposition_before_the_last_observation_does_not_annotate_silence(tmp_path, monkeypatch):
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="UNKNOWN", at=NOW - 2 * DAY, seen=NOW - 2 * DAY)
+    _dispose(home, "camera", created=NOW - 4 * DAY, ttl=20 * DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    cause = next(c for c in report["causes"] if c.startswith("silent: camera"))
+    assert "dispositioned" not in cause
+
 def test_site_only_unit_script_is_listed(tmp_path, monkeypatch):
     unit_dir = no_units(monkeypatch, tmp_path)
     home, sigdir = site(tmp_path, {"body-stream": entry()})

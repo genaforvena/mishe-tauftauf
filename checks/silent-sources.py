@@ -21,6 +21,12 @@ A *source* is a registered signal (a producer's reading) or a generated
   once (the same cause text repeats, so it is one message per day, not a flood).
 - site-only: a unit whose ExecStart runs a script under the site home (outside
   the repository), listed so such a source is not invisible.
+- silent disposition: a live disposition answers the *reading*, not the silence.
+  The cause stays RED (this check is often the sole RED for a missing input —
+  signal-coverage suppresses its own bound for dispositioned names), but the
+  cause names the disposition kind, owner and recheck so a waking mind does
+  not re-action an already-owned hold. Only a disposition created after the
+  last observation answers, matching `_dispositioned`'s turn test.
 - never-woken: an enabled duty whose resolver role has no wake record.
 
 Exit: 0 GREEN, 2 RED, 3 UNKNOWN (the registry is unreadable: coverage cannot be
@@ -100,6 +106,16 @@ def _dispositioned(home: Path, name: str, now: float, turn: float):
         return parked if parked and parked.get("kind") == "parked" else None
     except Exception:  # noqa: BLE001 - a broken store must not hide a finding
         return None
+
+
+def _silent_answer(home: Path, name: str, now: float, last_seen: float):
+    """Disposition answering a silent source, annotated on its cause, never suppressing it."""
+    answer = _dispositioned(home, name, now, last_seen)
+    if answer is None:
+        return ""
+    due = datetime.fromtimestamp(answer["recheck_at"], timezone.utc)
+    return (f"; dispositioned {answer.get('kind')} by {answer.get('owner')} "
+            f"until {due:%d %b %H:%MZ} — still silent")
 
 
 def _failing_units(now: float):
@@ -249,8 +265,9 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
             registered_at = entry.get("registered_at")
             if isinstance(registered_at, (int, float)) and now > registered_at + max_age:
                 counts["silent"] += 1
+                held = _silent_answer(home, name, now, registered_at)
                 causes.append(f"silent: {name} never observed ({(now - registered_at) / 3600:.1f} h "
-                              f"since registration, bound {max_age / 3600:.1f} h)")
+                              f"since registration, bound {max_age / 3600:.1f} h){held}")
                 identities.append(f"silent:{name}")
             else:
                 notes.append(f"{name}: never observed, inside grace")
@@ -264,8 +281,9 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
             state = reading.get("state") if isinstance(reading, dict) else None
             value = reading.get("value") if isinstance(reading, dict) else None
             owners = ", ".join(o for o in entry.get("subscribers", []) if isinstance(o, str)) or "health"
+            held = _silent_answer(home, name, now, seen)
             causes.append(f"silent: {name} last observed {(now - seen) / 3600:.1f} h ago "
-                          f"(bound {max_age / 3600:.1f} h), reading {value or state}, owner {owners}{evidence}")
+                          f"(bound {max_age / 3600:.1f} h), reading {value or state}, owner {owners}{evidence}{held}")
             identities.append(f"silent:{name}")
         value = reading.get("value") if isinstance(reading, dict) else None
         state = reading.get("state") if isinstance(reading, dict) else None
