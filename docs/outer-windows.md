@@ -1408,10 +1408,13 @@ records the t of those date means as `clustered_t` (with `clustered_mean`,
 `clustered_se` and `clustered_significant`: the mean is on the learned side and |t|
 clears 2). Each window is scored against its own window's base rate and cites
 its own gate's t: the bedroom Brier line cites the night gate's t (`… not
-significant once night hours are clustered by date (t -1.24)`), while the
-day-prior line cites the day gate's t — citing the night t there would judge
-daytime hours against the night rate. A gate without the fields keeps the
-older wording, since its margin was never clustered. The check is recorded
+significant once night hours are clustered by date (t -1.24)`), the
+day-prior line cites the day gate's t for its own window, and — only when a
+living-room night hour actually drives a guess — the same line also cites the
+night gate's t for the night hours it consumes. Citing the night t *as* the
+day verdict would judge daytime hours against the night rate; naming it
+separately for the driving night hours does not. A gate without the fields
+keeps the older wording, since its margin was never clustered. The check is recorded
 evidence, not an adoption rule: adoption still uses the pooled Brier
 comparison, so a reader who sees the clause knows the win is possible but
 unconfirmed, not proven.

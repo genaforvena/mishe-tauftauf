@@ -2551,7 +2551,7 @@ def learned_day_prior_line(site, now):
     if adopted is not True:
         return prefix + ": not adopted — guesses use hand-set 0.4"
     cells = room.get("by_hour_utc") if isinstance(room, dict) else None
-    usable = driving = 0
+    usable = driving = night_driving = 0
     if isinstance(cells, dict):
         for hour, cell in cells.items():
             if not isinstance(cell, dict):
@@ -2582,16 +2582,27 @@ def learned_day_prior_line(site, now):
                 # 0.4 mirrors map_render.NIGHT_BEDROOM, the bedroom's night fallback.
                 if not _in_night(hour) or cell["p_active"] > 0.4:
                     driving += 1
+                    if _in_night(hour):
+                        night_driving += 1
     aggregate = gate.get("heldout_n") if isinstance(gate, dict) else None
     aggregate_days = gate.get("heldout_days") if isinstance(gate, dict) else None
     if not _num(aggregate) or not _num(aggregate_days):
         return prefix + " UNKNOWN (held-out hour/day counts missing)"
     # The day gate scores the day prior's own held-out hours, so its counts and
-    # clustered margin are the day window's, never the night gate's.
+    # clustered margin are the day window's, never the night gate's t.
+    # The same room's night hours are scored under its night_gate and also drive guesses.
+    # Their clustered verdict belongs here too, but only when a night hour drives one.
+    # Live 2026-12-14: living-room night adopted, t -1.62 not significant, 2 hours driving.
+    # A night gate whose hours all lose the 0.4 max drives nothing, and naming
+    # its t would repeat the old mistake of citing a window nobody uses.
+    night_gate = room.get("night_gate") if isinstance(room, dict) else None
+    night_clause = (_clustered_clause(night_gate, "night")
+                    if night_driving and isinstance(night_gate, dict)
+                    and night_gate.get("adopted") is True else "")
     return ("%s: adopted; %d hours usable, %d drive a guess "
-            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)%s"
+            "(living room by day, competing with the night prior %02d-%02dZ; held-out %dh/%dd)%s%s"
             % (prefix, usable, driving, NIGHT_WINDOW[0], NIGHT_WINDOW[1],
-               aggregate, aggregate_days, _clustered_clause(gate, "day")))
+               aggregate, aggregate_days, _clustered_clause(gate, "day"), night_clause))
 
 
 # The camera's "busiest room" feeds every best guess, but it may be nearly

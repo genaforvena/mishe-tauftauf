@@ -2136,6 +2136,37 @@ def test_learned_day_prior_line_says_when_the_margin_is_unconfirmed(tmp_path):
     assert "clustered" not in mt.learned_day_prior_line(site, NOW)
 
 
+
+def test_learned_day_prior_line_names_unconfirmed_night_margin_when_it_drives(tmp_path):
+    """A driving living-room night hour carries its own clustered caveat.
+
+    Live 2026-12-14: living-room day adopted (t -0.87) and night adopted
+    (t -1.62), with 2 night hours driving a guess. The line named only the
+    day t, so a reader could take the night prior as confirmed. When no
+    night hour beats 0.4, the night gate drives nothing and its t stays out,
+    as the margin-unconfirmed test above already pins for a day-only shape.
+    """
+    site, path = _priors_site(tmp_path)
+    doc = json.loads(path.read_text())
+    doc["rooms"]["living_room"] = {
+        "by_hour_utc": {
+            "12": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True, "p_active": 0.9},
+            "22": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True, "p_active": 0.6},
+            "2": {"heldout_n": 30, "heldout_days": 30, "beats_hand_set": True, "p_active": 0.15},
+        },
+        "night_gate": {"adopted": True, "heldout_n": 200, "heldout_days": 30,
+                       "clustered_t": -1.62, "clustered_significant": False},
+        "day_gate": {"adopted": True, "heldout_n": 500, "heldout_days": 36,
+                     "clustered_t": -0.87, "clustered_significant": False}}
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert "once day hours are clustered by date (t -0.87)" in line
+    assert line.endswith("once night hours are clustered by date (t -1.62)")
+    # No night hour above 0.4: the night gate drives nothing, so its t goes.
+    doc["rooms"]["living_room"]["by_hour_utc"]["22"]["p_active"] = 0.3
+    path.write_text(json.dumps(doc))
+    line = mt.learned_day_prior_line(site, NOW)
+    assert "-1.62" not in line and "(t -0.87)" in line
 def test_learned_day_prior_line_fails_closed(tmp_path):
     """A gate that is not adopted, or missing counts, never credits a learned guess."""
     site, path = _priors_site(tmp_path)
