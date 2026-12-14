@@ -3710,6 +3710,28 @@ def _clause_bounds(row):
     return out
 
 
+AGE_CHARS = 30  # the longest age phrase kept: "measured 6.1 h ago", "read 112 s ago"
+
+
+def _age_phrase(clause):
+    """The age itself from a clause: 'measured 6 h ago (5 MB download)' -> 'measured 6 h ago'.
+
+    '' when the clause carries no age. The phrase runs from the word before the
+    number to ' ago' (or the end for 'N min old'), so a parenthetical method or
+    a trailing note is dropped, never the number. When the clause is already
+    short it is returned as written.
+    """
+    clause = clause.strip().lstrip(";,").strip()
+    if len(clause) <= AGE_CHARS:
+        return clause
+    at = clause.rfind(" ago")
+    if at < 0:
+        return clause if clause.endswith(" old") and len(clause) <= AGE_CHARS else ""
+    phrase = clause[:at + len(" ago")]
+    start = max(phrase.rfind(";"), phrase.rfind("("))
+    return phrase[start + 1:].strip()
+
+
 def _value_first(row, max_cols):
     """Shorten a reading to one row keeping its label, its measured value and its age.
 
@@ -3734,13 +3756,15 @@ def _value_first(row, max_cols):
     # ago (5 MB download...)" is long, and on 2026-12-13 06:26Z the radio row's
     # last clause ("read 26 s ago   (read-only iwinfo on the router)") was
     # treated as the age and its leading ", noise -53 dBm" then printed twice.
+    # A long age clause is trimmed to its age phrase rather than dropped: at
+    # 80 columns SPEED lost "measured 6.1 h ago" whole, and UPLINK's nested
+    # "(since router boot; read 112 s ago)" is not a clause of its own.
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
-                   if (" ago" in clauses[i] or clauses[i].endswith(" old"))
-                   and len(clauses[i]) + 4 <= max_cols // 2), None)
-    age = clauses[age_at] if age_at is not None else ""
+                   if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+    age = _age_phrase(clauses[age_at]) if age_at is not None else ""
     rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
     marker = " …"
-    tail = f"; {age.lstrip(';,').strip()}" if age else ""
+    tail = f"; {age}" if age else ""
     budget = max_cols - len(marker) - len(tail)
     # The label and the first value+unit are the reading itself. The head keeps
     # its exact spacing (the rows are aligned columns), so it is taken verbatim

@@ -2639,6 +2639,28 @@ def test_one_row_keeps_short_rows_untouched():
     row = "  HOME INTERNET: OK"
     assert view._one_row(row, 80) == row
 
+def test_value_first_trims_a_long_age_clause_to_its_age():
+    # Live 2026-12-14 08:20Z at 80 columns: SPEED kept "DOWN 35.4 Mbps" but the
+    # age clause "measured 6.1 h ago (5 MB download, night only); faster than
+    # usual vs ..." was too long to count as the age, so the pane showed no age.
+    row = ("  SPEED         DOWN 35.4 Mbps, measured 6.1 h ago (5 MB download, night only); "
+           "faster than usual vs 21.6 Mbps over 13 earlier nights (10.9 to 38)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert "35.4 Mbps" in short, short
+    assert short.endswith(" …; measured 6.1 h ago"), short
+
+
+def test_value_first_finds_an_age_nested_in_a_parenthetical():
+    # UPLINK's only age sits inside "(since router boot; read 112 s ago)", which
+    # is not a clause of its own at the top level.
+    row = ("  UPLINK        eth0: rx errors 0, dropped 14899; tx errors 0, dropped 0 "
+           "(since router boot; read 112 s ago)")
+    short = view._value_first(row, 80)
+    assert len(short) <= 80, short
+    assert short.endswith(" …; read 112 s ago"), short
+
+
 
 def test_value_first_keeps_the_measured_value_and_the_age():
     # Live 2026-12-13 05:52Z: a plain clause cut left "SPEED  DOWN …" with no
