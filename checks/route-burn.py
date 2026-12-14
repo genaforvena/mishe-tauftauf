@@ -157,10 +157,10 @@ def shared_timeout_rows(events, now, window):
     end: a stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
     durations), so ends coinciding within seconds across candidates (2026-12-12 14:33Z: four
     stall rows on two candidates ending within 4 s) is the signature of a common cut, not of
-    coincident caps. A hard cap is not grouped: its duration is near-constant per cap setting
-    (most retained rows end at 2100, 2101 or 3301 s), so simultaneous starts make ends
-    coincide by construction, and with up to five wakes running at once coincidence there
-    would be weak evidence.
+    coincident caps. A hard cap is not grouped: its duration tracks the recorded ceiling
+    (2100 s ceiling ends at 2100-2102 s, 3300 at 3300-3302, 4200 at 4201-4202; whole-second
+    timestamps), so simultaneous starts make ends coincide by construction, and with up to
+    five wakes running at once coincidence there would be weak evidence.
     """
     shared = set()
     for bound in ("first-output", "stall"):
