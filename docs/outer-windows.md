@@ -1488,9 +1488,10 @@ with no registry entry, no live window, or a live window none of whose panes run
 in the window). A pane counts as running the view when its own process or a direct child's command line names
 `tools/<view>` as a whole file name (a helper such as `old_map_view.py` does not count for `map_view`), read from /proc. It is UNKNOWN when tmux or
 the registry cannot be read, or when a live pane's
-process identity cannot be read. A tool that only prints once and exits (such as `house_view.py`)
+process identity cannot be read. A tool that only prints once and exits (such as `health_view.py`)
 runs in a looped window command, as `budget` does; a view that redraws on a tty (`delivery_view.py`,
-`wake_view.py`, `map_view.py`, `network_view.py`, `household_view.py`) runs directly and follows the pin where its row says so.
+`wake_view.py`, `map_view.py`, `network_view.py`, `household_view.py`, `house_view.py`, `fleet_view.py`)
+runs directly and follows the pin where its row says so.
 
 Create a window: `tmux new-window -t plants -d -n NAME 'env MISHE_TAUFTAUF_HOME=... python3 tools/X_view.py'`.
 Never type into another plant's panes. Keep this table current when a window is added or retired.

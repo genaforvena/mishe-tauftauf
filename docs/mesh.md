@@ -420,8 +420,9 @@ wake.
 A pane starts with the code named by the runtime pin in force at that moment.
 The pin is the `runtime/current` link in the site, which names the release now running; only the
 delivery path moves it. Some panes then follow the pin themselves: the senses, senses-map, network,
-wake-view and delivery views probe a moved pin and re-exec onto the new copy, refusing one that
-would not start. A pane without that rule keeps running the code it loaded until it is restarted.
+wake-view, delivery, house and fleet views probe a moved pin and re-exec onto the new copy, refusing
+one that would not start. A pane without that rule keeps running the code it loaded until it is
+restarted.
 [Outer windows](outer-windows.md) lists which views follow the pin.
 
 A failed read in any window shows `View UNKNOWN` with the cause, and the window keeps
