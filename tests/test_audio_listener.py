@@ -113,8 +113,12 @@ def test_warming_reason_names_the_suspension_and_what_is_still_needed():
     assert value == "UNKNOWN"
     assert why == ("warming up: 49 s more listening needed"
                    "; 0% of the segments transcribed returned text"
-                   "; text in 0 of 3 loud (RMS>=800) segments, including 0 of 2 very loud (RMS>=3400)"
+                   "; text in 0 of 3 loud (RMS>=800) segments"
                    "; running code 384e1559e for 6 min while the pin is abc123456 - this process keeps its started release")
+    # Below VERY_LOUD_MIN_N the subclause is noise (2026-12-14 22Z: 0 of 1 at night); at scale it returns.
+    assert "very loud" not in why
+    _, why_big = al.reading(dict(warm, loud_1h=72, very_loud_1h=65, started_s_ago=372), now)
+    assert "including 0 of 65 very loud (RMS>=3400)" in why_big
 
 
 def test_reading_names_transcriber_yield_beside_green_coverage():
@@ -143,6 +147,8 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
         "; text in 0 of 72 loud (RMS>=800) segments, including 0 of 65 very loud (RMS>=3400)")
     assert al.reading(dict(very, very_loud_1h=0, text_very_loud_1h=0), now)[1].endswith(
         "; text in 0 of 72 loud (RMS>=800) segments")  # zero very-loud adds nothing
+    assert al.reading(dict(very, very_loud_1h=9, text_very_loud_1h=0), now)[1].endswith(
+        "; text in 0 of 72 loud (RMS>=800) segments")  # below VERY_LOUD_MIN_N adds nothing: 0 of 1 at night is noise
 
 
 def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):

@@ -1222,7 +1222,7 @@ def _text_share_clause(data):
         loud_clause = "; text in %s of %d loud (RMS>=800) segments" % (
             int(tloud) if isinstance(tloud, (int, float)) and not isinstance(tloud, bool) else 0, int(loud))
     very, tvery = data.get("very_loud_1h"), data.get("text_very_loud_1h")
-    if loud_clause and isinstance(very, (int, float)) and not isinstance(very, bool) and very:
+    if loud_clause and isinstance(very, (int, float)) and not isinstance(very, bool) and very >= 10:
         loud_clause += ", including %s of %d very loud (RMS>=3400)" % (
             int(tvery) if isinstance(tvery, (int, float)) and not isinstance(tvery, bool) else 0, int(very))
     if isinstance(passed, (int, float)) and not isinstance(passed, bool):

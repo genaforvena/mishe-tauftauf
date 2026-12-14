@@ -71,6 +71,7 @@ STALE_S = 120.0
 CODE_STALE_S = 600.0  # a resident consumer running a release the pin has replaced is named after this long
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
 VERY_LOUD_RMS_MIN = 3400.0  # above this the post-normalization yield is a different regime (2026-12-14 19h: 0/72, crest/zcr unlike speech rows); lumped into loud it dilutes the denominator a reader judges
+VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidence (2026-12-14 22Z: 0 of 1 at night read as failure); the split only earns its words at scale
 LAST_HINTS = 5
 GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onnxruntime
 GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
@@ -729,7 +730,7 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     if isinstance(loud, (int, float)) and not isinstance(loud, bool):
         heard += f"; text in {tloud or 0} of {int(loud)} loud (RMS>=800) segments"
     very, tvery = doc.get("very_loud_1h"), doc.get("text_very_loud_1h")
-    if isinstance(loud, (int, float)) and not isinstance(loud, bool) and isinstance(very, (int, float)) and not isinstance(very, bool) and very:
+    if isinstance(loud, (int, float)) and not isinstance(loud, bool) and isinstance(very, (int, float)) and not isinstance(very, bool) and very >= VERY_LOUD_MIN_N:
         heard += f", including {tvery or 0} of {int(very)} very loud (RMS>=3400)"
     code = code_clause(doc)
     if cov_state == "WARMING":

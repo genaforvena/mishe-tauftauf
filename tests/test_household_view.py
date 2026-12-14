@@ -1066,6 +1066,15 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     os.utime(path, (now - 5, now - 5))
     line = hv.audio_listener_line(now)
     assert "text in 0 of 72 loud (RMS>=800) segments, including 0 of 65 very loud (RMS>=3400)" in line
+    # Below very-loud min-n (10) the subclause is noise: 0 of 1 at night must not read as failure.
+    path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+                                "analysed_1h": 134, "passed_1h": 134, "text_1h": 5,
+                                "text_share": 0.037, "text_share_passed": 0.037,
+                                "loud_1h": 134, "text_loud_1h": 5,
+                                "very_loud_1h": 1, "text_very_loud_1h": 0}))
+    os.utime(path, (now - 5, now - 5))
+    line = hv.audio_listener_line(now)
+    assert "text in 5 of 134 loud (RMS>=800) segments" in line and "very loud" not in line
     path.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
                                 "analysed_1h": 514, "passed_1h": 0, "text_1h": 0,
                                 "text_share": 0.0, "text_share_passed": None}))
