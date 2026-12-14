@@ -144,7 +144,14 @@ def timeout_bound(ev):
     return "other"
 
 
-SHARED_TIMEOUT_CLUSTER_S = 600
+# Grouping windows per bound, measured from the retained ledger (2026-12):
+# stall ends from a common cut coincide within 4 s (2026-12-12 14:33Z), and
+# the next cross-candidate stall gap in all history is 1467 s, so 60 s keeps
+# the observed incident and closes the false groupings a 600 s window made.
+# First-output ends spread over minutes as selects stagger (2026-12-12
+# 14:27-14:35Z chains at 100-123 s gaps across four candidates), so that
+# bound keeps 600 s; 300 s would keep the same observed grouping, 120 s none.
+SHARED_TIMEOUT_CLUSTER_S_BY_BOUND = {"first-output": 600, "stall": 60}
 
 
 def shared_timeout_rows(events, now, window):
@@ -152,9 +159,10 @@ def shared_timeout_rows(events, now, window):
 
     A provider or host outage times out every candidate selected in the same minutes, so one
     candidate's share then counts another's failure as its own. A timeout grouped within
-    ``SHARED_TIMEOUT_CLUSTER_S`` of another timeout on a different candidate is shared, grouped
-    per bound class: first-output rows cluster by their bound, and stall rows cluster by their
-    end: a stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
+    its bound's window in ``SHARED_TIMEOUT_CLUSTER_S_BY_BOUND`` of another timeout on a
+    different candidate is shared, grouped per bound class: first-output rows cluster by
+    their bound, and stall rows cluster by their end: a stall's duration varies (the
+    retained ledger's 74 stall rows have 61 distinct
     durations), so ends coinciding within seconds across candidates (2026-12-12 14:33Z: four
     stall rows on two candidates ending within 4 s) is the signature of a common cut, not of
     coincident caps. A hard cap is not grouped: its duration tracks the recorded ceiling
@@ -163,14 +171,14 @@ def shared_timeout_rows(events, now, window):
     five wakes running at once coincidence there would be weak evidence.
     """
     shared = set()
-    for bound in ("first-output", "stall"):
+    for bound, cluster_s in SHARED_TIMEOUT_CLUSTER_S_BY_BOUND.items():
         rows = [ev for ev in events
                 if ev is not None and ev["event"] == "outcome" and ev["outcome"] == "timeout"
                 and timeout_bound(ev) == bound and 0 <= now - ev["at"] <= window]
         rows.sort(key=lambda ev: ev["at"])
         cluster = []
         for ev in rows:
-            if cluster and ev["at"] - cluster[-1]["at"] > SHARED_TIMEOUT_CLUSTER_S:
+            if cluster and ev["at"] - cluster[-1]["at"] > cluster_s:
                 if len({row["key"] for row in cluster}) > 1:
                     shared.update(id(row) for row in cluster)
                 cluster = []

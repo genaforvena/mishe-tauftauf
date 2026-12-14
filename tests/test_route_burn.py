@@ -335,6 +335,41 @@ def test_stall_timeouts_shared_with_another_candidate_are_named():
     capx = message.split("omp:x/capx:-: ")[1].split("; ")[0]
     assert "multi-candidate" not in capx
 
+def test_stall_clusters_are_tight_but_first_output_clusters_span_minutes():
+    """The grouping window is per bound, measured from the ledger: a common stall cut
+    ends within seconds (so stalls 300 s apart on two candidates are their own), while a
+    first-output outage spreads over minutes as selects stagger (so first-output rows
+    200 s apart on two candidates are shared). One 600 s window got both wrong."""
+    at = 900_000.0
+    stall = "silent 600s before the 1800s deadline (no live child)"
+    lines = []
+    for i in range(3):
+        lines.append(outcome(at + i, "omp:x/stalorne:-", "docs", "timeout", stall))
+        lines.append(outcome(at + 300 + i, "omp:x/stalpeer:-", "pub", "timeout", stall))
+    lines.append(outcome(at + 400, "omp:x/stalorne:-", "docs", "timeout", stall))
+    lines.append(outcome(at + 400, "omp:x/stalorne:-", "docs", "timeout", stall))
+    lines += _timeout_rows(at + 5000, "omp:x/stalorne:-", "docs", timeouts=0, yielded=5)
+    lines += _timeout_rows(at + 5100, "omp:x/stalpeer:-", "pub", timeouts=0, yielded=2)
+    for i in range(3):
+        lines.append(outcome(at + 9000 + i, "omp:x/foorne:-", "docs", "timeout",
+                             "no first output within 120s"))
+        lines.append(outcome(at + 9200 + i, "omp:x/fopeer:-", "pub", "timeout",
+                             "no first output within 120s"))
+    lines.append(outcome(at + 9300, "omp:x/foorne:-", "docs", "timeout",
+                         "no first output within 120s"))
+    lines.append(outcome(at + 9300, "omp:x/foorne:-", "docs", "timeout",
+                         "no first output within 120s"))
+    lines += _timeout_rows(at + 9500, "omp:x/foorne:-", "docs", timeouts=0, yielded=5)
+    lines += _timeout_rows(at + 9600, "omp:x/fopeer:-", "pub", timeouts=0, yielded=2)
+    code, message, _digest = _evaluate(lines, at + 10000, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    stalorne = message.split("omp:x/stalorne:-: ")[1].split("; omp:")[0]
+    assert "bounds stall 5" in stalorne and "multi-candidate" not in stalorne
+    foorne = message.split("omp:x/foorne:-: ")[1].split("; omp:")[0]
+    assert "bounds first-output 5" in foorne
+    assert "5 in a multi-candidate incident" in foorne
+
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0
     # Too few timeouts to judge, and a mostly-yielding candidate with scattered timeouts.
