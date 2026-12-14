@@ -93,7 +93,9 @@ The maximum and the `>=20m00s` fence share still use the whole wake span, includ
 With no paired wake span the length line is absent and the attribution reads UNKNOWN.
 The same line ends with a timeout tally for those long holders: how many ended by an engine
 `timeout` (split into no-output, hard-cap, silent-stall and other reasons), how many `yielded`,
-and how many are UNKNOWN. The verdict comes from each wake's last `outcome` in the retained routing ledger,
+and how many are UNKNOWN. Each timeout is split by the `cut` kind recorded on its outcome row,
+falling back to the reason text only when that kind is missing or unknown. The verdict comes
+from each wake's last `outcome` in the retained routing ledger,
 not from how long the wake ran: a long holder that yielded is not a timeout, and a missing or
 unrecognised outcome is UNKNOWN, never zero timeouts. Read this to tell an engine timeout from
 a wake that simply ran long before yielding.
@@ -122,7 +124,12 @@ many, because that is where the engine time went. The `wake-seconds by outcome c
 the same classes as `wake-waste`: `hard cap`,
 `tool wait past grace` (a live tool wait cut after its grace), `no output`, `silent stall` (a
 childless engine quiet before its soft deadline), `context overflow` (the prompt exceeded the
-available context), `timeout` for the rest, and `no yield`. The seven-day `hard cap` class pools
+available context), `timeout` for the rest, and `no yield`. Each class is decided from the `cut`
+kind the routing ledger recorded on the outcome row (the bound that actually ended the run), and
+only a row without one, or with an unknown future kind, falls back to its reason text; since
+2026-12-14 both `wake_view.py` and `delivery_view.py` follow that rule (the delivery
+holder-timeout tally below included), so a cut whose wording mentions another boundary is not
+relabelled by it. The seven-day `hard cap` class pools
 recorded timeout reasons across cap settings. For a recent comparison, run
 `python3 tools/wake_view.py --window 86400`. For a specific outlier,
 read the `ceiling_s` on its fallback or outcome in `engine/routing-ledger.jsonl` under the
