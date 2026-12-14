@@ -48,6 +48,15 @@ def load_pin_lag():
     spec.loader.exec_module(module)
     return module
 
+_PIN_LAG = None
+
+
+def _pin_lag():
+    global _PIN_LAG
+    if _PIN_LAG is None:
+        _PIN_LAG = load_pin_lag()
+    return _PIN_LAG
+
 
 def pid_alive(pid: int) -> bool:
     try:
@@ -110,25 +119,8 @@ def quiet_lock_state(dispatch: Path) -> str:
 
 
 def promote_is_live(promote: dict) -> bool | None:
-    """Whether the promotion that wrote ``promote`` is still running: True, False, or None
-    when this cannot be told (no recorded pid and the process table is unreadable).
-
-    A sibling plant's delivery unit is not this promotion: matching any running delivery unit
-    would call a dead record live whenever another plant happens to be delivering.
-    """
-    pid = promote.get("pid")
-    if isinstance(pid, int) and not isinstance(pid, bool):
-        return pid_alive(pid)
-    sha = str(promote.get("sha") or "")
-    if not sha:
-        return None
-    try:
-        done = subprocess.run(["pgrep", "-f", sha], capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if done.returncode not in (0, 1):
-        return None
-    return bool(done.stdout.strip())
+    """Delegate to pin-lag's canonical probe (record owner); tests may patch this name."""
+    return _pin_lag().promote_is_live(promote)
 
 
 def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict], bool]:

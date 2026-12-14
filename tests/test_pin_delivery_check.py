@@ -242,11 +242,32 @@ def test_an_unusable_pointer_is_unknown_and_does_not_refresh_the_latch(tmp_path,
     assert signal_store.read(home, "moving-pin-delivery", now=NOW).state == "UNKNOWN"
 
 
-def test_running_is_green_until_stuck_then_unknown(tmp_path, capsys):
+def test_running_is_green_until_stuck_then_unknown(tmp_path, capsys, monkeypatch):
     assert _run(_site(tmp_path, [_rec("checking", created_at=NOW - 300)]), capsys)[0] == 0
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
     stuck = tmp_path / "b"
     stuck.mkdir()
     assert _run(_site(stuck, [_rec("checking", created_at=NOW - 7200)]), capsys)[0] == 3
+
+
+def test_stuck_running_with_a_dead_process_is_red_naming_a_dead_run(tmp_path, capsys, monkeypatch):
+    # 2026-12-13: reboot killed d326a898 mid-wait; the phase was never rewritten, so
+    # pin-delivery read UNKNOWN for 5h over a process that was gone.
+    monkeypatch.setattr(check, "promote_is_live", lambda record: False)
+    code, out = _run(_site(tmp_path, [_rec("checking", created_at=NOW - 7200)]), capsys)
+    assert code == 2 and "dead run" in out.err
+
+
+def test_stuck_running_with_untellable_liveness_stays_unknown(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: None)
+    code, out = _run(_site(tmp_path, [_rec("checking", created_at=NOW - 7200)]), capsys)
+    assert code == 3 and "liveness cannot be told" in out.err
+
+
+def test_stuck_running_with_a_live_process_stays_unknown(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
+    code, out = _run(_site(tmp_path, [_rec("checking", created_at=NOW - 7200)]), capsys)
+    assert code == 3 and "dead run" not in out.err
 
 
 @pytest.mark.parametrize("phase", ["checking", "waiting-for-wakes", "activating"])
@@ -306,7 +327,8 @@ def test_a_long_check_does_not_age_the_wait_that_follows_it(tmp_path, capsys):
     assert code == 0 and "waiting-for-wakes (5 min)" in out.out
 
 
-def test_a_wait_that_overran_its_own_start_is_unknown(tmp_path, capsys):
+def test_a_wait_that_overran_its_own_start_is_unknown(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
     rec = _rec("waiting-for-wakes", created_at=NOW - 9000, waiting_since=NOW - 5400)
     code, out = _run(_site(tmp_path, [rec]), capsys)
     assert code == 3 and "has been waiting-for-wakes for 90 min" in out.err
@@ -323,7 +345,8 @@ def test_a_wait_within_its_own_activation_hold_is_green(tmp_path, capsys):
     assert code == 0 and "waiting-for-wakes (67 min)" in out.out
 
 
-def test_a_wait_past_its_own_activation_hold_is_unknown(tmp_path, capsys):
+def test_a_wait_past_its_own_activation_hold_is_unknown(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
     rec = _rec("waiting-for-wakes", created_at=NOW - 12000, waiting_since=NOW - 4500,
                activation_hold_s=4320.0, quiet_poll_s=120)
     code, out = _run(_site(tmp_path, [rec]), capsys)
@@ -344,7 +367,8 @@ def test_activation_is_aged_from_its_own_start(tmp_path, capsys):
     assert code == 0 and "activating (2 min)" in out.out
 
 
-def test_a_legacy_running_record_without_a_stamp_keeps_the_old_reading(tmp_path, capsys):
+def test_a_legacy_running_record_without_a_stamp_keeps_the_old_reading(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(check, "promote_is_live", lambda record: True)
     rec = _rec("waiting-for-wakes", created_at=NOW - 5400)
     code, out = _run(_site(tmp_path, [rec]), capsys)
     assert code == 3 and "has been waiting-for-wakes for 90 min" in out.err

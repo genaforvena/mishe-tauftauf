@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -212,6 +213,43 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
     if not isinstance(created, (int, float)) or now - created > red_age:
         return None
     return PHASE_STAGE.get(str(record.get("phase")), "unknown"), str(record.get("sha") or "")
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def promote_is_live(promote: dict) -> bool | None:
+    """Whether the promotion that wrote ``promote`` is still running: True, False, or None
+    when this cannot be told (no recorded pid and the process table is unreadable).
+
+    Canonical for every reader of work/releases records (pin-delivery, dispatch-wait,
+    delivery-cadence): a record's pid if it has one, else its sha in the process table.
+    A sibling plant's delivery unit is not this promotion: matching any running delivery
+    unit would call a dead record live whenever another plant happens to be delivering.
+    """
+    pid = promote.get("pid")
+    if isinstance(pid, int) and not isinstance(pid, bool):
+        return pid_alive(pid)
+    sha = str(promote.get("sha") or "")
+    if not sha:
+        return None
+    try:
+        done = subprocess.run(["pgrep", "-af", f"release advance.*--sha {sha}"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 1):
+        return None
+    # The pattern names the promotion argv, so this probe (which carries the sha but not
+    # "release advance --sha") cannot match itself; exclude self pid anyway for hand runs
+    # whose shell line contains both (2026-12-14 smoke).
+    return any(line.split()[0].isdigit() and int(line.split()[0]) != os.getpid()
+               for line in done.stdout.splitlines() if line.split())
 
 SIBLING_UNIT_GLOBS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
 """Transient delivery units on the shared user manager; mirrors delivery-cadence's RUNNING_UNITS."""

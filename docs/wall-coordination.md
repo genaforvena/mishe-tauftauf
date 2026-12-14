@@ -303,6 +303,11 @@ The RED verdict also needs the promotion to still be running: a record past ever
 bound whose process is gone (the phase is never rewritten when a reboot or kill
 ends the run) reads GREEN with "the record is a dead run, not a wait", and an
 untellable liveness reads UNKNOWN, never GREEN.
+`pin-delivery` applies the same rule past its stuck bound: a RUNNING record whose promotion
+process is gone is RED naming a dead run (never UNKNOWN for hours), a still-running one stays
+UNKNOWN, and untellable liveness stays UNKNOWN. The cadence likewise retries a HEAD whose
+newest record is a dead run past its hold bound at once, instead of parking the pin for the
+whole `RETRY_S` (2026-12-13 `d326a898`: steward launched the retry by hand).
 
 Every change takes this one path (operator policy, 2026-11-14): delivery is
 automatic, continuous and never held for a mind. A scoped `mishe_tauftauf.wall_patch`

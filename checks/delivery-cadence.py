@@ -13,7 +13,8 @@ Starts one promotion when all hold:
   - no promotion, heal or patch gate is already running;
   - the pin trails HEAD and the newest commit is older than SETTLE_S (minds done);
   - HEAD is outside the retry bound, or the latest outcome for it authorizes a retry:
-    a delivery-busy launch (no effect) or a check-failed promotion older than the bound;
+    a delivery-busy launch (no effect), a check-failed promotion older than the bound,
+    or a RUNNING record past its hold bound whose promotion process is gone (a dead run);
   - this plant is not deferring one tick to a longer-waiting sibling plant (fairness below).
 
 Siblings share one gate (6c8fc04c2): a promotion runs the whole suite unlocked for
@@ -236,6 +237,58 @@ def _newest_promotion_check_failed(home: Path, head: str, attempted_at: float, n
             and attempted_at <= created_at and now - created_at >= retry
             and failed <= attempts)
 
+_PIN_LAG = None
+RUNNING_PHASES = frozenset({"checking", "waiting-for-wakes", "activating"})
+
+
+def _pin_lag():
+    global _PIN_LAG
+    if _PIN_LAG is None:
+        import importlib.util
+        path = Path(__file__).resolve().parent / "pin-lag.py"
+        spec = importlib.util.spec_from_file_location("pin_lag_for_delivery_cadence", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _PIN_LAG = module
+    return _PIN_LAG
+
+
+def _newest_promotion_dead(home: Path, head: str, attempted_at: float, now: float,
+                            promote_is_live=None) -> bool:
+    """True when HEAD's newest promotion is a dead run past its hold bound: retry now.
+
+    A promotion killed (e.g. host reboot) never rewrites its RUNNING phase, so without
+    this the RETRY_S latch parks the pin until HEAD moves (2026-12-13 d326a898:
+    steward had to launch by hand at 02:40Z). Aged from the newest stamp the record
+    carries; only consulted past the record's own activation_hold_s (default stuck
+    60 min); untellable liveness never authorizes.
+    """
+    directory = home / "work" / "releases"
+    try:
+        records = []
+        for path in directory.glob(f"{head}-*.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(record, dict) and record.get("sha") == head:
+                records.append((path.stat().st_mtime, record))
+    except (OSError, ValueError):
+        return False
+    if not records:
+        return False
+    _, newest = max(records, key=lambda item: item[0])
+    if newest.get("phase") not in RUNNING_PHASES:
+        return False
+    created_at = newest.get("created_at")
+    if not isinstance(created_at, (int, float)) or not (attempted_at <= created_at <= now):
+        return False
+    hold = newest.get("activation_hold_s")
+    bound = max(3600.0, float(hold)) if isinstance(hold, (int, float)) and not isinstance(hold, bool) else 3600.0
+    stamps = [s for s in (newest.get("waiting_since"), newest.get("activation_started_at"), created_at)
+              if isinstance(s, (int, float)) and not isinstance(s, bool)]
+    if now - max(stamps) <= bound:
+        return False
+    checker = promote_is_live if promote_is_live is not None else _pin_lag().promote_is_live
+    return checker(newest) is False
+
 
 RUNNING_UNITS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
 """Transient units a promotion or heal runs as; one running means the cadence must not start another.
@@ -451,7 +504,8 @@ def run(home: Path, repo: Path, *, now: float | None = None, source_override: Pa
     last = _read_state(home)
     retry = bool(last and last[0] == head and last[2] == "started"
                  and (_newest_promotion_refused(home, head, last[1], tick_at)
-                      or _newest_promotion_check_failed(home, head, last[1], tick_at)))
+                      or _newest_promotion_check_failed(home, head, last[1], tick_at)
+                      or _newest_promotion_dead(home, head, last[1], tick_at)))
     start, reason = should_start(pin, head, float(newest or 0), last, tick_at, refused=retry)
     if not start:
         _log(reason)

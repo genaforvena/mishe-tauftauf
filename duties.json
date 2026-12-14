@@ -2569,7 +2569,7 @@
         3
       ],
       "resolver": "genome",
-      "covers": "the outcome of the newest pin promotion: GREEN delivered and the pointer names it, or still running; RED check-failed, check-mutated, rolled-back or UNKNOWN naming the sha, phase, failure and the last failing test line; UNKNOWN with no record, an unreadable record, a pointer that disagrees or a promotion stuck over an hour",
+      "covers": "the outcome of the newest pin promotion: GREEN delivered and the pointer names it, or still running; RED check-failed, check-mutated, rolled-back, UNKNOWN (phase), or a RUNNING record past its stuck bound whose promotion process is gone (a dead run left by a reboot or kill, naming the sha and phase); UNKNOWN with no record, an unreadable record, a pointer that disagrees, a still-running promotion stuck over its bound, or untellable liveness there",
       "replaces": []
     },
     {
@@ -2588,7 +2588,7 @@
       "red_codes": [],
       "unknown_codes": [3],
       "resolver": "genome",
-      "covers": "the automatic moving-pin cadence runs: it starts one promotion when the pin trails a settled HEAD, skips while a delivery, heal or patch gate is running, and honours the settle and retry bounds; the signal is GREEN while the cadence keeps running and ages to UNKNOWN if it stops, so a stalled cadence is observed rather than silent",
+      "covers": "the automatic moving-pin cadence runs: it starts one promotion when the pin trails a settled HEAD, skips while a delivery, heal or patch gate is running, and honours the settle and retry bounds (a dead RUNNING record past its hold bound with no live promotion process authorizes an immediate retry instead of waiting out RETRY_S); the signal is GREEN while the cadence keeps running and ages to UNKNOWN if it stops, so a stalled cadence is observed rather than silent",
       "replaces": []
     },
     {

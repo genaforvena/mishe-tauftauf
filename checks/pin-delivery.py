@@ -5,12 +5,11 @@ Reads the newest record under SITE/work/releases (written by release_promotion.p
 
   GREEN    runtime/current has its runtime package, and either it names the delivered release
            or a promotion is still running and younger than --stuck-min
-  RED      the current release has no runtime package or no __main__.py entry point, or the newest promotion ended in
-           check-failed, check-mutated-*, rolled-back or UNKNOWN with its recorded cause
+  RED      the current release has no runtime package or no __main__.py entry point, the newest promotion ended in
+           check-failed, check-mutated-*, rolled-back or UNKNOWN with its recorded cause, or a RUNNING record
+           past --stuck-min whose process is gone (a dead run: the phase was never rewritten when it died)
   UNKNOWN  no promotion record, an unreadable or unorderable record, an unusable or mismatched pointer,
-           or a promotion that has run longer than --stuck-min.
-           A RUNNING phase is aged from its own start (``waiting_since``, ``activation_started_at``)
-           when the record carries it, so a healthy wait for wakes that had to yield first is not UNKNOWN.
+           or a promotion still running past --stuck-min (or its liveness untellable there).
 
 A GREEN reading is also this check's own observation of the ``moving-pin-delivery`` latch: that
 signal is published only when a promotion runs, so a pin equal to HEAD leaves it ``VERIFIED`` and
@@ -34,6 +33,15 @@ FAILED = {"check-failed", "check-mutated-source", "check-mutated-command", "deli
 # delivery-busy is written only as the promote gives up (held_delivery_lock raised), so it is a dead
 # run, not a live one: counting it as running reported GREEN for a delivery that never started.
 RUNNING = {"checking", "waiting-for-wakes", "activating"}
+
+def promote_is_live(record):
+    """Canonical liveness via pin-lag (record owner), loaded lazily only past the stuck bound."""
+    import importlib.util
+    path = Path(__file__).resolve().parent / "pin-lag.py"
+    spec = importlib.util.spec_from_file_location("pin_lag_for_pin_delivery", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.promote_is_live(record)
 
 
 def newest(directory):
@@ -336,6 +344,13 @@ def main(argv=None):
         return 0
     if phase in RUNNING:
         if phase_min > stuck_min:
+            live = promote_is_live(record)
+            if live is False:
+                print(f"pin-delivery: promotion of {sha} has been {phase} for {phase_min:.0f} min but its process is not running: the record is a dead run, not a live promotion", file=sys.stderr)
+                return 2
+            if live is None:
+                print(f"pin-delivery: promotion of {sha} has been {phase} for {phase_min:.0f} min and liveness cannot be told", file=sys.stderr)
+                return 3
             print(f"pin-delivery: promotion of {sha} has been {phase} for {phase_min:.0f} min", file=sys.stderr)
             return 3
         print(f"pin-delivery: GREEN promotion of {sha} is {phase} ({phase_min:.0f} min)")

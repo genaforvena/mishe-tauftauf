@@ -65,6 +65,23 @@ def test_newest_promotion_refused_reads_only_the_newest_record(tmp_path):
     assert cadence._newest_promotion_refused(tmp_path, HEAD, 9900.0, 10000.0) is False
 
 
+def test_newest_promotion_dead_past_bound_authorizes_retry(tmp_path):
+    # 2026-12-13 d326a898: reboot left a RUNNING record; RETRY_S parked the pin 3h.
+    releases = tmp_path / "work" / "releases"
+    releases.mkdir(parents=True)
+    (releases / f"{HEAD}-1.json").write_text(json.dumps(
+        {"sha": HEAD, "phase": "waiting-for-wakes", "created_at": 1000.0,
+         "waiting_since": 1000.0, "activation_hold_s": 3600.0}))
+    assert cadence._newest_promotion_dead(tmp_path, HEAD, 900.0, 10000.0,
+                                          promote_is_live=lambda r: False) is True
+    assert cadence._newest_promotion_dead(tmp_path, HEAD, 900.0, 10000.0,
+                                          promote_is_live=lambda r: True) is False
+    assert cadence._newest_promotion_dead(tmp_path, HEAD, 900.0, 10000.0,
+                                          promote_is_live=lambda r: None) is False
+    assert cadence._newest_promotion_dead(tmp_path, HEAD, 900.0, 2000.0,
+                                          promote_is_live=lambda r: False) is False
+
+
 def test_check_failed_promotion_of_head_authorizes_a_retry_only_after_the_bound(tmp_path):
     releases = tmp_path / "work" / "releases"
     releases.mkdir(parents=True)
