@@ -57,6 +57,15 @@ The built-in signals are easy to misread from their names alone:
   When no configured slope window fits the retained history, both use the whole retained
   span. If neither case has two samples over time, the gross rates stay unknown rather than
   treating an absent leg as zero.
+- `sense.runtime.stale-resident-code` names resident processes still running code from a
+  superseded release: moving the pin does not restart a long-lived consumer, so on
+  2026-12-14 the audio listener kept a pre-normalization worker for hours after the pin
+  passed the fix. The reading walks process cmdlines for `releases/<sha>/<path>` references
+  to a sha other than the pin and compares each file's bytes with the pin's copy (the same
+  content test the outer-pane check uses), so an unchanged promotion never reads as drift.
+  Processes naming the pin, `runtime/current` or no release are not residents of a release.
+  Any stale resident reads `drift`; an unreadable pin, release root, process table or
+  compared file reads UNKNOWN, never a clean count.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's

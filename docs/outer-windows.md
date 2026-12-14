@@ -233,9 +233,9 @@ decision.
 Grouping is per bound class and covers first-output and stall rows, clustered by outcome time
 (a run's end). A stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
 durations), so stall ends coinciding within seconds across candidates mark a common cut.
-Hard-cap rows are not grouped: their duration is near-constant per cap setting (in the same
-ledger most rows end at 2100, 2101 or 3301 s), so simultaneous starts make ends coincide by
-construction.
+Hard-cap rows are not grouped: their duration tracks the recorded ceiling (2100 s ceiling
+ends at 2100-2102 s, 3300 at 3300-3302, 4200 at 4201-4202; whole-second timestamps), so
+simultaneous starts make ends coincide by construction.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed

@@ -68,12 +68,17 @@ text had fallen from 64% (12-09) to 6% while coverage stayed 1.0. The status the
 `analysed_1h`, `text_1h` and their ratio `text_share` for the same hour window; a null share means
 nothing was analysed, not a zero yield. It also carries `passed_1h` — only the segments that
 passed the energy gate and were sent to transcription — and `text_share_passed`, their ratio
-(null when none passed). The analysed share mixes gate-dropped quiet with transcriber yield, so a
+(null when none passed). The status also carries `loud_1h`/`text_loud_1h`: the gate-passed
+segments at RMS>=800 and how many of them returned text. That loud denominator is the one
+that can judge the transcriber: on 2026-12-14 the heartbeat read 0% text over 185 gate-passed
+segments of which only 7 were loud (RMS>=800), the rest floor noise at 300-800 RMS. The
+analysed share mixes gate-dropped quiet with transcriber yield, so a
 quiet room and a dead transcriber both read low there; the gate-passed share separates them. A low
 gate-passed share points at the transcriber, a low passed count at the room, and the two are told
 apart by the rows' RMS. The coverage reason itself (the `audio-listener-coverage` signal's text,
-read beside its RED/GREEN word) appends that gate-passed yield when the status has it:
-`; N% of the segments transcribed returned text`. So a GREEN coverage line with a near-zero
+read beside its RED/GREEN word) appends that gate-passed yield when the status has it, and when
+the status also carries the loud counts it appends `; text in N of M loud (RMS>=800) segments`
+beside it: `; N% of the segments transcribed returned text`. So a GREEN coverage line with a near-zero
 percent is the 2026-12-14 shape -- listener running, almost nothing heard -- not a healthy
 listener, and a RED reason can still show a healthy transcriber under poor coverage. A status
 predating the field keeps the plain coverage line.
