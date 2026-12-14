@@ -78,7 +78,8 @@ separate regime (2026-12-14 19h: 0 text in 72, crest/zcr unlike speech rows), so
 lumping them into the loud denominator would dilute the share a reader uses to
 judge transcriber yield; both readings therefore append
 `, including N of M very loud (RMS>=3400)` to the loud clause, only when the
-count is present and nonzero -- an old status is unchanged. The
+very-loud count reaches ten -- below that the subclause is noise, not evidence,
+and an old status is unchanged. The
 analysed share mixes gate-dropped quiet with transcriber yield, so a
 quiet room and a dead transcriber both read low there; the gate-passed share separates them. A low
 gate-passed share points at the transcriber, a low passed count at the room, and the two are told
@@ -86,7 +87,7 @@ apart by the rows' RMS. The coverage reason itself (the `audio-listener-coverage
 read beside its RED/GREEN word) appends that gate-passed yield when the status has it, and when
 the status also carries the loud counts it appends `; text in N of M loud (RMS>=800) segments`
 beside it: `; N% of the segments transcribed returned text` -- and, when the status also
-carries a nonzero very-loud count, the `, including N of M very loud (RMS>=3400)` clause
+carries a very-loud count of at least ten, the `, including N of M very loud (RMS>=3400)` clause
 above is appended to that loud text as well. So a GREEN coverage line with a near-zero
 percent is the 2026-12-14 shape -- listener running, almost nothing heard -- not a healthy
 listener, and a RED reason can still show a healthy transcriber under poor coverage. A status

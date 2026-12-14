@@ -21,9 +21,9 @@ Exit status:
   0  quota bound in less than FAIL_FRACTION of the periods since the last sample, or it
      bound while the slice stayed well under its own quota and stalled nothing
   2  quota bound in at least FAIL_FRACTION of the periods and the slice is starved:
-     saturated at its quota, or runnable work is stalled (cpu.pressure full avg10,
-     avg300 or the share over the sample gap at least STALL_PRESSURE), or the pressure
-     file is unreadable
+     saturated at its quota, or runnable work is stalled (cpu.pressure full avg300
+     or the share over the sample gap at least STALL_PRESSURE; avg10 alone counts
+     only when no sample-gap share is available), or the pressure file is unreadable
   3  undecidable: no previous sample, stale sample, or the cgroup cannot be read
 """
 from __future__ import annotations

@@ -445,11 +445,12 @@ passed the energy gate and were sent to transcription — `; text in N of M gate
 carries `loud_1h`/`text_loud_1h` (gate-passed at RMS>=800), it appends `; text in N of M loud
 (RMS>=800) segments`: a 0% share over floor noise alone (300-800 RMS) is a quiet room, not a
 judgement on the transcriber. When it also carries `very_loud_1h`/`text_very_loud_1h`
-(the RMS>=3400 subset of loud) and that count is nonzero, it appends
+(the RMS>=3400 subset of loud) and that count reaches ten, it appends
 `, including N of M very loud (RMS>=3400)` to the loud clause: post-restart
 very-loud rows are a separate regime (0 text in 72 on 2026-12-14 19h) whose text
 cannot judge the transcriber, so lumping them into the loud denominator would
-dilute it. A missing or zero very-loud count adds nothing. A status predating
+dilute it. A missing very-loud count, or one below ten, adds nothing — "0 of 1"
+at night is noise, not evidence. A status predating
 those keys falls back to the analysed denominator — `; text in N of M analysed segments (P%)`, or
 `; nothing analysed in the last hour` when the window is empty — and a status predating both adds
 nothing. The gate-passed denominator separates a quiet room (nothing passed) from a dead
@@ -838,10 +839,14 @@ paths never reaches the pane.
 A dark frame names its run age and `last usable image` exactly as a blind one
 does. The retained failure row names the stage and the exit (or timeout), with
 the host address where the stage reached it (`scp exited 255 to
-ilya@192.168.8.214` at upload, but a bare `ssh exited 255` when the capture
-command never connected): the attempt line reads that host address for its
-Wi-Fi/ARP clause, so the host stays while the full scp command — pin path
-included — never enters the reason.
+ilya@192.168.8.214: Connection closed` at upload, but a bare `ssh exited 255`
+when the capture command never connected): the attempt line reads that host
+address for its Wi-Fi/ARP clause, so the host stays while the full scp command
+— pin path included — never enters the reason. After the host, the reason
+carries a short tail of scp's own stderr (its last lines, capped), so a
+sleeping Mac, a refused connection and an auth failure read differently in
+the pane instead of collapsing into a bare `scp exited 255`. A failed upload
+runs no cleanup ssh: nothing remote was created, so there is nothing to remove.
 
 For `Mac connection unavailable`, a fresh successful router client list (at
 most 15 minutes old) adds whether the target host is still listed on Wi-Fi or
