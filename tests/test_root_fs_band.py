@@ -120,7 +120,18 @@ def test_red_line_says_how_many_episodes_make_the_count():
     recent = [slow(NOW - 1 - 10 * k, total=1.5) for k in range(5)]
     code, lines = mod.evaluate([minute()] + baseline_quiet() + recent, NOW)
     assert code == 2
-    assert "5 episode(s), longest 1 probe-second(s)" in lines[0]
+    assert "5 episode(s) (5 in the last 10 min), longest 1 probe-second(s)" in lines[0]
+
+
+def test_red_line_separates_a_live_rise_from_an_old_count_still_in_the_window():
+    # 2026-12-14 05:11Z: "24 in the last 30 min ... most recent 23 min ago; 24 episode(s)"
+    # turned observer-checks RED, but the retained log held 30 root probe-seconds in the
+    # 30-60 min window and 0 in the last 30: the count was one 37-minute-old burst, and the
+    # next run 11 min later read 0. The live share lets a reader see that shape.
+    old = [slow(NOW - 22 * 60 - 10 * k, total=1.5) for k in range(5)]
+    code, lines = mod.evaluate([minute()] + baseline_quiet() + old, NOW)
+    assert code == 2
+    assert "5 episode(s) (0 in the last 10 min)" in lines[0]
 
 
 def test_red_line_says_whether_a_full_stall_is_in_the_same_window():

@@ -320,9 +320,13 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
   line names, in order:
   - the worst 1 s+ fsync in the window with its age and the newest one's
     age, and, when the 2 s episode grouping (the same one `root-fs-stall`
-    uses) differs from one episode per record, `N episode(s), longest M
-    probe-second(s)`: a broad rise of separate bursts reads many short
-    episodes, one sustained cliff on a dirty inode reads few long ones;
+    uses) differs from one episode per record, `N episode(s) (L in the
+    last 10 min), longest M probe-second(s)`: a broad rise of separate
+    bursts reads many short episodes, one sustained cliff on a dirty inode
+    reads few long ones, and L separates a rise still arriving from an old
+    count that merely still sits inside the 30 min window (2026-12-14
+    05:11Z: 24 probe-seconds, 0 of them live, 23 min since the newest, and
+    GREEN 11 min later);
   - when both a full stall and a sub-threshold probe are in the window,
     where the newest sub-threshold probe sits relative to the last full
     stall: `a full stall N min after the newest sub-threshold probe`, or

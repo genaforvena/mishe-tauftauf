@@ -49,12 +49,24 @@ stall = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(stall)
 
 
+LIVE_SHARE_S = 600.0
+"""How recent a probe-second must be to count as live on the episode line."""
+
+
 def band_detail(seen: list[dict], now: float) -> str:
     """Worst and newest 1 s+ root fsync inside the rate window, each with its age.
 
-    Also names how many separate episodes make the count, so a reader can tell a broad
-    rise from one long cliff counted several times: sustained multi-second fsyncs on one
-    dirty inode produce consecutive 1 s+ probe-seconds with no quiet second between them.
+    Also names how many separate episodes make the count and how many sit in the last 10 min,
+    so a reader can tell a broad rise from one long cliff counted several times and a stale
+    count from a live one: sustained multi-second fsyncs on one dirty inode produce
+    consecutive 1 s+ probe-seconds with no quiet second between them.
+
+    The live share is counted because the count alone aged badly. 2026-12-14 05:11Z read
+    "24 in the last 30 min ... most recent 23 min ago; 24 episode(s), longest 1 probe-second(s)"
+    and turned observer-checks RED; the retained log's 30-60 min window held 30 root
+    probe-seconds and the 0-30 min window 0, so the whole count was one 37-minute-old burst
+    still inside the window, and the next run 11 min later read 0 (GREEN). Without it a reader
+    cannot tell that shape from a rise still arriving.
 
     And whether a full ``stall.STALL_S`` stall is in the same window: replayed over the
     46.8 h in /dev/shm/dual-probe.jsonl (2026-12-10), only 2 of 12 stall episodes were
@@ -62,6 +74,7 @@ def band_detail(seen: list[dict], now: float) -> str:
     count alone therefore reads mostly as a broad rise or a recovery, not a lead; the
     coexistence clause lets a reader see which this is without changing the verdict.
     """
+
     slow = [r for r in seen if r.get("event") == "slow"
             and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
             and now - r["at"] < stall.RATE_WINDOW_S]
@@ -70,7 +83,9 @@ def band_detail(seen: list[dict], now: float) -> str:
     worst = max(slow, key=lambda r: r["total"])
     last = max(slow, key=lambda r: r["at"])
     eps = stall.episodes(slow)
-    episodes = (f"; {len(eps)} episode(s), longest {max(len(ep) for ep in eps)} probe-second(s)"
+    live = sum(1 for r in slow if now - r["at"] < LIVE_SHARE_S)
+    episodes = (f"; {len(eps)} episode(s) ({live} in the last {LIVE_SHARE_S / 60:.0f} min), "
+                f"longest {max(len(ep) for ep in eps)} probe-second(s)"
                 if len(eps) < len(slow) or len(eps) > 1 else "")
     full = sum(1 for r in slow if r["total"] >= stall.STALL_S)
     full_note = (f"; includes {full} probe(s) >= {stall.STALL_S:g} s"
