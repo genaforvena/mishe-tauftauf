@@ -106,7 +106,7 @@ Terms used below:
    attempts percentages were read directly from `iwpriv` in that experiment, not from a window
    reading. The window compares the last hour with the baseline from completed hours before the
    newest sustained bad run; if every completed hour is in that run, it uses the lifetime share
-   since boot. At 2× and ten points above the baseline the line says `much worse than usual
+   since boot. At 2× and ten points above the baseline the line says `much worse
    (usual N%)`. For a baseline found behind a run, it also names the run length and the median of
    the loaded 24 h separately, so the baseline does not read as the band's current ordinary level
    (2026-12-13: 5 GHz receive share 76% against an 11.8% earlier baseline, with the other loaded
@@ -133,5 +133,5 @@ Terms used below:
    attempts against a 12.7% usual at 11-19 04:00Z; 5 GHz 16.0% against 5.9% at 11-18 22:00Z).
    The longest run of consecutive `much worse` hours on either band was one, so the comparison
    stays display-only and no alarm duty is warranted. The trigger to revisit is two consecutive
-   `much worse` hours on one band, or a sustained run that the window already labels `for at least
-   N h`; both are visible in the pane before any new signal is added.
+   `much worse` hours on one band, or a sustained run that the window already labels `Nh+`
+   (e.g. `2h+`); both are visible in the pane before any new signal is added.
