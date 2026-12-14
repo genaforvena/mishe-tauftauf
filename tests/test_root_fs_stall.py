@@ -347,6 +347,16 @@ def test_rate_line_is_omitted_when_no_slow_probes():
     assert code == 0 and "probes >=" not in lines[0]
 
 
+def test_duplicate_pair_straddling_the_window_boundary_counts_in_the_newer_window():
+    # Deduplicating by the earliest record dropped a fresh duplicate beside an older one:
+    # the newest window read one low and the older window one high.
+    rows = [rec(event="slow", at=NOW - 10 - 10 * k, total=1.5) for k in range(4)]
+    rows += [rec(event="slow", at=NOW - mod.RATE_WINDOW_S - 0.1, total=1.5),
+             rec(event="slow", at=NOW - mod.RATE_WINDOW_S + 0.2, total=1.5)]
+    recent, _, _ = mod.rate_counts(rows, NOW)
+    assert recent == 5
+
+
 def test_red_names_swap_out_across_the_stall_window():
     swaps = [rec(dir_=None, event="swap", at=NOW - 900, pswpout=1000),
              rec(dir_=None, event="swap", at=NOW - 60, pswpout=251000)]

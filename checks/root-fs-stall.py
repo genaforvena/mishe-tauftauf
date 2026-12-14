@@ -539,18 +539,25 @@ def rate_counts(seen: list[dict], now: float) -> tuple[int, float, bool]:
     second seen twice (two probe processes, a restart overlap, a legacy untagged row
     beside a tagged one); records 1 s apart are distinct probe-seconds. Counting records made a single 8 s cliff into 2, and
     /dev/shm/dual-probe.jsonl holds 55 such near-duplicate pairs.
+
+    A cluster that straddles a window boundary is one probe-second and is counted in the
+    window holding its latest record: deduplicating by the earliest record dropped a fresh
+    duplicate beside an older one, so the newest window read one low and the older window
+    one high. The windows are cut first, then each window's records are deduplicated.
     """
     times = sorted(r["at"] for r in seen if r.get("event") == "slow" and (r.get("total") or 0) >= RATE_MIN_S
                    and now - r["at"] < RATE_WINDOW_S * (RATE_BASELINE_WINDOWS + 1))
-    seconds: list[float] = []
+    clusters: list[float] = []
     for at in times:
-        if not seconds or at - seconds[-1] >= RATE_CLUSTER_S:
-            seconds.append(at)
+        if clusters and at - clusters[-1] < RATE_CLUSTER_S:
+            clusters[-1] = at
+        else:
+            clusters.append(at)
     def count(i: int) -> int:
         lo, hi = RATE_WINDOW_S * i, RATE_WINDOW_S * (i + 1)
-        return sum(1 for t in seconds if lo <= now - t < hi)
+        return sum(1 for t in clusters if lo <= now - t < hi)
     baseline = statistics.median(count(i) for i in range(1, RATE_BASELINE_WINDOWS + 1))
-    return count(0), baseline, bool(seconds)
+    return count(0), baseline, bool(clusters)
 
 
 def is_rising(recent: int, baseline: float) -> bool:
