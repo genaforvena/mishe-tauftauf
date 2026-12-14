@@ -188,6 +188,27 @@ def test_room_box_names_the_blind_run_before_a_no_camera_streak(monkeypatch):
     assert any("blind on camera for 60 min before that" in l for l in lines), lines
     assert any("last usable frame 90 min ago" in l for l in lines), lines
 
+def test_room_box_names_the_ongoing_blind_run(monkeypatch):
+    # Live 2026-12-14 13:23Z: bedroom blind declared after dark_flat ok rows;
+    # the box read generic UNKNOWN (reason truncated at width) with no span.
+    # The ongoing run must be named from its first dark row to now.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    cam = {"rows": [
+        {"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 80.0, "captured_at_epoch_s": now - 5400},
+        {"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 1.0, "captured_at_epoch_s": now - 3600},
+        {"room": "bedroom", "status": "blind", "dark_flat": True, "mean_luma": 1.0, "captured_at_epoch_s": now - 600},
+    ], "hist": [{"captured_at_epoch_s": now - 5400}],
+       "reading": {"status": "blind", "dark_flat": True, "mean_luma": 1.0,
+                   "reason": "camera blind: near-black and flat for 10 samples over 2423s",
+                   "captured_at_epoch_s": now - 600},
+       "dist": []}
+    lines = hv.room_box("bedroom (mac)", cam, 60)
+    assert any("camera: blind (no usable image)" in l for l in lines), lines
+    assert any("blind on camera for 60 min" in l for l in lines), lines
+    assert any("last usable frame 90 min ago" in l for l in lines), lines
+    assert not any("camera: UNKNOWN" in l for l in lines), lines
+
 def test_room_box_fresh_camera_never_claims_a_dark_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)

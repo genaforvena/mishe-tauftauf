@@ -1702,6 +1702,30 @@ def room_box(name, cam, width):
             dbm = _wifi_presence(cam.get("target"))
             if dbm is not None:
                 lines.append("  still on Wi-Fi (%d dBm): may be asleep" % dbm)
+        elif res.get("status") == "blind":
+            # Ongoing blind: the run is still current, so name its span to now
+            # (live 2026-12-14 13:23Z: blind declared 13:01Z, box read generic
+            # UNKNOWN with the reason truncated at width and no duration).
+            # Walk back over near-black rows (ok dark_flat before declaration
+            # plus blind after) so the span is the whole dark run, not only
+            # since the status flipped.
+            lines.append("camera: blind (no usable image)")
+            last_ok_age = _last_ok_age(cam, time.time())
+            if last_ok_age is not None:
+                lines.append("  last usable frame %s ago" % _age_text(last_ok_age))
+            else:
+                lines.append("  last usable frame UNKNOWN (no retained success)")
+            rows = cam.get("rows") or []
+            run_start = None
+            truncated = False
+            for idx in range(len(rows) - 1, -1, -1):
+                if not _near_black(rows[idx]):
+                    break
+                run_start = rows[idx].get("captured_at_epoch_s")
+            else:
+                truncated = bool(cam.get("rows_truncated"))
+            if isinstance(run_start, (int, float)):
+                lines.append("  blind on camera %sfor %s" % ("≥ " if truncated else "", _age_text(max(0.0, time.time() - run_start))))
         else:
             lines.append("camera: UNKNOWN - " + reason[:width - 20])
             last_ok_age = _last_ok_age(cam, time.time())
