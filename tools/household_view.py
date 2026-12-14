@@ -1651,18 +1651,21 @@ def coverage_line(cam, now, window_s=24 * 3600):
     share = 100.0 * ok / len(rows)
     span = max(r["captured_at_epoch_s"] for r in rows) - min(r["captured_at_epoch_s"] for r in rows)
     covered = _age_text(span)
-    line = "seen %d of %d frames (%.0f%%) over the last %s" % (ok, len(rows), share, covered)
+    line = "seen %d of %d (%.0f%%) over %s" % (ok, len(rows), share, covered)
     unseen = [r for r in rows if not _usable_ok(r)]
     if unseen:
-        dark = sum(1 for r in unseen if _near_black(r))
+        # blind is its own named kind (status blind after repeated dark_flat);
+        # only near-black ok rows are "dark". Folding blind into dark hid the
+        # 2026-12-14 midday blind run behind a night-darkness reading.
+        dark = sum(1 for r in unseen if r.get("status") == "ok" and _near_black(r))
         by_kind = {}
         for r in unseen:
-            if _near_black(r):
+            if r.get("status") == "ok" and _near_black(r):
                 continue
             kind = r.get("status") if isinstance(r.get("status"), str) else "unknown"
             by_kind[kind] = by_kind.get(kind, 0) + 1
         if not by_kind:
-            line += "; unseen %d all too dark to image" % dark
+            line += "; unseen %d all too dark" % dark
         else:
             parts = ["%d dark" % dark] if dark else []
             parts += ["%d %s" % (n, k) for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1])]
@@ -1762,7 +1765,27 @@ def room_box(name, cam, width):
         lines.append("change " + spark(cam["dist"][-width + 12:]))
     seen = coverage_line(cam, time.time())
     if seen is not None:
-        lines.append(seen)
+        # box() truncates to inner width, so a long seen+unseen line loses its
+        # duration and kind split at half-pane width (live 2026-12-14 13:48Z:
+        # 'seen 130 of 202 frames (64%) over the las…'). Wrap on ';' first, then
+        # inside a still-too-long unseen clause on ', ' before the closing paren.
+        inner = max(10, width - 4)
+        def _wrap(text, indent=""):
+            if len(text) <= inner:
+                return [text]
+            chunks, cur = [], text
+            while len(cur) > inner:
+                cut = cur.rfind(", ", 0, inner + 1)
+                if cut <= 0:
+                    break
+                chunks.append(cur[:cut + 1])
+                cur = indent + cur[cut + 2:]
+            chunks.append(cur)
+            return chunks
+        wrapped = []
+        for part in seen.split("; "):
+            wrapped += _wrap(part if not wrapped else "  " + part, "  ")
+        lines += wrapped
     lines.append("presence: UNKNOWN (not validated)")
     return box(name.upper(), lines, width)
 

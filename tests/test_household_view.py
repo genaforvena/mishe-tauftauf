@@ -1549,7 +1549,7 @@ def test_coverage_line_counts_only_the_trailing_day():
         {"status": "unavailable", "captured_at_epoch_s": now - 900},
         {"status": "ok", "captured_at_epoch_s": now - 60},
     ]}
-    assert hv.coverage_line(cam, now) == ("seen 2 of 4 frames (50%) over the last 59 min"
+    assert hv.coverage_line(cam, now) == ("seen 2 of 4 (50%) over 59 min"
                                           "; unseen 2 (2 unavailable)")
 
 
@@ -1569,7 +1569,7 @@ def test_room_box_shows_coverage_so_a_fresh_frame_cannot_hide_a_dark_night(monke
                        "captured_at_epoch_s": now - 3600 * (i + 1)} for i in range(3)]
     cam = {"rows": rows, "hist": [frame], "dist": [], "reading": frame}
     lines = hv.room_box("bedroom", cam, 70)
-    assert any("seen 1 of 4 frames (25%)" in l for l in lines), lines
+    assert any("seen 1 of 4 (25%)" in l for l in lines), lines
 
 def test_coverage_and_last_ok_age_exclude_dark_flat_ok():
     now = 1_800_000_000.0
@@ -1578,8 +1578,8 @@ def test_coverage_and_last_ok_age_exclude_dark_flat_ok():
         {"status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 60},
         {"status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 30},
     ], "hist": [], "last_ok": None}
-    assert hv.coverage_line(cam, now) == ("seen 1 of 3 frames (33%) over the last 59 min"
-                                          "; unseen 2 all too dark to image")
+    assert hv.coverage_line(cam, now) == ("seen 1 of 3 (33%) over 59 min"
+                                          "; unseen 2 (1 dark, 1 blind)")
     assert hv._last_ok_age(cam, now) == 3600.0
 
 def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypatch):
@@ -1597,8 +1597,8 @@ def test_coverage_last_ok_and_room_box_exclude_near_black_unflagged_ok(monkeypat
                    "captured_at_epoch_s": now - 300, "grid": [10] * 24, "grid_w": 6, "grid_h": 4},
        "dist": [1.0]}
     assert hv._last_ok_age(cam, now) == 3600.0
-    assert hv.coverage_line(cam, now) == ("seen 1 of 2 frames (50%) over the last 55 min"
-                                          "; unseen 1 all too dark to image")
+    assert hv.coverage_line(cam, now) == ("seen 1 of 2 (50%) over 55 min"
+                                          "; unseen 1 all too dark")
     lines = hv.room_box("bedroom", cam, 70)
     assert any("dark frame (not a usable image)" in l for l in lines), lines
     assert any("last usable frame 60 min ago" in l for l in lines), lines
@@ -1617,8 +1617,42 @@ def test_coverage_line_splits_dark_from_broken_unseen_frames():
         {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": now - 300},
         {"status": "unavailable", "reason_code": "mac_unreachable", "captured_at_epoch_s": now - 360},
     ]}
-    assert hv.coverage_line(cam, now) == ("seen 1 of 6 frames (17%) over the last 5 min"
-                                          "; unseen 5 (2 dark, 2 unavailable, 1 blind)")
+    assert hv.coverage_line(cam, now) == ("seen 1 of 6 (17%) over 5 min"
+                                          "; unseen 5 (1 dark, 2 blind, 2 unavailable)")
+
+def test_room_box_wraps_coverage_instead_of_truncating_at_pane_width(monkeypatch):
+    # Live 2026-12-14 13:48Z: bedroom box (half-pane, 46 wide) read
+    # 'seen 130 of 202 frames (64%) over the las…' — duration and the unseen
+    # kind split were cut by box() truncation. The suffix must wrap intact.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    frame = {"status": "ok", "captured_at_epoch_s": now - 30, "mean_luma": 40,
+             "grid": [40] * 48, "grid_w": 8, "grid_h": 6}
+    rows = [frame] + [{"status": "blind", "dark_flat": True,
+                       "captured_at_epoch_s": now - 3600 * (i + 1)} for i in range(3)]
+    cam = {"rows": rows, "hist": [frame], "dist": [], "reading": frame}
+    lines = hv.room_box("bedroom", cam, 46)
+    assert any("seen 1 of 4 (25%) over 2 h" in l for l in lines), lines
+    assert any("unseen 3 (3 blind)" in l for l in lines), lines
+    assert not any("over the las" in l or l.rstrip().endswith("…") for l in lines), lines
+
+def test_room_box_wraps_inside_the_unseen_clause_at_pane_width(monkeypatch):
+    # Live 2026-12-14 13:52Z: ';'-only wrap still truncated inside the parens
+    # ('unseen 71 (9 dark, 49 blind, 13 unavaila…'). Comma-break inside too.
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    frame = {"status": "ok", "captured_at_epoch_s": now - 30, "mean_luma": 40,
+             "grid": [40] * 48, "grid_w": 8, "grid_h": 6}
+    rows = [frame]
+    rows += [{"status": "ok", "dark_flat": True, "captured_at_epoch_s": now - 1000 * (i + 1)} for i in range(9)]
+    rows += [{"status": "blind", "dark_flat": True, "captured_at_epoch_s": now - 1000 * (i + 10)} for i in range(9)]
+    rows += [{"status": "unavailable", "captured_at_epoch_s": now - 1000 * (i + 20)} for i in range(9)]
+    cam = {"rows": rows, "hist": [frame], "dist": [], "reading": frame}
+    lines = hv.room_box("bedroom", cam, 46)
+    assert any("9 dark" in l for l in lines), lines
+    assert any("9 blind" in l for l in lines), lines
+    assert any("9 unavailable" in l for l in lines), lines
+    assert not any(l.rstrip().endswith("…") for l in lines), lines
 
 def test_preceding_blind_run_includes_near_black_unflagged(monkeypatch):
     now = 1_800_000_000.0
