@@ -804,7 +804,8 @@ only five settled deep wakes, all changed. A deep `again` repeat is a timer re-f
 with nothing owed waking itself. Neither class is near zero, so neither justifies a skip, and a split that pooled them could show a low rate from
 one class while the other was productive.
 
-The same split by role shows why the pool is misleading: a role whose plate is empty keeps re-waking on an unchanged dossier and yields
+The same split by role shows why the pool is misleading: a role whose plate (its open work, as
+kept on its wall) is empty keeps re-waking on an unchanged dossier and yields
 `verified`, while a role with open work changes or blocks. `settled_runs.by_role` holds the lifetime per-role split and `by_role_recent` the
 same split over the last 7 days, so any future rule is judged per role and on recent rows, never on a pooled rate.
 
