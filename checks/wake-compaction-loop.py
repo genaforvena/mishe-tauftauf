@@ -34,7 +34,14 @@ WINDOW_S = 2 * 3600
 TAIL_BYTES = 4_000_000
 STREAM_SUFFIX = ".prompt.out.jsonl"
 MIN_OVERFLOWS = 2
-LONG_WAKE_S = 25 * 60  # fixed early warning; routed candidates have different hard caps
+LONG_WAKE_S = 45 * 60  # fixed early warning; routed candidates have different hard caps
+# Measured 2026-12-14 over 360 finished wakes alive at 25 min (30 d of retained receipts):
+# silent-at-25 mostly yielded (169 yielded vs 65 no-yield, incl. 97:12 yielded:hard-capped
+# on opencode-go/subq-savant-1.4-free, which routinely writes no prose until its yield);
+# silent-at-45 inverts (12 yielded vs 34 no-yield, 31 of them hard caps). The 25 min gate
+# grounded in 2026-12-10 receipts (594/597 yielding wakes carried prose) no longer separates
+# on current engines, so the long-silent hit moves to 45 min; overflow/tool-only hits are
+# unaffected and still fire early, and 45 min leaves lead before typical routed caps.
 # A handoff is a threshold compaction that carries the wake's goal into a fresh context. A wake
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
@@ -235,9 +242,10 @@ def evaluate(wakes_dir, now):
                 continue
             # Prose is the measured separator for a long wake, not length: over the receipts to
             # 2026-12-10, of streams with 20+ turns, 597 yielded and 594 of those carried prose,
-            # while 50 of 70 hard-cap cuts wrote none. A long wake that writes prose asks the
-            # reader to re-read a healthy investigation every 25 min; a long silent one is the
-            # shape that ends cut.
+            # while 50 of 70 hard-cap cuts wrote none. That separation decayed on current
+            # engines (see LONG_WAKE_S: silent-at-25 now mostly yields), so the duration gate
+            # is 45 min: a long wake that writes prose asks the reader to re-read a healthy
+            # investigation every 45 min; a long silent one is the shape that ends cut.
             long_active = (age <= ACTIVE_S and started_at is not None
                            and now - started_at >= LONG_WAKE_S and prose_chars == 0)
             tool_only_loop = (bool(engine) and assistant_turns >= TOOL_ONLY_TURNS

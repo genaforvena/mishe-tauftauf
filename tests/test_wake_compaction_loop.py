@@ -136,22 +136,34 @@ def test_running_overflow_without_yield_is_still_red(wakes):
 
 def test_long_active_wake_without_yield_is_warned_before_hard_cap(wakes):
     module = load()
-    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
     write_wake(wakes, started_ns, "health", '{"type":"tool_execution_start"}\n', age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 2
     assert "long-running wake" in message
-    assert "26 min old" in message
+    assert "46 min old" in message
     # Length alone does not distinguish a busy wake from a loop, and prose is the measured
     # separator: 594 of 597 yielding wakes of 20+ turns wrote prose, 50 of 70 hard-cap cuts wrote
     # none. A silent long wake is the hit; the counts let a reader check the tail itself.
     assert "0 assistant turn(s), 0 prose char(s), 0 repeated tool call(s)" in message
 
 
-def test_long_active_wake_that_writes_prose_is_not_warned(wakes):
-    """The 03:30Z health wake: 131 turns, all with prose, flagged only for being 25 min old."""
+def test_silent_wake_at_26_min_is_not_warned(wakes):
+    """2026-12-14 rust-plan wake: 26 min, 58 turns, 0 prose, then yielded `changed`
+    with an attributed commit. Silent-at-25 yielded 169:65 no-yield over 30 d of
+    receipts (subq-savant 97:12), so the long-silent gate moved to 45 min."""
     module = load()
     started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    write_wake(wakes, started_ns, "rust-plan", '{"type":"tool_execution_start"}\n', age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "long-running wake" not in message
+
+
+def test_long_active_wake_that_writes_prose_is_not_warned(wakes):
+    """The 03:30Z health wake: 131 turns, all with prose, flagged only for being long-running."""
+    module = load()
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
     turn = ('{"type":"message_end","message":{"role":"assistant","content":'
             '[{"type":"text","text":"Reading the check."}]}}\n')
     write_wake(wakes, started_ns, "health", turn * 3, age_s=60)
@@ -162,7 +174,7 @@ def test_long_active_wake_that_writes_prose_is_not_warned(wakes):
 
 def test_long_wake_with_stale_stream_is_not_claimed_active(wakes):
     module = load()
-    started_ns = str(int((NOW - 40 * 60) * 1_000_000_000))
+    started_ns = str(int((NOW - 50 * 60) * 1_000_000_000))
     write_wake(wakes, started_ns, "health", '{"type":"tool_execution_start"}\n',
                age_s=module.ACTIVE_S + 1)
     code, message = module.evaluate(wakes, NOW)
@@ -172,7 +184,7 @@ def test_long_wake_with_stale_stream_is_not_claimed_active(wakes):
 
 def test_long_wake_with_yield_command_is_not_warned(wakes):
     module = load()
-    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
     write_wake(wakes, started_ns, "health", YIELD, age_s=60)
     code, message = module.evaluate(wakes, NOW)
     assert code == 0
@@ -412,7 +424,7 @@ def test_yield_hidden_in_a_bash_tool_call_counts_as_a_yield(wakes):
     # not as a top-level "command" field. Measured 2026-12-12: 1254 streams carried a yield
     # receipt that the strict field form never matched, so a running wake read as unyielded.
     module = load()
-    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
     command = ("cat > /tmp/w.md <<'EOF'\nwall text\nEOF\n"
                "mishe wall write --owner health --file /tmp/w.md && "
                "mishe yield --result changed --again 1h < /tmp/w.md")
@@ -429,7 +441,7 @@ def test_wake_prompt_mentioning_yield_is_not_a_yield(wakes):
     # The prompt itself instructs `mishe yield`; only a tool call's parsed arguments count, so a
     # long silent wake that merely re-read its instructions is still warned.
     module = load()
-    started_ns = str(int((NOW - 26 * 60) * 1_000_000_000))
+    started_ns = str(int((NOW - 46 * 60) * 1_000_000_000))
     read = ('{"type":"message_end","message":{"role":"assistant","content":'
             '[{"type":"toolCall","name":"read","arguments":{"path":"prompt.md"}}]}}\n')
     write_wake(wakes, started_ns, "health", read, age_s=60)

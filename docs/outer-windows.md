@@ -155,10 +155,15 @@ Read the current dispatch and later yield receipts to establish recovery separat
 
 `wake-compaction-loop` also flags a recently written active stream on any engine after 20 assistant
 turns with no visible prose, at least 30% of those turns repeating an earlier tool call, and no yield
-command or completion receipt. A separate hit names every active stream that has run 25 minutes with
-no yield command or completion receipt and no prose: over the receipts to 2026-12-10, of streams
-with 20 or more turns, 597 yielded and 594 of those carried prose, while 50 of 70 hard-cap cuts
-wrote none, so a long wake that writes anything is not the shape that ends cut.
+command or completion receipt. A separate hit names every active stream that has run 45 minutes with
+no yield command or completion receipt and no prose. The gate was 25 minutes, grounded in receipts
+to 2026-12-10 (of streams with 20 or more turns, 597 yielded and 594 carried prose, while 50 of 70
+hard-cap cuts wrote none), but that separation decayed on current engines: remeasured 2026-12-14 over
+360 finished wakes alive at 25 minutes (30 days of retained receipts), silent-at-25 yielded 169
+against 65 no-yield outcomes (on `opencode-go/subq-savant-1.4-free`, silent wakes yielded 97 to 12
+hard caps — that engine routinely writes no prose until its yield), while silent-at-45 yielded 12
+against 34 no-yield (31 hard caps). So the long-silent hit moves to 45 minutes, still ahead of typical
+routed caps; the overflow and tool-only hits still fire early.
 A wake doing distinct work is busy, not looping: on 2026-12-08 the
 field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
 128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
