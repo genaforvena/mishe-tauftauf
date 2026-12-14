@@ -105,11 +105,18 @@ def test_missing_row_beside_measured_rows_stays_unknown():
     assert cro.summary(results)[0] == "UNKNOWN"
 
 
-def test_merge_without_paths_is_unscored_not_clean():
-    commits = [_commit("m", NOW - 200 * H, "merge: x", [])]
-    results = cro.follow_ups([{"sha": "m"}], commits, NOW)
+def test_pathless_merge_is_unscored_while_young_and_clean_once_aged():
+    young = [_commit("m", NOW - 2 * H, "merge: x", [])]
+    results = cro.follow_ups([{"sha": "m"}], young, NOW)
     assert results[0]["status"] == "unscored"
     assert cro.summary(results)[0] == "UNKNOWN"
+    # An aged commit with no changed path introduced nothing a fix could touch, so it
+    # scores clean instead of staying null (and rewritten by every later fill) forever.
+    aged = [_commit("m", NOW - 200 * H, "merge: x", [])]
+    results = cro.follow_ups([{"sha": "m"}], aged, NOW)
+    assert results[0]["status"] == "clean"
+    state, line = cro.summary(results)
+    assert state == "MEASURED" and "0 of 1" in line
 
 
 def test_fill_outcomes_pairs_only_scored_rows_without_mutating_input():

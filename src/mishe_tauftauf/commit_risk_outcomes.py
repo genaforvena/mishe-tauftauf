@@ -45,8 +45,15 @@ def follow_ups(rows: list[dict], commits: list[dict], now: float, *, window: int
             results.append({"sha": sha, "status": "missing", "fix": None})
             continue
         if not commit["paths"]:
-            # a merge (no per-path diff in git log) cannot be matched to a fix on its paths
-            results.append({"sha": sha, "status": "unscored", "fix": None})
+            if now - commit["ct"] < window:
+                # a merge (no per-path diff in git log) cannot be matched to a fix on its paths,
+                # and a young one is not aged either
+                results.append({"sha": sha, "status": "unscored", "fix": None})
+            else:
+                # An aged commit with no changed path introduced nothing a later fix could touch,
+                # so it is clean, not unscored: leaving it null forever made every later fill
+                # rewrite it and kept the summary understating its aged total (2026-12-14).
+                results.append({"sha": sha, "status": "clean", "fix": None})
             continue
         if now - commit["ct"] < window:
             results.append({"sha": sha, "status": "pending", "fix": None})
