@@ -150,6 +150,20 @@ def test_avg10_keeps_a_fresh_stall_visible_when_avg300_has_decayed():
     assert code == 2
     assert "cpu.pressure avg10 full is at least 10%" in line
 
+def test_avg10_spike_with_a_window_below_threshold_is_not_a_stall():
+    # 2026-12-14 24h mine: 9 avg10-only REDs, window 8-9%, 7/9 gone next sample,
+    # zero producer timeouts in 57,547 runs. The window share proves the stall
+    # did not fill the sample gap, so a 10s spike alone must not FAIL.
+    # 60s gap: 4.8s growth = 8% window, under STALL_PRESSURE.
+    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 30.0, "full": 28.0,
+                                           "some300": 8.0, "full300": 6.0,
+                                           "full_total": 5_800_000.0})
+    assert code == 0
+    assert "full over this sample 8%" in line
+    assert "mis-sized ceiling, not starvation" in line
+
 
 def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, capsys):
     state = tmp_path / "state.json"
