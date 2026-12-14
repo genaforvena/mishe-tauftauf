@@ -967,12 +967,27 @@ fn main() -> io::Result<()> {
     }
     let digest_ns = digest_start.map(|t| t.elapsed().as_nanos());
     if timings {
+        // The child's own peak RSS, read from /proc/self/status where it is
+        // this process's high-water mark (the harness's wait4 ru_maxrss is
+        // max(parent, child), so it cannot attribute the fold child's peak,
+        // plan 10.179). UNKNOWN as 0 when unreadable; the timings line is
+        // diagnostic only, never the stdout contract.
+        let peak_kb = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("VmHWM:"))
+                    .and_then(|rest| rest.split_whitespace().next())
+                    .and_then(|value| value.parse::<u64>().ok())
+            })
+            .unwrap_or(0);
         eprintln!(
-            "timings verify_ns={} fold_ns={} flush_ns={} digest_ns={}",
+            "timings verify_ns={} fold_ns={} flush_ns={} digest_ns={} peak_kb={}",
             verify_ns,
             fold_ns,
             flush_ns.unwrap_or(0),
-            digest_ns.unwrap_or(0)
+            digest_ns.unwrap_or(0),
+            peak_kb
         );
     }
     let verify_summary = if pass.is_some() {

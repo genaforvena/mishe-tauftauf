@@ -26,9 +26,12 @@ for one role, with the `addressed` rule of `wall_text.addressed` and
 - `--offset N --size M --start S`: fold the captured byte range, starting at
   sequence S, as the caller locked it.
 - `--timings` prints one `timings verify_ns=... fold_ns=... flush_ns=...
-  digest_ns=...` line to stderr (nanoseconds of elapsed time around
-  verification, fold, final flush and the digest). It is off by default;
-  stdout and the fold line are byte-identical with it off or on.
+  digest_ns=... peak_kb=...` line to stderr (nanoseconds of elapsed time
+  around verification, fold, final flush and the digest, plus this
+  process's own VmHWM high-water mark in KB, 0 when unreadable). It is off
+  by default; stdout and the fold line are byte-identical with it off or
+  on. The peak is the child's own number: a parent's wait4 `ru_maxrss` is
+  `max(parent, child)` and cannot attribute it (plan 10.179).
 
 Memory: the reader streams the tape once, one entry at a time, and folds it,
 keeping the bounded projection plus the entries the view selects (a few

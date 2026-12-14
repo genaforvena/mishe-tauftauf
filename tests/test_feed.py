@@ -1190,9 +1190,11 @@ class ReadTextTailTest(unittest.TestCase):
             fields = dict(part.split("=", 1) for part in timings.split()[1:])
             self.assertEqual(
                 sorted(fields),
-                ["digest_ns", "flush_ns", "fold_ns", "verify_ns"])
+                ["digest_ns", "flush_ns", "fold_ns", "peak_kb", "verify_ns"])
             for value in fields.values():
                 self.assertGreaterEqual(int(value), 0)
+            # VmHWM is readable on Linux; 0 is the documented UNKNOWN.
+            self.assertGreater(int(fields["peak_kb"]), 0)
 
 
 @pytest.mark.parametrize("record_text", ["[]", "1", '"sha"', "null"])

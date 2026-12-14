@@ -3712,3 +3712,44 @@ bytes, the shared checkout at head):
 
 Next: the `view_counts` field added in `abb201a2f` is still unread (no
 quiet-host sample since); it stays armed on `signal:rust-measurement=GREEN`.
+
+### 10.179 The fold child reports its own peak; wait4 cannot (2026-12-14)
+
+Follow-up to 10.178's "compare the child's own VmHWM". The harness cannot
+read it from wait4: `ru_maxrss` there is `max(parent, child)`. Measured
+this wake: a parent at VmHWM 215,416 KB spawning a child whose own VmHWM
+is 15,632 KB gets wait4 `ru_maxrss` 212,868 KB; the same parent spawning a
+260 MB child gets 277,248 KB (the child's own). A small parent spawning
+`/bin/true` gets 8,368 KB against its own 11,904 KB self reading. So the
+plan-10.57 caveat is exact: above the parent's peak the number is the
+child's, below it the parent's, and the harness (45-105 MB) sits above the
+fold child's range. No harness-side field can attribute the child's peak.
+
+Fix: `mishe-role-view --timings` now prints `peak_kb=<own VmHWM>` (0 when
+`/proc/self/status` is unreadable) on the same stderr line as the phase
+timings; stdout and the fold line are byte-identical with the flag off or
+on, which the feed timings test now pins together with `peak_kb > 0`.
+`checks/rust-measurement.py` injects `--timings` only for the
+`mishe-role-view` child (production `feed.py` never passes it), drains
+that child's stderr in a thread, records `peak_kb` as
+`child_peak_kb_by_exe`, and serves feed.py's fault-path reads the drained
+bytes minus the timings line, so a records fault still maps exactly as
+production. The published context line gains `child_peak_kb N|UNKNOWN`;
+`maxrss_kb` (the harness's own VmHWM) is unchanged for history
+comparability, and a missing field reads UNKNOWN, never 0-as-measured.
+
+Exercised: on the live tape the rebuilt binary folds `entries=313557
+view=2172 ... view_digest=4bebdedc...` identically with and without
+`--timings`, printing `peak_kb=46060`. The full checker under relaxed
+guards (this host was busy: load 8.7, io psi 30) read `child_peak_kb
+44836` beside `view 2172` and harness VmHWM 28 MB — the child's own peak
+in a shorter run, consistent with the direct 46,060 KB. Checks: cargo
+test 6 passed; `tests/test_rust_measurement.py` 69 passed;
+`tests/test_feed.py` 63 passed against the rebuilt binary;
+`tools/check_parsing.py` PASS.
+
+Next: the next calm GREEN sample compares `child_peak_kb` against
+`view_counts.view`. Identical view counts with a split child peak would
+leave allocator variance as the candidate and make medians the only
+honest memory number; a child peak that tracks the view would revive
+retention. Armed on `signal:rust-measurement=GREEN` with a 6 h fallback.

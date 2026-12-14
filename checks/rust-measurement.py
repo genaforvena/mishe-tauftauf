@@ -242,12 +242,87 @@ from pathlib import Path
 _exe_of_pid = {}
 _child_cpu_by_exe = {}
 _child_cpu_split_by_exe = {}
+# The fold child's own peak RSS (plan 10.179): wait4 ru_maxrss is
+# max(parent, child), so it cannot attribute the child's peak. The child
+# prints its own VmHWM on its timings stderr line when asked with
+# --timings; production feed.py never passes that flag, so only this
+# harness reads it, and the timings stderr is drained here, not by feed.
+_child_peak_kb_by_exe = {}
 _popen_init = subprocess.Popen.__init__
 
+def _peak_kb_from(data):
+    try:
+        text = data.decode("ascii", "replace")
+    except Exception:
+        return None
+    for line in text.splitlines():
+        if line.startswith("timings "):
+            for part in line.split()[1:]:
+                if part.startswith("peak_kb="):
+                    try:
+                        value = int(part.split("=", 1)[1])
+                    except ValueError:
+                        return None
+                    return value if value > 0 else None
+    return None
+
+class _CapturedStderr:
+    # feed.py reads proc.stderr.read() only after proc.wait() (error path and
+    # the complete path's fault check); serve the drained bytes with the
+    # timings line removed, so a fault still maps exactly as production.
+    def __init__(self, thread, chunks, raw):
+        self._thread = thread
+        self._chunks = chunks
+        self._raw = raw
+        self._cache = None
+    def _data(self):
+        if self._cache is None:
+            self._thread.join(timeout=10)
+            data = b"".join(self._chunks)
+            self._cache = b"".join(
+                ln for ln in data.splitlines(True) if not ln.startswith(b"timings "))
+        return self._cache
+    def read(self, size=-1):
+        data = self._data()
+        return data if size is None or size < 0 else data[:size]
+    def readline(self, *a, **kw):
+        data = self._data()
+        return data.splitlines(True)[0] if data else b""
+    def close(self):
+        try:
+            self._raw.close()
+        except Exception:
+            pass
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
 def _recording_popen_init(self, args, *a, **kw):
-    _popen_init(self, args, *a, **kw)
     argv = args if isinstance(args, (list, tuple)) else str(args).split()
-    _exe_of_pid[self.pid] = os.path.basename(str(argv[0])) if argv else "<unknown>"
+    exe = os.path.basename(str(argv[0])) if argv else "<unknown>"
+    ask_timings = exe == "mishe-role-view" and "--timings" not in argv
+    if ask_timings:
+        args = list(argv) + ["--timings"]
+        kw["stderr"] = subprocess.PIPE
+    _popen_init(self, args, *a, **kw)
+    _exe_of_pid[self.pid] = exe
+    if ask_timings and self.stderr is not None:
+        import threading
+        raw = self.stderr
+        chunks = []
+        def _drain():
+            try:
+                while True:
+                    data = raw.read1(65536) if hasattr(raw, "read1") else raw.read(65536)
+                    if not data:
+                        break
+                    chunks.append(data)
+            except (OSError, ValueError):
+                pass
+            _child_peak_kb_by_exe[exe] = _peak_kb_from(b"".join(chunks))
+        thread = threading.Thread(target=_drain, daemon=True)
+        thread.start()
+        self._mishe_drain_thread = thread
+        self.stderr = _CapturedStderr(thread, chunks, raw)
 
 def _wait4(pid, options):
     got, status, usage = os.wait4(pid, options)
@@ -420,6 +495,11 @@ print(json.dumps({
     # held-entry count that the peak-RSS band is compared against (plan 10.177).
     "view_counts": (_record_view_counts if _record_view_counts.get("view") is not None
                      else None),
+    # The fold child's own VmHWM (plan 10.179), UNKNOWN when the child did
+    # not report one: the migration's memory number, next to the harness's
+    # own bimodal VmHWM in maxrss_kb.
+    "child_peak_kb_by_exe": (dict(sorted(_child_peak_kb_by_exe.items()))
+                             if _child_peak_kb_by_exe else None),
     "checkpoint_rebuilt": None,
     "role_cache_miss": _role_cache_miss,
     "cpu_pressure_some_avg10_before": p0,
@@ -1080,6 +1160,12 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     return state
 
 
+def _fmt_peak(reading) -> str:
+    """The fold child's own peak KB, or UNKNOWN when it did not report one."""
+    peaks = reading.get("child_peak_kb_by_exe") or {}
+    values = [v for v in peaks.values() if isinstance(v, int) and v > 0]
+    return str(max(values)) if values else "UNKNOWN"
+
 def _fold_context(readings, guard) -> str:
     """The published quiet-host discriminators, with each PSI source labelled."""
     return "; ".join(
@@ -1092,7 +1178,8 @@ def _fold_context(readings, guard) -> str:
         f"mem psi {_fmt_pressure(r.get('memory_pressure_some_avg10_before'))}->"
         f"{_fmt_pressure(r.get('memory_pressure_some_avg10_after'))} "
         f"V/N/S {_fmt_decisions(r.get('record_decisions'))} "
-        f"view {_fmt_view(r.get('view_counts'))}"
+        f"view {_fmt_view(r.get('view_counts'))} "
+        f"child_peak_kb {_fmt_peak(r)}"
         for r in readings)
 
 
