@@ -250,3 +250,24 @@ def test_an_io_psi_red_does_not_claim_a_cgroup():
     sample[10]["holders"] = "slices mishe-plants.slice 40.0"
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "pressure in" not in line, line
+
+
+@pytest.mark.parametrize("key,over,holders", [
+    ("mem_avg10", 10.0, "slices user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 19.28"),
+    ("io_avg10", 16.0, "slices user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 19.28"),
+])
+def test_a_sustained_run_red_attributes_memory_only(key, over, holders):
+    # 2026-12-14 07:18Z: a 6-sample memory run (median 0.875, 23.6 GB free) woke
+    # operator with no cgroup named, while the median RED already attributes.
+    # The run line must carry the same attribution for memory only; IO stays
+    # unattributed (spread across concurrent wake I/O).
+    sample = rows()
+    for row in sample[10:17]:
+        row[key] = over
+    sample[16]["holders"] = holders
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+    if key == "mem_avg10":
+        assert "pressure in user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice (its share of psystem 19.28)" in line, line
+    else:
+        assert "pressure in" not in line, line

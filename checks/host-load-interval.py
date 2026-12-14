@@ -206,10 +206,13 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         run, run_end = _longest_run(window, hit)
         if run > MAX_PSI_RUN:
             sample = max((row for row in window if row["at"] <= run_end), key=lambda row: row["at"])
+            attribution = (_dominant_cgroup(str(sample.get("holders") or ""))
+                           if label == "memory" else "")
             return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(run_end))}: {label} PSI some "
                          f"avg10 at its limit for {run} consecutive samples (median "
                          f"{statistics.median(row[key] for row in window):g}, MemAvailable "
-                         f"{sample.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
+                         f"{sample.get('available_kb', 0) / 1048576:.1f} GB, pressure-only"
+                         f"{attribution})")
     return OK, (f"{len(window)} samples over {newest - window[0]['at']:.0f} s, all below "
                 f"threshold (MemAvailable >= {MIN_AVAILABLE_KB // 1048576} GB, "
                 f"IO avg10 window median {median_io:g} <= {MAX_IO_AVG10:g}, memory avg10 window median "
