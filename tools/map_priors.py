@@ -134,8 +134,10 @@ def _room_series(rows, camera_room):
                 and cam["luma_max"] < DARK_LUMA:
             no_image = n_frames
         some_frame_ok = n_frames > 0 and no_image < n_frames
-        usable = (isinstance(cam.get("motion"), (int, float))
-                  and (no_image < n_frames or n_frames == 0))
+        # A motion number needs at least one ok frame, so zero frames is no evidence,
+        # not a usable hour: the old ``or n_frames == 0`` let an hour with no frames
+        # at all enter the series whenever the producer wrote a motion number.
+        usable = isinstance(cam.get("motion"), (int, float)) and no_image < n_frames
         if in_night(t.hour):
             night_hours += 1
             night_unavailable += 0 if some_frame_ok else 1

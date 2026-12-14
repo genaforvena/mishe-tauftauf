@@ -88,6 +88,17 @@ def test_all_unavailable_store_is_unknown_not_a_prior(tmp_path):
     assert "camera-available" in out["room_hours"]["bedroom"]["note"]
     assert "bedroom" not in out["rooms"]
 
+def test_zero_frame_hour_with_motion_is_not_usable_evidence(tmp_path):
+    # household_features writes motion only from ok-frame pairs, so n == 0 with a
+    # motion number is contradictory store content, not an observed hour. The old
+    # ``or n_frames == 0`` exemption admitted it; every frame-less hour must stay out
+    # of the series so it cannot choose the threshold or score a held-out fold.
+    rows = [_row(d, h, 0.9) for d in range(1, 5) for h in range(8, 12)]
+    rows += [{"t": _row(0, 10, None)["t"], "v": 1,
+              "camera": {"bedroom": {"n": 0, "motion": 0.9, "unavailable": 0}}}]
+    cell = _build(tmp_path, rows)["room_hours"]["bedroom"]
+    assert cell["total"] == 17 and cell["camera_available"] == 16
+
 def test_night_supply_counts_blind_only_hours_as_unavailable(tmp_path):
     # A blind frame carries no image, exactly like an unavailable transfer, but the
     # producer counts it under "blind". An hour with every frame blind must not read
