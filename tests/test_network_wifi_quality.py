@@ -63,8 +63,8 @@ def test_line_shows_since_boot_and_the_last_hour(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz 2.2% of attempts failed since boot" in line, line
-    assert "1.0% last 49 min" in line, line
+    assert "2.4 GHz 1.0% last 49 min" in line, line
+    assert "2.2% of attempts failed since boot" in line, line
     assert "radio 61 C" in line and "read 60 s ago" in line, line
 
 def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
@@ -149,7 +149,7 @@ def test_line_names_a_band_whose_counters_are_missing(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz 1.0% of attempts failed since boot" in line, line
+    assert "2.4 GHz last hour UNKNOWN, 1.0% of attempts failed since boot" in line, line
     assert "5 GHz transmission counters UNKNOWN (missing from the newest read)" in line, line
 
 
@@ -159,7 +159,7 @@ def test_line_names_a_band_that_vanished_from_the_newest_read(tmp_path, monkeypa
              "radios": [radio("2.4", {"tx_ok": 1000, "tx_fail": 10, "tx_per": 1.0})]}]
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=NOW)
-    assert "2.4 GHz 1.0% of attempts failed since boot" in line, line
+    assert "2.4 GHz last hour UNKNOWN, 1.0% of attempts failed since boot" in line, line
     assert "5 GHz transmission counters UNKNOWN (radio missing from the newest read)" in line, line
 
 
@@ -181,7 +181,7 @@ def test_a_reboot_leaves_the_last_hour_rate_unknown(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "since boot" in line and "(last hour UNKNOWN)" in line, line
+    assert "since boot" in line and "last hour UNKNOWN" in line, line
 
 
 USUAL_NOW = NOW + 1200.0  # twenty minutes past the clock hour, so "last hour" and the completed hours differ
@@ -213,6 +213,25 @@ def write_rows(tmp_path, monkeypatch, rows):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
 
+
+def test_narrow_pane_keeps_the_bad_hour_verdict_before_the_lifetime_share(tmp_path, monkeypatch):
+    # Live 2026-12-14 09:13Z at 80x24: the band row read "12.3% of attempts failed
+    # since boot …" -- the lifetime share -- while "worse than usual for at least 2 h"
+    # was cut. _value_first keeps the shortest clauses first, so the order in the text
+    # is what decides: the hour and its verdict must come before the lifetime share.
+    rows = counter_history(USUAL_NOW, 12,
+                           lambda t, now: 0.25 if t >= now - 3900 else 0.05)
+    write_rows(tmp_path, monkeypatch, rows)
+    line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
+    assert line.index("% last") < line.index("% of attempts failed since boot"), line
+    row = "  WI-FI QUALITY " + line
+    for width in (120, 192):
+        short = view._value_first(row, width)
+        assert "worse than usual" in short, (width, short)
+    # 80 columns cannot hold the 45-char verdict after the rate; the hour rate itself
+    # must still be there, ahead of the lifetime share it is compared with.
+    short = view._value_first(row, 80)
+    assert "% last" in short, short
 
 def test_a_bad_hour_is_named_much_worse_than_its_own_usual(tmp_path, monkeypatch):
     # ten hours at 5% (one of them a hole, so a gap is not read as a calm 0%), the last 65 min at 25%

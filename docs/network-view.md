@@ -567,13 +567,16 @@ also refreshes the cached line; a failed one keeps the older number.
   The router has one access point per band (`ra0` on 2.4 GHz, `rax0` on 5 GHz), so a band the newest
   read does not carry is named `UNKNOWN (missing from the newest read)` instead of quietly leaving a
   one-band line; the same gap turns `network-wifi` UNKNOWN.
-- `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed since the router
-  booted, the share that failed over the last hour (the difference between two recorded counter
-  reads, at least 10 minutes apart), and the driver's `Rx with CRC` share over the last hour from
-  the same reads (`RX with CRC N% last hour`, or UNKNOWN when the driver printed no rx counters or
-  a reboot restarted them). This is a driver counter, not a diagnosis of interference or proof of
-  client impact. The router's station rows carry device name, band, signal and RX/TX rates, but no
-  per-client CRC or retry counters; this radio-wide share cannot identify which device drove it.
+- `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed over the last
+  hour (the difference between two recorded counter reads, at least 10 minutes apart) with its
+  usual comparison, the share that failed since the router booted as the trailing context, and
+  the driver's `Rx with CRC` share over the last hour from the same reads (`RX with CRC N% last
+  hour`, or UNKNOWN when the driver printed no rx counters or a reboot restarted them). The hour
+  and its verdict come first because a narrow pane keeps the shortest clauses first and used to
+  leave only the lifetime share visible. This is a driver counter, not a diagnosis of interference
+  or proof of client impact. The router's station rows carry device name, band, signal and RX/TX
+  rates, but no per-client CRC or retry counters; this radio-wide share cannot identify which
+  device drove it.
   The CRC share gets the same usual comparison as the attempts share (the median of the last
   24 completed clock hours, or the lifetime receive share when no calm hour is left), so a noisy
   hour reads `worse than usual for at least 3 h (usual 26.4%)` instead of a bare number that

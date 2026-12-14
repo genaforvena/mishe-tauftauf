@@ -2000,15 +2000,22 @@ def wifi_quality_line(now=None):
             parts.append(f"{band} GHz transmission counters UNKNOWN (missing from the newest read)")
             continue
         lifetime = 100.0 * stats["tx_fail"] / total
-        text = f"{band} GHz {lifetime:.1f}% of attempts failed since boot"
+        # The last hour first, then its usual comparison, and the since-boot share last:
+        # a narrow pane cuts the row by clause length, and the 30-char lifetime clause
+        # used to outrank both the hour rate and the 49-char verdict, so 80 columns
+        # showed "12.3% of attempts failed since boot …" while "worse than usual for at
+        # least 2 h" was dropped (live 2026-12-14 09:13Z). The hour is what changed;
+        # the lifetime is the context.
+        text = f"{band} GHz"
         got = _radio_fail_window(reads, band, now - 3600, now)
         if got is None:
-            text += " (last hour UNKNOWN)"
+            text += " last hour UNKNOWN"
         else:
             fails, sends, span = got
             rate = 100.0 * fails / sends
-            text += f", {rate:.1f}% last {span / 60:.0f} min"
+            text += f" {rate:.1f}% last {span / 60:.0f} min"
             text += wifi_usuality(rate, _hour_attempt_rates(reads, band, now), lifetime)
+        text += f", {lifetime:.1f}% of attempts failed since boot"
         per = stats.get("tx_per")
         garbled = _radio_crc_window(reads, band, now - 3600, now)
         if garbled is None:
