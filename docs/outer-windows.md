@@ -193,7 +193,8 @@ candidate cut at least three times when cuts make up at least half of its wakes,
 half of its measured engine time. The time comparison is used only when every cut and yield has a
 matched selection time and outcome time; if any timing is missing, the decision falls back to the
 wake-count share. RED reports the cut and yield counts, the wake-count share, roles, newest cut age
-and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
+(rendered in minutes, then hours, then days, so a stale seven-day cluster does not read as
+live minutes) and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
 when the complete timing is available. The hard-cap rule counts only a cut at the engine hard cap:
 the detector reads
 the `cut` field the routing ledger records on each outcome, and a row written before that field

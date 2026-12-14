@@ -101,6 +101,19 @@ def is_cut(ev):
     """
     return ev.get("cut") == "hard_cap" if ev.get("cut") else HARD_CAP_REASON in ev["reason"]
 
+def _age_label(seconds):
+    """Newest-burn age at the size a reader judges: minutes, then hours, then days.
+
+    The timeout rule spans 7 days, so minute rendering reaches five digits
+    (``10080 min ago``) and hides that a cluster is stale rather than live.
+    Display only; no decision reads this label.
+    """
+    if seconds < 90 * 60:
+        return f"{seconds / 60:.0f} min ago"
+    if seconds < 48 * 3600:
+        return f"{seconds / 3600:.1f}h ago"
+    return f"{seconds / 86400:.1f}d ago"
+
 def timeout_bound(ev):
     """Classify one timeout row by the bound that ended it.
 
@@ -357,7 +370,6 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
     causes = []
     work_causes = []
     for key, slot, share in rows:
-        ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
         timing = ""
         if slot.get("time_share") is not None:
             timing = (f"; {slot['time_share']:.0%} of measured engine time "
@@ -365,7 +377,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         parts.append(f"{key}: {slot['cuts']} cut(s) of {slot['cuts'] + slot['yielded']} wake(s) "
                      f"({slot.get('count_share', share):.0%}) for {','.join(sorted(slot['roles']))}"
                      + timing
-                     + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
+                     + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
                      + (f"; {slot['other']} non-cap no-yield outcome(s)" if slot["other"] else ""))
         if home is not None:
             found = diagnose_cut_wakes(home, slot["cut_wakes"])
@@ -393,13 +405,12 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             )
     timeout_parts = []
     for key, slot, share in sorted(timeout_rows, key=lambda row: (-row[2], -row[1]["timeouts"])):
-        ago = (now - slot["newest"]) / 60 if slot["newest"] else float("inf")
         bounds = ",".join(f"{name} {count}" for name, count in
                           sorted(slot["bounds"].items(), key=lambda item: (-item[1], item[0])))
         timeout_parts.append(
             f"{key}: {slot['timeouts']} timeout(s) of {slot['timeouts'] + slot['yielded']} wake(s) "
             f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
-            + (f", newest {ago:.0f} min ago" if slot["newest"] else "")
+            + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
             + (f"; bounds {bounds}" if bounds else "")
             + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.

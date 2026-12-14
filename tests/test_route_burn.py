@@ -252,6 +252,27 @@ def test_timeout_outcomes_outside_timeout_window_do_not_count():
     code, _, _ = _evaluate(lines, now, window=24 * 3600, timeout_window=7 * 24 * 3600)
     assert code == 0
 
+def test_a_stale_timeout_cluster_reports_its_age_in_hours_not_minutes():
+    """A 7-day rule can name a candidate whose newest timeout is days old: 424 min,
+    then 10080 min, hides that staleness at the size a reader must judge live vs aged.
+    Ages above 90 min render in hours, then days; the RED decision is unchanged."""
+    now = 2_000_000.0
+    at = now - 3 * 24 * 3600
+    lines = _timeout_rows(at, "omp:x/stale:-", "docs", timeouts=7, yielded=3)
+    code, message, _digest = _evaluate(lines, now, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "newest 3.0d ago" in message
+
+
+def test_a_recent_timeout_cluster_still_reports_minutes():
+    at = 900_000.0
+    lines = _timeout_rows(at + 3600, "omp:x/fresh:-", "docs", timeouts=7, yielded=3)
+    code, message, _digest = _evaluate(lines, at + 3600 + 1800, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "newest 30 min ago" in message
+
 def _cut_row(at, key, role, cut, reason):
     """One timeout outcome whose recorded bound and prose may disagree."""
     import datetime
