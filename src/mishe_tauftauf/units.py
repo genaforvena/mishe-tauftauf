@@ -567,21 +567,32 @@ def manager_error(result) -> str:
     return text.strip() or f"rc={result.returncode}"
 
 
-def unit_file_service_names(listing: str, prefix: str) -> list[str]:
-    """Installed non-template services under ``prefix`` from ``list-unit-files`` text.
+def loaded_site_service_names(listing: str, prefix: str) -> list[str]:
+    """Loaded non-template services under ``prefix`` from ``list-units`` text.
 
-    The first column of each row is the unit name. A template such as
-    ``name@.service`` is left out: ``systemctl show`` rejects a whole batch when
-    one of its names is a template.
+    ``list-units --all --type=service --no-legend`` prints one fixed-column
+    row per unit systemd has loaded: name, load state, active state, sub
+    state. Only ``loaded`` rows count: a ``not-found`` row names a unit whose
+    file systemd cannot find, and the ``●`` failed-unit rows name generated
+    ``name@instance.service.service`` aliases rather than the unit itself.
+    A template instance (``name@role.service``) is left out: ``systemctl
+    show`` rejects a whole batch when one of its names is a template.
     """
     units: list[str] = []
+    seen: set[str] = set()
     for row in listing.splitlines():
         columns = row.split()
-        if not columns:
+        if columns and columns[0] == "●":
+            columns = columns[1:]
+        if len(columns) < 2:
             continue
         unit = columns[0]
-        if unit.startswith(prefix) and unit.endswith(".service") and "@" not in unit:
-            units.append(unit)
+        if (columns[1] != "loaded" or not unit.startswith(prefix)
+                or not unit.endswith(".service") or "@" in unit
+                or unit in seen):
+            continue
+        seen.add(unit)
+        units.append(unit)
     return units
 
 

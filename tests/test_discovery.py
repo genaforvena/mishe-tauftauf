@@ -24,16 +24,16 @@ from tests.tape_binary import pin_tape_binary  # noqa: F401  (fixture)
 def _sample_fast(home):
     """``discovery.sample`` with host-bound probes inert.
 
-    ``sample`` takes about 13 s on this host, and about 7 s of that is ``_unit_import_roots``
-    (5.0 s) and ``_installed_site_units`` (2.5 s): ``systemctl`` calls the sample tests never
-    assert on. Those rows stay host-independent here; the probes keep their own tests.
+    ``sample`` takes about 10 s on this host, and about 5 s of that is ``_unit_import_roots``:
+    a ``systemctl`` call the sample tests never assert on. Those rows stay host-independent
+    here; the probes keep their own tests.
     The remaining CPU sampling sleeps and two journalctl acquisitions are also host timing,
     not the readings these callers assert; the sampling-rate and journal-window tests below
     keep the real waits. Patch the module's ``time`` name, never the process-global module
     (see _TimeShim).
     """
     with patch.object(discovery, "_unit_import_roots", return_value={}), \
-            patch.object(discovery, "_installed_site_units", return_value=([], None)), \
+            patch.object(discovery, "_loaded_site_units", return_value=([], None)), \
             patch.object(discovery, "time", _TimeShim(sleep=lambda _seconds: None)), \
             patch.object(discovery, "_journal_command", return_value=b""):
         return discovery.sample(home)
@@ -7319,17 +7319,19 @@ def test_settle_result_mix_window_is_trailing(tmp_path, monkeypatch):
     assert "since_last=2" in result["sample"]
 
 
-def test_installed_site_units_skips_templates_and_keeps_timer_idle_producers(monkeypatch) -> None:
+def test_loaded_site_units_skips_templates_notfound_and_keeps_timer_idle_producers(monkeypatch) -> None:
     from mishe_tauftauf import discovery
     import subprocess as sp
 
-    listing = ("mishe-producer-readings.service  enabled\n"
-               "mishe-wake@.service  static\n"
-               "mishe-containment.service  enabled\n"
-               "other.service  enabled\n")
+    listing = ("mishe-producer-readings.service  loaded    active waiting\n"
+               "mishe-wake@genome.service        loaded    active running\n"
+               "mishe-cleaner-recovered.service  not-found inactive dead\n"
+               "● mishe-failed@mishe-doctor.service.service not-found inactive dead\n"
+               "mishe-containment.service        loaded    inactive dead\n"
+               "other.service                    loaded    active running\n")
     monkeypatch.setattr(discovery.subprocess, "run",
                         lambda *a, **k: sp.CompletedProcess(a, 0, stdout=listing, stderr=""))
-    units, failure = discovery._installed_site_units()
+    units, failure = discovery._loaded_site_units()
     assert failure is None
     assert units == ["mishe-producer-readings.service", "mishe-containment.service"]
 

@@ -53,7 +53,7 @@ from .replacement_readings import (
     read_role_render_coverage, read_server_slice, read_tmux_windows,
 )
 from .slice_throttle import read_slice_throttle
-from .units import unit_file_service_names
+from .units import loaded_site_service_names
 from .unit_cpu import read_unit_cpu
 from .unit_psi_reading import read_unit_psi
 from .roles import declared as seated_roles
@@ -1927,25 +1927,29 @@ def _active_site_units() -> tuple[list[str], str | None]:
     return units, None
 
 
-def _installed_site_units() -> tuple[list[str], str | None]:
-    """Installed non-template ``mishe-*`` services, whether running or timer-idle.
+def _loaded_site_units() -> tuple[list[str], str | None]:
+    """Loaded non-template ``mishe-*`` services, whether running or timer-idle.
 
-    Producers are oneshots started by timers, so ``list-units`` (running only)
-    misses them. A template unit such as ``mishe-wake@.service`` must be left out:
-    ``systemctl show`` rejects the whole batch when one name is a template.
+    Uses ``list-units --all`` (systemd's in-memory loaded set, ~0.05 s)
+    rather than ``list-unit-files``, which rescans the unit directories on
+    disk and cost ~2.5 s of every sample. A unit installed but never loaded
+    imports nothing into the coverage comparison; once started it is loaded
+    and appears. A template unit such as ``mishe-wake@.service`` must be
+    left out: ``systemctl show`` rejects the whole batch when one name is a
+    template.
     """
     environment = os.environ.copy()
     environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     try:
-        result = subprocess.run(["systemctl", "--user", "list-unit-files",
-                                 "--type=service", "--no-legend"],
+        result = subprocess.run(["systemctl", "--user", "list-units",
+                                 "--type=service", "--no-legend", "--all"],
                                 capture_output=True, text=True, timeout=5,
                                 env=environment)
     except (OSError, subprocess.SubprocessError):
         return [], "systemctl unavailable"
     if result.returncode:
         return [], "systemctl failed"
-    return unit_file_service_names(result.stdout, SITE_UNIT_PREFIX), None
+    return loaded_site_service_names(result.stdout, SITE_UNIT_PREFIX), None
 
 
 def _pinned_root(home: Path, default: str) -> tuple[str | None, str | None]:
@@ -7547,15 +7551,15 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(read_unit_psi(home / "operator" / "unit-psi.jsonl", now=time.time()))
     # The manifest can name units that are no longer installed (health/services.json
     # listed retired self-development units, so it yielded no roots at all), so the
-    # installed site units are read as well, and a failed read keeps its reason.
+    # loaded site units are read as well, and a failed read keeps its reason.
     roots, coverage_failure = _service_import_roots(home)
-    installed_units, installed_failure = _installed_site_units()
-    for root in _unit_import_roots(installed_units).values():
+    loaded_units, loaded_failure = _loaded_site_units()
+    for root in _unit_import_roots(loaded_units).values():
         if root not in roots:
             roots.append(root)
     coverage = _sensor_coverage(home, roots)
-    if not roots and (coverage_failure or installed_failure):
-        coverage["sample"] = f"no imported root to read ({coverage_failure or installed_failure})"
+    if not roots and (coverage_failure or loaded_failure):
+        coverage["sample"] = f"no imported root to read ({coverage_failure or loaded_failure})"
     observed.append(coverage)
     report("stage:observed:release-retention:start")
     observed.append(_repo_release_retention(home))

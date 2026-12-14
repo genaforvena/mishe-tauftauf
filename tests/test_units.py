@@ -691,18 +691,20 @@ def test_pin_import_check_never_reports_a_name_it_cannot_decide(tmp_path):
     assert units._pin_import_problems(dyn) == []
 
 
-def test_unit_file_service_names_keeps_site_services_and_drops_templates():
+def test_loaded_site_service_names_keeps_loaded_site_services_and_drops_the_rest():
     listing = (
-        "mishe-wake@.service       static  -\n"
-        "mishe-producer-host-capacity.service enabled -\n"
-        "mishe-doctor.service      static  -\n"
-        "mishe-doctor.timer        enabled -\n"
+        "mishe-wake@.service        loaded active running\n"
+        "mishe-producer-host-capacity.service loaded inactive dead\n"
+        "mishe-doctor.service      loaded active waiting\n"
+        "mishe-cleaner-recovered.service not-found inactive dead\n"
+        "● mishe-failed@mishe-doctor.service.service not-found inactive dead\n"
+        "mishe-doctor.timer        loaded active waiting\n"
         "\n"
-        "other.service             enabled -\n"
+        "other.service             loaded active running\n"
     )
-    assert units.unit_file_service_names(listing, "mishe-") == [
+    assert units.loaded_site_service_names(listing, "mishe-") == [
         "mishe-producer-host-capacity.service", "mishe-doctor.service"]
-    assert units.unit_file_service_names("", "mishe-") == []
+    assert units.loaded_site_service_names("", "mishe-") == []
 
 
 def test_wake_failure_signals_do_not_retrigger_wakes(cfg):
