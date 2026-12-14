@@ -473,6 +473,23 @@ def test_hint_adds_no_gap_clause_during_a_household_stop(tmp_path, capsys):
     assert "last analysed" not in reason and "no analysed segment" not in reason
 
 
+def test_derived_wav_stats_separates_tone_from_speech_like_signal(tmp_path):
+    import array as _array
+    import wave as _wave
+    def write(name, samples):
+        p = tmp_path / name
+        with _wave.open(str(p), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(ah.RATE)
+            w.writeframes(_array.array("h", samples).tobytes())
+        return p
+    tone = write("tone.wav", [1000 if (i // 160) % 2 == 0 else -1000 for i in range(ah.RATE)])
+    alternating = write("alt.wav", [2000 if i % 2 == 0 else -2000 for i in range(ah.RATE)])
+    tone_zcr, tone_crest = ah.derived_wav_stats(tone)
+    alt_zcr, alt_crest = ah.derived_wav_stats(alternating)
+    assert tone_zcr < alt_zcr
+    assert alt_crest == 1.0 and tone_crest == 1.0
+    assert ah.derived_wav_stats(write("empty.wav", [])) == (0.0, 0.0)
+
 def test_processed_row_carries_classify_elapsed_seconds(monkeypatch, tmp_path):
     rows = []
     monkeypatch.setattr(ah, "emit", lambda site, row: rows.append(dict(row)))

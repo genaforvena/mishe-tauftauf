@@ -197,6 +197,29 @@ def rms_of_wav(path: Path) -> tuple[float, int]:
     return round((total / len(samples)) ** 0.5, 1), len(samples)
 
 
+def derived_wav_stats(path: Path) -> tuple[float, float]:
+    """(zero-crossings per second, crest factor) for one segment; numbers only, no audio kept.
+
+    RMS alone cannot separate speech the transcriber missed from a loud hum or TV:
+    speech crosses zero far more often than a tone and has a higher crest. These two
+    derived numbers let retained rows be compared without ever keeping the WAV.
+    """
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2:
+            raise ValueError("expected 16-bit PCM")
+        frames = w.readframes(w.getnframes())
+        rate = w.getframerate()
+    samples = array.array("h")
+    samples.frombytes(frames)
+    if len(samples) < 2:
+        return 0.0, 0.0
+    total = sum(s * s for s in samples)
+    rms = (total / len(samples)) ** 0.5
+    peak = max(max(samples), -min(samples))
+    crossings = sum(1 for a, b in zip(samples, samples[1:]) if (a < 0) != (b < 0))
+    return round(crossings * rate / len(samples), 1), round(peak / rms, 2) if rms else 0.0
+
+
 def record(path: Path, seconds: int, device: str) -> None:
     subprocess.run(
         ["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(RATE), "-c", "1",

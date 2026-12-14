@@ -425,6 +425,7 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             w.setframerate(ah.RATE)
             w.writeframes(seg.pcm)
         row["rms"], row["samples"] = ah.rms_of_wav(wav)
+        row["zcr"], row["crest"] = ah.derived_wav_stats(wav)
         started = time.monotonic()
         gate = ah.gate_wav(wav)
         row["gate"] = gate
