@@ -205,6 +205,11 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
     ``phase`` in place as the run advances; a non-terminal phase means the pin is being moved
     right now. A record older than ``red_age`` is not trusted as live: a promote that died
     without finishing leaves its phase behind, and no delivery takes that long to show progress.
+    Age alone is not enough either: concurrent promotions created seconds apart can leave a
+    superseded retry in ``waiting-for-wakes`` while the delivered one moves the pin
+    (2026-12-14 ca31eafa/a96c771c), and its process is gone long before ``red_age``. When
+    canonical liveness (``promote_is_live``) definitely says the process is dead, the record
+    is not in flight; when liveness is untellable (None), the age bound above still applies.
     """
     record = newest_record(home)
     if record is None or record.get("phase") not in IN_FLIGHT_PHASES:
@@ -212,8 +217,9 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
     created = record.get("created_at")
     if not isinstance(created, (int, float)) or now - created > red_age:
         return None
+    if promote_is_live(record) is False:
+        return None
     return PHASE_STAGE.get(str(record.get("phase")), "unknown"), str(record.get("sha") or "")
-
 def pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)

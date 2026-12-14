@@ -25,11 +25,14 @@ def record(phase, sha='b0cec3c75de7ade970827bb19ef671e0cd7257cc'):
     return json.dumps({'version': 1, 'phase': phase, 'sha': sha, 'activated': False}) + '\n'
 
 
-def write_live_record(home, phase, *, created_at, sha='180073379418e235ecede094a69f34a8df4c6a66'):
+def write_live_record(home, phase, *, created_at, sha='180073379418e235ecede094a69f34a8df4c6a66', pid=None):
     root = home / 'work' / 'releases'
     root.mkdir(parents=True, exist_ok=True)
-    (root / f'{sha}-{int(created_at)}.json').write_text(json.dumps(
-        {'version': 1, 'id': f'{sha}-{int(created_at)}', 'phase': phase, 'sha': sha, 'created_at': created_at}))
+    rec = {'version': 1, 'id': f'{sha}-{int(created_at)}', 'phase': phase, 'sha': sha, 'created_at': created_at}
+    # Default to this test process: a RUNNING record whose pid is alive is in flight;
+    # the fake shas below have no process, so promote_is_live would (correctly) say dead.
+    rec['pid'] = os.getpid() if pid is None else pid
+    (root / f'{sha}-{int(created_at)}.json').write_text(json.dumps(rec))
     return root / f'{sha}-{int(created_at)}.json'
 
 
@@ -197,6 +200,29 @@ def test_a_check_mutated_record_names_the_failure_and_is_not_in_flight(tmp_path)
 
 def test_in_flight_names_the_stage_of_a_live_record(tmp_path):
     write_live_record(tmp_path, 'waiting-for-wakes', created_at=1000.0, sha='a' * 40)
+    assert lag.in_flight(tmp_path, 1100.0) == ('activate', 'a' * 40)
+
+
+def test_a_dead_orphan_record_does_not_mask_the_lag(tmp_path):
+    # 2026-12-14 ca31eafa: a superseded retry sat in waiting-for-wakes with its process
+    # dead while the delivered promotion moved the pin. Age trust read GREEN for up to
+    # red_age; a definitely-dead pid must make the record not-in-flight, so the lag AMBERs.
+    _, home, shas = make_repo(tmp_path, [NOW - 3000, NOW - 1800])
+    pin_to(home, shas[0])
+    dead = subprocess.Popen(['true'])
+    dead.wait()
+    write_live_record(home, 'waiting-for-wakes', created_at=NOW - 60, sha='c' * 40, pid=dead.pid)
+    code, detail = lag.evaluate(home, NOW, green_age=600, red_age=10800)
+    assert code == 1, detail
+    assert any('delivery in flight' in ln for ln in detail) is False, detail
+    assert lag.in_flight(home, NOW, red_age=10800) is None
+
+
+def test_an_untellable_promotion_still_trusts_the_age_bound(tmp_path, monkeypatch):
+    # promote_is_live None (no pid and no process table to read) must not invent a death:
+    # the young RUNNING record still counts as in flight, as before.
+    write_live_record(tmp_path, 'waiting-for-wakes', created_at=1000.0, sha='a' * 40)
+    monkeypatch.setattr(lag, 'promote_is_live', lambda record: None)
     assert lag.in_flight(tmp_path, 1100.0) == ('activate', 'a' * 40)
 
 
