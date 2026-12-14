@@ -79,6 +79,20 @@ def test_reply_receipts(tmp_path, monkeypatch):
     assert [r["result"] for r in rows] == ["input_missing", "malformed", "unmatched"]
 
 
+def test_a_malformed_line_does_not_replay_later_replies(tmp_path, monkeypatch):
+    # A non-JSON line used to keep the offset at its start, so every tick re-received
+    # the good replies after it (duplicate receipts, repeated apply attempts).
+    site = _site(tmp_path, 0)
+    monkeypatch.setattr(t, "REPLIES", tmp_path / "r.jsonl")
+    (tmp_path / "r.jsonl").write_text('not json\n' + json.dumps({"reply_to": 5, "message_id": 9, "text": "x"}) + "\n")
+    t.apply_replies(site, 2.0)
+    rows = [json.loads(l) for l in (fl._dir(site) / "replies-consumed.jsonl").read_text().splitlines()]
+    assert [r["result"] for r in rows] == ["malformed", "unmatched"]
+    assert t.apply_replies(site, 3.0) == 0
+    rows = [json.loads(l) for l in (fl._dir(site) / "replies-consumed.jsonl").read_text().splitlines()]
+    assert [r["result"] for r in rows] == ["malformed", "unmatched"]
+
+
 def test_main_exits_2_while_a_label_is_stale(tmp_path, monkeypatch):
     import runpy, pytest
     import frame_label as fl

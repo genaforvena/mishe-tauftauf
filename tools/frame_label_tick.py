@@ -83,7 +83,13 @@ def _receipt(site: Path, row: dict) -> None:
 
 def apply_replies(site: Path, now: float | None = None) -> int:
     """Apply new reply rows; one durable receipt per row (applied/unmatched/malformed), plus
-    an input_missing receipt when the replies file cannot be read."""
+    an input_missing receipt when the replies file cannot be read.
+
+    The offset advances per handled line, after its receipt, so a later unreadable or
+    malformed line cannot make handled rows look unhandled: the previous code saved the
+    offset only at the end and skipped malformed lines there, so one non-JSON line replayed
+    every good reply after it on every tick, forever.
+    """
     now = time.time() if now is None else now
     off_f = fl._dir(site) / "replies.offset"
     try:
@@ -95,20 +101,23 @@ def apply_replies(site: Path, now: float | None = None) -> int:
     except OSError as e:
         _receipt(site, {"t": now, "result": "input_missing", "err": str(e)[:120]})
         return 0
+    fl._dir(site).mkdir(parents=True, exist_ok=True)
     n = 0
-    for ln in data[off:].decode("utf-8", "replace").splitlines():
+    pos = off
+    for raw in data[off:].splitlines(keepends=True):
+        pos += len(raw)
+        ln = raw.decode("utf-8", "replace")
         try:
             r = json.loads(ln)
             mid, text = r["reply_to"], r.get("text", "")
         except (ValueError, KeyError, TypeError):
             _receipt(site, {"t": now, "result": "malformed", "line": ln[:120]})
-            continue
-        ok = fl.apply_reply(site, mid, text)
-        n += bool(ok)
-        _receipt(site, {"t": now, "result": "applied" if ok else "unmatched",
-                        "reply_to": mid, "message_id": r.get("message_id")})
-    fl._dir(site).mkdir(parents=True, exist_ok=True)
-    off_f.write_text(str(len(data)))
+        else:
+            ok = fl.apply_reply(site, mid, text)
+            n += bool(ok)
+            _receipt(site, {"t": now, "result": "applied" if ok else "unmatched",
+                            "reply_to": mid, "message_id": r.get("message_id")})
+        off_f.write_text(str(pos))
     return n
 
 
