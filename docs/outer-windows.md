@@ -217,12 +217,18 @@ at least half of timeout-plus-yield. Any `timeout` outcome counts there, whateve
 (first-output, no-output or hard cap); a candidate already named by the hard-cap rule is not named
 twice. `route-burn` may therefore name timeout-dominant candidates with no hard-cap burn, and its
 GREEN only claims both rules are quiet.
+A candidate in `routes.json`'s `retired` list is never selected by the router
+(`engine_router.choose` skips it), so its historical rows cannot recur: it is
+excluded from both RED rules and named in the GREEN text instead as a retired
+candidate with historical burn, not selectable, until its rows age out of the
+window. Unreadable or invalid routes are UNKNOWN, never GREEN. (Live
+2026-12-14: minimax retired and GREEN-named by `route-burn`.)
 A candidate that clears the timeout minimum and the share but not the ten-outcome floor is
 named as `near timeout-dominant` with the floor it misses, and the decision stays GREEN: six
 timeouts of nine wakes is 67% and worth reading, but nine wakes is a thin sample. Naming it
 keeps GREEN honest, since dropping it silently would claim no candidate timed out on half its
 wakes while one nearly did (live 2026-12-14: inkling-2-small 6 of 9 near; minimax 10 of 14
-cleared the floor and was RED).
+cleared the floor before it was retired, after which it is named as retired, above).
 The report also breaks a named candidate's timeouts down by the bound that ended each one:
 `hard-cap` (cut at the engine ceiling), `first-output` (no output before the first-output bound),
 `stall` (output started but stopped growing, including the pre-deadline watchdog's
@@ -237,9 +243,9 @@ candidate — 600 s for first-output, 60 s for stall — as
 `N in a multi-candidate incident`, and reports the share with exactly those rows removed,
 `M of T (P%) of its own`, beside it. Read the first share for a candidate whose timeouts are
 mostly shared as an upper bound on its own burn, not as a measured one; the second shows how
-much of it is the candidate's own (live 2026-12-14: minimax 10 of 14 raw, 6 of 10 own after
-4 shared first-output rows in one outage). Both are context and neither changes the RED
-decision.
+much of it is the candidate's own (live 2026-12-14, before minimax was retired:
+10 of 14 raw, 6 of 10 own after 4 shared first-output rows in one outage). Both are
+context and neither changes the RED decision.
 Grouping is per bound class, covers first-output and stall rows, and is clustered by outcome
 time (a run's end) with a per-bound window: 600 s for first-output, 60 s for stall. A stall's
 duration varies (the retained ledger's 74 stall rows have 61 distinct durations), so stall
@@ -438,7 +444,12 @@ passed the energy gate and were sent to transcription — `; text in N of M gate
 (P%)`, or `; nothing passed the energy gate in the last hour` when none did. When the status also
 carries `loud_1h`/`text_loud_1h` (gate-passed at RMS>=800), it appends `; text in N of M loud
 (RMS>=800) segments`: a 0% share over floor noise alone (300-800 RMS) is a quiet room, not a
-judgement on the transcriber. A status predating
+judgement on the transcriber. When it also carries `very_loud_1h`/`text_very_loud_1h`
+(the RMS>=3400 subset of loud) and that count is nonzero, it appends
+`, including N of M very loud (RMS>=3400)` to the loud clause: post-restart
+very-loud rows are a separate regime (0 text in 72 on 2026-12-14 19h) whose text
+cannot judge the transcriber, so lumping them into the loud denominator would
+dilute it. A missing or zero very-loud count adds nothing. A status predating
 those keys falls back to the analysed denominator — `; text in N of M analysed segments (P%)`, or
 `; nothing analysed in the last hour` when the window is empty — and a status predating both adds
 nothing. The gate-passed denominator separates a quiet room (nothing passed) from a dead
