@@ -268,11 +268,18 @@ UNKNOWN as a headroom signal, not GREEN.
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
 10 GiB gate a large model load needs, naming the largest compute process on the
-card; a missing or failing `nvidia-smi` is UNKNOWN, never GREEN. It exists so the
-gate is a signal instead of a command re-run by hand each wake: on 2026-12-10 the
-card showed 7,103 MiB free of 12,288 MiB while another plant's training server
-held 4,800 MiB. Operator resolves it, and its two-minute period with five-minute
-`max_age` means a stopped producer reads UNKNOWN rather than passing.
+card by pid and by its systemd unit (from `/proc/<pid>/cgroup`): the unit is
+the stable cause, since an on-demand holder churns pids (2026-12-14: the
+socket-activated `mesh-voice-clone.service` exits after 300 s idle and flipped
+the gate RED on every synth, 18 voice-sized RED edges in 72 h). A missing or
+failing `nvidia-smi` is UNKNOWN, never GREEN. It exists so the gate is a signal
+instead of a command re-run by hand each wake: on 2026-12-10 the card showed
+7,103 MiB free of 12,288 MiB while another plant's training server held
+4,800 MiB. Operator resolves it, and its two-minute period with five-minute
+`max_age` means a stopped producer reads UNKNOWN rather than passing. Repeat
+RED verdicts are damped by an operator verdict-coverage known disposition
+(2026-12-14): the gate still reads RED at load time — the disposition only
+stops re-waking the resolver for the same transient holder.
 
 `large-load-gate` is the whole question in one reading, so a load decision
 never ANDs the parts by hand. `checks/large-load-gate.py` (every five

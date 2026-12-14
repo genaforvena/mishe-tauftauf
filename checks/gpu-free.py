@@ -6,6 +6,10 @@ loaded. That number was re-read by hand from ``nvidia-smi`` each wake: at 13:46Z
 card showed 7,103 MiB free of 12,288 MiB while ``tgft-train-llama-clone.service``
 (the finest-tunes plant) held 4,800 MiB. This check reads it once per period and
 names the largest holder so the gate is a signal, not a remembered command.
+The holder is named by pid and by its systemd unit (from /proc/<pid>/cgroup):
+a bare pid does not survive the on-demand holder it names, while the unit
+(2026-12-14: socket-activated ``mesh-voice-clone.service``, 300 s idle exit)
+is the stable cause a load decision judges.
 
   free MiB   from nvidia-smi    RED below the gate (default 10240 MiB)
 
@@ -23,6 +27,7 @@ import argparse
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 GATE_MIB = 10 * 1024
 
@@ -71,7 +76,27 @@ def free_mib(path: str) -> int | None:
     return None
 
 
-def top_holder(path: str) -> str:
+def holder_unit(pid: str, proc_root: str | Path = "/proc") -> str:
+    """The systemd unit owning ``pid`` from its cgroup, or "" when unreadable.
+
+    A bare pid dies with the on-demand holder it names (2026-12-14: the
+    socket-activated ``mesh-voice-clone.service`` flipped gpu-free RED on
+    every 300 s-idle synth), so the RED names the unit as well: the unit is
+    stable across pid churn and is what a load decision must judge. Any
+    read failure keeps the pid-only wording; never raise.
+    """
+    try:
+        text = (Path(proc_root) / pid / "cgroup").read_text(errors="ignore")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        unit = line.rsplit("/", 1)[-1].strip()
+        if unit.endswith(".service"):
+            return f" ({unit})"
+    return ""
+
+
+def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
     """``; top holder ...`` for the compute process using the most memory, or ""."""
     out = smi(path, "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits")
     if out is None:
@@ -85,7 +110,9 @@ def top_holder(path: str) -> str:
             continue
         if best is None or used_mib > best[0]:
             best = (used_mib, pid.strip())
-    return f"; top holder pid {best[1]} using {best[0]} MiB" if best else ""
+    if best is None:
+        return ""
+    return f"; top holder pid {best[1]} using {best[0]} MiB{holder_unit(best[1], proc_root)}"
 
 
 def main(argv: list[str] | None = None) -> int:

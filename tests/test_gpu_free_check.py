@@ -91,6 +91,32 @@ def test_red_names_the_largest_holder(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "pid 22" in out and "4800 MiB" in out
 
+def test_red_names_the_holders_unit(tmp_path, capsys):
+    # The socket-activated voice daemon churns pids (2026-12-14); the RED must
+    # name its stable unit so a load decision judges the cause, not a dead pid.
+    proc = tmp_path / "proc" / "22"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text(
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/mesh-voice-clone.service\n")
+    inner = tmp_path / "proc"
+    smi = fake_smi(
+        tmp_path,
+        'case "$1" in\n'
+        '  --query-gpu*) echo 9769 ;;\n'
+        '  *) printf "22, 2134 MiB\\n" ;;\n'
+        'esac',
+    )
+    assert gpu.top_holder(smi, proc_root=str(inner)) == (
+        "; top holder pid 22 using 2134 MiB (mesh-voice-clone.service)")
+
+
+def test_holder_unit_is_empty_when_unreadable(tmp_path):
+    assert gpu.holder_unit("424242", proc_root=str(tmp_path / "proc")) == ""
+    bad = tmp_path / "proc" / "7"
+    bad.mkdir(parents=True)
+    (bad / "cgroup").write_text("0::/user.slice/user-1000.slice/session.scope\n")
+    assert gpu.holder_unit("7", proc_root=str(tmp_path / "proc")) == ""
+
 
 def test_real_nvidia_smi_answers_on_this_host():
     """The real command is the one the duty runs; skip only where there is no card."""
