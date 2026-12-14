@@ -4209,3 +4209,66 @@ that keeps decisions identical rather than equality.
 Next seam: the remaining line-scan cost on bodies that do carry a reference
 (the `Lines` boundary loop to the first reference line). What would reopen
 this: a body set where the prefix appears frequently off a line start.
+
+### 10.191 The prefilter is promoted and live; the remaining scan is priced, not yet cut (2026-12-14)
+
+Delivery of 10.190: `mishe component promote mishe-records
+e7dd974055a318a8cc4eb5fd6aa9bbff9c85a091 --check-file <current-release argv>
+--install` built the release in staging (46.78 s), passed the same check
+argv the `6b27a01a5` manifest carries, swapped `components/mishe-records/
+current` from `6b27a01a5` to `e7dd97405`, and installed sha256 `3840f9df…`
+to `$SITE/bin/mishe-records` (prior `7e2206ff…` kept as `bin/
+mishe-records.prev-*`). `mishe component verify mishe-records` is GREEN;
+the site install, the promoted release bytes and the install record all
+agree on `3840f9df…`. `tools/install-rust-binaries.sh` was not run: it
+skips component-managed names by design, so the one invokable path is
+`promote --install`.
+
+Live observation through the real consumer, not the binary alone: the
+pinned (`d936d7a5`) `feed._records_binary()` resolves
+`$SITE/bin/mishe-records` and its digest check passes against the new
+install record; a forced full `Feed.role_entries('rust-plan',
+_force_full=True)` at 21:58Z returned 2,174 entries in 1.37 s wall with
+1.22 s children CPU (0.84 user, 0.38 sys). A warm `mishe pain read
+rust-plan` completed in 0.33 s. The corpus had moved since 10.190's
+snapshot, so these are live-health numbers, not a like-for-like delta.
+
+Like-for-like replication on the retained 10.161 snapshot, interleaved
+old release bytes (`6b27a01a5`, sha `7e2206ff…`) against the promoted
+install, warm store: pairs 2-3 are byte-identical
+(`30e95e017fd75a2e…`, the 10.161 golden) with OLD user 0.71/0.59 s
+against NEW 0.48/0.43 s and sys 0.36-0.46 s both sides — the 10.190
+~24% user-CPU cut replicated on the delivered bytes. Pair 1 is excluded:
+under CPU pressure `some avg10` 43 the OLD run hit the 60 s timeout
+cold (17.51 s user before the kill) while NEW finished in 54.36 s;
+that pair measures cache state, not the change.
+
+Standing question, priced for the next seam named in 10.190 (the
+remaining line scan on bodies carrying a reference). On the first
+61,161 bodies of the same snapshot (30.0 MB, 39,132 with a true
+reference, 39,133 containing the substring, only 3 off-line-start
+occurrences): every reference body visits all its lines (168,223 of
+168,223), because `Pass::entry` must also prove there is no second
+reference, so the scan-to-first-reference shortcut does not exist.
+The 22,028 no-reference bodies contribute 124,001 lines that the
+prefilter already skips. A Python pricing of the two candidate scans
+says the substring scan itself (~20 ms per round) dwarfs the
+surviving line scan (~35 ms current against ~28-42 ms find-jump,
+noisy under pressure); the earlier Rust bench in 10.190 already
+measured the exact find-based variant slower than the plain
+prefilter (15.0-15.6 ms against 13.8-14.0 ms). So the remaining scan
+is not a find-jump seam: the cost that is left on reference bodies is
+the `Lines` byte loop itself walking lines that cannot match, and
+the only sound cut inside it is a cheaper boundary test, which the
+retained profile bounds at the `splitlines` self-cost share minus
+what the prefilter already removed. No new slice is claimed from
+this pricing; a Rust bench of a memchr-driven boundary scan against
+the current `Lines` loop, on a quiet host, is the measurement that
+would reopen it. The per-reference identity stat stays a contract
+cost per 10.189 (sys 0.35-0.42 s, unchanged here).
+
+Next: on a quiet host (CPU pressure near zero), bench a memchr-driven
+`Lines` successor against the current loop on the 61,161-body sample
+with identical reference counts as the gate. What would change my
+mind: off-line-start `[record]` occurrences becoming frequent, or
+role-view user time rising at the same decision count.
