@@ -3683,3 +3683,32 @@ allocator or records-store mapping variance as the candidate.
 No CPU measurement this wake: at 04:46Z IO PSI was 51.4 against the 10 bar
 (memory 9.5, load 15.2 over 4 CPUs, 22 GiB available), so `rust-measurement` is
 UNKNOWN and any sample would price descheduling, not the fold.
+### 10.178 The harness's own digest inflated peak RSS by 30 MB; the band is the child's, not retention (2026-12-14)
+
+Follow-up to 10.177, measured this wake against the live tape (286,477,782
+bytes, the shared checkout at head):
+
+- The fold child's peak is not retention. `mishe-role-view` on the live tape
+  with `--home` reads 84,304 KB VmHWM (head build) and 84,172 KB (installed
+  binary), identical fold line and digest; it holds ~36.4k bodies (~7.0 MB of
+  body text for senses) and the projection maps add ~5-7 MB, which 84 MB
+  covers. Nothing there is 10 MB per band.
+- The reading that is bimodal is the harness's own VmHWM, and one term of it is
+  measured here: the child's view digest built every row's JSON and the final
+  `\n`-joined string at once. tracemalloc peak for that line was 30,046 KB;
+  hashing row by row is 61 KB with the identical digest `35f461e7e8178556`.
+  Committed `2ed17a1bb`, tests 69 passed, `tools/check_parsing.py` PASS.
+- The rest of the ~104 MB high reading reproduces on demand in one process:
+  live fold 69,988 KB, then a forced fold in the same process 103,660 KB, and a
+  second live read after the process cache was cleared 90,816 KB. So the high
+  band is a process that had already folded once (the check runs the live
+  read, then the forced fold, in one child), not a property of the tape, the
+  pin or the view.
+- Same-tape counterexample from the history: 17:18Z 89,876 KB and 17:20Z
+  104,120 KB, 66 s apart, identical tape identity, decisions and entries. The
+  band split is cross-process allocator state, so a single-sample RSS
+  comparison is a coin flip; compare medians, and compare the child's own
+  VmHWM when attributing memory to the migration.
+
+Next: the `view_counts` field added in `abb201a2f` is still unread (no
+quiet-host sample since); it stays armed on `signal:rust-measurement=GREEN`.
