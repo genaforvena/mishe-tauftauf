@@ -114,6 +114,9 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   `sample N s old` (or `sample age UNKNOWN` if its timestamp cannot be read), so a number remains
   dated even when the header is out of view. Both the repeated age and header say `STALE` after five
   minutes; a dead probe leaves the last numbers on screen, and `failed in last 40: 0` is not calm.
+  A shortened row (below 120 columns) keeps that `STALE` verdict beside its age when the pane has
+  room for both: it is a verdict, not an age clause, so the shortening reserves its width instead
+  of letting it fall off the end.
 - `HOME INTERNET`: the reachability verdict from the newest probe — DOWN when the router or the
   secure sites stop answering, DEGRADED on loss or absolute slowness, UNKNOWN when the probe is stale
   or older than the web checks. An otherwise OK headline also names a sustained relative slowdown

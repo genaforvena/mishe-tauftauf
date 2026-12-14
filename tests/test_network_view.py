@@ -2827,6 +2827,21 @@ def test_value_first_keeps_the_measured_value_and_the_age():
     assert short.endswith(" …; sample 124 s old"), short
 
 
+def test_shortened_stale_row_keeps_the_stale_verdict_at_80_columns():
+    # The last-probe header is spared the cut, but at 80 columns the narrow
+    # shortening dropped its trailing STALE: a dead producer's last numbers
+    # then read calm. STALE is a verdict, so it survives beside the age, once,
+    # and only when the row is actually stale.
+    rows = [{"at": "2026-12-14T20:00:00Z"}]
+    stale = view.probe_age_line(rows, view.STALE_S + 60, 40)
+    short = view._value_first(stale, 80)
+    assert len(short) <= 80, short
+    assert short.count("STALE") == 1, short
+    assert short.endswith("STALE"), short
+    fresh = view.probe_age_line(rows, 20, 40)
+    assert "STALE" not in view._value_first(fresh, 80)
+
+
 def test_value_first_keeps_a_whole_numbered_clause_and_drops_a_long_run():
     # A clause carrying a number is kept whole before a long sparkline: the
     # clause cut mid-way would drop the number it exists to show.

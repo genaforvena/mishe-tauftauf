@@ -3813,6 +3813,24 @@ def _age_phrase(clause):
     return phrase[start + 1:].strip()
 
 
+def _stale_tail(row, max_cols, used, already=""):
+    """The row's trailing STALE marker, when the shortened row has room for it.
+
+    STALE is a verdict (`read 1200 s ago  STALE`), not an age clause, so the
+    shorteners' age tail never carried it: at 80 columns the last-probe header
+    replayed as `... last 40 probes …` with the marker gone, and a dead
+    producer's last numbers read calm -- exactly what probe_age_line's own
+    docstring says it must not do. A marker the kept tail already ends with is
+    not repeated, and one is added only when the pane can hold it beside the
+    rest (a 40-column pane keeps neither), never silently at a normal width.
+    """
+    at = row.rfind("STALE")
+    if at < 0 or row[at + 5:].strip() or already.endswith("STALE"):
+        return ""
+    marker = "  STALE"
+    return marker if used + len(marker) <= max_cols else ""
+
+
 def _value_first(row, max_cols):
     """Shorten a reading to one row keeping its label, its measured value and its age.
 
@@ -3840,13 +3858,20 @@ def _value_first(row, max_cols):
     # A long age clause is trimmed to its age phrase rather than dropped: at
     # 80 columns SPEED lost "measured 6.1 h ago" whole, and UPLINK's nested
     # "(since router boot; read 112 s ago)" is not a clause of its own.
+    # The row's STALE verdict rides the age clause ("read 1200 s ago  STALE")
+    # but is not part of the age: it is carried by _stale_tail below, once.
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
                    if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
+    if age_at is not None:
+        clauses[age_at] = clauses[age_at].replace("STALE", "").rstrip()
     age = _age_phrase(clauses[age_at]) if age_at is not None else ""
     rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
     marker = " …"
     tail = f"; {age}" if age else ""
-    budget = max_cols - len(marker) - len(tail)
+    # STALE is a verdict the shortened row must keep when the pane can hold
+    # it, so its width is reserved before the value and clauses are placed.
+    stale = _stale_tail(row, max_cols, len(marker) + len(tail))
+    budget = max_cols - len(marker) - len(tail) - len(stale)
     # The label and the first value+unit are the reading itself. The head keeps
     # its exact spacing (the rows are aligned columns), so it is taken verbatim
     # while it fits; only an overflowing head is cut, at a clause boundary after
@@ -3875,10 +3900,11 @@ def _value_first(row, max_cols):
             # carry a reading ("failed in last 10: 0" after the sparkline).
             rest_words = head[len(keep):].strip()
         else:
-            core = head[:budget].rstrip()
+            room_for_head = budget
+            core = head[:room_for_head].rstrip()
             if " " in core:
                 core = core[:core.rfind(" ")]
-            return (core.rstrip() + marker + tail)[:max_cols].rstrip()
+            return (core.rstrip() + marker + tail + stale)[:max_cols].rstrip()
     pieces, room = [], budget - len(core) - 2
     # The head's own remainder comes next: a sparkline ("▇▇  failed in last
     # 10: 0") or the rest of a reading ("TCP segments sent in the last 57 min
@@ -3936,7 +3962,7 @@ def _value_first(row, max_cols):
     # so the row reads as it was written; the head's own remainder had none
     # and is joined with a space, as it stood in the row.
     out = core + "".join((p if p[:1] in ";," else " " + p) for p in pieces)
-    return (out + marker + tail)[:max_cols].rstrip()
+    return (out + marker + tail + stale)[:max_cols].rstrip()
 
 
 def _one_row(row, max_cols):
@@ -3959,7 +3985,8 @@ def _one_row(row, max_cols):
             tail, tail_at = " …" + row[b:].rstrip(), b
             break
     marker = tail or " …"
-    budget = max_cols - len(marker)
+    stale = _stale_tail(row, max_cols, len(marker), marker)
+    budget = max_cols - len(marker) - len(stale)
     cut_at = -1
     for b in bounds:
         if 0 <= tail_at <= b:
@@ -3967,11 +3994,11 @@ def _one_row(row, max_cols):
         if b + 1 <= budget:
             cut_at = b
     if cut_at <= 0:
-        limit = max_cols - len(marker) - 1
+        limit = budget - 1
         if tail_at >= 0:
             limit = min(limit, tail_at)
-        return row[:max(0, limit)].rstrip() + marker
-    return row[:cut_at + 1].rstrip() + marker
+        return row[:max(0, limit)].rstrip() + marker + stale
+    return row[:cut_at + 1].rstrip() + marker + stale
 
 
 _LABEL_MAX = 24  # a cut-note name is a glance, not a title
