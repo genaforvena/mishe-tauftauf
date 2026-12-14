@@ -487,14 +487,20 @@ fresh adb sampler alone: it exits UNKNOWN when the Note3 body-app stream is sile
 ages to UNKNOWN instead of masking the silence (the case that went unnoticed for 47.6 days, last
 receipt 2026-10-14T06:13:52Z). The `note3-body-app` duty remains the RED alarm; the adb sampler and
 the body app are two different paths; a fresh raw light sample from one never answers for the other.
-Each room box also carries a camera-coverage line, `seen N of M frames (P%) over the last <span>`:
+Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
 duty cadence is the unit, not wall time), with the span named from the rows' own oldest-to-newest
 timestamps. A fresh frame at noon therefore cannot hide a bedroom camera that was dark most of the
 previous night (the bedroom Mac sleeps at night): the box still reads, for example, `seen 199 of 230
-frames (87%) over the last 17 h`. The span is the rows' own, so a truncated history never claims a
+(87%) over 17 h`. The span is the rows' own, so a truncated history never claims a
 full day it does not cover, and the line is absent when no retained row falls inside the window. It
 appears in both the fresh and the failure box, above the `presence: UNKNOWN (not validated)` line.
+The unseen share is split by kind, so a night-dark camera and a blind or broken one do not read
+alike: `unseen N (K dark, M blind, J unavailable)` when kinds mix, or `unseen N all too dark`
+when every unseen row is a near-black `ok` row. Only those `ok` rows count as dark; a `blind`
+row is named `blind`, never folded into dark, so a midday blind run cannot hide behind a
+night-darkness reading. At a narrow pane the line wraps on `;` first, then inside the unseen
+clause on `, `, instead of truncating away its duration and kind split.
 
 When the bedroom camera row is `UNKNOWN` because its Mac is unreachable, the camera line also
 gives the age of the current outage streak and the latest raw reason. It separately gives the
