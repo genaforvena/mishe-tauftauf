@@ -2501,7 +2501,7 @@ def test_dm_disposition_age_replied_outcome_and_open(tmp_path):
     assert result["sample"] == ("dms=4 reply_edge=1 seq_credit=0 credit_only=0 "
                                 "wall_only=1 dispositioned=2 open=2 stall=2 "
                                 "p50=18m p90=28m broadcast_excluded=0 "
-                                "nonmind_excluded=0 oldest_open=health:5h25m")
+                                "nonmind_excluded=0 sensor_excluded=0 oldest_open=health:5h25m")
 
 
 def test_dm_disposition_age_reply_to_third_party_does_not_disposition(tmp_path):
@@ -2631,7 +2631,7 @@ def test_dm_disposition_age_empty_window(tmp_path):
     assert result["open"] == 0
     assert result["sample"] == ("dms=0 reply_edge=0 seq_credit=0 credit_only=0 "
                                 "wall_only=0 dispositioned=0 open=0 stall=0 "
-                                "broadcast_excluded=0 nonmind_excluded=0")
+                                "broadcast_excluded=0 nonmind_excluded=0 sensor_excluded=0")
 
 def test_dm_disposition_age_uses_earliest_outcome(tmp_path):
     home = tmp_path / "site"
@@ -2789,6 +2789,36 @@ def test_dm_disposition_age_counts_a_site_declared_seat(tmp_path):
     assert result["stall"] == 1
     assert result["nonmind_excluded"] == 1
     assert result["oldest_open"] == "researcher:5h30m"
+
+def test_dm_disposition_age_excludes_sensor_senders(tmp_path):
+    """A sensor watcher can never reply, so its DMs cannot stall the gate.
+
+    Live 2026-12-14: 16 ``sensor/pub-devto`` DMs to pub held gate-latency at
+    stall=21 while only ~6 mind DMs were open (discover #313663). The watcher
+    never sends a DM back and records no wall outcome, so at most one of its
+    DMs per target wake could ever earn wall credit. Excluded as
+    ``sensor_excluded`` — visible, out of stall — while a mind DM to the same
+    target still counts.
+    """
+    home = tmp_path / "site"
+    from mishe_tauftauf import roles as _roles; _roles.install_defaults(home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "records").mkdir(parents=True, exist_ok=True)
+    entries = [
+        (1, "2026-10-06T12:00:00Z", "sensor/pub-devto", "[dm] to=genome\n# digest a\n"),
+        (2, "2026-10-06T12:10:00Z", "sensor/pub-devto", "[dm] to=genome\n# digest b\n"),
+        (3, "2026-10-06T12:30:00Z", "health", "[dm] to=genome\n# hi genome\n"),
+    ]
+    (home / "chat.log").write_bytes(
+        b"".join(_tape_entry(seq, ts, src, body) for seq, ts, src, body in entries))
+    result = discovery._coord_dm_disposition_age(home, now=_dm_now())
+    assert result["state"] == "verified"
+    assert result["dms"] == 1
+    assert result["open"] == 1
+    assert result["stall"] == 1
+    assert result["sensor_excluded"] == 2
+    assert result["oldest_open"] == "genome:5h30m"
+    assert "sensor_excluded=2" in result["sample"]
 
 
 def _settle_tape(home: Path, settlements: list[tuple[str, str, str]]) -> None:

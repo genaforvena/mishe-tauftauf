@@ -4954,6 +4954,13 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     they can never reply or record a wall outcome, so their DMs would
     permanently inflate stall/open without naming a real resolver wait.
     The excluded count is reported as ``broadcast_excluded`` for visibility.
+    Sensor senders (``sensor/*``, e.g. ``sensor/pub-devto``) are the mirror
+    case keyed on the sender: a watcher appends DMs but never sends one back
+    and records no wall outcome, so its DMs can never earn reply credit and
+    at most one per target wake can earn wall credit, holding stall above
+    zero for the whole window. They are excluded the same way and reported
+    as ``sensor_excluded``; the stream's need is carried by its own producer
+    signal, not by a reply edge that cannot exist (discover #313663).
     Targets with no charter at this site — a watcher or feed shell such as
     ``ci``, ``operator-view``, ``session-watch`` or ``silence-watch`` — are
     excluded the same way and reported as ``nonmind_excluded``: they have no
@@ -5019,7 +5026,9 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
     broadcast_excluded = sum(1 for dm in all_dms
                              if dm[0] >= window_start and dm[2] in PSEUDO_TARGETS)
     nonmind_excluded = sum(1 for dm in scoped if dm[2] not in seated)
-    dms = [dm for dm in scoped if dm[2] in seated]
+    mind_dms = [dm for dm in scoped if dm[2] in seated]
+    sensor_excluded = sum(1 for dm in mind_dms if dm[1].startswith("sensor/"))
+    dms = [dm for dm in mind_dms if not dm[1].startswith("sensor/")]
     pair_dms: dict[tuple[str, str], list[datetime]] = {}
     for ts, source, target, _seq in all_dms:
         pair_dms.setdefault((source, target), []).append(ts)
@@ -5030,12 +5039,14 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                 "sample": (f"dms=0 reply_edge=0 seq_credit=0 credit_only=0 "
                            f"wall_only=0 dispositioned=0 open=0 stall=0 "
                            f"broadcast_excluded={broadcast_excluded} "
-                           f"nonmind_excluded={nonmind_excluded}"),
+                           f"nonmind_excluded={nonmind_excluded} "
+                           f"sensor_excluded={sensor_excluded}"),
                 "kind": "read", "dms": 0, "reply_edge": 0, "seq_credit": 0,
                 "credit_only": 0, "wall_only": 0, "wall_cited": 0,
                 "dispositioned": 0, "open": 0,
                 "stall": 0, "broadcast_excluded": broadcast_excluded,
-                "nonmind_excluded": nonmind_excluded}
+                "nonmind_excluded": nonmind_excluded,
+                "sensor_excluded": sensor_excluded}
     outcomes: list[tuple[datetime, str]] = []
     for sha, ots in ref_time.items():
         # A record first cited before the window cannot disposition any DM in it:
@@ -5156,7 +5167,8 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
               f"dispositioned={dispositioned} open={open_count} stall={stall_n} "
               f"p50={p50:.0f}m p90={p90:.0f}m "
               f"broadcast_excluded={broadcast_excluded} "
-              f"nonmind_excluded={nonmind_excluded}")
+              f"nonmind_excluded={nonmind_excluded} "
+              f"sensor_excluded={sensor_excluded}")
     if oldest:
         sample += f" oldest_open={oldest}"
     return {"id": "sense.coord.dm-disposition-age", "state": "verified",
@@ -5167,7 +5179,8 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
             "dispositioned": dispositioned, "open": open_count, "stall": stall_n,
             "p50_minutes": round(p50), "p90_minutes": round(p90),
             "oldest_open": oldest, "broadcast_excluded": broadcast_excluded,
-            "nonmind_excluded": nonmind_excluded}
+            "nonmind_excluded": nonmind_excluded,
+            "sensor_excluded": sensor_excluded}
 
 
 
