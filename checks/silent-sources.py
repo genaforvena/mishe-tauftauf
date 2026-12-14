@@ -220,7 +220,7 @@ def _resolver_never_woken(home: Path, repo: Path):
 
 def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None = None,
         unit_dir: Path | None = None) -> tuple[int, dict]:
-    repo = repo or Path(__file__).resolve().parent.parent
+    repo = repo or Path(os.environ.get("MISHE_REPO") or Path(__file__).resolve().parent.parent)
     home = Path(home)
     sigdir = sigdir or home / "signals"
     unit_dir = unit_dir or Path.home() / ".config" / "systemd" / "user"
