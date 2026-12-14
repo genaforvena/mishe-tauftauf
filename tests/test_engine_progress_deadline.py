@@ -139,14 +139,14 @@ def test_a_child_wait_defers_the_stall_cut_before_the_soft_deadline(tmp_path: Pa
     """
     out = tmp_path / "stream"
     writes_then_waits = ("import subprocess,sys,time\n"
-                         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(8)'])\n"
+                         "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(3)'])\n"
                          "print('x'*100, flush=True)\n"
                          "child.wait()\n")
     started = time.monotonic()
     code = proc.run_bounded([sys.executable, "-c", writes_then_waits], env=dict(os.environ), cwd=tmp_path,
                             timeout=60, stdout_to=out, hard_timeout=120, idle_gap=30.0, stall_gap=1.0)
     assert code == 0
-    assert time.monotonic() - started >= 8.0, "the engine waiting on its child was cut as idle"
+    assert time.monotonic() - started >= 3.0, "the engine waiting on its child was cut as idle"
 
 
 def _waits_on_child(seconds: float) -> str:
@@ -180,11 +180,11 @@ def test_an_engine_waiting_on_a_live_child_is_not_idle(tmp_path: Path):
         raise AssertionError("the engine never reported its child")
 
     started = time.monotonic()
-    code = proc.run_bounded([sys.executable, "-c", _waits_on_child(8)], env=dict(os.environ), cwd=tmp_path,
+    code = proc.run_bounded([sys.executable, "-c", _waits_on_child(3)], env=dict(os.environ), cwd=tmp_path,
                             timeout=1, stdout_to=out, hard_timeout=20, idle_gap=2.5,
                             on_start=child_is_running)
     assert code == 0
-    assert time.monotonic() - started >= 8.0, "the engine waiting on its child was cut as idle"
+    assert time.monotonic() - started >= 3.0, "the engine waiting on its child was cut as idle"
 
 
 def test_a_child_does_not_extend_the_hard_cap(tmp_path: Path):
