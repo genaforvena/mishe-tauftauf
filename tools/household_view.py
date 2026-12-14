@@ -1715,7 +1715,13 @@ def room_box(name, cam, width):
             age = _age_text(streak)
             duration = ("≥ " + age) if lower_bound else ("for " + age)
             lines.append("UNKNOWN: unreachable " + duration)
-            lines.append("  last reason: " + reason[:width - 16])
+            # Wrap, never truncate (live 2026-12-14 23:13Z: at half-pane width 46
+            # the reason cut at 'upload:' — host and the scp tail from 28daff2
+            # never reached the pane). wrap_text keeps words whole; a token
+            # longer than the box stays whole on its own line and box() cuts it.
+            _reason_lines = wrap_text("  last reason: " + reason, max(10, width - 8))
+            for _i, _rl in enumerate(_reason_lines):
+                lines.append(_rl if _i == 0 else "    " + _rl)
             last_ok_age = _last_ok_age(cam, time.time())
             if last_ok_age is not None:
                 lines.append("  last usable frame %s ago" % _age_text(last_ok_age))

@@ -49,6 +49,25 @@ def test_room_box_discloses_how_long_the_mac_has_been_unreachable(monkeypatch):
     assert any("last reason: scp: Connection closed" in l for l in lines), lines
 
 
+def test_room_box_wraps_long_camera_reason_at_narrow_pane_width(monkeypatch):
+    now = 1_800_000_000.0
+    monkeypatch.setattr(hv.time, "time", lambda: now)
+    reason = ("DeviceUnreachable: upload: scp exited 255 to "
+              "ilya@192.168.8.214: Connection refused")
+    cam = {"rows": [{"room": "bedroom", "status": "unavailable",
+                     "reason_code": "mac_unreachable", "reason": reason,
+                     "captured_at_epoch_s": now - 60}],
+           "reading": {"status": "unavailable", "reason_code": "mac_unreachable",
+                       "reason": reason, "captured_at_epoch_s": now - 60},
+           "dist": []}
+
+    rendered = hv.room_box("bedroom (mac)", cam, 46)
+
+    assert any("ilya@192.168.8.214" in line for line in rendered), rendered
+    assert any("Connection refused" in line for line in rendered), rendered
+    assert all(len(line) <= 46 for line in rendered), rendered
+
+
 def test_room_box_discloses_age_of_last_usable_frame_during_unreachable_streak(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv.time, "time", lambda: now)
