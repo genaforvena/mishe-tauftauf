@@ -495,7 +495,19 @@ def test_camera_attempt_line_blind_names_last_non_dark_usable(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     assert mt.camera_attempt_line(str(tmp_path), now) == (
-        "latest bedroom camera attempt 60 s ago: frame marked blind for 10 min; last usable image 90 min ago")
+        "latest bedroom camera attempt 60 s ago: camera marked blind after near-black, flat frames "
+        "for 10 min; last usable image 90 min ago")
+
+
+def test_camera_attempt_line_blind_without_dark_flat_evidence_stays_generic(tmp_path):
+    import json
+    now = datetime.datetime(2026, 12, 5, 7, 44, tzinfo=UTC)
+    log = tmp_path / "spatial/work/household/signatures.jsonl"
+    log.parent.mkdir(parents=True)
+    row = {"room": "bedroom", "status": "blind", "captured_at_epoch_s": now.timestamp() - 60}
+    log.write_text(json.dumps(row) + "\n")
+    assert mt.camera_attempt_line(str(tmp_path), now) == (
+        "latest bedroom camera attempt 60 s ago: frame marked blind; last usable image >60 s ago")
 
 
 def test_camera_attempt_line_dark_ok_frame_is_not_an_image_captured(tmp_path):
@@ -565,7 +577,7 @@ def test_camera_attempt_line_blind_run_stops_at_gap_and_at_usable_row(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = mt.camera_attempt_line(str(tmp_path), now)
-    assert "frame marked blind for 60 s" in line, line
+    assert "camera marked blind after near-black, flat frames for 60 s" in line, line
     assert "for 2 h" not in line
 
 
@@ -599,7 +611,7 @@ def test_camera_attempt_line_blind_tail_truncation_reads_as_lower_bound(tmp_path
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = mt.camera_attempt_line(str(tmp_path), now)
-    assert line == ("latest bedroom camera attempt 60 s ago: frame marked blind "
+    assert line == ("latest bedroom camera attempt 60 s ago: camera marked blind after near-black, flat frames "
                     "for >60 min; last usable image >60 min ago"), line
 
 
@@ -648,7 +660,7 @@ def test_camera_attempt_line_dark_run_includes_near_black_unflagged(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = mt.camera_attempt_line(str(tmp_path), now)
-    assert "frame marked blind for 60 min" in line, line
+    assert "camera marked blind after near-black, flat frames for 60 min" in line, line
     assert "last usable image 90 min ago" in line, line
 
 
@@ -725,7 +737,7 @@ def test_camera_attempt_line_blind_gap_break_is_not_truncated(tmp_path):
     ]
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = mt.camera_attempt_line(str(tmp_path), now)
-    assert "frame marked blind for 60 s" in line, line
+    assert "camera marked blind after near-black, flat frames for 60 s" in line, line
     assert "for >" not in line, line
     assert "last usable image >2 h ago" in line, line
 

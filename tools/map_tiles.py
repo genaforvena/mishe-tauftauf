@@ -937,7 +937,10 @@ def camera_attempt_line(site, now):
             text += " for %s%s" % (">" if run_truncated else "", _age_text(run_age))
         return text + _last_usable_clause(lines, row_idx, now)
     if status == "blind":
-        text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
+        if row.get("dark_flat") is True:
+            text = "latest bedroom camera attempt %s ago: camera marked blind after near-black, flat frames" % age_text
+        else:
+            text = "latest bedroom camera attempt %s ago: frame marked blind" % age_text
         run_age, run_truncated = _blind_run_age(lines, (row_idx + 1) if row_idx is not None else len(lines), now)
         if run_age is not None:
             text += " for %s%s" % (">" if run_truncated else "", _age_text(run_age))
