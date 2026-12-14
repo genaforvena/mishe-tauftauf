@@ -184,9 +184,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # change, which is a criteria-text question, not a threshold one.
     offer_sides: dict[str, dict[str, list[int]]] = {}
     offer_probabilities: dict[str, list[float]] = {}
-    # [paired, agree, unpaired]: an unpaired count keeps "no row yet" apart from
-    # "rows waiting for a mind", so "0 of 0" cannot read as measured agreement.
-    text_sides: dict[str, list[int]] = {"old": [0, 0, 0], "new": [0, 0, 0]}
+    # [paired, agree, unpaired, at the gate]: an unpaired count keeps "no row yet"
+    # apart from "rows waiting for a mind", so "0 of 0" cannot read as measured
+    # agreement, and the gate count is the sample a threshold change waits on.
+    text_sides: dict[str, list[int]] = {"old": [0, 0, 0, 0], "new": [0, 0, 0, 0]}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -217,6 +218,11 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             known = isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
             if known:
                 bands.append((float(confidence), hit))
+                # A row at or above the gate is the only kind that can calibrate it:
+                # no row under the current text has reached it, so the per-era count
+                # is what a threshold change waits on, not the pooled band.
+                if float(confidence) >= GATE_CUT:
+                    side[3] += 1
                 # Row-aligned with ``bands`` for the constant-answer baseline.
                 band_finals.append(final_label)
             # The gate reads ``confidence``, but the calibration question is about the
@@ -283,8 +289,9 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
         old, new = text_sides["old"], text_sides["new"]
-        detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree ({old[2]} unpaired), "
-                   f"2026-12-12 text {new[1]} of {new[0]} agree ({new[2]} unpaired)")
+        detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree ({old[2]} unpaired, "
+                   f"{old[3]} at the {GATE_CUT:g} gate), 2026-12-12 text {new[1]} of {new[0]} agree "
+                   f"({new[2]} unpaired, {new[3]} at the {GATE_CUT:g} gate)")
         # Raw agreement hides which offers minds accept: the same total can be one
         # reliable label and one that minds override. Each offer is reported with
         # its paired count so a weak criteria text is visible, not averaged away,

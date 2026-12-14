@@ -183,7 +183,7 @@ def test_paired_rows_are_split_by_the_criteria_text_that_offered_them(tmp_path):
             _escalation(at=check.CRITERIA_CHANGE, final_label="ordinary")]
     code, detail = check.evaluate(_home(tmp_path, *rows))
     assert code == 0
-    assert "paired by offer text: old 1 of 1 agree (0 unpaired), 2026-12-12 text 0 of 1 agree (0 unpaired)" in detail
+    assert "paired by offer text: old 1 of 1 agree (0 unpaired, 0 at the 0.7 gate), 2026-12-12 text 0 of 1 agree (0 unpaired, 0 at the 0.7 gate)" in detail
 
 
 def test_split_line_counts_unpaired_rows_so_zero_of_zero_is_not_agreement(tmp_path):
@@ -194,7 +194,22 @@ def test_split_line_counts_unpaired_rows_so_zero_of_zero_is_not_agreement(tmp_pa
             _escalation(at=check.CRITERIA_CHANGE + 2)]
     code, detail = check.evaluate(_home(tmp_path, *rows))
     assert code == 0
-    assert "2026-12-12 text 0 of 1 agree (2 unpaired)" in detail
+    assert "2026-12-12 text 0 of 1 agree (2 unpaired, 0 at the 0.7 gate)" in detail
+
+
+def test_split_line_counts_the_rows_at_or_above_the_gate(tmp_path):
+    # The gate can only be calibrated by rows at or above it. Under the current text
+    # none have been, so the per-era count must be reported rather than inferred from
+    # the pooled band: a 0.7 row agrees and a 0.69 row misses on the old text, and
+    # both miss on the new one, so the new era's agree count hides its gate row.
+    rows = [_escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.70, final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.69, final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE, confidence=0.70, final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE, confidence=0.69, final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "old 1 of 2 agree (0 unpaired, 1 at the 0.7 gate)" in detail
+    assert "2026-12-12 text 0 of 2 agree (0 unpaired, 1 at the 0.7 gate)" in detail
 
 
 def test_bands_split_agreements_at_the_cut_with_the_exact_null():
