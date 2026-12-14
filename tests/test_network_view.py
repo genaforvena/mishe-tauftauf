@@ -2842,6 +2842,26 @@ def test_shortened_stale_row_keeps_the_stale_verdict_at_80_columns():
     assert "STALE" not in view._value_first(fresh, 80)
 
 
+def test_shortened_rows_keep_every_verdict_not_only_stale():
+    # The same cut decides WEAK SIGNAL and COLLAPSE: at 80 columns the Wi-Fi
+    # row kept its client counts and lost WEAK SIGNAL, so a house with a weak
+    # client read healthy, and the tunnel row lost COLLAPSE. Each verdict is
+    # kept (once) when the pane can hold it, and never invented when the row
+    # does not carry it.
+    weak = ("  WI-FI         7 clients (2.4 GHz 5; 5 GHz 2), weak devices: "
+            "iMac-Rozalia -81 dBm on 2.4 GHz  WEAK SIGNAL; read 0 s ago")
+    collapse = ("  TUNNEL TRANSFER  tunnel 1.2 Mbps vs direct 12.4 Mbps (10x slower)"
+                " COLLAPSE   (read-only; 1 MB each way)")
+    for row, word in ((weak, "WEAK SIGNAL"), (collapse, "COLLAPSE")):
+        for shortener in (view._value_first, view._one_row):
+            short = shortener(row, 80)
+            assert len(short) <= 80, short
+            assert short.count(word) == 1, (word, short)
+            assert short.count("read 0 s ago") <= 1, short
+        calm = row.replace(word, "")
+        assert word not in view._value_first(calm, 80), calm
+
+
 def test_value_first_keeps_a_whole_numbered_clause_and_drops_a_long_run():
     # A clause carrying a number is kept whole before a long sparkline: the
     # clause cut mid-way would drop the number it exists to show.

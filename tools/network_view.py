@@ -3813,21 +3813,50 @@ def _age_phrase(clause):
     return phrase[start + 1:].strip()
 
 
-def _stale_tail(row, max_cols, used, already=""):
-    """The row's trailing STALE marker, when the shortened row has room for it.
+VERDICT_MARKERS = ("WEAK SIGNAL", "COLLAPSE", "STALE")  # whole markers, longest first
 
-    STALE is a verdict (`read 1200 s ago  STALE`), not an age clause, so the
-    shorteners' age tail never carried it: at 80 columns the last-probe header
-    replayed as `... last 40 probes …` with the marker gone, and a dead
-    producer's last numbers read calm -- exactly what probe_age_line's own
-    docstring says it must not do. A marker the kept tail already ends with is
-    not repeated, and one is added only when the pane can hold it beside the
-    rest (a 40-column pane keeps neither), never silently at a normal width.
+
+def _verdict_word(row):
+    """The row's verdict marker as a standalone word, or "".
+
+    A marker inside a longer word ("(STALE: ...") is that clause's prose, not
+    the row's verdict, so only a marker with a word boundary on both sides
+    counts.
     """
-    at = row.rfind("STALE")
-    if at < 0 or row[at + 5:].strip() or already.endswith("STALE"):
+    for word in VERDICT_MARKERS:
+        at = row.rfind(word)
+        while at >= 0:
+            before = at == 0 or row[at - 1] == " "
+            end = at + len(word)
+            after = end == len(row) or row[end] in " ;,.)"
+            if before and after:
+                return word
+            at = row.rfind(word, 0, at)
+    return ""
+
+
+def _verdict_tail(row, max_cols, used, already=""):
+    """The row's verdict marker, appended when the shortened row has room for it.
+
+    A verdict (`read 1200 s ago  STALE`, `... 5 GHz  WEAK SIGNAL`,
+    `... 10x slower) COLLAPSE`) is not an age clause, so the shorteners' age
+    tail never carried it: at 80 columns the last-probe header replayed as
+    `... last 40 probes …` with STALE gone, and a dead producer's last numbers
+    read calm -- exactly what probe_age_line's own docstring says it must not
+    do. The same cut dropped WEAK SIGNAL from the Wi-Fi row (its marker rides
+    before the read age: `...  WEAK SIGNAL; read 0 s ago`) and COLLAPSE from
+    the tunnel transfer row, so this covers every marker in VERDICT_MARKERS,
+    wherever it sits: the marker is what a reader needs, and the clause around
+    it is detail the cut may spend.
+
+    A marker the kept text already ends with is not repeated, and one is added
+    only when the pane can hold it beside the rest (a 40-column pane keeps
+    neither), never silently at a normal width.
+    """
+    word = _verdict_word(row)
+    if not word or already.endswith(word):
         return ""
-    marker = "  STALE"
+    marker = "  " + word
     return marker if used + len(marker) <= max_cols else ""
 
 
@@ -3858,19 +3887,21 @@ def _value_first(row, max_cols):
     # A long age clause is trimmed to its age phrase rather than dropped: at
     # 80 columns SPEED lost "measured 6.1 h ago" whole, and UPLINK's nested
     # "(since router boot; read 112 s ago)" is not a clause of its own.
-    # The row's STALE verdict rides the age clause ("read 1200 s ago  STALE")
-    # but is not part of the age: it is carried by _stale_tail below, once.
+    # The row's verdict marker rides the age clause ("read 1200 s ago  STALE")
+    # but is not part of the age: _verdict_tail carries it, once.
     age_at = next((i for i in range(len(clauses) - 1, -1, -1)
                    if " ago" in clauses[i] or clauses[i].endswith(" old")), None)
     if age_at is not None:
-        clauses[age_at] = clauses[age_at].replace("STALE", "").rstrip()
+        for word in VERDICT_MARKERS:
+            clauses[age_at] = clauses[age_at].replace(word, "")
+        clauses[age_at] = clauses[age_at].rstrip()
     age = _age_phrase(clauses[age_at]) if age_at is not None else ""
-    rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
     marker = " …"
     tail = f"; {age}" if age else ""
-    # STALE is a verdict the shortened row must keep when the pane can hold
-    # it, so its width is reserved before the value and clauses are placed.
-    stale = _stale_tail(row, max_cols, len(marker) + len(tail))
+    rest = [c for i, c in enumerate(clauses) if c and not (i == age_at and age)]
+    # A verdict marker is kept when the pane can hold it, so its width is
+    # reserved before the value and clauses are placed.
+    stale = _verdict_tail(row, max_cols, len(marker) + len(tail))
     budget = max_cols - len(marker) - len(tail) - len(stale)
     # The label and the first value+unit are the reading itself. The head keeps
     # its exact spacing (the rows are aligned columns), so it is taken verbatim
@@ -3985,7 +4016,7 @@ def _one_row(row, max_cols):
             tail, tail_at = " …" + row[b:].rstrip(), b
             break
     marker = tail or " …"
-    stale = _stale_tail(row, max_cols, len(marker), marker)
+    stale = _verdict_tail(row, max_cols, len(marker), marker)
     budget = max_cols - len(marker) - len(stale)
     cut_at = -1
     for b in bounds:
