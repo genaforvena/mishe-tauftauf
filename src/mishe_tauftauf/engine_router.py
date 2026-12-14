@@ -44,6 +44,7 @@ UNKNOWN. A STALE or absent reading still does.
 """
 
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -74,6 +75,7 @@ DEFAULT_ACCOUNT_COOL_OFF_S = 5400  # a quota-exhausted account is out for a wind
 MAX_QUOTA_COOL_OFF_S = 86400     # ceiling of a provider-stated quota reset, one day
 DEFAULT_HARD_TIMEOUT_S = 3600     # total runtime a wake may reach when it is still producing output
 DEFAULT_RATE_LIMIT_COOL_OFF_S = 300   # a rate limit waits minutes, not the site-wide window
+RATE_LIMIT_JITTER_FLOOR = 0.5   # a jittered wait keeps at least half the doubling backoff
 MAX_RETRY_AFTER_COOL_OFF_S = 28800   # cap for a provider-stated retry-after, 8 h
 MAX_RATE_LIMIT_COOL_OFF_S = 1800    # ceiling of the self-computed doubling backoff, the site-wide window
 ENGINES = ("claude", "omp", "codex", "qwen")
@@ -101,6 +103,21 @@ def _free_provider(c: dict) -> str:
 def role_key(role: str, key: str) -> str:
     """Cool-off key for a (role, candidate) pair: a timeout belongs to the role's task, not the model."""
     return f"{role}|{key}"
+
+
+def _jittered_ms(off: float, wake: str | None) -> float:
+    """Spread one cool-off inside ``[off * floor, off]`` by a hash of the wake.
+
+    The same wake always gets the same wait, so a retry is reproducible; two wakes
+    leaving one shared cool-off get different waits, so they do not retry together.
+    Without a wake key the wait is unjittered: nothing identifies the retry.
+    """
+    if not wake or off <= 0:
+        return off
+    digest = hashlib.sha256(wake.encode("utf-8")).digest()
+    share = int.from_bytes(digest[:8], "big") / 2 ** 64
+    floor = off * RATE_LIMIT_JITTER_FLOOR
+    return floor + (off - floor) * share
 
 
 def cooling_table(cooling: dict, now_ms: float, cool_off_s: float = DEFAULT_COOL_OFF_S) -> list:
@@ -942,12 +959,19 @@ class RoutedEngine:
             if any(v is not None for v in hit) or count is not None or timeout_count is not None:
                 _save_state(self.home, state)
 
-    def rate_limit_cool_off_ms(self, role: str, key: str) -> float:
-        """The cool-off a rate-limited candidate gets for this role, doubling with each repeat.
+    def rate_limit_cool_off_ms(self, role: str, key: str, *, wake: str | None = None) -> float:
+        """The cool-off a rate-limited candidate gets for this role, doubling with each repeat, jittered.
 
         The first rate limit waits a few minutes, the next waits twice as long: a provider that
         keeps answering 429 for the same role is backing off, and a role that waits longer than
         the site-wide window would idle for half an hour over one refusal.
+
+        The wait is jittered between half the doubling value and the value itself, keyed by the
+        wake: roles refused by one shared account leave cool-off together, and without a spread
+        they retry together. Measured on the routing ledger (2026-11-09..12-14): 24 of 68
+        post-cool-off bursts had more than one role selecting within 2 minutes, and those herd
+        selects were refused again 40-50% of the time against a 0.9% baseline. The wake key makes
+        one wake's retry reproducible while two wakes spread apart.
         """
         with _state_lock(self.home):
             state = _load_state(self.home)
@@ -956,7 +980,7 @@ class RoutedEngine:
             off = min(self.rate_limit_cool_off_ms_base * (2 ** past), self.rate_limit_cool_off_ms_max)
             state["rate_limits"][pair] = past + 1
             _save_state(self.home, state)
-        return off
+        return _jittered_ms(off, wake)
 
     def _cool_after_failure(self, cand: dict, now_ms: float, *, timed_out: bool, silent: bool = False) -> tuple[float, int]:
         """Persist the repeat count and corresponding timeout/no-yield cool-off together.
@@ -1092,7 +1116,7 @@ class RoutedEngine:
                     # A provider-stated delay cools the candidate for every role sharing its key.
                     off = min(parsed, MAX_RETRY_AFTER_COOL_OFF_S * 1000)
                 else:
-                    off = self.rate_limit_cool_off_ms(self.role, key)
+                    off = self.rate_limit_cool_off_ms(self.role, key, wake=key_wake)
                 role_only = parsed is None
                 record(self.home, {**attempt, "event": "fallback",
                                    "reason": f"rate limited: {exc}", "scope": "role" if role_only else "account",

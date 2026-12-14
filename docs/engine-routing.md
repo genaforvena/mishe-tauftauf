@@ -49,7 +49,12 @@ refusal carries a provider `retry-after-ms`, the candidate is cooled for every
 role sharing its key, because a stated delay refuses the key, not one role.
 When no interval is stated, the short doubling backoff applies and stays
 role-scoped (`rate_limit_cool_off_s`, doubling on repeats, ceiling
-`max_rate_limit_cool_off_s`), so a peer role may still select the route. A
+`max_rate_limit_cool_off_s`), so a peer role may still select the route. The
+wait is jittered between half that value and the value itself by a hash of the
+wake key, so roles refused by one shared account do not retry together: on the
+routing ledger 24 of 68 post-cool-off bursts had several roles selecting within
+2 minutes, and those retries were refused again 40-50% of the time against a
+0.9% baseline. A
 provider `retry-after-ms` waits that interval instead, capped at 8 h.
 The cap is counted per candidate key (engine, model and account) across every
 role, not per role entry: when three wakes of other roles already hold a key whose

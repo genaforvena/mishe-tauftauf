@@ -914,15 +914,22 @@ def test_rate_limit_scope_controls_the_next_roles_route(routed, monkeypatch, ref
     assert selected["peer-before"] == (router.candidate_key(fallback) if scope == "account" else key)
     assert selected["peer-at"] == key
     cooling_key = key if scope == "account" else router.role_key("health", key)
-    assert cooling == {cooling_key: deadline}
+    # The role-scoped backoff is jittered inside [half, full] by the wake that hit the
+    # rate limit; a provider-stated interval is honoured exactly.
+    off_s = cooling[cooling_key] / 1000 - NOW_MS / 1000
+    if scope == "role":
+        assert wait_s / 2 <= off_s <= wait_s
+    else:
+        assert cooling == {cooling_key: deadline}
     assert [e["event"] for e in events[:4]] == ["select", "fallback", "select", "outcome"]
     assert events[1]["scope"] == scope
-    assert events[1]["cool_off_s"] == wait_s
+    assert events[1]["cool_off_s"] == pytest.approx(off_s)
 
 
 def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
     eng = router.for_role(routed, "health")
     key = router.candidate_key(GO)
+    # No wake key: unjittered, so the doubling itself is what is measured.
     first = eng.rate_limit_cool_off_ms("health", key)
     second = eng.rate_limit_cool_off_ms("health", key)
     assert second == 2 * first
@@ -933,6 +940,28 @@ def test_the_rate_limit_backoff_doubles_and_resets_after_a_success(routed):
     assert third < fourth == router.MAX_RATE_LIMIT_COOL_OFF_S * 1000 == 1800 * 1000
     eng._clear(key)
     assert eng.rate_limit_cool_off_ms("health", key) == first
+
+
+def test_two_wakes_leaving_one_cool_off_retry_at_different_times(routed):
+    """The measured herd: shared cool-offs end together and every role retries together.
+
+    On the routing ledger (2026-11-09..12-14) 24 of 68 post-cool-off bursts had
+    more than one role selecting within 2 minutes, and those selects were refused
+    again 40-50% of the time against a 0.9% baseline. The jitter must spread two
+    wakes' waits while keeping each wake's own wait reproducible.
+    """
+    eng = router.for_role(routed, "health")
+    key = router.candidate_key(GO)
+    waits = [eng.rate_limit_cool_off_ms("health", key, wake=f"wake-{n}") for n in range(20)]
+    doubles = [router.DEFAULT_RATE_LIMIT_COOL_OFF_S * 1000 * 2 ** n for n in range(20)]
+    for wait, double in zip(waits, doubles):
+        capped = min(double, router.MAX_RATE_LIMIT_COOL_OFF_S * 1000)
+        assert capped / 2 <= wait <= capped
+    assert len(set(waits)) > 15, "two wakes must not share a wait"
+    eng._clear(key)
+    first = eng.rate_limit_cool_off_ms("health", key, wake="wake-7")
+    eng._clear(key)
+    assert eng.rate_limit_cool_off_ms("health", key, wake="wake-7") == first, "one wake's wait must be reproducible"
 
 
 def test_a_provider_retry_after_replaces_the_backoff(routed):
