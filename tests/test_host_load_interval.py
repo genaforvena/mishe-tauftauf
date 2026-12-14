@@ -221,3 +221,32 @@ def test_a_low_availability_red_without_the_new_fields_stays_short():
     sample[10].update({"available_kb": int(8.6 * 1024 * 1024)})
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and line.endswith("8.6 GB"), line
+
+
+def test_a_memory_psi_red_names_the_dominant_cgroup():
+    # 2026-12-14 04:31Z: memory PSI peaked at 95.7 with 20.8 GB available, while the
+    # cgroup reads put most of the pressure on gk-plants.slice (97.7) and less on
+    # mishe-plants.slice (38.4). The RED line must name the largest, not the plant.
+    sample = rows(mem_avg10=20.0)
+    sample[10]["mem_avg10"] = 95.74
+    sample[10]["available_kb"] = int(20.8 * 1024 * 1024)
+    sample[10]["holders"] = ("gk-wake@oracle.service 1745 MB (26 pid); slices "
+                             "user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 95.28, "
+                             "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 26.92")
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "pressure in user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice (its share of psystem 95.28)" in line, line
+
+
+def test_a_memory_psi_red_without_holders_stays_short():
+    # Older rows carry no holder hint: add nothing rather than a guess.
+    code, line = interval.judge(rows(mem_avg10=20.0), 0, NOW)
+    assert code == interval.RED and line.endswith("pressure-only)"), line
+
+
+def test_an_io_psi_red_does_not_claim_a_cgroup():
+    # IO pressure is spread across concurrent wake I/O, not one cgroup's MemoryHigh,
+    # so only the memory line attributes.
+    sample = rows(io_avg10=20.0)
+    sample[10]["holders"] = "slices mishe-plants.slice 40.0"
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "pressure in" not in line, line

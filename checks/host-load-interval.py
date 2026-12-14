@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import time
@@ -130,6 +131,34 @@ def _memory_shape(row: dict) -> str:
         parts.append(f"swap used {swap / 1048576:.1f} GB")
     return f" ({', '.join(parts)})" if parts else ""
 
+
+def _dominant_cgroup(hint: str) -> str:
+    """`; pressure in <cgroup> (its share of psystem)` from a holder hint, or "".
+
+    A memory-PSI RED is usually a neighbour cgroup's reclaim under its own
+    MemoryHigh, not host exhaustion (the 2026-12-12 measurement in the docstring), and
+    the reader's next question is which cgroup. The tripwire's holder hint already
+    lists the slice PSI some avg10 readings it saw; name the largest. Prose only: the
+    verdict never depends on it, and an empty or unparseable hint adds nothing.
+    """
+    best_name, best_value = None, 0.0
+    for part in re.split(r"[;,]", hint):
+        part = part.strip()
+        if part.startswith("slices "):
+            part = part[len("slices "):]
+        fields = part.rsplit(" ", 1)
+        if len(fields) != 2 or "/" not in fields[0]:
+            continue  # only slice paths; a process's "N MB (M pid)" is not a PSI share
+        try:
+            value = float(fields[1])
+        except ValueError:
+            continue
+        if value > best_value:
+            best_name, best_value = fields[0], value
+    if best_name is None:
+        return ""
+    return f"; pressure in {best_name} (its share of psystem {best_value:g})"
+
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
         return UNKNOWN, "no retained samples"
@@ -170,7 +199,8 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         return RED, (f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}: memory PSI some "
                      f"avg10 median {median_mem:g} in {WINDOW_S} s (peak {peak['mem_avg10']} at "
                      f"{time.strftime('%H:%M:%SZ', time.gmtime(peak['at']))}, MemAvailable "
-                     f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only)")
+                     f"{peak.get('available_kb', 0) / 1048576:.1f} GB, pressure-only"
+                     f"{_dominant_cgroup(str(peak.get('holders') or ''))})")
     for label, key, hit in (("IO", "io_avg10", lambda row: row["io_avg10"] > MAX_IO_AVG10),
                             ("memory", "mem_avg10", lambda row: row["mem_avg10"] >= MAX_MEM_AVG10)):
         run, run_end = _longest_run(window, hit)
