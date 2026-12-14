@@ -28,13 +28,16 @@ NOVICE_CAND = {"engine": "omp", "model": "opencode-go/subq-savant-1.4-free", "ac
                "hard_timeout_s": 1500}
 OPERATOR_CAND = dict(NOVICE_CAND, hard_timeout_s=2100)
 KEY = "omp:opencode-go/subq-savant-1.4-free:-"
+LIVE_CAND = {"engine": "omp", "model": "opencode-go/live-free", "account": None,
+             "hard_timeout_s": 1500}
+LIVE_KEY = "omp:opencode-go/live-free:-"
 
-
-def _site(tmp_path, rows, deliveries=((FIX_DELIVERY_SHA, FIX_DELIVERED_AT),)):
+def _site(tmp_path, rows, deliveries=((FIX_DELIVERY_SHA, FIX_DELIVERED_AT),), retired=()):
     engine = tmp_path / "engine"
     engine.mkdir(parents=True)
     (engine / "routes.json").write_text(json.dumps(
-        {"hard_timeout_s": 4200, "roles": {"novice": [NOVICE_CAND], "operator": [OPERATOR_CAND]}}))
+        {"hard_timeout_s": 4200, "retired": list(retired),
+         "roles": {"novice": [NOVICE_CAND, LIVE_CAND], "operator": [OPERATOR_CAND]}}))
     (engine / "routing-ledger.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in rows))
     releases = tmp_path / "work" / "releases"
@@ -139,6 +142,33 @@ def test_older_mismatch_is_visible_behind_green_newest(tmp_path):
              "key": KEY, "ceiling_s": 1800.0}]
     code, line = check.evaluate(_site(tmp_path, rows), SOFT)
     assert code == 0 and "2 discriminating select(s) in era, 1 mismatched" in line
+
+def test_retired_old_formula_stamp_is_unknown_not_red(tmp_path):
+    """A retired candidate's pre-retirement stamp cannot judge running code: the router never
+    selects it again, so a stale sole row would RED forever. Retired-only era is UNKNOWN, named."""
+    code, line = check.evaluate(
+        _site(tmp_path, [_select("novice", AFTER, 1500.0)], retired=[NOVICE_CAND]), SOFT)
+    assert code == 3 and "retired" in line and KEY in line and "1 discriminating" in line
+
+
+def test_live_green_newest_behind_retired_mismatch(tmp_path):
+    """Newest live row judges GREEN; the retired mismatch counts as retired, not era mismatch."""
+    rows = [_select("novice", "2026-12-13T08:30:00Z", 1500.0),
+            {"at": "2026-12-13T08:31:00Z", "event": "select", "role": "novice",
+             "key": LIVE_KEY, "ceiling_s": 1800.0}]
+    code, line = check.evaluate(_site(tmp_path, rows, retired=[NOVICE_CAND]), SOFT)
+    assert code == 0 and "GREEN" in line and LIVE_KEY in line
+    assert "1 discriminating select(s) in era, 0 mismatched" in line
+    assert "1 retired-candidate select(s) in era, unjudged" in line
+
+
+def test_missing_retired_list_is_unknown(tmp_path):
+    home = _site(tmp_path, [_select("novice", AFTER, 1800.0)])
+    routes = json.loads((home / "engine" / "routes.json").read_text())
+    del routes["retired"]
+    (home / "engine" / "routes.json").write_text(json.dumps(routes))
+    code, line = check.evaluate(home, SOFT)
+    assert code == 3 and "retired list unreadable" in line
 
 
 def test_age_label_units():

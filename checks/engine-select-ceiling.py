@@ -29,8 +29,11 @@ routes, so a stale sole row or an older wrong stamp is visible rather than hidde
 newest verdict. No discriminating row in the era yet is UNKNOWN — the case has not occurred
 live, and that is not success; era selects whose candidate has since left ``routes.json``
 cannot be judged, so the UNKNOWN line counts them as unjudged rather than letting the line say
-the case never occurred. Unreadable routes, ledger, delivered records or repository is
-UNKNOWN, never GREEN.
+the case never occurred. A candidate in routes.json's ``retired`` list is never selected
+again, so an era select naming one judges only pre-retirement bytes — skipped from the newest
+verdict and the era mismatch count, but counted and named when it is the newest discriminating
+row, so a retired-only era reads UNKNOWN with the key, never GREEN. Unreadable routes, ledger,
+delivered records or repository is UNKNOWN, never GREEN.
 
 Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -210,6 +213,26 @@ def era_start(home: Path) -> float | None:
     return floor
 
 
+def retired_keys(routes) -> frozenset:
+    """Candidate keys in ``routes.json``'s ``retired`` list: the router never selects them.
+
+    Raises ValueError on a malformed retired list so the caller answers UNKNOWN rather than
+    silently treating a retired candidate as live (or vice versa), as route-burn does.
+    """
+    if not isinstance(routes, dict) or not isinstance(routes.get("retired"), list):
+        raise ValueError("routes has no retired list")
+    keys = set()
+    for cand in routes["retired"]:
+        if (not isinstance(cand, dict) or not isinstance(cand.get("engine"), str)
+                or not isinstance(cand.get("model"), str)):
+            raise ValueError(f"invalid retired candidate: {cand!r}")
+        account = cand.get("account")
+        if account is not None and not isinstance(account, str):
+            raise ValueError(f"invalid retired candidate: {cand!r}")
+        keys.add(f"{cand['engine']}:{cand['model']}:{account or '-'}")
+    return frozenset(keys)
+
+
 def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     """(exit code, line) for the newest discriminating select since the stamp fix delivered."""
     routes_path = home / ROUTES_RELATIVE
@@ -222,6 +245,10 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     horizon = routes.get("hard_timeout_s") if isinstance(routes, dict) else None
     if not isinstance(roles, dict) or not _num(horizon):
         return UNKNOWN, "engine-select-ceiling: routes carry no roles map or site horizon; UNKNOWN"
+    try:
+        retired = retired_keys(routes)
+    except ValueError as exc:
+        return UNKNOWN, f"engine-select-ceiling: routes retired list unreadable ({exc}); UNKNOWN"
     # The same candidate key carries a different cap per role (novice subq is 1500 s, every
     # other role's subq is 2100 s), so the cap must be read from the row's own role.
     by_role_key: dict[tuple[str, str], dict] = {}
@@ -240,6 +267,8 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         return UNKNOWN, f"engine-select-ceiling: ledger unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
     newest = None
     unjudged = 0
+    retired_newest = None
+    retired_total = 0
     era_total = 0
     era_mismatch = 0
     for line in reversed(lines):
@@ -259,6 +288,14 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         want, old = expected_stamp(cand, float(horizon), soft_s), old_stamp(cand, float(horizon))
         if want == old:
             continue  # non-discriminating: both formulas stamp the same value
+        if (row.get("key") or "") in retired:
+            # Pre-retirement bytes only: the router never selects a retired candidate again,
+            # so its stamp cannot judge the running code. Count it (and name the newest) so a
+            # retired-only era reads UNKNOWN below, never a silent "never occurred".
+            retired_total += 1
+            if retired_newest is None:
+                retired_newest = row
+            continue
         era_total += 1
         got = float(row["ceiling_s"])
         if got != want:
@@ -273,15 +310,23 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     if newest is None:
         tail = (f"; {unjudged} select(s) in the era name a candidate no longer in routes, unjudged"
                 if unjudged else "")
+        retired_tail = ""
+        if retired_total:
+            where = (f"{retired_newest.get('at')} role={retired_newest.get('role')} "
+                     f"key={retired_newest.get('key')}")
+            retired_tail = (f"; {retired_total} discriminating select(s) in era name a retired "
+                            f"candidate, unjudged (newest {where})")
         return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the stamp fix delivered "
                          f"{stamp} (no chosen candidate with a cap below the {soft_s:g}s soft deadline); "
-                         f"the live case has not occurred{tail}, UNKNOWN")
+                         f"the live case has not occurred{tail}{retired_tail}, UNKNOWN")
     row, cand, want, old, verdict = newest
     got = float(row["ceiling_s"])
     at = _parse_at(row.get("at"))
     age = f", {_age_label(time.time() - at)}" if at is not None else ""
-    era = f"; {era_total} discriminating select(s) in era, {era_mismatch} mismatched"
     where = f"{row.get('at')} role={row.get('role')} key={row.get('key')}{age}"
+    era = f"; {era_total} discriminating select(s) in era, {era_mismatch} mismatched"
+    if retired_total:
+        era += f", {retired_total} retired-candidate select(s) in era, unjudged"
     if got == want:
         return GREEN, (f"engine-select-ceiling: GREEN newest discriminating select {where} stamped "
                        f"{got:g}s as delivered ({cand.get('model')} cap {cand.get('hard_timeout_s')}s "

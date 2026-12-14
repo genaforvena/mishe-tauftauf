@@ -1493,7 +1493,7 @@
           "field-review"
         ]
       },
-      "covers": "the newest discriminating routing-ledger select since the stamp fix was first delivered (every later delivery checked to contain it; a rollback without it is UNKNOWN) stamps the cut the run can reach: a chosen candidate whose cap sits below the soft deadline (units.WAKE_TIMEOUT, e.g. novice's 1500 s routes under 1800 s) stamps the deadline under the delivered formula, not the raw cap; RED when the newest such stamp is the raw cap (running code is not the pinned code), UNKNOWN until the case occurs live or an input is unreadable, never GREEN by absence",
+      "covers": "the newest discriminating routing-ledger select since the stamp fix was first delivered (every later delivery checked to contain it; a rollback without it is UNKNOWN) stamps the cut the run can reach: a chosen candidate whose cap sits below the soft deadline (units.WAKE_TIMEOUT, e.g. novice's 1500 s routes under 1800 s) stamps the deadline under the delivered formula, not the raw cap; RED when the newest such stamp is the raw cap (running code is not the pinned code), UNKNOWN until the case occurs live or an input is unreadable, never GREEN by absence; a candidate in routes.json retired is never selected again, so its era selects are counted and named as unjudged, not judged or mismatched",
       "replaces": []
     },
     {
