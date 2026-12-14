@@ -128,7 +128,7 @@ correctness: follow-up tracks the commit's label, not the model's confidence,
 and the lowest scored model row is exactly 0.7. The threshold stays 0.7 until an
 outcome that measures a wrong decision exists.
 
-Under the 2026-12-12 criteria text the escalations have not reached the gate at all: of the 40 paired
+Under the 2026-12-12 criteria text the escalations have not reached the gate at all: of the 42 paired
 since the text change, none was offered at 0.7 confidence or above (the highest is 0.69), so a
 threshold change has no row in its own band to be judged on, and the split line reports that count
 per text era (`old … 1 at the 0.7 gate, 2026-12-12 text … 0 at the 0.7 gate`).
@@ -330,9 +330,9 @@ An offer seen under both texts now carries its own split beside the pooled count
 (`'dispatch-path' 20 of 28 agree … (old 12 of 14, 2026-12-12 text 8 of 14)`, 2026-12-14), printed only when
 both texts have a paired row for that offer. It matters because the pooled number can hide a change of reading: the
 `dispatch-path` offer kept 12 of 14 under the old text and 8 of 14 under the new one (exact Fisher two-sided
-p 0.21, so a direction, not a result), while `ordinary` stayed 53 of 55 and 18 of 20. A per-offer drop after a text change is a
+p 0.21, so a direction, not a result), while `ordinary` stayed 53 of 55 and 18 of 21. A per-offer drop after a text change is a
 criteria-text question, not a threshold one, so the two must not be read as one count. The other offers are too
-thin per era to read (`routine` old 3 of 13 against new 1 of 2; `delivery-path` old 1 of 10 against new 1 of 4).
+thin per era to read (`routine` old 3 of 13 against new 2 of 3; `delivery-path` old 1 of 10 against new 1 of 4).
 
 The p-value answers only "does the offer know which row is which". It does not say the offer beats a constant: on 2026-12-11,
 always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), more than the offer's 56 (0.75), because the minds'
