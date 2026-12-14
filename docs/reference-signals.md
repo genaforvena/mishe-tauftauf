@@ -63,9 +63,13 @@ The built-in signals are easy to misread from their names alone:
   passed the fix. The reading walks process cmdlines for `releases/<sha>/<path>` references
   to a sha other than the pin and compares each file's bytes with the pin's copy (the same
   content test the outer-pane check uses), so an unchanged promotion never reads as drift.
-  Processes naming the pin, `runtime/current` or no release are not residents of a release.
-  Any stale resident reads `drift`; an unreadable pin, release root, process table or
-  compared file reads UNKNOWN, never a clean count.
+  A resident whose cmdline names no release is read through its working directory instead:
+  a shell loop sitting in an old release and running `python tools/x.py` names the release
+  only there, and that gap read `verified` while a stale tmux view held changed bytes
+  (2026-12-14 17:59Z). Processes naming the pin, `runtime/current` or no release are not
+  residents of a release. Any stale resident reads `drift`; an unreadable pin, release root,
+  process table, cwd of a script-running process or compared file reads UNKNOWN, never a
+  clean count.
 
 These are *reading* signals: a check measures something and writes what it found. A signal can
 also carry a *state* someone sets, such as `budget`, or `failed-UNIT`, which a failed unit's

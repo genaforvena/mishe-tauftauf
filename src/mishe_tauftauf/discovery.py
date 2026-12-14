@@ -3498,11 +3498,13 @@ STALE_RESIDENT_LIMIT = 8
 """Resident rows retained in one stale-resident sample; the count stays exact."""
 
 
+
 def _runtime_stale_resident_code(
     home: Path,
     *,
     proc_root: Path = Path("/proc"),
     cmdlines: dict[int, str] | None = None,
+    cwds: dict[int, str | None] | None = None,
 ) -> dict[str, object]:
     """Resident processes still running code from a superseded release.
 
@@ -3510,11 +3512,14 @@ def _runtime_stale_resident_code(
     audio listener kept a pre-normalization GigaAM worker from release
     2efecf33 for hours after the pin passed e23f0b4ee, and only a manual
     restart healed it. ``checks/outer-pane-code.py`` covers tmux views;
-    this reading covers every other resident by its cmdline. A process
-    whose cmdline names ``releases/<sha>/<path>`` for a sha other than the
-    pin is stale only when that file's bytes differ from the pin's copy
-    (the same content test outer-pane-code uses), so an unchanged promotion
-    never reads as drift. An unreadable pin, release root, process table or
+    this reading covers every other resident. A process whose cmdline names
+    ``releases/<sha>/<path>`` for a sha other than the pin is stale only
+    when that file's bytes differ from the pin's copy (the same content
+    test outer-pane-code uses), so an unchanged promotion never reads as
+    drift. A resident whose cmdline names no release is read through its
+    cwd instead: a shell loop sitting in an old release and running
+    ``python tools/x.py`` names the release only there. An unreadable pin,
+    release root, process table, cwd of a script-running process or
     compared file reads UNKNOWN, never a clean count. Processes naming the
     pin, ``runtime/current`` or no release are not residents of a release.
     """
@@ -3548,7 +3553,9 @@ def _runtime_stale_resident_code(
     releases_dir = pin_dir.parent
     if cmdlines is None:
         cmdlines = proc_table.proc_cmdlines(proc_root)
-    if cmdlines is None:
+    if cwds is None:
+        cwds = proc_table.proc_cwds(proc_root)
+    if cmdlines is None or cwds is None:
         return {"id": sid, "state": "unknown",
                 "sample": f"pin={pin[:7]} process table unreadable", "pin": pin,
                 "kind": "read"}
@@ -3565,7 +3572,13 @@ def _runtime_stale_resident_code(
         return digests[key]
 
     for pid in sorted(cmdlines):
-        for sha, rel in proc_table.release_script_refs(cmdlines[pid]):
+        refs = proc_table.release_script_refs(cmdlines[pid])
+        if not refs:
+            refs = proc_table.cwd_script_refs(cmdlines[pid], cwds.get(pid))
+            if refs is None:
+                unreadable += 1
+                continue
+        for sha, rel in refs:
             if sha == pin:
                 continue
             checked += 1

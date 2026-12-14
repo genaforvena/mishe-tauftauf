@@ -467,3 +467,19 @@ def test_placement_unshielded_names_only_drift_placements():
     assert proc_table.placement_unshielded("unbounded:mishe-plants.slice")
     assert not proc_table.placement_unshielded("contained:mishe-plants.slice")
     assert not proc_table.placement_unshielded("unreadable")
+
+
+def test_cwd_script_refs_joins_a_shell_loop_script_to_its_release_cwd():
+    """A shell wrapper's ``python3 tools/x.py;`` token names a release only via cwd."""
+    sha = "3" * 40
+    refs = proc_table.cwd_script_refs(
+        "sh -c while :; do clear; python3 tools/house_view.py; sleep 60; done",
+        f"/site/releases/{sha}")
+    assert refs == [(sha, "tools/house_view.py")]
+
+
+def test_cwd_script_refs_distinguishes_no_release_from_unreadable_cwd():
+    """A cwd outside a release names nothing; a script with an unreadable cwd is unknown."""
+    assert proc_table.cwd_script_refs("python tools/x.py", "/home/user") == []
+    assert proc_table.cwd_script_refs("python tools/x.py", None) is None
+    assert proc_table.cwd_script_refs("sleep 60", None) == []

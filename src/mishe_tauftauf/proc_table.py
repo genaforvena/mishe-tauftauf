@@ -782,6 +782,8 @@ def ps_argv_by_pid(raw: str) -> dict[str, str]:
 
 RELEASE_SCRIPT_REF = re.compile(r"releases/([0-9a-f]{40})/([A-Za-z0-9_.\-/]+)")
 """A release script path as a process cmdline names it: (release, relative path)."""
+RELEASE_ROOT = re.compile(r"/releases/([0-9a-f]{40})(?:/|$)")
+"""The release sha a directory path names, from its ``releases/<sha>`` component."""
 
 
 def release_script_refs(raw: bytes | str) -> list[tuple[str, str]]:
@@ -799,6 +801,34 @@ def release_script_refs(raw: bytes | str) -> list[tuple[str, str]]:
     for sha, rel in RELEASE_SCRIPT_REF.findall(text):
         rel = rel.rstrip(".")
         if rel and ".." not in rel.split("/"):
+            refs.append((sha, rel))
+    return refs
+
+
+def cwd_script_refs(cmdline: str, cwd: str | None) -> list[tuple[str, str]] | None:
+    """(release sha, relative script) pairs a bare-script resident names by cwd.
+
+    A process that ``cd``-ed into a release and runs ``python tools/x.py``
+    names no release in argv; its cwd does. Only relative ``.py`` tokens of
+    the cmdline are joined, so a cwd outside a release yields no refs.
+    None means the cmdline names such a script while the cwd is unreadable:
+    unknown evidence, never no resident.
+    """
+    scripts = [token.rstrip(";,&|()") for token in cmdline.split()]
+    scripts = [token for token in scripts
+               if token.endswith(".py") and "/" in token and not token.startswith("/")]
+    if not scripts:
+        return []
+    if cwd is None:
+        return None
+    root = RELEASE_ROOT.search(cwd)
+    if root is None:
+        return []
+    sha = root.group(1)
+    refs: list[tuple[str, str]] = []
+    for token in scripts:
+        rel = os.path.normpath(token.lstrip("./"))
+        if rel != "." and ".." not in rel.split("/"):
             refs.append((sha, rel))
     return refs
 
@@ -825,3 +855,28 @@ def proc_cmdlines(root: Path = Path("/proc")) -> dict[int, str] | None:
         cmdlines[int(entry.name)] = raw.replace(b"\0", b" ").decode(
             "utf-8", "replace").strip()
     return cmdlines
+
+
+def proc_cwds(root: Path = Path("/proc")) -> dict[int, str | None] | None:
+    """pid -> working directory for every pid in ``<root>``, or None.
+
+    A resident that ``cd``-ed into a release and then runs a bare script path
+    (``python tools/worker.py``) names its release only here, so this is the
+    cwd dialect of ``release_script_refs``. A pid whose link cannot be read
+    (permission, or it vanished mid-walk) maps to None rather than being
+    dropped: an unreadable cwd is unknown evidence, not an absent process.
+    None from the whole call means ``root`` itself cannot be listed.
+    """
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return None
+    cwds: dict[int, str | None] = {}
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            cwds[int(entry.name)] = os.readlink(entry / "cwd")
+        except OSError:
+            cwds[int(entry.name)] = None
+    return cwds

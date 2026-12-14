@@ -1594,6 +1594,50 @@ def test_stale_resident_code_missing_pin_is_unknown(tmp_path):
     result = discovery._runtime_stale_resident_code(tmp_path / "site", cmdlines={})
     assert result["state"] == "unknown"
     assert result["sample"] == "pin file unavailable"
+def _stale_resident_cwd_home(tmp_path):
+    """A pin release and a superseded one, and the old release's script dir as cwd."""
+    home, pin, old = _stale_resident_home(tmp_path)
+    old_dir = home / "releases" / old / "tools"
+    return home, pin, old, str(old_dir)
+
+
+def test_stale_resident_code_names_a_changed_old_release_by_cwd(tmp_path):
+    """A resident that cd-ed into an old release and runs ``python tools/worker.py``
+    names no release in argv; without the cwd it reads as no resident at all."""
+    home, pin, old, cwd = _stale_resident_cwd_home(tmp_path)
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: "python tools/worker.py"}, cwds={42: cwd})
+    assert result["state"] == "drift"
+    assert result["sample"] == f"pin={pin[:7]} stale=1 checked=1 pid=42 release={old[:7]} tools/worker.py"
+
+
+def test_stale_resident_code_cwd_same_bytes_and_pin_names_nothing(tmp_path):
+    home, pin, old, cwd = _stale_resident_cwd_home(tmp_path)
+    (home / "releases" / old / "tools" / "worker.py").write_text("new", encoding="utf-8")
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: "python tools/worker.py", 43: "python tools/worker.py"},
+        cwds={42: cwd, 43: str(home / "releases" / pin / "tools")})
+    assert result["state"] == "verified"
+    assert result["sample"] == f"pin={pin[:7]} stale=0 checked=1"
+
+
+def test_stale_resident_code_argv_and_cwd_agree_is_one_resident(tmp_path):
+    """The same resident seen through both argv and cwd is counted once, not twice."""
+    home, pin, old, cwd = _stale_resident_cwd_home(tmp_path)
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: f"python {cwd}/worker.py"}, cwds={42: cwd})
+    assert result["state"] == "drift"
+    assert result["sample"] == f"pin={pin[:7]} stale=1 checked=1 pid=42 release={old[:7]} tools/worker.py"
+
+
+def test_stale_resident_code_unreadable_cwd_of_a_script_is_counted(tmp_path):
+    """A pid whose cwd cannot be read but that runs a bare script path is unreadable,
+    never silently clean."""
+    home, pin, old = _stale_resident_home(tmp_path)
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: "python tools/worker.py"}, cwds={42: None})
+    assert result["state"] == "unknown"
+    assert "unreadable=1" in result["sample"]
 def _reading_sample(result: dict) -> str:
     """The head-rewinds reading's own sample, without the reset-origin tail."""
     return result["sample"].split(" reset-origins-in-window=")[0]
