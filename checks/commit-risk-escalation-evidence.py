@@ -94,6 +94,22 @@ def _bands(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int,
     return len(low), sum(hit for _, hit in low), n, k, tail / total_ways
 
 
+def _bands_below(pairs: list[tuple[float, bool]], cut: float = BAND_CUT) -> tuple[int, int, int, int, float]:
+    """(low rows, low hits, high rows, high hits, one-sided p) with the tail on the low side.
+
+    ``_bands`` asks how often the high band hits *at least* this much, which is the
+    agreement question. A consequence count reads the other way: fewer ``followed``
+    rows above the cut is the good outcome, so the tail is P(high hits <= observed)
+    under the same shuffle null. Without it, a 3-versus-10 split on 133 rows reads as
+    a reversal when the sample cannot tell it from chance.
+    """
+    low = [hit for value, hit in pairs if value < cut]
+    high = [hit for value, hit in pairs if value >= cut]
+    total, hits, n, k = len(pairs), sum(hit for _, hit in pairs), len(high), sum(high)
+    tail = sum(math.comb(hits, i) * math.comb(total - hits, n - i) for i in range(k + 1))
+    return len(low), sum(low), n, k, tail / math.comb(total, n)
+
+
 def _constant(pairs: list[tuple[float, bool]], cut: float, majority: str,
               finals: list[str]) -> tuple[int, int]:
     """(below, at or above) rows a constant ``majority`` answer would agree with at ``cut``.
@@ -346,17 +362,14 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             # Scored rows only: a row whose 72 h window has not closed has no outcome,
             # so it is left out rather than counted clean. Lower is better here, the
             # opposite of the agreement bands above, so the counts read followed of
-            # scored, never agree.
-            low = [(value, hit) for value, hit in outcome_bands if value < BAND_CUT]
-            high = [(value, hit) for value, hit in outcome_bands if value >= BAND_CUT]
-            gate = [(value, hit) for value, hit in outcome_bands if value < GATE_CUT]
-            gate_high = [(value, hit) for value, hit in outcome_bands if value >= GATE_CUT]
-            def _followed(rows: list[tuple[float, bool]]) -> str:
-                return f"{sum(hit for _, hit in rows)} of {len(rows)} followed"
+            # scored, never agree, and the p is the low-side tail: a small value is what
+            # would argue the high band really has fewer bad outcomes, not the other way.
+            def _outcome_band(cut: float) -> str:
+                low_n, low_hit, high_n, high_hit, band_p = _bands_below(outcome_bands, cut)
+                return (f"at the {cut:g} cut {low_hit} of {low_n} followed below and {high_hit} of "
+                        f"{high_n} at or above (one-sided p={band_p:.3f})")
             detail += (f"; by fix-or-revert outcome on {len(outcome_bands)} scored paired row(s) "
-                       f"(lower is better): at the {BAND_CUT:g} cut {_followed(low)} below and "
-                       f"{_followed(high)} at or above; at the {GATE_CUT:g} gate cut "
-                       f"{_followed(gate)} below and {_followed(gate_high)} at or above")
+                       f"(lower is better): {_outcome_band(BAND_CUT)}; {_outcome_band(GATE_CUT)}")
     return OK, (f"{detail}; newest {newest:.3f}"
                 f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 

@@ -298,16 +298,18 @@ value is a reason to gather more pairings, not to move the threshold on its own.
 
 Agreement with a mind is not consequence, so the same line now also joins the later fix-or-revert
 outcome to the paired rows and splits them at the same 0.5 and 0.7 cuts: `by fix-or-revert outcome on
-N scored paired row(s) (lower is better): …`. A row is scored only once its 72 h window has closed,
-so a young unscored row is left out rather than counted clean (an aged pathless one is
-clean, as above), and `followed` (a later fix or revert on the
-same paths) is the bad outcome, the opposite direction from the agreement bands above. Re-read 2026-12-14 (12:44Z):
-at the 0.5 cut 2 of 38 followed below and 7 of 42 at or above; at the 0.7 gate cut 8 of 79
-below and 1 of 1 at or above. Read together with the decided rows (every `system1` answer, which is
-by construction at or above the gate) at 67 of 475 followed against 37 of 392 for the escalated
-rows, the gate does not order consequence by confidence; the decided label does more of that
-(`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is a label-order question, not a
-reason to move the threshold.
+N scored paired row(s) (lower is better): …`, each cut with its own one-sided p on the low side. A row
+is scored only once its 72 h window has closed, so a young unscored row is left out rather than
+counted clean (an aged pathless one is clean, as above), and `followed` (a later fix or revert on the
+same paths) is the bad outcome, the opposite direction from the agreement bands above, so the p
+counts high-band hits at most the observed count. Re-read 2026-12-14 (14:20Z): at the 0.5 cut 4 of 64
+followed below and 9 of 69 at or above (p 0.95); at the 0.7 gate cut 12 of 132 below and 1 of 1 at or
+above (p 1.00). Neither count orders consequence: the split reads only by direction, and the p says
+this sample cannot tell that direction from chance. Read together with the decided rows (every
+`system1` answer, which is by construction at or above the gate) at 67 of 475 followed against 37 of
+392 for the escalated rows, the gate does not order consequence by confidence; the decided label does
+more of that (`dispatch-path` 26 of 93 followed, `ordinary` 24 of 281), which is a label-order
+question, not a reason to move the threshold.
 
 On 2026-12-11 a mind paired every post-cutoff escalation (75 rows): 56 agree with the offer, 36.2 expected by chance (exact p 3.7e-06). The
 agreement is not uniform across the offer, and the check line now prints it per offer

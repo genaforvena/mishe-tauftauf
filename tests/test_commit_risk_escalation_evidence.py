@@ -274,14 +274,29 @@ def test_paired_detail_reports_the_scored_outcome_per_band(tmp_path):
     # Agreement with a mind is not consequence: the same paired rows carry the later
     # fix-or-revert outcome, and only scored rows may count. ``followed`` is the bad
     # outcome, so the line reads followed of scored, with the unscored row left out
-    # rather than counted clean.
+    # rather than counted clean, and the p is the low-side tail beside each cut.
     rows = [_escalation(sha="low", confidence=0.2, final_label="ordinary", outcome="followed"),
             _escalation(sha="high", confidence=0.8, final_label="ordinary", outcome="clean"),
             _escalation(sha="unscored", confidence=0.9, final_label="ordinary", outcome=None)]
     code, detail = check.evaluate(_home(tmp_path, *rows))
     assert code == 0
     assert ("by fix-or-revert outcome on 2 scored paired row(s) (lower is better): at the 0.5 cut "
-            "1 of 1 followed below and 0 of 1 followed at or above") in detail
+            "1 of 1 followed below and 0 of 1 at or above (one-sided p=0.500); at the 0.7 cut "
+            "1 of 1 followed below and 0 of 1 at or above (one-sided p=0.500)") in detail
+
+
+def test_outcome_band_p_is_the_low_side_tail():
+    # Fewer followed above the cut is the good outcome, so the tail must count
+    # high-band hits at most the observed count. Six clean high rows against two
+    # followed low rows is the strongest ordering a small sample can show.
+    pairs = [(0.2, True), (0.3, True)] + [(0.8, False)] * 6
+    low_n, low_hit, high_n, high_hit, p_value = check._bands_below(pairs, 0.5)
+    assert (low_n, low_hit, high_n, high_hit) == (2, 2, 6, 0)
+    # P(0 of 6 high rows followed | 2 of 8 followed overall) = C(6,6)/C(8,6) = 1/28.
+    assert abs(p_value - 1 / 28) < 1e-12
+    # The agreement tail reads the other way on the same pairs, which is why the
+    # outcome line cannot reuse it: P(high agrees >= 0) = 1.
+    assert check._bands(pairs, 0.5)[4] == 1.0
 
 
 def test_missing_evidence_fails_with_the_sha(tmp_path):
