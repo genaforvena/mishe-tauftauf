@@ -311,6 +311,18 @@ def test_an_orphaned_running_record_is_unknown_once_the_pin_moved_past_it(tmp_pa
     assert "neither its candidate nor its previous release; the record is orphaned" in output.err
 
 
+def test_a_superseded_orphan_reads_the_delivered_pin_record(tmp_path, capsys):
+    # 2026-12-14: a96c771c created 07:47:52 delivered 08:17; the ca31eafa retry
+    # created 20s later stayed waiting-for-wakes and was newest by created_at,
+    # so the pin read UNKNOWN though it named a verified delivered release.
+    orphan = _rec("waiting-for-wakes", sha="c" * 40, previous="b" * 40,
+                  created_at=NOW - 100, waiting_since=NOW - 90)
+    delivered = _rec("delivered", sha=SHA, previous="b" * 40,
+                     created_at=NOW - 120, delivered_at=NOW - 60)
+    code, out = _run(_site(tmp_path, [orphan, delivered], pointer=SHA), capsys)
+    assert code == 0 and "delivered 1 min ago" in out.out
+
+
 def test_a_running_record_whose_pin_is_its_previous_release_stays_green(tmp_path, capsys):
     running = _rec("waiting-for-wakes", sha="c" * 40, previous=SHA, created_at=NOW - 300, waiting_since=NOW - 60)
     assert _run(_site(tmp_path, [running], pointer=SHA), capsys)[0] == 0

@@ -81,6 +81,32 @@ def newest(directory):
     return best, unreadable
 
 
+def delivered_record_naming(directory, sha):
+    """A delivered promotion record for ``sha``, or None.
+
+    Concurrent promotions are created seconds apart, so ``newest`` by
+    ``created_at`` can pick a still-waiting retry over the promotion that
+    actually delivered and moved the pin (2026-12-14: a96c771c created
+    07:47:52, delivered 08:17:22; the ca31eafa retry created 07:48:12 was
+    still waiting-for-wakes, and its process was dead once the pin moved
+    past it). The pin itself names which delivery is live, so a delivered
+    record matching it outranks a created-later RUNNING orphan.
+    """
+    for path in directory.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        kind = record.get("kind")
+        if isinstance(kind, str) and kind and kind != "promotion":
+            continue
+        if record.get("phase") == "delivered" and record.get("sha") == sha:
+            return record
+    return None
+
+
 def pointer_target(home):
     link = home / "runtime" / "current"
     if not link.is_symlink():
@@ -318,9 +344,19 @@ def main(argv=None):
         # "activating" for 30 min while runtime/current named 81cd7551). Newest-record GREEN is then false.
         previous = record.get("previous")
         if phase in RUNNING and isinstance(previous, str) and previous and target.name not in (record.get("sha"), previous):
-            print(f"pin-delivery: promotion of {sha} is {phase} but runtime/current names {target.name[:8]}, "
-                  f"neither its candidate nor its previous release; the record is orphaned", file=sys.stderr)
-            return 3
+            # A RUNNING orphan is superseded when the pin names a delivered record:
+            # concurrent promotions created seconds apart leave the waiting retry
+            # newest by created_at while the delivered one moved the pin (2026-12-14
+            # ca31eafa/a96c771c). Judge by the delivered record the pin names; an
+            # orphan with no delivered record naming the pin stays UNKNOWN below.
+            delivered = delivered_record_naming(a.home / "work" / "releases", target.name)
+            if delivered is None:
+                print(f"pin-delivery: promotion of {sha} is {phase} but runtime/current names {target.name[:8]}, "
+                      f"neither its candidate nor its previous release; the record is orphaned", file=sys.stderr)
+                return 3
+            record, phase, sha = delivered, "delivered", str(delivered.get("sha", ""))[:8]
+            age_min = (now - record["created_at"]) / 60
+            status = f"{sha} is recorded delivered"
         if phase == "delivered" and target.name != record.get("sha"):
             print(f"pin-delivery: {sha} is recorded delivered but runtime/current names {target.name[:8]}", file=sys.stderr)
             return 3
