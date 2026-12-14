@@ -40,17 +40,21 @@ skew the numbers, so under the guard the run is skipped and reads UNKNOWN, never
 GREEN.
 
 The guard reads what actually distorts a CPU-time measurement, not ambient
-activity: a saturation loadavg bar (one runnable task per online CPU), this
-host's CPU and memory pressure (PSI `some avg10`), and the memory headroom
-floor. The earlier flat `load1 > 2` bar skipped on the minds' own model drivers:
-three forced folds under load1 2.93-3.29 came in at 3.207/3.421/3.869 CPU-s for
-senses and 3.214/3.240/3.613 for genome against a 5.0 CPU-s trigger, the same
-band as the quiet runs, while 21% of hourly runs were skipped (plan 10.41/10.44).
-A 25% CPU-pressure bar then skipped the live pin at `some avg10` 32.85 with
-load1 1.17; forced at `some avg10` 39.56 the same fold measured 4.161 CPU-s,
-17% under the trigger, so the bar is 60 and only severe contention skips
-(plan 10.45). An unreadable load, pressure or meminfo file is still UNKNOWN,
-never GREEN.
+activity: this slice's CPU `full` pressure and this host's CPU, memory and
+IO pressure (PSI `some avg10`), and the memory headroom floor. Host loadavg
+is recorded in every guard fact but never judged: it counts runnable tasks
+outside the 4.5-CPU plant slice on a 16-CPU machine (sizing the bar from the
+cgroup budget skipped every hourly run from 2026-12-14T04:39Z at loads
+6.83-20.70, while 516 retained completed samples ran at load1 up to 15.68;
+plan 10.180). The earlier flat `load1 > 2` bar skipped on the minds' own
+model drivers: three forced folds under load1 2.93-3.29 came in at
+3.207/3.421/3.869 CPU-s for senses and 3.214/3.240/3.613 for genome against
+a 5.0 CPU-s trigger, the same band as the quiet runs, while 21% of hourly
+runs were skipped (plan 10.41/10.44). A 25% CPU-pressure bar then skipped the
+live pin at `some avg10` 32.85 with load1 1.17; forced at `some avg10` 39.56
+the same fold measured 4.161 CPU-s, 17% under the trigger, so the bar is 60
+and only severe contention skips (plan 10.45). An unreadable load, slice PSI,
+pressure or meminfo file is still UNKNOWN, never GREEN.
 
 Verdicts:
   GREEN   0  every role measured under both triggers, the live and rebuilt views
@@ -211,7 +215,8 @@ def _crate_pathspec(crate: str) -> tuple[str, ...]:
 DEFAULT_ROLES = ("senses", "genome")
 DEFAULT_CPU_TRIGGER_S = 5.0  # the Python reader's own CPU; long history, 3.2-4.4 s
 DEFAULT_RSS_TRIGGER_KB = 200 * 1024
-DEFAULT_MAX_LOAD_FRAC = 1.0  # runnable tasks per online CPU; above it the host is saturated
+DEFAULT_MAX_LOAD_FRAC = 1.0  # recorded fact only; see host_guard — host loadavg counts tasks outside the plant slice, so it cannot judge this slice's headroom
+DEFAULT_MAX_SLICE_CPU_FULL = 10.0  # slice cpu.pressure full avg10 %, the plant-cpu-throttle STALL_PRESSURE (10): runnable slice work stalls only when the quota binds
 # Percent of a 10 s window stalled on CPU. Measured: a fold at some avg10 39.56
 # came in at 4.161 CPU-s, 17% under the 5.0 trigger, so pressure this high still
 # leaves the verdict intact; only severe contention (>60%) skips. A 25 bar was
@@ -572,10 +577,35 @@ def cpu_budget() -> float:
     A load bar over the cpuset alone overstates headroom: the plant slice is
     limited to 4.5 CPUs by ``cpu.max`` on a 16-CPU cpuset (plan 10.143), and the
     reboots' timer storms sat exactly in that gap (load 8-15 read "below" a 16 bar).
+    Retained as a recorded fact; host loadavg no longer judges the guard
+    (see `host_guard`).
     """
     cpus = float(online_cpus())
     quota = cgroup_cpu_quota()
     return cpus if quota is None else min(cpus, quota)
+
+
+def _slice_cpu_pressure_full() -> float | None:
+    """This slice's cpu.pressure `full` avg10, or None when unreadable.
+
+    The path is the plant slice `plant-cpu-throttle` judges
+    (`checks/plant-cpu-throttle.py` DEFAULT_SLICE), resolved for this uid;
+    `full` is the fraction of the window in which every runnable slice task
+    stalled — the quota binding on real work — not host-wide contention.
+    """
+    uid = os.getuid()
+    path = Path(
+        f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/"
+        "mishe.slice/mishe-plants.slice/cpu.pressure")
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith("full "):
+                for field in line.split()[1:]:
+                    if field.startswith("avg10="):
+                        return float(field.split("=", 1)[1])
+    except (OSError, ValueError):
+        return None
+    return None
 
 
 def pressure_some_avg10(path: Path) -> float | None:
@@ -594,9 +624,26 @@ def pressure_some_avg10(path: Path) -> float | None:
 
 def host_guard(max_load: float | None, min_free_kb: int,
                max_cpu_pressure: float, max_memory_pressure: float,
-               max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE
+               max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE,
+               max_slice_cpu_full: float = DEFAULT_MAX_SLICE_CPU_FULL
                ) -> tuple[str | None, dict]:
-    """Return the reason the host is too loaded to measure, and the observed facts."""
+    """Return the reason the host is too loaded to measure, and the observed facts.
+
+    Host loadavg is recorded, never judged: `/proc/loadavg` counts every
+    runnable task on the 16-CPU machine, but this measurement runs inside
+    the plant slice capped at 4.5 CPUs, so a host load of 8-12 says the
+    *machine* is busy, not that the slice is starved. Measured 2026-12-14
+    on the retained series: 516 completed samples ran at load1 up to 15.68
+    (median 6.14), while the 4.5 budget bar added in f9d892185 skipped every
+    hourly run from 04:39Z onward (loads 6.83-20.70); host CPU `full` stayed
+    0.0 throughout, and health measured the same on its own series — no host
+    CPU threshold is grounded, slice pressure is the judged number
+    (`plant-cpu-throttle`, `docs/reference-signals.md`). The judged CPU
+    facts are this slice's `cpu.pressure full` (whether runnable slice work
+    actually stalls, bar `DEFAULT_MAX_SLICE_CPU_FULL`) and host CPU/memory/
+    IO `some` PSI below. A caller-supplied `--max-load` still skips on host
+    load, as before, for forced busy-host exercises.
+    """
     facts: dict = {}
     try:
         load1 = float(Path("/proc/loadavg").read_text().split()[0])
@@ -604,11 +651,17 @@ def host_guard(max_load: float | None, min_free_kb: int,
         return f"loadavg unreadable: {exc}", facts
     cpus = online_cpus()
     budget = cpu_budget()
-    bar = max_load if max_load is not None else DEFAULT_MAX_LOAD_FRAC * budget
+    bar = max_load if max_load is not None else DEFAULT_MAX_LOAD_FRAC * cpus
     facts.update({"load1": round(load1, 2), "load_bar": round(bar, 2), "online_cpus": cpus,
                   "cpu_budget": round(budget, 3)})
-    if load1 > bar:
+    if max_load is not None and load1 > bar:
         return f"loadavg {load1:.2f} above the {bar:g} bar over a {budget:g}-CPU budget", facts
+    slice_full = _slice_cpu_pressure_full()
+    if slice_full is None:
+        return "slice cpu pressure unreadable (mishe-plants slice cpu.pressure)", facts
+    facts["slice_cpu_full_avg10"] = slice_full
+    if slice_full > max_slice_cpu_full:
+        return f"slice cpu pressure full avg10 {slice_full:g} above the {max_slice_cpu_full:g} bar", facts
 
     try:
         meminfo = Path("/proc/meminfo").read_text()
@@ -1191,7 +1244,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cpu-trigger", type=float, default=DEFAULT_CPU_TRIGGER_S)
     parser.add_argument("--rss-trigger-kb", type=int, default=DEFAULT_RSS_TRIGGER_KB)
     parser.add_argument("--max-load", type=float, default=None,
-                        help="absolute load1 bar; default one runnable task per online CPU")
+                        help="absolute load1 bar, only when given; by default host load is "
+                             "recorded but never judged (see host_guard)")
+    parser.add_argument("--max-slice-cpu-full", type=float, default=DEFAULT_MAX_SLICE_CPU_FULL)
     parser.add_argument("--max-cpu-pressure", type=float, default=DEFAULT_MAX_CPU_PRESSURE)
     parser.add_argument("--max-mem-pressure", type=float, default=DEFAULT_MAX_MEMORY_PRESSURE)
     parser.add_argument("--max-io-pressure", type=float, default=DEFAULT_MAX_IO_PRESSURE)
@@ -1212,7 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
 
     skip, guard = host_guard(args.max_load, args.min_free_kb,
                              args.max_cpu_pressure, args.max_mem_pressure,
-                             args.max_io_pressure)
+                             args.max_io_pressure, args.max_slice_cpu_full)
     if skip:
         if not args.no_artifact:
             append_history(home, {

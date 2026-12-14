@@ -3753,3 +3753,46 @@ Next: the next calm GREEN sample compares `child_peak_kb` against
 leave allocator variance as the candidate and make medians the only
 honest memory number; a child peak that tracks the view would revive
 retention. Armed on `signal:rust-measurement=GREEN` with a 6 h fallback.
+
+### 10.180 Host loadavg cannot judge a 4.5-CPU slice; the slice's own pressure does (2026-12-14)
+
+The 4.5 load bar added in `f9d892185` (sizing the bar from the cgroup CPU
+budget instead of the 16-CPU cpuset) skipped every hourly
+`rust-measurement` run from 2026-12-14T04:39Z onward — loads 6.83-20.70
+against the bar — while the retained series holds 516 completed samples
+(466 green, 49 red, 1 unknown) that ran at load1 up to 15.68, median 6.14.
+That is not a quiet host returning; it is a bar measuring the wrong thing.
+`/proc/loadavg` counts every runnable task on the 16-CPU machine, including
+work outside the plant slice; this measurement runs inside a slice capped
+at 4.5 CPUs (`cpu.max 450000 100000`), so host load 8-12 says the machine is
+busy, not that the slice is starved. Health measured the same shape on its
+own retained series (commit `45c519fc2`): host CPU `full` stayed 0.0 in
+every sample including the nearest to 29 `plant-cpu-throttle` FAILs — no
+host CPU threshold is grounded; slice `cpu.pressure` is the judged number.
+
+Fix in `checks/rust-measurement.py`: host loadavg is recorded in the guard
+facts (`load1`, `load_bar`, `cpu_budget`) but never judged by default; only
+a caller-supplied `--max-load` still skips on it (forced busy-host
+exercises). The judged CPU fact is now the plant slice's own
+`cpu.pressure full` avg10 — whether runnable slice work actually stalls —
+barred at 10.0, the `plant-cpu-throttle` STALL_PRESSURE; an unreadable slice
+file skips as UNKNOWN, never GREEN (`--max-slice-cpu-full` overrides). Host
+CPU/memory/IO `some` PSI bars are unchanged, and the downstream calm-pair
+logic (`_calm`, PSI < 10 before/after) still decides which samples can pair,
+so admitting a slice-quiet sample under host load does not manufacture a
+calm verdict.
+
+Exercised live at 10:01Z under load1 8.79 (slice full avg10 7.58, io some
+9.42): the checker completed GREEN in 6.3 s — senses 1.483 CPU-s, genome
+1.582 CPU-s, `child_peak_kb 84468` (senses, view 36402) and `78152` (genome,
+view 30355) — the first completed sample since 21:22Z the previous evening.
+Checks: `tests/test_rust_measurement.py` 71 passed (new: slice-full guard
+skip, default load never skips, explicit `--max-load` still does);
+`tools/check_parsing.py` PASS.
+
+Next: the retained series now measures the baseline the 10.179 question
+needs — `child_peak_kb` against `view_counts.view` across completed samples
+under a slice that is not stalling. If the child's own peak splits with
+identical view counts, allocator variance is the candidate and medians are
+the honest memory number; if it tracks the view, retention is revived.
+Armed on `signal:rust-measurement=GREEN` with a 6 h fallback.

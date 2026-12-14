@@ -61,6 +61,7 @@ def run(home: Path, *extra: str) -> subprocess.CompletedProcess:
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
          "--roles", "senses", "--no-artifact",
          "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000",
+         "--max-slice-cpu-full", "100000",
          "--min-free-kb", "0", *extra],
         capture_output=True, text=True, timeout=120)
 
@@ -361,6 +362,35 @@ def test_io_pressure_guard_is_unknown_not_green(tmp_path):
     assert proc.returncode == 3
     assert "io pressure" in proc.stderr
 
+def test_slice_cpu_full_guard_is_unknown_not_green(tmp_path):
+    # The slice's own cpu.pressure full is the judged CPU fact (plan 10.180):
+    # a bar of -1 must skip even when every host bar admits.
+    home = tmp_path / "site"
+    home.mkdir()
+    proc = run(home, "--max-load", "100000", "--max-slice-cpu-full", "-1")
+    assert proc.returncode == 3
+    assert "slice cpu pressure full" in proc.stderr
+
+
+def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
+    # Host loadavg counts tasks outside the 4.5-CPU slice; the default guard
+    # records it but must not skip on it (plan 10.180). Only a caller-supplied
+    # --max-load judges load.
+    mod = check_module()
+    monkeypatch.setattr(mod, "_slice_cpu_pressure_full", lambda: 0.0)
+    monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
+    home = tmp_path / "site"
+    home.mkdir()
+    facts = {}
+    skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0)
+    assert skip is None
+    assert facts["load_bar"] == mod.DEFAULT_MAX_LOAD_FRAC * facts["online_cpus"]
+    assert facts["slice_cpu_full_avg10"] == 0.0
+    skip, _ = mod.host_guard(-1.0, 0, 100.0, 100.0, 100.0)
+    assert skip is not None and "loadavg" in skip
+    skip, facts = mod.host_guard(None, 0, 100.0, 100.0, 100.0, max_slice_cpu_full=-1.0)
+    assert skip is not None and "slice cpu pressure full" in skip
+
 
 def test_default_cpu_pressure_bar_admits_the_measured_busy_host():
     # A live pin run skipped at `some avg10` 32.85 with load1 1.17; forced at 39.56
@@ -470,7 +500,7 @@ def test_artifact_records_the_reading(tmp_path):
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
          "--roles", "senses", "--cpu-trigger", "1000", "--rss-trigger-kb", "10000000",
          "--max-load", "100000", "--max-cpu-pressure", "100000",
-         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"],
+         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"],
         capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     data = json.loads((home / "artifacts" / "rust-plan-20261107"
@@ -561,7 +591,7 @@ def test_duty_measures_release_source_not_editable_checkout(tmp_path):
     command[1] = str(CHECK)
     proc = subprocess.run(command + ["--roles", "senses", "--max-load", "100000",
                                      "--max-cpu-pressure", "100000",
-                                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0",
+                                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0",
                                      "--no-artifact"], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert "3 entries" in proc.stdout
@@ -578,7 +608,7 @@ def test_history_appends_a_completed_sample_with_its_guard(tmp_path):
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(REPO),
          "--roles", "senses", "--cpu-trigger", "1000", "--rss-trigger-kb", "10000000",
          "--max-load", "100000", "--max-cpu-pressure", "100000",
-         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"],
+         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"],
         capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     lines = (home / "artifacts" / "rust-plan-20261107"
@@ -897,7 +927,7 @@ def test_installed_binary_drift_is_red_not_green(tmp_path):
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo),
          "--roles", "senses", "--cpu-trigger", "1000", "--rss-trigger-kb", "10000000",
          "--max-load", "100000", "--max-cpu-pressure", "100000",
-         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"], capture_output=True, text=True, timeout=120)
+         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"], capture_output=True, text=True, timeout=120)
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "RED installed Rust bytes" in proc.stderr and "mishe-tape" in proc.stderr
     record = json.loads((home / "artifacts" / "rust-plan-20261107"
@@ -912,7 +942,7 @@ def test_sample_records_verified_release_and_imported_feed(tmp_path):
     proc = subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo),
          "--roles", "senses", "--max-load", "100000", "--max-cpu-pressure", "100000",
-         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"], capture_output=True, text=True, timeout=30)
+         "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     artifact = json.loads((home / "artifacts" / "rust-plan-20261107" /
                            "rust-measurement-latest.json").read_text())
@@ -940,7 +970,7 @@ def test_changed_release_during_fold_is_unknown(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mod, "fold_role", change_then_fold)
     assert mod.main(["--home", str(home), "--repo", str(repo), "--roles", "senses",
                      "--max-load", "100000", "--max-cpu-pressure", "100000",
-                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"]) == 3
+                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"]) == 3
     assert "UNKNOWN" in capsys.readouterr().err
     record = json.loads((home / mod.ARTIFACT_DIR / "rust-measurement-history.jsonl").read_text())
     assert record["verdict"] == "unknown"
@@ -959,7 +989,7 @@ def test_binary_changed_during_fold_is_unknown(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mod, "fold_role", change_then_fold)
     assert mod.main(["--home", str(home), "--repo", str(repo), "--roles", "senses",
                      "--max-load", "100000", "--max-cpu-pressure", "100000",
-                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"]) == 3
+                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"]) == 3
     assert "installed binary provenance changed" in capsys.readouterr().err
 
 
@@ -977,7 +1007,7 @@ def test_wrong_import_path_is_unknown(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mod, "fold_role", wrong_import)
     assert mod.main(["--home", str(home), "--repo", str(repo), "--roles", "senses",
                      "--max-load", "100000", "--max-cpu-pressure", "100000",
-                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"]) == 3
+                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"]) == 3
     assert "fold imported feed from outside" in capsys.readouterr().err
 
 
@@ -998,7 +1028,7 @@ def test_simultaneous_provenance_failures_remain_in_diagnostics(tmp_path, monkey
     monkeypatch.setattr(mod, "fold_role", change_during_fold)
     assert mod.main(["--home", str(home), "--repo", str(repo), "--roles", "senses",
                      "--max-load", "100000", "--max-cpu-pressure", "100000",
-                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"]) == 3
+                     "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"]) == 3
     stderr = capsys.readouterr().err
     artifact = json.loads((home / mod.ARTIFACT_DIR / "rust-measurement-latest.json").read_text())
     history = json.loads((home / mod.ARTIFACT_DIR / "rust-measurement-history.jsonl").read_text())
@@ -1237,7 +1267,7 @@ def test_cached_view_disagreeing_with_the_rebuild_is_red(tmp_path):
     proc = subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo),
          "--roles", "senses", "--no-artifact", "--max-load", "100000",
-         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"],
+         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"],
         capture_output=True, text=True, timeout=120)
     assert proc.returncode == 2, (proc.returncode, proc.stderr)
     assert "cached role view" in proc.stderr and "senses" in proc.stderr
@@ -1262,7 +1292,7 @@ def test_cached_view_mismatch_on_a_moving_tape_is_unknown_not_red(tmp_path):
     proc = subprocess.run(
         [sys.executable, str(CHECK), "--home", str(home), "--repo", str(repo),
          "--roles", "senses", "--no-artifact", "--max-load", "100000",
-         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--min-free-kb", "0"],
+         "--max-cpu-pressure", "100000", "--max-mem-pressure", "100000", "--max-io-pressure", "100000", "--max-slice-cpu-full", "100000", "--min-free-kb", "0"],
         capture_output=True, text=True, timeout=120)
     assert proc.returncode == 3, (proc.returncode, proc.stderr)
     assert "UNKNOWN the tape moved" in proc.stderr and "RED" not in proc.stderr
