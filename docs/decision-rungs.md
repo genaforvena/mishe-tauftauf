@@ -116,6 +116,32 @@ other and missing bases separately. A future hunk-based measure therefore stays
 visible without being mixed into this weaker proxy until its interpretation is
 added explicitly.
 
+## The hunk-overlap measure, and what it means
+
+The fix-or-revert proxy above counts a later fix on any shared *path*, so it over-counts churn
+on hot files. The stronger basis asks whether the fix's changed hunks actually intersect the
+commit's own hunks on a shared path (`git show --unified=0`, new-side ranges). It is a different
+`outcome_basis`, so `system1_savings` keeps it out of the same-path pools by construction, and
+it is read only as its own stratum.
+
+Measured 2026-12-14 08:40Z on the ledger as it stood (4,013 rows, 3,045 scored; artifact
+`SITE_HOME/artifacts/commit-risk-hunk-basis-20261214.txt`): of 411 rows followed by the file
+proxy, 66 also share a hunk. By deciding source: System 0 45 of 2,182 scored (2.1%), the model
+17 of 474 (3.6%), escalations 4 of 389 (1.0%). The model's confidence bands do not order
+monotonically (1/92, 2/125, 6/85 and 8/172 from 0.7 upward), so this basis does not separate the
+bands either.
+
+The interpretation this basis was waiting for: it is a *noise filter for the followed tail*, not
+a correctness score for a label. Adjudicating every file-followed system1 row on 2026-12-13
+(`SITE_HOME/decision-log/commit-risk-adjudication-20261213.md`) found 49 of 66 shared no hunk
+with their fix, 17 did, and of those 17 the label was defensible in 16 -- while one wrong label
+(`25cc404876`, `routine` for a check that restarts a service) sat *outside* the hunk set because
+System 0 gives the same path set the same label. So the basis bounds how much of a rung's
+followed rate is real coupling, and it does not adjudicate the label: a rate computed on it
+still cannot move the threshold, and any future hunk-based figure must be compared within its
+own basis, never pooled with the same-path numbers above.
+
+
 2026-12-12, on 3,438 rows (2026-11-14..12-12): System 0 rules decided 1,851
 scored rows (248 followed, 13%), the model 439 (65 followed, 15%) and
 escalations to a mind 373 (36 followed, 10%). A lower threshold still cannot decide
