@@ -974,13 +974,13 @@ Read 2026-12-13 13:10Z on the live ledger, the split is no longer empty: 225 cod
 81 docs (67, 0.85), 2 other (2) and none unattributed. A code commit is a majority of system1 wakes and
 still does real work on seven in ten, so the code-only trigger is not a wake to skip; the docs class is
 higher, not lower.
-Re-read 2026-12-14 22:12Z: code keeps that reading for the pooled population. Over the 7 days to
-then, `system1-savings --repo --window-s 604800` reports 459 code wakes settled 453 with 304
+Re-read 2026-12-14 22:15Z: code keeps that reading for the pooled population. Over the 7 days to
+then, `system1-savings --repo --window-s 604800` reports 461 code wakes settled 455 with 306
 changed (0.67), 176 docs settled 174 with 140 (0.80), 9 other (all changed) and 745 unattributed
 (older rows without the field, 475 of 737 settled, 0.64). The pool is every repo-change wake
 (`REPO_CHANGE_SIGNALS`: `repo-change`, `repo-change-pub`, `repo-change-system1`, in
 `system1_savings.py`), not system1's wakes alone: over the same window the `repo-change-system1`
-signal itself is 172 changed of 422 yielded (0.41; 426 ended), so the pooled code rate must not
+signal itself is 173 changed of 423 yielded (0.41; 427 ended), so the pooled code rate must not
 be read as system1's rate. The producer wakes system1 only for code commits, so the docs class
 is peer readers' wakes (docs, pub), not system1's.
 
