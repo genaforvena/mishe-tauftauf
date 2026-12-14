@@ -129,6 +129,10 @@ separately. For fresh listening status, the household line includes how many min
 capture when the suspended time is at least one minute; this appears with WARMING, RED and GREEN
 coverage reasons. Until ten minutes of listening have been observed within the hour the state is
 WARMING rather than RED or GREEN, and the reason gives the seconds still needed when available.
+The warming reason also carries the same yield and code clauses as GREEN and RED — without them
+the ~10 min after every restart was blind to a silent transcriber and to a listener restarted
+onto the wrong release (2026-12-14 22:07Z restart: the WARMING signal hid both, readable only
+in the raw status JSON).
 WARMING with a long suspended total means repeated household stops, not a slow restart. Two
 analysis workers run. The 2026-12-06 measurement that
 set that number (median 12.7 s per segment against the 7-second hop) was taken while Whisper did

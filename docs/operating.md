@@ -308,6 +308,17 @@ fence — adoption claims only the exact bytes that poll already saw).
   the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
   record that never delivered
   (`check-failed`, `rolled-back`) owes no review and is not counted.
+- **Linked sites:** `checks/linked-sites.py` (duty `linked-sites`, hourly) watches cross-plant
+  message reciprocity. A cross-plant DM (`wall dm --source <site>/<role>`) is accepted only when
+  `<site>` appears in the target site's `health/linked-sites.json` registry; without that entry
+  the target CLI refuses it and the message never reaches the target tape. So for each peer in
+  this site's own registry, the peer's registry must name this site's home back: a missing or
+  non-reciprocal entry is RED and names the peer home and the registry path to seed, and an
+  unreadable peer registry is RED with that distinction. A missing or invalid own registry is
+  UNKNOWN, never GREEN — reciprocity cannot be judged from a registry that cannot be read.
+  (Added 2026-12-14 after a DM from this plant to the finest-tunes trainer was silently lost
+  this way and fixed by hand; the retired `checks/cross-plant-dm.py` tested DM acceptance in a
+  temp site, not live reciprocity, so it would not have caught the live gap.)
 - **Containment-probe filesystem:** `checks/vartmp-fs-stall.py` watches
   `/var/tmp`, where the host guard runs its 5 s bounded write/fsync/read probe.
   That directory is on `/dev/nvme1n1p1`; the root probe in
@@ -341,14 +352,19 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
   another plant's stalls in the shared log never count here; it streams
   the logs rather than holding the whole history in memory. It uses the
   same rate rule: RED when probes >= 1 s in the last 30 min are at least
-  twice the 6 h median and at least 5 probe-seconds. A probe-second is one
+  twice the 6 h median and at least 5 probe-seconds, and the newest such
+  probe is live — within 10 min. A count still inside the window whose
+  newest probe is older than that reads GREEN ("was rising but is no
+  longer live"): on 2026-12-14 a replay showed 51% of rising minutes had
+  their newest probe >10 min old, so RED had persisted up to ~28 min after
+  a burst ended and scheduled wakes for a finished event. A probe-second is one
   second in which some probe was slow, not one log record: probes closer
   than 0.5 s are one cluster, because the probe interval is 1 s (so
   distinct probe-seconds sit about 1 s apart and must not merge) while a
   cliff seen twice (two probe processes, a restart overlap, a legacy
   untagged row beside a tagged one) lands within milliseconds. It is
-  stateless — each run decides from the window. Exit 0 is not rising, 2 is
-  rising, 3 is undecidable (no readable local root probe record, or a
+  stateless — each run decides from the window. Exit 0 is not rising, or was
+  rising but no live probe remains, 2 is rising and live, 3 is undecidable (no readable local root probe record, or a
   stale one). The resolver is `health`. Besides the verdict, its detail
   line names, in order:
   - the worst 1 s+ fsync in the window with its age and the newest one's
