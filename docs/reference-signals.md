@@ -219,11 +219,19 @@ that was under pressure: the top three units by block I/O when I/O PSI is above
 its limit (a unit below 1 MB is left out, since a quiet service flushing a log
 line is not a holder) and the top three memory units when memory PSI is at
 the trip threshold, joined in that order when both trip. A memory unit row is
-one line per unit (`<unit> <MB> MB (<n> pid)`) charged by its cgroup
+one line per unit (`<unit> <MB> MB charged (<n> pid)`, or with the anon split
+below `<unit> <MB> MB charged, anon <MB> MB (<n> pid)`) charged by its cgroup
 `memory.current`, the figure that counts against its `MemoryHigh`, not by one
 process's RSS: on 2026-12-13 12:44Z `mishe-wake@discover.service` read as two
 RSS fragments (1030 and 454 MB) while the unit held 1.6 GB against a 1.5 GB
 limit, and its own `memory.pressure` read 62 against every other unit's ~0.
+Since 2026-12-14 the row says "charged" and splits out the cgroup's anon
+charge from `memory.stat` when readable (omitted when not), because
+`memory.current` includes page cache the unit holds for its files: that day a
+tmux scope read "1863 MB charged, anon 2 MB (1 pid)" on every elevated sample
+while its sole pid held 9.6 MB RSS and file cache was 1941 MB, so the old row
+read as a 1.9 GB resident leak. Ranking stays by total charge, since cache
+counts against `MemoryHigh`.
 A memory-only
 RED still samples the I/O window, but its I/O holders are not recorded, because
 they would hide the memory ones (the 2026-12-12 16:18Z episode: memory avg10
