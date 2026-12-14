@@ -67,7 +67,7 @@ from .host_radio import (BLUETOOTH_ROOT, COMMAND_TIMEOUT_SECONDS, NET_ROOT,
                          controller_state, decode_git_log_lines,
                          decode_tailnet_status, ethernet_interfaces, link_speed, operstate,
                          rfkill_switches, rfkill_unreadable, rfkill_verdict, wireless_interfaces)
-from .coord_tape import claim_source as tape_claim_source
+from .coord_tape import claim_source as tape_claim_source, is_sensor_source
 from .outcome_events import (blocking_gaps, classify_outcomes, eligible_evidence_path,
                              non_blocking_gaps)
 from .outcome_publication import (EVIDENCE_REMEDY_SUFFIX, contained_evidence_path,
@@ -5027,8 +5027,8 @@ def _coord_dm_disposition_age(home: Path, now: datetime | None = None,
                              if dm[0] >= window_start and dm[2] in PSEUDO_TARGETS)
     nonmind_excluded = sum(1 for dm in scoped if dm[2] not in seated)
     mind_dms = [dm for dm in scoped if dm[2] in seated]
-    sensor_excluded = sum(1 for dm in mind_dms if dm[1].startswith("sensor/"))
-    dms = [dm for dm in mind_dms if not dm[1].startswith("sensor/")]
+    sensor_excluded = sum(1 for dm in mind_dms if is_sensor_source(dm[1]))
+    dms = [dm for dm in mind_dms if not is_sensor_source(dm[1])]
     pair_dms: dict[tuple[str, str], list[datetime]] = {}
     for ts, source, target, _seq in all_dms:
         pair_dms.setdefault((source, target), []).append(ts)

@@ -13,6 +13,19 @@ import re
 OWN_SAMPLE_RE = re.compile(r"dirty=\d+ fog=\d+")
 """The fog sense's own sample shape: the tier counts it publishes."""
 
+SENSOR_SOURCE_PREFIX = "sensor/"
+"""Sender namespace for one-way watcher appends (e.g. ``sensor/pub-devto``)."""
+
+
+def is_sensor_source(source: str) -> bool:
+    """Whether a tape sender is a one-way sensor watcher.
+
+    A watcher appends a digest but never replies and records no wall
+    outcome, so its DMs can never disposition; consumers that count
+    resolver waits partition these out instead of letting them stall.
+    """
+    return source.startswith(SENSOR_SOURCE_PREFIX)
+
 
 def claim_source(tape: str) -> str:
     """The tape without the fog sense's own published sample lines.
