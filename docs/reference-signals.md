@@ -70,7 +70,7 @@ does not wake. Inside a signal's reoffer, a repeated actionable reading is dampe
 of waking again: for a `state` signal the verdict word is what must repeat, so the large-load
 gate's flapping RED is one condition to consult even though each RED carries a new host-I/O
 measurement; an UNKNOWN reading stores no value, so it is compared by its state word and
-counts as the same unresolved condition as the RED it interrupted (2026-12-14). A `change`
+counts as the same unresolved condition as the RED it interrupted, whichever came first (2026-12-14). A `change`
 signal keeps the stricter rule, where the same verdict with a new reason is a new fault and
 owes, and a GREEN recovery still wakes its resolver. A resolver
 can also answer a `state` signal for its whole verdict, not one incident, by recording
