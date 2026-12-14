@@ -1313,9 +1313,10 @@ def sound_lines(now):
         out.append("  %s  rms %.0f  %s  %ds ago%s" % (mic, last.get("rms", 0), state, age, fresh))
         out.append("    level " + rms_spark([r.get("rms", 0) for r in mrows[-40:]]))
     heard = [r for r in rows if r.get("text") and now - r.get("t", 0) < TRANSCRIPT_WINDOW_S]
-    out.append("  heard in the last %d min (hint lines and calibration text only):" % (TRANSCRIPT_WINDOW_S // 60))
+    out.append("  heard in the last %d min (every segment is transcribed now; only kept text is shown):"
+               % (TRANSCRIPT_WINDOW_S // 60))
     if not heard:
-        out.append("    (nothing kept: windows without the hint word are not transcribed or are discarded)")
+        out.append("    (no kept text: nothing had the hint word, or the transcriber returned none)")
     for r in heard[-5:]:
         out.append("    %s %s: %s" % (time.strftime("%H:%M:%S", time.gmtime(r["t"])), r.get("room", "?"),
                                       str(r["text"])[:90]))
