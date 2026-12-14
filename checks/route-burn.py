@@ -132,19 +132,51 @@ def timeout_bound(ev):
     return "other"
 
 
+SHARED_TIMEOUT_CLUSTER_S = 600
+
+
+def shared_timeout_rows(events, now, window):
+    """Ids of first-output timeouts that belong to a multi-candidate incident.
+
+    A provider or host outage times out every candidate selected in the same minutes, so one
+    candidate's share then counts another's failure as its own. A first-output timeout grouped
+    within ``SHARED_TIMEOUT_CLUSTER_S`` of another first-output timeout on a different candidate
+    is shared. Only first-output rows are grouped: a hard cap or a stall takes minutes of a
+    candidate's own engine time, and coincidence there would be weak evidence.
+    """
+    rows = [ev for ev in events
+            if ev is not None and ev["event"] == "outcome" and ev["outcome"] == "timeout"
+            and timeout_bound(ev) == "first-output" and 0 <= now - ev["at"] <= window]
+    rows.sort(key=lambda ev: ev["at"])
+    shared = set()
+    cluster = []
+    for ev in rows:
+        if cluster and ev["at"] - cluster[-1]["at"] > SHARED_TIMEOUT_CLUSTER_S:
+            if len({row["key"] for row in cluster}) > 1:
+                shared.update(id(row) for row in cluster)
+            cluster = []
+        cluster.append(ev)
+    if len({row["key"] for row in cluster}) > 1:
+        shared.update(id(row) for row in cluster)
+    return shared
+
+
 def tally_timeouts(events, now, window):
     """Return {candidate: {"timeouts": n, "yielded": n, "other": n, "roles": set(),
-    "newest": float, "bounds": {class: n}}}.
+    "newest": float, "bounds": {class: n}, "shared": n}}.
 
     Separate from the hard-cap tally: a candidate chosen a few times a day that times out on
     most selections never reaches the hard-cap thresholds above, yet every selection is a
     wasted wake. Any ``timeout`` outcome counts here, whatever bound ended it (first-output,
     no-output or hard cap); the share is timeouts / (timeouts + yielded). Each timeout is also
     counted under its bound class so a reader can tell a model that never starts from one
-    that starts and stalls.
+    that starts and stalls. ``shared`` counts the first-output timeouts that belong to a
+    multi-candidate incident (see :func:`shared_timeout_rows`); it is context for the reader,
+    not a correction to the share.
     """
+    shared = shared_timeout_rows(events, now, window)
     stats = defaultdict(lambda: {"timeouts": 0, "yielded": 0, "other": 0, "roles": set(),
-                                 "newest": 0.0, "bounds": defaultdict(int)})
+                                 "newest": 0.0, "bounds": defaultdict(int), "shared": 0})
     for ev in events:
         if ev is None or ev["event"] != "outcome" or not 0 <= now - ev["at"] <= window:
             continue
@@ -154,6 +186,8 @@ def tally_timeouts(events, now, window):
         elif ev["outcome"] == "timeout":
             slot["timeouts"] += 1
             slot["bounds"][timeout_bound(ev)] += 1
+            if id(ev) in shared:
+                slot["shared"] += 1
             slot["roles"].add(ev["role"])
             slot["newest"] = max(slot["newest"], ev["at"])
         else:
@@ -412,6 +446,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             f"({share:.0%}) for {','.join(sorted(slot['roles']))}"
             + (f", newest {_age_label(now - slot['newest'])}" if slot["newest"] else "")
             + (f"; bounds {bounds}" if bounds else "")
+            + (f"; {slot['shared']} in a multi-candidate incident" if slot["shared"] else "")
             + (f"; {slot['other']} other outcome(s)" if slot["other"] else ""))
     # Identity of the worst row alone, so a second candidate joining the list is still an edge.
     worst = rows[0] if rows else (timeout_rows[0][0], timeout_rows[0][1], timeout_rows[0][2])

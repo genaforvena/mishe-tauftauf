@@ -234,6 +234,25 @@ def test_the_timeout_report_names_the_bound_mix():
     assert "omp:x/never:-" in message and "bounds first-output 8" in message
     assert "omp:x/stalled:-" in message and "bounds stall 8" in message
 
+def test_first_output_timeouts_shared_with_another_candidate_are_named():
+    """A provider outage times out every candidate selected in the same minutes. Each
+    candidate's share then counts another's failure as its own, so the row names the shared
+    count next to the share; the RED decision is unchanged (the candidate's own hard caps
+    still stand). A first-output timeout alone in its minutes is not shared."""
+    at = 900_000.0
+    lines = []
+    for i in range(4):
+        lines.append(outcome(at + i, "omp:x/shared:-", "docs", "timeout", "no first output within 120s"))
+        lines.append(outcome(at + i, "omp:x/peer:-", "pub", "timeout", "no first output within 120s"))
+    lines += _timeout_rows(at + 5000, "omp:x/shared:-", "docs", timeouts=3, yielded=3)
+    lines += _timeout_rows(at + 9000, "omp:x/lonely:-", "docs", timeouts=6, yielded=4)
+    code, message, _digest = _evaluate(lines, at + 10_000, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "omp:x/shared:-" in message and "4 in a multi-candidate incident" in message
+    assert "omp:x/lonely:-" in message
+    lonely = [part for part in message.split("; ") if part.startswith("omp:x/lonely:-")]
+    assert lonely and "multi-candidate" not in lonely[0]
 
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0
