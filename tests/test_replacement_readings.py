@@ -584,3 +584,48 @@ def test_probe_batches_the_unit_shows_into_one_call(tmp_path, monkeypatch):
     monkeypatch.setattr(rr.subprocess, "run", boom)
     gone = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
     assert gone["state"] == "unknown"
+
+
+def test_probe_chunks_the_unit_shows_and_retries_a_failed_chunk(tmp_path, monkeypatch):
+    """A slow systemctl must not discard every declaration at once (2026-12-14).
+
+    The 74-unit batched show intermittently passed the 5 s timeout under host
+    load, flapping drift->unknown for all units. Chunking bounds the loss to
+    one chunk and the retry absorbs a transient failure: here chunk 1 fails
+    once then succeeds, chunk 2 fails both attempts (its unit unreadable),
+    and the drift fact from the readable chunks still outranks it.
+    """
+    import subprocess as _sp
+    from mishe_tauftauf import replacement_readings as rr
+    monkeypatch.setattr(rr, "DRIFT_SITES_CHUNK", 1)
+    cgroups = {}
+
+    def proc(pid, unit, cwd):
+        d = tmp_path / pid
+        d.mkdir()
+        cgroups[pid] = f"/mishe.slice/mishe-plants.slice/{unit}"
+        (d / "cmdline").write_bytes(b"python3\0-m\0x\0")
+        (d / "cwd").symlink_to(cwd)
+
+    proc("100", "senses.service", OURS)
+    proc("101", "light.service", FOREIGN)
+    proc("102", "gone.service", OURS)
+    attempts = {}
+
+    def fake_run(argv, **kw):
+        unit = [a for a in argv if a.endswith(".service")][0]
+        attempts[unit] = attempts.get(unit, 0) + 1
+        if unit == "light.service" and attempts[unit] == 1:
+            return _sp.CompletedProcess(argv, 1, stdout="", stderr="slow")
+        if unit == "gone.service":
+            return _sp.CompletedProcess(argv, 1, stdout="", stderr="slow")
+        home = FOREIGN if unit == "light.service" else OURS
+        out = (f"Id={unit}\nExecStart={{ path=/usr/bin/python3 ; "
+               f"argv[]=/usr/bin/python3 {home}/.mishe-tauftauf/x.py }}\nWorkingDirectory=\n")
+        return _sp.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(rr.subprocess, "run", fake_run)
+    result = read_drift_across_sites(OURS, proc_root=tmp_path, cgroup_of=lambda pid: cgroups.get(pid))
+    assert result["state"] == "drift" and "light.service" in result["sample"]
+    assert "gone.service" in result["sample"]  # unreadable chunk still named, not hidden
+    assert attempts == {"senses.service": 1, "light.service": 2, "gone.service": 2}

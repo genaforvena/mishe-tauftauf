@@ -386,6 +386,8 @@ def read_server_slice(socket: str | None, *, runner=_run_socket_tmux,
 
 DRIFT_SITES_ID = "sense.runtime.drift-across-sites"
 DRIFT_SITES_TIMEOUT = 5
+DRIFT_SITES_CHUNK = 16
+DRIFT_SITES_RETRIES = 1
 
 
 def judge_drift_across_sites(units: dict[str, dict] | None, site: str) -> dict[str, object]:
@@ -444,20 +446,7 @@ def _run_user_show(unit: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def _run_user_show_batch(units: list[str]) -> dict[str, str | None] | None:
-    """One ``systemctl --user show`` for every unit, keyed by ``Id=``; None when it cannot run.
-
-    A sample walks ~70 mishe-slice units, most of them ephemeral tmux scopes;
-    one subprocess each cost ~21 s of the discovery sample (measured 2026-12-14),
-    while one batched show of the 20 services took 1.2 s. ``systemctl show``
-    prints one blank-line-separated block per unit and exits 0 even for a unit
-    it does not know (an ``Id=``-only block), so a unit missing from the output
-    maps to None (unreadable) and a present block is its declaration text,
-    exactly as the per-unit call returned it. The ``Id=`` block split belongs
-    to the ``unit_paths`` boundary; the property values are decoded there too.
-    """
-    if not units:
-        return {}
+def _show_chunk(units: list[str]) -> dict[str, str | None] | None:
     try:
         done = subprocess.run(["systemctl", "--user", "show", *units, "-p", "Id",
                                "-p", "ExecStart", "-p", "WorkingDirectory"],
@@ -467,6 +456,30 @@ def _run_user_show_batch(units: list[str]) -> dict[str, str | None] | None:
     if done.returncode != 0:
         return None
     return unit_paths.show_blocks_by_id(done.stdout, units)
+
+
+def _run_user_show_batch(units: list[str]) -> dict[str, str | None]:
+    """Batched ``systemctl --user show`` keyed by ``Id=``, in chunks with one retry each.
+
+    One call for every unit is fast when systemctl is idle but bimodal under
+    host load: the 74-unit show measured 0.5-3.4 s and intermittently past
+    the 5 s timeout (2026-12-14), and a single timeout discarded every
+    declared home, flapping this reading drift->unknown. Chunking bounds the
+    loss to one chunk's units, and the retry absorbs a transient stall; a
+    chunk that still fails maps its units to None (unreadable), which the
+    caller already treats as unreadable rather than calm. The ``Id=`` block
+    split belongs to the ``unit_paths`` boundary.
+    """
+    out: dict[str, str | None] = {}
+    for start in range(0, len(units), DRIFT_SITES_CHUNK):
+        chunk = units[start:start + DRIFT_SITES_CHUNK]
+        got = _show_chunk(chunk)
+        for _ in range(DRIFT_SITES_RETRIES):
+            if got is not None:
+                break
+            got = _show_chunk(chunk)
+        out.update(got if got is not None else {unit: None for unit in chunk})
+    return out
 
 
 def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc"),
@@ -508,7 +521,7 @@ def read_drift_across_sites(site: str | None, *, proc_root: Path = Path("/proc")
     if declared is None:
         batch = _run_user_show_batch(
             [unit for unit, row in units.items() if row["readable"]])
-        declared_any = (lambda unit: batch.get(unit)) if batch is not None else (lambda unit: None)
+        declared_any = batch.get
     else:
         declared_any = declared
     for unit, row in units.items():
