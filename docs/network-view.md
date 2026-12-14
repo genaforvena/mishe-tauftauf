@@ -648,10 +648,14 @@ also refreshes the cached line; a failed one keeps the older number.
 - Signal values are one sample per 5 minutes. A single strong reading is not a finding; it
   becomes one only when it repeats over a day.
 - The frame is fitted to the 41-row pane (`_fit_pane`). Long lines wrap onto indented rows that
-  stay with their source line. When rows overflow, the OUTAGES list loses its oldest episodes
-  first, half of them at a time, and always keeps the newest episode and the span note (on
-  repeated cuts, its `... N older outage episodes cut to fit the pane` note counts every episode
-  removed across all passes). On a wide pane an episode that must shrink to one row is cut
+  stay with their source line. When rows overflow, the OUTAGES list loses its oldest DOWN
+  episodes first, half of them at a time, each whole with its continuation rows, and always
+  keeps the newest episode, the probe silences and the span note (on repeated cuts, its
+  `... N older outage episodes cut to fit the pane` note counts every episode removed across
+  all passes; with nothing removed it writes no note). The count is of DOWN episodes, not
+  rows: the silences in the same list are not episodes (on 2026-12-14 03:44Z the note said
+  "8 older outage episodes cut" with nine episodes in the list and no DOWN row kept).
+  On a wide pane an episode that must shrink to one row is cut
   from its source row at a clause boundary and marked `…`: shortening the already-fitting
   first wrapped fragment would drop the rest unmarked (`f9eebfecf`). On 2026-12-12 10:50Z
   the cut kept the four oldest episodes and dropped the span note, exactly
