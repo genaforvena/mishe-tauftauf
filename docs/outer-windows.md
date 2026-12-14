@@ -223,16 +223,24 @@ a model that never starts from one that starts and then stalls; they do not chan
 A first-output timeout is often not the named candidate's own failure: a provider or host
 outage times out every candidate selected in the same minutes, and then one candidate's share
 counts another's failures as its own. The row therefore also counts the timeouts of the same
-bound that fall within ten minutes of another such timeout on a different candidate, as
+bound that fall within that bound's grouping window of another such timeout on a different
+candidate — 600 s for first-output, 60 s for stall — as
 `N in a multi-candidate incident`, and reports the share with exactly those rows removed,
 `M of T (P%) of its own`, beside it. Read the first share for a candidate whose timeouts are
 mostly shared as an upper bound on its own burn, not as a measured one; the second shows how
 much of it is the candidate's own (live 2026-12-14: minimax 10 of 14 raw, 6 of 10 own after
 4 shared first-output rows in one outage). Both are context and neither changes the RED
 decision.
-Grouping is per bound class and covers first-output and stall rows, clustered by outcome time
-(a run's end). A stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
-durations), so stall ends coinciding within seconds across candidates mark a common cut.
+Grouping is per bound class, covers first-output and stall rows, and is clustered by outcome
+time (a run's end) with a per-bound window: 600 s for first-output, 60 s for stall. A stall's
+duration varies (the retained ledger's 74 stall rows have 61 distinct durations), so stall
+ends coinciding within seconds across candidates mark a common cut. The split is measured
+from the retained ledger: stall ends from a common cut coincide within 4 s (2026-12-12
+14:33Z) and the next cross-candidate stall gap in all history is 1467 s, so 60 s keeps the
+observed incident without grouping unrelated stalls 300 s apart; first-output ends spread
+over minutes as selects stagger (2026-12-12 14:27-14:35Z chains at 100-123 s gaps across
+four candidates), so that bound keeps 600 s (300 s would keep the same observed grouping,
+120 s none).
 Hard-cap rows are not grouped: their duration tracks the recorded ceiling (2100 s ceiling
 ends at 2100-2102 s, 3300 at 3300-3302, 4200 at 4201-4202; whole-second timestamps), so
 simultaneous starts make ends coincide by construction.
