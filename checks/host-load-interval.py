@@ -36,9 +36,10 @@ wake I/O across plants; no 30-minute window's IO median exceeded 15 (max
 burst does not condemn a 30-minute stretch, sustained pressure does. Replaying
 the file from each sample in turn, IO per-sample with memory on the median
 gave 26 GREEN windows out of 148 (6 RED on memory, 116 on IO); judging both on
-the median gives 97 GREEN (51 RED on memory, none on IO — the memory median
-rule still bites). The exact counts drift with the rolling file, so judge a
-fresh replay rather than trusting a number here. A PSI RED still prints the
+the median gives 79 GREEN (54 RED on memory, 1 on IO) in a 133-window replay at
+2026-12-14 07:44Z — the memory median rule still bites. The exact counts drift
+with the rolling file, so judge a fresh replay rather than trusting a number here.
+A PSI RED still prints the
 median, the peak and the MemAvailable it saw, so a reader can tell reclaim
 from a memory-short host without opening the samples.
 
