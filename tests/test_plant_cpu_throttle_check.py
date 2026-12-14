@@ -165,6 +165,33 @@ def test_avg10_spike_with_a_window_below_threshold_is_not_a_stall():
     assert "mis-sized ceiling, not starvation" in line
 
 
+def test_the_window_share_overrules_a_high_avg300_from_an_earlier_stall():
+    # 2026-12-14T23:14Z live: avg300 full 8.7 and avg10 2.8 while the exact share
+    # over the 136 s gap was 13%. avg300 still carried an earlier stall, so it can
+    # not decide this sample in either direction once the total delta exists.
+    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 3.0, "full": 2.8,
+                                           "some300": 9.2, "full300": 8.7,
+                                           "full_total": 8_800_000.0})
+    assert code == 2
+    assert "cpu.pressure full stalled 13% of the sample gap" in line
+
+
+def test_the_window_share_overrules_a_decayed_avg300_and_a_spiking_avg10():
+    # 2026-12-13: avg10 0.9 / avg300 13.8 sat in a 9.3% window. The exact share is
+    # the only measure of this sample, so a quiet gap is not a stall even when
+    # avg300 (an earlier stall) or avg10 (an instant spike) says otherwise.
+    code, line = throttle.decide(_prev_with_total(1_000_000.0), _sample(200, 150, 96_000_000), 160.0,
+                                 cpus=16, quota="450000 100000",
+                                 pressure={"some": 30.0, "full": 28.0,
+                                           "some300": 15.0, "full300": 13.8,
+                                           "full_total": 6_580_000.0})
+    assert code == 0
+    assert "full over this sample 9%" in line
+    assert "mis-sized ceiling, not starvation" in line
+
+
 def test_quota_change_between_samples_is_unknown_not_a_mixed_share(tmp_path, capsys):
     state = tmp_path / "state.json"
     throttle.main(["--slice", str(_slice(tmp_path, 1000, 500, quota="300000 100000")),

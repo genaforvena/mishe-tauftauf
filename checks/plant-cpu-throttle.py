@@ -400,26 +400,26 @@ def decide(previous: dict | None, current: dict, now: float, cpus: int | None = 
         if window is not None:
             line += f"; full over this sample {window:.0f}%"
     if fraction >= FAIL_FRACTION:
-        # Either sustained window proves a stall: avg300 is the whole 5-minute
-        # window a 2-7-minute sample covers, and the exact share over the sample
-        # gap is measured (2026-12-13: avg10 0.9% / avg300 13.8% sat in a 9.3%
-        # window; avg10/avg300 disagree both ways). avg10 alone is a 10-second
-        # spike at the sample instant: in the 24h before 2026-12-14T22:43Z,
-        # 9 avg10-only REDs all had window 8-9% (just under threshold), 7 of 9
-        # cleared next sample, and 57,547 producer runs had zero timeouts with
-        # median elapsed/limit identical for RED and GREEN samples (0.58).
-        # So when the window share exists it decides; avg10 only stands in when
-        # no window share is available (e.g. first sample after UNKNOWN).
-        # A fresh stall missed this sample is caught next sample by window/avg300.
+        # The exact share over the sample gap is the only non-decaying measure of
+        # this sample, so when it exists it decides alone: avg10 is a 10-second
+        # spike at the sample instant (2026-12-14: 9 avg10-only REDs in 24 h, all
+        # window 8-9%, 7 of 9 cleared next sample) and avg300 mixes the gap with
+        # up to five earlier minutes, so it can be high from an earlier stall
+        # while this gap was quiet (2026-12-14T23:14Z: avg300 8.7%, window 13%)
+        # or missed by its decay (2026-12-13: avg300 13.8%, window 9.3%). Without
+        # a stored total they are the fallback: avg300 covers the whole 5-minute
+        # window a 2-7-minute sample sits in, and avg10 alone is a 10-second spike,
+        # so it stands in only when neither window nor avg300 says anything.
         stalled300 = pressure is not None and pressure.get("full300", pressure.get("full", 0.0)) >= STALL_PRESSURE
         stalled10 = pressure is not None and pressure.get("full", 0.0) >= STALL_PRESSURE
-        stalled_window = window is not None and window >= STALL_PRESSURE
-        stalled10_standalone = stalled10 and window is None
-        stalled = stalled300 or stalled10_standalone or stalled_window
+        if window is not None:
+            stalled = window >= STALL_PRESSURE
+        else:
+            stalled = stalled300 or stalled10
         limit = quota_cpus(quota)
         saturated = avg is not None and limit is not None and avg >= SATURATED_FRACTION * limit
         if stalled or pressure is None:
-            if stalled_window and not (stalled300 or stalled10_standalone):
+            if window is not None:
                 why = f"cpu.pressure full stalled {window:.0f}% of the sample gap"
             elif stalled300:
                 why = f"cpu.pressure avg300 full is at least {STALL_PRESSURE:.0f}%"
