@@ -7,7 +7,7 @@ from pathlib import Path
 from . import engine_boundary, engine_process
 from .model_policy import refuse_banned_model
 from .router_text import RETRY_START, model_provider, stream_events
-from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
+from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected, EngineTimeout
 
 
 # omp's own default thinking is high: a wake on longcat-2.5-free spent 19k thinking deltas against 165 of text
@@ -70,6 +70,11 @@ def refused_before_effect(stream: Path) -> str | None:
     """The model error that ended a stream with no tool call (so nothing ran), else None."""
     error = None
     for event in stream_events(stream):
+        # A retry starts a new provider attempt. An error from the failed attempt
+        # cannot explain a later silent first-output cut.
+        if event.get("type") == "auto_retry_start":
+            error = None
+            continue
         message = event.get("message")
         if not isinstance(message, dict):
             continue
@@ -181,11 +186,17 @@ class OmpEngine:
     def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None) -> int:
         prompt_file = Path(prompt_file)
         stream = self.stream = prompt_file.with_suffix(".out.jsonl")
-        code = engine_process.run_bounded(
-            command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
-            cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
-            first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
-            on_first_output=lambda s: setattr(self, "first_output_s", s))
+        try:
+            code = engine_process.run_bounded(
+                command(self.model, Path(cwd), prompt_file, self.thinking), env=dict(env, **self.extra_env),
+                cwd=Path(cwd), timeout=timeout, stdout_to=stream, on_start=on_start, hard_timeout=hard_timeout,
+                first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
+                on_first_output=lambda s: setattr(self, "first_output_s", s))
+        except EngineTimeout as exc:
+            error = refused_before_effect(stream) if exc.cut == "first_output" else None
+            if error is not None and is_rate_limit_error(error):
+                raise EngineRateLimited(f"provider rate limit before any tool call: {error}") from exc
+            raise
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
             raise EngineExhausted(f"account out of quota before any tool call: {error}")

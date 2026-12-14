@@ -154,6 +154,30 @@ def test_an_event_from_an_earlier_attempt_does_not_satisfy_the_bound(tmp_path: P
     assert engine_omp.saw_provider_output(stream) is True
 
 
+@pytest.mark.parametrize(("history", "error_type"), [
+    ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+     '"errorMessage":"429 Rate limit exceeded"}}\n', engine_omp.EngineRateLimited),
+    ('{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+     '"errorMessage":"429 Rate limit exceeded"}}\n'
+     '{"type":"auto_retry_start","attempt":1}\n', EngineTimeout),
+    ('{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall"}]}}\n'
+     '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error",'
+     '"errorMessage":"429 Rate limit exceeded"}}\n', EngineTimeout),
+])
+def test_only_a_current_pre_effect_429_replaces_a_first_output_cut(
+        tmp_path: Path, monkeypatch, history: str, error_type: type[Exception]):
+    prompt = tmp_path / "prompt.md"
+    prompt.write_text("work", encoding="utf-8")
+    def cut_with_stream(*_args, stdout_to, **_kwargs):
+        stdout_to.write_text(history, encoding="utf-8")
+        raise EngineTimeout("no first output within 120s", cut="first_output")
+
+    monkeypatch.setattr(engine_omp.engine_process, "run_bounded", cut_with_stream)
+    engine = engine_omp.OmpEngine("opencode-go/free")
+    with pytest.raises(error_type):
+        engine.run(prompt, env={}, cwd=tmp_path, timeout=300)
+
+
 def test_first_output_latency_is_reported_once_from_engine_start(tmp_path: Path):
     """The latency series the 120 s bound is judged by: seconds from engine start to detection.
 
