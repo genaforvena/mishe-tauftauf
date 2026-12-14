@@ -289,7 +289,7 @@ def plant_usage(now: float, db_path=None, unit_dir=None) -> dict:
         return {"window": USAGE_WINDOW, "error": str(report["error"])[:200]}
     rows = {row["folder"]: {"tokens": row["tokens"], "requests": row["requests"]}
             for row in report.get("by_folder", [])}
-    plants = plant_lock.registry(Path(unit_dir)) if unit_dir else {}
+    plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
     by_plant = _bucket(rows, plants)
     last_seen, error = _last_seen(plants, now, db_path=db_path)
     for name, stamp in last_seen.items():

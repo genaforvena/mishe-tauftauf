@@ -301,6 +301,21 @@ def test_a_recent_stats_row_is_not_read_as_a_dead_writer(tmp_path):
     assert usage["stats_writer_age_s"] == 60
     assert usage["stats_writer_stale"] is False
 
+def test_a_bare_plant_usage_reads_the_default_registry(tmp_path, monkeypatch):
+    # A bare plant_usage(now) call must read the default unit dir like wake_usage does;
+    # with an empty registry it reported a mapped 30-day-old row as UNKNOWN instead of STALE.
+    home = tmp_path / "home"
+    units = home / ".config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "sib": {"home": str(tmp_path / "sib" / ".mishe-tauftauf")}}}))
+    monkeypatch.setenv("HOME", str(home))
+    now = 1_800_000_000.0
+    db = _stats_db(tmp_path, [("-sib", int((now - 30 * 86400) * 1000), 7)])
+    usage = fleet_budget.plant_usage(now, db_path=db)
+    assert usage["stats_writer_age_s"] == 30 * 86400
+    assert usage["stats_writer_stale"] is True
+
 
 
 def test_the_local_usage_copy_is_written_for_the_view(tmp_path, monkeypatch):
