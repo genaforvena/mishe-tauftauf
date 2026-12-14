@@ -1184,7 +1184,9 @@ That prior uses a crude activity proxy, not an occupancy claim: an hour is activ
 camera-motion reading is above the median of its training hours. Validation holds out one
 UTC date at a time and fits on every other date. Each fold therefore chooses both its median
 and its per-hour rates without any row from the day being scored; including held-out hours
-in either fit would manufacture a win. The deployed prior uses all camera-available hours.
+in either fit would manufacture a win. The deployed prior uses hours with a numeric motion
+value and at least one usable camera frame; a frame-less row is excluded even if it carries a
+motion number.
 This is leave-one-day-out evidence, not a prospective trial. The learner runs per camera
 room: `rooms.<key>` holds one room's prior and its own night gate in
 `rooms.<key>.night_gate`, and `room_hours.<key>` the availability counts behind that gate,

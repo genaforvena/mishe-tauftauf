@@ -57,6 +57,9 @@ clear; the map's `learned night prior (bedroom)` line names that ceiling (`camer
 the artifact has fewer such dates than the gate, reading the scored room's own count. Whole
 unreachable nights — the mac's scp failing overnight — are the usual reason, and more data
 alone does not close them.
+For learned motion, an hour needs both a numeric motion value and at least one usable camera
+frame. A frame-less room entry (`camera[room].n` equal to zero) is excluded even if it carries a
+motion number; that combination contradicts how this store produces motion.
 `room_hours.<key>` also carries `night` and `night_unavailable`: the camera rows in the assumed
 night window (21-05Z) and how many of them had no usable frame. A frame the camera marked blind
 carries no image either, so it counts toward `night_unavailable` like an unavailable transfer
