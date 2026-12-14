@@ -247,9 +247,9 @@ Wakes may run at the same time, up to a per-site limit (default 1, at most 8), a
 one role never runs two wakes at once. Delivery waits for every running wake to
 end. Because of that, two minds' commits can land inside one wake's window, so a
 wake reads those commits as candidates and checks the author rather than assuming
-they are its own. The limit is the `max` value in `wake-concurrency.json` in the site
-home (`{"max": N}`); the file must sit directly beside the site home directory, and
-an absent, malformed or out-of-range value reads as 1. See
+they are its own. The limit is the `max` value in `SITE_HOME/wake-concurrency.json`
+(`{"max": N}`), read from directly inside the site home directory; an absent,
+malformed or out-of-range value reads as 1. See
 [wall coordination](wall-coordination.md).
 
 Concentration (who holds the stewardship share, meaning which mind carries each standing area of
