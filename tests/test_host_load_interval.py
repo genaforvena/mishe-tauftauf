@@ -285,3 +285,67 @@ def test_a_memory_psi_red_names_the_hottest_unit():
         "units mishe-wake@discover.service 74.27, mishe-wake@quiet.service 3.0")
     code, line = interval.judge(sample, 0, NOW)
     assert code == interval.RED and "hottest unit mishe-wake@discover.service memPSI 74.27" in line, line
+
+
+NEIGHBOUR_HINT = ("slices user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 54.6, "
+                 "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 0")
+
+
+def test_a_neighbour_only_memory_run_is_green():
+    # 2026-12-14 13:40-13:54Z: seven consecutive host-PSI samples at 30-48
+    # with 20+ GB available, every holder hint naming gk.slice at 38-64 and
+    # our slice at 0. The run cap REDed the load gate on a neighbour's
+    # reclaim; with proof in every hot sample the window GREENs naming it.
+    sample = rows()
+    for row in sample[10:17]:
+        row["mem_avg10"] = 35.0
+        row["holders"] = NEIGHBOUR_HINT
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK and "neighbour-memory-only (gk-plants.slice;" in line, line
+
+
+def test_a_neighbour_only_memory_median_is_green():
+    # Sustained median over the limit from the same neighbour-only shape:
+    # the median exit flips the same way the run exit does.
+    sample = rows(mem_avg10=20.0)
+    for row in sample:
+        row["holders"] = NEIGHBOUR_HINT
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.OK and "neighbour-memory-only (gk-plants.slice;" in line, line
+
+
+def test_a_neighbour_run_with_one_unattributed_hot_sample_stays_red():
+    # One hot sample carries no slices hint (older row, or the read failed):
+    # the proof has a hole, so the window REDs exactly as before.
+    sample = rows()
+    for row in sample[10:17]:
+        row["mem_avg10"] = 35.0
+        row["holders"] = NEIGHBOUR_HINT
+    sample[13]["holders"] = ""
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+
+
+def test_a_neighbour_run_with_our_slice_hot_stays_red():
+    # Our slice at the limit in a hot sample: the stall is (also) ours, and
+    # the neighbour's share does not excuse the window.
+    sample = rows()
+    for row in sample[10:17]:
+        row["mem_avg10"] = 35.0
+        row["holders"] = NEIGHBOUR_HINT
+    sample[13]["holders"] = ("slices user.slice/user-1000.slice/user@1000.service/gk.slice/gk-plants.slice 54.6, "
+                             "user.slice/user-1000.slice/user@1000.service/mishe.slice/mishe-plants.slice 40.0")
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line
+
+
+def test_an_io_run_never_takes_the_neighbour_exit():
+    # IO pressure is spread across concurrent wake I/O, not one cgroup's
+    # MemoryHigh: even with a neighbour-only memory hint on the same rows,
+    # a sustained IO run stays RED.
+    sample = rows()
+    for row in sample[10:17]:
+        row["io_avg10"] = 20.0
+        row["holders"] = NEIGHBOUR_HINT
+    code, line = interval.judge(sample, 0, NOW)
+    assert code == interval.RED and "consecutive samples" in line, line

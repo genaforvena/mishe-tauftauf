@@ -47,6 +47,14 @@ actually short on memory cannot wait a tick, and unreadable evidence is never GR
 An unrecorded run is never debounced: when the samples file cannot be written, the
 next run has no history and would read every sustained burst as its first, so a
 pressure-only RED whose sample was not retained is reported RED at once.
+A memory-only trip whose fresh cgroup read confirms this plant's own slice
+quiet while a neighbour slice stalls reads GREEN `neighbour-memory-only`:
+on 2026-12-14 host PSI ran 30-48 for fourteen minutes with 20+ GB available
+while ``mishe-plants.slice`` read 0 and ``gk-wake@oracle`` stalled in
+``gk.slice``, and both gates stayed RED on a stall our slice never felt.
+The flip needs headroom intact, IO quiet, and our slice present and below
+the limit in the same read; any gap leaves the host verdict unchanged, and
+the retained row still records the raw host reading.
 """
 import argparse
 import json
@@ -62,6 +70,7 @@ MAX_MEMORY_AVG10 = 10.0
 SAMPLES_KEEP_S = 6 * 3600  # interval evidence: drop lines older than this on each append
 PRESSURE_RUNS_REQUIRED = 2  # consecutive pressure-only RED readings before the verdict goes RED
 PRIOR_RUN_MAX_GAP_S = 300  # retained rows further apart than this are not consecutive runs
+OWN_SLICE_MARKER = "mishe.slice/mishe-plants.slice"  # this plant's slice path inside a cgroup root
 GREEN, RED, UNKNOWN = 0, 2, 3
 
 
@@ -755,6 +764,35 @@ def stalling_slice(cgroup_root: str | None) -> str:
     leaf = path.rsplit("/", 1)[-1]
     return f"; slice {leaf} memPSI {value:g}"
 
+def neighbour_only_memory(cgroup_root: str | None) -> str | None:
+    """Leaf name of the stalling neighbour slice, or None when the verdict cannot flip.
+
+    A host memory-PSI trip is a neighbour cgroup's reclaim under its own
+    ``MemoryHigh`` more often than our exhaustion: on 2026-12-14 host PSI ran
+    30-48 for fourteen minutes with 20+ GB available while
+    ``mishe-plants.slice`` read 0.00 and ``gk-wake@oracle`` stalled at 53-57
+    inside ``gk.slice/gk-plants.slice``, and both load gates stayed RED on a
+    stall our slice never felt. The flip needs every part in one fresh read:
+    a slice at or over ``MAX_MEMORY_AVG10`` outside our own slice, and our
+    own slice present and below the limit. No cgroup root, an unreadable
+    tree, no hot neighbour, or our slice hot or missing returns None and the
+    host verdict stands unchanged: missing attribution never invents room.
+    """
+    if not cgroup_root:
+        return None
+    rows = cgroup_pressure(cgroup_root, limit=64)
+    own = [value for value, path in rows if OWN_SLICE_MARKER in path]
+    if not own or max(own) >= MAX_MEMORY_AVG10:
+        return None
+    hot = [row for row in rows
+           if row[0] >= MAX_MEMORY_AVG10 and OWN_SLICE_MARKER not in row[1]]
+    if not hot:
+        return None
+    top = hot[0][0]
+    near = [row for row in hot if row[0] >= top - 0.5]
+    _, path = max(near, key=lambda row: (row[1].count("/"), row[0]))
+    return path.rsplit("/", 1)[-1]
+
 
 def cgroup_charges(cgroup_root: str, floor: int = 0,
                    limit: int = 3) -> list[tuple[int, str]]:
@@ -951,6 +989,16 @@ def main(argv: list[str] | None = None) -> int:
                                   cpu=read_cpu(args.proc), swap=read_swap(args.proc))
     if memory_holders:
         attribution = stalling_slice(args.cgroup_root) + attribution
+    neighbour = neighbour_only_memory(args.cgroup_root) if memory_holders else None
+    if (code == RED and neighbour is not None and available is not None
+            and available >= MIN_AVAILABLE_KB and io is not None
+            and io[0] <= MAX_IO_AVG10):
+        # Memory-only pressure, headroom intact, IO quiet, and this slice
+        # confirmed quiet in the same fresh cgroup read: the stall is a
+        # neighbour's reclaim, not our headroom. The retained sample above
+        # still records the raw host reading for the interval gate.
+        detail = line[len("RED "):] if line.startswith("RED ") else line
+        code, line = GREEN, (f"GREEN neighbour-memory-only ({neighbour}): {detail}")
     code, line = debounced(code, line, available, io, mem, prior_run, recorded)
     print(f"host-load-tripwire: {line}{attribution}")
     return code

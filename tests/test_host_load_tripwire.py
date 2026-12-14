@@ -929,3 +929,54 @@ def test_cgroup_unit_pressure_names_only_hot_leaf_units(tmp_path):
         (74.27, "mishe-wake@discover.service"),
         (22.68, "tmux-spawn-x.scope"),
     ]
+
+
+def test_neighbour_only_memory_flips_a_sustained_red_to_green(tmp_path, capsys, monkeypatch):
+    # 2026-12-14 13:40-13:54Z: host memory PSI 30-48 for seven samples with
+    # 20+ GB available while mishe-plants.slice read 0 and gk-wake@oracle
+    # stalled in gk.slice. The second consecutive pressure-only run would
+    # RED; the fresh cgroup read proves the stall is not ours, so it GREENs
+    # naming the neighbour. The retained row still records the raw reading.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 0.0)
+    fake_slice(root, "gk.slice/gk-plants.slice", 54.6)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    _sample_row(path, io_avg10=1.0, mem_avg10=25.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.GREEN
+    out = capsys.readouterr().out
+    assert "GREEN neighbour-memory-only (gk-plants.slice)" in out, out
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert rows[-1]["mem_avg10"] == 25.0
+
+
+def test_neighbour_only_memory_does_not_flip_when_our_slice_stalls(tmp_path, monkeypatch):
+    # The same shape with our slice hot: the stall is ours and both gates
+    # stay RED. A neighbour also stalling does not excuse it.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "mishe.slice/mishe-plants.slice", 40.0)
+    fake_slice(root, "gk.slice/gk-plants.slice", 54.6)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    _sample_row(path, io_avg10=1.0, mem_avg10=25.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
+
+
+def test_neighbour_only_memory_does_not_flip_without_our_slice_reading(tmp_path, monkeypatch):
+    # No own-slice reading: the quiet-ours half of the proof is missing, so
+    # the host verdict stands. Missing attribution never invents room.
+    page = os.sysconf("SC_PAGE_SIZE") // 1024
+    path = tmp_path / "samples.jsonl"
+    root = tmp_path / "cgroup"
+    fake_slice(root, "gk.slice/gk-plants.slice", 54.6)
+    proc = fake_proc(tmp_path, 24 * 1024 * 1024, 1.0, mem_avg10=25.0)
+    fake_rss(proc, 20, 4096 // page, cgroup="/mishe.slice/mishe-wake@a.service")
+    _sample_row(path, io_avg10=1.0, mem_avg10=25.0)
+    assert tw.main(["--proc", proc, "--sample", "0", "--samples", str(path),
+                    "--cgroup-root", str(root)]) == tw.RED
