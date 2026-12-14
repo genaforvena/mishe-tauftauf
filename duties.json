@@ -2912,6 +2912,15 @@
         "ledger-band-second-reader.py"
       ],
       "why": "all three read the plant's published coverage report SITE/checks/initiative.json, whose only producer was deleted with the pane runtime (943276d9, 2026-11-04). The report's last publication is 2026-11-03T21:37Z, so writable-bound-evidence and coverage-gap-remedy returned UNKNOWN (exit 3, report 1152917 s stale on 2026-11-17) and ledger-band-second-reader's premise, the coverage reader initiative.collect publishing a band per row, was deleted with the same commit. None was ever registered in this repository's duties.json, so no verdict they produced was read. Retired with their tests on 2026-11-17. The writable population stays reported by checks/bound-evidence-clause-enforcement.py, which reads SITE/records directly and measured 176 writable and 31 defeated rows that day. The remedy question (does a lost row carry a published remedy) now has no detector; it is named here rather than dropped, and would need a reader of the record store, not of the deleted report"
+    },
+    {
+      "units": [
+        "stats-refresh"
+      ],
+      "checks": [
+        "stats-refresh.py"
+      ],
+      "why": "retired 2026-12-14 (d572760a8): the omp one-shot engine runs --no-session, so no session file exists for omp stats to ingest and the 15-minute refresh only rewrote stats.db's mtime over a newest row frozen at 2026-12-12T14:46Z. Restoring sessions to feed that reader would reverse the deliberate --no-session cutover. fleet-budget's stats_writer_stale (24 h) names the dead writer and the wake streams under SITE/wakes/ carry per-plant usage, so mishe stats reading STALE on the frozen row is expected. The duty, its check and its tests were removed the same day"
     }
   ],
   "kept": [
