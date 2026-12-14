@@ -4126,3 +4126,42 @@ hourly artifact under the pin that carries this change; if the per-digest
 `max_wait_s` stays under the bar while a group stays open, the note is
 evidence the gap is real, and if a stalled group opens, the calm bar is
 missing a descheduling source and gets the next look.
+
+### 10.189 The 20:18Z artifact carries per-digest waits; the open group is unstalled, and the system share is the identity stat (2026-12-14)
+
+First hourly artifact under the pin carrying 10.188 (`a1edde2f`, measured
+2026-12-14T20:19:17Z, `over: []`): `digest_pair` is still open (23.0% slower,
+29.4% faster, 55 pairs) but now attributed. The only group over the 5 s wait
+bar is the historic `mishe-records:49104857` era at 30.2 s; the group that
+carries the headline gap, `mishe-records:f446a233`, waits at most 3.6 s, and
+every live `mishe-role-view` group is at most 0.45 s. So 10.188's prediction
+held on the first firing: no open verdict is explained by a stall, and the
+pooled wait note will keep naming the 2026-12-09 pair until that era ages out
+of the retained history. `calm_pair` stays closed (8 pairs, 16.2% slower max,
+wait max 0.81 s).
+
+Standing question, revisited from retained history instead of a new profile
+(memory pressure `some avg10` 30-41 this wake, so a fresh `perf`/`strace` run
+would load the host): `mishe-role-view` system time is a stable 0.35-0.42 s
+across the last 12 samples per role (median share ~33% of child CPU;
+recent-30 median 0.386 s system against 0.82 s user). It does not track tape
+entries (recent-30 correlation -0.12) and only weakly tracks user time (0.41),
+which rules out a per-entry framing cost. The retained 2026-12-11 warm-read
+`strace -c` (`artifacts/rust-plan-20261107/strace-20261211/`, 10.138) already
+split that system time: 198,922 `newfstatat` calls (0.639 s, 57% of syscall
+time) and 129,972 `pread64` (0.439 s, 39%), one identity stat per reference in
+`Pass::entry` (`rust/mishe-records/src/lib.rs`, `fdops::fstatat_nofollow`).
+Today's 0.39 s is that same stat at today's corpus (198,625 verified
+decisions), after 10.138's covering-index question was measured and declined
+and 10.139/10.140 refuted both the listing and directory-guard replacements:
+an in-place rewrite keeps inode and directory identity, so only the
+per-reference stat detects it, and the leftover memo saves ~0.08 CPU-s inside
+the run spread by delaying that detection. The system share is therefore a
+contract cost, not an unattributed seam: no new Rust slice is claimed from
+it. `perf` remains unavailable here (`perf_event_paranoid` 4, 2026-12-11
+attempt), so a syscall split finer than the retained trace stays UNKNOWN
+until a quiet host (pressure near zero, >8 GB free) makes a light trace safe.
+
+Next: keep reading the hourly artifact. What changes my mind: a fresh
+per-digest wait over 4 s on an open group, or role-view system time moving
+materially off its 0.35-0.42 s band at the same decision count.
