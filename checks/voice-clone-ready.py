@@ -11,9 +11,10 @@ Checks, in order (each failure is RED with its own reason):
      "inactive" is the normal resting state and "failed" is RED)
   3. warm daemon only: the socket accepts a connection. A cold daemon is never connected to,
      because a connection would load the model
-  4. a no-sound synthesis probe: mesh-voice-say writes a temp wav, length > 0, deleted. Run while
-     the daemon is warm, and when cold at most once per COLD_PROBE_INTERVAL (the probe loads the
-     model, which is what on-demand avoids)
+  4. a no-sound synthesis probe: mesh-voice-say writes a temp wav, length > 0, deleted. Run at most
+     once per WARM_PROBE_INTERVAL while warm and once per COLD_PROBE_INTERVAL while cold (every
+     probe loads the model, and a warm probe resets the daemon's 300 s idle timer, so probing
+     every 10 min keeps ~2.1 GiB on the shared GPU almost continuously - 2026-12-14)
 
 Bounded self-healing, each step recorded in the heal state file with its result:
   step 1  start the unit: at most 2 starts per 30 min
@@ -44,6 +45,7 @@ MODEL_URL = "https://huggingface.co/coqui/XTTS-v2/resolve/main/model.pth"
 UNIT = "mesh-voice-clone.service"
 SOCKET_UNIT = "mesh-voice-clone.socket"
 COLD_PROBE_INTERVAL = 6 * 3600
+WARM_PROBE_INTERVAL = 3600
 SOCK = Path(os.environ.get("MESH_CLONE_SOCK", HOME / ".mesh/voice-clone/xtts.sock"))
 VOICE_SAY = HOME / ".local/bin/mesh-voice-say"
 MESH_TG = HOME / ".local/bin/mesh-tg"
@@ -173,6 +175,11 @@ def probe() -> tuple[bool, str]:
         return True, f"probe: {size} bytes"
 
 
+def probe_due(state: dict, now: float, warm: bool) -> bool:
+    interval = WARM_PROBE_INTERVAL if warm else COLD_PROBE_INTERVAL
+    return now - state.get("probed_at", 0) >= interval
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--home", required=True)
@@ -208,7 +215,7 @@ def main(argv=None) -> int:
         reasons.append(f"{SOCKET_UNIT} is active but {SOCK} is missing")
         heal_unit(state, now, steps, "restart")
 
-    if not reasons and model_ok() and (warm or now - state.get("probed_at", 0) >= COLD_PROBE_INTERVAL):
+    if not reasons and model_ok() and probe_due(state, now, warm):
         ok_probe, detail = probe()
         state["probed_at"] = now
         steps.append(("warm " if warm else "cold ") + detail)
