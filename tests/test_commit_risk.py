@@ -203,6 +203,31 @@ class CommitRiskTests(unittest.TestCase):
         self.assertEqual(cr.system0([path, "src/mishe_tauftauf/wake_memory.py",
                                      "tests/test_wake_memory.py"]), "dispatch-path")
 
+    def test_replayed_exact_lookups_20261214(self):
+        # Whole-ledger replay (3 972 rows): 107 residual rows settled, 0 System 0 flips,
+        # 0 stale rows; 80 had a model offer and 73 matched the rule.
+        checks = (
+            ("src/mishe_tauftauf/wall_patch.py", "ordinary"),
+            ("src/mishe_tauftauf/plant_view_boundary.py", "ordinary"),
+            ("src/mishe_tauftauf/discovery.py", "ordinary"),
+            ("tools/network_boundary.py", "ordinary"),
+            ("src/mishe_tauftauf/revive.py", "dispatch-path"),
+        )
+        for path, label in checks:
+            with self.subTest(path=path):
+                self.assertEqual(cr.system0([path]), label)
+                self.assertEqual(cr.system0([path, "docs/decision-rungs.md"]), label)
+                # Exact files, not families: a sibling stays residual.
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
+        # Two different non-routine labels stay residual even beside an exact-file rule:
+        # wall_patch is ordinary, so a patch-gate commit that also moves release code
+        # still goes to the model.
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/wall_patch.py",
+                                      "src/mishe_tauftauf/release_promotion.py"]))
+        # revive is dispatch-path, not delivery: it restarts wake and producer units.
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/revive.py",
+                                      "src/mishe_tauftauf/delivery_requests.py"]))
+
 
     def test_delivery_requests_is_delivery_not_dispatch(self):
         # delivery_requests.py is delivery work (enqueue/consume, patch/revert,
@@ -218,9 +243,10 @@ class CommitRiskTests(unittest.TestCase):
         self.assertNotIn(dp.UNCLEAR, cr.CRITERIA)
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/budget_producer.py"]))
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/decision_provider.py"]))
-        # The rule is one file, not a family: a router/boundary tool can touch the host guard.
+        # The boundary decodes probe rows and writes nothing (2026-12-14 replay: 29 of
+        # 31 model offers ordinary); the router that holds guard state stays residual.
+        self.assertEqual(cr.system0(["tools/network_boundary.py"]), "ordinary")
         self.assertIsNone(cr.system0(["tools/network_router.py"]))
-        self.assertIsNone(cr.system0(["tools/network_boundary.py"]))
         # If the view changes alongside dispatch code, the residual still goes to the model.
         self.assertIsNone(cr.system0(["tools/network_view.py", "src/mishe_tauftauf/owed.py"]))
         # The delivery check alone is a rule; with dispatch code the residual still goes to the model.

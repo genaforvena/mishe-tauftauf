@@ -249,6 +249,29 @@ RULES = (
     # order"). Exact file, not the core/ family: the sibling state and registry modules
     # settle nothing, so they stay with the model.
     ("dispatch-path", re.compile(r"^src/mishe_tauftauf/core/supervisor\.py\Z")),
+    # Replayed 2026-12-14 over the whole ledger (3 972 rows, 0 missing commits), exact
+    # files only, each with its complete path set otherwise routine or unruled:
+    #   wall_patch.py ordinary: 27 model offers ordinary against 9 delivery-path, and
+    #     all 9 of those commits also carried a delivery-path path (release_promotion,
+    #     delivery_requests), which still decides. The patch gate's review/reference
+    #     code writes no router, guard, pin or wake state; a delivery plan it refuses is
+    #     still delivery code's commit.
+    #   plant_view_boundary.py ordinary: 15 of 17 offers ordinary; the one dispatch
+    #     answer was a wake subject whose rule is reading a view, not admission.
+    #   discovery.py ordinary: 22 of 25 offers ordinary, a read-only local scan.
+    #   network_boundary.py ordinary: 29 of 31 offers ordinary, read-only probe decode.
+    #   revive.py dispatch-path: 5 of 7 offers dispatch-path and it restarts wake and
+    #     producer units inside the host guard, the cautious label.
+    # Together, on path sets with no other unruled path: 0 System 0 flips, 0 stale rows,
+    # 107 residual rows settled, 80 of them with a model offer and 73 of those matching
+    # the rule. Where the offer differed the commit was followed by a fix 4 times in 14,
+    # against 6 in 73 where it matched (p=0.055): the rule is not taking the side with
+    # worse outcomes, and the sample is too small to claim more.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/wall_patch\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/plant_view_boundary\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/discovery\.py\Z")),
+    ("ordinary", re.compile(r"^tools/network_boundary\.py\Z")),
+    ("dispatch-path", re.compile(r"^src/mishe_tauftauf/revive\.py\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
