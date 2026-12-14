@@ -2365,6 +2365,25 @@ def test_fit_pane_counts_outages_when_trimming_takes_multiple_passes():
     assert len(rows) <= 10, rows
     assert said + kept == 5, (said, kept, rows)
 
+
+def test_fit_pane_outage_cut_note_counts_only_down_episodes():
+    # Live 2026-12-14 03:44Z, 80x24: the note said "8 older outage episodes
+    # cut" while nine episodes exist and no DOWN row was even kept. The row
+    # arithmetic counted the probe silences ("NO PROBES ...") beside the
+    # episodes as episodes, so count DOWN rows themselves.
+    rows = (["  HOME INTERNET: OK", "  OUTAGES (home internet DOWN, from the probes)",
+             "  NO PROBES 12-11 09:59Z to 12-11 10:57Z (58 min): UNKNOWN, not calm",
+             "  NO PROBES 12-12 06:26Z to 12-12 06:43Z (17 min): UNKNOWN, not calm",
+             "  DOWN 12-12 14:26Z to 14:50Z (24 min)",
+             "  (7 DOWN runs totalling 3.6 h; over the last 1440 probes in 3.7 days)",
+             "  WI-FI         8 clients; read 1 s ago", "  note: closing line"])
+    fitted = view._fit_pane(rows, max_rows=7, max_cols=192)
+    note = next((r for r in fitted if "older outage episode" in r), None)
+    # One episode was in the list and it stayed, so nothing was cut: no note at all.
+    assert note is None, fitted
+    assert "  DOWN 12-12 14:26Z to 14:50Z (24 min)" in fitted, fitted
+
+
 def test_fit_pane_wifi_quality_rows_survive_a_crowded_pane():
     # The 5 GHz line and the temperature row were cut while the 2.4 GHz line
     # stayed, so a band could look calm simply because its row was dropped.

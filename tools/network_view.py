@@ -4014,17 +4014,26 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         note = (kept[0] if kept and kept[0][0].startswith("  ... ")
                 and " older outage episode" in kept[0][0]
                 and " cut to fit the pane" in kept[0][0] else None)
-        episodes = [g for g in kept if g is not span and g is not note]
-        # The newest episode always stays: it is the one a reader is asking about.
-        if len(episodes) <= 1:
+        downs = [g for g in kept if g[0].startswith("  DOWN ")]
+        rest = [g for g in kept if g is not span and g is not note and g[0].startswith("  DOWN ") is False]
+        # The newest episode always stays: it is the one the reader is asking about.
+        if len(downs) <= 1:
             break
-        episodes = episodes[(len(episodes) + 1) // 2:]
-        cut_outages += len(kept) - len(episodes) - (1 if span else 0) - (1 if note else 0)
-        text = "  ... %d older outage episode%s cut to fit the pane" % (
-            cut_outages, "" if cut_outages == 1 else "s")
-        named = [text, [text]]
-        groups = (groups[:s + 1] + [named] + episodes
-                  + ([span] if span else []) + groups[e:])
+        # Only whole DOWN groups leave here, so a wrapped episode goes with its
+        # continuation rows instead of leaving them orphaned. Its own count is
+        # kept, not the row count: the list also holds the probe silences
+        # ("NO PROBES ..."), and the old arithmetic counted those as episodes
+        # (live 2026-12-14 03:44Z: "8 older outage episodes cut" with 9
+        # episodes in the list and no DOWN row kept at 80x24).
+        kept_down = downs[(len(downs) + 1) // 2:]
+        cut_outages += len(downs) - len(kept_down)
+        named = None
+        if cut_outages:
+            text = "  ... %d older outage episode%s cut to fit the pane" % (
+                cut_outages, "" if cut_outages == 1 else "s")
+            named = [text, [text]]
+        groups = (groups[:s + 1] + ([named] if named else []) + kept_down
+                  + ([span] if span else []) + rest + groups[e:])
 
     # Blank separator rows carry no reading. Live 2026-12-12 12:22Z: five of
     # them occupied rows while eleven sections (UPLINK, WAN LINK, TCP RETRANS,
