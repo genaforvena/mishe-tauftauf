@@ -22,7 +22,10 @@ decisions (`select`: a candidate chosen for a wake) and wake outcomes (`outcome`
 `yielded`, `timeout`, or `no yield (exit N)`, which may add `quota spent after acting`)
 in `engine/routing-ledger.jsonl`; the ledger sections
 count its rows. Some outcome rows also carry `first_output_s`: seconds from engine start until
-the loop detects the first provider event. This excludes time queued before the engine starts;
+the loop detects the first provider event, rounded to 0.1 s but detected only on the engine
+process loop's 5 s poll, so recorded values land on 5 s multiples (in 272 ledger samples,
+97.8% are exact multiples of 5, the rest within 0.3 s of one; the value is a detection-time
+ceiling, never evidence that a provider answered in under 5 s). This excludes time queued before the engine starts;
 the field is absent when that event was not observed. A `timeout` row also carries `cut`:
 the bound that ended the run (`hard_cap`, `stall`, `idle_gap`, `first_output`,
 `tool_wait_grace`, `soft_deadline`), the same kind the work record keeps, so a reader need not
