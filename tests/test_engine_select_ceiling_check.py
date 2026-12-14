@@ -71,6 +71,14 @@ def test_same_key_other_role_cap_does_not_discriminate(tmp_path):
     assert code == 3 and "no discriminating select" in line
 
 
+def test_era_select_on_a_removed_candidate_is_counted_not_silently_skipped(tmp_path):
+    """A select whose (role,key) left routes.json cannot be judged, but it is not "never happened":
+    the UNKNOWN line must say how many such selects the era holds."""
+    row = dict(_select("novice", AFTER, 1500.0), key="omp:gone/model:-")
+    code, line = check.evaluate(_site(tmp_path, [row]), SOFT)
+    assert code == 3 and "1 select(s)" in line and "unjudged" in line
+
+
 def test_newest_discriminating_row_wins(tmp_path):
     rows = [_select("novice", AFTER, 1500.0),
             {"at": "2026-12-13T08:31:00Z", "event": "select", "role": "novice",

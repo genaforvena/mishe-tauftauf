@@ -117,6 +117,7 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     except OSError as exc:
         return UNKNOWN, f"engine-select-ceiling: ledger unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
     newest = None
+    unjudged = 0
     for line in reversed(lines):
         try:
             row = json.loads(line)
@@ -129,6 +130,7 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
             continue
         cand = by_role_key.get((row.get("role") or "", row.get("key") or ""))
         if cand is None:
+            unjudged += 1
             continue
         want, old = expected_stamp(cand, float(horizon), soft_s), old_stamp(cand, float(horizon))
         if want == old:
@@ -137,9 +139,11 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         break
     stamp = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if newest is None:
+        tail = (f"; {unjudged} select(s) in the era name a candidate no longer in routes, unjudged"
+                if unjudged else "")
         return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the pin delivered "
                          f"{stamp} (no chosen candidate with a cap below the {soft_s:g}s soft deadline); "
-                         f"the live case has not occurred, UNKNOWN")
+                         f"the live case has not occurred{tail}, UNKNOWN")
     row, cand, want, old = newest
     got = float(row["ceiling_s"])
     where = f"{row.get('at')} role={row.get('role')} key={row.get('key')}"
