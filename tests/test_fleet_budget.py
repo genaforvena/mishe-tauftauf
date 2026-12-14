@@ -419,21 +419,54 @@ def _yield_file(home, stamp):
     (wakes / f"wake-steward-{int(stamp * 1e9)}.yield.json").write_text("{}")
 
 
-def _fake_systemctl(units=""):
-    class R:
-        returncode = 0
-        stdout = units
-        stderr = ""
+def _probe_sample(home, stamp):
+    operator = home / "operator"
+    operator.mkdir(parents=True, exist_ok=True)
+    (operator / "dual-probe.jsonl").write_text(json.dumps({"at": stamp, "phase": "root"}) + "\n")
+
+
+class _R:
+    def __init__(self, stdout="", returncode=0, stderr=""):
+        self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+
+
+def _fake_systemctl(units="", probes=None):
+    """A runner for both reads: failed-unit rows, and the probe ``show`` rows.
+
+    ``probes`` maps a probe unit name to (ActiveState, ConditionResult); omitted means
+    every plant's probe is installed and active, so a test names a dead probe explicitly.
+    A unit not in the mapping is unknown to systemd (not-found), as a plant that never
+    installed one.
+    """
     def runner(argv, **kw):
-        return R()
+        if "show" in argv:
+            wanted = [a for a in argv if a.endswith("-dual-probe.service")]
+            blocks = []
+            for unit in wanted:
+                if probes is None:
+                    load, state, condition = "loaded", "active", "yes"
+                elif unit in probes:
+                    load, (state, condition) = "loaded", probes[unit]
+                else:
+                    load, state, condition = "not-found", "inactive", "no"
+                blocks.append(f"Id={unit}\nLoadState={load}\nActiveState={state}\n"
+                              f"ConditionResult={condition}")
+            return _R("\n\n".join(blocks))
+        return _R(units)
     return runner
 
 
 def _fleet_home(tmp_path, name, yields=()):
+    """A plant site with its yields and a live probe's fresh sample.
+
+    The probe sample is written here because a real plant's probe writes one every second:
+    a site without one is the dead-probe case, and each test that wants it writes its own.
+    """
     home = tmp_path / name / ".mishe-tauftauf"
     home.mkdir(parents=True)
     for s in yields:
         _yield_file(home, s)
+    _probe_sample(home, NOW - 2)
     return home
 
 
@@ -505,6 +538,62 @@ def test_fleet_findings_stale_pin_record_is_named(tmp_path):
     (home / "runtime" / "current").symlink_to(target)
     findings = fleet_budget.fleet_findings(now, plants={"p": str(home)}, runner=_fake_systemctl(""))
     assert any("pin record stale" in f for f in findings), findings
+
+
+def test_fleet_findings_name_a_probe_skipped_by_its_condition(tmp_path):
+    # 2026-12-14: rtail's and nginx2root's probes were dead since 2026-12-13, skipped by the
+    # containment condition, so no root-fs sample was written while the fleet legs stayed calm.
+    now = NOW
+    rtail = _fleet_home(tmp_path, "rtail", yields=[now - 60])
+    _probe_sample(rtail, now - 65000)
+    findings = fleet_budget.fleet_findings(
+        now, plants={"rtail": str(rtail)},
+        runner=_fake_systemctl("", probes={"rtail-dual-probe.service": ("inactive", "no")}))
+    line = next(f for f in findings if "root-fs probe" in f)
+    assert "rtail-dual-probe.service inactive" in line and "skipped by its condition" in line, line
+    assert fleet_budget.fleet_verdict(findings)[0] == 2
+
+
+def test_fleet_findings_name_a_probe_that_was_never_installed(tmp_path):
+    # systemd reports ConditionResult=no for a unit it does not know, so an absent probe must
+    # not read as "skipped by its condition": the fix is an install, not a restart.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl("", probes={}))
+    line = next(f for f in findings if "root-fs probe" in f)
+    assert "a-dual-probe.service not installed" in line and "skipped" not in line, line
+
+
+def test_fleet_findings_name_an_active_probe_with_stale_samples(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    _probe_sample(home, now - fleet_budget.PROBE_STALE_S - 1)
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)},
+        runner=_fake_systemctl("", probes={"a-dual-probe.service": ("active", "yes")}))
+    assert any("root-fs probe sample" in f and "old" in f for f in findings), findings
+
+
+def test_fleet_findings_probe_leg_is_quiet_when_the_probe_is_live(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    _probe_sample(home, now - 2)
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)},
+        runner=_fake_systemctl("", probes={"a-dual-probe.service": ("active", "yes")}))
+    assert findings == []
+
+
+def test_fleet_findings_unreadable_probe_state_is_unknown_not_calm(tmp_path):
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    _probe_sample(home, now - 2)
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert not any("root-fs probe" in f for f in findings), findings
+    findings = fleet_budget.fleet_findings(
+        now, plants={"a": str(home)},
+        runner=lambda argv, **kw: _R("", returncode=1) if "show" in argv else _R(""))
+    assert any("UNKNOWN" in f and "probe" in f for f in findings), findings
 
 
 def test_fleet_verdict_empty_registry_is_unknown_not_green():

@@ -426,8 +426,10 @@ def verdict(result: dict) -> tuple[int, str]:
 # read FRESH and fleet-budget read GREEN. The producer already runs every 5 min and already
 # reads every registered plant's wakes for wake_usage, so the same scan answers this without
 # a second duty. Thresholds mirror the fleet view's own urgent rule (_urgent in
-# tools/fleet_view.py): any failed unit, or no yield in 24 h.
 FLEET_NO_YIELD_S = 86400.0
+# The root-fs probe writes a sample every second, so a 5-minute-old file is a dead probe,
+# not a slow one (release_promotion.PROBE_STALE_S); a doctor reads this same bound.
+PROBE_STALE_S = 300
 
 
 def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
@@ -450,7 +452,6 @@ def _newest_yield(home, now: float, *, window_s: float = FLEET_NO_YIELD_S):
     except OSError as exc:
         return None, f"{type(exc).__name__}: {exc}"[:120]
     return newest, None
-
 
 FAILED_NAMES_SHOWN = 6
 
@@ -518,9 +519,68 @@ def _pin_problem(home) -> str | None:
     return None
 
 
+def _probe_problem(home, name: str, now: float, fields: dict) -> str | None:
+    """A finding when the plant's root-fs probe is not live with fresh samples; None when it is.
+
+    The probe is the plant's only continuous root-filesystem observation, and systemd never
+    retries a unit its containment condition skipped: on 2026-12-14 rtail's and nginx2root's
+    probes had been dead since the 2026-12-13 stop, so their doctors ran RED and every
+    root-fs check read an empty sample, while fleet-budget (failed units, yields, pin) stayed
+    calm because a skipped probe is neither failed nor silent. ``fields`` is this unit's row
+    from one ``systemctl show`` read (LoadState, ActiveState, ConditionResult): an unknown
+    unit also reports ConditionResult=no, so the skipped wording needs LoadState=loaded.
+    """
+    from . import release_boundary, release_promotion
+    unit = release_promotion.dual_probe_unit(name)
+    state = fields.get("ActiveState") or "UNKNOWN"
+    if state != "active":
+        if fields.get("LoadState") == "not-found":
+            return f"{name}: root-fs probe {unit} not installed"
+        skipped = (" skipped by its condition and never restarted"
+                   if fields.get("ConditionResult") == "no" else "")
+        return f"{name}: root-fs probe {unit} {state}{skipped}"
+    newest = release_boundary.newest_sample_at(Path(home) / "operator" / "dual-probe.jsonl")
+    if newest is None:
+        return f"{name}: root-fs probe active but operator/dual-probe.jsonl has no readable sample"
+    if now - newest > PROBE_STALE_S:
+        return f"{name}: root-fs probe sample {now - newest:.0f}s old (limit {PROBE_STALE_S:.0f}s)"
+    return None
+
+
+def _probe_states(plants: dict, *, runner=None) -> tuple[dict, str | None]:
+    """({plant: show fields}, error) for every plant's root-fs probe from one systemctl read.
+
+    A plant is judged on its own ``<prefix>-dual-probe.service``: the plants share one user
+    manager, so a prefix mix-up would otherwise read another plant's live probe as its own.
+    A systemctl failure is the error, never a calm fleet; a unit systemd does not know
+    appears as ``LoadState=not-found`` and is judged inactive. ``runner`` is injectable.
+    """
+    import subprocess
+    from . import release_boundary, release_promotion
+    run = runner
+    if run is None:
+        def run(argv, **kw):
+            return subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    by_unit = {release_promotion.dual_probe_unit(name): name for name in plants}
+    argv = ["systemctl", "--user", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState",
+            "-p", "ConditionResult", *sorted(by_unit)]
+    try:
+        result = run(argv)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {}, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        return {}, f"systemctl exit {result.returncode}"
+    out: dict[str, dict] = {}
+    for fields in release_boundary.unit_blocks(result.stdout or ""):
+        name = by_unit.get(fields.get("Id"))
+        if name:
+            out[name] = fields
+    return out, None
+
+
 def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, runner=None,
                      homes: dict | None = None) -> list[str]:
-    """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin.
+    """Per-plant RED findings for the fleet signal: failed units, silent plant, stale pin, dead probe.
 
     ``plants`` maps plant name to its site home (or a registry row carrying ``home``);
     when omitted it is read from the plant registry in ``unit_dir``. Every registered
@@ -541,6 +601,9 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
         if home:
             resolved[name] = home
     findings: list[str] = []
+    probes, probe_error = _probe_states(resolved, runner=runner)
+    if probe_error:
+        findings.append(f"fleet: UNKNOWN (root-fs probe state unreadable: {probe_error})")
     failed, failed_error = _failed_units_by_prefix(resolved, runner=runner)
     if failed_error:
         findings.append(f"fleet: UNKNOWN (failed units unreadable: {failed_error})")
@@ -559,6 +622,10 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
         problem = _pin_problem(home)
         if problem:
             findings.append(f"{name}: {problem}")
+        if not probe_error:
+            probe = _probe_problem(home, name, now, probes.get(name) or {})
+            if probe:
+                findings.append(probe)
     if failed.get("unassigned"):
         findings.append(_failed_text("fleet", failed["unassigned"]) + " unassigned to any plant")
     return findings

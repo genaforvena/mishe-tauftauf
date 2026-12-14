@@ -81,6 +81,15 @@ def unit_fields(show_text):
     return dict(row.split("=", 1) for row in show_text.splitlines() if "=" in row)
 
 
+def unit_blocks(show_text):
+    """One fields dict per unit from a multi-unit `systemctl show` (blocks split on a blank line).
+
+    `systemctl show -p X -p Y a b` prints each unit's properties back to back with a blank
+    line between units, so a reader that needs one unit's row must split the text first.
+    """
+    return [unit_fields(block) for block in show_text.split("\n\n") if block.strip()]
+
+
 def is_transient_fragment(fragment):
     """systemd keeps transient units under the user runtime directory."""
     return fragment.startswith("/run/user/")
