@@ -303,6 +303,13 @@ The RED verdict also needs the promotion to still be running: a record past ever
 bound whose process is gone (the phase is never rewritten when a reboot or kill
 ends the run) reads GREEN with "the record is a dead run, not a wait", and an
 untellable liveness reads UNKNOWN, never GREEN.
+
+A record created before the current boot is dead by its own timestamp: the reboot
+ended whatever process wrote it, so `promote_is_live` reads `/proc/uptime` and
+answers False before any pid or sha probe (2026-12-14: the 12:09Z reboot killed the
+10:12Z promotion of `7579065b` and its record read "checking" for 3 h). Untellable
+uptime never invents a death; the age bound above still applies.
+
 `pin-delivery` applies the same rule past its stuck bound: a RUNNING record whose promotion
 process is gone is RED naming a dead run (never UNKNOWN for hours), a still-running one stays
 UNKNOWN, and untellable liveness stays UNKNOWN. The cadence likewise retries a HEAD whose
