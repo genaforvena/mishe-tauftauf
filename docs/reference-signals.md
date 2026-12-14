@@ -270,9 +270,12 @@ oversubscribed host `some` runs high with `full` near 0 (2026-12-12 04:17Z: host
 `some` 41%, `full` 0%, load 14 on 4 visible CPUs), and most of that is other
 plants' work: the plant slice is capped at 4.5 CPUs and its own CPU stall shows
 in `plant-cpu-throttle`'s slice `cpu.pressure`. So a threshold on the host number
-would fire on neighbours rather than on our headroom. The series is retained so a
-threshold can be chosen from measurement; until then host CPU pressure is
-UNKNOWN as a headroom signal, not GREEN.
+would fire on neighbours rather than on our headroom. Measured on the retained
+series 2026-12-14 (159 samples over 6 h, including five samples at `some`
+80 or above and 29 `plant-cpu-throttle` FAIL samples that day), host `full`
+stayed 0.0 in every sample — including the nearest sample to each FAIL — so
+no host CPU threshold is grounded: host CPU pressure stays recorded only,
+UNKNOWN as a headroom signal, and the slice `cpu.pressure` is the judged number.
 
 `gpu-free` answers the other half of the same question: how much GPU memory is
 free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
