@@ -48,14 +48,29 @@ def test_expire_turns_a_stale_green_unknown_on_disk_once(home):
     assert recorded["state"] == UNKNOWN
     assert recorded["reason"] == "expired after 30s without observation"
 
-def _declared_unknown(home, *, ran_at):
+def _declared_unknown(home, *, ran_at, detail_at=None):
     """A producer that ran at ``ran_at`` and declared its input unknown (detail written, .seen untouched)."""
     import os
     ran = home / "signals" / "probe-sig.ran"
     ran.touch()
     os.utime(ran, ns=(int(ran_at * 1e9), int(ran_at * 1e9)))
-    (home / "signals" / "probe-sig.detail").write_text(
+    detail = home / "signals" / "probe-sig.detail"
+    detail.write_text(
         '{"reading": "UNKNOWN", "reason": "listener alive, newest segment dropped as silence (RMS 280 < threshold 300)"}\n')
+    written = ran_at if detail_at is None else detail_at
+    os.utime(detail, ns=(int(written * 1e9), int(written * 1e9)))
+
+
+def test_expiry_does_not_quote_a_detail_older_than_the_beat(home):
+    # engine-routing 2026-12-14: .ran is also touched by a producer step that does not write this
+    # signal's detail (the budget producer's routing re-observation), so a Dec 3 line about a
+    # deleted check was stored as the 06:35Z UNKNOWN reason. A detail older than the beat is
+    # residue from an earlier producer, and the plain expiry text is the truth.
+    store.observe(home, "probe-sig", "GREEN", now=NOW, source="unit")
+    _declared_unknown(home, ran_at=NOW + 25, detail_at=NOW - 11 * 86400)
+    assert store.read(home, "probe-sig", now=NOW + 31).reason.startswith("expired after 30s")
+    assert store.expire(home, now=NOW + 31) == ["probe-sig"]
+    assert store.recorded(home, "probe-sig")["reason"] == "expired after 30s without observation"
 
 
 def test_expiry_quotes_the_checks_cause_while_its_beat_is_fresh(home):

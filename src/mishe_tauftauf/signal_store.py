@@ -443,6 +443,14 @@ def _ran_at(home, name: str) -> float | None:
         return None
 
 
+BEAT_DETAIL_SLOP_S = 5.0
+"""Seconds of slack between a producer's ``.ran`` beat and the ``.detail`` it wrote.
+
+The producer touches the beat and then replaces the detail, so the detail is normally a moment
+newer; the slack covers their ordering and the clock resolution of the two writes.
+"""
+
+
 def _declared_unknown_reason(home, name: str, *, now: float, max_age: float) -> str | None:
     """The check's own cause when its producer ran within max_age but left ``.seen`` ageing.
 
@@ -452,11 +460,25 @@ def _declared_unknown_reason(home, name: str, *, now: float, max_age: float) -> 
     with text that reads as a dead producer (2026-12-12: audio-hint-livingroom, listener alive
     and dropping quiet segments, producer ran 30 s before the sweep). Quote the detail only while
     the beat is fresh: a stale beat is a producer that stopped, and the plain text is the truth.
+
+    A fresh beat alone does not make the detail current: ``.ran`` is also touched by a producer
+    step that does not write this signal's detail (the budget producer's routing re-observation),
+    so a detail left by a removed check can outlive its producer. engine-routing, 2026-12-14: a
+    Dec 3 line about a deleted check was stored as the 06:35Z UNKNOWN reading's reason. Only a
+    detail written for this beat is quoted; an older one is residue, and the plain text is the
+    truth.
     """
     ran = _ran_at(home, name)
     if ran is None or now - ran > max_age or now - ran < 0:
         return None
-    return detail_brief(_dir(home) / f"{name}.detail", DETAIL_REASON_MAX) or None
+    detail = _dir(home) / f"{name}.detail"
+    try:
+        written = detail.stat().st_mtime
+    except OSError:
+        return None
+    if written + BEAT_DETAIL_SLOP_S < ran:
+        return None
+    return detail_brief(detail, DETAIL_REASON_MAX) or None
 
 
 def read(home, name: str, *, now: float) -> Signal:
