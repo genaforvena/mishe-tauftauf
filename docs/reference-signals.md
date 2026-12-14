@@ -184,7 +184,11 @@ Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
 `SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read
 afterwards as swapped out or not: on 2026-12-13 two readings fell to 8 GB
 available and recovered within 90 s, and the rows kept no swap figure to tell
-a page-cache drop from a swap-out. It is recorded, never judged.
+a page-cache drop from a swap-out. It is recorded, never judged there, and the
+moment verdict prints it too when `MemAvailable` is what tripped: the
+low-available reason ends `; anon N GB, swap used N GB` (omitted when
+/proc/meminfo lacks the lines), so 2026-12-14 02:53Z reads as a 6.8 GB dip with
+memory PSI 3.4 and an anon figure beside it instead of an unexplained number.
 
 Read the two together in both orders: a GREEN interval does not mean every moment
 inside it was quiet, because the median forgives bursts. Replaying the same six

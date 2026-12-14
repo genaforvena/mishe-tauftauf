@@ -89,6 +89,26 @@ def test_available_memory_below_the_floor_is_red_with_quiet_psi(tmp_path):
     assert "MemAvailable 8.6 GB below 12 GB" in line
 
 
+
+
+def test_low_available_red_names_anon_and_swap_when_meminfo_has_them(tmp_path):
+    # 2026-12-14 02:53Z: 6.8 GB available with memory PSI 3.4, recovered to 24 GB in
+    # five minutes. The verdict must say whether that was reclaim or held memory.
+    proc = fake_proc(tmp_path, int(6.8 * 1024 * 1024), 2.0, mem_avg10=0.0)
+    with open(Path(proc) / "meminfo", "a") as handle:
+        handle.write("SwapTotal:  16777212 kB\nSwapFree:  14680240 kB\nAnonPages:  20382804 kB\n")
+    code, line = tw.verdict(proc)
+    assert code == tw.RED
+    assert "; anon 19.4 GB, swap used 2.0 GB" in line
+
+
+def test_low_available_red_omits_the_shape_when_meminfo_lacks_it(tmp_path):
+    # No swap or anon line: the verdict makes no guess.
+    code, line = tw.verdict(fake_proc(tmp_path, int(6.8 * 1024 * 1024), 2.0, mem_avg10=0.0))
+    assert code == tw.RED
+    assert "anon" not in line and "swap" not in line
+    assert "MemAvailable 6.8 GB below 12 GB" in line
+
 def test_available_memory_at_the_floor_is_green(tmp_path):
     code, line = tw.verdict(fake_proc(tmp_path, 12 * 1024 * 1024, 2.0, mem_avg10=0.0))
     assert code == tw.GREEN, line

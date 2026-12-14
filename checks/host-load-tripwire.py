@@ -140,7 +140,7 @@ def verdict(proc: str) -> tuple[int, str]:
     available = read_available_kb(proc)
     io = read_some(proc, "io")
     mem = read_some(proc, "memory")
-    return _judge(available, io, mem)
+    return _judge(available, io, mem, proc=proc)
 
 
 
@@ -207,7 +207,7 @@ def prior_pressure_run(samples_path: str | None, now: float | None = None) -> in
 
 
 def _judge(available: int | None, io: tuple[float, float] | None,
-           mem: tuple[float, float] | None) -> tuple[int, str]:
+           mem: tuple[float, float] | None, *, proc: str | None = None) -> tuple[int, str]:
     """The verdict for (avg10, avg60) pressure readings; only avg10 decides a limit.
 
     avg10 is the number the person needs, but it is a 10 s half-life average: it holds a
@@ -219,8 +219,20 @@ def _judge(available: int | None, io: tuple[float, float] | None,
     mem_avg10, mem_avg60 = mem if mem is not None else (None, float("nan"))
     reasons = []
     if available is not None and available < MIN_AVAILABLE_KB:
+        # A dip is not always a running load: on 2026-12-14 02:53Z MemAvailable fell
+        # 13 GB in one sample (6.8 GB) with memory PSI 3.4 and recovered to 24 GB in
+        # five minutes, and the row named only 0.5 GB of I/O holders. Anonymous memory
+        # and swap used are recorded in the sample row for exactly this read, so the
+        # verdict carries them when it can read them: a dip while anon falls is
+        # reclaim/writeback; a dip while anon rises is memory actually held.
+        held = read_swap(proc) if proc else None
+        shape = ""
+        if held is not None:
+            total, free, anon = held
+            shape = (f"; anon {anon / 1048576:.1f} GB, swap used "
+                     f"{(total - free) / 1048576:.1f} GB")
         reasons.append(f"MemAvailable {available / 1048576:.1f} GB below "
-                       f"{MIN_AVAILABLE_KB // 1048576} GB")
+                       f"{MIN_AVAILABLE_KB // 1048576} GB{shape}")
     if io_avg10 is not None and io_avg10 > MAX_IO_AVG10:
         reasons.append(f"IO PSI some avg10 {io_avg10:g} above {MAX_IO_AVG10:g}")
     if mem_avg10 is not None and mem_avg10 >= MAX_MEMORY_AVG10:
@@ -816,7 +828,7 @@ def main(argv: list[str] | None = None) -> int:
     mem = read_some(args.proc, "memory")
     holders = ""
     attribution = ""
-    code, line = _judge(available, io, mem)
+    code, line = _judge(available, io, mem, proc=args.proc)
     memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
     if code == RED and args.sample > 0:
         # Sample first, then re-read the pressure: a reading taken before the window
@@ -831,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
             # the window would otherwise be stored as a quiet row).
             available, io, mem = (read_available_kb(args.proc), read_some(args.proc, "io"),
                                   read_some(args.proc, "memory"))
-            code, line = _judge(available, io, mem)
+            code, line = _judge(available, io, mem, proc=args.proc)
             memory_holders = (mem is not None and mem[0] >= MAX_MEMORY_AVG10)
             attribution = top_io(args.proc, before, after, args.sample)
             # Record I/O holders only when I/O itself tripped the stored reading: a
