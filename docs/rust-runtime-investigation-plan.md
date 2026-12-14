@@ -1399,10 +1399,10 @@ Later guard decisions supersede "still gated by host load" above: plan
 10.180 (2026-12-14) stopped judging host loadavg by default, because
 `/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
 (`checks/rust-measurement.py`, `host_guard`); the judged facts are the
-slice's own `cpu.pressure full` and host CPU/IO some-PSI; §10.185
+slice's own `cpu.pressure full` and host CPU some-PSI; §10.185
 (2026-12-14) later made memory slice-judged too when the slice is
 present (host memory PSI recorded, never judged; absent slice keeps
-the host bar). §10.109 built the prototype anyway.
+the host bar); §10.186 made IO slice-judged the same way. §10.109 built the prototype anyway.
 
 
 ### 10.109 The Rust one-pass reader prototype matches Python's view digest at ~2.3x less CPU (2026-12-09)
@@ -2133,10 +2133,10 @@ Later guard decisions supersede "the load bar" and "a quiet host" above:
 plan 10.180 (2026-12-14) stopped judging host loadavg by default, because
 `/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
 (`checks/rust-measurement.py`, `host_guard`); the judged facts are the
-slice's own `cpu.pressure full` and host CPU/IO some-PSI; §10.185
+slice's own `cpu.pressure full` and host CPU some-PSI; §10.185
 (2026-12-14) later made memory slice-judged too when the slice is
 present (host memory PSI recorded, never judged; absent slice keeps
-the host bar). A re-measurement is gated by the slice stalling, not
+the host bar); §10.186 made IO slice-judged the same way. A re-measurement is gated by the slice stalling, not
 by host load.
 
 
@@ -4022,3 +4022,47 @@ What would change my mind: slice memory `some` rising over the 10 bar
 alongside the host, or a completed sample under high host memory showing
 a distorted fold. No measured seam clears the bar: fold ~1.5-1.8 CPU-s
 of the 5.0 trigger, live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.
+
+### 10.186 The guard judged the neighbour's IO stall too; it now judges the slice's own (2026-12-14)
+
+§10.185 made memory slice-judged. IO stayed host-judged, and on
+2026-12-14 it was the binding skip: 25 of the retained series' 137 skips
+are IO `some avg10` over the 10 bar (memory 43, loadavg-era 46, CPU 23).
+Under pin `92d2b1bd` (which contains §10.185) the live pinned guard at
+15:09Z skipped on host IO 16.52 while `mishe-plants.slice` io.pressure
+read some 11.81 — both over the bar, so this wake's fix does not admit
+that sample either; it changes attribution, not the bar. The series
+check before touching it: 40 completed readings ran at host IO
+`some avg10` >= 10 with fold median 8.15 CPU-s against 7.26 at IO < 10
+(pre-cut era), and in the current fold-child era 3 readings at IO >= 10
+measured fold median 1.53 CPU-s, elapsed median 1.72 s, indistinguishable
+from the 68 calm readings (1.62 CPU-s, 1.75 s) — the 2026-12-10 IO
+timeout that added the bar was the slice's own tape I/O stalled, which
+the slice PSI records directly. CPU-s is the verdict metric and IO
+stall inflates elapsed, not CPU-s; the guard exists to keep a stalled
+fold from timing out into a false UNKNOWN, and the slice PSI is the
+fact that predicts that stall for this measurement.
+
+Committed this wake: `host_guard` reads the slice's own
+`io.pressure some` (bar: the existing `max_io_pressure` 10) via
+`plant_slice_io_pressure`, same present/absent/unreadable contract as
+memory (§10.185). Present slice: host IO PSI recorded, never judged.
+Absent slice (a runner): host bar still judges. Present-but-unreadable
+slice IO skips. Two tests pin it: neighbour IO stall at host 16.52 with
+a quiet slice admits; own-slice stall at 50 skips with the host quiet,
+and the absent-slice host bar still skips. Checks:
+`tests/test_rust_measurement.py` 78 passed;
+`tools/check_parsing.py` PASS. Live exercise at 15:11Z under the new
+code: skip None, slice IO some 9.02, host IO some 7.79, slice memory
+some 0.00 (host 46.63 recorded), slice cpu full 5.71, 21,128 MB
+available. The 15:14Z firing still runs the previous pin
+`92d2b1bd`; the first firing that can publish under this commit is one
+starting after a pin containing it.
+
+Next: that firing either runs and publishes GREEN (or skips on a
+genuine slice IO/memory/CPU stall) — both close this question.
+What would change my mind: a completed sample under high host IO with
+the slice quiet showing a distorted fold, or slice IO `some` over the
+10 bar alongside the host on the next firing. No measured seam clears
+the bar: fold ~1.5-1.8 CPU-s of the 5.0 trigger (today's median 1.54),
+live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.

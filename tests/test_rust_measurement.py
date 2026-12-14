@@ -430,6 +430,40 @@ def test_own_slice_memory_stall_skips_even_when_host_is_quiet(monkeypatch):
     assert skip is not None and "memory pressure some avg10 37.6" in skip
     assert facts["slice_memory_some_avg10"] is None
 
+def test_neighbour_io_stall_admits_when_slice_is_quiet(monkeypatch):
+    # Plan 10.186: host IO some avg10 16.52 while mishe-plants.slice read
+    # 11.81 (both over the 10 bar); IO was the binding hourly skip (25 of
+    # 137 skips). The judged IO fact is the slice's own stall, host recorded.
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10",
+                        lambda p: 16.52 if "io" in str(p) else 0.0)
+    skip, facts = mod.host_guard(None, 0, 100.0, 10.0, 10.0,
+                                 slice_pressure=lambda: (True, 0.0),
+                                 slice_memory_pressure=lambda: (True, 0.0),
+                                 slice_io_pressure=lambda: (True, 0.0))
+    assert skip is None
+    assert facts["io_pressure_some_avg10"] == 16.52
+    assert facts["slice_io_some_avg10"] == 0.0
+
+
+def test_own_slice_io_stall_skips_even_when_host_is_quiet(monkeypatch):
+    mod = check_module()
+    monkeypatch.setattr(mod, "pressure_some_avg10", lambda _p: 0.0)
+    skip, _ = mod.host_guard(None, 0, 100.0, 10.0, 10.0,
+                             slice_pressure=lambda: (True, 0.0),
+                             slice_memory_pressure=lambda: (True, 0.0),
+                             slice_io_pressure=lambda: (True, 50.0))
+    assert skip is not None and "slice io pressure some" in skip
+    # Absent slice (a runner): the host bar still judges, as before.
+    monkeypatch.setattr(mod, "pressure_some_avg10",
+                        lambda p: 16.52 if "io" in str(p) else 0.0)
+    skip, facts = mod.host_guard(None, 0, 100.0, 10.0, 10.0,
+                                 slice_pressure=lambda: (False, None),
+                                 slice_memory_pressure=lambda: (False, None),
+                                 slice_io_pressure=lambda: (False, None))
+    assert skip is not None and "io pressure some avg10 16.52" in skip
+    assert facts["slice_io_some_avg10"] is None
+
 
 def test_default_load_bar_never_skips_on_host_load(tmp_path, monkeypatch):
     # Host loadavg counts tasks outside the 4.5-CPU slice; the default guard

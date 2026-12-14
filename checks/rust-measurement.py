@@ -40,9 +40,10 @@ skew the numbers, so under the guard the run is skipped and reads UNKNOWN, never
 GREEN.
 
 The guard reads what actually distorts a CPU-time measurement, not ambient
-activity: this slice's CPU `full` pressure and this host's CPU, memory and
-IO pressure (PSI `some avg10`), and the memory headroom floor. Host loadavg
-is recorded in every guard fact but never judged: it counts runnable tasks
+activity: this slice's CPU `full`, memory `some` and IO `some` pressure
+(judged when the slice is present; host PSI recorded, §10.185/§10.186)
+and this host's CPU pressure (PSI `some avg10`), and the memory headroom
+floor. Host loadavg is recorded in every guard fact but never judged: it counts runnable tasks
 outside the 4.5-CPU plant slice on a 16-CPU machine (sizing the bar from the
 cgroup budget skipped every hourly run from 2026-12-14T04:39Z at loads
 6.83-20.70, while 516 retained completed samples ran at load1 up to 15.68;
@@ -666,6 +667,22 @@ def plant_slice_memory_pressure() -> tuple[bool, float | None]:
         return False, None
     return present, some
 
+def _slice_io_pressure_some() -> tuple[bool, float | None]:
+    """(slice_present, some avg10) for this plant slice's io.pressure."""
+    return _slice_pressure_avg10("io", "some")
+
+
+def plant_slice_io_pressure() -> tuple[bool, float | None]:
+    """The plant slice's io `some` avg10, or absence like `plant_slice_memory_pressure`.
+
+    A present-but-unreadable file collapses to absence for the same CI reason
+    as the CPU reader; inject `slice_io_pressure` to exercise the skip.
+    """
+    present, some = _slice_io_pressure_some()
+    if present and some is None:
+        return False, None
+    return present, some
+
 
 def pressure_some_avg10(path: Path) -> float | None:
     """The `some avg10` stall percentage, or None when the PSI file is unreadable."""
@@ -686,7 +703,8 @@ def host_guard(max_load: float | None, min_free_kb: int,
                max_io_pressure: float = DEFAULT_MAX_IO_PRESSURE,
                max_slice_cpu_full: float = DEFAULT_MAX_SLICE_CPU_FULL,
                slice_pressure=None,
-               slice_memory_pressure=None
+               slice_memory_pressure=None,
+               slice_io_pressure=None
                ) -> tuple[str | None, dict]:
     """Return the reason the host is too loaded to measure, and the observed facts.
 
@@ -701,8 +719,9 @@ def host_guard(max_load: float | None, min_free_kb: int,
     CPU threshold is grounded, slice pressure is the judged number
     (`plant-cpu-throttle`, `docs/reference-signals.md`). The judged CPU
     facts are this slice's `cpu.pressure full` (whether runnable slice work
-    actually stalls, bar `DEFAULT_MAX_SLICE_CPU_FULL`) and host CPU/memory/
-    IO `some` PSI below. A caller-supplied `--max-load` still skips on host
+    actually stalls, bar `DEFAULT_MAX_SLICE_CPU_FULL`), this slice's memory
+    and IO `some` PSI (§10.185/§10.186), and host CPU `some` PSI below.
+    A caller-supplied `--max-load` still skips on host
     load, as before, for forced busy-host exercises.
     """
     facts: dict = {}
@@ -775,8 +794,25 @@ def host_guard(max_load: float | None, min_free_kb: int,
     if io_psi is None:
         return "io pressure unreadable (/proc/pressure/io)", facts
     facts["io_pressure_some_avg10"] = io_psi
-    if io_psi > max_io_pressure:
-        return f"io pressure some avg10 {io_psi:g} above the {max_io_pressure:g} bar", facts
+    # Judged IO fact is this slice's own stall (plan 10.186: host IO some
+    # avg10 16.52 while the slice read 11.81 — same attribution as memory
+    # in 10.185; on 2026-12-14 IO was the binding skip, 25 of 137 skips).
+    # Present slice: host PSI is recorded, never judged. Absent slice: the
+    # host bar still judges, as before. The 2026-12-10 timeout that added
+    # this bar was the slice's own tape I/O stalled, which the slice PSI
+    # sees directly.
+    io_present, io_some = (slice_io_pressure or plant_slice_io_pressure)()
+    if not io_present:
+        facts["slice_io_some_avg10"] = None
+        facts["slice_io_unavailable_reason"] = "no mishe-plants slice on this host"
+        if io_psi > max_io_pressure:
+            return f"io pressure some avg10 {io_psi:g} above the {max_io_pressure:g} bar", facts
+    elif io_some is None:
+        return "slice io pressure unreadable (mishe-plants slice io.pressure)", facts
+    else:
+        facts["slice_io_some_avg10"] = io_some
+        if io_some > max_io_pressure:
+            return f"slice io pressure some avg10 {io_some:g} above the {max_io_pressure:g} bar", facts
     return None, facts
 
 
