@@ -362,13 +362,15 @@ check's own band arithmetic): by confidence 38 of 60 agree below 0.5 against 56 
 (p 0.005), 62 of 87 below 0.6 against 32 of 39 above (p 0.14), and 93 of 125 below 0.7 against 1 of 1
 above. By chosen probability 0.5 is weaker: 20 of 31 below against 74 of 95 above (p 0.11). The
 0.5 confidence separation is not era-stable: split at the 2026-12-12 criteria change it is 41 of 47
-against 29 of 46 on the old text (p 0.006), but 15 of 19 against 9 of 14 on the new text (p 0.29),
-and by chosen probability the new text shows no separation at all (18 of 26 against 6 of 7, p 0.92).
-It also rests on the label mix, not on calibration: of the 126 paired rows, 72 are `ordinary`
-offers (69 accepted), 26 `dispatch-path` (18), 15 `routine` (4) and 12 `delivery-path` (2), and
-within the `dispatch-path` offers no confidence cut separates agreement (7 of 11 below 0.45
-against 11 of 15 above; 9 of 14 against 9 of 12 at 0.5). So a lower threshold would answer more
-rows at 0.85 agreement (56 of 66 at a 0.5 cut) than the 0.74 it escalates now, but most of that
+against 29 of 46 on the old text (p 0.006), but 18 of 24 against 11 of 18 on the new text (p 0.26),
+and by chosen probability the new text shows no separation at all (22 of 32 against 7 of 10, p 0.67).
+Re-read 2026-12-14 (16:15Z) on 135 paired rows, the same split; the check now prints each era's own
+band p beside its agree count, so the pooled p=0.006 is not read as a live separation.
+It also rests on the label mix, not on calibration: of the 135 paired rows, 76 are `ordinary`
+offers (71 accepted), 28 `dispatch-path` (20), 16 `routine` (5), 14 `delivery-path` (2) and 1 `unclear` (1), and
+within the `dispatch-path` offers no confidence cut separates agreement (8 of 12 below 0.45
+against 12 of 16 above; 14 of 21 against 6 of 7 at 0.5). So a lower threshold would answer more
+rows at 0.83 agreement (59 of 71 at a 0.5 cut) than the 0.73 it escalates now, but most of that
 gain is the `ordinary` offer repeating itself, the new criteria text has not reproduced it, and
 one paired row above 0.7 leaves the gate itself untested.
 A caution on reading the number as calibration: the service's

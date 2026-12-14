@@ -211,6 +211,24 @@ def test_split_line_counts_the_rows_at_or_above_the_gate(tmp_path):
     assert "old 1 of 2 agree (0 unpaired, 1 at the 0.7 gate)" in detail
     assert "2026-12-12 text 0 of 2 agree (0 unpaired, 1 at the 0.7 gate)" in detail
 
+def test_split_line_reports_each_era_band_p_so_a_pooled_separation_is_not_read_as_live(tmp_path):
+    # The pool can carry a separation that only the old text has: three old rows
+    # above 0.5 all agree against one below that misses, and two new rows below 0.5
+    # that already disagree, so the new era's own band has no high row at all and
+    # its p cannot be read as the pooled one's.
+    rows = [_escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.6, final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.6, final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.6, final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE - 1, confidence=0.2, final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE, confidence=0.3, final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE, confidence=0.3, final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    # Old: given 3 agreements among 4 pairs and 3 high rows, P(all 3 high agree) = 1/4.
+    assert "at the 0.5 cut by text: old 3 of 3 at or above 0.5 agree against 0 of 1 below (p=0.25)" in detail
+    # New: 0 agreements, 0 high rows: no high row can agree, so p is 1, not a pass.
+    assert "2026-12-12 text 0 of 0 at or above 0.5 agree against 0 of 2 below (p=1.00)" in detail
+
 
 def test_bands_split_agreements_at_the_cut_with_the_exact_null():
     # Four pairs: the two low offers both miss, the two high offers both hit.

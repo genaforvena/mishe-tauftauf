@@ -205,6 +205,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     # apart from "rows waiting for a mind", so "0 of 0" cannot read as measured
     # agreement, and the gate count is the sample a threshold change waits on.
     text_sides: dict[str, list[int]] = {"old": [0, 0, 0, 0], "new": [0, 0, 0, 0]}
+    # Each text era's own (confidence, agree) pairs. The pooled 0.5-cut band can be
+    # entirely one era's doing: a separation that vanished after a criteria change
+    # still reads p small in the pool, so the era's p is printed beside its count.
+    era_bands: dict[str, list[tuple[float, bool]]] = {"old": [], "new": []}
 
     if not selected:
         return UNKNOWN, (f"no escalation row stamped after {since:.3f} in {path}; "
@@ -240,6 +244,7 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                 # is what a threshold change waits on, not the pooled band.
                 if float(confidence) >= GATE_CUT:
                     side[3] += 1
+                era_bands["new" if at >= CRITERIA_CHANGE else "old"].append((float(confidence), hit))
                 # Row-aligned with ``bands`` for the constant-answer baseline.
                 band_finals.append(final_label)
             # The gate reads ``confidence``, but the calibration question is about the
@@ -306,9 +311,20 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         detail += (f"; a constant {majority_label!r} would agree {majority_hits} "
                    f"({majority_hits / calibrated:.2f})")
         old, new = text_sides["old"], text_sides["new"]
+        # The pooled 0.5-cut band can be one era's doing, so each era's own band p is
+        # printed beside its agree count: a separation that vanished after the text
+        # change must not read as a live one through the pool.
+        def _era(label: str, name: str) -> str:
+            pairs = era_bands[name]
+            if not pairs:
+                return f"{label} 0 paired"
+            low_n, low_hit, high_n, high_hit, era_p = _bands(pairs)
+            return (f"{label} {high_hit} of {high_n} at or above {BAND_CUT:g} agree against "
+                    f"{low_hit} of {low_n} below (p={era_p:.2f})")
         detail += (f"; paired by offer text: old {old[1]} of {old[0]} agree ({old[2]} unpaired, "
                    f"{old[3]} at the {GATE_CUT:g} gate), 2026-12-12 text {new[1]} of {new[0]} agree "
                    f"({new[2]} unpaired, {new[3]} at the {GATE_CUT:g} gate)")
+        detail += f"; at the {BAND_CUT:g} cut by text: {_era('old', 'old')}, {_era('2026-12-12 text', 'new')}"
         # Raw agreement hides which offers minds accept: the same total can be one
         # reliable label and one that minds override. Each offer is reported with
         # its paired count so a weak criteria text is visible, not averaged away,
