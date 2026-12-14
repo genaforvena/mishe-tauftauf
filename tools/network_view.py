@@ -3175,12 +3175,20 @@ def transfer_text(tunnel, direct):
         return f"tunnel UNKNOWN, direct {direct:.1f} MB/s"
     if direct is None:
         return f"tunnel {tunnel:.2f} MB/s, direct UNKNOWN"
+    # Name the direction from the two rates: live 2026-12-14 06:41Z the line read
+    # "tunnel 1.97 MB/s vs direct 1.1 MB/s, tunnel 0.5x slower" while the tunnel
+    # was the faster path, because the ratio was always direct/tunnel and the
+    # word was always "slower". A fraction below 1 is not a slowdown.
     ratio = direct / tunnel if tunnel > 0 else None
     if ratio is None:
         return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s"
+    shown = (lambda x: f"{x:.0f}" if x >= 10 else f"{x:.1f}")
+    if tunnel > direct:
+        return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown(tunnel / direct)}x faster"
+    if tunnel == direct:
+        return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, the same rate"
     verdict = " COLLAPSE" if ratio >= TRANSFER_COLLAPSE_RATIO else ""
-    shown = f"{ratio:.0f}" if ratio >= 10 else f"{ratio:.1f}"
-    return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown}x slower{verdict}"
+    return f"tunnel {tunnel:.2f} MB/s vs direct {direct:.1f} MB/s, tunnel {shown(ratio)}x slower{verdict}"
 
 
 def _run_transfer(text_fn):

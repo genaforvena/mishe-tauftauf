@@ -143,8 +143,10 @@ router pass (`network-router`, above) is a separate writer and does not feed it.
   since this is the only reading that leaves the host and the pane redraws every few seconds): `tunnel 0.48 MB/s
   vs direct 5.5 MB/s, tunnel 11x slower COLLAPSE`. It is the bulk counterpart of the handshake
   figures: a slow handshake with a healthy transfer is setup cost, while both slow means the
-  tunnel carries little data. `COLLAPSE` appears when the tunnel is at least four times slower
-  than the direct path. A failed read is never a rate: a failed retry keeps the last number but
+  tunnel carries little data. The direction is read from the two rates: `tunnel 2.0x faster` when
+  the tunnel wins (live 2026-12-14 06:41Z the line said `tunnel 0.5x slower` for a tunnel that was
+  faster), `the same rate` when they match, and `COLLAPSE` appears when the tunnel is at least four
+  times slower than the direct path. A failed read is never a rate: a failed retry keeps the last number but
   marks it `FAILED RETRY` with the age of the last good read, and a reading older than an hour is
 `STALE`. A short or failed request on one path shows that path as UNKNOWN, never zero. While the
 `HOME INTERNET` verdict is DOWN the 15-minute cache cannot tell tunnel from ISP in the moment, so a

@@ -57,6 +57,19 @@ def test_ordinary_ratio_has_no_collapse():
     assert "COLLAPSE" not in line and "2.0x slower" in line
 
 
+def test_a_faster_tunnel_is_named_faster_not_slower():
+    # Live 2026-12-14 06:41Z: "tunnel 1.97 MB/s vs direct 1.1 MB/s, tunnel 0.5x slower" while the
+    # tunnel was the faster path. The ratio was always direct/tunnel and the word always "slower".
+    line = view.transfer_text(2.0, 1.0)
+    assert "slower" not in line and "COLLAPSE" not in line
+    assert line.endswith(", tunnel 2.0x faster"), line
+
+
+def test_the_same_rate_on_both_paths_is_not_a_slowdown():
+    line = view.transfer_text(5.0, 5.0)
+    assert "slower" not in line and "faster" not in line and "the same rate" in line, line
+
+
 def test_one_missing_path_is_named():
     assert view.transfer_text(None, 20.0) == "tunnel UNKNOWN, direct 20.0 MB/s"
     assert view.transfer_text(0.5, None) == "tunnel 0.50 MB/s, direct UNKNOWN"
