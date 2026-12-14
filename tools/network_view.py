@@ -3738,10 +3738,16 @@ def draw():
     out.append("  so they look fast even when the internet is down. Internet checks are secure page loads.")
     size = shutil.get_terminal_size()
     # The printed frame ends with a newline, so leave one row for it. Floors
-    # keep a degenerate inherited size from hiding the verdict; ceilings
-    # keep the assumed large pane unchanged. The live plants pane is 80x24,
-    # so the 41-row default scrolled the header and verdict off the top.
-    max_rows = min(PANE_ROWS, max(8, size.lines - 1))
+    # keep a degenerate inherited size from hiding the verdict; the width
+    # keeps its 192-column ceiling.
+    # PANE_ROWS is only the default for callers that pass no size (tests,
+    # _fit_pane's own default): a real terminal is fitted to what it has, not
+    # capped at a remembered pane. Live 2026-12-14 22:20Z the pane was 53 rows
+    # and 9 readings were cut every frame (the router and uplink counters,
+    # ROUTER LOAD) because the cap was still 41 from the 192x42 pane of
+    # 2026-12-12; the unwrapped frame was 52 rows. Row growth stays bounded by
+    # the frame's own length, and a small pane (80x24) keeps the old floors.
+    max_rows = max(8, size.lines - 1)
     max_cols = min(PANE_COLS, max(40, size.columns))
     return "\n".join(_fit_pane(out, max_rows=max_rows, max_cols=max_cols))
 

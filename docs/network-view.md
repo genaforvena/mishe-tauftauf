@@ -675,7 +675,7 @@ also refreshes the cached line; a failed one keeps the older number.
 
 - Signal values are one sample per 5 minutes. A single strong reading is not a finding; it
   becomes one only when it repeats over a day.
-- The frame is fitted to the 41-row pane (`_fit_pane`). Long lines wrap onto indented rows that
+- The frame is fitted to the pane (`_fit_pane`). Long lines wrap onto indented rows that
   stay with their source line. When rows overflow, the OUTAGES list loses its oldest DOWN
   episodes first, half of them at a time, each whole with its continuation rows, and always
   keeps the newest episode, the probe silences and the span note (on repeated cuts, its
@@ -754,9 +754,13 @@ also refreshes the cached line; a failed one keeps the older number.
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
   and the note off the pane.
 - The actual pane size is honoured (`shutil.get_terminal_size`, floored at 40 columns and
-  8 rows, capped at 41 rows and 192 columns): the size follows the attached tmux client, so it
+  8 rows, capped at 192 columns): the size follows the attached tmux client, so it
   is read at each draw rather than assumed. It was 80x24 on 2026-12-12, when fitting 192x41
-  scrolled the header and the verdict off the top, and 192x53 on 2026-12-13. Below 120 columns every row is kept to **one row**,
+  scrolled the header and the verdict off the top, and 192x53 on 2026-12-13. Rows are not
+  capped at the default 41: on 2026-12-14 22:20Z the 192x53 pane still lost 9 readings every
+  frame (the router and uplink counters, ROUTER LOAD) because draw kept the 41-row cap from
+  the 192x42 pane of 2026-12-12, while the frame was 52 rows. `PANE_ROWS` (41) is now only
+  `_fit_pane`'s default for callers that pass no size. Below 120 columns every row is kept to **one row**,
   shortened and marked `…`, instead of wrapping into two to five rows. Wrapping, not
   the ranked cut, was what still left SPEED and UPLOAD off the pane on 2026-12-13
   03:52Z. The shortening keeps the label and the first value with its unit

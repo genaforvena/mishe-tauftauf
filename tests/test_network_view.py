@@ -2348,6 +2348,22 @@ def test_draw_fits_a_small_actual_pane(monkeypatch):
     assert any("HOME INTERNET:" in l for l in drawn), drawn
     assert any(l.startswith("  note: pings to public addresses") for l in drawn), drawn
 
+def test_draw_uses_a_tall_pane_instead_of_capping_at_the_old_default(monkeypatch):
+    # Live 2026-12-14 22:20Z: the pane was 192x53, but draw still capped at
+    # PANE_ROWS (41, from the 192x42 pane of 2026-12-12), so 9 readings were
+    # cut every frame (the router and uplink counters, ROUTER LOAD) while 12
+    # rows the pane could show went unused. The frame is now fitted to the
+    # terminal's own rows; the default stays only for callers with no size.
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((192, 53)))
+    monkeypatch.setattr(view, "wifi_line", lambda: "6 clients; read 1 s ago")
+    monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
+    drawn = view.draw().splitlines()
+    assert len(drawn) > view.PANE_ROWS, (len(drawn), drawn)
+    assert len(drawn) <= 52, drawn
+    assert drawn[0].startswith("MISHE NETWORK"), drawn
+    assert any("HOME INTERNET:" in l for l in drawn), drawn
+
 def test_draw_names_the_running_code_in_the_title_not_a_row(monkeypatch):
     # Live 2026-12-14 17:58Z at 80x24: the standalone view-code row was cut
     # (and, the row before it, last-probe -- the freshness header for every
