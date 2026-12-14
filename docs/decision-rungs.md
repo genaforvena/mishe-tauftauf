@@ -143,10 +143,10 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Measured 2026-12-12 on 439 decided model rows with aged outcomes: the follow-up rate does not
-rise with confidence. The bands are 0.7–0.8: 84 rows, 0.12; 0.8–0.9: 119 rows, 0.15; 0.9–0.95: 80 rows, 0.19; 0.95–1.0: 105 rows,
-0.13; exactly 1.0: 51 rows, 0.16. A five-band chi-square is 1.8 on four degrees of freedom, and the low half (below 0.9) does not differ from the
-high half (0.14 against 0.16).
+The threshold stays at 0.7 and is not calibrated. Re-measured 2026-12-14 on 475 decided model rows with aged outcomes: the follow-up rate does
+not rise with confidence. The bands are 0.7–0.8: 92 rows, 0.11; 0.8–0.9: 125 rows, 0.14; 0.9–0.95: 85 rows, 0.18; 0.95–1.0: 119 rows,
+0.13; exactly 1.0: 54 rows, 0.15. A five-band chi-square is 1.75 on four degrees of freedom, and the low half (below 0.9) does not differ from
+the high half (0.13 against 0.15).
 The label effect is mostly the changed-path count, not the label. The fix/revert proxy needs a later fix on the
 same paths, so a commit touching more paths is likelier to be followed whatever its label: over the 2,671 aged
 ledger rows one path is followed 0.114, two 0.096, three or more 0.212, while the any-touch control — any later
@@ -858,17 +858,18 @@ offered by a path rule and by the model, and a pooled group would mix two rungs'
 escalation has no label of its own, so its group names the label a mind settled it with, or
 `escalate:unsettled` while none has; the settled groups remain small (2026-12-11: `dispatch-path` 2 of 6
 followed, `ordinary` 3 of 29, `routine` 1 of 1, `delivery-path` 0 of 1) against 28 of 312 unsettled,
-so they are read as a growing sample, never as the rung's rate. Read 2026-12-11 over scored rows,
-`system0` is 0.131 (215 of 1,640), `system1` 0.154 (64 of 416) and `escalate` 0.092 (32 of 349).
-The pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -2.76 over
-2,233 scored rows (2026-12-12, `rules.rung_strata` in the live report): the model's rows were
+so they are read as a growing sample, never as the rung's rate. Re-read 2026-12-14 (12:50Z) over
+scored rows, `system0` is 0.140 (309 of 2,202), `system1` 0.141 (67 of 475) and `escalate` 0.094
+(37 of 392).
+The pooled `system1` versus `system0` score, stratified by changed-path count, is `z` -4.07 over
+2,677 scored rows (`rules.rung_strata` in the live report): the model's rows were
 followed *less* than a path rule's rows of the same path count. The sign holds at bucket caps of three
-paths and above (`z` -2.04 at a cap of 3, -2.70 to -2.77 at caps of 4 to 10, -2.72 uncapped; recomputed
-2026-12-12), weaker at a cap of 2 (`z` -0.26, where one- and two-path rows pool together), with any one
-stratum dropped (-2.13 to -3.03) and within the
-`ordinary` label alone (-4.38 on 464 rows), so no single stratum carries it. The raw rates above
-are a composition, not a comparison: the follow rate rises with the path count (one path 0.12,
-two 0.09, three to five 0.19, six or more 0.37) and the model only sees mixed-path residual
+paths and above (`z` -3.41 at a cap of 3, -3.97 to -4.08 at caps of 4 to 10, -4.03 uncapped; recomputed
+2026-12-14), weaker at a cap of 2 (`z` -1.81, where one- and two-path rows pool together), with any one
+stratum dropped (-4.12 to -3.01) and within the
+`ordinary` label alone (-6.35 on 574 rows), so no single stratum carries it. The raw rates above
+are a composition, not a comparison: the follow rate rises with the path count (one path 0.11,
+two 0.12, three to five 0.20, six or more 0.35) and the model only sees mixed-path residual
 commits. So this weak fix-or-revert proxy does not show one rung's answer is better; if anything
 it argues the model decides nothing a rule would decide worse, and the threshold stays at 0.7.
 These groups are descriptive, not confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
