@@ -3664,6 +3664,22 @@ child:
   count held entries per band. Allocator variance would instead show identical
   counts in both bands.
 
+Follow-up (2026-12-14, same history, 47 post-Dec-10 senses samples): the two
+bands are 89.9-93.3 MB and 103.7-104.1 MB with no sample between them -- a
+10.4 MB (2,757-page) gap -- 10 high and 37 low, and genome still never enters
+the high band (0/47, max 88.1 MB). What the bands do not track: entries
+(36,381-36,402 in every sample), V+S decision count, tape bytes or its
+mtime/ctime, fold CPU, child user/system CPU, or pin. Two samples on pin
+`f9f4cb18` split high/low, and one tape revision gave both bands 66 s apart
+(17:18Z 89,876 KB then 17:20Z 104,120 KB, same size, mtime and decisions). So
+neither tape growth nor output count explains the band, and the retention
+hypothesis is neither revived nor refuted: the held-entry count was never
+recorded. `checks/rust-measurement.py` now records the fold line's projection
+counts (`view_counts`: view, control, inbox, recent, sources) in each reading,
+and the context line prints `view N`. Next quiet-host sample: a ~10k view
+difference between bands revives retention; identical view counts leave
+allocator or records-store mapping variance as the candidate.
+
 No CPU measurement this wake: at 04:46Z IO PSI was 51.4 against the 10 bar
 (memory 9.5, load 15.2 over 4 CPUs, 22 GiB available), so `rust-measurement` is
 UNKNOWN and any sample would price descheduling, not the fold.

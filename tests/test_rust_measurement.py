@@ -1124,6 +1124,30 @@ def test_fold_context_publishes_io_and_memory_pressure_separately():
     assert "cpu psi 1->2 io psi 3->4 mem psi 5->6" in text, text
     assert "load1 2.5" in text and "V/N/S 7/0/0" in text, text
 
+def test_fold_context_names_the_held_entry_count():
+    # The peak-RSS band (plan 10.177) is only attributable to retention when the
+    # fold line's held-entry count is published beside the RSS; a reading with
+    # no fold line stays UNKNOWN rather than reading as zero.
+    mod = check_module()
+    reading = {"role": "senses", "elapsed_s": 1.5,
+               "record_decisions": {"V": 7, "N": 0, "S": 0},
+               "view_counts": {"view": 2166, "control": 2081, "inbox": 12,
+                               "recent": 12, "sources": 65, "yield": 1}}
+    assert "view 2166" in mod._fold_context([reading], {"load1": 1.0})
+    reading["view_counts"] = None
+    assert "view UNKNOWN" in mod._fold_context([reading], {"load1": 1.0})
+
+
+def test_child_publishes_the_fold_lines_projection_counts(tmp_path):
+    # The held-entry count is what the peak-RSS band (plan 10.177) is compared
+    # against; without a fold line it stays UNKNOWN rather than a zero.
+    source = (
+        "class Feed:\n"
+        "    def __init__(self, home): pass\n"
+        "    def role_entries(self, role, _force_full=False): return [1]\n"
+    )
+    assert _child_reading(tmp_path, source)["view_counts"] is None
+
 
 def test_child_cpu_breakdown_is_empty_when_no_child_ran(tmp_path):
     source = (

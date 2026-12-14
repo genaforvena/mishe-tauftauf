@@ -293,9 +293,19 @@ if hasattr(feed_module.Feed, "_load_role_cache"):
 # stream the production caller consumes). No decision lines means verification
 # was not observed and stays UNKNOWN rather than looking like a zero-cost pass.
 _record_decisions = {"V": 0, "N": 0, "S": 0}
+# The fold line's own projection sizes: view is the held-entry count, and the
+# bimodal peak-RSS band (89.9-93.3 vs 103.7-104.1 MB, plan 10.177) can only be
+# attributed to retention when this count is recorded beside the RSS.
+_VIEW_COUNT_NAMES = ("view", "control", "inbox", "recent", "sources")
+_record_view_counts = {}
 
 def _count_fold_decisions(fold_line):
     fields = dict(part.split("=", 1) for part in fold_line.split() if "=" in part)
+    for name in _VIEW_COUNT_NAMES:
+        try:
+            _record_view_counts[name] = int(fields[name])
+        except (KeyError, ValueError):
+            _record_view_counts[name] = None
     split = fields.get("decisions")
     if not split:
         return
@@ -398,6 +408,10 @@ print(json.dumps({
          for name, split in sorted(_child_cpu_split_by_exe.items())}
         if hasattr(os, "wait4") else None),
     "record_decisions": (_record_decisions if sum(_record_decisions.values()) else None),
+    # The fold line's projection sizes, UNKNOWN when no fold line was read: the
+    # held-entry count that the peak-RSS band is compared against (plan 10.177).
+    "view_counts": (_record_view_counts if _record_view_counts.get("view") is not None
+                     else None),
     "checkpoint_rebuilt": None,
     "role_cache_miss": _role_cache_miss,
     "cpu_pressure_some_avg10_before": p0,
@@ -723,6 +737,13 @@ def _fmt_decisions(counts) -> str:
     if not counts:
         return "UNKNOWN"
     return "/".join(str(counts.get(name, 0)) for name in ("V", "N", "S"))
+
+
+def _fmt_view(counts) -> str:
+    """The fold line's held-entry count, or UNKNOWN when no fold line was read."""
+    if not counts or counts.get("view") is None:
+        return "UNKNOWN"
+    return str(counts["view"])
 
 
 CALM_PSI_BAR = 10.0
@@ -1062,7 +1083,8 @@ def _fold_context(readings, guard) -> str:
         f"{_fmt_pressure(r.get('io_pressure_some_avg10_after'))} "
         f"mem psi {_fmt_pressure(r.get('memory_pressure_some_avg10_before'))}->"
         f"{_fmt_pressure(r.get('memory_pressure_some_avg10_after'))} "
-        f"V/N/S {_fmt_decisions(r.get('record_decisions'))}"
+        f"V/N/S {_fmt_decisions(r.get('record_decisions'))} "
+        f"view {_fmt_view(r.get('view_counts'))}"
         for r in readings)
 
 
