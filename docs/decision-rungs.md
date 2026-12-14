@@ -125,6 +125,11 @@ correctness: follow-up tracks the commit's label, not the model's confidence,
 and the lowest scored model row is exactly 0.7. The threshold stays 0.7 until an
 outcome that measures a wrong decision exists.
 
+Under the 2026-12-12 criteria text the escalations have not reached the gate at all: of the 40 paired
+since the text change, none was offered at 0.7 confidence or above (the highest is 0.69), so a
+threshold change has no row in its own band to be judged on, and the split line reports that count
+per text era (`old … 1 at the 0.7 gate, 2026-12-12 text … 0 at the 0.7 gate`).
+
 A ledger row that names a commit missing from git is not necessarily a deleted object. `git log --all` walks refs only, so a commit
 reachable from no ref but still stored (found in the reflog) looks missing to it. `git_commits` therefore reads `--all --reflog`. A row still
 unreachable stays `missing` and the summary reads UNKNOWN, never `clean`. Earlier readings are in `git log -- docs/decision-rungs.md`.
