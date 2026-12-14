@@ -188,17 +188,18 @@ def test_failed_units_are_charged_by_unit_prefix(monkeypatch):
               "gk-bot-watch.service loaded failed failed check gk-bot\n"
               "stray.service loaded failed failed nobody\n")
     monkeypatch.setattr(view.subprocess, "run", lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, output, ""))
-    counts, error = view.failed_units({"mishe": {}, "gk": {}, "tgft": {}})
+    names, error = view.failed_units({"mishe": {}, "gk": {}, "tgft": {}})
     assert error is None
-    assert counts == {"mishe": 0, "gk": 1, "tgft": 1, "unassigned": 1}
+    assert names == {"mishe": [], "gk": ["gk-bot-watch.service"],
+                     "tgft": ["tgft-producer-budget.service"], "unassigned": ["stray.service"]}
 
 
 def test_failed_units_read_failure_is_unknown_never_zero(monkeypatch):
     def boom(*a, **k):
         raise OSError("systemd not reachable")
     monkeypatch.setattr(view.subprocess, "run", boom)
-    counts, error = view.failed_units({"mishe": {}})
-    assert counts == {} and "systemd not reachable" in error
+    names, error = view.failed_units({"mishe": {}})
+    assert names == {} and "systemd not reachable" in error
 
 
 def test_pin_names_the_pointer_and_flags_a_stale_record(tmp_path):
@@ -228,13 +229,14 @@ def test_a_failing_plant_is_shown_before_a_calm_one(monkeypatch, tmp_path, capsy
     monkeypatch.setattr(plant_lock, "registry", lambda unit_dir: {n: {"home": str(h)} for n, h in {**others, "tgft": _site(tmp_path, "tgft")}.items()})
     monkeypatch.setattr(plant_lock, "site_prefix", lambda h: "mishe")
     monkeypatch.setattr(view.time, "time", lambda: 1_800_000_060)
-    monkeypatch.setattr(view, "failed_units", lambda plants: ({**{p: 0 for p in plants}, **failed}, None))
+    monkeypatch.setattr(view, "failed_units", lambda plants: (
+        {p: [f"{p}-producer-a.service"] * failed.get(p, 0) for p in plants}, None))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "fleet.json").write_text(json.dumps({"plants": []}))
     assert view.main([]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert any(l.startswith("tgft ") for l in lines)
-    assert "  failed units: 3" in lines, lines
+    assert "  failed units: 3: tgft-producer-a.service, tgft-producer-a.service, tgft-producer-a.service" in lines, lines
 
 
 def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
@@ -254,7 +256,8 @@ def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
 
     def failed_once(plants):
         calls.append(plants)
-        return {**{p: 1 for p in plants}, "unassigned": 2}, None
+        return {**{p: [f"{p}-producer-a.service"] for p in plants},
+                "unassigned": ["stray-a.service", "stray-b.service"]}, None
 
     monkeypatch.setattr(view, "failed_units", failed_once)
     monkeypatch.chdir(tmp_path)
@@ -264,7 +267,7 @@ def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
     assert len(calls) == 1, calls
     for n in names:
         assert any(l.startswith(f"{n} ") for l in lines), lines
-    assert "  failed units unassigned to any plant: 2" in lines, lines
+    assert "  failed units unassigned to any plant: 2: stray-a.service, stray-b.service" in lines, lines
     assert len(lines) <= view.MAX_ROWS, lines
 
 

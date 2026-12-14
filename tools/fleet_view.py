@@ -191,12 +191,15 @@ def _unit_prefixes(plants: dict) -> dict:
 
 
 def failed_units(plants: dict) -> tuple[dict, str | None]:
-    """({plant: failed unit count}, error) from one ``systemctl --user`` read.
+    """({plant: [failed unit names]}, error) from one ``systemctl --user`` read.
 
     A failed unit is live evidence a plant is broken, and the fleet view showed none of it:
     on 2026-12-13 tgft had 12 failed producer/wake units while its budget block read FRESH.
     The read is one call for the whole host; a systemctl failure is the error, never a calm
     zero, and a failed unit naming no registered plant stays visible under ``unassigned``.
+    Names are kept, not only counts: a count cannot tell 13 failures from one missing
+    producer tree (tgft, 2026-12-14) from 13 distinct faults, and the reader then re-runs
+    systemctl to learn it. The fleet-budget signal names them the same way.
     """
     try:
         result = subprocess.run(["systemctl", "--user", "list-units", "--state=failed", "--all", "--plain", "--no-legend"],
@@ -206,17 +209,33 @@ def failed_units(plants: dict) -> tuple[dict, str | None]:
     if result.returncode != 0:
         return {}, f"systemctl exit {result.returncode}: {plant_view_boundary.first_line(result.stderr or '')}"
     prefixes = _unit_prefixes(plants)
-    counts = {name: 0 for name in plants}
+    names: dict[str, list[str]] = {name: [] for name in plants}
     unassigned = []
     for unit in plant_view_boundary.failed_unit_names(result.stdout):
         hits = [p for p in prefixes if unit[:len(p)] == p]
         if hits:
-            counts[prefixes[max(hits, key=len)]] += 1
+            names[prefixes[max(hits, key=len)]].append(unit)
         else:
             unassigned.append(unit)
     if unassigned:
-        counts["unassigned"] = len(unassigned)
-    return counts, None
+        names["unassigned"] = unassigned
+    return names, None
+
+
+FAILED_NAMES_SHOWN = 3
+
+
+def failed_row(units: list) -> str:
+    """One plant-block row: count first, then the first few unit names and how many more.
+
+    Count first because it is the finding: ``12 failed units`` with ``tgft-doctor, …``
+    beside it says at once whether this is one tree or twelve faults.
+    """
+    names = sorted(str(u) for u in units)
+    shown = ", ".join(names[:FAILED_NAMES_SHOWN])
+    rest = len(names) - FAILED_NAMES_SHOWN
+    tail = f" (+{rest} more)" if rest > 0 else ""
+    return f"  failed units: {len(names)}: {shown}{tail}" if names else "  failed units: 0 (none)"
 
 
 def yield_rate(home: Path, now: float) -> tuple[dict, str | None]:
@@ -396,8 +415,7 @@ def main(argv=None) -> int:
             if failed_error:
                 rows.append(f"  failed units: UNKNOWN ({failed_error})")
             else:
-                count = failed.get(name, 0)
-                rows.append(f"  failed units: {count}" + ("" if count else " (none)"))
+                rows.append(failed_row(failed.get(name, [])))
         blocks.append((name, [header] + rows + (usage_rows(home, own_prefix, now) if name == own_prefix and exists else []) + [""]))
 
     # Never show a plant cut mid-block: a block fits whole or is named as omitted, in
@@ -426,7 +444,9 @@ def main(argv=None) -> int:
         if idx in kept:
             out.extend(kept[idx])
     if failed.get("unassigned"):
-        out.append(line(f"  failed units unassigned to any plant: {failed['unassigned']}"))
+        units = sorted(str(u) for u in failed["unassigned"])
+        shown = ", ".join(units[:6]) + (f" (+{len(units) - 6} more)" if len(units) > 6 else "")
+        out.append(line(f"  failed units unassigned to any plant: {len(units)}: {shown}"))
     if skipped:
         names = ", ".join(blocks[i][0] for i in sorted(skipped))
         out.append(line(f"... {len(skipped)} more plant(s) omitted to fit this window: {names}"))
