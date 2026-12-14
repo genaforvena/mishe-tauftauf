@@ -2855,6 +2855,54 @@ def test_held_lock_writes_the_writer_pid_into_the_hold(tmp_path):
     assert f"pid={os.getpid()} " in seen["text"]
     assert seen["text"].startswith(p.HOLD_TEXT)
 
+def test_held_lock_adopts_a_dead_promotion_writers_hold_and_releases_it(tmp_path):
+    # 2026-12-14 07:48Z ca31eafa: the promotion's pid 3319204 died inside its
+    # fence wait, leaving its promotion hold. The next promotion (a96c771c)
+    # fenced on that orphan (held=True, held_text=None), so nothing released
+    # it when it finished and no wake could start 07:48-08:18Z. The successor
+    # must adopt those exact bytes and release them on exit, like its own hold.
+    handle = _hold_dispatch_lock(tmp_path)
+    orphan = f"{p.HOLD_TEXT}\npid=999999 started=1797234503\n"
+    (tmp_path / "hold").write_text(orphan)
+    timings = {}
+
+    def sleep(_):
+        handle.close()   # the running wake settles
+
+    from mishe_tauftauf import wake
+    mp = pytest.MonkeyPatch()
+    resumed = []
+    mp.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    mp.setattr(p, "_pid_alive", lambda pid: False)
+    try:
+        with p.held_delivery_lock(tmp_path, 60, sleep=sleep, patience_s=0, timings=timings):
+            assert (tmp_path / "hold").read_text() == orphan
+    finally:
+        mp.undo()
+    assert timings.get("adopted_stale_hold") is True
+    assert not (tmp_path / "hold").exists() and resumed == [True]
+
+
+def test_held_lock_never_adopts_a_live_promotion_writers_hold(tmp_path):
+    handle = _hold_dispatch_lock(tmp_path)
+    live = f"{p.HOLD_TEXT}\npid=4242 started=1\n"
+    (tmp_path / "hold").write_text(live)
+    from mishe_tauftauf import wake
+    mp = pytest.MonkeyPatch()
+    resumed = []
+    mp.setattr(wake, "resume_owed", lambda *a, **k: resumed.append(True))
+    mp.setattr("mishe_tauftauf.roles.declared", lambda home: [])
+    mp.setattr(p, "_pid_alive", lambda pid: True)
+    try:
+        with pytest.raises(p.DeliveryBusy):
+            with p.held_delivery_lock(tmp_path, 0.01, sleep=lambda s: None, patience_s=0):
+                pass
+    finally:
+        mp.undo()
+        handle.close()
+    assert (tmp_path / "hold").read_text() == live and resumed == []
+
 
 def test_promote_does_not_overwrite_a_review_merged_after_its_last_save(tmp_path, tree, monkeypatch):
     # promote() used to rewrite the whole record after _promote returned and its delivery

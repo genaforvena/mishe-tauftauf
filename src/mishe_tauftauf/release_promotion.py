@@ -364,6 +364,31 @@ def clear_stale_hold(home, *, pid_alive=_pid_alive, now=time.time, legacy_max_ag
     hold.unlink(missing_ok=True)
     return True
 
+def _adoptable_promotion_hold(home):
+    """A dead writer's promotion hold still fencing new wakes, or None.
+
+    ``held_delivery_lock`` calls this when a promotion is about to fence: if a
+    previous promotion died inside its activation window (2026-12-14 07:48Z,
+    ca31eafa pid 3319204), its hold stays and this promotion would fence on it
+    without owning it -- ``held=True`` but ``held_text=None`` -- so nothing
+    releases it when this promotion ends, and no wake can start meanwhile to
+    clear it. Adopting means this call records the exact bytes as its own and
+    releases them on exit, the same as a hold it wrote itself. A live writer's
+    hold and a legacy (pid-less) hold are never adopted: the first belongs to a
+    running promotion, the second cannot prove its writer is gone.
+    """
+    hold = Path(home) / "hold"
+    try:
+        text = hold.read_text()
+    except FileNotFoundError:
+        return None
+    if not hold_text.is_promotion_hold(text):
+        return None
+    pid = hold_text.fields(text).get("pid", "")
+    if not pid.isdigit() or _pid_alive(int(pid)):
+        return None
+    return text
+
 
 @contextmanager
 def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_S, clock=time.monotonic, holder_probe=None, timings=None, sample_every_s=300, max_samples=12):
@@ -441,7 +466,17 @@ def held_delivery_lock(home, wait_s, *, sleep=time.sleep, patience_s=QUIET_POLL_
                     # Exclusive create, not exists()+write_text: a manual `mishe hold on`
                     # written in that window would otherwise be overwritten and unlinked
                     # on the way out. On FileExistsError the hold belongs to its owner.
-                    if not hold.exists():
+                    # A promotion hold whose writer is dead is nobody's live hold:
+                    # adopt those exact bytes so this call releases them on exit
+                    # (2026-12-14: ca31eafa's orphan fenced a96c771c for 18 min
+                    # and outlived it, since held=True with held_text=None never
+                    # released anything). A live promotion's hold, a manual hold
+                    # and the boot guard are never adopted or overwritten.
+                    adopted = _adoptable_promotion_hold(home)
+                    if adopted is not None:
+                        held_text = adopted
+                        timings["adopted_stale_hold"] = True
+                    elif not hold.exists():
                         candidate = f"{HOLD_TEXT}\npid={os.getpid()} started={int(time.time())}\n"
                         try:
                             fd = os.open(hold, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
