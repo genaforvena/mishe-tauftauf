@@ -3640,3 +3640,30 @@ Checks: full suite 67 passed (PYTHONPATH=src). Controlled exercise in a shared
 clone with an untracked `src/mishe_tauftauf/_wip_probe.py`: the new file passes the
 two tests while the old one fails both on the same dirty tree. What would reopen
 it: a test that genuinely needs the live checkout's working tree rather than HEAD.
+
+### 10.177 The fold child cut senses/genome CPU-s from ~7.5 to ~1.8; its peak RSS is bimodal (2026-12-14)
+
+From `SITE_HOME/artifacts/rust-plan-20261107/rust-measurement-history.jsonl` (647
+rows, 466 green), split at 2026-12-10, the day `mishe-role-view` became the fold
+child:
+
+- Forced-fold CPU-s (median over samples under 10 CPU-s): senses 7.52 before,
+  1.78 after; genome 7.18 before, 1.75 after. Before, the fold spawned
+  `mishe-records` + `mishe-tape`; after, one `mishe-role-view` child holds 1.53 of
+  the 1.78 CPU-s and the Python reader ~0.25. The live sub-reading is 0.11-0.36
+  CPU-s, so the consumer path is already ~6x cheaper than the forced fold; the
+  costly stable seam is the role-view child inside the fold, not the live read.
+- Since Dec 10 the senses forced-fold peak RSS (VmHWM of the harness) is bimodal:
+  8 of 41 samples at 103.7-104.1 MB, 33 at 84-93.6 MB, with 5 band flips between
+  consecutive samples (103.956 MB at 09:34Z then 92.904 MB at 10:36Z on the same
+  pin f9f4cb187). Genome never enters the high band (0/42) and the live reading
+  stays 95-98 MB in both bands. Both bands are under the 200 MB trigger, so no
+  verdict moves, but a single-sample RSS comparison is a coin flip; use medians.
+  The 1 KB-per-held-body hypothesis (~10 MB for ~10k held entries) is
+  [INFERENCE], untested: two forced folds with `--view` on a quiet host would
+  count held entries per band. Allocator variance would instead show identical
+  counts in both bands.
+
+No CPU measurement this wake: at 04:46Z IO PSI was 51.4 against the 10 bar
+(memory 9.5, load 15.2 over 4 CPUs, 22 GiB available), so `rust-measurement` is
+UNKNOWN and any sample would price descheduling, not the fold.
