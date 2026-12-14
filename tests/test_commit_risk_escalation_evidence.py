@@ -95,6 +95,24 @@ def test_paired_detail_reports_agreement_per_offer(tmp_path):
     assert code == 0
     assert "by offer 'ordinary' 2 of 2 agree, 'routine' 0 of 1 agree" in detail
 
+
+def test_offer_line_splits_by_offer_text_only_when_both_eras_have_rows(tmp_path):
+    # Pooled, 'dispatch-path' reads 1 of 3. Split, the old text kept its 1 and the
+    # new text lost both: that is a criteria-text reading, not a threshold one, so
+    # the line must show it. An offer seen under one text only stays pooled.
+    rows = [_escalation(at=check.CRITERIA_CHANGE - 1, proposed_label="dispatch-path",
+                        final_label="dispatch-path"),
+            _escalation(at=check.CRITERIA_CHANGE, proposed_label="dispatch-path",
+                        final_label="ordinary"),
+            _escalation(at=check.CRITERIA_CHANGE + 1, proposed_label="dispatch-path",
+                        final_label="routine"),
+            _escalation(proposed_label="ordinary", final_label="ordinary")]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert "'dispatch-path' 1 of 3 agree chosen 0.73 (old 1 of 1, 2026-12-12 text 0 of 2)" in detail
+    assert "'ordinary' 1 of 1 agree;" in detail
+    assert "'ordinary' 1 of 1 agree (" not in detail
+
 def test_offer_line_shows_the_confidence_range_it_was_offered_at(tmp_path):
     # An offer minds override only at low confidence argues the threshold already
     # escalates it correctly; the range must be visible beside the count.

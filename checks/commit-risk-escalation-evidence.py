@@ -174,6 +174,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
     final_labels: list[str] = []
     offers: dict[str, list[int]] = {}
     offer_confidences: dict[str, list[float]] = {}
+    # Per offer and offer-text era: [paired, agree]. The by-offer line pools the two
+    # texts, and an offer minds most disagree with can read worse after a text
+    # change, which is a criteria-text question, not a threshold one.
+    offer_sides: dict[str, dict[str, list[int]]] = {}
     offer_probabilities: dict[str, list[float]] = {}
     # [paired, agree, unpaired]: an unpaired count keeps "no row yet" apart from
     # "rows waiting for a mind", so "0 of 0" cannot read as measured agreement.
@@ -230,6 +234,10 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             per_offer = offers.setdefault(proposed, [0, 0])
             per_offer[0] += 1
             per_offer[1] += hit
+            side = offer_sides.setdefault(proposed, {"old": [0, 0], "new": [0, 0]})[
+                "new" if at >= CRITERIA_CHANGE else "old"]
+            side[0] += 1
+            side[1] += hit
             if known:
                 offer_confidences.setdefault(proposed, []).append(float(confidence))
             if prob is not None:
@@ -275,7 +283,12 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
             prob = "" if not chosen else (
                 f" chosen {min(chosen):.2f}" if min(chosen) == max(chosen) else
                 f" chosen {min(chosen):.2f}-{max(chosen):.2f}")
-            return f"{label!r} {hit} of {count} agree{span}{prob}"
+            sides = offer_sides.get(label, {})
+            old, new = sides.get("old", [0, 0]), sides.get("new", [0, 0])
+            # Only when both texts offer this label: one side alone is the pooled count.
+            split = (f" (old {old[1]} of {old[0]}, 2026-12-12 text {new[1]} of {new[0]})"
+                     if old[0] and new[0] else "")
+            return f"{label!r} {hit} of {count} agree{span}{prob}{split}"
         detail += "; by offer " + ", ".join(
             _offer(label) for label in sorted(offers, key=lambda item: (-offers[item][0], item)))
         if bands:
