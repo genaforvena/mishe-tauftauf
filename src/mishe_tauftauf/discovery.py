@@ -99,6 +99,7 @@ from .reflog_boundary import (decode_commit_count, decode_commit_sha, decode_ref
 from .timestamp_text import decode_iso_datetime
 from .revive_boundary import pinned_path
 from .unit_properties import SITE_UNIT_PREFIX, is_site_unit
+from .release_boundary import unit_blocks
 from .state_files import read_json as _read_state_json
 
 COMMANDS = ("rg", "git", "tmux", "python3", "systemctl", "journalctl", "ps", "df",
@@ -2064,8 +2065,7 @@ def _unit_import_roots(units: list[str]) -> dict[str, str]:
         return {}
     roots: dict[str, str] = {}
     fallback_roots: dict[str, tuple[int, str]] = {}
-    for block in output.split("\n\n"):
-        values = dict(row.split("=", 1) for row in block.splitlines() if "=" in row)
+    for values in unit_blocks(output):
         unit = str(values.get("Id", ""))
         items = values.get("Environment", "").split()
         root_items = [item for item in items if item.startswith("PYTHONPATH=")]
@@ -2125,8 +2125,7 @@ def _unit_import_roots(units: list[str]) -> dict[str, str]:
     if fallback_roots:
         current = _unit_show(list(fallback_roots), "Id,MainPID", environment)
         if current is not None:
-            for block in current.split("\n\n"):
-                values = dict(row.split("=", 1) for row in block.splitlines() if "=" in row)
+            for values in unit_blocks(current):
                 unit = str(values.get("Id", ""))
                 candidate = fallback_roots.get(unit)
                 try:
