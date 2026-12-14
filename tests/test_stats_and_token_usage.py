@@ -11,7 +11,7 @@ import pytest
 from mishe_tauftauf import stats_boundary, token_usage
 
 NOW = 1_792_712_432_436  # fixed now for deterministic windowing
-TTL_MS = 1_800_000  # stats-refresh duty max_age
+TTL_MS = 1_800_000  # token_usage STALE threshold (newest row age)
 
 
 def create_messages_db(path: Path):

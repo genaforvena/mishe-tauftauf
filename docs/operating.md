@@ -73,9 +73,13 @@ newest row stops advancing while wakes keep running (newest row 2026-12-12 14:46
 2026-12-13 21:29Z; the adapter has run this way since 2026-11-04). A zero window is
 therefore UNKNOWN rather than proof a plant was idle (the fleet usage line says
 `stats writer STALE`). Its `FRESH`/`STALE` state is judged by the newest row in the
-database, not the file mtime: the refresh rewrites the file every 15 min even when it
+database, not the file mtime: a manual `omp stats` refresh rewrites the file even when it
 ingests nothing, so a young file with frozen content reads `STALE` and an empty
-database reads `UNKNOWN`, never `FRESH`. The wake streams under `SITE_HOME/wakes/` do carry per-turn
+database reads `UNKNOWN`, never `FRESH`. (The `stats-refresh` duty that once ran that
+refresh every 15 min was retired 2026-12-14: with `--no-session` it could only rewrite
+mtime over frozen content, and `fleet-budget`'s `stats_writer_stale` already names the
+dead writer at a 24 h threshold. The replacements are `stats_writer_stale` for the
+writer and the wake streams below for usage.) The wake streams under `SITE_HOME/wakes/` do carry per-turn
 `usage` records: `tools/wake_cost_rows.py --hours N` sums them per wake and model
 (turns, tokens, cost, seconds) without the database, and the fleet view's own
 `wake usage 1h:` line (via `fleet_budget.wake_usage`) names each plant that burned a shared

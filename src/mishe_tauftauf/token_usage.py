@@ -22,10 +22,11 @@ WINDOWS = {
     "all": None,
 }
 
-# Matches the stats-refresh duty's max_age (duties.json): the newest ingested row older
-# than this is STALE.  The file mtime is not freshness: the refresh rewrites the database
-# even when it ingests nothing, so after the omp one-shot engine's --no-session cutover a
-# young file held a 54 h old row (checks/stats-refresh.py judges the row for the same reason).
+# The newest ingested row older than this is STALE.  The file mtime is not freshness:
+# a manual `omp stats` refresh rewrites the database even when it ingests nothing, so
+# after the omp one-shot engine's --no-session cutover a young file held a 54 h old row.
+# (The retired stats-refresh duty judged the same row; fleet-budget's
+# stats_writer_stale now names the dead writer, and wake_usage replaced the windows.)
 TTL_MS = 1_800_000
 
 
