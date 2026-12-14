@@ -144,6 +144,32 @@ def test_calm_pair_at_the_gap_bar_is_closed():
             _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.25)]
     assert mod.calm_pair_state(rows)["state"] == "closed"
 
+def test_pair_speedup_over_the_bar_does_not_open_the_verdict():
+    # Plan 10.183: a later-faster pair over the bar is a speedup, not a
+    # regression. The absolute gap stays published; only slower opens.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.4),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.0)]
+    state = mod.calm_pair_state(rows)
+    assert state["state"] == "closed"
+    assert state["max_user_gap"] == pytest.approx(0.4 / 1.4)
+    assert state["max_faster_user_gap"] == pytest.approx(0.4 / 1.4)
+    assert state["max_slower_user_gap"] == pytest.approx(-0.4 / 1.4)
+    assert "slower gap is -28.6%" in state["reason"]
+
+
+def test_pair_slower_over_the_bar_opens_and_names_direction():
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "pin-a", 1.0, digest="d1"),
+            _calm_pair_row("2026-11-01T01:00:00Z", "pin-b", 1.4, digest="d1")]
+    state = mod.digest_pair_state(rows)
+    assert state["state"] == "open"
+    assert state["max_slower_user_gap"] == pytest.approx(0.4 / 1.4)
+    assert state["max_faster_user_gap"] == pytest.approx(-0.4 / 1.4)
+    entry = state["by_digest"]["mishe-records:d1"]
+    assert entry["state"] == "open"
+    assert entry["max_slower_user_gap"] == pytest.approx(0.4 / 1.4)
+
 
 def test_pair_state_reports_the_median_gap_so_one_outlier_is_visible():
     # Plan 10.100: the digest verdict is the largest of 8 pairs, so the median

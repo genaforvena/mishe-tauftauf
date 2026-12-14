@@ -1135,7 +1135,11 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                 if user_a is None or user_b is None:
                     entry["blocked"]["missing_user_time"] = entry["blocked"].get("missing_user_time", 0) + 1
                     continue
-                gap = abs(user_a - user_b) / max(user_a, user_b)
+                # Signed gap (plan 10.183): positive is a later-slower pair.
+                # _pair_state opens the published verdict on the largest
+                # slower gap; the absolute maximum stays published as
+                # max_user_gap so existing readers see no field change.
+                gap = (user_b - user_a) / max(user_a, user_b)
                 gaps.append(gap)
                 entry["gaps"].append(gap)
                 for reading in (a, b):
@@ -1170,15 +1174,23 @@ def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
         return {"state": "unknown", "reason": no_pair_reason,
                 "user_gap_bar": USER_TIME_GAP_BAR, "pairs": 0,
                 "max_user_gap": None, "max_psi": None}
-    largest = max(gaps)
-    opened = largest > USER_TIME_GAP_BAR
+    # Directional rule (plan 10.159/10.183): open only on a later-slower gap
+    # (positive signed gap). A speedup of the same magnitude is published in
+    # max_user_gap/median_user_gap (absolute, unchanged fields) but does not
+    # open the verdict. slowest/faster maxima name both directions directly.
+    slowest = max(gaps)
+    fastest = -min(gaps)
+    largest = max(abs(gap) for gap in gaps)
+    opened = slowest > USER_TIME_GAP_BAR
     pressure = ("UNKNOWN" if max_psi is None else
                 f"cpu/io psi {_fmt_pressure(max_psi['cpu'])}/"
                 f"{_fmt_pressure(max_psi['io'])}")
     return {"state": "open" if opened else "closed",
-            "reason": (f"largest comparable fold-child user-time gap is {largest:.1%}; "
+            "reason": (f"largest comparable fold-child user-time slower gap is {slowest:.1%}; "
+                       f"largest faster gap is {fastest:.1%}; "
                        f"max pair {pressure}"),
-            "max_user_gap": largest, "median_user_gap": _median(gaps),
+            "max_user_gap": largest, "median_user_gap": _median([abs(gap) for gap in gaps]),
+            "max_slower_user_gap": slowest, "max_faster_user_gap": fastest,
             "pairs": len(gaps), "max_psi": max_psi, "key": key_name}
 
 
@@ -1243,6 +1255,8 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
             "pairs": verdict["pairs"],
             "max_user_gap": verdict["max_user_gap"],
             "median_user_gap": verdict.get("median_user_gap"),
+            "max_slower_user_gap": verdict.get("max_slower_user_gap"),
+            "max_faster_user_gap": verdict.get("max_faster_user_gap"),
             "max_psi": verdict["max_psi"],
             "reason": verdict["reason"],
             "adjacent_considered": entry["adjacent_considered"],

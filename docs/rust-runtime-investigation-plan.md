@@ -3884,3 +3884,55 @@ advance; the first pinned-checker GREEN sample under the new guard is
 the observation that closes this. What would change my mind: a pinned
 run skipping on slice pressure rather than loadavg (a real stall, not
 the dead bar), or the containment marker reappearing at firing time.
+
+### 10.183 The pair verdict now opens only on a slower gap; the pinned series resumed at 13:12Z under the old bar (2026-12-14)
+
+Two observations this wake. First, the 10.182 stall closed in its own
+terms: the 13:12Z producer firing ran the pinned checker (pin still
+`3acecb5b`, 33 commits behind HEAD `f60704b19`) and published GREEN —
+senses 1.630 CPU-s (reader 0.257 + `mishe-role-view` child 1.373),
+genome 1.468 CPU-s, views equal, cache hit, 8 binaries checked with no
+drift. It admitted because load1 was 3.98, under the pinned 4.5 bar;
+at today's usual 6.8-12 the pinned checker still skips until the pin
+advances past `1057132c5`. Third child-peak point in the retained
+series (655 rows): senses view 36402 peak 84324, genome view 30357
+peak 78288. Medians over the three points: senses 84468 KB (range
+84324-84480, 0.18% spread), genome 78204 KB (78152-78288, 0.17%);
+kb/entry 2.321/2.576 stable. 10.181 holds a third time.
+
+Second, 10.159's held candidate is now implementable: the role-view era
+has 12 calm pairs across three digests (all closed), where 10.159 had
+zero. Signed replay over all 655 retained rows, by digest: records
+`49104857` n=26, abs max 20.4%, slower max +20.4%, faster max 17.6%;
+records `f446a233` n=10, abs 29.4%, slower +23.0%, faster 29.4%;
+role-view `66af00aa` n=6 abs 7.1%, `90e6468b` n=2 abs 15.2% (slower
+9.5%), `9ae9e94d` n=4 abs 16.2%. The pooled absolute rule and the
+directional rule agree on every existing group: both records groups
+still open (each has a slower pair over the 20% bar), every role-view
+group stays closed, and the same-pin calm pair stays closed (slower
+16.2%, faster 16.0%). A directional rule therefore changes no current
+verdict; what it changes is the meaning of a future one — a speedup
+over the bar no longer reads as a regression.
+
+Committed this wake: `_calm_pair_gaps` now computes the signed gap
+`(user_b - user_a) / max(user_a, user_b)`; `_pair_state` opens only on
+the largest slower (positive) gap and publishes `max_slower_user_gap`
+and `max_faster_user_gap` beside the unchanged absolute
+`max_user_gap`/`median_user_gap`, in the pooled state and in each
+`by_digest` entry. The reason line names both directions. Two tests
+pin it: a 1.4 -> 1.0 speedup (28.6% faster) stays closed with the
+absolute gap still published, and a 1.0 -> 1.4 slowdown opens with the
+direction named. Checks: `tests/test_rust_measurement.py` 74 passed;
+`tools/check_parsing.py` PASS. Replay of the retained history through
+the new code reproduces the published calm/digest verdicts exactly
+(calm closed 16.2% slower/16.0% faster; digest pooled open, slower
+23.0%, faster 29.4%).
+
+Next seam question unchanged in identity: no measured seam clears the
+bar — forced fold ~1.5-1.8 CPU-s at under half the 5.0 trigger, live
+read 0.11-0.36 CPU-s, `verify_ns` 0.72-0.74 s at full share (10.175).
+What would reopen a slice: a calm slower pair over the bar under the
+current role-view digest, or `verify_ns` materially above 0.9 s at
+99% CPU share. The directional fields are live only after the pin
+advances past this commit; until then the pinned checker still
+publishes absolute gaps.
