@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from concurrent.futures import ThreadPoolExecutor
 import network_boundary as nb  # noqa: E402  - all text decoding lives in the boundary
 import network_router  # noqa: E402  - client_id: the router's short hash of a MAC, the same id it writes
 
@@ -45,8 +45,18 @@ BURST_TIMEOUT_S = 25
 
 # name the household recognises -> LAN address and MAC. Addresses and MACs stay in this file, never in the rows.
 # The MAC is matched through the router's client id (a hash), so a renamed device still reads ASSOCIATED.
+# The other six Wi-Fi clients are deliberately absent: iPhone and WIN-Q6GL9FIR3QI do not answer
+# ICMP (smoke 2026-12-14: associated on strong signal, total loss at spaced 0.25 s too), so pinging
+# them would report a permanent silence that says nothing about their link; DZHAMALOVA-R-01 and
+# tv8cd9ff85f1ea are occasional guests whose leases came and went. The WI-FI line still names all
+# seven clients with signal and band. iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99 answered
+# the spaced pass the same morning (smoke 2026-12-14, 20 echoes: ~49/~91/~46 ms avg, 0% loss), so
+# their ping numbers are a reading a person can act on. mesh-home is this host itself.
 DEVICES = (
     ("iMac-Rozalia", "192.168.8.214", "7C:C3:A1:A5:20:D7"),
+    ("iPad-Rozalia", "192.168.8.201", "6C:4A:85:D4:CA:1E"),
+    ("Redmi-10", "192.168.8.203", "CA:DC:F3:77:04:53"),
+    ("android-c8555260fe2d8f99", "192.168.8.184", "D0:22:BE:BB:98:DF"),
 )
 
 
@@ -131,20 +141,41 @@ def _read_rows(path):
     return nb.decode_json_lines(text)
 
 
+# The whole per-device pass is bounded so one silent device cannot stretch a run past the duty
+# timeout (60 s): devices are pinged in parallel threads (each thread waits on its own subprocess,
+# so the spaced echoes of different devices overlap instead of adding up), and a device still
+# running at the deadline is recorded as a failed ping, never dropped, so the silence stays visible.
+RUN_DEADLINE_S = 45
+
+
+def _probe_device(home, name, address, mac, now):
+    # The back-to-back burst first: it is the loss check and the fast verdict on a silent link.
+    result = ping(address, BURST_PINGS)
+    # Then the spaced pass. Its keys are prefixed so both shapes live in one row and no reader
+    # can silently take the spaced average for the burst's.
+    steady = ping(address, STEADY_PINGS, STEADY_INTERVAL_S, PING_INTERVAL_TIMEOUT_S)
+    # Store the spaced pass under its own prefixed keys: the burst's ok/loss_pct/avg_ms above are
+    # the loss check's answer and must never be rewritten by the spaced pass's reply.
+    result.update(nb.device_ping_steady_fields(steady))
+    result["neigh"] = neighbour_state(address)
+    result["wifi"] = wifi_state(home, name, mac, now=now)
+    return result
+
+
 def run(home, now=None):
     now = time.time() if now is None else now
     result = {}
-    for name, address, mac in DEVICES:
-        # The back-to-back burst first: it is the loss check and the fast verdict on a silent link.
-        result[name] = ping(address, BURST_PINGS)
-        # Then the spaced pass. Its keys are prefixed so both shapes live in one row and no reader
-        # can silently take the spaced average for the burst's.
-        steady = ping(address, STEADY_PINGS, STEADY_INTERVAL_S, PING_INTERVAL_TIMEOUT_S)
-        # Store the spaced pass under its own prefixed keys: the burst's ok/loss_pct/avg_ms above are
-        # the loss check's answer and must never be rewritten by the spaced pass's reply.
-        result[name].update(nb.device_ping_steady_fields(steady))
-        result[name]["neigh"] = neighbour_state(address)
-        result[name]["wifi"] = wifi_state(home, name, mac, now=now)
+    pool = ThreadPoolExecutor(max_workers=len(DEVICES))
+    try:
+        futures = {name: pool.submit(_probe_device, home, name, address, mac, now)
+                   for name, address, mac in DEVICES}
+        for name, future in futures.items():
+            try:
+                result[name] = future.result(timeout=max(0.0, RUN_DEADLINE_S - (time.time() - now)))
+            except Exception as exc:  # a probe that cannot finish in the deadline is a failed row, never a missing one
+                result[name] = {"ok": False, "why": f"ping did not finish: {type(exc).__name__}"}
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     row = {
         "ts": now,
         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),

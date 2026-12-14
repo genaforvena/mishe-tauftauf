@@ -1411,6 +1411,7 @@ def devices_line(now=None):
         return f"UNKNOWN ({problem})"
 
     parts = []
+    trend_parts = []
     try:
         frozen = set(frozen_clients(router_rows(), require_moving_other=False))
     except Exception:  # the router log is optional here; a missing read just adds no link
@@ -1446,16 +1447,19 @@ def devices_line(now=None):
                     problem += (f", not answering since "
                                 f"{time.strftime('%H:%MZ', time.gmtime(silence_start))}"
                                 f" ({covered(now - silence_start)})")
-            parts.append(f"{name} {problem}")
+            parts.insert(0, f"{name} {problem}")  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
             unknown = True
         else:
             # Two shapes on one line: the spaced pass is the latency the device lives on, and the
             # back-to-back burst is the loss check that can catch a device dropping echoes.
+            # With four named devices the head clause must stay short enough for all
+            # four to survive a 192-column pane cut: name burst avg and loss first,
+            # then the spaced latency the device lives on. The spaced maximum moves
+            # to the trend appendix (it is the expendable detail, not the reading).
             plain = f"{name} {result['avg_ms']:.0f} ms burst avg"
             steady = nb.device_ping_steady_problem(result)
             if steady is None:
-                plain += (f", {result['steady_avg_ms']:.0f} ms avg when spaced out"
-                          f" (spaced out up to {result['steady_max_ms']:.0f} ms)")
+                plain += f", {result['steady_avg_ms']:.0f} ms spaced avg"
             else:
                 # A spaced pass that did not answer is a reading we do not have, never a fast link.
                 plain += f", steady pass {steady} (UNKNOWN)"
@@ -1474,14 +1478,19 @@ def devices_line(now=None):
                           f"{result['steady_loss_pct']:.0f}% loss spaced out")
             else:
                 plain += f", {result['loss_pct']:.0f}% loss"
+            # Trends ride after every device's head clause, not inside it: with four
+            # named devices the pane cut keeps leading clauses, so one device's
+            # hour/day trends must not push the next device's reading off the pane.
+            trends = []
             if steady is None:
                 trend = device_steady_trend_text(rows, name, now)
                 if trend:
-                    plain += f"; {trend}"
+                    trends.append(trend)
             day_trend = device_day_trend_text(rows, name, now)
             if day_trend:
-                plain += f"; {day_trend}"
+                trends.append(day_trend)
             parts.append(plain)
+            trend_parts.extend(trends)
     status = "UNKNOWN: " if unknown else ""
     history = [h for name in sorted(devices)
                if (h := nb.device_outage_phrase(rows, name, now, paused=containment_pause))]
@@ -1489,7 +1498,8 @@ def devices_line(now=None):
     rhythm = [f"{name}: {line}" for name in sorted(devices)
               if (line := device_hour_rhythm_text(rows, name, now))]
     rhythm_txt = f"; {'; '.join(rhythm)}" if rhythm else ""
-    return status + "; ".join(parts) + hist_txt + rhythm_txt + f"; read {age / 60:.0f} min ago"
+    trend_txt = "".join(f"; {t}" for t in trend_parts)
+    return status + "; ".join(parts) + trend_txt + hist_txt + rhythm_txt + f"; read {age / 60:.0f} min ago"
 
 
 def device_steady_trend(rows, name, now):

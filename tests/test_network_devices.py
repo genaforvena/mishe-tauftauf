@@ -158,6 +158,40 @@ class DeviceDetector(unittest.TestCase):
         rows = [row(NOW - 30, **{"iMac-Rozalia": {"ok": True, "avg_ms": 300.0, "loss_pct": 0.0}})]
         self.assertEqual(care.devices_state(rows, NOW)[0], 0)
 
+    def test_newly_named_devices_are_judged_and_named(self):
+        # iPad-Rozalia, Redmi-10 and the android phone joined DEVICES in the same change that
+        # parallelised run(); a silent one must surface by name in the detector, not vanish.
+        ok = {"ok": True, "avg_ms": 10.0, "loss_pct": 0.0,
+              "steady_avg_ms": 9.0, "steady_loss_pct": 0.0, "steady_max_ms": 20.0}
+        rows = [row(NOW - 60, **{"iMac-Rozalia": dict(ok), "iPad-Rozalia": dict(ok),
+                                 "Redmi-10": {"ok": False, "why": "no reply"},
+                                 "android-c8555260fe2d8f99": dict(ok)})]
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 3)
+        self.assertIn("Redmi-10", msg)
+
+    def test_run_records_every_named_device_even_when_one_times_out(self):
+        import tempfile
+        import time as _time
+
+        def slow_ping(address, *a, **k):
+            if address == "192.168.8.203":  # Redmi-10 goes silent and slow
+                _time.sleep(2)
+            return {"ok": True, "avg_ms": 1.0, "loss_pct": 0.0}
+
+        original_ping, original_deadline = devices.ping, devices.RUN_DEADLINE_S
+        original_wifi = devices.wifi_state
+        devices.ping, devices.wifi_state = slow_ping, lambda *a, **k: "ASSOCIATED"
+        devices.RUN_DEADLINE_S = 0.5
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = devices.run(Path(tmp), now=NOW)
+        finally:
+            devices.ping, devices.wifi_state = original_ping, original_wifi
+            devices.RUN_DEADLINE_S = original_deadline
+        self.assertEqual(set(out["devices"]), {n for n, _, _ in devices.DEVICES})
+        self.assertFalse(out["devices"]["Redmi-10"]["ok"])
+
 
 class NeighbourStateTest(unittest.TestCase):
     """The IPv4 neighbour entry tells 'left the Wi-Fi' (FAILED) from 'associated, silent to ping'."""

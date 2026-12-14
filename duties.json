@@ -1817,7 +1817,7 @@
         3
       ],
       "resolver": "network",
-      "covers": "the per-device ping reading (rows in network/devices.jsonl, five back-to-back pings plus forty spaced-out pings each to the named household devices, currently iMac-Rozalia): a row per run, a failed ping recorded as failed; the burst carries the loss check and the spaced pass the latency the device lives on; RED only when the producer itself cannot run, UNKNOWN otherwise (the detector judges the rows)",
+      "covers": "the per-device ping reading (rows in network/devices.jsonl, five back-to-back pings plus forty spaced-out pings each to the named household devices, currently iMac-Rozalia, iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99, pinged in parallel under a 45 s deadline): a row per run, a failed ping recorded as failed; the burst carries the loss check and the spaced pass the latency the device lives on; RED only when the producer itself cannot run, UNKNOWN otherwise (the detector judges the rows)",
       "replaces": []
     },
     {

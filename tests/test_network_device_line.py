@@ -258,7 +258,7 @@ def test_steady_pass_shapes_a_slow_burst_without_hiding_the_spikes(monkeypatch, 
         }}},
     ])
     line = view.devices_line(now=now)
-    assert "iMac-Rozalia 172 ms burst avg, 1 ms avg when spaced out (spaced out up to 419 ms)" in line
+    assert "iMac-Rozalia 172 ms burst avg, 1 ms spaced avg" in line
     assert "ms burst avg, steady pass" not in line  # the spaced pass answered: never named UNKNOWN
 
 def test_spaced_loss_is_named_when_it_differs_from_burst_loss(monkeypatch, tmp_path):
@@ -359,7 +359,7 @@ def test_spaced_trend_is_not_drawn_from_too_few_readings(monkeypatch, tmp_path):
     point_at(monkeypatch, tmp_path, spaced_rows(now, 2, [19.9, 21.2]))
     line = view.devices_line(now=now)
     assert "spaced trend" not in line
-    assert "21 ms avg when spaced out" in line
+    assert "21 ms spaced avg" in line
 
 
 def test_spaced_trend_counts_a_missing_pass_as_missing(monkeypatch, tmp_path):
@@ -427,7 +427,7 @@ def test_day_trend_is_not_drawn_from_too_few_readings(monkeypatch, tmp_path):
     line = view.devices_line(now=now)
     assert "day trend" not in line
     # But the newest number should still appear
-    assert "20 ms avg when spaced out" in line
+    assert "20 ms spaced avg" in line
 
 
 def test_day_trend_counts_missing_pass_as_missing(monkeypatch, tmp_path):
