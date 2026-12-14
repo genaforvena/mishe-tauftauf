@@ -197,6 +197,21 @@ def test_guard_older_than_window_is_stale(tmp_path, monkeypatch):
     assert not row["guard_fresh"] and row["state"] == "UNKNOWN"
 
 
+def test_guard_survives_one_skipped_tick(tmp_path, monkeypatch):
+    # 2026-12-14: a silent crash skipped one 120s tick; the next healthy tick refused
+    # the guard 240s old under the old 180s window and read UNKNOWN. One missed tick
+    # plus the next tick's latency must still be fresh; two missed ticks must not be
+    # silently accepted (the bound is 300, not unbounded).
+    monkeypatch.setattr(host, "observe", lambda _: sample())
+    guard = {"state": "FRESH", "capacity": "NORMAL", "scope": "capacity producer freshness; not restoration"}
+    recovery.save(tmp_path / "host-capacity-guard.json", {"checked_at": 100 - 260, **guard})
+    row = host.tick(tmp_path, {"slice_path": "unused", "optional_units": []}, now=100)
+    assert row["guard_fresh"] and row["state"] == "NORMAL"
+    recovery.save(tmp_path / "host-capacity-guard.json", {"checked_at": 100 - 310, **guard})
+    row = host.tick(tmp_path, {"slice_path": "unused", "optional_units": []}, now=100)
+    assert not row["guard_fresh"] and row["state"] == "UNKNOWN"
+
+
 def test_capacity_cause_names_the_deciding_pressure_reading():
     row = host.decide(None, sample(memory=48.7), now=100)
     assert row["state"] == "CRITICAL"
