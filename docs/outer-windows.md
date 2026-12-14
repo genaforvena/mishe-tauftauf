@@ -354,10 +354,14 @@ RED one, and the GREEN share says nothing about whether any given reading is cur
 The `senses` window's `LISTENER` line reports the audio listener process from its own heartbeat,
 not from the audio log. A fresh heartbeat names the process state and coverage (live pane,
 2026-11-20 17:19Z: `LISTENER: LISTENING, coverage GREEN (heartbeat 7s old)`). When the status carries
-`analysed_1h`/`text_1h`/`text_share`, the line also appends the transcriber's yield — `; text in N
-of M analysed segments (P%)`, or `; nothing analysed in the last hour` when the window is empty —
-so GREEN coverage with a silent transcriber does not read healthy; a status predating those keys
-adds nothing. Only `LISTENING`
+`passed_1h`/`text_share_passed`, the line appends the transcriber's yield over the segments that
+passed the energy gate and were sent to transcription — `; text in N of M gate-passed segments
+(P%)`, or `; nothing passed the energy gate in the last hour` when none did. A status predating
+those keys falls back to the analysed denominator — `; text in N of M analysed segments (P%)`, or
+`; nothing analysed in the last hour` when the window is empty — and a status predating both adds
+nothing. The gate-passed denominator separates a quiet room (nothing passed) from a dead
+transcriber (passed segments, no text), which the analysed denominator mixes together, so GREEN
+coverage with a silent transcriber does not read healthy. Only `LISTENING`
 reports coverage: a fresh heartbeat in `SUSPENDED` state reads `UNKNOWN` with “suspended by a
 household stop,” and any other non-listening state also reads `UNKNOWN`. A missing, malformed
 or more than two minutes old heartbeat reads `UNKNOWN` with the reason. Read that line separately

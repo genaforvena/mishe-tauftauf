@@ -219,9 +219,11 @@ boot-guard hold survive both and resume only through `hold off`.
   the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
   RED beyond, UNKNOWN when there is no pin or the pin is not an ancestor of
   HEAD. While a promotion is still running for this HEAD (a `work/releases`
-  record in a non-terminal phase, no older than `--red-age`), a lag is
-  progress and reads GREEN with the run's stage named; a promotion that
-  outlives `--red-age` still reads RED. A sibling plant's promotion running on
+  record in a non-terminal phase, no older than `--red-age`, and not known dead —
+  canonical liveness says its process is gone, as with a superseded retry whose
+  pin already moved to a delivered record; when liveness is untellable the age
+  bound alone decides), a lag is progress and reads GREEN with the run's stage
+  named; a promotion that outlives `--red-age` still reads RED. A sibling plant's promotion running on
   the shared user manager explains the lag the same way (the cadence skips
   while any plant's delivery unit runs, and defers exactly one tick to a
   longer-waiting trailing sibling (its pin behind the HEAD its own cadence
