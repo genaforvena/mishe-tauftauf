@@ -68,11 +68,13 @@ WORKERS = 2
 STATUS_EVERY = 30.0
 STATUS_NAME = "audio-listener-status.json"
 STALE_S = 120.0
+CODE_STALE_S = 600.0  # a resident consumer running a release the pin has replaced is named after this long
 LAST_HINTS = 5
 GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onnxruntime
 GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
 GIGAAM_TIMEOUT_S = 60.0  # covers a cold load on a loaded host
 GIGAAM_RETRY_S = 60.0
+STARTED = time.time()  # process start, so a status can age a code/pin mismatch
 
 MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
 MIC_CONTROL = "Mic"
@@ -259,7 +261,53 @@ class Ledger:
                     "gain": self.gain}
 
 
-def status_doc(ledger: Ledger, state: str) -> dict:
+def site_root() -> Path:
+    """The resolved site home; the process env, so the status describes the site it serves."""
+    raw = os.environ.get("MISHE_SEED_HOME") or os.environ.get("MISHE_TAUFTAUF_HOME")
+    return Path(raw).resolve() if raw else Path.cwd().resolve()
+
+
+def loaded_release() -> str | None:
+    """The site release this process was loaded from, or None for a checkout run.
+
+    A resident consumer keeps the code it started from; a pin move does not restart it
+    (2026-12-14: the listener ran 2h on pre-fix code while runtime/current already had the fix).
+    """
+    try:
+        rel = Path(__file__).resolve().relative_to(site_root() / "releases")
+    except ValueError:
+        return None
+    return rel.parts[0] if len(rel.parts) >= 2 else None
+
+
+def pinned_release(site: Path) -> str | None:
+    """The release runtime/current names now, or None when the pin is missing or unreadable."""
+    try:
+        return Path(site, "runtime", "current").resolve(strict=True).name
+    except OSError:
+        return None
+
+
+def code_state(site: Path, started: float | None, now: float) -> dict:
+    """Which release this process runs against the pin: named only once the mismatch outlives a promotion.
+
+    A pin move takes a moment and a restart follows it, so a just-moved pin is not a fault;
+    CODE_STALE_S keeps the line quiet through that window. Missing evidence (no pin, a
+    checkout run) is UNKNOWN, never current.
+    """
+    running, pinned = loaded_release(), pinned_release(site)
+    if running is None or pinned is None:
+        state = "unknown"
+    elif running == pinned:
+        state = "current"
+    else:
+        # No start time is no age evidence: the mismatch is named, but not as long-standing.
+        state = "stale" if started is not None and now - started >= CODE_STALE_S else "moved"
+    return {"code_release": running, "pin_release": pinned, "code_state": state,
+            "started_s_ago": round(max(0.0, now - started)) if started is not None else None}
+
+
+def status_doc(ledger: Ledger, state: str, site: Path | None = None, started: float | None = None) -> dict:
     s = ledger.summary()
     wall, ana, cap, susp = s["wall"], s["analysed"], s["captured"], s["suspended"]
     if wall >= MIN_WALL_S:
@@ -295,6 +343,11 @@ def status_doc(ledger: Ledger, state: str) -> dict:
         # RMS and every drop share. It is recorded beside them so a floor change can be
         # attributed to the room, the device or the gain instead of staying UNKNOWN.
         "capture_gain": s["gain"],
+        # Which release this process runs against the pin. A resident consumer keeps its
+        # started code (2026-12-14: the level fix sat in the pin while the listener ran
+        # unnormalized for 2 h), so the code's identity is a sensor fact beside coverage.
+        # A caller's ledger and state are the only inputs a replay fixes; the clock is not.
+        **code_state(site or site_root(), STARTED if started is None else started, time.time()),
     }
 
 
@@ -653,11 +706,28 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
     share = doc.get("text_share_passed")
     heard = (f"; {round(share * 100)}% of the segments transcribed returned text"
              if isinstance(share, (int, float)) else "")
+    code = code_clause(doc)
     if cov_state == "RED":
-        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}"
+        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}{code}"
     if cov_state == "GREEN":
-        return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}"
-    return "UNKNOWN", f"coverage_state {cov_state}"
+        return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}{code}"
+    return "UNKNOWN", f"coverage_state {cov_state}{code}"
+
+
+def code_clause(doc: dict) -> str:
+    """Name a stale code/pin mismatch beside coverage; current or unknown code adds nothing.
+
+    Only the aged mismatch is a fault. ``moved`` is a pin that just moved and a restart that
+    follows it, and a checkout run or a missing pin is not evidence about the pin at all.
+    """
+    if doc.get("code_state") != "stale":
+        return ""
+    running = str(doc.get("code_release") or "?")[:9]
+    pinned = str(doc.get("pin_release") or "?")[:9]
+    age = doc.get("started_s_ago")
+    since = f" for {round(age / 60)} min" if isinstance(age, (int, float)) else ""
+    return (f"; running code {running}{since} while the pin is {pinned}"
+            " - this process keeps its started release")
 
 
 def load_status(site: Path) -> dict | None:

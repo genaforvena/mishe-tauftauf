@@ -1229,6 +1229,22 @@ def _text_share_clause(data):
         return "; text in %d of %d analysed segments (%d%%)" % (text, analysed, round(share * 100))
     return "; text in %d of %d analysed segments" % (text, analysed)
 
+
+def _code_clause(data):
+    """A resident listener running a release the pin replaced, or "" (current, just moved, unknown).
+
+    The pin moves without restarting a long-lived consumer (2026-12-14: the listener ran
+    unnormalized code for 2 h after the fix was pinned), so coverage alone cannot say the
+    running bytes are the pinned ones.
+    """
+    if data.get("code_state") != "stale":
+        return ""
+    running, pinned, age = data.get("code_release"), data.get("pin_release"), data.get("started_s_ago")
+    since = " for %d min" % round(age / 60) if isinstance(age, (int, float)) and not isinstance(age, bool) else ""
+    return "; code %s%s, pin %s - restart to follow" % (
+        str(running or "?")[:9], since, str(pinned or "?")[:9])
+
+
 def audio_listener_line(now):
     """Process state from the listener heartbeat, not inferred from the audio log."""
     try:
@@ -1256,8 +1272,8 @@ def audio_listener_line(now):
                    if isinstance(susp, (int, float)) and susp >= 60 else "")
         return "  LISTENER: %s, coverage warming up%s%s%s (heartbeat %ds old)" % (
             data.get("state", "?"), progress, stopped, _text_share_clause(data), age)
-    return "  LISTENER: %s, coverage %s%s (heartbeat %ds old)" % (
-        data.get("state", "?"), cov_state, _text_share_clause(data), age)
+    return "  LISTENER: %s, coverage %s%s%s (heartbeat %ds old)" % (
+        data.get("state", "?"), cov_state, _text_share_clause(data), _code_clause(data), age)
 
 
 def containment_trip_line(now, heartbeat_mtime):

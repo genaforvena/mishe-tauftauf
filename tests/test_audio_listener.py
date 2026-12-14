@@ -122,6 +122,47 @@ def test_reading_names_transcriber_yield_beside_green_coverage():
     assert al.reading(dict(doc, text_share_passed=None), now) == ("GREEN", "coverage 0.994")
 
 
+def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypatch):
+    now = 1_000_000.0
+    assert al.code_state(tmp_path, now - 5000, now)["code_state"] == "unknown"  # no pin: no claim
+    release = tmp_path / "releases" / "newer"
+    (release / "tools").mkdir(parents=True)
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "current").symlink_to(release)
+    here = Path(__file__).resolve()
+    monkeypatch.setattr(al, "site_root", lambda: here.parents[1])  # this checkout is not under releases
+    assert al.loaded_release() is None
+    assert al.code_state(tmp_path, now - 5000, now) == {
+        "code_release": None, "pin_release": "newer", "code_state": "unknown", "started_s_ago": 5000}
+    # A pin that just moved is a restart in progress; past CODE_STALE_S the mismatch is named.
+    monkeypatch.setattr(al, "loaded_release", lambda: "older")
+    assert al.code_state(tmp_path, now - 30, now)["code_state"] == "moved"
+    assert al.code_state(tmp_path, now - al.CODE_STALE_S, now)["code_state"] == "stale"
+    monkeypatch.setattr(al, "pinned_release", lambda site: "older")
+    assert al.code_state(tmp_path, now - 7200, now)["code_state"] == "current"
+
+
+def test_reading_names_stale_code_but_not_a_fresh_pin_move():
+    now = 1_000_000.0
+    base = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.99}
+    stale = dict(base, code_state="stale", code_release="384e1559e349", pin_release="abc12345678",
+                 started_s_ago=7200)
+    value, why = al.reading(stale, now)
+    assert value == "GREEN"
+    assert "running code 384e1559e for 120 min while the pin is abc123456" in why
+    # Counterexamples: a just-moved pin and an unknown code identity add nothing.
+    assert al.reading(dict(stale, code_state="moved"), now) == ("GREEN", "coverage 0.99")
+    assert al.reading(dict(stale, code_state="unknown"), now) == ("GREEN", "coverage 0.99")
+    assert al.reading(base, now) == ("GREEN", "coverage 0.99")  # an old status predates the field
+
+
+def test_status_doc_records_the_code_identity(tmp_path):
+    ledger = al.Ledger()
+    doc = al.status_doc(ledger, "LISTENING", site=tmp_path, started=1.0)
+    assert set(doc) >= {"code_release", "pin_release", "code_state", "started_s_ago"}
+    assert doc["code_state"] == "unknown"  # no pin under tmp_path: no claim
+
+
 def test_restarting_capture_names_arecord_error_and_device():
     ledger = al.Ledger()
     ledger.device = "plughw:CARD=Camera,DEV=0"

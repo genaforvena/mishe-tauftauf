@@ -1043,6 +1043,27 @@ def test_audio_listener_line_reports_process_state(tmp_path, monkeypatch):
     assert "nothing passed the energy gate in the last hour" in hv.audio_listener_line(now)
 
 
+def test_audio_listener_line_names_code_older_than_the_pin(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795194160.0
+    path = tmp_path / "audio-listener-status.json"
+    doc = {"state": "LISTENING", "coverage_state": "GREEN", "coverage": 1.0,
+           "code_state": "stale", "code_release": "384e1559e349", "pin_release": "abc123456789",
+           "started_s_ago": 7200}
+    path.write_text(json.dumps(doc))
+    os.utime(path, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", path)
+    line = hv.audio_listener_line(now)
+    # The pin moved without restarting the listener (2026-12-14): coverage alone would read healthy.
+    assert "code 384e1559e for 120 min, pin abc123456 - restart to follow" in line
+    # Counterexamples: a just-moved pin, unknown code identity and an old status add nothing.
+    for change in ({"code_state": "moved"}, {"code_state": "unknown"}, {"code_state": None}):
+        path.write_text(json.dumps(dict(doc, **change)))
+        os.utime(path, (now - 5, now - 5))
+        assert "restart to follow" not in hv.audio_listener_line(now)
+
+
 def test_audio_listener_line_does_not_show_green_while_suspended(tmp_path, monkeypatch):
     import json
     import os
