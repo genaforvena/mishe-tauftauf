@@ -1096,7 +1096,9 @@ def test_holder_span_tail_counts_cap_breaches_and_long_holder_share():
                     "long_n": 3, "long_overlap": 900.0, "total_overlap": 1000.0,
                     "long_timeouts": 1, "long_no_output": 0, "long_hard_cap": 1,
                     "long_silent_stall": 0, "long_other_timeout": 0,
-                    "long_yielded": 2, "long_unknown": 0, "unmeasured": 0}
+                    "long_yielded": 2, "long_unknown": 0,
+                    "tail_holder": {"role": "", "span_s": 0.0, "outcome": ""},
+                    "unmeasured": 0}
 
 
 def test_holder_span_tail_line_names_cap_breach_and_share():
@@ -1104,6 +1106,7 @@ def test_holder_span_tail_line_names_cap_breach_and_share():
     assert view.holder_span_tail_line(tail) == (
         "  fence-holder wake lengths: max 35m50s, 1/3 over cap+5s (1 holder UNKNOWN);"
         " 3/4 >=20m00s gave 15m00s of 16m40s fence overlap (90%);"
+        " newest fence tail holder UNKNOWN;"
         " 1/3 long holders ended by engine timeout (0 no-output, 1 hard cap); 2 yielded")
 
 def test_holder_span_tail_distinguishes_no_output_hard_cap_and_silent_stall():
@@ -1196,6 +1199,38 @@ def test_fence_holder_cap_is_unknown_if_outcome_names_a_different_candidate():
 def test_holder_span_tail_is_unknown_without_a_paired_wake():
     assert view.holder_span_tail(None) is None
     assert view.holder_span_tail({"fences": [], "unmeasured": 2}) is None
+
+def test_holder_span_tail_names_newest_fence_tail_holder():
+    spans = {"fences": [
+        {"at": 1000.0, "sha": "a" * 40, "wakes": [
+            {"role": "health", "start": 900.0, "end": 1500.0, "span_s": 600.0,
+             "overlap_s": 100.0, "over_cap": False, "outcome": "yielded"}]},
+        {"at": 5000.0, "sha": "b" * 40, "wakes": [
+            {"role": "docs", "start": 1000.0, "end": 3000.0, "span_s": 2000.0,
+             "overlap_s": 100.0, "over_cap": False, "outcome": "yielded"},
+            {"role": "senses", "start": 4400.0, "end": 5900.0, "span_s": 1500.0,
+             "overlap_s": 100.0, "over_cap": False, "outcome": "timeout"}]},
+    ], "unmeasured": 0}
+    tail = view.holder_span_tail(spans)
+    assert tail["tail_holder"] == {"role": "senses", "span_s": 1500.0, "outcome": "timeout"}
+    line = view.holder_span_tail_line(tail)
+    assert "newest fence waited last for senses (25m00s timeout)" in line
+
+
+def test_holder_span_tail_line_tail_holder_unknown_without_role_evidence():
+    tail = view.holder_span_tail(_span_tail_fixture())
+    assert tail["tail_holder"]["role"] == ""
+    assert "newest fence tail holder UNKNOWN" in view.holder_span_tail_line(tail)
+
+
+def test_report_prints_newest_fence_tail_holder(tmp_path):
+    held = record(quiet_poll_s=120, waiting_since=2010.0, activation_started_at=2410.0)
+    events = [_holder_event("w1", "select", 1900.0, "health", "hy4"),
+              _holder_event("w1", "outcome", 2500.0, "health", "hy4", outcome="yielded")]
+    home = home_with(tmp_path, [held])
+    write_ledger(home, events)
+    text = view.render(home, Path("/nope"), 86400.0, 6000.0)
+    assert "newest fence waited last for health" in text and "(10m00s yielded)" in text
 
 
 @pytest.mark.parametrize(("ceiling", "cap_summary"), [

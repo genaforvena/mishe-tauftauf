@@ -483,6 +483,25 @@ def _attempt_cap_breaches(events: list[dict] | None) -> dict[str, bool | None]:
     return verdicts
 
 
+def _tail_holder(fences: list[dict]) -> dict:
+    """Last-ending wake of the newest fence, as {role, span_s, outcome}; empty when unmeasured.
+
+    The tail holder is who the fence actually waited for last, which neither the
+    longest-span holder nor the by-role seconds name: a long wake that ended
+    mid-fence did not set this fence's length, the one still running at
+    activation did. Rows without role/end (older synthetic spans) yield empty.
+    """
+    if not fences:
+        return {"role": "", "span_s": 0.0, "outcome": ""}
+    newest = max(fences, key=lambda f: (f.get("at") or 0.0, f.get("sha") or ""))
+    wakes = [w for w in newest.get("wakes") or [] if w.get("role")]
+    if not wakes:
+        return {"role": "", "span_s": 0.0, "outcome": ""}
+    tail = max(wakes, key=lambda w: (w.get("end") or 0.0, w.get("start") or 0.0))
+    return {"role": str(tail["role"]), "span_s": float(tail.get("span_s") or 0.0),
+            "outcome": str(tail.get("outcome") or "")}
+
+
 def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict | None:
     """Summarize cap verdicts and the fence seconds occupied by long holders."""
     if not spans or not spans.get("fences"):
@@ -507,6 +526,7 @@ def holder_span_tail(spans: dict | None, long_s: float = LONG_HOLDER_S) -> dict 
             "long_other_timeout": causes["timeout"],
             "long_yielded": yielded,
             "long_unknown": len(long_rows) - len(timeouts) - yielded,
+            "tail_holder": _tail_holder(spans["fences"]),
             "unmeasured": spans.get("unmeasured", 0)}
 
 
@@ -525,6 +545,12 @@ def holder_span_tail_line(tail: dict, long_s: float = LONG_HOLDER_S) -> str:
             f" {tail['long_n']}/{tail['n']} >={fmt_s(long_s)} gave"
             f" {fmt_s(tail['long_overlap'])} of {fmt_s(tail['total_overlap'])}"
             f" fence overlap ({share}){unknown}")
+    _th = tail.get("tail_holder") or {}
+    if _th.get("role"):
+        _oc = f" {_th['outcome']}" if _th.get("outcome") else ""
+        base += f"; newest fence waited last for {_th['role']} ({fmt_s(_th.get('span_s') or 0)}{_oc})"
+    else:
+        base += "; newest fence tail holder UNKNOWN"
     if not tail.get("long_n"):
         return base
     parts = [f"{tail['long_no_output']} no-output", f"{tail['long_hard_cap']} hard cap"]
