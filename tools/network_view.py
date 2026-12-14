@@ -4261,7 +4261,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             piece = (" " if cur == head else "" if not cur.strip() else ", ") + labels[i]
             rest = len(labels) - i - 1
             more = " and %d more" % rest if rest else ""
-            if len(cur) + len(piece) + len(more) <= max_cols and len(lines) < max_note:
+            # Only the last note line needs room for the tail: reserving it
+            # on every line wasted the first line's end (live 2026-12-14
+            # 17:10Z at 80x24: "…USUAL" stopped 13 cols short of " SPIKES"
+            # while the second line still named one fewer section).
+            reserve = len(more) if len(lines) == max_note - 1 else 0
+            if len(cur) + len(piece) + reserve <= max_cols and len(lines) < max_note:
                 cur += piece
                 i += 1
                 continue

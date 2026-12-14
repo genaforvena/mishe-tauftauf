@@ -2971,3 +2971,38 @@ def test_narrow_cut_note_spends_the_blank_before_the_outages_heading():
     # buys is that the blank, not the heading, is what goes for the note.
     assert "OUTAGES" not in joined.split("cut to fit the pane", 1)[1], fitted
     assert fitted[-1] == "  note: closing", fitted
+
+def test_narrow_cut_note_fills_the_first_line_before_reserving_its_tail():
+    # Live 2026-12-14 17:10Z at 80 cols: the first note line stopped at
+    # "…USUAL" (49 cols) reserving room for " and 15 more", while " SPIKES"
+    # fit whole and the second line still had room for one more name.
+    # Only the last note line carries the tail, so only it reserves room.
+    rows = ["  HOME INTERNET: OK",
+            "  ROUTER AND LOCAL LINK (ping, average of 5)",
+            "  INTERNET (secure web pages, full time to finish)",
+            "  HOST BUSY     x",
+            "  USUAL         x",
+            "  SPIKES        x",
+            "  SLOW SINCE    x",
+            "  WHERE TIME GOES x",
+            "  TUNNEL TRANSFER x",
+            "  RECORDED 5-MIN x",
+            "  ROUTER LOAD   x",
+            "  ROUTER        y",
+            "  UPLINK        x",
+            "  WAN LINK      x",
+            "  UPLINK RATE   x",
+            "  TCP RETRANS   x",
+            "  PAPERVPN END  x",
+            "  HOST GUARD    x",
+            "  sing-box LOG  x",
+            "  EXIT NODE     ok",
+            "",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=6, max_cols=80)
+    assert len(fitted) <= 6, fitted
+    note = [r for r in fitted if "cut to fit the pane" in r or r.startswith("    ")]
+    assert len(note) == 2, fitted
+    assert note[0].endswith("SPIKES"), note
+    assert "UPLINK" in note[1], note
+    assert fitted[-1] == "  note: closing", fitted
