@@ -990,12 +990,12 @@ be read as system1's rate. The producer wakes system1 only for code commits, so 
 is peer readers' wakes (docs, pub), not system1's.
 
 `by_role` repeats the same split per waking role, because the pool hides them. Re-read
-2026-12-14 23:44Z over the same 7 days: for code-class commits the docs role is 121 settled,
-105 changed (0.868), pub 144 settled, 127 changed (0.882), and system1 205 settled, 84 changed
-(0.410) against the pool's 0.672. The earlier reading "a code commit ... still does real work
+2026-12-14 23:53Z over the same 7 days: for code-class commits the docs role is 121 settled,
+105 changed (0.868), pub 144 settled, 127 changed (0.882), and system1 206 settled, 85 changed
+(0.413) against the pool's 0.673. The earlier reading "a code commit ... still does real work
 on seven in ten" was the pool's number, not system1's: system1 verifies on most code wakes.
-That is a reason to keep measuring, not yet to skip: the skip-eligible settled lost rate remains
-0.333, from 60 settled starts among 61 eligible in the window (9 eligible wakes remain
+That is a reason to keep measuring, not yet to skip: the skip-eligible settled lost rate is
+0.339, from 59 settled starts among 60 eligible in the window (9 eligible wakes remain
 unsettled across the retained ledger).
 
 `projected_skip` counts every ended same-dossier wake in the window, but a gate is
