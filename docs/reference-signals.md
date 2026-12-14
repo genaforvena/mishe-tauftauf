@@ -234,17 +234,23 @@ sample the holder list is empty and no process scan runs.
 
 When memory PSI trips, the sample also names the top six cgroup slices by
 their own `memory.pressure` `some avg10` (`slices <path> <value>, ...`), read
-from `/sys/fs/cgroup` (the duty passes `--cgroup-root`). The printed verdict
-line names the owner at once: when a slice is at or above the 10 threshold it
+from `/sys/fs/cgroup` (the duty passes `--cgroup-root`), and — since
+2026-12-14 — up to three leaf `.service`/`.scope` cgroups at or above the
+same 10 threshold by their own `some avg10` (`units <unit> <value>, ...`),
+largest first, beside the slices segment. The printed moment verdict line
+names the owner at once: when a slice is at or above the 10 threshold it
 appends `; slice <leaf> memPSI <value>` for the deepest slice carrying the
 top reading (parent and child inherit one stall, so the deepest near-top
 slice names it; added 2026-12-14 after the host read 78.69 while
-`mishe-plants.slice` read 0 and the line named no owner). The host aggregate
+`mishe-plants.slice` read 0 and the line named no owner). The interval
+verdict instead appends `; hottest unit <unit> memPSI <n>` from that
+`units` segment, as above. The host aggregate
 alone cannot say whether our plant or a neighbour caused the stall: on
 2026-12-12 the host read 30-90 while `mishe-plants.slice` read 0 and another
 plant's `gk-plants.slice`, capped at 3 GB, read 50 under its own `MemoryHigh`.
-Only `.slice` cgroups are listed; a service inherits its slices' numbers and
-would repeat one stall at every level.  A slice with no stall ranks last and
+Only `.slice` cgroups are listed in the `slices` segment; a service inherits its
+slices' numbers and would repeat one stall at every level, so services appear
+only in the separate leaf-only `units` segment.  A slice with no stall ranks last and
 is cut by the limit, so absence means quiet, not unreadable.
 
 The unit rows start from process RSS, so a unit charged in a cgroup with no
