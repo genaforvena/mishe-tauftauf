@@ -117,10 +117,13 @@ def unit_last_exit(unit, values):
     """``(exited_at, clean)`` for the unit's latest exit: epoch seconds and whether it exited 0 with Result=success.
     None when systemctl cannot say or the exit time is absent (no exit yet, or unreadable: never a clean exit).
 
-    systemd clears ``ExecMainExitTimestamp`` as soon as the next start is queued (``activating``), so a unit waiting
-    behind dispatch read as "never exited" and its RED signal could not clear (2026-11-09: genome, steward, senses).
-    ``InactiveEnterTimestamp`` keeps the last exit through that queued start, so it is the fallback.
+    systemd clears ``ExecMainExitTimestamp`` as soon as the next start is queued (``activating``), so use that unit's
+    journal for the last completed run. ``InactiveEnterTimestamp`` keeps the prior exit time, but systemd resets
+    ``Result`` and ``ExecMainStatus`` for the new invocation; combining those values falsely treated a failed prior
+    run as clean (2026-12-14: witness retry).
     """
+    if values.get("ActiveState") == "activating":
+        return _journal_last_exit(unit)
     if "ExecMainExitTimestamp" not in values and "InactiveEnterTimestamp" not in values:
         return None
     stamp = (values.get("ExecMainExitTimestamp", "") or values.get("InactiveEnterTimestamp", "")).strip()

@@ -3,17 +3,35 @@
 from mishe_tauftauf import work_boundary
 
 
-def test_queued_start_keeps_clean_exit_from_inactive_enter():
-    # The live shape on 2026-11-09: activating, exit timestamp cleared, last exit kept by InactiveEnterTimestamp.
+def test_queued_start_uses_journal_to_read_the_completed_exit(monkeypatch):
+    # systemd clears the exit timestamp during activation; the unit journal is authoritative.
     values = {
+        "ActiveState": "activating",
         "Result": "success",
         "ExecMainStatus": "0",
         "ExecMainExitTimestamp": "",
         "InactiveEnterTimestamp": "Mon 2026-11-09 20:32:40 UTC",
     }
+    monkeypatch.setattr(work_boundary, "_journal_last_exit", lambda unit: (1794256360.0, True))
     exited_at, clean = work_boundary.unit_last_exit("mishe-wake@genome.service", values)
     assert clean is True
     assert exited_at == 1794256360  # 2026-11-09T20:32:40Z
+
+
+def test_activating_unit_uses_journal_instead_of_reset_success_fields(monkeypatch):
+    # 2026-12-14: systemd kept the failed attempt's InactiveEnterTimestamp but reset
+    # Result/ExecMainStatus for the currently activating retry, falsely clearing RED.
+    values = {
+        "Type": "oneshot",
+        "ActiveState": "activating",
+        "Result": "success",
+        "ExecMainStatus": "0",
+        "ExecMainExitTimestamp": "",
+        "InactiveEnterTimestamp": "Mon 2026-12-14 06:57:56 UTC",
+    }
+    failure = (1797231476.106822, False)
+    monkeypatch.setattr(work_boundary, "_journal_last_exit", lambda unit: failure)
+    assert work_boundary.unit_last_exit("mishe-wake@witness.service", values) == failure
 
 
 def test_exit_timestamp_wins_when_present():
