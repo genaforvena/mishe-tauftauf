@@ -154,12 +154,13 @@ def shared_timeout_rows(events, now, window):
     candidate's share then counts another's failure as its own. A timeout grouped within
     ``SHARED_TIMEOUT_CLUSTER_S`` of another timeout on a different candidate is shared, grouped
     per bound class: first-output rows cluster by their bound, and stall rows cluster by their
-    end — stall durations vary (51 distinct durations over 59 live rows), so ends coinciding
-    within seconds across candidates (2026-12-12 14:33Z: four stall rows on two candidates
-    ending within 4 s) is the signature of a common cut, not of coincident caps. A hard cap is
-    not grouped: its duration is near-constant per cap setting (2100/3301 s), so simultaneous
-    starts make ends coincide by construction, and with up to five wakes running at once
-    coincidence there would be weak evidence.
+    end: a stall's duration varies (the retained ledger's 74 stall rows have 61 distinct
+    durations), so ends coinciding within seconds across candidates (2026-12-12 14:33Z: four
+    stall rows on two candidates ending within 4 s) is the signature of a common cut, not of
+    coincident caps. A hard cap is not grouped: its duration is near-constant per cap setting
+    (most retained rows end at 2100, 2101 or 3301 s), so simultaneous starts make ends
+    coincide by construction, and with up to five wakes running at once coincidence there
+    would be weak evidence.
     """
     shared = set()
     for bound in ("first-output", "stall"):
