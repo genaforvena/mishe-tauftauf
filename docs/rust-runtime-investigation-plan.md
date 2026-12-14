@@ -4373,3 +4373,56 @@ noise. Re-read the hourly artifact each wake for drift at equal
 decisions. What would change my mind: user time rising at equal
 decisions, or the bench losing to the byte loop as the 10.190
 find-jump variant did.
+
+### 10.194 The rust-measurement RED is a stale role-view install, not a regression; the 23:22Z row shows no drift at equal decisions (2026-12-14)
+
+Hourly check named by 10.193, plus the first Red of this signal under my
+resolver. `rust-measurement` is RED with "mishe-role-view:
+mishe-role-view/mishe-records source differs between install 575fca95 and
+release 60fdadfa" (`checks/rust-measurement.py`, `binary_provenance`).
+
+Causal diagnosis (limits: I did not rebuild or install anything this wake;
+the host gate was closed, CPU `some avg10` 21-29 throughout):
+
+- The installed `mishe-role-view` was built at 575fca95 and installed
+  2026-12-14T20:08Z by `tools/install-rust-binaries.sh` (its record says
+  so). The prefilter commit e7dd97405 (21:49Z) is not in 575fca95 and is
+  in the pin 60fdadfa; `git merge-base --is-ancestor` says so directly.
+- `mishe-records` is not the drifted install: it is served from the
+  promoted component e7dd97405 (sha256 3840f9df matches its manifest),
+  and `git diff e7dd97405 60fdadfa -- rust/mishe-records/` is empty.
+- Mechanism: the install script skips component-managed names (records
+  is one) and installs `mishe-role-view` from HEAD. Role-view links
+  `../mishe-records` (`mishe_records::Pass`), so a later records commit
+  leaves role-view's installed bytes older than the source they link.
+  `_source_drift` follows path dependencies and reports exactly that.
+  This is the 2026-12-11 11:15Z drift family again, not a new defect.
+- Consequence: performance, not correctness. The prefilter is worth
+  ~24% of verify user CPU (10.190); the live fold still returns the
+  same view and decisions.
+
+The 23:22Z artifact row (new: history 666 rows): pin 60fdadfa, `over: []`,
+decisions V 198,628 / S 115,155, senses role-view child user 0.899 / sys
+0.422, genome 1.031 / 0.421. Six-row series at essentially equal
+decisions, senses user 0.882 / 0.825 / 0.771 / 0.882 / 1.078 / 0.899 and
+genome 0.801 / 0.765 / 0.830 / 0.878 / 0.884 / 1.031. The new genome
+value is the top of the recent 17-row range (median 0.825), but the row
+ran at CPU pressure 26.8-29.9, so per 10.192 it is not a like-for-like
+drift signal. `calm_pair` is closed (8 pairs, max slower gap 16.2%, max
+wait 0.81 s); `digest_pair` remains open on the historic era. The 10.191
+change-my-mind trigger (user time rising at equal decisions on a calm
+row) is not met and no drift is claimed.
+
+A role-view build exists in `/mnt/mishe-scratch/mishe-cargo-target`
+(mtime 23:16Z, sha256 5c1db6ab, not the installed 920c56e2) but carries
+no recorded source commit, so installing it would misattribute
+provenance; it was left alone.
+
+Next (quiet host, outside a wake, cgroup-capped, 2 jobs): rebuild
+`rust/mishe-role-view` at the pin, install it with
+`tools/install-rust-binaries.sh` (which keeps the old binary and record as
+`.prev-*`), re-run `checks/rust-measurement.py` to confirm the drift line
+is gone, and record the paired user time before and after. What would
+change my mind: a drift line naming a crate whose installed commit is
+already at or past the pin (that would be a producer bug), or the rebuilt
+role-view not clearing the RED.
