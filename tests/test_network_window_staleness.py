@@ -197,7 +197,7 @@ def test_copy_that_starts_is_run(tmp_path, monkeypatch):
     calls = []
     fake = tmp_path / "network_view.py"
     fake.write_text("import sys\nimport time\n\n\nif __name__ == '__main__':\n"
-                    "    while True:\n        sys.stdout.write('MISHE NETWORK  derived numbers only\\n')\n"
+                    "    while True:\n        sys.stdout.write('MISHE NETWORK  UNKNOWN if not measured\\n')\n"
                     "        sys.stdout.flush()\n        time.sleep(0.05)\n")
     (tmp_path / "boundary.py").write_text("")
     monkeypatch.setattr(view, "OWN_FILES", (fake, tmp_path / "boundary.py"))
@@ -213,7 +213,7 @@ def test_a_copy_that_draws_one_frame_then_exits_is_not_run(tmp_path, monkeypatch
     # one frame and then exits.  The window would be replaced by a process that dies at once.
     calls = []
     fake = tmp_path / "network_view.py"
-    fake.write_text("import sys\n\n\nif __name__ == '__main__':\n    sys.stdout.write('MISHE NETWORK  derived numbers only\\n')\n")
+    fake.write_text("import sys\n\n\nif __name__ == '__main__':\n    sys.stdout.write('MISHE NETWORK  UNKNOWN if not measured\\n')\n")
     (tmp_path / "boundary.py").write_text("")
     monkeypatch.setattr(view, "OWN_FILES", (fake, tmp_path / "boundary.py"))
     monkeypatch.setattr(view.os, "execv", lambda *a: calls.append(a))

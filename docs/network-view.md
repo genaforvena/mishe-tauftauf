@@ -736,6 +736,14 @@ also refreshes the cached line; a failed one keeps the older number.
   spending the blank before the closing note first (see above), so the pane keeps both.
   The cut note takes a row of its own first (on
   2026-12-12 the insert pushed the closing note off the pane).
+  Two rows above those readings are protected the same way. A short clean sha
+  rides in the never-cut title (`code abc1234`) instead of spending its own
+  row: live 2026-12-14 17:58Z at 80x24 the standalone view-code row was cut
+  every frame, so the pane never proved which snapshot ran; a dirty
+  (`+ uncommitted edits`) or UNKNOWN sha keeps the standalone row with its
+  committed and loaded ages. The `last probe:` freshness header is spared in
+  the fallback and the note-making drop: at 17:58Z it was cut while its age
+  and cadence govern every reading below it.
   Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
   and the note off the pane.
@@ -786,7 +794,7 @@ also refreshes the cached line; a failed one keeps the older number.
   module — is refused for the same reason: it would exit instead of drawing. A copy that has a main
   block is then launched the way the window launches it (no `--once`) in a throwaway site home and
   kept only if it draws a healthy first frame within five seconds — one whose header carries
-  "derived numbers only", not any `MISHE NETWORK` bytes — and is still running a second after that;
+  "UNKNOWN if not measured", not any `MISHE NETWORK` bytes — and is still running a second after that;
   a copy cut inside the guard after a complete statement prints one frame and exits, and a copy cut
   inside the redraw loop stays up without drawing: both are refused ("the copy exits at once …",
   "the copy draws one frame and exits", "the copy spins without drawing …"). A copy whose first

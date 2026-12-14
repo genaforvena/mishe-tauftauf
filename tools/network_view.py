@@ -160,7 +160,7 @@ def copy_starts(path=None):
 def first_frame_status(proc):
     """What the launched copy drew first: ('ok', ''), ('error', '<WINDOW ERROR line>') or ('none', '').
 
-    The healthy frame's header carries "derived numbers only"; the error frame from
+    The healthy frame's header carries "UNKNOWN if not measured"; the error frame from
     render_frame() carries "the window cannot draw" and a WINDOW ERROR line. Accepting any
     "MISHE NETWORK" bytes approved a copy that drew only the error frame (2026-12-13 01:00Z:
     a mid-edit copy replaced the pane for a minute), so the two are told apart here, by the
@@ -178,7 +178,7 @@ def first_frame_status(proc):
             line = next((ln.decode(errors="replace").strip() for ln in buf.splitlines()
                          if b"WINDOW ERROR" in ln), "WINDOW ERROR")
             return "error", line
-        if b"derived numbers only" in buf:
+        if b"UNKNOWN if not measured" in buf:
             return "ok", ""
         exited = proc.poll() is not None
         left = deadline - time.time()
@@ -3617,10 +3617,18 @@ def draw():
     last = data[-1] if data else None
     a = age(last) if last else None
     # 79 columns at 80: the title is the frame's header and must not wrap.
-    out = [f"MISHE NETWORK  {time.strftime('%H:%M:%SZ', time.gmtime())}   derived numbers only; UNKNOWN if not measured", ""]
     sha, committed = VERSION
-    committed_txt = f", committed {(time.time() - committed) / 3600:.1f} h ago" if committed else ""
-    out.append(f"  view code {sha}{committed_txt}; this copy loaded {time.time() - STARTED:.0f} s ago")
+    # A short clean sha rides in the never-cut title (64 cols) instead of
+    # spending its own row: live 2026-12-14 17:58Z at 80x24 the standalone
+    # view-code row was cut every frame, so the pane never proved which
+    # snapshot ran. A dirty ("+ uncommitted edits") or UNKNOWN sha keeps
+    # the standalone row with its committed/loaded ages, as before.
+    code_txt = f"code {sha}; " if len(sha) <= 12 and "+" not in sha else ""
+    stamp_txt = time.strftime('%H:%M:%SZ', time.gmtime())
+    out = [f"MISHE NETWORK  {stamp_txt}   {code_txt}UNKNOWN if not measured", ""]
+    if not code_txt:
+        committed_txt = f", committed {(time.time() - committed) / 3600:.1f} h ago" if committed else ""
+        out.append(f"  view code {sha}{committed_txt}; this copy loaded {time.time() - STARTED:.0f} s ago")
     refused = refused_line()
     if refused:
         out.append(refused)
@@ -4186,9 +4194,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # other survivor and spent the OUTAGES heading, which the "... N
         # older outage episodes" note, the newest DOWN row and the span
         # line still explain): gateway latency is how a reader tells a
-        # local fault from an ISP one.
+        # fault from an ISP one. The last-probe header is spared the same
+        # way (live 2026-12-14 17:58Z at 80x24 it was cut while its age and
+        # cadence govern every reading below it).
         return (not r.strip() or r.startswith(
-            ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
+            ("MISHE NETWORK", "  HOME INTERNET", "  last probe:", "  SPEED ", "  UPLOAD ",
              "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
              "  gstatic.com", "  cloudflare.com", "  router (LAN)")))
     def _outage_reading(i):
@@ -4285,11 +4295,12 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # order (not frame order), or the front-most kept section -- SPEED,
         # near the top -- is dropped even though later groups rank lower.
         def spare(r):
-            # The header, the verdict, SPEED/UPLOAD, the Wi-Fi block,
-            # EXIT NODE, VPN, DEVICE PING and the closing note are the
-            # frame's contract; everything else goes first.
+            # The header, the verdict, the last-probe freshness header,
+            # SPEED/UPLOAD, the Wi-Fi block, EXIT NODE, VPN, DEVICE PING
+            # and the closing note are the frame's contract; everything
+            # else goes first.
             return not r.strip() or r.startswith(
-                ("MISHE NETWORK", "  HOME INTERNET", "  SPEED ", "  UPLOAD ",
+                ("MISHE NETWORK", "  HOME INTERNET", "  last probe:", "  SPEED ", "  UPLOAD ",
                  "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
                  "  gstatic.com", "  cloudflare.com", "  router (LAN)"))
         def _drop_for_note():

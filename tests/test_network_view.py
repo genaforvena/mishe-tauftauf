@@ -2305,6 +2305,51 @@ def test_draw_fits_a_small_actual_pane(monkeypatch):
     assert any("HOME INTERNET:" in l for l in drawn), drawn
     assert any(l.startswith("  note: pings to public addresses") for l in drawn), drawn
 
+def test_draw_names_the_running_code_in_the_title_not_a_row(monkeypatch):
+    # Live 2026-12-14 17:58Z at 80x24: the standalone view-code row was cut
+    # (and, the row before it, last-probe -- the freshness header for every
+    # reading below). Sparing both rows in _fit_pane spends protected
+    # readings instead (replay: UPLOAD, DEVICE PING, VPN). The title row is
+    # never cut, so a short sha rides there for free and frees its row.
+    monkeypatch.setattr(view.shutil, "get_terminal_size",
+                        lambda: view.shutil.os.terminal_size((80, 24)))
+    monkeypatch.setattr(view, "VERSION", ("abc1234", 0))
+    monkeypatch.setattr(view, "wifi_line", lambda: "6 clients; read 1 s ago")
+    monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
+    drawn = view.draw().splitlines()
+    assert len(drawn) <= 23, drawn
+    assert all(len(l) <= 80 for l in drawn), [len(l) for l in drawn]
+    assert "code abc1234" in drawn[0], drawn
+    assert not any(l.startswith("  view code") for l in drawn), drawn
+    assert any("HOME INTERNET:" in l for l in drawn), drawn
+
+
+def test_narrow_pane_keeps_the_last_probe_freshness_header():
+    # Live 2026-12-14 17:58Z at 80x24: "age (3h) and cadence (3.4 min)" for
+    # every reading below was cut by the fallback while trend/detail rows
+    # survived in fuller frames. It governs the whole frame like the
+    # verdict, so spare it in the fallback and the note-making drop.
+    rows = ["MISHE NETWORK x",
+            "  HOME INTERNET: OK",
+            "  last probe: 5s ago (probes about 3.4 min apart; sparklines = last 40)",
+            "  router (LAN) 0.4 ms",
+            "  gstatic.com 100 ms",
+            "  cloudflare.com 100 ms",
+            "  SPEED DOWN 35 Mbps",
+            "  UPLOAD UP 11 Mbps",
+            "  WI-FI 7 clients",
+            "  DEVICE PING ok",
+            "  VPN running",
+            "  EXIT NODE all GREEN"]
+    rows += ["  detail %02d reading filler filler" % i for i in range(12)]
+    rows += ["", "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=15, max_cols=80)
+    assert len(fitted) <= 15, fitted
+    joined = "\n".join(fitted)
+    assert "last probe: 5s ago" in joined, fitted
+    assert "SPEED" in joined and "WI-FI" in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted
+
 
 def test_fit_pane_wraps_and_names_the_cut():
     rows = view._fit_pane(["  HOME INTERNET: OK"] + ["  detail %d %s" % (i, "word " * 60) for i in range(60)]

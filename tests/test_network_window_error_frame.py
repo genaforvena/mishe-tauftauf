@@ -92,10 +92,10 @@ class _FakeProc:
 
 
 def test_first_frame_status_distinguishes_error_from_healthy():
-    # The healthy header carries "derived numbers only"; the error frame also starts
+    # The healthy header carries "UNKNOWN if not measured"; the error frame also starts
     # "MISHE NETWORK" but carries WINDOW ERROR. The reload gate must tell them apart:
     # approving the error frame is how a mid-edit copy replaced the pane on 2026-12-13.
-    healthy = ("MISHE NETWORK  03:00:00Z   derived numbers only; UNKNOWN when not measured\n"
+    healthy = ("MISHE NETWORK  03:00:00Z   code abc1234; UNKNOWN if not measured\n"
                "  HOME INTERNET: OK\n")
     assert view.first_frame_status(_FakeProc(healthy)) == ("ok", "")
     status, detail = view.first_frame_status(_FakeProc(ERROR_FRAME))
@@ -110,7 +110,7 @@ def test_a_frame_already_written_by_an_exited_copy_is_still_read():
     # parent reads the pipe. A poll-first check called that frame "none" and the copy was
     # refused as exits-at-once (CI runs 49049833672..49050224203). The bytes in the pipe
     # are what was drawn, so an exit only ends the wait once the pipe is empty.
-    healthy = "MISHE NETWORK  03:00:00Z   derived numbers only\n"
+    healthy = "MISHE NETWORK  03:00:00Z   UNKNOWN if not measured\n"
     assert view.first_frame_status(_FakeProc(healthy, exited=True)) == ("ok", "")
     assert view.first_frame_status(_FakeProc(ERROR_FRAME, exited=True))[0] == "error"
     assert view.first_frame_status(_FakeProc("", exited=True)) == ("none", "")
