@@ -3817,3 +3817,32 @@ under a slice that is not stalling. If the child's own peak splits with
 identical view counts, allocator variance is the candidate and medians are
 the honest memory number; if it tracks the view, retention is revived.
 Armed on `signal:rust-measurement=GREEN` with a 6 h fallback.
+
+### 10.181 The fold child's peak is view-driven; the split at a fixed view is allocator noise (2026-12-14)
+
+10.179's next question, answered by a controlled probe rather than by
+waiting for samples: `.mishe-tauftauf/artifacts/rust-plan-20261107/
+peak-split-probe.py` folds the whole live tape (313,608 entries, role
+senses) five times through the live `.mishe-tauftauf/bin/mishe-role-view
+--view --timings` over one identical range, so the view is constant by
+construction and only allocation varies. Every run printed the same fold
+line and digest (`fold entries=313608 view=36404 control=36311 inbox=12
+recent=12 sources=73 yield=true view_digest=53e5c367a29f261d`); `peak_kb`
+was 52128, 52284, 52220, 52200, 52200.
+
+So identical view counts give a 156 KB spread (0.3%) around a 52.2 MB
+median. The peak is set by what the fold retains (the view, plus the
+entries still referenced by the control list, inbox and recent ring), and
+the run-to-run split at a fixed view is allocator variance: the median is
+the honest memory number, and one sample's peak is not a retention
+signal. A retention regression moves the median, not the spread. The 10.179
+live sample is consistent: `child_peak_kb 84468` beside view 36402 and
+`78152` beside view 30355 is ~2.4-2.6 KB per view entry, and the folded
+process's own VmHWM (79,072 KB) sits above the child's peak, so the parent,
+not the fold child, drives the process RSS.
+
+The probe is a SITE artifact, not committed: it reads the live tape and the
+live binary, and a repo test would need both. The result lives here.
+What would reopen it: peak_kb spread growing with the view size or with
+repeated runs (allocator cost scaling, or a leak) instead of staying a few
+hundred KB, or a median shift at unchanged view counts.
