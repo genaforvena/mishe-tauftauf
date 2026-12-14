@@ -1399,8 +1399,10 @@ Later guard decisions supersede "still gated by host load" above: plan
 10.180 (2026-12-14) stopped judging host loadavg by default, because
 `/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
 (`checks/rust-measurement.py`, `host_guard`); the judged facts are the
-slice's own `cpu.pressure full` and host some-PSI. §10.109 built the
-prototype anyway.
+slice's own `cpu.pressure full` and host CPU/IO some-PSI; §10.185
+(2026-12-14) later made memory slice-judged too when the slice is
+present (host memory PSI recorded, never judged; absent slice keeps
+the host bar). §10.109 built the prototype anyway.
 
 
 ### 10.109 The Rust one-pass reader prototype matches Python's view digest at ~2.3x less CPU (2026-12-09)
@@ -2131,8 +2133,11 @@ Later guard decisions supersede "the load bar" and "a quiet host" above:
 plan 10.180 (2026-12-14) stopped judging host loadavg by default, because
 `/proc/loadavg` counts tasks outside the 4.5-CPU plant slice
 (`checks/rust-measurement.py`, `host_guard`); the judged facts are the
-slice's own `cpu.pressure full` and host some-PSI. A re-measurement is
-gated by the slice stalling, not by host load.
+slice's own `cpu.pressure full` and host CPU/IO some-PSI; §10.185
+(2026-12-14) later made memory slice-judged too when the slice is
+present (host memory PSI recorded, never judged; absent slice keeps
+the host bar). A re-measurement is gated by the slice stalling, not
+by host load.
 
 
 Evidence: `SITE_HOME/components/mishe-records/promotions.jsonl` (latest promote
@@ -3802,11 +3807,12 @@ Since `f60704b19` a host that does not expose the plant slice at all (a CI
 runner, a container with a read-only cgroup root) counts as having no slice
 rather than as an unreadable one, so it admits with `slice_cpu_full_avg10`
 recorded as None and its reason; the present-but-unreadable distinction stays
-for injected tests. Host
-CPU/memory/IO `some` PSI bars are unchanged, and the downstream calm-pair
-logic (`_calm`, PSI < 10 before/after) still decides which samples can pair,
-so admitting a slice-quiet sample under host load does not manufacture a
-calm verdict.
+for injected tests. Host CPU/IO `some` PSI bars are unchanged; host memory
+PSI was unchanged here and became slice-judged in §10.185 (present slice:
+its own `memory.pressure some`, host PSI recorded only; absent slice: host
+bar judges). The downstream calm-pair logic (`_calm`, PSI < 10 before/after)
+still decides which samples can pair, so admitting a slice-quiet sample
+under host load does not manufacture a calm verdict.
 
 Exercised live at 10:01Z under load1 8.79 (slice full avg10 7.58, io some
 9.42): the checker completed GREEN in 6.3 s — senses 1.483 CPU-s, genome
