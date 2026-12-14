@@ -2,7 +2,8 @@
 
 The invariant: a select on a candidate whose cap sits below the soft deadline stamps the
 deadline (the cut the run can reach), not the raw cap. Only cap-below-deadline rows written
-since the current pin delivered discriminate; everything else is UNKNOWN, never GREEN.
+since the stamp fix was first delivered discriminate; rows from before an unrelated later
+pin still count (2026-12-14 regression); everything else is UNKNOWN, never GREEN.
 """
 import importlib.util
 import json
@@ -14,7 +15,12 @@ check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
 SOFT = 1800.0
-DELIVERED_AT = 1797149998.0  # 2026-12-13T08:19:58Z, the dc356d20 delivery
+# Real delivered shas: the probe asks git which deliveries descend from the stamp fix
+# (f6ded5719), so fixtures must name commits that exist in this repo's history.
+FIX_DELIVERY_SHA = "1350fbab898cf859f4ce89a9d8fb5d629d6fa7ee"  # first fix-containing delivery
+FIX_DELIVERED_AT = 1797148415.0  # 2026-12-13T07:53:35Z
+PRE_FIX_DELIVERY_SHA = "642d33e017eeab8b7696b81e38f364353f62b919"  # delivered before the fix
+PRE_FIX_DELIVERED_AT = 1797144138.0  # 2026-12-13T06:42:18Z
 AFTER = "2026-12-13T08:30:00Z"
 BEFORE = "2026-12-13T06:43:31Z"
 
@@ -24,7 +30,7 @@ OPERATOR_CAND = dict(NOVICE_CAND, hard_timeout_s=2100)
 KEY = "omp:opencode-go/subq-savant-1.4-free:-"
 
 
-def _site(tmp_path, rows):
+def _site(tmp_path, rows, deliveries=((FIX_DELIVERY_SHA, FIX_DELIVERED_AT),)):
     engine = tmp_path / "engine"
     engine.mkdir(parents=True)
     (engine / "routes.json").write_text(json.dumps(
@@ -33,8 +39,9 @@ def _site(tmp_path, rows):
         "".join(json.dumps(r) + "\n" for r in rows))
     releases = tmp_path / "work" / "releases"
     releases.mkdir(parents=True)
-    (releases / "x.json").write_text(json.dumps(
-        {"sha": "d" * 40, "phase": "delivered", "delivered_at": DELIVERED_AT}))
+    for index, (sha, at) in enumerate(deliveries):
+        (releases / f"r{index}.json").write_text(json.dumps(
+            {"sha": sha, "phase": "delivered", "delivered_at": at}))
     return tmp_path
 
 
@@ -67,9 +74,34 @@ def test_no_discriminating_row_is_unknown_not_green(tmp_path):
 
 
 def test_pre_era_row_does_not_judge(tmp_path):
-    """A bad stamp written before this pin delivered belongs to older code."""
+    """A bad stamp written before the stamp fix delivered belongs to pre-fix code."""
     code, _ = check.evaluate(_site(tmp_path, [_select("novice", BEFORE, 1500.0)]), SOFT)
     assert code == 3
+
+
+def test_row_before_a_later_unrelated_pin_still_judges(tmp_path):
+    """2026-12-14 regression: the era must not reset at each pin move. A correct stamp from
+    before a newer, unrelated delivery still judges the running code, because every pin
+    since the fix contains it."""
+    later_sha = "384e1559e349d7ff760e5bdefbfcc5166f61740c"
+    later_at = FIX_DELIVERED_AT + 86400
+    rows = [_select("novice", AFTER, 1800.0)]
+    code, line = check.evaluate(_site(tmp_path, rows, deliveries=(
+        (PRE_FIX_DELIVERY_SHA, PRE_FIX_DELIVERED_AT),
+        (FIX_DELIVERY_SHA, FIX_DELIVERED_AT),
+        (later_sha, later_at))), SOFT)
+    assert code == 0 and "GREEN" in line
+
+
+def test_rollback_delivery_without_the_fix_unbounds_the_era(tmp_path):
+    """A delivered pin after the fix that does not contain it (a rollback) breaks the run:
+    no floor can be trusted, so the probe reads UNKNOWN rather than judging rows against
+    code the running pin never had."""
+    rollback_at = FIX_DELIVERED_AT + 86400
+    code, line = check.evaluate(_site(tmp_path, [_select("novice", AFTER, 1800.0)], deliveries=(
+        (FIX_DELIVERY_SHA, FIX_DELIVERED_AT),
+        (PRE_FIX_DELIVERY_SHA, rollback_at))), SOFT)
+    assert code == 3 and "no delivered stamp-fix record" in line
 
 
 def test_same_key_other_role_cap_does_not_discriminate(tmp_path):

@@ -9,20 +9,28 @@ stamping the raw cap (the pre-f6ded5719 behaviour) expired the select early and 
 still-running wake from ``max_parallel`` (2026-12-13: every novice route carried a 1500 s cap
 under the 1800 s deadline).
 
-This check judges only rows written since the current pin's promotion was delivered (the era
-the running code can have produced), and only *discriminating* rows: a select whose chosen
-candidate's cap is below its limit, where the old and new formulas disagree. A correct newest
-discriminating stamp is GREEN; one stamped exactly the old raw cap is RED (the delivered code is
-not the code that ran, or ran old bytes). A select row records no cap, so a stamp matching neither
-formula cannot be judged against today's routes: a routes.json edit since the row (a lowered cap)
-is UNKNOWN, named as drift, rather than a RED that would blame the running code. The line also
-reports the newest row's age and the era totals (discriminating selects and mismatches) judged
-against current routes, so a stale sole row or an older wrong stamp is visible rather than hidden
-behind the newest verdict.
-No discriminating row in the era yet is UNKNOWN — the case has not
-occurred live, and that is not success; era selects whose candidate has since left
-``routes.json`` cannot be judged, so the UNKNOWN line counts them as unjudged rather than
-letting the line say the case never occurred. Unreadable routes, ledger or pin is UNKNOWN, never GREEN.
+The stamp fix is commit ``f6ded5719``; this check judges rows written since that fix was
+first *delivered* (the earliest delivered record whose sha descends from it, forming the
+current unbroken run of fix-containing deliveries), and only *discriminating* rows: a select
+whose chosen candidate's cap is below its limit, where the old and new formulas disagree. The
+era is deliberately not bounded by the newest pin: pins move every hour or two while the only
+discriminating route (novice, 1500 s caps) selects every ~40-180 min, so a newest-pin era
+re-blanked the signal to UNKNOWN on almost every move even though correct discriminating
+stamps were arriving all day (2026-12-14: eleven correct 1800 s novice stamps, the newest
+42 min before the then-current pin delivered, yet UNKNOWN). Every later delivery is checked
+to contain the fix; a newest delivery that does not (a rollback) leaves the era unbounded
+and reads UNKNOWN, never a guessed floor. A correct newest discriminating stamp is GREEN; one
+stamped exactly the old raw cap is RED (the delivered code is not the code that ran, or ran old
+bytes). A select row records no cap, so a stamp matching neither formula cannot be judged
+against today's routes: a routes.json edit since the row (a lowered cap) is UNKNOWN, named as
+drift, rather than a RED that would blame the running code. The line also reports the newest
+row's age and the era totals (discriminating selects and mismatches) judged against current
+routes, so a stale sole row or an older wrong stamp is visible rather than hidden behind the
+newest verdict. No discriminating row in the era yet is UNKNOWN — the case has not occurred
+live, and that is not success; era selects whose candidate has since left ``routes.json``
+cannot be judged, so the UNKNOWN line counts them as unjudged rather than letting the line say
+the case never occurred. Unreadable routes, ledger, delivered records or repository is
+UNKNOWN, never GREEN.
 
 Exit status: 0 GREEN, 2 RED, 3 UNKNOWN.
 """
@@ -30,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -39,6 +48,9 @@ GREEN, RED, UNKNOWN = 0, 2, 3
 LEDGER_RELATIVE = Path("engine/routing-ledger.jsonl")
 ROUTES_RELATIVE = Path("engine/routes.json")
 RELEASES_RELATIVE = Path("work/releases")
+# The commit that changed ``engine_router._admit`` to stamp the reachable cut. A select is
+# judgeable only once a delivered pin contained this commit; see the module docstring.
+STAMP_FIX = "f6ded571993d86fafb905d64a44fa53e2eb5da33"
 
 
 def _num(value) -> bool:
@@ -86,28 +98,120 @@ def _parse_at(value):
     return None
 
 
-def era_start(home: Path) -> float | None:
-    """When the current pin's promotion was delivered, from the newest delivered record.
+def _is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool | None:
+    """True/False when git can answer, None when the repository cannot be read."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant],
+            capture_output=True, text=True, timeout=30,
+            env={"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode == 0:
+        return True
+    if done.returncode == 1:
+        return False
+    return None
 
-    None when no delivered record can be read: without the era bound, rows written by older
-    code would be judged against the new formula.
+def _commit_time(repo: Path, sha: str) -> float | None:
+    """Committer time (epoch seconds) of ``sha``, or None when git cannot answer."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), "show", "-s", "--format=%ct", sha],
+            capture_output=True, text=True, timeout=30,
+            env={"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    try:
+        return float(done.stdout.strip())
+    except ValueError:
+        return None
+
+
+def _git_ok(repo: Path, *args: str) -> bool:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True, text=True, timeout=30,
+            env={"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def _source_repo(home: Path) -> Path:
+    """The clone holding the delivered shas: the site checkout when it has the stamp fix,
+    otherwise this check's own repository (``{repo}/checks/...`` in the duty command),
+    otherwise the pin's own worktree (via ``--git-common-dir``) for a cross-repo pin."""
+    candidates = [home.parent, Path(__file__).resolve().parents[1]]
+    for repo in candidates:
+        if _git_ok(repo, "cat-file", "-e", f"{STAMP_FIX}^{{commit}}"):
+            return repo
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(home / "runtime" / "current"), "rev-parse",
+             "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=30,
+            env={"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+    except (OSError, subprocess.SubprocessError):
+        return candidates[0]
+    common = done.stdout.strip() if done.returncode == 0 else ""
+    return Path(common).parent if common else candidates[0]
+
+
+def era_start(home: Path) -> float | None:
+    """When the stamp fix was first delivered, bounding the judgeable era from below.
+
+    The earliest delivered record whose sha descends from ``STAMP_FIX``, provided every
+    later delivered record also contains the fix (an unbroken run): a rollback delivery
+    without the fix would make rows after it judgeable by a stamp the running code never
+    wrote, so the run must reach the newest delivery. None when no delivered record can
+    be read, ancestry cannot be answered, or the run is broken: without the bound, rows
+    written by pre-fix code would be judged against the new formula.
     """
     directory = home / RELEASES_RELATIVE
-    newest = None
+    delivered: list[tuple[float, str]] = []
     try:
         for path in directory.glob("*.json"):
             record = json.loads(path.read_text(encoding="utf-8"))
             if (isinstance(record, dict) and record.get("phase") == "delivered"
-                    and _num(record.get("delivered_at"))):
-                at = float(record["delivered_at"])
-                newest = at if newest is None else max(newest, at)
+                    and _num(record.get("delivered_at"))
+                    and isinstance(record.get("sha"), str) and record["sha"]):
+                delivered.append((float(record["delivered_at"]), record["sha"]))
     except (OSError, ValueError):
         return None
-    return newest
+    if not delivered:
+        return None
+    delivered.sort()
+    repo = _source_repo(home)
+    fix_at = _commit_time(repo, STAMP_FIX)
+    if fix_at is None:
+        return None
+    # A delivery before the fix commit existed cannot contain it; only the deliveries
+    # since are ancestry-checked, so the scan stays the size of the unbroken run.
+    floor = None
+    for at, sha in delivered:
+        if at < fix_at:
+            continue
+        contains = _is_ancestor(repo, STAMP_FIX, sha)
+        if contains is None:
+            return None
+        if contains:
+            if floor is None:
+                floor = at
+        elif floor is not None:
+            return None  # a delivery after the fix lacks it: the run is broken
+    return floor
 
 
 def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
-    """(exit code, line) for the newest discriminating select in the current pin's era."""
+    """(exit code, line) for the newest discriminating select since the stamp fix delivered."""
     routes_path = home / ROUTES_RELATIVE
     ledger_path = home / LEDGER_RELATIVE
     try:
@@ -129,7 +233,7 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
                 by_role_key[(role, candidate_key(cand))] = cand
     start = era_start(home)
     if start is None:
-        return UNKNOWN, "engine-select-ceiling: no delivered promotion record to bound the era; UNKNOWN"
+        return UNKNOWN, "engine-select-ceiling: no delivered stamp-fix record to bound the era; UNKNOWN"
     try:
         lines = ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
@@ -169,7 +273,7 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
     if newest is None:
         tail = (f"; {unjudged} select(s) in the era name a candidate no longer in routes, unjudged"
                 if unjudged else "")
-        return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the pin delivered "
+        return UNKNOWN, (f"engine-select-ceiling: no discriminating select since the stamp fix delivered "
                          f"{stamp} (no chosen candidate with a cap below the {soft_s:g}s soft deadline); "
                          f"the live case has not occurred{tail}, UNKNOWN")
     row, cand, want, old, verdict = newest

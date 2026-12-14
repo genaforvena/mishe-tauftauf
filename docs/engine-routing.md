@@ -73,21 +73,26 @@ not shorten the stamp either, or a still-running wake stops counting against
 `max_parallel` before it ends. A legacy `select` with no
 stamp expires at the site horizon (plus the same grace). The `engine-select-ceiling` signal
 (`checks/engine-select-ceiling.py`, every 15 minutes, Health resolves) judges the newest
-*discriminating* select in the current pin's era — one whose candidate cap sits below its limit,
-where the old raw-cap stamp and the delivered stamp disagree: GREEN when it carries the delivered
-stamp, RED when it carries the old raw cap exactly (the running code is not the pinned code),
-UNKNOWN until such a select occurs live. A select row records no cap, so a stamp matching neither
-formula is judged against today's `routes.json` and reads UNKNOWN as *drift*: a cap edited since
-the row (the minimax 3300 s -> 2100 s change on 2026-12-14) makes a correct old stamp mismatch, and
-a RED there would falsely blame the running code. The GREEN/RED/UNKNOWN line also carries the
-newest row's age and the era totals (`; N discriminating select(s) in era, M mismatched`, judged
-against current routes), so a stale sole row or an older wrong stamp is visible beside the
-newest-row verdict. An
-era select whose candidate has since left `routes.json` cannot be
-judged, so the UNKNOWN line counts it (`; N select(s) in the era name a candidate no longer in
-routes, unjudged`) instead of claiming the case never occurred; the verdict stays UNKNOWN either
-way. Measured 2026-12-13
-over the full ledger: 12 of 436 blocker wakes never close, and per-ceiling
+*discriminating* select since the stamp fix was first delivered — one whose candidate cap
+sits below its limit, where the old raw-cap stamp and the delivered stamp disagree: GREEN
+when it carries the delivered stamp, RED when it carries the old raw cap exactly (the
+running code is not the pinned code), UNKNOWN until such a select occurs live. The era is
+bounded below by that first fix-containing delivery (every later delivery is checked to
+contain the fix; a rollback delivery without it leaves the era unbounded and UNKNOWN), not
+by the newest pin: pins move every hour or two while the only discriminating route (novice,
+1500 s caps) selects every ~40-180 min, so a newest-pin era re-blanked the signal to UNKNOWN
+on almost every move even though correct discriminating stamps were arriving all day
+(2026-12-14: eleven correct 1800 s novice stamps, the newest 42 min before the then-current
+pin delivered, yet UNKNOWN). A select row records no cap, so a stamp matching neither
+formula is judged against today's `routes.json` and reads UNKNOWN as *drift*: a cap edited
+since the row (the minimax 3300 s -> 2100 s change on 2026-12-14) makes a correct old stamp
+mismatch, and a RED there would falsely blame the running code. The GREEN/RED/UNKNOWN line
+also carries the newest row's age and the era totals (`; N discriminating select(s) in era,
+M mismatched`, judged against current routes), so a stale sole row or an older wrong stamp
+is visible beside the newest-row verdict. An era select whose candidate has since left
+`routes.json` cannot be judged, so the UNKNOWN line counts it (`; N select(s) in the era
+name a candidate no longer in `routes.json`, unjudged`) instead of claiming the case never
+occurred; the verdict stays UNKNOWN either way. Measured 2026-12-13
 expiry would have changed 2 of 350 at-capacity verdicts, so most cap denials
 are wakes genuinely still running; no recorded attempt exceeded its
 ceiling + 120 s (0 of 8423).
