@@ -862,6 +862,29 @@ def test_repo_change_classes_without_a_repo_stay_unattributed(tmp_path):
     assert classes["unattributed"]["ended"] == 1 and classes["code"]["ended"] == 0
 
 
+
+def test_repo_change_classes_split_by_role_beside_the_pool(tmp_path):
+    # The pool mixes every repo-change reader, so a role whose wakes read one way is hidden by
+    # peers reading another: the by_role block must keep them apart, and count only settled ends.
+    repo, (code_sha,) = _git_repo(tmp_path, [("src/mishe_tauftauf/x.py", "code")])
+    rows = []
+    for i, (role, result) in enumerate((("system1", "verified"), ("system1", "changed"),
+                                       ("docs", "changed"), ("docs", "changed"))):
+        wake = _repo_change_wake(f"w{i}", code_sha, result)
+        wake[0]["role"] = wake[1]["role"] = role
+        rows += wake
+    unsettled = _repo_change_wake("unsettled", code_sha, "changed")
+    unsettled[1]["state"] = "failed"
+    rows += unsettled
+    _write_rows(tmp_path, rows)
+    _budget(tmp_path)
+    classes = s.measure(tmp_path, now=NOW, repo=repo)["repo_change_classes"]
+    assert classes["code"]["settled"] == 4 and classes["code"]["changed"] == 3
+    assert classes["by_role"]["system1"]["code"] == {
+        "settled": 2, "changed": 1, "changed_rate": 0.5}
+    assert classes["by_role"]["docs"]["code"] == {
+        "settled": 2, "changed": 2, "changed_rate": 1.0}
+
 def test_path_class_separates_code_from_detector_and_docs_only():
     assert s._path_class(["src/mishe_tauftauf/x.py"]) == "code"
     assert s._path_class(["checks/pub-index-refresh.py", "tests/test_pub_index_refresh.py"]) == "docs"

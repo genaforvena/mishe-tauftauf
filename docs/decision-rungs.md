@@ -978,9 +978,7 @@ unattributed. The `system1-savings` duty passes `--repo`, and the first start ro
 were written 2026-12-11 23:55Z: until those wakes settle the classes stay empty and every older
 wake is unattributed. Read an empty class as UNKNOWN, not as a zero rate.
 Read 2026-12-13 13:10Z on the live ledger, the split is no longer empty: 225 code wakes (155 changed, 0.70),
-81 docs (67, 0.85), 2 other (2) and none unattributed. A code commit is a majority of system1 wakes and
-still does real work on seven in ten, so the code-only trigger is not a wake to skip; the docs class is
-higher, not lower.
+81 docs (67, 0.85), 2 other (2) and none unattributed.
 Re-read 2026-12-14 22:15Z: code keeps that reading for the pooled population. Over the 7 days to
 then, `system1-savings --repo --window-s 604800` reports 461 code wakes settled 455 with 306
 changed (0.67), 176 docs settled 174 with 140 (0.80), 9 other (all changed) and 745 unattributed
@@ -990,6 +988,14 @@ changed (0.67), 176 docs settled 174 with 140 (0.80), 9 other (all changed) and 
 signal itself is 173 changed of 423 yielded (0.41; 427 ended), so the pooled code rate must not
 be read as system1's rate. The producer wakes system1 only for code commits, so the docs class
 is peer readers' wakes (docs, pub), not system1's.
+
+`by_role` repeats the same split per waking role, because the pool hides them. Read 2026-12-14
+23:35Z over the same 7 days: for code-class commits the docs role is 120 settled, 104 changed
+(0.87), pub 144 settled, 127 changed (0.88), and system1 204 settled, 83 changed (0.41) against
+the pool's 0.67. The earlier reading "a code commit ... still does real work on seven in ten"
+was the pool's number, not system1's: system1 verifies on most code wakes. That is a reason to
+keep measuring, not yet to skip: a skip rule is judged on the lost rate of skip-eligible wakes
+(`settled_lost_rate_skip_eligible_in_window`), which reads 0.33 on the same day.
 
 `projected_skip` counts every ended same-dossier wake in the window, but a gate is
 not allowed to skip all of them: the escapes required above force a wake when a

@@ -34,7 +34,9 @@ the exact commit each start recorded in its ``signal_readings`` snapshot, so a w
 to the commit it saw rather than the newest commit at wake-start time (wake intervals overlap).
 A start without that field, an unsettled reading, or a commit git cannot read counts once under
 ``unattributed`` with its end result: UNKNOWN is shown, never guessed. With ``--repo`` omitted
-every repo-change wake is unattributed.
+every repo-change wake is unattributed. ``by_role`` repeats the split per waking role, because
+the pool mixes docs, pub and system1 readers whose rates differ widely (2026-12-14: code 0.67
+pooled, system1 0.41, docs role 0.87).
 
 It also measures what the deterministic rung already took off the model and the mind: the
 trailing-window count of commit-risk rows decided by a path or subject rule, against model
@@ -126,8 +128,14 @@ def _repo_change_classes(ended, *, repo: Path | None) -> dict:
     repo-change readings name two different commits, or whose commit cannot be read is counted
     once under ``unattributed`` with its end result, never guessed. ``changed_rate`` is per class
     over settled ends only.
+
+    ``by_role`` repeats the same split per waking role: the pool is every repo-change reader
+    (docs, pub and system1 among them), and on 2026-12-14 the pooled code class read 0.67 while
+    system1's own code wakes read 0.40 and the docs role's 0.84, so the pooled rate describes
+    none of them. A role appears only with its settled ends.
     """
     counts: dict[str, Counter] = defaultdict(Counter)
+    role_counts: dict[str, dict[str, Counter]] = defaultdict(lambda: defaultdict(Counter))
     classes: dict[str, str | None] = {}
     for start, end in ended:
         names = _signal_names(start) & set(REPO_CHANGE_SIGNALS)
@@ -150,15 +158,24 @@ def _repo_change_classes(ended, *, repo: Path | None) -> dict:
             if sha not in classes:
                 classes[sha] = _path_class(_commit_paths(repo, sha))
             klass = classes[sha]
-        counts[klass or "unattributed"]["ended"] += 1
+        label = klass or "unattributed"
+        counts[label]["ended"] += 1
         if settled:
-            counts[klass or "unattributed"][result] += 1
+            counts[label][result] += 1
+            role_counts[str(start.get("role") or "none")][label][result] += 1
     out = {}
     for klass in ("code", "docs", "other", "unattributed"):
         c = counts[klass]
         settled = sum(c[r] for r in yielding.RESULTS)
         out[klass] = {"ended": c["ended"], "settled": settled, "changed": c["changed"],
                       "changed_rate": _rate(c["changed"], settled)}
+    out["by_role"] = {
+        role: {klass: {"settled": sum(c[r] for r in yielding.RESULTS), "changed": c["changed"],
+                       "changed_rate": _rate(c["changed"], sum(c[r] for r in yielding.RESULTS))}
+               for klass, c in sorted(by_class.items())
+               if klass != "unattributed"}
+        for role, by_class in sorted(role_counts.items())
+    }
     return out
 
 
