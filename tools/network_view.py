@@ -4202,8 +4202,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
         # The 5 GHz half of WI-FI QUALITY rides on 16-space continuation rows.
         # Prefix spares ("  WI-FI ") never match them (live 2026-12-14 08:54Z:
         # the 2.4 GHz row stayed at 80x24 while "5 GHz … much worse than
-        # usual" was cut, so one band looked calm by omission).
-        if not groups[i][0].startswith(" " * 16):
+        # usual" was cut, so one band looked calm by omission). Only the band
+        # rows are spared: the trailing "radio 57 C; …" row is a temperature,
+        # not a band's health, and at 80x24 it was the last row holding a web
+        # timing (gstatic at 23 rows, cloudflare at 24) off the pane.
+        if not groups[i][0].startswith(" " * 16) or "GHz" not in groups[i][0]:
             return False
         j = i - 1
         while j >= 0 and groups[j][0].startswith(" " * 16):

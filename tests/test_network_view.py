@@ -2832,6 +2832,29 @@ def test_narrow_pane_keeps_device_ping_and_wifi_quality_bands():
     assert "HOST BUSY" not in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
 
+def test_narrow_pane_cuts_the_radio_temperature_before_a_wifi_band():
+    # Live 2026-12-14 13:47Z at 80x24: the WI-FI QUALITY continuations were what
+    # kept gstatic/cloudflare (the charter's "how well is the internet
+    # reachable") off the pane, and the only continuation left once the bands
+    # were spared was "radio 57 C" -- a temperature, not a band's health. At 9
+    # rows the old spare kept the radio row and dropped the 5 GHz band row.
+    rows = ["  HOME INTERNET: OK",
+            "  gstatic.com               609 ms  failed in last 40: 0; sample 1 s old",
+            "  DNS lookup                199 ms; sample 1 s old",
+            "  SPEED         DOWN 35.4 Mbps; measured 1 h ago",
+            "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; read 1 s ago",
+            "                5 GHz 10.0% of attempts failed; much worse than usual",
+            "                radio 57 C; read 1 s ago",
+            "  VPN           sing-box running; read 1 s ago",
+            "  EXIT NODE     all GREEN",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=9, max_cols=80)
+    assert len(fitted) <= 9, fitted
+    joined = "\n".join(fitted)
+    assert "5 GHz 10.0% of attempts failed" in joined, fitted
+    assert "radio 57 C" not in joined, fitted
+    assert fitted[-1] == "  note: closing", fitted
+
 def test_narrow_pane_keeps_the_dns_lookup_line():
     # Live 2026-12-14 13:30Z at 80x24: DNS lookup (the charter's name-resolution
     # latency) was cut by the note-making drop while USUAL/SPIKES trend rows

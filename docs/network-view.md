@@ -747,7 +747,10 @@ also refreshes the cached line; a failed one keeps the older number.
   the trend rows (HOST BUSY, USUAL, SPIKES, SLOW SINCE, WHERE TIME GOES, TUNNEL TRANSFER)
   rank before SPEED/UPLOAD, and SPEED, UPLOAD, the WI-FI block (both WI-FI QUALITY
   bands, including the 5 GHz continuation row), EXIT NODE, VPN and DEVICE PING are
-  the last readings a narrow pane gives up. The 2026-12-14 08:54Z observation at
+  the last readings a narrow pane gives up. The WI-FI QUALITY radio-temperature
+  continuation is not spared with the bands: at 80×24 on 2026-12-14 13:47Z it was
+  the row holding the web timings off the pane, and it is a temperature, not a
+  band's health. The 2026-12-14 08:54Z observation at
   80×24 that prompted this ordering had HOST BUSY surviving while DEVICE PING and
   the 5 GHz band were cut; HOST BUSY now goes with the trend rows and DEVICE PING
   joins the spared readings, so that exact frame can no longer occur. The cut note is
