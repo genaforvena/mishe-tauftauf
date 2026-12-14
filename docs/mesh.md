@@ -402,8 +402,10 @@ wake.
     four coding agents a role can wake on, with `claude`, `codex` and `qwen` — a terse
     closing line is shown with what the mind said just before it. An `omp` wake's
     parallel tool calls keep their own output lines, so one call's late progress cannot
-    replace another's result. An identical finished result repeated with only tool calls
-    in between is shown once with `(repeated N times)`; the raw wake file keeps every event.
+    replace another's result. Repeated finished results for one tool call are shown once with
+    `(repeated N times)`, even when other parallel calls finish between them. Equal results from
+    different calls stay separate. Streams without call identities collapse only adjacent repeated
+    results, with tool-call lines allowed between them. The raw wake file keeps every event.
   - While a wake runs, the window adds a progress block about every ten minutes, marked
     `RUNNING`. An `omp` wake streams JSONL (JSON Lines: one JSON object per line)
     events, so its block carries the mind's latest words and its last tool call; a Claude
