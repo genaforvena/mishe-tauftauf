@@ -99,6 +99,12 @@ from each wake's last `outcome` in the retained routing ledger,
 not from how long the wake ran: a long holder that yielded is not a timeout, and a missing or
 unrecognised outcome is UNKNOWN, never zero timeouts. Read this to tell an engine timeout from
 a wake that simply ran long before yielding.
+The same line also names the newest fence's tail holder — the wake in that
+fence that ended last, with its span and outcome (`newest fence waited last
+for <role> (<span> <outcome>)`). That, not the longest wake, is who set that
+fence's length: a long wake that ended mid-fence did not. When the newest
+fence carries no role-bearing wake rows, the line reads `newest fence tail
+holder UNKNOWN` instead.
 
 The wrong-pin count includes failed promotions whose cause was an active or queued
 consumer on the wrong pin, including cases where the rollback probe failed. A
@@ -188,11 +194,19 @@ half of its measured engine time. The time comparison is used only when every cu
 matched selection time and outcome time; if any timing is missing, the decision falls back to the
 wake-count share. RED reports the cut and yield counts, the wake-count share, roles, newest cut age
 and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
-when the complete timing is available. Only a cut at the engine hard cap counts: the detector reads
+when the complete timing is available. The hard-cap rule counts only a cut at the engine hard cap:
+the detector reads
 the `cut` field the routing ledger records on each outcome, and a row written before that field
 existed counts only when its reason contains `hard cap`. A quota exit or an
 aborted request may not have spent the whole slot, and a non-cap cut whose reason text mentions the
-cap is not a burn.
+cap is not a burn under this rule.
+Beside it, a timeout-dominant rule catches a candidate chosen only a few times a day that times
+out on most selections and so never reaches the hard-cap thresholds, yet wastes every wake: over
+the last seven days, at least ten timeout-or-yield outcomes, at least five timeouts, and timeouts
+at least half of timeout-plus-yield. Any `timeout` outcome counts there, whatever bound ended it
+(first-output, no-output or hard cap); a candidate already named by the hard-cap rule is not named
+twice. `route-burn` may therefore name timeout-dominant candidates with no hard-cap burn, and its
+GREEN only claims both rules are quiet.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
@@ -275,6 +289,13 @@ exceeds the context window, named from the upstream `exceeds the available conte
 receipt remains a separate retained incident class so its recurrence can be counted; it does not
 mean the work was discarded. These say which boundary ended the engine, not why it went quiet; read
 the wake's work record and stream for that.
+
+A `hard cap` cause is refined the same way when the retained stream's last
+`wait` heartbeat still reported a background job running: the cause reads
+`hard cap over a live job (<job> still running)`. That is the bound working
+over live work, not a hung engine, and names the job without opening the
+transcript. With no running job in the stream, or no readable stream, the
+plain `hard cap` class stands.
 
 When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker,
 the cause is `no yield: engine ended its turn cleanly, model never yielded`. This distinguishes a
