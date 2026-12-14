@@ -4066,3 +4066,35 @@ the slice quiet showing a distorted fold, or slice IO `some` over the
 10 bar alongside the host on the next firing. No measured seam clears
 the bar: fold ~1.5-1.8 CPU-s of the 5.0 trigger (today's median 1.54),
 live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.
+
+### 10.187 The pair verdict reported CPU time and hid the wall clock it waited (2026-12-14)
+
+The published pair verdicts are CPU-time gaps (`fold_child` user time), and
+`_calm_pair_gaps` already walks each qualifying reading's PSI. But nothing in
+the verdict said how long the fold's wall clock ran off-CPU, so a pair could
+read as a clean result while the process sat descheduled for most of a
+minute. Mining the retained series for `elapsed_s - fold_cpu_s`: 167 of 445
+green readings with a child split waited 5 s or more, the p95 wait is 19.7 s
+and the worst is 87.5 s. Two 2026-12-13 senses rows waited 50.5 s and 40.3 s
+(elapsed 55.0 s and 44.0 s against fold 4.8 and 3.9 CPU-s); the first passed
+the calm bar on all four PSI sides. Inside calm-qualified pairs alone the
+worst wait is 30.2 s (`digest_pair`, `mishe-records:49104857...`). The gap is
+still the right metric for a CPU-s verdict, but a verdict that never names
+the stall cannot be told from a clean one.
+
+Committed this wake: `_calm_pair_gaps` returns the qualifying readings' waits
+(`_wait_of`: elapsed minus fold CPU, None on missing or negative input), and
+`_pair_state` publishes `max_wait_s`/`median_wait_s` on every pair verdict,
+appending `; max wait N.Ns off-CPU` to the reason when the maximum exceeds
+`WAIT_NOTE_BAR` 5 s. The wait is evidence only: it never opens or closes a
+verdict (`test_off_cpu_wait_never_changes_the_verdict`). Three tests added.
+Checks: `tests/test_rust_measurement.py` 81 passed; `tools/check_parsing.py`
+PASS. Replayed on the full retained history: `calm_pair` still closed (8
+pairs, 16.2% slower max, wait max 0.81 s), `digest_pair` still open (52
+pairs, 23.0% slower max) and now says `max wait 30.2s off-CPU`.
+
+Next: read `max_wait_s` on the next hourly firing's artifact; it should be
+sub-second on a quiet host. What would change my mind: a verdict whose gap
+clears the bar while `max_wait_s` stays over it repeatedly under low PSI,
+which would mean the calm bar misses a descheduling source, or waits that
+never exceed the bar on fresh samples, which would retire the note.

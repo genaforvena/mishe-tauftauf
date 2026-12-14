@@ -1022,6 +1022,9 @@ def _fmt_view(counts) -> str:
 
 
 CALM_PSI_BAR = 10.0
+# Off-CPU wall time (elapsed minus fold CPU) a qualifying pair may hide before
+# the published reason names it (plan 10.187). Evidence only: never a verdict.
+WAIT_NOTE_BAR = 5.0
 USER_TIME_GAP_BAR = 0.20
 # Comparable-pair tape growth (plan 10.153): the role-view fold counts one
 # decision per framed tape entry, so V/N/S move on every sample as the tape
@@ -1142,6 +1145,21 @@ def _fold_user(reading: dict, child: str) -> float | None:
     return user if _finite_number(user) and user > 0 else None
 
 
+def _wait_of(reading: dict) -> float | None:
+    """Off-CPU wall time of one reading: elapsed minus the fold CPU it charged.
+
+    The fold verdict is CPU-s, so a sample can pass it while its wall clock
+    stalled (plan 10.187). Negative or missing inputs stay None, never a
+    fabricated zero.
+    """
+    elapsed = reading.get("elapsed_s")
+    fold = reading.get("fold_cpu_s")
+    if not (_finite_number(elapsed) and _finite_number(fold)):
+        return None
+    wait = elapsed - fold
+    return wait if wait >= 0 else None
+
+
 def _records_user(reading: dict) -> float | None:
     """Kept for callers that ask for the records child by name."""
     return _fold_user(reading, "mishe-records")
@@ -1175,13 +1193,14 @@ def _fold_child_digest_of(row: dict) -> str | None:
 
 
 def _calm_pair_gaps(rows: list[dict], key_of):
-    """User-time gaps and the pressure the comparable pairs ran under.
+    """User-time gaps, off-CPU waits and the pressure the comparable pairs ran under.
 
-    Returns (gaps, max_psi, by_key), where max_psi is the largest CPU and IO
+    Returns (gaps, waits, max_psi, by_key), where waits is the off-CPU wall
+    time of each qualifying reading (plan 10.187: elapsed minus fold CPU, so a
+    pair won on CPU-s during a stall says so), max_psi is the largest CPU and IO
     PSI seen across the before/after readings of the pairs that qualified, or
     None when no pair qualified, and by_key maps every group key seen in the
     rows to its own (gaps, max_psi, adjacent_considered, blocked). The pooled
-    verdict names the pressure it ran under; the per-key rows keep one era's
     gap from masking another era's pairs (plan 10.156), and `blocked` counts
     why each adjacent role reading did not qualify (plan 10.157), so an
     `unknown`/0 group names its binding constraint instead of a bare reason.
@@ -1197,6 +1216,7 @@ def _calm_pair_gaps(rows: list[dict], key_of):
             groups.setdefault(key, []).append(row)
 
     gaps = []
+    waits = []
     max_cpu = None
     max_io = None
     by_key: dict[str, dict] = {key: {"gaps": [], "max_cpu": None, "max_io": None,
@@ -1238,6 +1258,9 @@ def _calm_pair_gaps(rows: list[dict], key_of):
                 gaps.append(gap)
                 entry["gaps"].append(gap)
                 for reading in (a, b):
+                    wait = _wait_of(reading)
+                    if wait is not None:
+                        waits.append(wait)
                     for side in ("before", "after"):
                         cpu = reading.get(f"cpu_pressure_some_avg10_{side}")
                         io = reading.get(f"io_pressure_some_avg10_{side}")
@@ -1256,10 +1279,11 @@ def _calm_pair_gaps(rows: list[dict], key_of):
         entry["max_psi"] = ({"cpu": entry.pop("max_cpu"), "io": entry.pop("max_io")}
                             if entry["max_cpu"] is not None or entry["max_io"] is not None
                             else None)
-    return gaps, max_psi, by_key
+    return gaps, waits, max_psi, by_key
 
 
-def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
+def _pair_state(gaps: list[float], waits: tuple[float, ...] = (), *, key_name: str,
+                no_pair_reason: str,
                 history_error: str | None, max_psi: dict | None) -> dict:
     if history_error:
         return {"state": "unknown", "reason": history_error,
@@ -1280,12 +1304,21 @@ def _pair_state(gaps: list[float], *, key_name: str, no_pair_reason: str,
     pressure = ("UNKNOWN" if max_psi is None else
                 f"cpu/io psi {_fmt_pressure(max_psi['cpu'])}/"
                 f"{_fmt_pressure(max_psi['io'])}")
+    max_wait = max(waits) if waits else None
+    median_wait = _median(waits) if waits else None
+    # Deskew note (plan 10.187): the user-time gap is CPU time, a verdict a
+    # pair can pass while its wall clock stalled off-CPU for tens of seconds
+    # (retained: 30.2 s wait inside a calm-qualified pair). The wait travels
+    # with the verdict; it never opens or closes it.
+    wait_note = ("" if max_wait is None or max_wait <= WAIT_NOTE_BAR
+                 else f"; max wait {max_wait:.1f}s off-CPU")
     return {"state": "open" if opened else "closed",
             "reason": (f"largest comparable fold-child user-time slower gap is {slowest:.1%}; "
                        f"largest faster gap is {fastest:.1%}; "
-                       f"max pair {pressure}"),
+                       f"max pair {pressure}{wait_note}"),
             "max_user_gap": largest, "median_user_gap": _median([abs(gap) for gap in gaps]),
             "max_slower_user_gap": slowest, "max_faster_user_gap": fastest,
+            "max_wait_s": max_wait, "median_wait_s": median_wait,
             "pairs": len(gaps), "max_psi": max_psi, "key": key_name}
 
 
@@ -1296,9 +1329,9 @@ def calm_pair_state(rows: list[dict], *, history_error: str | None = None) -> di
     state within the growth bar, not exact V/N/S equality, which a growing
     tape never repeats.
     """
-    gaps, max_psi, _by_key = _calm_pair_gaps(rows, _pin_of)
+    gaps, waits, max_psi, _by_key = _calm_pair_gaps(rows, _pin_of)
     state = _pair_state(
-        gaps, key_name="pin",
+        gaps, waits, key_name="pin",
         no_pair_reason="no calm same-pin comparable pair in retained history",
         history_error=history_error, max_psi=max_psi)
     state.setdefault("key", "pin")
@@ -1326,9 +1359,9 @@ def digest_pair_state(rows: list[dict], *, history_error: str | None = None) -> 
     `unknown` entry names its binding constraint (calm starvation, an
     incomparable tape move, missing data) rather than a bare reason.
     """
-    gaps, max_psi, by_key = _calm_pair_gaps(rows, _fold_child_digest_of)
+    gaps, waits, max_psi, by_key = _calm_pair_gaps(rows, _fold_child_digest_of)
     state = _pair_state(
-        gaps, key_name="fold_child_digest",
+        gaps, waits, key_name="fold_child_digest",
         no_pair_reason=("no calm comparable pair under one installed "
                         "fold-child digest in retained history"),
         history_error=history_error, max_psi=max_psi)

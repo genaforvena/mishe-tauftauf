@@ -74,21 +74,27 @@ def check_module():
 
 
 def _calm_pair_row(when, pin, user, *, decisions=None, cpu=1.0, io=1.0,
-                   system=1.0, digest=None, child="mishe-records"):
+                   system=1.0, digest=None, child="mishe-records",
+                   elapsed=None, fold=None):
+    reading = {
+        "role": "genome",
+        "record_decisions": decisions if decisions is not None else {"V": 2, "N": 1, "S": 0},
+        "cpu_pressure_some_avg10_before": cpu,
+        "cpu_pressure_some_avg10_after": cpu,
+        "io_pressure_some_avg10_before": io,
+        "io_pressure_some_avg10_after": io,
+        "child_cpu_split_by_exe": {
+            child: {"user": user, "system": system},
+        },
+    }
+    if elapsed is not None:
+        reading["elapsed_s"] = elapsed
+    if fold is not None:
+        reading["fold_cpu_s"] = fold
     row = {
         "measured_at": when,
         "release": {"commit": pin},
-        "readings": [{
-            "role": "genome",
-            "record_decisions": decisions if decisions is not None else {"V": 2, "N": 1, "S": 0},
-            "cpu_pressure_some_avg10_before": cpu,
-            "cpu_pressure_some_avg10_after": cpu,
-            "io_pressure_some_avg10_before": io,
-            "io_pressure_some_avg10_after": io,
-            "child_cpu_split_by_exe": {
-                child: {"user": user, "system": system},
-            },
-        }],
+        "readings": [reading],
     }
     if digest is not None:
         row["binaries"] = {"digests": {child: digest}}
@@ -183,6 +189,45 @@ def test_pair_state_reports_the_median_gap_so_one_outlier_is_visible():
     assert state["state"] == "open"
     assert state["max_user_gap"] == pytest.approx(gaps[-1])
     assert state["median_user_gap"] == pytest.approx(gaps[1])
+
+
+
+def test_pair_verdict_publishes_the_off_cpu_wait_it_hid():
+    # Plan 10.187: a pair won on CPU-s while its wall clock stalled 28.6 s.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0,
+                           elapsed=6.0, fold=1.5),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.1,
+                           elapsed=30.0, fold=1.4)]
+    state = mod.calm_pair_state(rows)
+    assert state["max_wait_s"] == pytest.approx(28.6)
+    assert state["median_wait_s"] == pytest.approx((4.5 + 28.6) / 2)
+    assert "max wait 28.6s off-CPU" in state["reason"]
+
+
+def test_off_cpu_wait_never_changes_the_verdict():
+    # The wait is evidence beside the CPU-time verdict, not a second verdict:
+    # a speedup under a huge stall stays closed, a slower gap without any
+    # elapsed time still opens.
+    mod = check_module()
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.4,
+                           elapsed=60.0, fold=2.0),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.0,
+                           elapsed=90.0, fold=2.0)]
+    assert mod.calm_pair_state(rows)["state"] == "closed"
+    rows = [_calm_pair_row("2026-11-01T00:00:00Z", "same-pin", 1.0),
+            _calm_pair_row("2026-11-01T01:00:00Z", "same-pin", 1.3)]
+    state = mod.calm_pair_state(rows)
+    assert state["state"] == "open"
+    assert state["max_wait_s"] is None
+
+
+def test_wait_of_refuses_missing_and_negative_inputs():
+    mod = check_module()
+    assert mod._wait_of({}) is None
+    assert mod._wait_of({"elapsed_s": 1.0}) is None
+    assert mod._wait_of({"elapsed_s": 1.0, "fold_cpu_s": 2.0}) is None
+    assert mod._wait_of({"elapsed_s": 3.0, "fold_cpu_s": 1.0}) == pytest.approx(2.0)
 
 
 def test_digest_pair_names_the_installed_binaries_it_compared():
