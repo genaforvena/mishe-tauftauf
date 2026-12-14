@@ -25,6 +25,10 @@ SANDBOX = "danger-full-access"
 THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
 EFFECT_ITEM_TYPES = frozenset({"command_execution", "file_change", "mcp_tool_call", "web_search"})
 """Item kinds that mean the model acted (a tool or file effect happened), not just answered."""
+FIRST_OUTPUT_S = 120.0
+"""How long a wake waits for codex's first item event before the run is cut (operator DM 299288
+window, same as omp's). ``thread.started``/``turn.started`` are written optimistically before the
+provider answers (measured on live streams 2026-12-14), so only an ``item.*`` event counts."""
 ERROR_EVENT_TYPES = frozenset({"error", "turn.failed"})
 
 # The ChatGPT-account refusal for a model name the account cannot use (measured 2026-11-15).
@@ -105,6 +109,14 @@ def spent_quota_after_effect(stream: Path) -> str | None:
     return error
 
 
+
+def saw_provider_output(stream: Path) -> bool:
+    """True once the stream holds an item event: the model has actually begun producing work."""
+    for event in events(stream):
+        item = event.get("item")
+        if codex_text.is_item_event(event) and isinstance(item, dict):
+            return True
+    return False
 def is_unsupported_model(error: str | None) -> bool:
     if not error:
         return False
@@ -119,6 +131,8 @@ class CodexEngine:
         refuse_banned_model(model)
         self.model, self.extra_env, self.thinking, self.sandbox = model, env or {}, thinking, sandbox
         self.stream: Path | None = None
+        self.first_output_s: float | None = None
+        """Seconds from engine start to the first item event's detection (None if never seen)."""
 
     def spent_quota(self) -> str | None:
         return spent_quota_after_effect(self.stream) if self.stream else None
@@ -129,7 +143,9 @@ class CodexEngine:
         code = engine_process.run_bounded(
             command(self.model, Path(cwd), self.sandbox, self.thinking), env=dict(env, **self.extra_env),
             cwd=Path(cwd), timeout=timeout, stdin_from=prompt_file, stdout_to=stream,
-            on_start=on_start, hard_timeout=hard_timeout)
+            on_start=on_start, hard_timeout=hard_timeout,
+            first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
+            on_first_output=lambda s: setattr(self, "first_output_s", s))
         error = refused_before_effect(stream) if code != 0 else None
         if error is not None and is_quota_error(error):
             raise EngineExhausted(f"account out of quota before any tool call: {error}")

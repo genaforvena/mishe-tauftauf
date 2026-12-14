@@ -174,6 +174,24 @@ def test_omp_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
     assert seen["first_output_s"] == engine_omp.FIRST_OUTPUT_S
     assert "idle_gap" not in seen and "stall_gap" not in seen
 
+def test_codex_wakes_use_the_default_first_output_window(tmp_path, monkeypatch):
+    seen = {}
+
+    def run(command, **kw):
+        seen.update(kw)
+        return 0
+
+    monkeypatch.setattr(proc, "run_bounded", run)
+    prompt = tmp_path / "wake.prompt.md"
+    engine_codex.CodexEngine("gpt-6-luna").run(prompt, env={}, cwd=tmp_path, timeout=10)
+    assert seen["first_output_s"] == engine_codex.FIRST_OUTPUT_S
+    assert seen["first_event"]() is False
+    stream = prompt.with_suffix(".out.jsonl")
+    stream.write_text(
+        '{"type": "thread.started"}\n{"type": "turn.started"}\n'
+        '{"type": "item.completed", "item": {"type": "agent_message"}}\n')
+    assert seen["first_event"]() is True
+
 
 def test_omp_wakes_bound_thinking_and_honour_a_configured_level(tmp_path):
     cmd = engine_omp.command("m", tmp_path, tmp_path / "p.md")
