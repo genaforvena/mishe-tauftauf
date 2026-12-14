@@ -424,12 +424,56 @@ def _tape_stat(home: Path):
     except OSError:
         return None
 
+def cgroup_cpu_quota() -> float | None:
+    """CPUs this cgroup hierarchy actually grants, or None when there is no finite quota.
+
+    Affinity is the cpuset, not the budget: the plant slice carries
+    ``cpu.max 450000 100000`` (4.5 CPUs, plan 10.143), so a 16-CPU affinity can still
+    be throttled to a quarter. The walk goes from this process's own cgroup up to the
+    hierarchy root and keeps the smallest finite quota, since a child never gets
+    more than its parent grants.
+    """
+    best: float | None = None
+    try:
+        with open("/proc/self/cgroup") as handle:
+            relative = next((line.split(":", 2)[2].strip()
+                             for line in handle if line.startswith("0::")), "")
+    except OSError:
+        return None
+    base = Path("/sys/fs/cgroup")
+    path = base / relative.lstrip("/")
+    while path == base or base in path.parents:
+        try:
+            quota, period = (path / "cpu.max").read_text().split()
+            if quota != "max" and int(period) > 0:
+                share = int(quota) / int(period)
+                best = share if best is None else min(best, share)
+        except (OSError, ValueError):
+            pass
+        if path == base:
+            break
+        path = path.parent
+    return best
+
+
 def online_cpus() -> int:
     """The CPUs this process may run on, never zero."""
     try:
         return max(1, len(os.sched_getaffinity(0)))
     except (AttributeError, OSError):
         return max(1, os.cpu_count() or 1)
+
+
+def cpu_budget() -> float:
+    """The CPU share the host can actually give: affinity capped by the cgroup quota.
+
+    A load bar over the cpuset alone overstates headroom: the plant slice is
+    limited to 4.5 CPUs by ``cpu.max`` on a 16-CPU cpuset (plan 10.143), and the
+    reboots' timer storms sat exactly in that gap (load 8-15 read "below" a 16 bar).
+    """
+    cpus = float(online_cpus())
+    quota = cgroup_cpu_quota()
+    return cpus if quota is None else min(cpus, quota)
 
 
 def pressure_some_avg10(path: Path) -> float | None:
@@ -457,10 +501,12 @@ def host_guard(max_load: float | None, min_free_kb: int,
     except (OSError, ValueError, IndexError) as exc:
         return f"loadavg unreadable: {exc}", facts
     cpus = online_cpus()
-    bar = max_load if max_load is not None else DEFAULT_MAX_LOAD_FRAC * cpus
-    facts.update({"load1": round(load1, 2), "load_bar": round(bar, 2), "online_cpus": cpus})
+    budget = cpu_budget()
+    bar = max_load if max_load is not None else DEFAULT_MAX_LOAD_FRAC * budget
+    facts.update({"load1": round(load1, 2), "load_bar": round(bar, 2), "online_cpus": cpus,
+                  "cpu_budget": round(budget, 3)})
     if load1 > bar:
-        return f"loadavg {load1:.2f} above the {bar:g} bar over {cpus} CPUs", facts
+        return f"loadavg {load1:.2f} above the {bar:g} bar over a {budget:g}-CPU budget", facts
 
     try:
         meminfo = Path("/proc/meminfo").read_text()

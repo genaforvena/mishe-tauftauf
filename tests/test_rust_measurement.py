@@ -7,6 +7,7 @@ provenance prevents a reading. These tests drive the real checker against an
 empty site home so they stay fast and do not load the live tape.
 """
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -346,6 +347,32 @@ def test_pressure_some_avg10_reads_the_psi_layout(tmp_path):
                    "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
     assert mod.pressure_some_avg10(psi) == 3.5
     assert mod.pressure_some_avg10(tmp_path / "absent") is None
+
+
+def test_cpu_budget_caps_affinity_by_the_smallest_cgroup_quota(tmp_path, monkeypatch):
+    # The plant slice is 4.5 CPUs on a 16-CPU cpuset (plan 10.143), and the
+    # post-reboot timer storms ran at load 8-15: a bar over the cpuset alone
+    # called that calm. The budget is the cpuset capped by every finite quota
+    # on the way up, the root's `max` being no limit.
+    mod = check_module()
+    root = tmp_path / "cgroup"
+    leaf = root / "user.slice" / "plant.slice"
+    leaf.mkdir(parents=True)
+    (root / "cpu.max").write_text("max 100000\n")
+    (root / "user.slice" / "cpu.max").write_text("800000 100000\n")
+    (leaf / "cpu.max").write_text("450000 100000\n")
+    monkeypatch.setattr(mod, "Path", lambda p: tmp_path / "cgroup" if str(p) == "/sys/fs/cgroup" else Path(p))
+    monkeypatch.setattr("builtins.open", lambda p, *a, **k: open(str(p), *a, **k)
+                        if str(p) != "/proc/self/cgroup"
+                        else io.StringIO("0::/user.slice/plant.slice\n"))
+    monkeypatch.setattr(mod.os, "sched_getaffinity", lambda _pid: set(range(16)))
+    assert mod.cgroup_cpu_quota() == 4.5
+    assert mod.cpu_budget() == 4.5
+    (leaf / "cpu.max").write_text("max 100000\n")
+    assert mod.cgroup_cpu_quota() == 8.0
+    (root / "user.slice" / "cpu.max").write_text("max 100000\n")
+    assert mod.cgroup_cpu_quota() is None
+    assert mod.cpu_budget() == 16.0
 
 
 def test_under_triggers_is_green(tmp_path):
