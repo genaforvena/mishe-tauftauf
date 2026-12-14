@@ -1954,12 +1954,42 @@ def _loaded_site_units() -> tuple[list[str], str | None]:
 
 
 def _pinned_root(home: Path, default: str) -> tuple[str | None, str | None]:
-    """The root the runtime pin names, or None with a reason it could not."""
+    """The root the runtime pin names, or None with a reason it could not.
+
+    ``source_for`` refuses a dirty or SHA-mismatched tree because its
+    callers execute code from it. This reader only parses the pinned
+    ``discovery.py`` for its sensor ids, so a tree that cannot be executed
+    safely can still serve as the baseline: an in-place pane update that
+    dirties the pinned release (``tools/delivery_view.py``, 2026-12-14)
+    must not blind the coverage comparison. Fall back to the directory
+    the pin record itself names, then to ``runtime/current``.
+    """
+    home = Path(home)
     try:
         from .runtime_source import source_for
-        return str(source_for(Path(home), Path(default)).resolve()), None
+        return str(source_for(home, Path(default)).resolve()), None
     except (OSError, TypeError, ValueError, ImportError) as exc:
-        return None, f"pin invalid: {exc}"
+        failure = f"pin invalid: {exc}"
+    for candidate in _pin_record_source(home), home / "runtime" / "current":
+        if candidate is None:
+            continue
+        try:
+            root = candidate.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if root.is_dir():
+            return str(root), None
+    return None, failure
+
+
+def _pin_record_source(home: Path) -> Path | None:
+    """The source directory the pin record names, without validating it."""
+    try:
+        data = _read_state_json(home / "health" / "runtime-release.json")
+        source = data["source"]
+    except (OSError, TypeError, ValueError, KeyError):
+        return None
+    return Path(source) if isinstance(source, str) and source else None
 
 
 def _child_pids(pid: int) -> list[int]:

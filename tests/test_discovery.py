@@ -3640,6 +3640,33 @@ def test_sensor_coverage_keeps_an_unreadable_pin_unknown_without_claiming_drift(
     assert reading["state"] == "unknown"
     assert "pin sensor set unreadable: pin invalid: not a clean worktree" in reading["sample"]
 
+def test_pinned_root_falls_back_to_pin_record_when_tree_is_dirty(tmp_path) -> None:
+    # A dirty pinned release (an in-place pane update wrote a newer
+    # tools/delivery_view.py into it, 2026-12-14) makes source_for refuse
+    # the tree, but the sensor baseline only parses it: the record-named
+    # directory must still serve, or coverage reads a false UNKNOWN.
+    from mishe_tauftauf import discovery
+
+    pin = _root_with_sensors(tmp_path / "pin", ["sense.proc.top-cpu"])
+    home = tmp_path / "home"
+    (home / "health").mkdir(parents=True)
+    (home / "health" / "runtime-release.json").write_text(json.dumps(
+        {"version": 1, "source": str(pin), "sha": "0" * 40}))
+    root, failure = discovery._pinned_root(home, str(tmp_path))
+    assert failure is None
+    assert root == str(pin.resolve())
+
+    live = _root_with_sensors(tmp_path / "live", [
+        "sense.proc.top-cpu", "sense.tmux.windows"])
+    try:
+        reading = discovery._sensor_coverage(home, [str(live)])
+    finally:
+        shutil.rmtree(live.parent / "live", ignore_errors=True)
+    # The named pin is the baseline, so the extra sensor reads drift,
+    # not a false UNKNOWN from an unreadable baseline.
+    assert reading["state"] == "drift"
+    assert "added=sense.tmux.windows" in reading["sample"]
+
 
 def test_sensor_coverage_names_a_sensor_a_service_added_that_the_pin_lacks() -> None:
     from mishe_tauftauf import discovery
