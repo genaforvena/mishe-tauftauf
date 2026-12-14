@@ -403,7 +403,8 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   mirror, `checks/fleet-budget.py` runs `fleet_budget.fleet_findings` over every
   registered plant (read-only: wake file names, one `systemctl --user` failed-units
   read, one `systemctl show` of each plant's own `<prefix>-dual-probe.service`,
-  the pin pointer/record pair, and `operator/dual-probe.jsonl`) and exits 2 —
+  the pin pointer/record pair, and `operator/dual-probe.jsonl` in the site home)
+  and exits 2 —
   RED on the signal — when a plant has any failed unit, no yield in 24 h, a
   stale pin record, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
   bound. A probe is dead when its own unit is not installed, is inactive
