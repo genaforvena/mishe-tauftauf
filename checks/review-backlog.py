@@ -49,7 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import release_promotion
-from mishe_tauftauf.claude_error_text import is_payment_error, reset_at  # noqa: E402
+from mishe_tauftauf.claude_error_text import is_oversize_review_error, is_payment_error, reset_at  # noqa: E402
 
 RECORDS = Path("work/releases")
 GRACE_S = 1800.0  # a rung this far past due that never advanced is lost
@@ -69,7 +69,7 @@ def _records(site: Path) -> list[dict]:
 
 
 def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
-    """One of merged, inconclusive, payment, rung, overdue, stranded or exhausted for a delivered record.
+    """One of merged, inconclusive, payment, oversize, rung, overdue, stranded or exhausted for a delivered record.
 
     ``inconclusive`` is a review that merged with an ``unknown`` verdict: the reviewer
     lacked the evidence to clear the patch (2026-12-06: 116 delivered records). It is
@@ -87,6 +87,12 @@ def classify(record: dict, now: float, grace: float = GRACE_S) -> str:
     if record.get("review_retry_state") == "blocked: payment" or is_payment_error(
             record.get("review_error")):
         return "payment"
+    # An over-budget review request can never fit on a retry: the ladder marks
+    # it "blocked: oversize" and arms nothing. Like payment it is a dead lane,
+    # not a lost rung; only splitting the release (a new commit) settles it.
+    if record.get("review_retry_state") == "blocked: oversize" or is_oversize_review_error(
+            record.get("review_error")):
+        return "oversize"
     due = record.get("review_retry_due")
     if isinstance(due, (int, float)):
         return "overdue" if now >= due + grace else "rung"
@@ -173,7 +179,7 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if not delivered:
         return 3, ["no delivered release record; nothing to judge"]
 
-    pending, broken, payment, inconclusive = [], [], [], []
+    pending, broken, payment, oversize, inconclusive = [], [], [], [], []
     for record in delivered:
         state = classify(record, now, grace)
         if state == "merged":
@@ -185,6 +191,11 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             # Its reason is the provider's own sentence: name the release and let
             # the reader see that only a human payment moves this lane.
             payment.append(record)
+        elif state == "oversize":
+            # Its request exceeds the checker budget: no retry can fit it, so
+            # name the release apart from a lost rung (measured 2026-12-14:
+            # 97373defe6f4 waited out an 8h rung for a request that never fits).
+            oversize.append(record)
         elif state in ("overdue", "stranded", "exhausted"):
             broken.append((state, record))
 
@@ -200,7 +211,8 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     newest = max(unmerged, key=lambda r: r.get("delivered_at") or r.get("created_at") or 0) if unmerged else None
     if newest is not None:
         lines.append(f"newest unreviewed release {str(newest.get('sha'))[:12]}: {_reason(newest)}")
-    dues = [r["review_retry_due"] for r in unmerged if isinstance(r.get("review_retry_due"), (int, float))]
+    armed = [r for r in unmerged if r not in oversize]
+    dues = [r["review_retry_due"] for r in armed if isinstance(r.get("review_retry_due"), (int, float))]
     dues = [d for d in dues if d > now]
     if dues:
         lines.append(f"next rung {_when(min(dues))}, {len(dues)} rung(s) armed")
@@ -249,6 +261,9 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
     if payment:
         shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in payment[:8])
         lines.append(f"reviewer cannot pay for another call ({len(payment)} release(s)): {shas}")
+    if oversize:
+        shas = ", ".join(f"{str(r.get('sha'))[:12]}" for r in oversize[:8])
+        lines.append(f"review request exceeds the checker budget, no retry can fit it ({len(oversize)} release(s)): {shas}")
     if broken:
         shas = ", ".join(f"{str(r.get('sha'))[:12]} ({state})" for state, r in broken[:8])
         lines.append(f"cannot recover without a fix or an operator: {shas}")

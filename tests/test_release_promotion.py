@@ -1222,6 +1222,39 @@ def test_quota_retry_waits_until_time_only_reset_plus_grace(tmp_path, monkeypatc
     assert current["review_retry_due"] == 1796489460  # 16:51:00Z
 
 
+def test_oversize_review_error_arms_no_retry_rung(tmp_path, monkeypatch):
+    # Measured 2026-12-14: 97373defe6f4 carried "complete review request
+    # exceeds 1750000-byte budget ... split the release" with review_retry_state
+    # "scheduled in 28800s": the ladder re-ran a request that can never fit.
+    # An oversize error marks the blocked lane and arms nothing, and a stale
+    # due time from the old ladder is dropped with it.
+    (tmp_path / "work/reviews").mkdir(parents=True)
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    current = dict(id="big", sha="a" * 40, review_pending=True,
+                   review_retry_state="scheduled in 28800s", review_retry_due=1893456000.0,
+                   review_error="complete review request exceeds 1750000-byte budget "
+                                "after optional context removal; split the release")
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is False
+    assert current["review_retry_state"] == "blocked: oversize"
+    assert "review_retry_due" not in current
+    assert not armed
+    # The re-arm scan's lost-rung test must not resurrect it either.
+    assert p._review_retry_lost(current, time.time(), home=tmp_path) is False
+
+
+def test_an_ordinary_review_error_still_arms_a_rung(tmp_path, monkeypatch):
+    (tmp_path / "work/reviews").mkdir(parents=True)
+    armed = []
+    monkeypatch.setattr(p, "schedule_review_retry", lambda home, record, *, due, runner=None:
+                        armed.append(due) or int(due))
+    current = dict(id="plain", sha="b" * 40, review_pending=True,
+                   review_error="reviewer exited 1; connection reset")
+    assert p.schedule_review_retry_if_needed(tmp_path, current) is True
+    assert len(armed) == 1
+
+
 def test_a_spent_ladder_is_rearmed_once_its_quota_reset_has_passed(tmp_path, monkeypatch):
     # 2026-12-05: eight failed reviews spent the ladder while the session quota
     # refused every call (reset 16:50Z). The record stayed exhausted after the

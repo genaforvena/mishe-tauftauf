@@ -168,6 +168,34 @@ def test_spent_weekly_quota_is_not_a_payment_refusal(tmp_path):
     assert 'next rung' in text
 
 
+def test_oversize_review_request_is_named_apart_from_a_lost_rung(tmp_path):
+    # Measured 2026-12-14: 97373defe6f4 carried "complete review request
+    # exceeds 1750000-byte budget ... split the release" with an 8h rung armed.
+    # The identical request can never fit, so it is a dead lane like payment,
+    # not a rung to wait out.
+    record(tmp_path, due=None, delivered_at=NOW - 7200, state='blocked: oversize',
+           error="complete review request exceeds 1750000-byte budget after "
+                 "optional context removal; split the release")
+    code, lines = backlog.evaluate(tmp_path, NOW, grace=1800)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'exceeds the checker budget' in text
+    assert 'stranded' not in text and 'next rung' not in text
+    assert 'cannot recover' not in text
+
+
+def test_oversize_error_text_without_the_state_is_still_the_oversize_lane(tmp_path):
+    record(tmp_path, due=NOW + 3600, delivered_at=NOW - 7200,
+           state='scheduled in 28800s',
+           error="complete review request exceeds 1750000-byte budget after "
+                 "optional context removal; split the release")
+    code, lines = backlog.evaluate(tmp_path, NOW, grace=1800)
+    text = '\n'.join(lines)
+    assert code == 2
+    assert 'exceeds the checker budget' in text
+    assert 'next rung' not in text
+
+
 def test_double_delivered_sha_counts_once_as_a_release(tmp_path):
     # A sha can be delivered twice (a retry after a failed observation), and the
     # live site already holds one such pair. The count is of releases, so one

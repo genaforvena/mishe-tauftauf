@@ -124,6 +124,27 @@ def is_payment_error(text: str | None) -> bool:
     return any(marker in low for marker in PAYMENT_MARKERS)
 
 
+# A review request larger than the checker's input budget can never fit on a
+# retry: the identical request is rebuilt and refused again. Detected by the
+# size guard's own words ("exceeds N-byte budget", "over the CLI turn limit",
+# "exceeds checker input budget"), not by any one budget number, so a budget
+# raise still stops the same futile ladder. Measured 2026-12-14: release
+# 97373defe6f4 carried "complete review request exceeds 1750000-byte budget
+# after optional context removal; split the release" with a rung armed
+# 28800s out: eight rungs of certain refusal.
+OVERSIZE_MARKERS = ("byte budget", "exceeds checker input budget",
+                    "over the cli turn limit", "no truncation permitted",
+                    "no optional context left to drop")
+
+
+def is_oversize_review_error(text: str | None) -> bool:
+    """True when the review failed because its request exceeds the input budget."""
+    if not text:
+        return False
+    low = text.lower()
+    return any(marker in low for marker in OVERSIZE_MARKERS)
+
+
 def reset_at(document, *, now: float) -> float | None:
     """The epoch seconds of the reset the provider named, else None.
 

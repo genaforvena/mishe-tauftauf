@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 from . import hold_text, page_paths_text, patch_text, release_boundary, units, work_boundary as boundary, wall_patch, proc_table
-from .claude_error_text import is_payment_error, reset_at as claude_reset_at
+from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
 from .work_receipts import digest
@@ -1022,6 +1022,11 @@ def _review_retry_lost(current, now, live_units=frozenset(), timer_shas=frozense
     """
     sha = (current.get("sha") or "")[:12]
     due = current.get("review_retry_due")
+    # An oversize request fails identically on every retry (the budget cannot
+    # grow to fit it); its lane is "blocked: oversize", armed by
+    # schedule_review_retry_if_needed. Never lost, never re-armed.
+    if current.get("review_retry_state") == "blocked: oversize" or is_oversize_review_error(current.get("review_error")):
+        return False
     overdue = isinstance(due, (int, float)) and now >= due + REVIEW_RETRY_REARM_GRACE_S
     if sha in live_units:
         return overdue and sha in timer_shas
@@ -1173,6 +1178,18 @@ def schedule_review_retry_if_needed(home, current):
     last review.
     """
     if current.get("review_pending") is False:
+        return False
+    if is_oversize_review_error(current.get("review_error")):
+        # The request itself is over the checker's input budget: the identical
+        # request is rebuilt on every rung and refused again (measured
+        # 2026-12-14: 97373defe6f4 armed a 28800s rung on "exceeds
+        # 1750000-byte budget ... split the release"). Unlike payment there is
+        # no probe that can succeed later: only a smaller release settles it,
+        # and that arrives as a new commit, not a retry of this one. Mark the
+        # lane and arm nothing; the record stays review_pending and the
+        # backlog check names it.
+        current["review_retry_state"] = "blocked: oversize"
+        current.pop("review_retry_due", None)
         return False
     if is_payment_error(current.get("review_error")):
         # One slow probe, not a rung: the review re-runs after payment is restored
