@@ -327,11 +327,12 @@ those offers sat below 0.7, so they escalated and a mind decided them, which is 
 at high offered confidence, and there is still only one paired row above 0.7 (it agrees), so high-confidence disagreement remains unmeasured.
 
 An offer seen under both texts now carries its own split beside the pooled count
-(`'dispatch-path' 18 of 26 agree … (old 12 of 14, 2026-12-12 text 6 of 12)`, 2026-12-14), printed only when
+(`'dispatch-path' 20 of 28 agree … (old 12 of 14, 2026-12-12 text 8 of 14)`, 2026-12-14), printed only when
 both texts have a paired row for that offer. It matters because the pooled number can hide a change of reading: the
-`dispatch-path` offer kept 12 of 14 under the old text and only 6 of 12 under the new one (exact Fisher p 0.09, so
-a direction, not a result), while `ordinary` stayed 53 of 55 and 16 of 17. A per-offer drop after a text change is a
-criteria-text question, not a threshold one, so the two must not be read as one count.
+`dispatch-path` offer kept 12 of 14 under the old text and 8 of 14 under the new one (exact Fisher two-sided
+p 0.21, so a direction, not a result), while `ordinary` stayed 53 of 55 and 18 of 20. A per-offer drop after a text change is a
+criteria-text question, not a threshold one, so the two must not be read as one count. The other offers are too
+thin per era to read (`routine` old 3 of 13 against new 1 of 2; `delivery-path` old 1 of 10 against new 1 of 4).
 
 The p-value answers only "does the offer know which row is which". It does not say the offer beats a constant: on 2026-12-11,
 always answering `ordinary` would have agreed 58 of the 75 paired rows (0.77), more than the offer's 56 (0.75), because the minds'
