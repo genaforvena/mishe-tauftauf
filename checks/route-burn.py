@@ -148,33 +148,39 @@ SHARED_TIMEOUT_CLUSTER_S = 600
 
 
 def shared_timeout_rows(events, now, window):
-    """Ids of first-output timeouts that belong to a multi-candidate incident.
+    """Ids of timeouts that belong to a multi-candidate incident.
 
     A provider or host outage times out every candidate selected in the same minutes, so one
-    candidate's share then counts another's failure as its own. A first-output timeout grouped
-    within ``SHARED_TIMEOUT_CLUSTER_S`` of another first-output timeout on a different candidate
-    is shared. Only first-output rows are grouped: a hard cap or a stall takes minutes of a
-    candidate's own engine time, and coincidence there would be weak evidence.
+    candidate's share then counts another's failure as its own. A timeout grouped within
+    ``SHARED_TIMEOUT_CLUSTER_S`` of another timeout on a different candidate is shared, grouped
+    per bound class: first-output rows cluster by their bound, and stall rows cluster by their
+    end — stall durations vary (51 distinct durations over 59 live rows), so ends coinciding
+    within seconds across candidates (2026-12-12 14:33Z: four stall rows on two candidates
+    ending within 4 s) is the signature of a common cut, not of coincident caps. A hard cap is
+    not grouped: its duration is near-constant per cap setting (2100/3301 s), so simultaneous
+    starts make ends coincide by construction, and with up to five wakes running at once
+    coincidence there would be weak evidence.
     """
-    rows = [ev for ev in events
-            if ev is not None and ev["event"] == "outcome" and ev["outcome"] == "timeout"
-            and timeout_bound(ev) == "first-output" and 0 <= now - ev["at"] <= window]
-    rows.sort(key=lambda ev: ev["at"])
     shared = set()
-    cluster = []
-    for ev in rows:
-        if cluster and ev["at"] - cluster[-1]["at"] > SHARED_TIMEOUT_CLUSTER_S:
-            if len({row["key"] for row in cluster}) > 1:
-                shared.update(id(row) for row in cluster)
-            cluster = []
-        cluster.append(ev)
-    if len({row["key"] for row in cluster}) > 1:
-        shared.update(id(row) for row in cluster)
+    for bound in ("first-output", "stall"):
+        rows = [ev for ev in events
+                if ev is not None and ev["event"] == "outcome" and ev["outcome"] == "timeout"
+                and timeout_bound(ev) == bound and 0 <= now - ev["at"] <= window]
+        rows.sort(key=lambda ev: ev["at"])
+        cluster = []
+        for ev in rows:
+            if cluster and ev["at"] - cluster[-1]["at"] > SHARED_TIMEOUT_CLUSTER_S:
+                if len({row["key"] for row in cluster}) > 1:
+                    shared.update(id(row) for row in cluster)
+                cluster = []
+            cluster.append(ev)
+        if len({row["key"] for row in cluster}) > 1:
+            shared.update(id(row) for row in cluster)
     return shared
 
 
 def own_timeout_share(slot):
-    """The candidate's timeout share with the shared first-output rows taken out, or None.
+    """The candidate's timeout share with the shared rows taken out, or None.
 
     The reported share is an upper bound when some of its timeouts belong to a
     multi-candidate incident (see :func:`shared_timeout_rows`). Removing exactly those rows
@@ -213,7 +219,7 @@ def tally_timeouts(events, now, window):
     wasted wake. Any ``timeout`` outcome counts here, whatever bound ended it (first-output,
     no-output or hard cap); the share is timeouts / (timeouts + yielded). Each timeout is also
     counted under its bound class so a reader can tell a model that never starts from one
-    that starts and stalls. ``shared`` counts the first-output timeouts that belong to a
+    that starts and stalls. ``shared`` counts the timeouts that belong to a
     multi-candidate incident (see :func:`shared_timeout_rows`); it is context for the reader,
     not a correction to the share.
     """

@@ -302,6 +302,39 @@ def test_the_own_share_drops_when_the_whole_burn_was_shared():
     assert "5 in a multi-candidate incident" in message
     assert "0 of 5 (0%) of its own" in message
 
+
+def test_stall_timeouts_shared_with_another_candidate_are_named():
+    """A common cut ends stalls on several candidates within seconds of each other. Stall
+    durations vary, so coinciding ends (2026-12-12 14:33Z: four stall rows on two candidates
+    ending within 4 s) are shared, like a first-output outage; a lone stall is not, and
+    coinciding hard-cap ends stay ungrouped because equal caps make them coincide by
+    construction."""
+    at = 900_000.0
+    stall = "silent 600s before the 1800s deadline (no live child)"
+    lines = []
+    for i in range(5):
+        lines.append(outcome(at + i, "omp:x/sharedstall:-", "docs", "timeout", stall))
+        lines.append(outcome(at + i, "omp:x/peerstall:-", "pub", "timeout", stall))
+    lines += _timeout_rows(at + 5000, "omp:x/sharedstall:-", "docs", timeouts=0, yielded=3)
+    for i in range(6):
+        lines.append(outcome(at + 9000 + i, "omp:x/lonelyst:-", "docs", "timeout", stall))
+    lines += _timeout_rows(at + 10000, "omp:x/lonelyst:-", "docs", timeouts=0, yielded=4)
+    for i in range(4):
+        lines.append(outcome(at + 20000 + i, "omp:x/capx:-", "docs", "timeout", "exceeded 2100s (hard cap)"))
+        lines.append(outcome(at + 20000 + i, "omp:x/capy:-", "pub", "timeout", "exceeded 2100s (hard cap)"))
+    lines += _timeout_rows(at + 21000, "omp:x/capx:-", "docs", timeouts=0, yielded=3)
+    lines += _timeout_rows(at + 22000, "omp:x/capy:-", "pub", timeouts=0, yielded=3)
+    code, message, _digest = _evaluate(lines, at + 30000, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "omp:x/sharedstall:-" in message and "5 in a multi-candidate incident" in message
+    assert "0 of 3 (0%) of its own" in message
+    lonely = message.split("omp:x/lonelyst:-: ")[1].split("; near")[0].split("; omp:")[0]
+    assert "bounds stall 6" in lonely and "multi-candidate" not in lonely
+    assert "omp:x/capx:-: 4 cut(s) of 7 wake(s)" in message
+    capx = message.split("omp:x/capx:-: ")[1].split("; ")[0]
+    assert "multi-candidate" not in capx
+
 def test_a_timeout_dominant_candidate_below_minimums_stays_green():
     at = 900_000.0
     # Too few timeouts to judge, and a mostly-yielding candidate with scattered timeouts.

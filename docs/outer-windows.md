@@ -222,14 +222,19 @@ field is read first when present, then its reason text. The counts separate
 a model that never starts from one that starts and then stalls; they do not change the RED decision.
 A first-output timeout is often not the named candidate's own failure: a provider or host
 outage times out every candidate selected in the same minutes, and then one candidate's share
-counts another's failures as its own. The row therefore also counts the first-output timeouts
-that fall within ten minutes of another first-output timeout on a different candidate, as
+counts another's failures as its own. The row therefore also counts the timeouts of the same
+bound that fall within ten minutes of another such timeout on a different candidate, as
 `N in a multi-candidate incident`, and reports the share with exactly those rows removed,
 `M of T (P%) of its own`, beside it. Read the first share for a candidate whose timeouts are
 mostly shared as an upper bound on its own burn, not as a measured one; the second shows how
 much of it is the candidate's own (live 2026-12-14: minimax 10 of 14 raw, 6 of 10 own after
 4 shared first-output rows in one outage). Both are context and neither changes the RED
 decision.
+Grouping is per bound class and covers first-output and stall rows: stall durations vary
+(51 distinct durations over 59 live rows), so stall ends coinciding within seconds across
+candidates — 2026-12-12 14:33Z, four stall rows on two candidates ending within 4 s — mark a
+common cut. Hard-cap rows are not grouped: their duration is near-constant per cap setting
+(2100/3301 s), so simultaneous starts make ends coincide by construction.
 Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
 of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
