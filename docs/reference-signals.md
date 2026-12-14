@@ -126,7 +126,16 @@ GREEN; a second consecutive one is RED, printing
 retained row more than five minutes before this run — or two retained rows
 further apart than that — does not count as the prior run, so after a
 producer outage the first fresh reading starts a new run instead of
-inheriting the stale tail. The retained sample still records the
+inheriting the stale tail. A memory-only RED (no headroom or IO trip)
+instead reads GREEN `neighbour-memory-only (<leaf>):` when one fresh cgroup
+read confirms this plant's own slice present and below the 10 limit while a
+slice outside it stalls at or above it, with `MemAvailable` still at or
+above 12 GB and IO quiet; any gap (no read, own slice hot or missing, no hot
+neighbour) leaves the host verdict unchanged, and the retained row still
+records the raw host reading. On 2026-12-14 host PSI ran 30–48 for fourteen
+minutes with 20+ GB available while `mishe-plants.slice` read 0 and
+`gk-wake@oracle` stalled in `gk.slice`, and both gates stayed RED on a stall
+our slice never felt. The retained sample still records the
 raw reading, so the interval gate is unaffected. If this run's pressure-only
 RED sample cannot be retained, the RED stays immediate: without a recorded
 sample there is no history to safely soften against. Measured 2026-12-13
@@ -193,6 +202,13 @@ tripwire records beside `slices` since 2026-12-14 — on 2026-12-14 09:21Z the
 slice alone named only the parent `mishe-plants.slice` while
 `mishe-wake@discover` carried PSI 23–85 inside it); an IO run stays
 unattributed because wake I/O is spread across plants. Health resolves it too.
+A memory RED (median or run) instead reads GREEN `neighbour-memory-only
+(<leaf>)` when every hot sample's holders `slices` hint names a non-own
+slice at or above the limit and no own slice at or above it; a hot sample
+with no usable hint, or our slice hot in any hot sample, leaves the RED
+standing. Headroom and IO REDs never take this exit, and raw host readings
+stay in the retained samples either way. Older rows predate the hint and so
+never flip.
 
 Each retained sample also carries `swap_used_kb` (from `SwapTotal` minus
 `SwapFree`; null when /proc/meminfo lacks either line), so a dip can be read

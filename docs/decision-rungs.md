@@ -103,8 +103,11 @@ Threshold: 0.7, uncalibrated but not yet contradicted. Below it a commit escalat
 proxy (a later fix or revert on the same paths within 72 h). The hourly
 `commit-risk` duty calls that measurement on its own ledger and fills scored
 rows as `outcome` (`clean` or `followed`) with `outcome_basis`; it does not fill
-missing, pending or unscored rows, and it leaves a row with a different non-null
-`outcome_basis` unchanged. `commit-risk-outcomes --repo … --ledger … --write`
+missing, pending or young unscored rows, and it leaves a row with a different non-null
+`outcome_basis` unchanged. One exception (2026-12-14): a commit with no per-path diff
+(a merge) read `unscored` forever; once its 72 h window has closed it is `clean` — it
+introduced no path a later fix could touch — while a young one stays `unscored`.
+`commit-risk-outcomes --repo … --ledger … --write`
 remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
 `system1_savings` only pools the named same-path basis in `rules.outcomes`,
@@ -296,7 +299,8 @@ value is a reason to gather more pairings, not to move the threshold on its own.
 Agreement with a mind is not consequence, so the same line now also joins the later fix-or-revert
 outcome to the paired rows and splits them at the same 0.5 and 0.7 cuts: `by fix-or-revert outcome on
 N scored paired row(s) (lower is better): …`. A row is scored only once its 72 h window has closed,
-so an unscored row is left out rather than counted clean, and `followed` (a later fix or revert on the
+so a young unscored row is left out rather than counted clean (an aged pathless one is
+clean, as above), and `followed` (a later fix or revert on the
 same paths) is the bad outcome, the opposite direction from the agreement bands above. Re-read 2026-12-14 (12:44Z):
 at the 0.5 cut 2 of 38 followed below and 7 of 42 at or above; at the 0.7 gate cut 8 of 79
 below and 1 of 1 at or above. Read together with the decided rows (every `system1` answer, which is
