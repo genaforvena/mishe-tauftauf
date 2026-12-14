@@ -31,10 +31,18 @@ def _sample_fast(home):
     not the readings these callers assert; the sampling-rate and journal-window tests below
     keep the real waits. Patch the module's ``time`` name, never the process-global module
     (see _TimeShim).
+    ``read_unit_cpu`` sleeps its 1.0 s window through ``unit_cpu``'s own ``time`` name, so
+    the discovery shim alone leaves ~1.5 s of sleeps and snapshots per sample (measured
+    2026-12-14: the io-pressure test's four samples took 6.4-8.8 s). Patch that module's
+    ``time`` too, with the same no-sleep shim: the snapshots still read the live slice, so
+    the row keeps its real shape, and ``tests/test_unit_cpu.py`` keeps the real window.
     """
+    from mishe_tauftauf import unit_cpu
+    no_sleep = _TimeShim(sleep=lambda _seconds: None)
     with patch.object(discovery, "_unit_import_roots", return_value={}), \
             patch.object(discovery, "_loaded_site_units", return_value=([], None)), \
-            patch.object(discovery, "time", _TimeShim(sleep=lambda _seconds: None)), \
+            patch.object(discovery, "time", no_sleep), \
+            patch.object(unit_cpu, "time", no_sleep), \
             patch.object(discovery, "_journal_command", return_value=b""):
         return discovery.sample(home)
 
