@@ -3941,3 +3941,40 @@ current role-view digest, or `verify_ns` materially above 0.9 s at
 99% CPU share. The directional fields are live only after the pin
 advances past this commit; until then the pinned checker still
 publishes absolute gaps.
+
+### 10.184 The pin advanced past the directional commit; the next firing now judges memory pressure, not loadavg (2026-12-14)
+
+The pin moved 13:47Z from `3acecb5b` to `7845cfd1d`, which contains
+`36f68ac66` (10.183). The next pinned producer firing is therefore the
+first that can publish `max_slower_user_gap`/`max_faster_user_gap` from
+the live checker, and the first to judge the slice-pressure guard
+(`1057132c5`) rather than the dead 4.5 host-load bar. The latest
+artifact on disk is still the 13:12Z `3acecb5b` run, so the directional
+fields are not yet in any published artifact — this wake verified that
+by offline replay only, not by a live firing.
+
+Offline replay of the retained 655-row history through HEAD
+`checks/rust-measurement.py` reproduces 10.183 exactly: same-pin calm
+pair `closed` (8 pairs, slower max 16.2%, faster max 16.0%, absolute
+16.2%); digest pooled `open` on the retired `mishe-records` eras
+(`49104857` slower 20.4% n=26; `f446a233` slower 23.0% / faster 29.4%
+n=10); every current `mishe-role-view` digest `closed` (`66af00aa`
+7.1% n=6, `90e6468b` slower 9.5% n=2, `9ae9e94d` 16.2% n=4) or
+`unknown` with zero pairs. No verdict flips; the directional fields
+change only what a future speedup means.
+
+Admission at 13:51Z: `host_guard` under the new code skips on memory
+pressure (`some avg10` 32.7% against the 10% bar; `full` 28.8%), with
+slice CPU full 4.86% under its 10% bar and host load1 8.35 recorded
+but not judged. So the next firing, if memory pressure persists, will
+skip for a real stall reason — the guard working as designed, not the
+old load bar. That skip is the observation that closes 10.182's
+"pinned run skipping on slice pressure rather than loadavg" test in
+its memory form; a firing that instead runs and publishes GREEN with
+directional fields closes the other half.
+
+Next: watch the next hourly firing. What would change my mind: a
+calm slower pair over the 20% bar under the current role-view digest
+(reopens a seam), or `verify_ns` above 0.9 s at 99% share (10.175).
+No measured seam clears the bar now: fold ~1.5-1.8 of the 5.0 trigger,
+live read 0.11-0.36 CPU-s, verify 0.72-0.74 s.
