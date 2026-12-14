@@ -63,7 +63,12 @@ account, and each covers a gap the others cannot:
   that list exactly: the public listing is cached under several keys that lag
   independently (a post can be missing from `page=1` while present unpaged, or
   the reverse), so one short read is reported as lag and every read disagreeing
-  is UNKNOWN, never a pass.
+  is UNKNOWN, never a pass. Measured 2026-12-14: the paged, unpaged,
+  `per_page=999` and `page=0`/`page=1` keys all still listed 404 ids and omitted
+  the two newest posts, while `/api/articles/latest?username=...&per_page=1000`
+  returned all 406 and each omitted post answered HTTP 200 by id -- so the
+  `/latest` read is one more variant, and a 404 count page on those reads is a
+  real stale count, not a fetch artifact.
 
 A correction notice's numbers are history, and a figure the line dates ("at the
 time this draft was written", "then held", "as of the last refresh") is a dated
