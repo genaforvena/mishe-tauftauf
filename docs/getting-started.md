@@ -45,6 +45,7 @@ cd mishe-tauftauf
 export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 ./bin/mishe init                            # creates the ignored site and default charters
 tools/install-rust-binaries.sh              # builds the Rust components into $MISHE_SEED_HOME/bin (needs cargo)
+tools/install-post-commit-push.sh          # installs the post-commit hook that pushes each commit to origin/main (the main-publication duty is the fallback if it misses one)
 ```
 
 These commands use the site home inside this checkout. To work with an

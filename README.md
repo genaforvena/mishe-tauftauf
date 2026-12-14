@@ -125,6 +125,7 @@ cd mishe-tauftauf
 export PATH="$PWD/bin:$PATH" MISHE_SEED_HOME="$PWD/.mishe-tauftauf"
 mishe init                                          # creates the site: the ignored directory of local state
 tools/install-rust-binaries.sh                      # builds the Rust components into $MISHE_SEED_HOME/bin (tape, records, ...)
+tools/install-post-commit-push.sh          # installs the hook that pushes each commit to origin/main
 mishe hold on --reason "first install"              # no model is called while the hold is on
 mishe sync --repo "$PWD" --pythonpath "$PWD/src" \
   --unit-dir "$MISHE_SEED_HOME/units" --prefix mishe-demo --claim-prefix \
