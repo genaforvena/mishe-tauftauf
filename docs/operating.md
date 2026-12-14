@@ -96,7 +96,8 @@ boot-guard hold survive both and resume only through `hold off`. The one excepti
 promotion hold whose writer is dead: the next promotion either clears it while the dispatch
 lock is free, or adopts those exact bytes at its fence and removes them when its block ends
 (the hold's pid must prove the writer is gone; a live writer's hold and a legacy pid-less
-hold are never adopted).
+hold are never adopted, and neither is a hold written after the busy poll that led to the
+fence — adoption claims only the exact bytes that poll already saw).
 
 ## Changing the plant
 

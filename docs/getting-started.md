@@ -389,7 +389,8 @@ writes its own hold removes only a hold still carrying its own text. A manual `m
 and plant_boot's boot-guard hold have no timer: they survive every automatic path and stay
 until `mishe hold off`. A promotion hold whose writer is gone is the one automatic release:
 the next promotion clears it when the dispatch lock is free, or adopts those exact bytes at
-its fence and removes them when its block ends — either way the owed wakes resume.
+its fence — only bytes its busy poll already saw, so a hold written in between keeps its
+owner — and removes them when its block ends; either way the owed wakes resume.
 
 ## How a change lands
 
