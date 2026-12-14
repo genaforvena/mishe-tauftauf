@@ -1546,6 +1546,54 @@ def test_pin_lag_served_staleness_error_reads_unknown(tmp_path, monkeypatch):
     assert result["stale_sense_ids"] is None
 
 
+
+
+def _stale_resident_home(tmp_path, pin_body="new", old_body="old"):
+    home = tmp_path / "site"
+    pin, old = "a" * 40, "b" * 40
+    for sha, body in ((pin, pin_body), (old, old_body)):
+        script = home / "releases" / sha / "tools" / "worker.py"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(body, encoding="utf-8")
+    (home / "health").mkdir(parents=True, exist_ok=True)
+    (home / "health" / "runtime-release.json").write_text(
+        json.dumps({"version": 1, "sha": pin,
+                    "source": str(home / "releases" / pin)}), encoding="utf-8")
+    return home, pin, old
+
+
+def test_stale_resident_code_names_a_changed_old_release_worker(tmp_path):
+    home, pin, old = _stale_resident_home(tmp_path)
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: f"python /site/releases/{old}/tools/worker.py"})
+    assert result["state"] == "drift"
+    assert result["sample"] == f"pin={pin[:7]} stale=1 checked=1 pid=42 release={old[:7]} tools/worker.py"
+    assert result["stale_count"] == 1
+
+
+def test_stale_resident_code_same_bytes_and_pin_workers_are_verified(tmp_path):
+    home, pin, old = _stale_resident_home(tmp_path, pin_body="same", old_body="same")
+    result = discovery._runtime_stale_resident_code(home, cmdlines={
+        42: f"python /site/releases/{old}/tools/worker.py",
+        43: f"python /site/releases/{pin}/tools/worker.py",
+        44: "python /site/runtime/current/tools/worker.py"})
+    assert result["state"] == "verified"
+    assert result["sample"] == f"pin={pin[:7]} stale=0 checked=1"
+
+
+def test_stale_resident_code_unreadable_old_release_is_unknown(tmp_path):
+    home, pin, old = _stale_resident_home(tmp_path)
+    (home / "releases" / old / "tools" / "worker.py").unlink()
+    result = discovery._runtime_stale_resident_code(
+        home, cmdlines={42: f"python /site/releases/{old}/tools/worker.py"})
+    assert result["state"] == "unknown"
+    assert "unreadable=1" in result["sample"]
+
+
+def test_stale_resident_code_missing_pin_is_unknown(tmp_path):
+    result = discovery._runtime_stale_resident_code(tmp_path / "site", cmdlines={})
+    assert result["state"] == "unknown"
+    assert result["sample"] == "pin file unavailable"
 def _reading_sample(result: dict) -> str:
     """The head-rewinds reading's own sample, without the reset-origin tail."""
     return result["sample"].split(" reset-origins-in-window=")[0]

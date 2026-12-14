@@ -779,3 +779,49 @@ def ps_argv_by_pid(raw: str) -> dict[str, str]:
         if fields and fields[0].isdigit():
             argv[fields[0]] = fields[1] if len(fields) > 1 else ""
     return argv
+
+RELEASE_SCRIPT_REF = re.compile(r"releases/([0-9a-f]{40})/([A-Za-z0-9_.\-/]+)")
+"""A release script path as a process cmdline names it: (release, relative path)."""
+
+
+def release_script_refs(raw: bytes | str) -> list[tuple[str, str]]:
+    """(release sha, release-relative script path) pairs a cmdline names.
+
+    A resident consumer started from a site release names that release and
+    its script in argv (``.../releases/<sha>/tools/gigaam_worker.py``), so
+    the pair identifies the code it loaded. This is the cmdline dialect of
+    ``release_names``: only a full 40-hex release and a ``..``-free relative
+    path are returned; other text is skipped, never guessed into a path.
+    Undecodable bytes are replaced.
+    """
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+    refs: list[tuple[str, str]] = []
+    for sha, rel in RELEASE_SCRIPT_REF.findall(text):
+        rel = rel.rstrip(".")
+        if rel and ".." not in rel.split("/"):
+            refs.append((sha, rel))
+    return refs
+
+
+def proc_cmdlines(root: Path = Path("/proc")) -> dict[int, str] | None:
+    """pid -> cmdline string for every readable ``<root>/<pid>/cmdline``.
+
+    None when ``root`` itself cannot be listed: an absent process table is
+    unreadable evidence, not an empty one. A pid that vanishes mid-read is
+    simply absent from the result.
+    """
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return None
+    cmdlines: dict[int, str] = {}
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        cmdlines[int(entry.name)] = raw.replace(b"\0", b" ").decode(
+            "utf-8", "replace").strip()
+    return cmdlines

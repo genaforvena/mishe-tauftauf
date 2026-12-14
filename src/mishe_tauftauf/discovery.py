@@ -99,6 +99,7 @@ from .reflog_boundary import (decode_commit_count, decode_commit_sha, decode_ref
 from .timestamp_text import decode_iso_datetime
 from .revive_boundary import pinned_path
 from .unit_properties import SITE_UNIT_PREFIX, is_site_unit
+from .state_files import read_json as _read_state_json
 
 COMMANDS = ("rg", "git", "tmux", "python3", "systemctl", "journalctl", "ps", "df",
             "lsusb", "lspci", "bluetoothctl", "sensors", "upower", "evtest", "tailscale")
@@ -3492,6 +3493,109 @@ def _disk_trend(home: Path, now: datetime | None = None) -> dict[str, object]:
                                        else round(days_to_floor, 2)),
             "recent_delta_gib": {label: round(value / 2**30, 2) for label, value in recent_deltas},
             "samples": len(rows), "span_hours": round(span_h, 2), "kind": "read"}
+
+STALE_RESIDENT_LIMIT = 8
+"""Resident rows retained in one stale-resident sample; the count stays exact."""
+
+
+def _runtime_stale_resident_code(
+    home: Path,
+    *,
+    proc_root: Path = Path("/proc"),
+    cmdlines: dict[int, str] | None = None,
+) -> dict[str, object]:
+    """Resident processes still running code from a superseded release.
+
+    A pin move does not restart a long-lived consumer: on 2026-12-14 the
+    audio listener kept a pre-normalization GigaAM worker from release
+    2efecf33 for hours after the pin passed e23f0b4ee, and only a manual
+    restart healed it. ``checks/outer-pane-code.py`` covers tmux views;
+    this reading covers every other resident by its cmdline. A process
+    whose cmdline names ``releases/<sha>/<path>`` for a sha other than the
+    pin is stale only when that file's bytes differ from the pin's copy
+    (the same content test outer-pane-code uses), so an unchanged promotion
+    never reads as drift. An unreadable pin, release root, process table or
+    compared file reads UNKNOWN, never a clean count. Processes naming the
+    pin, ``runtime/current`` or no release are not residents of a release.
+    """
+    sid = "sense.runtime.stale-resident-code"
+    pin_path = home / "health" / "runtime-release.json"
+    try:
+        data = _read_state_json(pin_path)
+    except (OSError, ValueError):
+        return {"id": sid, "state": "unknown",
+                "sample": "pin file unreadable", "kind": "read"}
+    if data is None:
+        return {"id": sid, "state": "unknown",
+                "sample": "pin file unavailable", "kind": "read"}
+    if not isinstance(data, dict):
+        return {"id": sid, "state": "unknown",
+                "sample": "pin record not an object", "kind": "read"}
+    raw_pin = data.get("sha")
+    pin = decode_commit_sha(raw_pin) if isinstance(raw_pin, str) else None
+    if pin is None:
+        return {"id": sid, "state": "unknown",
+                "sample": "pin sha invalid", "kind": "read"}
+    source = data.get("source")
+    if not isinstance(source, str) or not source:
+        return {"id": sid, "state": "unknown",
+                "sample": "pin release source unnamed", "pin": pin, "kind": "read"}
+    pin_dir = Path(source)
+    if pin_dir.name != pin or not pin_dir.is_dir():
+        return {"id": sid, "state": "unknown",
+                "sample": f"pin={pin[:7]} release-source-invalid path={source}",
+                "pin": pin, "source": source, "kind": "read"}
+    releases_dir = pin_dir.parent
+    if cmdlines is None:
+        cmdlines = proc_table.proc_cmdlines(proc_root)
+    if cmdlines is None:
+        return {"id": sid, "state": "unknown",
+                "sample": f"pin={pin[:7]} process table unreadable", "pin": pin,
+                "kind": "read"}
+    stale: list[str] = []
+    unreadable = 0
+    checked = 0
+    digests: dict[tuple[str, str], bytes | None] = {}
+
+    def _digest(release_sha: str, rel: str) -> bytes | None:
+        key = (release_sha, rel)
+        if key not in digests:
+            digests[key] = _file_digest(releases_dir / release_sha / rel) \
+                if qdigest_ok(releases_dir / release_sha / rel) else None
+        return digests[key]
+
+    for pid in sorted(cmdlines):
+        for sha, rel in proc_table.release_script_refs(cmdlines[pid]):
+            if sha == pin:
+                continue
+            checked += 1
+            want = _digest(pin, rel)
+            have = _digest(sha, rel)
+            if want is None or have is None:
+                unreadable += 1
+            elif want != have:
+                stale.append(f"pid={pid} release={sha[:7]} {rel}")
+    if unreadable:
+        return {"id": sid, "state": "unknown",
+                "sample": (f"pin={pin[:7]} stale-resident-code unreadable={unreadable} "
+                           f"checked={checked}; cannot tell"),
+                "pin": pin, "checked": checked, "unreadable": unreadable,
+                "stale": stale[:STALE_RESIDENT_LIMIT], "kind": "read"}
+    state = "drift" if stale else "verified"
+    return {"id": sid, "state": state,
+            "sample": (f"pin={pin[:7]} stale={len(stale)} checked={checked}"
+                       + (f" {'; '.join(stale[:STALE_RESIDENT_LIMIT])}" if stale else "")),
+            "pin": pin, "checked": checked, "stale_count": len(stale),
+            "stale": stale[:STALE_RESIDENT_LIMIT], "kind": "read"}
+
+
+def qdigest_ok(path: Path) -> bool:
+    """True when ``path`` is a readable regular file within the digest bound."""
+    try:
+        return path.is_file() and path.stat().st_size <= EVIDENCE_READ_CHUNK_BYTES * 64
+    except OSError:
+        return False
+
 
 def _runtime_pin_lag(home: Path, now: datetime | None = None) -> dict[str, object]:
     """Count the commits between the runtime pin and the checkout HEAD.
@@ -7607,6 +7711,7 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(coverage)
     report("stage:observed:release-retention:start")
     observed.append(_repo_release_retention(home))
+    observed.append(_runtime_stale_resident_code(home))
     report("stage:observed:release-retention:done")
     observed.append(_repo_git_index_lock(home))
     observed.append(_repo_push_freshness(home))
