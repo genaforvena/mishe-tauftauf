@@ -272,7 +272,10 @@ router consumes:
   files and the route table `engine/routes.json`: retry-after-ms extraction, JSON-lines
   event streams, routing ledger events, cooling-key splitting, and the model-id provider
   prefix (`opencode-go/x` ->
-  `opencode-go`) that the engine router uses to cool a provider. It also reads the last terminal assistant error from a
+  `opencode-go`) that the engine router uses to cool a provider. The `wake-waste`
+  decoder also preserves the optional `first_output_s` from outcome rows as-is; an
+  absent or null value decodes as `None`. Its current incident classes do not use
+  that latency field. It also reads the last terminal assistant error from a
   bounded tail of an OMP stream, so `wake-waste` can name a terminal provider failure
   on any OMP candidate: a missing OpenCode Go API key, a missing OpenCode Go
   subscription, or HTTP 429. When the tail cannot be read, the wake still counts as a
