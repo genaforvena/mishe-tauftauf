@@ -220,6 +220,8 @@ def in_flight(home: Path, now: float, red_age: float = RED_AGE_S) -> tuple[str, 
     if promote_is_live(record) is False:
         return None
     return PHASE_STAGE.get(str(record.get("phase")), "unknown"), str(record.get("sha") or "")
+
+
 def pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -238,10 +240,17 @@ def promote_is_live(promote: dict) -> bool | None:
     delivery-cadence): a record's pid if it has one, else its sha in the process table.
     A sibling plant's delivery unit is not this promotion: matching any running delivery
     unit would call a dead record live whenever another plant happens to be delivering.
+
+    Driven first by the record's own boot evidence: a record written before this boot
+    belongs to a process the reboot ended, so its RUNNING phase can never advance
+    (2026-12-14: 7579065b read "checking" for 3 h after the 12:09Z reboot).
     """
     pid = promote.get("pid")
     if isinstance(pid, int) and not isinstance(pid, bool):
         return pid_alive(pid)
+    created = promote.get("created_at")
+    if isinstance(created, (int, float)) and not isinstance(created, bool) and predates_boot(float(created)):
+        return False
     sha = str(promote.get("sha") or "")
     if not sha:
         return None
@@ -256,6 +265,25 @@ def promote_is_live(promote: dict) -> bool | None:
     # whose shell line contains both (2026-12-14 smoke).
     return any(line.split()[0].isdigit() and int(line.split()[0]) != os.getpid()
                for line in done.stdout.splitlines() if line.split())
+
+
+def predates_boot(created_at: float, now: float | None = None,
+                  uptime_path: Path = Path("/proc/uptime")) -> bool:
+    """True when ``created_at`` (wall clock) is older than this boot, so its process cannot live.
+
+    /proc/uptime's first field is the boot age in seconds. Untellable (missing or
+    malformed uptime) is False: only positive evidence of a reboot may call a record
+    dead, the same rule as untellable liveness. A clock step shifts the derived boot
+    instant, so this is one more reason a record is dead, never the only one.
+    """
+    try:
+        uptime = float(uptime_path.read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    if not 0 <= uptime <= 400 * 24 * 3600:
+        return False
+    clock = time.time() if now is None else now
+    return created_at < clock - uptime
 
 SIBLING_UNIT_GLOBS = ("moving-pin-delivery-*", "genome-deliver-*", "*-moving-pin-delivery-*")
 """Transient delivery units on the shared user manager; mirrors delivery-cadence's RUNNING_UNITS."""

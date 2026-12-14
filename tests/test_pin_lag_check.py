@@ -226,6 +226,27 @@ def test_an_untellable_promotion_still_trusts_the_age_bound(tmp_path, monkeypatc
     assert lag.in_flight(tmp_path, 1100.0) == ('activate', 'a' * 40)
 
 
+def test_a_record_from_before_this_boot_is_dead(tmp_path, monkeypatch):
+    # 2026-12-14: the 12:09Z reboot killed the 10:12Z promotion of 7579065b; its record
+    # stayed "checking" for 3 h. The record predates this boot, so no process can hold it.
+    uptime = tmp_path / 'uptime'
+    uptime.write_text('600.00 100.00\n')
+    rec = {'sha': 'a' * 40, 'phase': 'checking', 'created_at': 1_000.0}
+    assert lag.predates_boot(1_000.0, now=2_000.0, uptime_path=uptime) is True
+    assert lag.predates_boot(1_500.0, now=2_000.0, uptime_path=uptime) is False
+    monkeypatch.setattr(lag, 'predates_boot', lambda created: True)
+    assert lag.promote_is_live(rec) is False, 'a pre-boot record is dead before any process probe'
+
+
+def test_an_untellable_boot_age_never_invents_a_death(tmp_path):
+    # A missing or malformed uptime is not evidence of a reboot: the age bound still decides.
+    missing = tmp_path / 'no-uptime'
+    assert lag.predates_boot(1_000.0, now=2_000.0, uptime_path=missing) is False
+    bad = tmp_path / 'bad-uptime'
+    bad.write_text('not a number\n')
+    assert lag.predates_boot(1_000.0, now=2_000.0, uptime_path=bad) is False
+
+
 def test_a_plant_pinned_from_another_clone_measures_that_clone(tmp_path):
     # tgft: pin is a main-repo commit, site home sits in the finest-tunes clone.
     # Reading lag in home.parent only ever returned UNKNOWN ("pin is not a commit
