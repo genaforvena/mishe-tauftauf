@@ -297,22 +297,30 @@ also refreshes the cached line; a failed one keeps the older number.
   the line says it cannot tell yet. A probe older than 0.2.0 carries no host reading, so the line
   says UNKNOWN for CPU rather than zero. The line shows UNKNOWN when no probe row exists yet.
 - `DEVICE PING` shows each named household device's two ping shapes and loss, along with the age
-  of the newest reading in `network/devices.jsonl`. Each run sends five echoes back to back
+  of the newest reading in `network/devices.jsonl`. Four devices are named (iMac-Rozalia,
+  iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99, added 2026-12-14); the other Wi-Fi
+  clients (iPhone, WIN-Q6GL9FIR3QI, DZHAMALOVA-R-01, tv8cd9ff85f1ea) are not pinged — the first
+  two do not answer ICMP though associated, the last two are occasional guests — but the WI-FI
+  line still names all clients with signal and band. Each run sends five echoes back to back
   (the burst) and then forty more, one every quarter second
-  (the spaced pass, whose average is the latency the device actually lives on). The two are
-  printed apart and never averaged together, because on this LAN they disagree: measured on
-  2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from the same device
-  ran at a 0.9 ms median, since five echoes a second apart can land on one of the link's rare
-  multi-hundred-millisecond spikes. The parenthetical after the spaced average names that pass's own
-  maximum (`spaced out up to N ms`, from `steady_max_ms`; named `burst up to` before 2026-12-13, which
-  read as the burst's max). Both passes' loss counts: when the spaced pass's loss differs from
-  the burst's, the line names each (`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare
-  `0% loss` hid the spaced drops); an equal non-zero loss names both too (`20% loss burst, 20% loss
-  spaced out`), since a bare `N% loss` would let a reader attribute the drops to either pass. Only
-  the healthy equal 0%/0% stays as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
-  (`steady pass no reply`), never a fast average. The line shows UNKNOWN when a device did
-  not answer or its result is unreadable, and names the affected device. When the reading's
-  neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so the line says
+  (the spaced pass, whose average is the latency the device actually lives on), with the four
+  devices pinged in parallel under a 45 s deadline so one silent device cannot stretch the run.
+  The two are printed apart and never averaged together, because on this LAN they disagree:
+  measured on 2026-11-30, five back-to-back echoes averaged 172 ms while 200 spaced ones from
+  the same device ran at a 0.9 ms median, since five echoes a second apart can land on one of
+  the link's rare multi-hundred-millisecond spikes. Silent devices are printed first, then the
+  healthy heads, then the trends: with four heads the pane cut keeps leading clauses, so a
+  per-device trend must not push another device's reading off the line. Both passes' loss
+  counts: when the spaced pass's loss differs from the burst's, the line names each
+  (`0% loss burst, 7% loss spaced out` — live 2026-12-13, where a bare `0% loss` hid the spaced
+  drops); an equal non-zero loss names both too (`20% loss burst, 20% loss spaced out`), since a
+  bare `N% loss` would let a reader attribute the drops to either pass. Only the healthy equal
+  0%/0% stays as the bare `N% loss`. A spaced pass that did not answer is UNKNOWN on the line
+  (`steady pass no reply`), never a fast average.
+  The line shows UNKNOWN when a device did not answer or its result is unreadable, and names
+  the affected device.
+  When the reading's neighbour state is `FAILED` or `INCOMPLETE`, ARP itself got no answer, so
+  the line says
   `not answering the LAN (no ARP answer)`: the device is asleep or firewalled, not a fault on the
   router side. When the newest successful router read does not list that device as a client, it has
   left the Wi-Fi, and the line says `off the Wi-Fi (not listed by the router) and not answering the
