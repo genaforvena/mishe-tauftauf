@@ -86,6 +86,26 @@ def test_newest_discriminating_row_wins(tmp_path):
     code, line = check.evaluate(_site(tmp_path, rows), SOFT)
     assert code == 0 and "2026-12-13T08:31:00Z" in line
 
+def test_green_line_reports_era_totals_and_age(tmp_path):
+    code, line = check.evaluate(_site(tmp_path, [_select("novice", AFTER, 1800.0)]), SOFT)
+    assert code == 0 and "1 discriminating select(s) in era, 0 mismatched" in line
+    assert "ago" in line
+
+
+def test_older_mismatch_is_visible_behind_green_newest(tmp_path):
+    """Newest-row verdict stays GREEN, but the era mismatch count must not vanish."""
+    rows = [_select("novice", AFTER, 1500.0),
+            {"at": "2026-12-13T08:31:00Z", "event": "select", "role": "novice",
+             "key": KEY, "ceiling_s": 1800.0}]
+    code, line = check.evaluate(_site(tmp_path, rows), SOFT)
+    assert code == 0 and "2 discriminating select(s) in era, 1 mismatched" in line
+
+
+def test_age_label_units():
+    assert check._age_label(30 * 60) == "30 min ago"
+    assert check._age_label(7.1 * 3600) == "7.1h ago"
+    assert check._age_label(3 * 86400) == "3.0d ago"
+
 
 def test_missing_ledger_is_unknown(tmp_path):
     home = _site(tmp_path, [])

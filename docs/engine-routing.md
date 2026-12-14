@@ -76,7 +76,10 @@ stamp expires at the site horizon (plus the same grace). The `engine-select-ceil
 *discriminating* select in the current pin's era — one whose candidate cap sits below its limit,
 where the old raw-cap stamp and the delivered stamp disagree: GREEN when it carries the delivered
 stamp, RED when it carries the raw cap (the running code is not the pinned code), UNKNOWN until
-such a select occurs live. An era select whose candidate has since left `routes.json` cannot be
+such a select occurs live. The GREEN/RED line also carries the newest row's age and the era
+totals (`; N discriminating select(s) in era, M mismatched`, judged against current routes),
+so a stale sole row or an older wrong stamp is visible beside the newest-row verdict. An
+era select whose candidate has since left `routes.json` cannot be
 judged, so the UNKNOWN line counts it (`; N select(s) in the era name a candidate no longer in
 routes, unjudged`) instead of claiming the case never occurred; the verdict stays UNKNOWN either
 way. Measured 2026-12-13

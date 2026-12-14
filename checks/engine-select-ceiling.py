@@ -13,7 +13,10 @@ This check judges only rows written since the current pin's promotion was delive
 the running code can have produced), and only *discriminating* rows: a select whose chosen
 candidate's cap is below its limit, where the old and new formulas disagree. A correct newest
 discriminating stamp is GREEN; a wrong one is RED (the delivered code is not the code that
-ran, or ran old bytes). No discriminating row in the era yet is UNKNOWN — the case has not
+ran, or ran old bytes). The line also reports the newest row's age and the era totals
+(discriminating selects and mismatches) judged against current routes, so a stale sole
+row or an older wrong stamp is visible rather than hidden behind the newest verdict.
+No discriminating row in the era yet is UNKNOWN — the case has not
 occurred live, and that is not success; era selects whose candidate has since left
 ``routes.json`` cannot be judged, so the UNKNOWN line counts them as unjudged rather than
 letting the line say the case never occurred. Unreadable routes, ledger or pin is UNKNOWN, never GREEN.
@@ -25,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +40,15 @@ RELEASES_RELATIVE = Path("work/releases")
 
 def _num(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+def _age_label(seconds: float) -> str:
+    """Age at the size a reader judges: minutes, then hours, then days (as route-burn)."""
+    seconds = max(0.0, float(seconds))
+    if seconds < 90 * 60:
+        return f"{seconds / 60:.0f} min ago"
+    if seconds < 86400:
+        return f"{seconds / 3600:.1f}h ago"
+    return f"{seconds / 86400:.1f}d ago"
 
 
 def candidate_key(cand: dict) -> str:
@@ -120,6 +133,8 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         return UNKNOWN, f"engine-select-ceiling: ledger unreadable ({type(exc).__name__}: {exc}); UNKNOWN"
     newest = None
     unjudged = 0
+    era_total = 0
+    era_mismatch = 0
     for line in reversed(lines):
         try:
             row = json.loads(line)
@@ -137,8 +152,11 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
         want, old = expected_stamp(cand, float(horizon), soft_s), old_stamp(cand, float(horizon))
         if want == old:
             continue  # non-discriminating: both formulas stamp the same value
-        newest = (row, cand, want, old)
-        break
+        era_total += 1
+        if float(row["ceiling_s"]) != want:
+            era_mismatch += 1
+        if newest is None:
+            newest = (row, cand, want, old)
     stamp = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if newest is None:
         tail = (f"; {unjudged} select(s) in the era name a candidate no longer in routes, unjudged"
@@ -148,15 +166,18 @@ def evaluate(home: Path, soft_s: float) -> tuple[int, str]:
                          f"the live case has not occurred{tail}, UNKNOWN")
     row, cand, want, old = newest
     got = float(row["ceiling_s"])
-    where = f"{row.get('at')} role={row.get('role')} key={row.get('key')}"
+    at = _parse_at(row.get("at"))
+    age = f", {_age_label(time.time() - at)}" if at is not None else ""
+    era = f"; {era_total} discriminating select(s) in era, {era_mismatch} mismatched"
+    where = f"{row.get('at')} role={row.get('role')} key={row.get('key')}{age}"
     if got == want:
         return GREEN, (f"engine-select-ceiling: GREEN newest discriminating select {where} stamped "
                        f"{got:g}s as delivered ({cand.get('model')} cap {cand.get('hard_timeout_s')}s "
-                       f"under the {soft_s:g}s soft deadline; old formula would stamp {old:g}s)")
+                       f"under the {soft_s:g}s soft deadline; old formula would stamp {old:g}s){era})")
     return RED, (f"engine-select-ceiling: RED newest discriminating select {where} stamped {got:g}s, "
                  f"delivered formula stamps {want:g}s ({cand.get('model')} cap "
                  f"{cand.get('hard_timeout_s')}s under the {soft_s:g}s soft deadline); "
-                 f"the running code is not the pinned code")
+                 f"the running code is not the pinned code{era})")
 
 
 def main(argv=None) -> int:
