@@ -4165,3 +4165,47 @@ until a quiet host (pressure near zero, >8 GB free) makes a light trace safe.
 Next: keep reading the hourly artifact. What changes my mind: a fresh
 per-digest wait over 4 s on an open group, or role-view system time moving
 materially off its 0.35-0.42 s band at the same decision count.
+
+### 10.190 The `[record]` body prefilter cuts 24% of the verify pass's user CPU (2026-12-14)
+
+Standing question, priced from the retained callgrind profile instead of a
+new one (the wake began at memory pressure `some avg10` 30-41, so a trace or
+profile would have loaded the host; it fell to 0 only later). The profile
+(`/mnt/mishe-scratch/rust-plan-verify-20261213/callgrind.warm.out`, the
+pre-`6b27a01a5` binary, 8.44 G Ir) plus 10.167's post-change profile agree
+that the line scan is the largest single cost of a verified read. Most of
+that scan is spent on bodies that can never match: `Pass::entry` scans every
+line of every body for a line that `lstrip`s to `[record]`.
+
+A line can match only if the body contains the literal bytes `[record]`
+somewhere, so one substring scan is a sound prefilter (necessary, not
+sufficient). Measured on a 30 MB real-body sample (61,161 entries from the
+same snapshot, 39,132 with a reference), a throwaway bench linked against the
+crate timed the exact entry scan at 23.4-24.1 ms per round against
+13.8-14.0 ms for scan-after-prefilter: ~40% of the line-scan time, with
+identical reference counts on every body. An exact `find`-based scan
+(jump to each `[record]`, recover its line) was slower than the plain
+prefilter (15.0-15.6 ms), so the one-line prefilter is the cut.
+
+End-to-end on the 10.161 exact-input snapshot (`input.frames`, 312,955
+entries; 46 contract tests in `test_mishe_records_verify.py`,
+`test_records_kind_index.py`, `test_feed_records.py` pass on the patched
+binary), interleaved 6 pairs, warm store:
+
+- output byte-identical in all 12 runs (one sha256 `30e95e01...`, the 10.161
+  golden), so the view and every `V`/`N`/`S` decision are unchanged;
+- OLD user 0.57-0.73 s (median 0.60), NEW 0.43-0.47 s (median 0.46): ~24%
+  less user CPU; sys unchanged (0.37-0.43 against 0.35-0.42), as expected
+  from a CPU-only cut that leaves the per-reference stat alone;
+- wall 0.95-1.77 s against 0.83-1.09 s, medians 1.07 against 0.87 s (the
+  host CPU PSI was ~19 during the pairs, so wall is noisier than user).
+
+A new Rust unit test (`body_prefilter_agrees_with_the_line_scan`) pins the
+implication on boundary-shaped bodies: no reference exists in a body without
+the prefix. The prefilter is not sufficient on its own (`x[record]` contains
+it and still scans to zero), which is why the test asserts the direction
+that keeps decisions identical rather than equality.
+
+Next seam: the remaining line-scan cost on bodies that do carry a reference
+(the `Lines` boundary loop to the first reference line). What would reopen
+this: a body set where the prefix appears frequently off a line start.
