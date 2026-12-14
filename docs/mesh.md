@@ -143,8 +143,8 @@ A RED reason is a bounded text summary; a check that groups several failures can
 show more than one cause in that summary. The dossier also shows the check's own
 raw output from `signals/NAME.detail`, but only when that file was written for the
 reading being shown: a leftover detail file from an earlier run (for example from
-a duty since renamed or removed) is reported as absent, not quoted as the current
-cause.
+a duty since renamed or removed, or one older than the producer's latest run) is
+reported as absent, not quoted as the current cause.
 
 Every reading that changed a signal is appended to `SITE_HOME/signals/edges.jsonl`, one JSON
 object per line (time, name, state, value or reason). `mishe signal show NAME` prints only the
