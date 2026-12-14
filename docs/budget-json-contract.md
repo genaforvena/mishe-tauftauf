@@ -388,7 +388,9 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   not read it.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
-  a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest
+  a STALE record when they disagree, and a pointer whose target is gone shown DANGLING —
+  `realpath` still names the deleted release's sha, so agreement alone would read as running),
+  yields in 24 h / 6 h / 1 h with the age of the newest
   one (counted from the `wake-<role>-<ns>.yield.json` names in the site's `wakes/`, so no
   file is opened; a plant with no yield in the window shows the age of its last one ever),
   and the failed user units charged to it by unit prefix from one
@@ -404,9 +406,8 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   registered plant (read-only: wake file names, one `systemctl --user` failed-units
   read, one `systemctl show` of each plant's own `<prefix>-dual-probe.service`,
   the pin pointer/record pair, and `operator/dual-probe.jsonl` in the site home)
-  and exits 2 —
   RED on the signal — when a plant has any failed unit, no yield in 24 h, a
-  stale pin record, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
+  stale pin record or a dangling pin target, or a dead root-fs probe, and 3 (UNKNOWN) when no plant is
   bound. A probe is dead when its own unit is not installed, is inactive
   (including skipped by its containment condition and never restarted), or is
   active but its newest sample is unreadable or older than 300 s; a failed

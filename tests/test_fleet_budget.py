@@ -550,6 +550,18 @@ def test_fleet_findings_stale_pin_record_is_named(tmp_path):
     assert any("pin record stale" in f for f in findings), findings
 
 
+def test_fleet_findings_dangling_pin_is_named_over_a_matching_record(tmp_path):
+    # realpath names the deleted release's sha, so pointer and record agree while the
+    # plant runs nothing: the missing target is the finding, not agreement.
+    now = NOW
+    home = _fleet_home(tmp_path, "p", yields=[now - 60])
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "cccccccccccc2222"}))
+    (home / "runtime" / "current").symlink_to(tmp_path / "gone" / "cccccccccccc2222")
+    findings = fleet_budget.fleet_findings(now, plants={"p": str(home)}, runner=_fake_systemctl(""))
+    assert any("pin target missing (pointer ccccccccc)" in f for f in findings), findings
+
 def test_fleet_findings_name_a_probe_skipped_by_its_condition(tmp_path):
     # 2026-12-14: rtail's and nginx2root's probes were dead since 2026-12-13, skipped by the
     # containment condition, so no root-fs sample was written while the fleet legs stayed calm.

@@ -514,19 +514,23 @@ def _failed_text(label: str, units: list[str]) -> str:
 
 
 def _pin_problem(home) -> str | None:
-    """A finding when the pin record and the pointer disagree; None when they agree or neither reads.
+    """A finding when the pin pointer is dangling or the pin record disagrees with it.
 
     Mirrors tools/fleet_view.pin_rows: ``runtime/current`` is the authority and
     ``health/runtime-release.json`` its mirror, so a disagreement is shown, never silently
     resolved. A plant with neither readable is UNKNOWN in the view but is not, by itself, a
     fleet RED here: pin absence is a per-plant fact the view already names, and the no-yield
-    and failed-unit legs below catch a plant that is actually stalled.
+    and failed-unit legs below catch a plant that is actually stalled. A symlink whose
+    target is gone is different: ``realpath`` still names the sha, so record and pointer
+    agree while the plant runs nothing — that is a finding, not agreement.
     """
     home = Path(home)
     record = read_json(home / "health" / "runtime-release.json")
     sha = record.get("sha") if isinstance(record, dict) and isinstance(record.get("sha"), str) else ""
     link = home / "runtime" / "current"
     pointed = Path(os.path.realpath(link)).name if link.is_symlink() else ""
+    if link.is_symlink() and not link.exists():
+        return f"pin target missing (pointer {pointed[:9]})"
     if sha and pointed and sha != pointed:
         return f"pin record stale (pointer {pointed[:9]}, record {sha[:9]})"
     return None

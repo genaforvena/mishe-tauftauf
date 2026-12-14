@@ -297,7 +297,8 @@ def pin_rows(home: Path) -> str:
 
     ``runtime/current`` is the pin; ``health/runtime-release.json`` is its mirror written
     on every pointer move. Disagreement between them is shown, not resolved here (the
-    pointer is the authority), so a stale record is visible instead of silent.
+    pointer is the authority), so a stale record is visible instead of silent. A symlink
+    whose target is gone is DANGLING: ``realpath`` still names a sha, but nothing runs.
     """
     record = read_json(Path(home) / "health" / "runtime-release.json") or {}
     sha = record.get("sha") if isinstance(record.get("sha"), str) else ""
@@ -305,6 +306,8 @@ def pin_rows(home: Path) -> str:
     pointed = Path(os.path.realpath(link)).name if os.path.islink(link) else ""
     if not sha and not pointed:
         return "  pin: UNKNOWN (runtime/current and runtime-release.json unreadable)"
+    if os.path.islink(link) and not link.exists():
+        return f"  pin: {pointed[:9]} (target missing: DANGLING)"
     if sha and pointed and sha != pointed:
         return f"  pin: {pointed[:9]} (record says {sha[:9]}: STALE record)"
     return f"  pin: {(pointed or sha)[:9]}"

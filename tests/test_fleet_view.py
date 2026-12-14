@@ -206,7 +206,9 @@ def test_pin_names_the_pointer_and_flags_a_stale_record(tmp_path):
     home = _site(tmp_path, "mishe")
     (home / "health").mkdir()
     (home / "runtime").mkdir()
-    (home / "runtime" / "current").symlink_to(tmp_path / "releases" / "abc123")
+    target = tmp_path / "releases" / "abc123"
+    target.mkdir(parents=True)
+    (home / "runtime" / "current").symlink_to(target)
     (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "abc123def"}))
     assert view.pin_rows(home) == "  pin: abc123 (record says abc123def: STALE record)"
     (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "old999"}))
@@ -214,6 +216,16 @@ def test_pin_names_the_pointer_and_flags_a_stale_record(tmp_path):
     (home / "runtime" / "current").unlink()
     (home / "health" / "runtime-release.json").unlink()
     assert view.pin_rows(home).startswith("  pin: UNKNOWN")
+
+
+def test_pin_target_missing_is_dangling_not_running(tmp_path):
+    # realpath still names the sha of a deleted release; nothing runs from it.
+    home = _site(tmp_path, "mishe")
+    (home / "health").mkdir()
+    (home / "runtime").mkdir()
+    (home / "runtime" / "current").symlink_to(tmp_path / "releases" / "gone12345")
+    (home / "health" / "runtime-release.json").write_text(json.dumps({"sha": "gone12345"}))
+    assert view.pin_rows(home) == "  pin: gone12345 (target missing: DANGLING)"
 
 
 def test_a_failing_plant_is_shown_before_a_calm_one(monkeypatch, tmp_path, capsys):
