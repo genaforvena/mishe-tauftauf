@@ -5678,12 +5678,16 @@ def test_docs_treadmill_rollup_positive_and_clean(monkeypatch, tmp_path):
 
     The pure fold is covered above; this covers the part it cannot: the
     rollup must turn a >=5 docs-only leading run with zero change into
-    ``watch-docs-treadmill`` and leave a role with an implementation commit
-    in the run ``clean``. Without it, a wiring defect could emit a
-    ``verified`` rollup that routes nothing while the fold tests still pass.
+    ``watch-docs-treadmill`` for a non-docs role, leave a role with an
+    implementation commit in the run ``clean``, and leave the chartered
+    ``docs`` role ``clean`` despite its own docs-only run (its correct
+    shape), while its stagnation count stays visible. Without it, a
+    wiring defect could emit a ``verified`` rollup that routes nothing
+    while the fold tests still pass.
     """
     _seat_roles(tmp_path, *_TREADMILL_ROSTER)
-    commits = {"docs": [_docs_refresh_commit() for _ in range(6)],
+    commits = {"senses": [_docs_refresh_commit() for _ in range(6)],
+               "docs": [_docs_refresh_commit() for _ in range(6)],
                "health": [_impl_commit()]}
 
     class Head:
@@ -5697,8 +5701,11 @@ def test_docs_treadmill_rollup_positive_and_clean(monkeypatch, tmp_path):
     assert result["id"] == "sense.mind.docs-treadmill"
     assert result["state"] == "verified"
     assert result["verdict"] == "watch-docs-treadmill"
-    assert result["roles"]["docs"]["verdict"] == "watch-docs-treadmill"
+    assert result["roles"]["senses"]["verdict"] == "watch-docs-treadmill"
+    assert result["roles"]["senses"]["stagnation"] == 6
+    assert result["roles"]["docs"]["verdict"] == "clean"
     assert result["roles"]["docs"]["stagnation"] == 6
+    assert "docs(stag=6,change=0)" in result["sample"]
     assert result["roles"]["health"]["verdict"] == "clean"
     assert result["validity"]["min_wakes"] == 5
 

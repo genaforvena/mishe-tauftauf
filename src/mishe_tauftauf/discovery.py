@@ -1132,7 +1132,11 @@ def _mind_docs_treadmill(home: Path) -> dict:
     with no implementation movement, the pattern the 2026-10-15
     operator audit demonstrated as ``sense.mind.treadmill``'s blind
     spot. Any frontier-touching commit in the run, or a run under five,
-    reads ``clean``. No commits, or a checkout git cannot read, stays
+    reads ``clean``. The ``docs`` role itself is exempt from the
+    verdict: docs-only commits are its chartered work (fixing a
+    passage a code commit made stale), so its leading docs-only run
+    reads ``clean`` while its stagnation/change counts stay in the
+    sample. No commits, or a checkout git cannot read, stays
     UNKNOWN: absence of evidence is not a clean bill.
 
     Coverage note: this detector ADDS the docs-book lane beside the
@@ -1172,12 +1176,22 @@ def _mind_docs_treadmill(home: Path) -> dict:
                            "detail": "no commits in window"}
             continue
         fold = _docs_treadmill_fold(commits)
-        verdict = ("watch-docs-treadmill" if fold["stagnation"] >= TREADMILL_MIN_WAKES
-                   and fold["change"] == 0 else "clean")
+        # The docs role's chartered work is docs-only commits (fixing or
+        # deleting a stale passage after a code commit); a leading
+        # docs-only run is its correct shape, not evidence of a
+        # non-frontier turn. Keep the counts in the sample, but never
+        # let the chartered role fire this verdict. Other roles'
+        # docs-only runs still read ``watch-docs-treadmill``.
+        if role == "docs":
+            verdict = "clean"
+            detail = "chartered docs-only work (docs role exempt from Rule TD verdict)"
+        else:
+            verdict = ("watch-docs-treadmill" if fold["stagnation"] >= TREADMILL_MIN_WAKES
+                       and fold["change"] == 0 else "clean")
+            detail = f"leading docs-only run over {len(commits)} commits"
         if verdict == "watch-docs-treadmill":
             worst = "watch-docs-treadmill"
-        pairs[role] = {**fold, "verdict": verdict,
-                       "detail": f"leading docs-only run over {len(commits)} commits"}
+        pairs[role] = {**fold, "verdict": verdict, "detail": detail}
     sample = "docs-treadmill=" + worst + " " + " ".join(
         f"{role}(stag={pairs[role]['stagnation']},change={pairs[role]['change']})"
         for role in sorted(pairs))
