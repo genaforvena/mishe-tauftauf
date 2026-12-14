@@ -69,8 +69,10 @@ Code: `src/mishe_tauftauf/commit_risk.py` (decision), with path rules in `src/mi
 Criteria: `routine`, `delivery-path`, `dispatch-path`, `ordinary`, plus the escape option.
 
 - `routine`, `delivery-path` and `dispatch-path` come from System 0 path rules.
-- `ordinary` (product code with no dispatch, delivery or locking effect) is mostly a model label: a path rule cannot tell ordinary product code from
-  the rest, so the model picks it for the residual.
+- `ordinary` (product code with no dispatch, delivery or locking effect) is decided by exact-file path rules where the ledger supports them
+  (`wall_patch.py`, `discovery.py`, `tools/network_boundary.py` and similar read-only or review code; 2026-12-14 replay: 107 residual rows settled,
+  0 System 0 flips, 73 of 80 model offers on those rows matched the rule). A path with no rule still goes to the model, and a path rule cannot tell
+  ordinary product code from the rest in general, so the model keeps the residual.
 - Mixed path sets with two different non-routine rules, or any unmatched path, stay residual.
 
 Adding a path rule is a replay decision, not a reflex. A path becomes a rule
