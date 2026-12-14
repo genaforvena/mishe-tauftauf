@@ -201,7 +201,10 @@ boot-guard hold survive both and resume only through `hold off`.
   - The promotion path mints no `delivery_verified` flag; the legacy wall-patch `verify` still writes one ([Wall coordination](wall-coordination.md)).
 - **Pin-delivery check:** `checks/pin-delivery.py` (duty `pin-delivery`) reads the newest orderable promotion by `created_at`
   and the live pointer. Records with a declared non-promotion `kind` are skipped; malformed or unorderable promotion records
-  keep the reading UNKNOWN.
+    keep the reading UNKNOWN. When the newest record is a superseded orphan but the pin names a
+  delivered record, that delivered record is judged instead (concurrent promotions created seconds
+  apart can leave a waiting retry newest); an orphan with no delivered record naming the pin stays
+  UNKNOWN.
   - GREEN when `runtime/current` has its runtime package and either names the delivered release, or a promotion is still running and younger than
     `--stuck-min`. While a promotion runs, the previous release or the candidate may be the live one, so a mismatch is not a fault.
   - RED when the current release has no runtime package, or no `__main__.py` entry point that calls something under the `__main__` guard. A bare

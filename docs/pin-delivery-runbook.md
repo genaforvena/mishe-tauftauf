@@ -246,7 +246,11 @@ records on that date, 27 non-terminal ones were older than the newest
 orphan matters exactly when it is that promotion. A record declaring a
 non-promotion `kind` is skipped; malformed or unorderable promotion evidence
 still makes the reading UNKNOWN (exit 3). The check reports UNKNOWN when a
-running record's pin is neither its candidate nor its `previous` release. It also
+running record's pin is neither its candidate nor its `previous` release — unless the pin names a
+delivered record, in which case that delivered record is judged instead: concurrent promotions
+created seconds apart can leave a still-waiting retry newest by `created_at` over the promotion
+that actually delivered and moved the pin (2026-12-14 `ca31eafa`/`a96c771c`), and an orphan with
+no delivered record naming the pin stays UNKNOWN. It also
 reports UNKNOWN when phase is `activating`, the pin names the candidate, but `activated` is not
 true: `point()` moves the pin before the record can save that flag, so a process
 death in this gap leaves the record unable to confirm the move. Both cases keep

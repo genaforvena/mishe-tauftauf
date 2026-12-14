@@ -718,8 +718,10 @@ also refreshes the cached line; a failed one keeps the older number.
   03:52Z. The shortening keeps the label and the first value with its unit
   (`DNS lookup 59 ms`), then the head's own remainder at a clause or word
   boundary, then whole clauses with the ones carrying a number first; a repeated
-  clause is dropped rather than printed twice, and a short age clause
-  (`; read 3 min ago`, `; sample 135 s old`) is kept last, so a shortened reading
+  clause is dropped rather than printed twice, and the age is kept last even
+  when its clause is long — a long age clause (`; measured 6 h ago (5 MB download)`,
+  or a nested one such as `(since router boot; read 112 s ago)`) is trimmed to
+  the age phrase itself rather than dropped whole (`; read 3 min ago`, `; sample 135 s old`), so a shortened reading
   neither looks complete nor looks current. A plain clause cut had kept the
   leftmost text and dropped the value: on 2026-12-13 05:52Z `SPEED  DOWN …` showed no
   Mbps and `DNS lookup` only its sparkline; on 06:26Z the radio row printed the

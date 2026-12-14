@@ -21,7 +21,9 @@ awaited tools or job, last job states), a first-output cut records the state at 
 stream bytes written, whether tools were awaiting), and a clean finish records `none`, so a cut never reads as a finish.
 A live wait (a tool child or a backgrounded job) defers the idle cut only 600 seconds past the soft deadline;
 after that the run is cut as `tool_wait_grace`, so a wait that was still running is not recorded as a
-silent provider. An `omp` run is also cut as `first_output` after 120 seconds without a first provider event.
+silent provider. An `omp` or `codex` run is also cut as `first_output` after 120 seconds without a
+first provider event; for codex only an `item.*` event counts, since
+`thread.started`/`turn.started` are written before the provider answers.
 
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
