@@ -605,3 +605,22 @@ def test_default_answer_does_not_damp_a_red_after_a_recovery(tmp_path):
     dispositions.set_disposition(tmp_path, "gate", "known", "operator", "one incident", ttl=3600, now=250.0)
     store.observe(tmp_path, "gate", "RED", now=5000.0, source="t")
     assert owed.check(tmp_path, "operator", now=5000.0).reasons == ["signal:gate"]
+
+
+def test_a_state_wake_unknown_between_reds_stays_damped(tmp_path):
+    """A producer tick with no sample stores UNKNOWN as value=None; it must not break the damping.
+
+    The real sequence on large-load-gate (2026-12-14): RED owed, then the check could not decide
+    (UNKNOWN, value None), then the same RED again. Comparing raw values made None differ from
+    'RED', so each repeat owed a wake; the verdict word is what damps, and an UNKNOWN reading
+    carries its word in the state and reason, not the value.
+    """
+    store.register(tmp_path, "gate", max_age=10000, subscribers=["operator"], reoffer=3600, wake_on="state")
+    store.observe(tmp_path, "gate", "RED: IO PSI 21", now=100.0, source="t")
+    owed.advance(tmp_path, "operator", owed.check(tmp_path, "operator", now=100.0), now=100.0)
+    store.observe_unknown(tmp_path, "gate", now=200.0, reason="host-load-interval UNKNOWN: no sample", source="t")
+    snap = owed.check(tmp_path, "operator", now=200.0)
+    assert snap.reasons == [] and snap.damped == ["gate"]     # one unresolved condition, not two wakes
+    store.observe(tmp_path, "gate", "RED: IO PSI 19", now=300.0, source="t")
+    snap = owed.check(tmp_path, "operator", now=300.0)
+    assert snap.reasons == [] and snap.damped == ["gate"]

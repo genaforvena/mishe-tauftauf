@@ -89,11 +89,21 @@ def tape_cursor(home, role: str) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _verdict(sig) -> str:
+    """The verdict word of a reading: its value's word, or for an UNKNOWN the state itself.
+
+    An UNKNOWN reading stores no value (``signal_store.observe_unknown``), and its word lives in
+    the reason (``host-load-interval UNKNOWN: ...``). Without this, a state-wake signal that could
+    not decide between two REDs compared None against 'RED' and owed a second wake for one fault.
+    """
+    return verdict_text.verdict_word(sig.value) or (sig.state if sig.state != signal_store.OK else "")
+
+
 def _actionable(sig) -> bool:
     """A ``wake_on=state`` reading owes a wake when it is not OK, or when its verdict word is RED/UNKNOWN."""
-    if sig.state != "OK":
+    if sig.state != signal_store.OK:
         return True
-    return verdict_text.verdict_word(sig.value) in ("RED", "UNKNOWN")
+    return _verdict(sig) in ("RED", "UNKNOWN")
 
 
 def _verdict_covered(home, name, reading, last, *, now: float) -> bool:
@@ -106,11 +116,31 @@ def _verdict_covered(home, name, reading, last, *, now: float) -> bool:
     """
     if last is None:
         return False
-    word = verdict_text.verdict_word(reading.value)
+    word = _verdict(reading)
     if not word or word != verdict_text.verdict_word(last[1]):
         return False
     record = dispositions.active(home, name, now=now)
     return bool(record and record.get("kind") == "known" and record.get("coverage") == "verdict")
+
+
+def _same_state_fault(reading, last_value) -> bool:
+    """Whether this state-wake reading repeats the fault the last owed edge named.
+
+    The verdict word is compared, not the raw value: an UNKNOWN stores no value
+    (``signal_store.observe_unknown``), so a None-vs-'RED' comparison made every check that
+    could not decide look like a new fault. An UNKNOWN with no value is the same unresolved
+    condition as the RED it interrupted, in either order; an explicit word in a value
+    ('UNKNOWN: RED') stays distinct.
+    """
+    word = _verdict(reading)
+    last_word = verdict_text.verdict_word(last_value)
+    if word == last_word:
+        return True
+    if reading.value is None and word == "UNKNOWN":
+        return last_word in ("RED", "UNKNOWN")
+    if last_value is None and last_word == "UNKNOWN":
+        return word in ("RED", "UNKNOWN")
+    return False
 
 
 def _budget_gate(home, now: float, role: str) -> tuple[bool, str]:
@@ -192,7 +222,7 @@ def check(home, role: str, *, now: float) -> Snapshot:
                     # time (large-load-gate, 2026-12-12: 11 flips in 6 h), and each was a wake with nothing to do.
                     last = cursor.get("owed_at", {}).get(name)
                     reoffer = entry.get("reoffer")
-                    same_fault = (last[1] == reading.value if state_wake
+                    same_fault = (_same_state_fault(reading, last[1]) if state_wake
                                   else last[1:] == [reading.value, reading.reason]) if last is not None else False
                     inside_reoffer = (last is not None and bool(reoffer)
                                       and now - last[0] < float(reoffer))
