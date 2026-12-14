@@ -24,6 +24,12 @@ Terms used below:
 - **Wake**: one run of a mind on its engine, from its start to its yield. See [how a mind chooses](how-a-mind-chooses.md).
 - **Yield**: the last step of a wake, which records its result (`changed`, `verified` or `blocked`).
 - **Changed rate**: the share of yielded wakes whose result is `changed`.
+- **Settled**: decided and recorded, so it counts in a rate. A *settled wake* ended with a recorded yield
+  result (`changed`, `verified` or `blocked`); an unsettled end (missing, failed or unknown) never counts
+  as done work. For a commit-risk row, settled likewise means a rule or the model answered it, or a mind
+  recorded its final label on an escalation.
+- **Plate**: a role's open work, as kept on its wall (its intentions and blockers). An empty plate means
+  nothing is owed, so repeats of the same dossier yield `verified`.
 - **Receipt**: what a wake left behind, an attributed commit or a registered artifact.
 - **Proposed label**: the model's offered answer on an escalation row, kept as evidence but never used to decide the commit. **Final label**: the
   label a mind records on that same row once it settles the escalation; the pairing is what a later threshold calibration can use.
