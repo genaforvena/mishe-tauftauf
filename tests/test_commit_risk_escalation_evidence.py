@@ -85,6 +85,18 @@ def test_paired_detail_reports_the_constant_answer_baseline(tmp_path):
     assert "2 agree with the offer, 1 disagree" in detail
     assert "a constant 'ordinary' would agree 2 (0.67)" in detail
 
+
+def test_newest_names_the_last_offer_and_the_last_pairing_separately(tmp_path):
+    # The wall decides whether the paired sample moved by comparing "newest paired":
+    # an unpaired offer is newer here, so "newest" alone would read as a changed sample.
+    rows = [_escalation(at=SINCE + 10, final_label="dispatch-path"),
+            _escalation(at=SINCE + 20)]
+    code, detail = check.evaluate(_home(tmp_path, *rows))
+    assert code == 0
+    assert f"newest {SINCE + 20:.3f}; newest paired {SINCE + 10:.3f}" in detail
+    code, detail = check.evaluate(_home(tmp_path, _escalation(at=SINCE + 20)))
+    assert code == 0 and detail.endswith(f"newest {SINCE + 20:.3f}")
+
 def test_paired_detail_reports_agreement_per_offer(tmp_path):
     # Raw agreement hides which offer minds accept: 'ordinary' is kept twice and
     # 'routine' overridden once, and the line must show both, not just 2 of 3.

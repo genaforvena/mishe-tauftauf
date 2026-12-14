@@ -245,7 +245,11 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
         else:
             text_sides["new" if at >= CRITERIA_CHANGE else "old"][2] += 1
 
+    # "newest" is the last offer, not the last pairing: the wall reads it to decide
+    # whether the paired sample has moved since its last measurement, so it must
+    # move on every new row. The newest paired row is named separately.
     newest = max(at for _, at in selected)
+    newest_paired = max((at for row, at in selected if row.get("final_label") is not None), default=None)
     detail = (f"{len(selected)} post-cutoff escalation row(s) keep label: null with proposed_label "
               f"and probabilities; {calibrated} paired with a mind's final label")
     if calibrated:
@@ -317,7 +321,8 @@ def evaluate(home: Path, since: float = SINCE) -> tuple[int, str]:
                        f"{high_hit} of {high_n} at or above (one-sided p={band_p:.3f})")
             if prob_disagreements:
                 detail += f"; disagree at chosen probability {', '.join(f'{p:.2f}' for p in sorted(prob_disagreements))}"
-    return OK, f"{detail}; newest {newest:.3f}"
+    return OK, (f"{detail}; newest {newest:.3f}"
+                f"{'' if newest_paired is None else f'; newest paired {newest_paired:.3f}'}")
 
 
 def main(argv: list[str] | None = None) -> int:
