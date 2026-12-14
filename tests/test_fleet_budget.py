@@ -1,5 +1,6 @@
 """The shared budget view reaches listed siblings, fails closed, and writes nothing else."""
 import json
+import os
 import sqlite3
 
 import pytest
@@ -357,3 +358,54 @@ def test_release_isolation_judges_only_the_listed_plant(tmp_path):
     config = {"plants": ["sib", "other"]}
     found = fleet_budget.release_isolation_problems(main, registry, config)
     assert set(found) == {"other"} and "starts our mishe-* units" in found["other"]
+
+
+def _wake_stream(home, stamp, turns):
+    """Write one wake stream with ``turns`` assistant usage records at ``stamp``."""
+    wakes = home / "wakes"
+    wakes.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for n in range(turns):
+        lines.append(json.dumps({"type": "message_end", "message": {
+            "role": "assistant", "provider": "opencode-go", "model": "m", "responseId": f"r{n}",
+            "completedAt": stamp * 1000, "usage": {"input": 10, "output": 5, "cacheRead": 100,
+                                                   "cacheWrite": 0, "cost": {"total": 0}}}}
+        ))
+    stream = wakes / f"wake-role-{int(stamp * 1e9)}.prompt.out.jsonl"
+    stream.write_text("\n".join(lines) + "\n")
+    os.utime(stream, (stamp, stamp))
+
+
+def test_wake_usage_names_the_plant_that_burned_from_the_wake_streams(tmp_path):
+    # stats.db stops advancing (--no-session), so the wake streams are the only per-wake
+    # usage left: each message_end's input+output+cache counters are summed per plant.
+    units = tmp_path / "units"
+    units.mkdir()
+    busy, quiet = tmp_path / "busy" / ".mishe-tauftauf", tmp_path / "quiet" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "busy": {"home": str(busy)}, "quiet": {"home": str(quiet)}}}))
+    now = 1_800_000_000.0
+    _wake_stream(busy, now - 60, turns=2)
+    _wake_stream(quiet, now - 60, turns=0)
+    usage = fleet_budget.wake_usage(now, hours=1, unit_dir=units)
+    assert usage["by_plant"]["busy"] == {"tokens": 2 * 115, "wakes": 1}
+    assert usage["by_plant"]["quiet"] == {"tokens": 0, "wakes": 1}
+
+
+def test_wake_usage_ignores_streams_outside_the_window(tmp_path):
+    units = tmp_path / "units"
+    units.mkdir()
+    home = tmp_path / "a" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"a": {"home": str(home)}}}))
+    now = 1_800_000_000.0
+    _wake_stream(home, now - 3 * 3600, turns=1)
+    assert fleet_budget.wake_usage(now, hours=1, unit_dir=units)["by_plant"]["a"] == {"tokens": 0, "wakes": 0}
+
+
+def test_wake_usage_unreadable_site_is_an_error_not_idle(tmp_path):
+    units = tmp_path / "units"
+    units.mkdir()
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {"gone": {"home": str(tmp_path / "gone")}}}))
+    usage = fleet_budget.wake_usage(1_800_000_000.0, unit_dir=units)
+    assert "error" in usage["by_plant"]["gone"]
+    assert usage["by_plant"]["gone"]["tokens"] == 0

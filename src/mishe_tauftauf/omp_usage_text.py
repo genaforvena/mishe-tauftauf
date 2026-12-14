@@ -162,3 +162,16 @@ def decode_line(line):
     except ValueError as error:
         raise Uncountable(f"usage line is not JSON: {error}") from error
     return usage_record(event)
+
+
+#: The suffix an OMP wake's engine stream carries: ``wake-<key>.prompt.out.jsonl``.
+STREAM_SUFFIX = ".prompt.out.jsonl"
+
+
+def is_stream_name(name: str) -> bool:
+    """True when ``name`` is an OMP wake engine stream, not a wake's other record.
+
+    The suffix test lives here so a caller scanning ``wakes/`` names streams without
+    parsing a name outside a named boundary (tools/check_parsing.py).
+    """
+    return name.endswith(STREAM_SUFFIX)

@@ -266,3 +266,26 @@ def test_every_urgent_sibling_that_fits_is_shown(monkeypatch, tmp_path, capsys):
         assert any(l.startswith(f"{n} ") for l in lines), lines
     assert "  failed units unassigned to any plant: 2" in lines, lines
     assert len(lines) <= view.MAX_ROWS, lines
+
+
+def test_wake_usage_row_names_the_plants_that_burned():
+    now = 1_800_000_060
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "mishe": {"tokens": 83304546, "wakes": 33}, "gk": {"tokens": 1200, "wakes": 6},
+        "tgft": {"tokens": 0, "wakes": 3}}}
+    assert view.wake_usage_row(wake, now) == "  wake usage 1h: mishe 83,304,546 tok; gk 1,200 tok"
+
+
+def test_wake_usage_row_is_absent_without_the_record():
+    # Older plant-usage files and pinned siblings carry no wake_usage: say nothing, not UNKNOWN.
+    assert view.wake_usage_row(None, 1_800_000_060) == ""
+
+
+def test_wake_usage_row_stale_or_unreadable_is_unknown_not_zero():
+    now = 1_800_000_060
+    assert view.wake_usage_row({"observed_at": now - 7200, "by_plant": {}}, now) == \
+        "  wake usage: UNKNOWN (wake-stream scan stale or unobserved)"
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "mishe": {"tokens": 0, "wakes": 0}, "gone": {"tokens": 0, "wakes": 0, "error": "FileNotFoundError: nope"}}}
+    row = view.wake_usage_row(wake, now)
+    assert row.startswith("  wake usage 1h: gone UNKNOWN (FileNotFoundError")

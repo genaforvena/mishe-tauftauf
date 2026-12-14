@@ -373,7 +373,13 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   are not idle plants`; no row at all is `stats_writer_error`, rendered as `stats writer
   UNKNOWN`. Token use is therefore UNKNOWN in this database from the cutover to
   `--no-session`; the wake streams' own `usage` records are summed per wake by
-  `tools/wake_cost_rows.py`, which neither the fleet usage line nor the budget view reads.
+  `tools/wake_cost_rows.py` (per wake and model) and at fleet scale by
+  `fleet_budget.wake_usage`: `engine/plant-usage.json` carries it under `wake_usage` and
+  the view prints it as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
+  naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
+  `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
+  named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. The budget view itself does
+  not read it.
 - **Fleet signal rows**: each plant block in `tools/fleet_view.py` also carries the
   release it runs (`pin`, from `runtime/current` with `health/runtime-release.json` shown as
   a STALE record when they disagree), yields in 24 h / 6 h / 1 h with the age of the newest

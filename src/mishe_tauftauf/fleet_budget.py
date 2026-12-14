@@ -22,11 +22,12 @@ registry; nothing else in a sibling is touched.
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
-from . import (budget_producer, cross_plant, engine_router, plant_lock, signal_store,
-               stats_boundary, token_usage, units, verdict_text)
+from . import (budget_producer, cross_plant, engine_router, omp_usage_text, plant_lock,
+               signal_store, stats_boundary, token_usage, units, verdict_text)
 from .state_files import read_json, write_json
 
 SOURCE = "fleet-budget"
@@ -103,6 +104,64 @@ USAGE_WINDOW = "24h"
 # while the plant kept waking, and the per-plant 24 h window read zero as if every plant
 # were idle.  A day without a row is a dead writer, not a quiet host.
 STATS_WRITER_MAX_AGE_S = 86400
+
+# The wake streams are the only per-wake usage the plant still writes: an omp one-shot run
+# keeps no session file, so stats.db (plant_usage above) stops advancing. Every wake's
+# ``wakes/wake-<key>.prompt.out.jsonl`` carries a ``message_end`` per assistant turn with the
+# provider, model and usage counters, decoded by ``omp_usage_text``. Scanning every plant's
+# 1 h of streams measured 0.14 s (33 wakes) on 2026-12-14, so the fleet usage line can name
+# which plant burns the shared subscriptions without the stats database.
+WAKE_USAGE_WINDOW_H = 1.0
+
+
+def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None) -> dict:
+    """Token use per plant over the last ``hours``, from the wake streams.
+
+    Mirrors :func:`plant_usage`: every registered plant is listed, a plant whose site cannot
+    be read carries ``error`` instead of a zero, and a wake stream that cannot be read or a
+    turn that cannot be decoded is skipped (the stream's own yield record already shows the
+    wake ran; an unreadable turn is a floor, not a measured zero).  ``wakes`` counts the
+    streams read, so a plant with zero tokens and zero wakes is idle and one with zero tokens
+    but wakes read is a stream without decodable usage, not a silent plant.
+    """
+    plants = plant_lock.registry(Path(unit_dir or (Path.home() / ".config" / "systemd" / "user")))
+    since = now - hours * 3600
+    out: dict = {}
+    for name, row in plants.items():
+        home = (row or {}).get("home") if isinstance(row, dict) else None
+        entry: dict = {"tokens": 0, "wakes": 0}
+        out[name] = entry
+        if not home:
+            entry["error"] = "no bound site"
+            continue
+        try:
+            entries = os.scandir(Path(home) / "wakes")
+        except OSError as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:120]
+            continue
+        with entries:
+            for stream in entries:
+                if not omp_usage_text.is_stream_name(stream.name):
+                    continue
+                try:
+                    if stream.stat().st_mtime < since:
+                        continue
+                    with open(stream.path, encoding="utf-8") as lines:
+                        entry["wakes"] += 1
+                        for line in lines:
+                            if '"message_end"' not in line:
+                                continue
+                            try:
+                                decoded = omp_usage_text.decode_line(line)
+                            except omp_usage_text.Uncountable:
+                                continue
+                            if decoded is None:
+                                continue
+                            _turns, output, inp, cache_read, cache_write, _cost = decoded[3]
+                            entry["tokens"] += output + inp + cache_read + cache_write
+                except OSError:
+                    continue
+    return {"window_h": hours, "observed_at": now, "by_plant": out}
 
 
 def _plant_prefixes(plants: dict) -> dict:
@@ -313,6 +372,13 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
         value, reason = derive_free(budget, now)
         signals["budget-free"] = (value, reason, 900.0)
     usage = plant_usage(now, unit_dir=unit_dir)
+    # Also keep the local copy: the budget view formats this file, and the local
+    # engine/budget.json is written by the budget producer, which never computes usage.
+    # stats.db stopped advancing at the --no-session cutover, so the token totals above are
+    # zero for every plant; the wake streams are the only per-wake usage left, and they are
+    # what says which plant burns.  Kept under its own key so a reader can tell the dead
+    # database (by_plant) from the live streams (wake_usage) instead of summing them blindly.
+    usage["wake_usage"] = wake_usage(now, unit_dir=unit_dir)
     # Also keep the local copy: the budget view formats this file, and the local engine/budget.json
     # is written by the budget producer, which never computes per-plant usage.
     try:

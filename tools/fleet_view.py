@@ -57,6 +57,45 @@ def line(text: str) -> str:
     return "".join(c if c.isprintable() else "?" for c in text)[:MAX_COLS]
 
 
+def wake_usage_row(wake, now: float) -> str:
+    """One line: tokens per plant from the wake streams over their short window.
+
+    ``fleet_budget.wake_usage`` reads each plant's ``wakes/*.prompt.out.jsonl``
+    usage records, the only per-wake usage left since the omp engine runs
+    ``--no-session`` and stats.db stopped advancing.  Absent is "" (older
+    plant-usage files and pinned siblings do not carry it); a stale or
+    malformed record is UNKNOWN with the reason, and a plant that could not be
+    read is named rather than shown as zero.
+    """
+    if not isinstance(wake, dict):
+        return ""
+    observed = wake.get("observed_at")
+    if not isinstance(observed, (int, float)) or not 0 <= now - observed <= STALE_S:
+        return "  wake usage: UNKNOWN (wake-stream scan stale or unobserved)"
+    by_plant = wake.get("by_plant")
+    if not isinstance(by_plant, dict):
+        return "  wake usage: UNKNOWN (no per-plant wake totals)"
+    hours = wake.get("window_h")
+    span = f"{hours:g}h" if isinstance(hours, (int, float)) else "window"
+    burned, unread = [], []
+    for plant in sorted(by_plant):
+        row = by_plant[plant]
+        if not isinstance(row, dict):
+            continue
+        tokens = row.get("tokens")
+        if row.get("error"):
+            unread.append(f"{plant} UNKNOWN ({str(row['error'])[:60]})")
+        elif isinstance(tokens, (int, float)) and not isinstance(tokens, bool) and tokens:
+            burned.append((tokens, f"{plant} {tokens:,.0f} tok"))
+    burned.sort(reverse=True)
+    bits = [text for _, text in burned]
+    if unread:
+        bits.extend(unread)
+    if not bits:
+        return f"  wake usage {span}: no plant burned in the window"
+    return f"  wake usage {span}: " + "; ".join(bits)
+
+
 def usage_rows(home: Path, name: str, now: float) -> list[str]:
     """One fleet-wide line: token use per plant over the usage window.
 
@@ -130,7 +169,12 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
     unassigned = by_plant.get("unassigned")
     if isinstance(unassigned, dict) and unassigned:
         bits.append("unassigned " + ", ".join(sorted(unassigned)))
-    return [f"  usage {window}: " + "; ".join(bits)]
+
+    rows = [f"  usage {window}: " + "; ".join(bits)]
+    wake = wake_usage_row(usage.get("wake_usage"), now)
+    if wake:
+        rows.append(wake)
+    return rows
 
 
 FAILED_UNIT_S = 3600.0

@@ -72,9 +72,10 @@ newest row stops advancing while wakes keep running (newest row 2026-12-12 14:46
 2026-12-13 21:29Z; the adapter has run this way since 2026-11-04). A zero window is
 therefore UNKNOWN rather than proof a plant was idle (the fleet usage line says
 `stats writer STALE`). The wake streams under `SITE_HOME/wakes/` do carry per-turn
-`usage` records, and `tools/wake_cost_rows.py --hours N` already sums them per wake and
-model (turns, tokens, cost, seconds) without the database; the fleet usage line and the
-budget view do not read that tool yet.
+`usage` records: `tools/wake_cost_rows.py --hours N` sums them per wake and model
+(turns, tokens, cost, seconds) without the database, and the fleet view's own
+`wake usage 1h:` line (via `fleet_budget.wake_usage`) names each plant that burned a shared
+subscription over the last hour. The budget view does not read them.
 
 ## Holding and releasing
 
