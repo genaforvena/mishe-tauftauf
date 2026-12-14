@@ -647,10 +647,16 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
         more = f"{round(need)} s more listening needed" if isinstance(need, (int, float)) else ""
         why = "; ".join(x for x in (stopped.strip(" ()"), more) if x)
         return "UNKNOWN", "warming up: " + (why or "coverage not yet measured")
+    # The transcriber's yield sits beside coverage in the same reason: on 2026-12-14 coverage
+    # stayed GREEN 0.99 while text share fell to 5% (12-14 of ~4500 segments), so a GREEN
+    # line alone told a reader the listener worked while almost nothing was being heard.
+    share = doc.get("text_share_passed")
+    heard = (f"; {round(share * 100)}% of the segments transcribed returned text"
+             if isinstance(share, (int, float)) else "")
     if cov_state == "RED":
-        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}"
+        return "RED", f"coverage {doc.get('coverage')} under {COVERAGE_MIN}{stopped}{heard}"
     if cov_state == "GREEN":
-        return "GREEN", f"coverage {doc.get('coverage')}{stopped}"
+        return "GREEN", f"coverage {doc.get('coverage')}{stopped}{heard}"
     return "UNKNOWN", f"coverage_state {cov_state}"
 
 

@@ -106,6 +106,22 @@ def test_warming_reason_names_the_suspension_and_what_is_still_needed():
     assert why == "coverage 0.992"
 
 
+def test_reading_names_transcriber_yield_beside_green_coverage():
+    now = 1_000_000.0
+    doc = {"t": now - 10, "state": "LISTENING", "coverage_state": "GREEN", "coverage": 0.994,
+           "text_share_passed": 0.032}
+    # Counterexample from 2026-12-14: near-perfect coverage and almost no text. GREEN stays GREEN
+    # (the listener did hear the hour), but the line must not read as if speech was recognised.
+    assert al.reading(doc, now) == ("GREEN", "coverage 0.994; 3% of the segments transcribed returned text")
+    # RED and a suspension keep the clauses in a fixed order.
+    red = dict(doc, coverage_state="RED", coverage=0.3, suspended_s=2620.1)
+    assert al.reading(red, now) == (
+        "RED", "coverage 0.3 under 0.5 (44 min of the hour suspended by a household stop)"
+        "; 3% of the segments transcribed returned text")
+    # An old status without the field keeps the plain reason; no share is not 0%.
+    assert al.reading(dict(doc, text_share_passed=None), now) == ("GREEN", "coverage 0.994")
+
+
 def test_restarting_capture_names_arecord_error_and_device():
     ledger = al.Ledger()
     ledger.device = "plughw:CARD=Camera,DEV=0"
