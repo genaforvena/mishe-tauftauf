@@ -1033,10 +1033,14 @@ def run_all(key: str, *, terms_file: Path | None = None, report: Path | None = N
     overall = RED if counts[RED] else (UNKNOWN if blocking_unknown else GREEN)
     report_path = Path(report or REPORT)
     report_path.parent.mkdir(parents=True, exist_ok=True)
+    # A count of what was found in readers' text, never the text itself, so the
+    # report can be shared without quoting a reader.  The field is a list of
+    # per-item findings on each item and a total here; keep the name of the
+    # total distinct from the list so a reader of the JSON knows which is which.
     payload = {"checked_at": now_iso(), "max_age_seconds": MAX_AGE_SECONDS, "overall": overall,
                "counts": counts, "items": results,
                "profile": {"read": True},
-               "foreign_findings": foreign_total}
+               "foreign_findings_total": foreign_total}
     tmp = report_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, report_path)

@@ -583,7 +583,7 @@ def test_the_report_counts_readers_findings_without_raising_a_red(tmp_path):
     assert scan.run_all("key", report=report, cli=fake_cli(tmp_path)) == 0
     written = json.loads(report.read_text(encoding="utf-8"))
     assert written["overall"] == "GREEN"
-    assert written["foreign_findings"] == 1
+    assert written["foreign_findings_total"] == 1
     assert written["items"][0]["foreign_findings"][0]["code"] == "sha-or-digest"
     # The report never carries the matched text.
     assert "cdc1f375da45565ad658bf468af7a040e53879d342623b09028fa760b2655098" not in report.read_text(encoding="utf-8")
