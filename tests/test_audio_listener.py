@@ -147,6 +147,15 @@ def test_code_state_separates_a_pin_move_from_a_stale_process(tmp_path, monkeypa
     assert al.code_state(tmp_path, now - 5000, now) == {
         "code_release": None, "pin_release": "newer", "code_state": "unknown", "started_s_ago": 5000}
     # A pin that just moved is a restart in progress; past CODE_STALE_S the mismatch is named.
+    # The process keeps the release it started from: loaded_release reads the path as imported,
+    # so moving runtime/current under a running process must not rename it (2026-12-14: the
+    # listener reported code_state current while its status lacked the very_loud clause).
+    site = tmp_path
+    monkeypatch.setattr(al, "site_root", lambda: site)
+    monkeypatch.setattr(al, "START_FILE", site / "releases" / "older" / "tools" / "audio_listener.py")
+    assert al.loaded_release() == "older"
+    assert al.code_state(site, now - 30, now) == {
+        "code_release": "older", "pin_release": "newer", "code_state": "moved", "started_s_ago": 30}
     monkeypatch.setattr(al, "loaded_release", lambda: "older")
     assert al.code_state(tmp_path, now - 30, now)["code_state"] == "moved"
     assert al.code_state(tmp_path, now - al.CODE_STALE_S, now)["code_state"] == "stale"

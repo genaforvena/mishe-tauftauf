@@ -77,6 +77,10 @@ GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
 GIGAAM_TIMEOUT_S = 60.0  # covers a cold load on a loaded host
 GIGAAM_RETRY_S = 60.0
 STARTED = time.time()  # process start, so a status can age a code/pin mismatch
+# The module path as imported, before any symlink is followed. runtime/current is a symlink the pin
+# moves, so resolving __file__ at status time names the pin's release however long this process has
+# run - the very mismatch code_state exists to report would read as current forever.
+START_FILE = Path(__file__).absolute()
 
 MIC_CARD = "Camera"  # the USB camera's mic; the capture device's own card, so a level read is its level
 MIC_CONTROL = "Mic"
@@ -276,9 +280,11 @@ def loaded_release() -> str | None:
 
     A resident consumer keeps the code it started from; a pin move does not restart it
     (2026-12-14: the listener ran 2h on pre-fix code while runtime/current already had the fix).
+    The path is resolved as imported (START_FILE), not now: runtime/current is the symlink the pin
+    moves, so resolving __file__ here renames this process after every promotion.
     """
     try:
-        rel = Path(__file__).resolve().relative_to(site_root() / "releases")
+        rel = START_FILE.resolve().relative_to(site_root() / "releases")
     except ValueError:
         return None
     return rel.parts[0] if len(rel.parts) >= 2 else None
