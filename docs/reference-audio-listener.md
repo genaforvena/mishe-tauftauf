@@ -65,7 +65,12 @@ passed the energy gate and were sent to transcription — and `text_share_passed
 (null when none passed). The analysed share mixes gate-dropped quiet with transcriber yield, so a
 quiet room and a dead transcriber both read low there; the gate-passed share separates them. A low
 gate-passed share points at the transcriber, a low passed count at the room, and the two are told
-apart by the rows' RMS.
+apart by the rows' RMS. The coverage reason itself (the `audio-listener-coverage` signal's text,
+read beside its RED/GREEN word) appends that gate-passed yield when the status has it:
+`; N% of the segments transcribed returned text`. So a GREEN coverage line with a near-zero
+percent is the 2026-12-14 shape -- listener running, almost nothing heard -- not a healthy
+listener, and a RED reason can still show a healthy transcriber under poor coverage. A status
+predating the field keeps the plain coverage line.
 
 The status file names the capture `device` and, while capture keeps failing, the last
 `capture_error` line from arecord. A RESTARTING state with a rising restart count and
