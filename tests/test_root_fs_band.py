@@ -128,9 +128,13 @@ def test_red_line_separates_a_live_rise_from_an_old_count_still_in_the_window():
     # turned observer-checks RED, but the retained log held 30 root probe-seconds in the
     # 30-60 min window and 0 in the last 30: the count was one 37-minute-old burst, and the
     # next run 11 min later read 0. The live share lets a reader see that shape.
+    # 2026-12-14 22:13Z replay: 51% of rising minutes had their newest probe >10 min old,
+    # so the verdict now requires a live probe; the stale count reads GREEN with its
+    # count and live share still on the line.
     old = [slow(NOW - 22 * 60 - 10 * k, total=1.5) for k in range(5)]
     code, lines = mod.evaluate([minute()] + baseline_quiet() + old, NOW)
-    assert code == 2
+    assert code == 0
+    assert "was rising but is no longer live" in lines[0]
     assert "5 episode(s) (0 in the last 10 min)" in lines[0]
 
 

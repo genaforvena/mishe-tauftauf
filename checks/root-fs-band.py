@@ -28,11 +28,19 @@ swap used while every live wake leaf read max and steward sat at its 1536MiB hig
 The pressure medians are host-wide PSI, so a neighbour's reclaim appears in them too.
 It reads the same probe logs as root-fs-stall and uses the same rate rule
 (rate_counts / is_rising there): RED when probes >= 1 s in the last 30 min are at least
-twice the 6 h median and at least 5. It is stateless: each run decides from the window.
+twice the 6 h median and at least 5, and the newest such probe is within
+LIVE_SHARE_S (600 s). A count still inside the window whose newest probe is
+older than that reads GREEN ("was rising but is no longer live"): on
+2026-12-14 a replay of the day's log showed 51% of rising minutes had their
+newest probe >10 min old, so RED persisted up to ~28 min after a burst ended
+and scheduled wakes for a finished event (22:13Z RED, newest probe 16 min
+old, 0 in the last 10 min; GREEN three minutes later as the count decayed).
+It is stateless: each run decides from the window.
 
 Exit status:
-  0  the band is not rising
-  2  the band is rising (>= 2x its 6 h median, >= 5 probe-seconds in 30 min)
+  0  the band is not rising, or was rising but no live probe remains
+  2  the band is rising and live (>= 2x its 6 h median, >= 5 probe-seconds in 30 min,
+     newest >= 1 s probe within LIVE_SHARE_S)
   3  undecidable: no readable root probe log, or a stale one
 """
 from __future__ import annotations
@@ -757,8 +765,15 @@ def evaluate(records: list[dict], now: float, base: Path | None = None) -> tuple
             + reclaim_detail(records, now) + throttled_units_detail() + slice_swap_detail()
             + pressure_detail(records, now)
             + top_sibling_pressure_detail(base, records, now))
-    if stall.is_rising(recent, baseline):
-        return 2, [f"sub-threshold band rising: {line}"]
+    rising = stall.is_rising(recent, baseline)
+    if rising:
+        newest_slow = max((r["at"] for r in seen if r.get("event") == "slow"
+                           and isinstance(r.get("total"), (int, float))
+                           and r["total"] >= stall.RATE_MIN_S), default=None)
+        live = newest_slow is not None and now - newest_slow < LIVE_SHARE_S
+        if live:
+            return 2, [f"sub-threshold band rising: {line}"]
+        return 0, [f"sub-threshold band was rising but is no longer live: {line}"]
     return 0, [f"sub-threshold band not rising: {line}"]
 
 
