@@ -225,8 +225,15 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
     first meaningful event when byte growth alone is not enough (a stalled provider can write a
     few bytes and then go quiet); without it, any output growth counts.
     The bound is enforced on the progress path (with ``hard_timeout``), which is the wake path;
-    the plain fixed-deadline path is unchanged.
-
+    A run that asks for the first-output bound goes through the progress loop even when its
+    hard cap does not exceed the soft deadline (a candidate capped at or below the soft
+    deadline, e.g. novice's 1500s under an 1800s deadline): the plain wait never polls the
+    event, so the latency was never recorded and a silent provider held the whole deadline
+    (2026-12-14: four yielded novice rows on subq-savant carried no latency while the same
+    candidate recorded it on the progress path). With no hard cap above the soft deadline
+    the progress loop is given the soft deadline itself as the hard cap, so the run is still
+    cut exactly there; callers that pass none of the first-output arguments keep the plain
+    fixed-deadline wait unchanged.
     stderr joins stdout by default. ``stderr_to`` retains it in its own file instead, for an
     engine whose stdout is one JSON document that stderr noise would make unreadable.
     """
@@ -242,12 +249,14 @@ def run_bounded(command: list[str], *, env: dict, cwd: Path, timeout: float,
         if on_start is not None:
             on_start(process.pid)
         try:
-            if hard_timeout is None or hard_timeout <= timeout:
+            wants_first = first_output_s is not None or first_event is not None or on_first_output is not None
+            if (hard_timeout is None or hard_timeout <= timeout) and not wants_first:
                 try:
                     return process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired as exc:
                     raise _cut("soft_deadline", f"exceeded {timeout:g}s") from exc
-            return _run_with_progress(process, timeout=timeout, hard_timeout=hard_timeout,
+            effective_hard = hard_timeout if (hard_timeout is not None and hard_timeout > timeout) else timeout
+            return _run_with_progress(process, timeout=timeout, hard_timeout=effective_hard,
                                       watched=stdout_to, idle_gap=idle_gap,
                                       stall_gap=stall_gap if stall_gap is not None else STALL_GAP_S,
                                       first_output_s=first_output_s, first_event=first_event,

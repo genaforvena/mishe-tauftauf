@@ -193,3 +193,33 @@ def test_first_output_latency_is_reported_once_from_engine_start(tmp_path: Path)
     assert code == 0
     assert len(seen) == 1, "latency must be reported exactly once"
     assert 0 <= seen[0] < 10, f"latency {seen[0]}s is not a plausible engine-start reading"
+
+
+def test_first_output_latency_is_reported_when_the_cap_does_not_exceed_the_deadline(tmp_path: Path):
+    """A candidate capped at or below the soft deadline still records its latency.
+
+    Novice's subq-savant cap (1500s) sits under its 1800s soft deadline, so those
+    runs took the plain wait, which never polls the event: four yielded rows in
+    the routing ledger carried no ``first_output_s`` while the same candidate
+    recorded it on the progress path (2026-12-14 mining).
+    """
+    out = tmp_path / "stream"
+    seen: list[float] = []
+    code = proc.run_bounded([sys.executable, "-c", ONE_WRITE_SHORT], env=dict(os.environ), cwd=tmp_path,
+                            timeout=30, hard_timeout=30, stdout_to=out,
+                            first_output_s=10, first_event=lambda: True,
+                            on_first_output=seen.append)
+    assert code == 0
+    assert len(seen) == 1, "latency must be reported on the capped path too"
+
+
+def test_a_silent_engine_is_cut_at_the_bound_when_the_cap_does_not_exceed_the_deadline(tmp_path: Path):
+    """The bound holds a capped candidate's silent provider, not the whole deadline."""
+    out = tmp_path / "stream"
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", SILENT], env=dict(os.environ), cwd=tmp_path,
+                         timeout=30, stdout_to=out, hard_timeout=30, idle_gap=5.0,
+                         first_output_s=1.0, first_event=lambda: False)
+    assert caught.value.cut == "first_output"
+    assert time.monotonic() - started < 10, "the silent engine was held to the soft deadline, not the bound"
