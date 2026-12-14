@@ -35,7 +35,12 @@ streams wrote prose (median 1058 text characters and 46 assistant turns per wake
 association between cut outcomes and absent assistant prose, not evidence that the cuts were
 tool-only or made no progress. The RED reports recurring engine-slot burn; its cause remains unknown.
 
-Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger could not be read).
+Exit: 0 GREEN, 2 RED (a candidate is burning slots), 3 UNKNOWN (the ledger or routes could not be read).
+
+A candidate in ``routes.json``'s ``retired`` list is never selected (``engine_router.choose``
+skips it), so its historical rows cannot recur: it is excluded from RED and named in the GREEN
+text instead of holding the signal RED until its rows age out of the window. Unreadable or
+invalid routes are UNKNOWN, never GREEN.
 """
 from __future__ import annotations
 
@@ -414,12 +419,39 @@ def diagnose_cut_work(home, wakes):
             "commit_observed": commit_observed}
 
 
+def retired_keys(home):
+    """Candidate keys in ``routes.json``'s ``retired`` list: the router never selects them.
+
+    Raises ValueError on unreadable/invalid routes so the caller answers UNKNOWN rather than
+    silently treating a retired burner as live (or vice versa).
+    """
+    path = Path(home) / "engine" / "routes.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"routes unreadable: {exc}") from exc
+    if not isinstance(value, dict) or not isinstance(value.get("retired"), list):
+        raise ValueError("routes has no retired list")
+    keys = set()
+    for cand in value["retired"]:
+        if (not isinstance(cand, dict) or not isinstance(cand.get("engine"), str)
+                or not isinstance(cand.get("model"), str)):
+            raise ValueError(f"invalid retired candidate: {cand!r}")
+        account = cand.get("account")
+        if account is not None and not isinstance(account, str):
+            raise ValueError(f"invalid retired candidate: {cand!r}")
+        keys.add(f"{cand['engine']}:{cand['model']}:{account or '-'}")
+    return frozenset(keys)
+
+
 def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS, home=None,
              timeout_window=DEFAULT_TIMEOUT_WINDOW_S,
              timeout_min_outcomes=DEFAULT_TIMEOUT_MIN_OUTCOMES,
-             timeout_min_timeouts=DEFAULT_TIMEOUT_MIN_TIMEOUTS):
+             timeout_min_timeouts=DEFAULT_TIMEOUT_MIN_TIMEOUTS,
+             retired=frozenset()):
     """Return (exit_code, message, stable incident digest)."""
     rows = []
+    retired_rows = []
     malformed = sum(event is None for event in events)
     for key, slot in tally(events, now, window).items():
         total = slot["cuts"] + slot["yielded"]
@@ -436,7 +468,10 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             continue
         slot["count_share"] = count_share
         slot["time_share"] = time_share
-        rows.append((key, slot, share))
+        if key in retired:
+            retired_rows.append((key, slot, share))
+        else:
+            rows.append((key, slot, share))
     hard_cap_keys = {key for key, _, _ in rows}
     timeout_rows = []
     floored_timeouts = []
@@ -451,9 +486,19 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
             # Clears the timeout minimum and the share but not the outcome floor (6 timeouts
             # of 9 wakes is 67%). Dropping it silently would let the GREEN message claim no
             # candidate is timeout-dominant when one nearly is.
-            floored_timeouts.append((key, slot, share))
+            if key not in retired:
+                floored_timeouts.append((key, slot, share))
+            else:
+                retired_rows.append((key, slot, share))
+            continue
+        if key in retired:
+            retired_rows.append((key, slot, share))
             continue
         timeout_rows.append((key, slot, share))
+    retired_note = ""
+    if retired_rows:
+        retired_note = ("; retired candidate(s) with historical burn, not selectable: "
+                        + ", ".join(sorted({key for key, _, _ in retired_rows})))
     if not rows and not timeout_rows and not floored_timeouts:
         if malformed:
             return 3, (f"route-burn: UNKNOWN {malformed} malformed routing ledger record(s) "
@@ -461,7 +506,8 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         return 0, (f"route-burn: GREEN no candidate was cut at the engine hard cap "
                    f"more than {min_cuts} times with a {ratio:.0%}+ cut share in the last "
                    f"{window // 3600} h, and no candidate timed out on at least "
-                   f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"), None
+                   f"{ratio:.0%} of its wakes in the last {timeout_window // 86400} d"
+                   + retired_note), None
     rows.sort(key=lambda row: (-row[2], -row[1]["cuts"]))
     parts = []
     causes = []
@@ -524,6 +570,7 @@ def evaluate(events, now, window, ratio=DEFAULT_RATIO, min_cuts=DEFAULT_MIN_CUTS
         body += "; cause from cut streams -> " + " | ".join(causes)
     if work_causes:
         body += "; work evidence from cut wakes -> " + " | ".join(work_causes)
+    body += retired_note
     total_bad = len(rows) + len(timeout_rows)
     if total_bad:
         return 2, (f"route-burn: {total_bad} candidate(s) burning engine slots -> "
@@ -558,10 +605,16 @@ def main(argv=None):
     except (OSError, UnicodeError) as exc:
         print(f"route-burn: ledger unreadable: {exc}", file=sys.stderr)
         return 3
+    try:
+        retired = retired_keys(a.home)
+    except ValueError as exc:
+        print(f"route-burn: routes unreadable: {exc}", file=sys.stderr)
+        return 3
     code, message, _digest = evaluate(events, time.time(), a.window, a.ratio, a.min_cuts,
                                       home=a.home, timeout_window=a.timeout_window,
                                       timeout_min_outcomes=a.timeout_min_outcomes,
-                                      timeout_min_timeouts=a.timeout_min_timeouts)
+                                      timeout_min_timeouts=a.timeout_min_timeouts,
+                                      retired=retired)
     print(message, file=sys.stderr if code else sys.stdout)
     return code
 

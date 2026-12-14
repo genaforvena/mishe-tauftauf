@@ -216,6 +216,51 @@ def test_a_timeout_dominant_candidate_is_red_even_without_hard_cap_cuts():
     assert "70%" in message
     assert digest == json.dumps(["omp:x/deep:-", 7], separators=(",", ":"))
 
+def test_a_retired_timeout_dominant_candidate_is_green_and_named():
+    """Retired candidates are never selected (engine_router.choose skips them), so their
+    historical timeouts cannot recur: GREEN naming them, not a week of RED after retirement."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/deep:-", "docs", timeouts=7, yielded=3)
+    code, message, digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                      timeout_window=7 * 24 * 3600,
+                                      retired=frozenset({"omp:x/deep:-"}))
+    assert code == 0
+    assert "GREEN" in message
+    assert "omp:x/deep:-" in message and "retired" in message
+    assert digest is None
+
+
+def test_a_retired_hard_cap_candidate_is_green_and_named():
+    at = 900_000.0
+    lines = _rows(at, "omp:x/old:-", "docs", cut=4, yielded=1)
+    code, message, _digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                       retired=frozenset({"omp:x/old:-"}))
+    assert code == 0
+    assert "omp:x/old:-" in message and "retired" in message
+
+
+def test_a_retired_below_floor_candidate_is_not_named_near():
+    """A retired near-floor timeout candidate is historical only: not in the live GREEN near list."""
+    at = 900_000.0
+    lines = _timeout_rows(at, "omp:x/deep:-", "docs", timeouts=6, yielded=3)
+    code, message, _digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600,
+                                       retired=frozenset({"omp:x/deep:-"}))
+    assert code == 0
+    assert "below the 10-outcome floor" not in message
+
+
+def test_a_live_timeout_dominant_candidate_still_red_beside_a_retired_one():
+    at = 900_000.0
+    lines = (_timeout_rows(at, "omp:x/live:-", "docs", timeouts=7, yielded=3)
+             + _timeout_rows(at + 50, "omp:x/old:-", "pub", timeouts=7, yielded=3))
+    code, message, _digest = _evaluate(lines, at + 100, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600,
+                                       retired=frozenset({"omp:x/old:-"}))
+    assert code == 2
+    assert "omp:x/live:-" in message and "timeout-dominant" in message
+    assert "retired" in message and "omp:x/old:-" in message
+
 
 def test_the_timeout_report_names_the_bound_mix():
     """Two candidates can share a timeout share for different reasons: one never produces
@@ -501,6 +546,13 @@ def test_malformed_only_tail_is_unknown():
     assert digest is None
 
 
+def _write_routes(home, retired=()):
+    path = home / "engine" / "routes.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "roles": {}, "retired": list(retired)}) + "\n")
+    return path
+
+
 def test_main_reports_unknown_when_the_ledger_is_missing(tmp_path):
     assert rb.main(["--home", str(tmp_path)]) == 3
 
@@ -513,7 +565,35 @@ def test_main_reads_the_ledger_and_reports_red(tmp_path):
     now = time.time()
     lines = _rows(now - 600, "omp:inkling-local/inkling-2-mini:-", "rust-plan", cut=7, yielded=1)
     ledger.write_text("\n".join(lines) + "\n")
+    _write_routes(tmp_path)
     assert rb.main(["--home", str(tmp_path)]) == 2
+
+
+def test_main_reports_green_for_a_retired_burner(tmp_path):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    import time
+
+    now = time.time()
+    lines = _rows(now - 600, "omp:x/old:-", "rust-plan", cut=7, yielded=1)
+    ledger.write_text("\n".join(lines) + "\n")
+    _write_routes(tmp_path, retired=[{"engine": "omp", "model": "x/old", "account": None}])
+    assert rb.main(["--home", str(tmp_path)]) == 0
+
+
+def test_main_reports_unknown_when_routes_are_missing(tmp_path):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text("")
+    assert rb.main(["--home", str(tmp_path)]) == 3
+
+
+def test_main_reports_unknown_when_routes_are_invalid(tmp_path):
+    ledger = tmp_path / "engine" / "routing-ledger.jsonl"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text("")
+    (tmp_path / "engine" / "routes.json").write_text("{not json")
+    assert rb.main(["--home", str(tmp_path)]) == 3
 
 
 def test_min_cuts_and_ratio_are_configurable():
@@ -743,4 +823,5 @@ def test_main_reports_the_cause_for_a_real_plant_ledger(tmp_path):
     for wake in {json.loads(line)["wake"] for line in lines
                  if "hard cap" in json.loads(line).get("reason", "x")}:
         _write_wake(tmp_path, wake, [_tool_line()] * 9)
+    _write_routes(tmp_path)
     assert rb.main(["--home", str(tmp_path)]) == 2
