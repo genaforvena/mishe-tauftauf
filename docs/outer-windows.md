@@ -176,10 +176,13 @@ half of its measured engine time. The time comparison is used only when every cu
 matched selection time and outcome time; if any timing is missing, the decision falls back to the
 wake-count share. RED reports the cut and yield counts, the wake-count share, roles, newest cut age
 and non-cap no-yield outcomes, plus the measured-time share and seconds spent on cuts and yields
-when the complete timing is available. Only a cut at the engine hard cap counts: a quota exit or an
-aborted request may not have spent the whole slot. Both `wake-waste` cause classes and the
-`wake-compaction-loop` stream counts still carry the cause of a single burn; this duty makes the
-repetition visible.
+when the complete timing is available. Only a cut at the engine hard cap counts: the detector reads
+the `cut` field the routing ledger records on each outcome, and a row written before that field
+existed counts only when its reason contains `hard cap`. A quota exit or an
+aborted request may not have spent the whole slot, and a non-cap cut whose reason text mentions the
+cap is not a burn.
+Both `wake-waste` cause classes and the `wake-compaction-loop` stream counts still carry the cause
+of a single burn; this duty makes the repetition visible.
 If the retained ledger has malformed rows and no confirmed burn, the reading is UNKNOWN; confirmed
 burns stay RED and report the malformed-row count as context.
 
