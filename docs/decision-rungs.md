@@ -112,9 +112,8 @@ remains an opt-in standalone backfill for an existing ledger. On 2026-11-29,
 1528 of 1616 rows were paired (140 followed); a second run filled none.
 `system1_savings` only pools the named same-path basis in `rules.outcomes`,
 `rules.rung_strata` and `rules.offer_strata`; its `rules.outcome_bases` counts
-other and missing bases separately. A future hunk-based measure therefore stays
-visible without being mixed into this weaker proxy until its interpretation is
-added explicitly.
+other and missing bases separately. Hunk overlap is read as its own stratum below,
+with an interpretation that must not be mixed into these same-path pools.
 
 ## The hunk-overlap measure, and what it means
 
