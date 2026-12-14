@@ -117,17 +117,29 @@ def _age_label(seconds):
 def timeout_bound(ev):
     """Classify one timeout row by the bound that ended it.
 
+    The ledger's ``cut`` field names the bound exactly when the row carries it (the router
+    records ``EngineTimeout.cut``); historical rows keep the prose test below.
     ``first-output``: the engine saw no output at all before its first-output bound (the
     ledger says ``no first output``). ``hard-cap``: the run was cut at the engine ceiling.
-    ``stall``: output had started but stopped growing (no-output / tool-wait grace). ``other``:
-    a timeout with no recognised bound, kept rather than guessed into a sharper class.
+    ``stall``: output had started but stopped growing (silent / no-output / tool-wait
+    grace). ``other``: a timeout with no recognised bound, kept rather than guessed into a
+    sharper class.
     """
+    cut = ev.get("cut")
+    if cut == "first_output":
+        return "first-output"
+    if cut == "hard_cap":
+        return "hard-cap"
+    if cut in ("stall", "idle_gap", "tool_wait_grace"):
+        return "stall"
     reason = ev["reason"]
     if "no first output" in reason:
         return "first-output"
     if is_cut(ev):
         return "hard-cap"
-    if "no output" in reason or "tool wait" in reason:
+    # ``silent 600s before the 1800s deadline (no live child)`` is the pre-deadline stall cut
+    # (engine_process: _cut("stall", ...)); without this it read as an unrecognised bound.
+    if "no output" in reason or "tool wait" in reason or ("silent" in reason and "deadline" in reason):
         return "stall"
     return "other"
 

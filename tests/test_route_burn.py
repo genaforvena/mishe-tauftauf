@@ -234,6 +234,34 @@ def test_the_timeout_report_names_the_bound_mix():
     assert "omp:x/never:-" in message and "bounds first-output 8" in message
     assert "omp:x/stalled:-" in message and "bounds stall 8" in message
 
+def test_the_silent_stall_watchdog_wording_is_a_stall_not_an_unknown_bound():
+    """``silent 600s before the 1800s deadline (no live child)`` is the pre-deadline stall cut
+    (engine_process ``_cut("stall", ...)``). The prose test knew only "no output"/"tool wait",
+    so these rows fell into ``other`` and the bound mix under-counted real stalls."""
+    at = 900_000.0
+    lines = []
+    for i in range(8):
+        lines.append(outcome(at + i, "omp:x/silent:-", "senses", "timeout",
+                             "silent 600s before the 1800s deadline (no live child)"))
+    lines += _timeout_rows(at + 100, "omp:x/silent:-", "senses", yielded=2)
+    code, message, _digest = _evaluate(lines, at + 200, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert code == 2
+    assert "bounds stall 8" in message and "other" not in message
+
+
+def test_a_recorded_cut_separates_bounds_the_prose_cannot():
+    """The ledger's ``cut`` is the exact bound. A generic reason on a recorded first_output
+    must not read as a hard cap, and a recorded stall must not read as ``other``."""
+    at = 900_000.0
+    lines = ([_cut_row(at + i, "omp:x/fo:-", "docs", "first_output", "exceeded 1800s") for i in range(5)]
+             + [_cut_row(at + 10 + i, "omp:x/st:-", "pub", "stall", "exceeded 1800s") for i in range(5)])
+    code, message, _digest = _evaluate(lines, at + 500, window=24 * 3600,
+                                       timeout_window=7 * 24 * 3600)
+    assert "omp:x/fo:-" in message and "bounds first-output 5" in message
+    assert "omp:x/st:-" in message and "bounds stall 5" in message
+    assert "bounds other" not in message
+
 def test_first_output_timeouts_shared_with_another_candidate_are_named():
     """A provider outage times out every candidate selected in the same minutes. Each
     candidate's share then counts another's failure as its own, so the row names the shared
