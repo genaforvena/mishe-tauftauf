@@ -4288,6 +4288,13 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                  "  WI-FI ", "  EXIT NODE", "  VPN ", "  DEVICE PING", "  DNS lookup", "  note: ",
                  "  gstatic.com", "  cloudflare.com", "  router (LAN)"))
         def _drop_for_note():
+            # A blank separator carries no reading: spend it before any
+            # section (live 2026-12-14 16:04Z at 80x24: the note's second row
+            # took the OUTAGES heading while the blank before the closing
+            # note stayed).
+            src = drop(lambda r: r == "")
+            if src is not None:
+                return src
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER
             # row (its label repeated in the note) while DEVICE PING, VPN and
@@ -4308,10 +4315,16 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             src = _drop_for_note()
             if src is None:
                 break
-            cut.append(src)
+            if src:
+                cut.append(src)  # a spent blank is not a cut reading to name
         # Before the closing note, not before the last group.
         at = next((i for i in range(len(groups) - 1, 0, -1)
-                   if groups[i][0] == "" and i + 1 < len(groups)), len(groups) - 1)
+                   if groups[i][0] == "" and i + 1 < len(groups)), None)
+        if at is None:
+            # The blank was spent for the note: keep the note before the
+            # closing note, not after it.
+            at = next((i for i in range(1, len(groups))
+                       if groups[i][0].startswith("  note: ")), len(groups) - 1)
         note = _note_rows()
         groups.insert(at, [note[0], note])
     # Collapse consecutive blanks; no content lost, no note needed.

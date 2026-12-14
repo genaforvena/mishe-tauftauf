@@ -2941,3 +2941,33 @@ def test_narrow_pane_keeps_the_lan_router_ping():
     assert "gstatic.com" in joined and "cloudflare.com" in joined, fitted
     assert "12-12 14:26Z" in joined, fitted
     assert fitted[-1] == "  note: closing", fitted
+
+def test_narrow_cut_note_spends_the_blank_before_the_outages_heading():
+    # Live 2026-12-14 16:04Z at 80x24: making the note's second row cut the
+    # OUTAGES heading while the blank separator before the closing note
+    # stayed. The blank carries no reading, so it goes first and the heading
+    # stays beside the newest DOWN row, the older-episodes note and the span.
+    rows = ["  HOME INTERNET: OK",
+            "  router (LAN)   1 ms",
+            "  gstatic.com    100 ms",
+            "  cloudflare.com 100 ms",
+            "  SPEED   1 Mbps",
+            "  UPLOAD  1 Mbps",
+            "  OUTAGES (home internet DOWN, from the probes)",
+            "  ... 4 older outage episodes cut to fit the pane",
+            "  DOWN 12-12 14:26Z to 14:50Z (24 min)",
+            "  (5 DOWN runs totalling 1.9 h; over the last 1440 probes)",
+            "  WI-FI   6 clients",
+            "  VPN     sing-box running",
+            "  EXIT NODE  all GREEN",
+            "",
+            "  note: closing"]
+    fitted = view._fit_pane(rows, max_rows=10, max_cols=80)
+    assert len(fitted) <= 10, fitted
+    joined = "\n".join(fitted)
+    assert joined.count("OUTAGES") == 1, fitted  # the heading, not named as a cut
+    assert "  OUTAGES (home internet DOWN, from the probes)" in fitted, fitted
+    # At 10 rows the span and newest DOWN rows are still cut; what the fix
+    # buys is that the blank, not the heading, is what goes for the note.
+    assert "OUTAGES" not in joined.split("cut to fit the pane", 1)[1], fitted
+    assert fitted[-1] == "  note: closing", fitted

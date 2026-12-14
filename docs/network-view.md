@@ -688,7 +688,10 @@ also refreshes the cached line; a failed one keeps the older number.
   Then blank separator rows go — every one but the blank before the closing note,
   which is the cut note's insertion point: blanks carry no reading, and on 2026-12-12 12:22Z
   five of them survived while eleven sections (UPLINK, WAN LINK, TCP RETRANS, …) were cut,
-  so a rising drop counter hid behind whitespace. Then the ranked detail goes in a fixed
+  so a rising drop counter hid behind whitespace. When the cut note itself needs the row,
+  the blank before the closing note goes first (live 2026-12-14 16:04Z at 80x24: the note's
+  second row took the OUTAGES heading while that blank stayed), so the note stays under the
+  last reading and the heading stays beside its episodes. Then the ranked detail goes in a fixed
   order, each section whole with its wrapped continuation rows: the recorded-clients read
   and the router load; then the router counters (the padded `ROUTER` row, UPLINK,
   WAN LINK, UPLINK RATE, TCP RETRANS) and PAPERVPN END — not the ROUTER AND LOCAL LINK
@@ -729,7 +732,9 @@ also refreshes the cached line; a failed one keeps the older number.
   replaying the live 56-line frame at 23 rows on 2026-12-14 15:22Z, sparing it kept every
   other survivor and spent the OUTAGES heading instead -- which the `... N older outage
   episodes` note, the newest DOWN row and the span line still explain -- while the ping is
-  how a reader tells a local fault from an ISP one. The cut note takes a row of its own first (on
+  how a reader tells a local fault from an ISP one. Later that heading was recovered by
+  spending the blank before the closing note first (see above), so the pane keeps both.
+  The cut note takes a row of its own first (on
   2026-12-12 the insert pushed the closing note off the pane).
   Before 2026-12-12 the cut kept rows and dropped their continuations,
   which left orphaned fragments ("TCP counters)", a stray sparkline) and pushed EXIT NODE
