@@ -23,7 +23,10 @@ decisions (`select`: a candidate chosen for a wake) and wake outcomes (`outcome`
 in `engine/routing-ledger.jsonl`; the ledger sections
 count its rows. Some outcome rows also carry `first_output_s`: seconds from engine start until
 the loop detects the first provider event. This excludes time queued before the engine starts;
-the field is absent when that event was not observed. **Cooling** holds a candidate out of
+the field is absent when that event was not observed. A `timeout` row also carries `cut`:
+the bound that ended the run (`hard_cap`, `stall`, `idle_gap`, `first_output`,
+`tool_wait_grace`, `soft_deadline`), the same kind the work record keeps, so a reader need not
+re-derive it from the `reason` text. **Cooling** holds a candidate out of
 selection until a time (`until`, epoch milliseconds) and names the reason, such as a timeout.
 A free-models-per-day 429 with a stated reset cools every free route from the same provider (the
 model prefix before `/`, such as `opencode-go`) until that reset, not only the candidate that

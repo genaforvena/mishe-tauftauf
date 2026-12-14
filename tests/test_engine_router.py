@@ -466,6 +466,7 @@ def test_timeout_cools_and_reraises(routed):
         eng.run(routed / "p.md", env=_env(routed, "k5"), cwd=routed, timeout=5)
     outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
     assert outcome["ceiling_s"] == FakeEngine.hard_timeout == router.DEFAULT_HARD_TIMEOUT_S
+    assert "cut" not in outcome, "a plain timeout carries no bound kind"
     cooling = json.loads((routed / "engine" / router.STATE).read_text())["cooling"]
     assert router.role_key("health", router.candidate_key(GO)) in cooling
     assert router.candidate_key(GO) not in cooling
@@ -501,6 +502,7 @@ def test_first_output_timeout_cools_candidate_globally_on_first_occurrence(route
     assert router.choose("senses", [GO, MINI], st, cooling, NOW_MS)["key"] == router.candidate_key(MINI)
     outcome = list(router.ledger_events(routed / "engine" / router.LEDGER))[-1]
     assert outcome["scope"] == "all" and outcome["repeats"] == 1
+    assert outcome["cut"] == "first_output", "the ledger row names the bound that ended the run"
 
 
 def test_repeat_timeout_cools_candidate_globally_with_a_doubled_window(routed):

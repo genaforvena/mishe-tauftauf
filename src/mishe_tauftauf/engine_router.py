@@ -1121,6 +1121,12 @@ class RoutedEngine:
                     self._observe(now)
                     return 0
                 event = {**attempt, "event": "outcome", "outcome": "timeout", "reason": str(exc)}
+                # The bound that ended the run is already known here; the work record keeps it,
+                # but the ledger is what the waste and ceiling checks read. Re-deriving it from
+                # the free-text reason loses it (a 2026-12-14 mining of 359 timeout rows found
+                # none carried a cut while the work records named hard_cap/stall/first_output).
+                if getattr(exc, "cut", None):
+                    event["cut"] = exc.cut
                 _lat = getattr(engine, "first_output_s", None)
                 if _lat is not None:
                     event["first_output_s"] = _lat
