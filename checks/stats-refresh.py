@@ -16,10 +16,10 @@ its side effect on ``stats.db`` matters here.  A small state file records what w
 
 Exit codes (duties.json maps 2 to RED and 3 to UNKNOWN):
   0  stats.db's newest row is younger than ``--max-age`` after the refresh (GREEN)
-  2  the refresh ran but the newest row is still older (RED), or the database holds no
-     rows at all (an empty database is never fresh)
+  2  the refresh ran but the newest row is still older (RED)
   3  the refresh itself failed or timed out, the database is missing or unreadable, or
-     its newest row cannot be measured (UNKNOWN)
+     its newest row cannot be measured — including an empty database, which is never
+     fresh (UNKNOWN)
 """
 from __future__ import annotations
 import argparse
