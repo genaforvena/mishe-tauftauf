@@ -366,7 +366,12 @@ follows the standing approval. A trip outside the gap, or unreadable trip record
 The `units-after-trip` duty also recovers this case without a mind waiting for the next wake: while
 the guard latch is clear, an enabled unit in the containment's stopped subtrees whose latest start
 was skipped by that latch is started once after a 120-second grace, and a unit whose restarts the
-kill sweep took down to the start limit is reset-failed, then started once. Ilya's standing "enable"
+kill sweep took down to the start limit is reset-failed, then started once. The stopped subtrees are
+the cgroups the guard kills on a trip (`mishe-plants.slice` and `mishe-repair.slice`, from the
+containment's stop list): a unit belongs when its slice is one of those or sits under one — for
+example `mishe-note3-sampler` in `mishe-plants-android.slice`, a descendant of `mishe-plants.slice`
+even though its name does not contain the stopped name. A sibling plant's slices (for example
+`gk-plants.slice`) are not watched. Ilya's standing "enable"
 grant covers the listener restart; the guard itself remains untouched. A unit stopped without a
 containment skip or sweep is not revived, so an explicit stop still wins.
 
