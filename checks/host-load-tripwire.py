@@ -612,8 +612,8 @@ def top_memory(proc: str, limit: int = 3) -> list[tuple[int, int, str]]:
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
-def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, str, int]]:
-    """(charged_bytes, unit, pids) for the units holding the most memory, largest first.
+def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, str, int, int | None]]:
+    """(charged_bytes, unit, pids, anon_bytes) for the units holding the most memory, largest first.
 
     ``top_memory`` ranks processes by RSS, which double-counts: a wake unit is an
     engine parent plus workers sharing mapped pages, so one unit appeared as two
@@ -626,6 +626,16 @@ def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, 
     tuple does not distinguish the two sources, so a reader compares the figure
     with the unit's own limit. Processes outside ``cgroup_root`` are not found
     and keep the fallback. Unreadable entries are skipped, never raised.
+
+    ``anon_bytes`` is the cgroup's ``memory.stat`` anon charge beside
+    ``memory.current`` when readable, else None. The rest of the charge is page
+    cache the cgroup holds for its files, which the process need not have
+    resident: on 2026-12-14 a tmux scope read "1863 MB (1 pid)" on every
+    elevated sample while its sole pid held 9.6 MB RSS and the scope's stat
+    read anon 2 MB against file 1941 MB, so the row read as a 1.9 GB resident
+    leak (and stays top-ranked for days, since cache charged to a long-lived
+    scope never moves). The charge ranking is unchanged — cache counts against
+    ``MemoryHigh`` — but the row must say how much of it is anon.
     """
     rss_and_unit = top_memory(proc, limit=1 << 30)
     summed: dict[str, int] = {}
@@ -633,9 +643,10 @@ def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, 
     for rss_kb, _, unit in rss_and_unit:
         summed[unit] = summed.get(unit, 0) + rss_kb * 1024
         pids[unit] = pids.get(unit, 0) + 1
-    out: list[tuple[int, str, int]] = []
+    out: list[tuple[int, str, int, int | None]] = []
     for unit, fallback in summed.items():
         charged = fallback
+        anon: int | None = None
         if unit != "?":
             for dirpath, dirnames, _ in os.walk(cgroup_root):
                 if os.path.basename(dirpath) != unit:
@@ -645,9 +656,18 @@ def unit_memory(proc: str, cgroup_root: str, limit: int = 3) -> list[tuple[int, 
                         charged = int(handle.read().strip())
                 except (OSError, ValueError):
                     pass
+                try:
+                    with open(os.path.join(dirpath, "memory.stat"), encoding="utf-8") as handle:
+                        for stat_line in handle:
+                            fields = stat_line.split()
+                            if len(fields) == 2 and fields[0] == "anon":
+                                anon = int(fields[1])
+                                break
+                except (OSError, ValueError):
+                    anon = None
                 dirnames[:] = []
                 break
-        out.append((charged, unit, pids[unit]))
+        out.append((charged, unit, pids[unit], anon))
     return sorted(out, key=lambda row: (-row[0], row[1]))[:limit]
 
 
@@ -889,8 +909,14 @@ def main(argv: list[str] | None = None) -> int:
             # One row per unit, charged by its cgroup memory.current (what counts
             # against MemoryHigh), not one row per process RSS fragment.
             charged_units = unit_memory(args.proc, args.cgroup_root or "/sys/fs/cgroup")
-            memory_holders_str = "; ".join(f"{unit} {charged / 2**20:.0f} MB ({pids} pid)"
-                                           for charged, unit, pids in charged_units)
+            def _holder_text(charged: int, unit: str, pids: int, anon: int | None) -> str:
+                # memory.current is cache-inclusive; say so, and split anon when
+                # memory.stat gave it (2026-12-14: a 9.6 MB pid read as a 1.9 GB holder).
+                if anon is None:
+                    return f"{unit} {charged / 2**20:.0f} MB charged ({pids} pid)"
+                return (f"{unit} {charged / 2**20:.0f} MB charged, "
+                        f"anon {anon / 2**20:.0f} MB ({pids} pid)")
+            memory_holders_str = "; ".join(_holder_text(*row) for row in charged_units)
             slices_str = ""
             units_str = ""
             if args.cgroup_root:
@@ -907,10 +933,10 @@ def main(argv: list[str] | None = None) -> int:
             # was charged 1.87 GB while gk-wake@porter held 1.6 GB resident, so the
             # neighbour's slice was the first-named slice holder).
             # Name the most-charged leaf cgroups that outrank the largest listed unit.
-            ceiling = max((charged for charged, _, _ in charged_units), default=0)
+            ceiling = max((row[0] for row in charged_units), default=0)
             # Start strictly above the largest listed charge and drop names already
             # listed, so the row adds holders rather than repeating them.
-            listed = {unit for _, unit, _ in charged_units}
+            listed = {row[1] for row in charged_units}
             omitted = [(charged, unit)
                        for charged, unit in (cgroup_charges(args.cgroup_root, ceiling)
                                              if args.cgroup_root else [])
