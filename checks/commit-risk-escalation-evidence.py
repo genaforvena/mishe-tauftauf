@@ -115,7 +115,8 @@ def _gate_cut(pairs: list[tuple[float, bool]], gate: float) -> tuple[int, int, i
     The 0.5 cut is a reading cut chosen to keep both bands populated; the gate cut
     asks the actionable question instead: at the score that would have let the model
     decide, does agreement hold or collapse? Reported beside the 0.5 line, never used
-    to move ``THRESHOLD``.
+    to move ``THRESHOLD``. The gate reads the service's ``confidence``, not the chosen
+    option's probability, so both lines are printed and the difference stays visible.
     """
     return _bands(pairs, gate)
 
