@@ -95,6 +95,11 @@ WRITER_DRAIN_TIMEOUT=${MIGRATION_WRITER_DRAIN_TIMEOUT:-120}
 # Where systemd exposes unit cgroups, for cancel_queued_wakes() below. Overridable
 # only so the tests can point at a fake cgroup tree.
 CGROUP_ROOT=${MIGRATION_CGROUP_ROOT:-/sys/fs/cgroup}
+# Poll interval (seconds) for the drain waits and the watchdog's live-flip
+# wait. Overridable so sandbox tests need not wait out real 10 s ticks; the
+# drain counters advance by this interval, so the bounds stay in seconds.
+POLL_SECONDS=${MIGRATION_POLL_SECONDS:-10}
+case "$POLL_SECONDS" in ''|*[!0-9]*|0) POLL_SECONDS=10 ;; esac
 # Units that START a promotion. They are stopped before the drain (a delivery
 # begun inside a 1800 s drain checks and activates against the trees being
 # renamed) and are recorded in $UNITS so the restart paths bring them back.
@@ -343,10 +348,10 @@ while flip_alive; do
     if [ -e "\$D" ]; then p 'flip reported done'; exit 0; fi
     i=\$((i + 1))
     if [ "\$i" -ge $WATCHDOG_FLIP_WAIT_TICKS ]; then
-        p "flip pid \$F still alive \$((i * 10))s after the timeout; not restoring under a live flip"
+        p "flip pid \$F still alive \$((i * $POLL_SECONDS))s after the timeout; not restoring under a live flip"
         exit 0
     fi
-    sleep 10
+    sleep $POLL_SECONDS
 done
 p 'flip process is gone; restoring a working plant'
 for t in ${TREES[*]}; do
@@ -399,7 +404,7 @@ arm_watchdog() {
         --description="root migration flip watchdog" \
         /bin/bash -c "$body" >/dev/null 2>&1 ||
         die "could not arm the watchdog; refusing to stop anything"
-    log "watchdog armed: ${WATCHDOG_SECONDS}s sleep, then waits up to $((WATCHDOG_FLIP_WAIT_TICKS * 10))s for flip pid $FLIP_PID to end; unit $name.service"
+    log "watchdog armed: ${WATCHDOG_SECONDS}s sleep, then waits up to $((WATCHDOG_FLIP_WAIT_TICKS * POLL_SECONDS))s for flip pid $FLIP_PID to end; unit $name.service"
 }
 
 # --- hold --------------------------------------------------------------------
@@ -617,12 +622,12 @@ quiesce() {
         while :; do
             engines=$(wake_engines)
             [ -z "$engines" ] && break
-            i=$((i + 10))
+            i=$((i + POLL_SECONDS))
             if [ "$i" -ge "$ENGINE_DRAIN_TIMEOUT" ]; then
                 printf '%s\n' "$engines" >&2
                 die "wake engines still live after ${ENGINE_DRAIN_TIMEOUT}s; aborting before stopping the plant"
             fi
-            sleep 10
+            sleep "$POLL_SECONDS"
         done
         log "wake engines exited after ${i}s"
     fi
@@ -637,12 +642,12 @@ quiesce() {
         while :; do
             live=$(live_delivery)
             [ -z "$live" ] && break
-            i=$((i + 10))
+            i=$((i + POLL_SECONDS))
             if [ "$i" -ge "$DELIVERY_DRAIN_TIMEOUT" ]; then
                 printf '%s\n' "$live" >&2
                 die "a moving-pin delivery unit is still running after ${DELIVERY_DRAIN_TIMEOUT}s; not flipping"
             fi
-            sleep 10
+            sleep "$POLL_SECONDS"
         done
         log "delivery unit exited after ${i}s"
     fi
@@ -701,6 +706,7 @@ detach_relaunch() {
     [ -n "${MIGRATION_DELIVERY_DRAIN_TIMEOUT:-}" ] && forward+=(--setenv=MIGRATION_DELIVERY_DRAIN_TIMEOUT="$MIGRATION_DELIVERY_DRAIN_TIMEOUT")
     [ -n "${MIGRATION_WATCHDOG_FLIP_WAIT_TICKS:-}" ] && forward+=(--setenv=MIGRATION_WATCHDOG_FLIP_WAIT_TICKS="$MIGRATION_WATCHDOG_FLIP_WAIT_TICKS")
     [ -n "${MIGRATION_WRITER_DRAIN_TIMEOUT:-}" ] && forward+=(--setenv=MIGRATION_WRITER_DRAIN_TIMEOUT="$MIGRATION_WRITER_DRAIN_TIMEOUT")
+    [ -n "${MIGRATION_POLL_SECONDS:-}" ] && forward+=(--setenv=MIGRATION_POLL_SECONDS="$MIGRATION_POLL_SECONDS")
     [ -n "${MISHE_WAKE_KEY:-}" ] && forward+=(--setenv=MISHE_WAKE_KEY="$MISHE_WAKE_KEY")
     systemd-run --user --unit="$unit" --collect \
         --setenv=MISHE_FLIP_DETACHED=1 \

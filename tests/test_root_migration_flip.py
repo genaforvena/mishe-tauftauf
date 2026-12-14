@@ -134,6 +134,7 @@ def env_for(root):
             "MIGRATION_SRC": str(root / "src"),
             "MIGRATION_DST": str(root / "dst"),
             "MIGRATION_WORK": str(root / "work"),
+            "MIGRATION_POLL_SECONDS": "1",
             "SANDBOX": str(root),
             "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}
 
@@ -244,20 +245,21 @@ def test_detach_forwards_the_callers_engine_bound_and_wake_key(tmp_path):
     flip(root, "--execute", "--scoped", "--detach",
          extra_env={"MIGRATION_ENGINE_TIMEOUT": "45",
                     "MIGRATION_DELIVERY_DRAIN_TIMEOUT": "120",
+                    "MIGRATION_POLL_SECONDS": "1",
                     "MISHE_WAKE_KEY": "wake-health1-1794"})
 
     argv = detach_argv(root)
     assert "--setenv=MIGRATION_ENGINE_TIMEOUT=45" in argv, argv
     assert "--setenv=MIGRATION_DELIVERY_DRAIN_TIMEOUT=120" in argv, argv
+    assert "--setenv=MIGRATION_POLL_SECONDS=1" in argv, argv
     assert "--setenv=MISHE_WAKE_KEY=wake-health1-1794" in argv, argv
     assert "--setenv=MIGRATION_SRC=" in argv, argv
-
 
 def test_detach_passes_no_empty_setenv_when_the_caller_sets_neither(tmp_path):
     root = sandbox(tmp_path)
     install_helper(root, 0, "  VERIFIED mishe-tauftauf\n=== scoped verify done rc=0")
     env = {k: v for k, v in env_for(root).items()
-           if k not in ("MIGRATION_ENGINE_TIMEOUT", "MISHE_WAKE_KEY")}
+           if k not in ("MIGRATION_ENGINE_TIMEOUT", "MISHE_WAKE_KEY", "MIGRATION_POLL_SECONDS")}
 
     done = subprocess.run(["bash", str(root / "work" / "flip.sh"), "--execute", "--scoped", "--detach"],
                           env=env, capture_output=True, text=True, timeout=180)
@@ -266,6 +268,7 @@ def test_detach_passes_no_empty_setenv_when_the_caller_sets_neither(tmp_path):
     argv = detach_argv(root)
     assert "--setenv=MIGRATION_ENGINE_TIMEOUT" not in argv, argv
     assert "--setenv=MISHE_WAKE_KEY" not in argv, argv
+    assert "--setenv=MIGRATION_POLL_SECONDS" not in argv, argv
     # An empty array element would show up as a doubled space in the logged argv.
     assert "  " not in argv, argv
 
@@ -508,7 +511,7 @@ def watchdog_body(root, *, bound, pid):
     import re
     body = re.sub(r"^F=.*$", f"F={pid}", body, flags=re.M)
     body = re.sub(r"-ge \d+", f"-ge {bound}", body)
-    return body.replace("\nsleep 10\n", "\nsleep 1\n")
+    return body
 
 
 def watchdog_hold_token(body):
@@ -523,14 +526,17 @@ def test_watchdog_wait_covers_the_flip_stage_bounds(tmp_path):
     engine drain and left delta/verify/rename with no restorer. Its poll cap must
     cover the sum of the flip's own stage bounds, not an arbitrary 10 minutes."""
     root = sandbox(tmp_path)
+    env = {k: v for k, v in env_for(root).items() if k != "MIGRATION_POLL_SECONDS"}
     printed = subprocess.run(["bash", str(root / "work" / "flip.sh"),
                               "--print-watchdog", "--watchdog-seconds", "0"],
-                             env=env_for(root), capture_output=True, text=True, timeout=60)
+                             env=env, capture_output=True, text=True, timeout=60)
     assert printed.returncode == 0, printed.stderr
     import re
     cap = re.search(r'-ge (\d+)', printed.stdout)
     assert cap, printed.stdout
-    seconds = int(cap.group(1)) * 10          # one tick per 10 s poll
+    tick = re.search(r'^\s*sleep (\d+)\ndone$', printed.stdout, flags=re.M)
+    assert tick, printed.stdout
+    seconds = int(cap.group(1)) * int(tick.group(1))
     stage_sum = 1800 + 900 + 1800 + 3600 + 600
     assert seconds >= stage_sum, (seconds, stage_sum)
 
