@@ -93,9 +93,26 @@ def unit_props(run, name):
 
 
 def in_stopped_subtree(props: dict, name: str) -> bool:
-    """True when the unit lives in a cgroup the guard kills on a trip."""
-    slices = (props.get("Slice") or "") + " " + (props.get("Slices") or "")
-    return STOPPED_SLICE in slices or STOPPED_SLICE_CHILD in slices
+    """True when the unit's slice is a stopped slice or lives under one.
+
+    Membership is by slice name, not substring: ``mishe-plants.slice`` is
+    not a substring of ``mishe-plants-android.slice``, yet the android
+    slice's cgroup sits inside ``mishe-plants.slice`` and the guard kills
+    the whole subtree. The ancestor slices systemd reports in ``Slices``
+    carry the membership; a unit whose Slice/Slices fields carry neither
+    the stopped slice nor a descendant of it is outside. Falls back to
+    the unit's own slice name when no ancestors are reported.
+    """
+    slices = {s for s in ((props.get("Slice") or "").split() + (props.get("Slices") or "").split()) if s}
+    for stopped in (STOPPED_SLICE, STOPPED_SLICE_CHILD):
+        if stopped in slices:
+            return True
+        # A descendant slice such as mishe-plants-android.slice sits under
+        # the stopped slice in the cgroup tree even though its own name
+        # does not contain the stopped name as a substring.
+        if any(s.startswith(stopped[:-len(".slice")] + "-") for s in slices):
+            return True
+    return False
 
 
 def last_event_is_skip(runj, name):

@@ -394,3 +394,68 @@ def test_start_limit_unit_killed_by_the_trip_sweep_is_red_then_reset_and_started
     code, lines, state = mod.evaluate(state, now=1200.0, latch_present=False, run=run, runj=runj,
                                       act=True, grace=120)
     assert code == 0 and state == {}
+
+def test_android_slice_unit_dead_after_trip_is_red_then_started_once():
+    # 2026-12-14 02:13Z boot: the guard latched before the user manager started, so
+    # mishe-note3-sampler (Slice=mishe-plants-android.slice) was condition-skipped and
+    # stayed dead 28 min. The slice gate tested "mishe-plants.slice" as a substring of
+    # the slice name, which is False for mishe-plants-android.slice, so the detector
+    # reported GREEN while the sampler was down. Membership is by subtree, not substring.
+    mod = _load()
+    calls = []
+    active = {"up": False}
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("mishe-note3-sampler.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            state = "active" if active["up"] else "inactive"
+            # Slices is empty on this host for these units; Slice alone must carry it.
+            return _Result(f"ActiveState={state}\nResult=success\nRestart=always\nSlice=mishe-plants-android.slice\nSlices=\n")
+        if args[:1] == ["start"]:
+            active["up"] = True
+        return _Result()
+
+    def runj(args):
+        return _Result("mishe-note3-sampler.service was skipped because of an unmet condition check "
+                       "(ConditionPathExists=!/var/lib/mishe-containment/tripped).\n")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 2 and lines[0] == "dead after trip: 1" and "mishe-note3-sampler.service" in lines[1]
+    assert not any(c[:1] == ["start"] for c in calls), "no start inside the grace period"
+
+    code, lines, state = mod.evaluate(state, now=1130.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 2 and "started once (exit 0)" in lines[1]
+    assert sum(c[:1] == ["start"] for c in calls) == 1
+
+    code, lines, state = mod.evaluate(state, now=1200.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 0 and state == {}
+
+
+def test_unrelated_slice_unit_dead_after_trip_is_not_started():
+    # The descendant match must not widen into other plants' slices: gk-plants.slice
+    # units are condition-skipped by the same latch at boot but are not in a stopped
+    # subtree, so they stay this detector's non-goal.
+    mod = _load()
+    calls = []
+
+    def run(args):
+        calls.append(list(args))
+        if args[:1] == ["list-unit-files"]:
+            return _Result("gk-bot.service enabled enabled\n")
+        if args[:1] == ["show"]:
+            return _Result("ActiveState=inactive\nResult=success\nRestart=always\nSlice=gk-plants.slice\n")
+        return _Result()
+
+    def runj(args):
+        return _Result("gk-bot.service was skipped because of an unmet condition check "
+                       "(ConditionPathExists=!/var/lib/mishe-containment/tripped).\n")
+
+    code, lines, state = mod.evaluate({}, now=1000.0, latch_present=False, run=run, runj=runj,
+                                      act=True, grace=120)
+    assert code == 0 and state == {}
+    assert not any(c[:1] == ["start"] for c in calls)
