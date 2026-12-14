@@ -273,6 +273,26 @@ def test_stream_tail_keeps_the_label_of_the_block_that_holds_the_cut():
     assert machine_syntax(pane('[rendered tail]\n' + kept)) == []
 
 
+def test_stream_tail_reopens_a_block_at_its_label_not_a_sentence_starting_with_unknown():
+    # Live 2026-12-14 (wake-pub-1797287887868399953): the tail cut landed inside a bash tool output
+    # whose first line was prose from the article it printed, starting with the word UNKNOWN.
+    # _block_token returned that whole sentence as the block's "label", so the '[tool output]' line
+    # was lost and the dumped record after the cut read as renderer prose. A line that merely
+    # starts with UNKNOWN is not a renderer label.
+    from mishe_tauftauf.plant_view_boundary import stream_tail
+    prose = 'UNKNOWN is still the honest verdict for the units in a failed chunk.'
+    dump = '\n'.join(json.dumps({'id': n, 'state': 'OK'}) for n in range(200))
+    # the prose is its own line inside the tool output, which is how a printed article reads
+    stream = '[tool output] ---\n' + prose + '\n' + dump + '\n[tool bash] echo'
+    pane = lambda body: '── final output of the newest wake (out) ──\n' + body
+    raw = stream[len(stream) - 3000:]
+    assert prose not in raw and raw.count('\n{') > 10
+    assert machine_syntax(pane(prose + '\n' + raw)) != []       # the cut this fixes: no label kept
+    kept = stream_tail(stream, 3000)
+    assert kept.startswith('[tool output]\n'), kept.splitlines()[:1]
+    assert machine_syntax(pane(kept)) == []
+
+
 def test_bottom_pane_does_not_read_a_truncated_dump_as_prose(tmp_path):
     dump = '\n'.join(f'  {{"id": "e{n}", "state": "OK"}},' for n in range(600))
     events = [{"type": "tool_execution_end", "result": {"content": [{"type": "text", "text": '{"entries": [\n' + dump + '\n]}'}]}},

@@ -77,10 +77,16 @@ def _tool_args(args) -> str:
 
 
 def _block_token(line: str) -> str:
-    """The renderer token that opens a block: '[tool output]' in '[tool output] {..}'."""
+    """The renderer token that opens a block: '[tool output]' in '[tool output] {..}'.
+
+    A bracketed label ends at its first ']'. A line with no bracket (an UNKNOWN fault) has no
+    label beyond its first word, and returning the whole sentence would re-open the block as
+    prose that merely starts with UNKNOWN.
+    """
     close = line.find(']')
-    space = line.find(' ', close + 1) if close >= 0 else -1
-    return line if space < 0 else line[:space]
+    if line.startswith('[') and close >= 0:
+        return line[:close + 1]
+    return line.split(' ', 1)[0]
 
 
 def stream_tail(text: str, limit: int) -> str:
@@ -99,7 +105,10 @@ def stream_tail(text: str, limit: int) -> str:
         if line.startswith(RENDERER_LINES):
             if offset >= cut and len(text) - offset <= limit:
                 return text[offset:]          # the cut landed on a block boundary: keep whole blocks
-            token = _block_token(line.rstrip('\n'))
+            # Only a bracketed line opens a block. A tool's own output can start with the word
+            # UNKNOWN, and re-opening with that sentence would lose the block's real label.
+            if line.startswith('['):
+                token = _block_token(line.rstrip('\n'))
         offset += len(line)
         if offset > cut:
             break
