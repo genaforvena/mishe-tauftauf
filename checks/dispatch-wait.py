@@ -108,6 +108,29 @@ def quiet_lock_state(dispatch: Path) -> str:
         return "unknown"
 
 
+
+def promote_is_live(promote: dict) -> bool | None:
+    """Whether the promotion that wrote ``promote`` is still running: True, False, or None
+    when this cannot be told (no recorded pid and the process table is unreadable).
+
+    A sibling plant's delivery unit is not this promotion: matching any running delivery unit
+    would call a dead record live whenever another plant happens to be delivering.
+    """
+    pid = promote.get("pid")
+    if isinstance(pid, int) and not isinstance(pid, bool):
+        return pid_alive(pid)
+    sha = str(promote.get("sha") or "")
+    if not sha:
+        return None
+    try:
+        done = subprocess.run(["pgrep", "-f", sha], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 1):
+        return None
+    return bool(done.stdout.strip())
+
+
 def running_wakes(dispatch: Path, *, sample_s: float = 0.0) -> tuple[list[dict], bool]:
     """Running wake records whose pid is alive, and whether the store was readable.
 
@@ -228,13 +251,18 @@ def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
     # created_at is stamped before the whole check stage (up to CHECK_TIMEOUT_S, 25 min), so
     # aging from it reported a wait that had not happened yet (2026-12-13: 642d33e0's check ran
     # 12.3 min before the lock wait began, and dispatch-wait read AMBER for the check time).
-    since = promote.get("waiting_since")
-    if not isinstance(since, (int, float)):
-        since = promote.get("created_at")
-    if not isinstance(since, (int, float)):
+    # But the record's phase is not rewritten when its process dies: a promotion stopped by a
+    # reboot stayed "waiting-for-wakes" and read RED forever, because waiting_since alone is
+    # older than any bound even when a successor restamped the wait in place (2026-12-14:
+    # d326a898 waited from 21:28Z, the host rebooted at 21:35Z, and the record still read RED
+    # 5 h later). The wait is no older than the newest stamp the record carries, so age from
+    # that one: a live promote's waiting_since is newest; a stale deadline cannot outlive it.
+    stamps = [stamp for stamp in (promote.get("waiting_since"), promote.get("created_at"))
+              if isinstance(stamp, (int, float)) and not isinstance(stamp, bool)]
+    if not stamps:
         lines.append("promotion waiting on wakes: waiting_since and created_at missing, wait unknown")
         return 3, lines
-    wait = now - since
+    wait = now - max(stamps)
     sha = str(promote.get("sha") or "")[:8]
     lines.append(f"promotion {sha} waiting on wakes for {wait:.0f}s")
     if not holders and lock == "held":
@@ -243,6 +271,18 @@ def evaluate(home: Path, now: float, amber_wait: float = AMBER_WAIT_S,
         red_wait = promotion_hold_bound(home)
     lines.append(f"red bound: promotion gives up waiting at {red_wait:.0f}s")
     if wait >= red_wait:
+        # RED means a resolver should act, so the run behind the record must be live: a
+        # promotion's unit (moving-pin-delivery-*, promote-head*) or its recorded pid. A
+        # record past every bound whose process is gone is a dead run (a reboot or kill left
+        # the phase behind), and RED would ask a resolver to fix a wait that is not happening.
+        live = promote_is_live(promote)
+        if live is None:
+            lines.append("cannot tell whether the promotion is still running: no pid and the unit inventory is unreadable")
+            return 3, lines
+        if not live:
+            lines.append("the promotion's process is not running: the record is a dead run, not a wait")
+            return 0, lines
+        lines.append("the promotion's process is running past its hold bound")
         return 2, lines
     if wait >= amber_wait:
         return 1, lines

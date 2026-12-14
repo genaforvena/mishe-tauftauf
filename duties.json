@@ -2527,7 +2527,7 @@
         1
       ],
       "resolver": "genome",
-      "covers": "a live promotion waiting in waiting-for-wakes on the dispatch quiet lock: GREEN while it waits under 15 minutes or none waits, AMBER (exit 1) at 15 to 45 minutes, RED (exit 2) beyond 45 minutes; names the running wakes (role, key, pid, elapsed) that hold the lock; UNKNOWN when the dispatch store or lock cannot be read",
+      "covers": "a live promotion waiting in waiting-for-wakes on the dispatch quiet lock: GREEN while it waits under 15 minutes or none waits, AMBER (exit 1) from 15 minutes up to the promotion's own hold bound (the site route hard cap plus the quiet poll; 45 minutes only when that bound cannot be read), RED (exit 2) past the bound while the promotion's process is still running, GREEN again for a record left behind by a dead run (a reboot or kill never rewrites the phase); names the running wakes (role, key, pid, elapsed) that hold the lock; UNKNOWN when the dispatch store or lock cannot be read or the promotion's liveness cannot be told",
       "replaces": []
     },
     {

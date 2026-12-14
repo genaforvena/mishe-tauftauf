@@ -299,6 +299,11 @@ last 1s`): the recorded pid is the engine child, so the share samples its
 parent, the process that holds the lock for the wake's whole run. An unreadable
 parent reads as no share, never as zero.
 
+The RED verdict also needs the promotion to still be running: a record past every
+bound whose process is gone (the phase is never rewritten when a reboot or kill
+ends the run) reads GREEN with "the record is a dead run, not a wait", and an
+untellable liveness reads UNKNOWN, never GREEN.
+
 Every change takes this one path (operator policy, 2026-11-14): delivery is
 automatic, continuous and never held for a mind. A scoped `mishe_tauftauf.wall_patch`
 record carries the executable activation, observation and revert plan; `check` runs the

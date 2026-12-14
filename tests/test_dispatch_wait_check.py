@@ -51,9 +51,10 @@ def test_promotion_waiting_past_amber_is_amber(dw, tmp_path):
     assert any("waiting on wakes for" in ln for ln in lines)
 
 
-def test_promotion_waiting_past_red_is_red(dw, tmp_path):
+def test_promotion_waiting_past_red_is_red(dw, tmp_path, monkeypatch):
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote)
+    monkeypatch.setattr(dw, "promote_is_live", lambda record: True)
     code, _ = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 1, red_wait=dw.RED_WAIT_S)
     assert code == 2
 
@@ -114,6 +115,18 @@ def test_wait_ages_from_waiting_since_not_created_at(dw, tmp_path):
     assert any("waiting on wakes for 5s" in ln for ln in lines)
 
 
+def test_wait_is_not_aged_past_a_newer_restamp(dw, tmp_path):
+    # The phase is not rewritten when its process dies: a promotion stopped by the 2026-12-13
+    # reboot kept "waiting-for-wakes" with an old waiting_since. The wait is no older than the
+    # record's newest stamp, so a restamped wait reads as the fresh wait, not the old one.
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab",
+               "created_at": 1000.0, "waiting_since": 1000.0 + dw.RED_WAIT_S + 590}
+    home = make_home(tmp_path, promote=promote)
+    code, lines = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 600, red_wait=dw.RED_WAIT_S)
+    assert code == 0, lines
+    assert any("waiting on wakes for 10s" in ln for ln in lines)
+
+
 def test_wait_inside_promotion_hold_bound_is_not_red(dw, tmp_path):
     # 2026-12-10: promotion 397aadeb waited 3838 s behind a wake; the promotion's own bound
     # (route hard cap plus quiet poll) is longer, so this wait is legal, not RED.
@@ -128,14 +141,38 @@ def test_wait_inside_promotion_hold_bound_is_not_red(dw, tmp_path):
     assert any(line.startswith("red bound:") for line in lines)
 
 
-def test_wait_past_promotion_hold_bound_is_red(dw, tmp_path):
+def test_wait_past_promotion_hold_bound_with_a_live_promotion_is_red(dw, tmp_path, monkeypatch):
     promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
     home = make_home(tmp_path, promote=promote)
     (home / "engine").mkdir()
     (home / "engine" / "routes.json").write_text(json.dumps({"version": 1, "hard_timeout_s": 4200, "roles": {"genome": [{"engine": "omp", "model": "m"}]}}))
     bound = dw.promotion_hold_bound(home)
-    code, _ = dw.evaluate(home, 1000.0 + bound + 1)
-    assert code == 2
+    monkeypatch.setattr(dw, "promote_is_live", lambda record: True)
+    code, lines = dw.evaluate(home, 1000.0 + bound + 1)
+    assert code == 2, lines
+
+
+def test_wait_past_bound_with_a_dead_promotion_is_green(dw, tmp_path):
+    # 2026-12-13: the host rebooted while d326a898 was waiting; the record stayed
+    # "waiting-for-wakes" and dispatch-wait read RED for 5 h over a process that was gone.
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    (home / "engine").mkdir()
+    (home / "engine" / "routes.json").write_text(json.dumps({"version": 1, "hard_timeout_s": 4200, "roles": {"genome": [{"engine": "omp", "model": "m"}]}}))
+    bound = dw.promotion_hold_bound(home)
+    code, lines = dw.evaluate(home, 1000.0 + bound + 1)
+    assert code == 0, lines
+    assert any("dead run" in ln for ln in lines)
+
+
+def test_wait_past_bound_with_unknown_liveness_is_unknown(dw, tmp_path, monkeypatch):
+    # A dead input must stay UNKNOWN or RED, never GREEN: when liveness cannot be told, say so.
+    promote = {"phase": "waiting-for-wakes", "sha": "0123456789ab", "created_at": 1000.0}
+    home = make_home(tmp_path, promote=promote)
+    monkeypatch.setattr(dw, "promote_is_live", lambda record: None)
+    code, lines = dw.evaluate(home, 1000.0 + dw.RED_WAIT_S + 1, red_wait=dw.RED_WAIT_S)
+    assert code == 3, lines
+    assert any("cannot tell whether the promotion is still running" in ln for ln in lines)
 
 
 def test_lock_shares_reads_a_real_flock_and_names_a_zero_share(dw, tmp_path):
