@@ -165,6 +165,22 @@ def test_ordinary_ignored_bound_belongs_to_signal_coverage(tmp_path, monkeypatch
     assert any(n.startswith("camera:") for n in report["detail"].splitlines())
 
 
+def test_disposition_younger_than_three_days_is_not_called_missing(tmp_path, monkeypatch):
+    """A live answer under the 3-day escalation must not be reported as no disposition.
+
+    disk-budget, 2026-12-14: its RED turn was 12-12 05:40Z, health answered it at 08:44Z
+    until 14:44Z, yet the note said "56.1 h unanswered, no disposition" because the
+    2*max_age branch did not test the answer.
+    """
+    unit_dir = no_units(monkeypatch, tmp_path)
+    home, sigdir = site(tmp_path, {"camera": entry(max_age=MAX_AGE)})
+    observed(sigdir, "camera", value="RED", at=NOW - 2 * DAY, seen=NOW - 60)
+    _dispose(home, "camera", created=NOW - DAY)
+    code, report = run(home, sigdir, repo_with(tmp_path, []), unit_dir)
+    assert not any(n.startswith("camera:") and "no disposition" in n
+                   for n in report["detail"].splitlines())
+
+
 def test_site_only_unit_script_is_listed(tmp_path, monkeypatch):
     unit_dir = no_units(monkeypatch, tmp_path)
     home, sigdir = site(tmp_path, {"body-stream": entry()})

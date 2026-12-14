@@ -289,9 +289,11 @@ def run(home: Path, now: float, *, repo: Path | None = None, sigdir: Path | None
                 due = datetime.fromtimestamp(answer["recheck_at"], timezone.utc)
                 notes.append(f"{name}: {value or state} dispositioned {answer.get('kind')} by "
                              f"{answer.get('owner')} until {due:%d %b %H:%MZ}")
-            elif age > max(2 * max_age, 1800):
+            elif age > max(2 * max_age, 1800) and answer is None:
                 # signal-coverage owns this bound (2*max_age, min 30 min) for every reading; repeating it
-                # here would only double the same RED on the same signal.
+                # here would only double the same RED on the same signal. A disposition younger than
+                # three days still answers the reading: saying "no disposition" over one is false
+                # (disk-budget, 2026-12-14: answered until 14:44Z yet printed unanswered).
                 notes.append(f"{name}: {value or state} for {age / 3600:.1f} h unanswered, "
                              f"no disposition (signal-coverage owns this bound)")
             continue
