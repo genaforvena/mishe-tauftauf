@@ -184,13 +184,16 @@ def _dark_provider_verdicts(home: Path, registry: dict, now: float, repo: Path):
     return causes, "provider-verdicts: " + "; ".join(summary), identities
 
 def _wake_intervals(wakes: Path, owners) -> dict[str, list[tuple[float, float]]] | None:
-    """``[start, end]`` per owner-role wake in ``wakes/``, or None when unreadable.
+    """``[start, end]`` per wake in ``wakes/``, for ``owners`` roles, or None when unreadable.
 
     The wake key in a file name carries the start (``wake-<role>-<ns>.``); the end is
     the yield time, falling back to the last output of a wake still running or cut
     without a yield. A wake silent for the whole window is indistinguishable from a
     dead one from disk bytes, and the next observation clears the difference once
     the live wake writes again.
+
+    An empty ``owners`` (an ownerless signal) keeps every role: nobody was named, so
+    any wake is the attention ``_attended`` looks for.
     """
     if not wakes.is_dir():
         return None
@@ -207,7 +210,7 @@ def _wake_intervals(wakes: Path, owners) -> dict[str, list[tuple[float, float]]]
                 continue
             stem = name[len("wake-"):-len(".prompt.md")]
             role, sep, digits = stem.rpartition("-")
-            if not sep or role not in owners or not digits.isdigit():
+            if not sep or not digits.isdigit() or (owners and role not in owners):
                 continue
             start = float(digits)
             if start > 4e10:
@@ -222,18 +225,22 @@ def _wake_intervals(wakes: Path, owners) -> dict[str, list[tuple[float, float]]]
             out.setdefault(role, []).append((start, end))
     return out
 
-
 def _attended(intervals: dict[str, list[tuple[float, float]]] | None,
               owners, turn: float) -> bool | None:
-    """True when an owner wake was active at or after ``turn``; None when unmeasured.
+    """True when a wake was active at or after ``turn``; None when unmeasured.
 
     A wake whose end reached the turn either started inside the window or ran across
     its start, so one comparison decides it. Outcomes need no separate evidence: a role
     records an outcome inside its wake, so wake activity covers both clauses at once.
+
+    An empty ``owners`` means the signal has no subscriber: nobody was named to answer
+    it, so ANY wake counts as attention. Judging it by its (empty) owner list said
+    "unattended" forever while minds were awake (bssh budget probes, 2026-12-14).
     """
     if intervals is None:
         return None
-    return any(end >= turn for role in owners for _, end in intervals.get(role, ()))
+    roles = set(owners) or set(intervals)
+    return any(end >= turn for role in roles for _, end in intervals.get(role, ()))
 
 
 def _turn_at(sigdir: Path, name: str, observed_at: float) -> float:
@@ -560,6 +567,11 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                     # registered owner, so name them instead of leaving the reader to
                     # guess whose attention the unchanged reading is waiting for.
                     cause += f"; no disposition; subscriber {', '.join(owners)} owns the answer"
+                else:
+                    # No subscriber registered either: do not write "subscriber  owns
+                    # the answer" with an empty name. Say who would have to take it.
+                    cause += ("; no disposition; no subscriber registered — "
+                              "whoever acts on this signal answers, or register one")
                 causes.append(cause)
                 identities.append(identity)
                 continue

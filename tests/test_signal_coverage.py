@@ -131,6 +131,41 @@ def wake_file(home, role, start, *, yield_at=None, output_at=None):
             os.utime(path, (at, at))
 
 
+def test_ownerless_red_is_attended_by_any_wake(tmp_path, monkeypatch):
+    """No subscriber means nobody was named, not that no one may attend.
+
+    bssh's mirrored budget probes register with subscribers=(); the check judged
+    them by that empty list and called a 9 h RED unattended while builder wakes
+    ran (2026-12-14). Any wake after the turn attends an ownerless signal.
+    """
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"budget-opencode-go": register_entry(subscribers=())})
+    observed(sigdir, "budget-opencode-go", "RED", at=NOW - 9 * 3600, seen=NOW - 60)
+    wake_file(home, "builder", NOW - 600, yield_at=NOW - 540)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert not any(c.startswith("unattended-red: budget-opencode-go") for c in report["causes"])
+
+
+def test_ownerless_red_with_no_wake_since_turn_is_still_unattended(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"budget-opencode-go": register_entry(subscribers=())})
+    observed(sigdir, "budget-opencode-go", "RED", at=NOW - 1200, seen=NOW - 60)
+    wake_file(home, "builder", NOW - 3000, yield_at=NOW - 2400)
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    assert code == 2
+    assert any(c.startswith("unattended-red: budget-opencode-go") for c in report["causes"])
+
+
+def test_ignored_reading_without_a_subscriber_names_no_empty_owner(tmp_path, monkeypatch):
+    _clear_systemctl(monkeypatch)
+    home, sigdir = site(tmp_path, {"budget-opencode-go": register_entry(subscribers=())})
+    observed(sigdir, "budget-opencode-go", "UNKNOWN", at=NOW - 9 * 3600, seen=NOW - 60, state="UNKNOWN")
+    (home / "wakes").mkdir()
+    code, report = mod.run(home, NOW, sigdir=sigdir)
+    ignored = [c for c in report["causes"] if c.startswith("ignored: budget-opencode-go")]
+    assert ignored and "subscriber  owns" not in ignored[0]
+    assert "no subscriber registered" in ignored[0]
+
 def test_red_reading_unchanged_past_bound_is_ignored(tmp_path, monkeypatch):
     _clear_systemctl(monkeypatch)
     home, sigdir = site(tmp_path, {"parked": register_entry()})
@@ -825,7 +860,7 @@ def test_unknown_cli_prints_the_cause_and_exits_with_its_code(tmp_path, monkeypa
 def test_producer_reads_the_declared_event_and_keeps_it_out_of_the_reason(tmp_path):
     import sys
     sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-    from mishe_tauftauf import producers, signal_store
+    from mishe_tauftauf import signal_store
     detail = tmp_path / "x.detail"
     detail.write_text("signal-coverage: RED: ignored: alpha\nignored: alpha\nsignal-event: abc123def456aa11\n")
     from mishe_tauftauf import coverage_event
