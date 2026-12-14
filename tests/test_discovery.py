@@ -5997,7 +5997,7 @@ def test_treadmill_handoff_digest_is_stable_and_absent_is_none(tmp_path):
     assert discovery._treadmill_handoff_digest(home, "genome") is None
 
 
-def test_treadmill_handoff_stagnant_when_bytes_identical(monkeypatch, tmp_path):
+def test_treadmill_handoff_unchanged_when_bytes_identical(monkeypatch, tmp_path):
     _seat_roles(tmp_path / "site", *_TREADMILL_ROSTER)
     import json
 
@@ -6017,8 +6017,8 @@ def test_treadmill_handoff_stagnant_when_bytes_identical(monkeypatch, tmp_path):
     monkeypatch.setattr(discovery, "_treadmill_commits",
                         lambda checkout, role, limit=60: [])
     result = discovery._mind_treadmill(home)
-    assert result["roles"]["senses"]["handoff_moved"] == "stagnant"
-    assert "handoff_stagnant=senses" in result["sample"]
+    assert result["roles"]["senses"]["handoff_moved"] == "unchanged"
+    assert "handoff_unchanged=senses" in result["sample"]
 
 
 def test_treadmill_handoff_changed_clears_nothing_but_names_movement(monkeypatch, tmp_path):
@@ -6048,7 +6048,7 @@ def test_treadmill_handoff_changed_clears_nothing_but_names_movement(monkeypatch
     result = discovery._mind_treadmill(home)
     assert result["roles"]["inference-research"]["verdict"] == "watch-treadmill"
     assert result["roles"]["senses"]["handoff_moved"] == "changed"
-    assert "handoff_stagnant" not in result["sample"]
+    assert "handoff_unchanged" not in result["sample"]
 
 
 def test_treadmill_handoff_unknown_without_previous_receipt(monkeypatch, tmp_path):

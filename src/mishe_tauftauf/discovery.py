@@ -989,8 +989,8 @@ def _mind_treadmill(home: Path, now: datetime | None = None) -> dict:
     clean bill.
 
     Handoff leg: each role's pair also carries the live handoff digest and
-    whether it moved since the previous scan (``changed``/``stagnant``/
-    ``unknown`` when the prior receipt or the file is absent). A stagnant
+    whether it moved since the previous scan (``changed``/``unchanged``/
+    ``unknown`` when the prior receipt or the file is absent). An unchanged
     handoff beside a record-only run is corroboration — the wake settled
     byte-identical words. A changed handoff does NOT clear the verdict:
     handoff text renames the wake every turn, so gating on it would silence
@@ -1049,7 +1049,7 @@ def _mind_treadmill(home: Path, now: datetime | None = None) -> dict:
         old = previous.get(role)
         handoff_moved: str | None = None
         if digest is not None and old is not None:
-            handoff_moved = "changed" if digest != old else "stagnant"
+            handoff_moved = "changed" if digest != old else "unchanged"
         if not commits:
             pairs[role] = {"stagnation": 0, "change": 0, "verdict": "unknown",
                            "detail": "no commits in window",
@@ -1069,10 +1069,10 @@ def _mind_treadmill(home: Path, now: datetime | None = None) -> dict:
         f"{role}(stag={pairs[role]['stagnation']},change={pairs[role]['change']},"
         f"pending={pairs[role].get('pending')},idle={pairs[role].get('idle_s')})"
         for role in sorted(pairs))
-    stagnant = sorted(role for role, pair in pairs.items()
-                      if pair.get("handoff_moved") == "stagnant")
-    if stagnant:
-        sample += " handoff_stagnant=" + ",".join(stagnant)
+    unchanged = sorted(role for role, pair in pairs.items()
+                       if pair.get("handoff_moved") == "unchanged")
+    if unchanged:
+        sample += " handoff_unchanged=" + ",".join(unchanged)
     if unreadable:
         sample += f" unreadable={unreadable}"
     state = "verified" if pairs else "unknown"
