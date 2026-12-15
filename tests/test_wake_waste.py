@@ -555,6 +555,57 @@ def test_no_yield_after_a_clean_agent_end_is_named_as_a_turn_completion_gap(tmp_
     assert "engine ended its turn cleanly, model never yielded" in msg
 
 
+def _schema_rejected_stream(tmp_path, rejections, *, after=()):
+    """Write a stream with ``rejections`` consecutive validation-failed bash calls."""
+    (tmp_path / "wakes").mkdir(exist_ok=True)
+    rows = []
+    for n in range(rejections):
+        rows.append({"type": "message_end", "message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": f"call-{n}", "name": "bash", "arguments": {"i": "yield"}}]}})
+        rows.append({"type": "tool_execution_end", "toolCallId": f"call-{n}", "toolName": "bash",
+                     "isError": True, "result": {"content": [{"type": "text", "text":
+                     "Validation failed for tool \"bash\":\n  - command: command must be a string (was missing)"}]}})
+    rows.extend(after)
+    rows.append({"type": "agent_end"})
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+
+
+def test_no_yield_after_repeated_schema_rejections_names_the_stuck_tool(tmp_path):
+    # 2026-12-15 22:58Z novice: six bash calls with the heredoc in the wrong field, each
+    # answered "command must be a string (was missing)", then the turn ended without a yield.
+    _schema_rejected_stream(tmp_path, mod.MIN_REJECTED_RUN)
+    code, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert code == 2
+    assert f"cleanly after {mod.MIN_REJECTED_RUN} consecutive schema-rejected tool calls" in msg
+    assert "model never yielded" not in msg
+
+
+def test_one_schema_rejection_recovered_from_keeps_the_turn_completion_label(tmp_path):
+    _schema_rejected_stream(tmp_path, 1, after=[
+        {"type": "tool_execution_end", "toolCallId": "call-ok", "toolName": "bash",
+         "result": {"content": [{"type": "text", "text": "done"}]}}])
+    _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert "engine ended its turn cleanly, model never yielded" in msg
+    assert "schema-rejected" not in msg
+
+
+def test_ordinary_tool_failures_are_not_schema_rejections(tmp_path):
+    # A tool that ran and failed (traceback, nonzero exit) is work the model can correct
+    # from its output, unlike a call the tool layer never accepted.
+    (tmp_path / "wakes").mkdir()
+    rows = []
+    for n in range(mod.MIN_REJECTED_RUN + 2):
+        rows.append({"type": "message_end", "message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": f"call-{n}", "name": "bash", "arguments": {"command": "false"}}]}})
+        rows.append({"type": "tool_execution_end", "toolCallId": f"call-{n}", "toolName": "bash",
+                     "isError": True, "result": {"content": [{"type": "text", "text": "Traceback (most recent call last):\nNameError"}]}})
+    rows.append({"type": "agent_end"})
+    (tmp_path / "wakes" / "w1.prompt.out.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+    _, msg, _ = mod.evaluate([ev(key=GO, outcome="no yield (exit 0)", reason="", wake="w1")], tmp_path, NOW)
+    assert "engine ended its turn cleanly, model never yielded" in msg
+    assert "schema-rejected" not in msg
+
+
 def test_no_yield_on_a_backgrounded_command_is_not_blamed_on_the_model(tmp_path):
     # 2026-12-11 07:16Z genome: the model ran `mishe yield`, the bash tool answered
     # "Backgrounded as job bg_1", the model wrote a closing sentence and the engine exited, so

@@ -339,16 +339,19 @@ different class. A run of 3 leaves margin above a one-off slip.
 
 
 def rejected_call_run(stream):
-    """The longest trailing run of consecutive schema-rejected tool calls, or None.
+    """The trailing run of consecutive schema-rejected tool calls, or None.
 
     Only calls whose result text starts with the tool layer's own validation
     message count: a tool that ran and failed (a traceback, a stale edit anchor, a
     nonzero exit) is ordinary work the model can correct from its output. A call is
     matched to its ``toolCall`` by id, so a rejection of an earlier call cannot be
-    attributed to a later one. Returns None when the stream is unreadable.
+    attributed to a later one. The run is the one at the end of the stream, because
+    that is the state the turn ended in: a long run the model recovered from and
+    then yielded normally is not a stuck turn. Returns None when the stream is
+    unreadable.
     """
     pending = set()
-    run = longest = 0
+    run = 0
     try:
         for event in stream_events(stream):
             kind = event.get("type")
@@ -367,14 +370,10 @@ def rejected_call_run(stream):
                     first = result["content"][0] if result["content"] else None
                     if isinstance(first, dict) and isinstance(first.get("text"), str):
                         text = first["text"]
-                if event.get("isError") and VALIDATION_FAILED_RE.match(text):
-                    run += 1
-                    longest = max(longest, run)
-                else:
-                    run = 0
+                run = run + 1 if event.get("isError") and VALIDATION_FAILED_RE.match(text) else 0
     except OSError:
         return None
-    return longest
+    return run
 
 
 def has_yield_receipt(home, wake):
@@ -572,11 +571,22 @@ def evaluate(events, home, now):
                 cause = f"{cause}: codex quota spent"
         if cause == "no yield" and stream is not None:
             clean_end = None
+            rejected = None
             try:
                 clean_end = ended_without_yield(stream)
+                if clean_end:
+                    rejected = rejected_call_run(stream)
             except OSError:
                 unavailable.append(f"{ev['role']} {ev['wake']}: stream tail unavailable")
-            if clean_end:
+            if clean_end and rejected is not None and rejected >= MIN_REJECTED_RUN:
+                # The model ended its turn after the same rejected call shape kept coming
+                # back: the plain turn-completion label would blame it for never yielding,
+                # when it was stuck on a tool schema it could not satisfy (2026-12-15 22:58Z
+                # novice: six bash calls with the heredoc in the wrong field, each answered
+                # "command must be a string (was missing)").
+                cause = (f"no yield: engine ended its turn cleanly after {rejected} consecutive "
+                         "schema-rejected tool calls")
+            elif clean_end:
                 cause = "no yield: engine ended its turn cleanly, model never yielded"
         if cause.startswith("no yield") and stream is not None:
             # A command the bash tool backgrounded is lost when the one-shot engine exits on the

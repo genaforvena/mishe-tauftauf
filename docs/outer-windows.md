@@ -161,7 +161,11 @@ A `no yield` stream is read further: a turn that ended on a `Backgrounded as job
 notice is named as a backgrounded command lost at engine exit (the one-shot engine
 exits on the notice, so even a yield issued that way leaves no receipt), while a
 clean end with no such notice is named as a turn-completion gap, not an execution
-fault.
+fault. A clean end whose last calls were three or more consecutive calls the tool
+layer rejected for a schema error (its result starts `Validation failed for tool`)
+is named as stuck on that tool instead: the model was retrying a call shape it
+could not get accepted, not declining to yield (2026-12-15 22:58Z novice, six
+rejected bash calls). A tool that ran and failed is not counted.
 
 The two-hour `wake-waste` and `wake-wait-stall` signals describe retained incidents, not live
 processes or pending reconciliation. A later yield can reconcile the dispatch while these signals
@@ -359,8 +363,9 @@ A row from before the router recorded `idle_s`, or with no readable value,
 keeps the plain `hard cap` class.
 
 When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker,
-the cause is `no yield: engine ended its turn cleanly, model never yielded`. This distinguishes a
-completed turn that omitted the hand-back from a run cut by timeout, crash or provider error. If the
+the cause is `no yield: engine ended its turn cleanly, model never yielded` (or, when the turn's
+trailing calls were three or more consecutive schema-rejected ones, `... after N consecutive
+schema-rejected tool calls`). This distinguishes a
 tail is unavailable or ends before the marker, the detector leaves the cause unlabelled; it does not
 infer a clean end from earlier activity.
 
