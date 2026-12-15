@@ -167,10 +167,11 @@ correctness: follow-up tracks the commit's label, not the model's confidence,
 and the lowest scored model row is exactly 0.7. (2026-12-15 note: this dated reading predates the
 per-label gate above; the `ordinary` gate moved to 0.50 on paired agreement, the rest stayed.)
 
-Under the 2026-12-12 criteria text the escalations have not reached the gate at all: of the 42 paired
+Under the 2026-12-12 criteria text the paired escalations had not reached the 0.7 gate: of the 42 paired
 since the text change, none was offered at 0.7 confidence or above (the highest is 0.69), so a
-threshold change has no row in its own band to be judged on, and the split line reports that count
-per text era (`old … 1 at the 0.7 gate, 2026-12-12 text … 0 at the 0.7 gate`).
+further move of that gate had no row in its own band to be judged on, and the split line reports that count
+per text era (`old … 1 at the 0.7 gate, 2026-12-12 text … 0 at the 0.7 gate`). The `ordinary` gate
+itself moved separately, to 0.50 on the paired agreement above.
 
 A ledger row that names a commit missing from git is not necessarily a deleted object. `git log --all` walks refs only, so a commit
 reachable from no ref but still stored (found in the reflog) looks missing to it. `git_commits` therefore reads `--all --reflog`. A row still
@@ -185,7 +186,8 @@ delivered 2026-11-30T03:34:10Z). It reports OK only when every post-cutoff escal
 be read. Legacy rows and decided model rows are not evidence of this contract. It never changes the label or the threshold: it only protects the data
 a later calibration needs.
 
-The threshold stays at 0.7 and is not calibrated. Re-measured 2026-12-14 18:55Z (script `SITE_HOME/artifacts/band-recompute-20261212.py`,
+The non-`ordinary` gate stays at 0.7 and is not calibrated (the `ordinary` gate is 0.50, above).
+Re-measured 2026-12-14 18:55Z (script `SITE_HOME/artifacts/band-recompute-20261212.py`,
 artifact `SITE_HOME/artifacts/band-recompute-20261214.txt`, 4,147 ledger rows) on 561 decided model rows with aged outcomes: the follow-up
 rate does not rise with confidence. The bands are 0.7–0.8: 107 rows, 0.11; 0.8–0.9: 140 rows, 0.14; 0.9–0.95: 107 rows, 0.14; 0.95–1.0: 143 rows,
 0.12; exactly 1.0: 64 rows, 0.14. A five-band chi-square is 0.82 on four degrees of freedom (p 0.94), and the low half (below 0.9) does not differ
@@ -327,8 +329,8 @@ repeating the same label is a no-op, while a missing row, a decided row, a row w
 proposal or a conflicting label is refused. A mind that judges none of the four labels to fit may
 record the escape label `unclear`. It never rewrites the model's label, its probabilities or the
 later outcome. `checks/commit-risk-escalation-evidence.py` reports how many escalation rows
-are now `paired with a mind's final label`; while that count is zero the 0.7 threshold stays
-uncalibrated, and a row without the proposal cannot be paired.
+are now `paired with a mind's final label`; while that count is zero the per-label gates stay
+uncalibrated above their measured bands, and a row without the proposal cannot be paired.
 
 Mind-settled escalations are still few. The live count is the
 `checks/commit-risk-escalation-evidence.py` line, which reads the ledger rather than repeating a copy here: how many paired rows matched the
@@ -948,7 +950,7 @@ stratum dropped (-4.12 to -3.01) and within the
 are a composition, not a comparison: the follow rate rises with the path count (one path 0.11,
 two 0.12, three to five 0.20, six or more 0.35) and the model only sees mixed-path residual
 commits. So this weak fix-or-revert proxy does not show one rung's answer is better; if anything
-it argues the model decides nothing a rule would decide worse, and the threshold stays at 0.7.
+it argues the model decides nothing a rule would decide worse, and the non-`ordinary` gate stays at 0.7.
 These groups are descriptive, not confidence calibration: they do not split rows by confidence. A path-count control on `ordinary`
 commits gives the same caution: excluding commits attributed to `senses`, System 0 versus System 1
 stays negative across the one-, two-, and three-or-more-path strata (z -1.21; followed/rows
@@ -962,7 +964,7 @@ confidence-band comparison below asks whether follow-up rates rise with confiden
 over 415 aged decided rows, the decided rows below 0.85 confidence had a follow-up rate of 0.11 and
 those at or above it 0.18, with `dispatch-path` separating most clearly (0.16 vs 0.37) and
 `delivery-path` not at all (0.22 vs 0.18); the exact-confidence buckets hold 6 to 48 rows each, so
-that gap is a weak signal and the 0.7 threshold stays as it is.
+that gap is a weak signal and the 0.7 gate for non-`ordinary` labels stays as it is.
 
 Cumulative shares are a sanity check on the 24 h figure, not a second measurement. The commit-risk ledger since 2026-12-01 (read 2026-12-10,
 1,094 rows) is 942 `system0`, 88 `system1` and 64 `escalate`:
