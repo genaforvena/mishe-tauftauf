@@ -1074,8 +1074,20 @@ def redmi10_daily_lines(now, rows=None):
         return ["  redmi10  daily shape: UNKNOWN (no hour has two distinct days)"]
     quiet = min(valid, key=valid.get)
     busy = max(valid, key=valid.get)
-    days = [v[1] for v in profile if v is not None]
-    day_text = "days per hour %d-%d" % (min(days), max(days)) if days else "days UNKNOWN"
+    day_counts = {h: v[1] for h, v in enumerate(profile) if v is not None}
+    if day_counts:
+        lo, hi = min(day_counts.values()), max(day_counts.values())
+        # Always "N-M" here, even when lo == hi: pinned substrings ("days per
+        # hour 2-2") state the range form. Name the first thinnest hour when
+        # counts differ, mirroring _day_span / the map bedroom line — but only
+        # when every profiled hour (24) is counted: an hour with no rows at
+        # all could be thinner, so it suppresses the naming, as in _day_span.
+        day_text = "days per hour %d-%d" % (lo, hi)
+        if lo != hi and len(day_counts) == len(profile):
+            thinnest = min(h for h, d in day_counts.items() if d == lo)
+            day_text += " (%02dZ thinnest: %d day%s)" % (thinnest, lo, "" if lo == 1 else "s")
+    else:
+        day_text = "days UNKNOWN"
     lines = [
         "  redmi10  daily shape by UTC hour (all retained rows): " + hour_spark(hourly, 1.0),
         "           quietest %02dZ (%.0f%% fresh), busiest %02dZ (%.0f%%); now %02dZ; %s" % (

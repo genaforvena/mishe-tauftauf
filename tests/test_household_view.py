@@ -820,6 +820,41 @@ def test_redmi10_daily_shape_names_days_and_ignores_thin_hours(tmp_path, monkeyp
     assert "quietest 09Z (50% fresh)" in lines[1]
     assert "busiest 20Z (100%)" in lines[1]
     assert "days per hour 1-2" in lines[1]
+    assert "thinnest" not in lines[1], lines  # 21 hours uncounted: a rowless hour could be thinner
+def test_redmi10_daily_shape_thinnest_unnamed_when_an_hour_has_no_rows(tmp_path, monkeypatch):
+    # Hours 0-2 and 9 have rows; the other 20 hours are uncounted, so no
+    # thinnest hour is named even though counted days differ (1 vs 2):
+    # an hour with no rows at all could be thinner (_day_span precedent).
+    import calendar, json
+    base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))
+    rows = [{"t": base + 2 * 3600, "redmi10": {"status": "ok"}}]
+    for day in (0, 1):
+        rows.append({"t": base + day * 86400 + 9 * 3600, "redmi10": {"status": "ok"}})
+    path = tmp_path / "phones.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", path)
+    lines = hv.redmi10_daily_lines(base + 2 * 86400 + 3600)
+    assert "days per hour 1-2" in lines[1], lines
+    assert "thinnest" not in lines[1], lines
+def test_redmi10_daily_shape_all_hours_counted_names_thinnest(tmp_path, monkeypatch):
+    # Every hour has rows on >=2 days except 03Z (one day only): all 24
+    # profiled hours counted, so the thinnest hour is named.
+    import calendar, json
+    base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))
+    rows = []
+    for day in (0, 1):
+        for h in range(24):
+            rows.append({"t": base + day * 86400 + h * 3600, "redmi10": {"status": "stale"}})
+    # hour 9 fresh on both days so `valid` (and quiet/busy) exist; 03Z stays 1-day
+    rows = [r for r in rows if not (r["t"] % 86400 == 3 * 3600 and r["t"] >= base + 86400)]
+    rows.append({"t": base + 9 * 3600, "redmi10": {"status": "ok"}})
+    rows.append({"t": base + 86400 + 9 * 3600, "redmi10": {"status": "ok"}})
+    path = tmp_path / "phones.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(hv, "PHONES_FILE", path)
+    lines = hv.redmi10_daily_lines(base + 2 * 86400 + 3600)
+    assert "days per hour 1-2" in lines[1], lines
+    assert "03Z thinnest: 1 day" in lines[1], lines
 def test_redmi10_daily_shape_names_whole_down_days(tmp_path, monkeypatch):
     import calendar, json
     base = calendar.timegm((2026, 11, 19, 0, 0, 0, 0, 0, 0))  # 00Z
