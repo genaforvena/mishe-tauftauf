@@ -631,7 +631,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                 current = "UNKNOWN"
             total = len(ages) + missing.get(v, 0)  # a failed poll is an attempt, not a row to drop
             if not ages:
-                parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no age)"
+                parts.append("%s %s; fresh share UNKNOWN (no numeric ages; %d rows with no value)"
                              % (v, current, total))
             else:
                 # One parenthetical per vantage, leading with the hourly
@@ -648,7 +648,7 @@ def vantage_freshness_clause(site, now, window_s=None):
                 share = "%s %s (%ds bound): %d%% last hour, %d%% fresh" % (
                     v, current, bound, int(100 * (cov or 0.0)), 100 * fresh // total)
                 if missing.get(v):
-                    share += " (%d no age)" % missing[v]
+                    share += " (%d no value)" % missing[v]
                 # A hole is only named when the poll stream is a regular poll
                 # stream (median gap at most two bounds) and the uncovered run
                 # is well past the ordinary race: a poll every ~336 s against a

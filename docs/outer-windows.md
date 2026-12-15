@@ -1053,16 +1053,18 @@ each vantage's latest state and age, then its hourly fresh coverage over the sam
 its fresh-row share, judged against that reader's own staleness bound, and the median age of
 those rows — or, when the last hour shows a hole between polls (below), the hole instead:
 `redmi10 stale 70.2h (60s bound): 0% last hour, 38% fresh, median 7 h;
-router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no age), median 2 min`.
+router-station current 255s (330s bound): 97% last hour, 92% fresh (143 no value), median 2 min`.
 
 The suffix counts the polls that carried no usable value: a poll with
-no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts, and
-the display still calls the bucket `no age`. The latest age
+no age, and an aged `UNKNOWN` one (below) alike — both are dead attempts.
+Live 2026-12-15: redmi10's 3,382 such rows in 7 days all carry a numeric
+age (aged `UNKNOWN`s since the phone went stale), so the bucket must not
+be called `no age`. The latest age
 advances the recorded age by the age of the history row, so an old `current` sample cannot stay
 current on a rerender. A latest poll without a numeric age reads `UNKNOWN`; its history
 share counts failed polls in the denominator: they lower the share, they do not vanish from
-it. The named no-age count shows how much of the miss is failed polls rather than old rows:
-`92% fresh (143 no age)` is of all attempts, answered and failed together. The two shares answer different questions.
+it. The named no-value count shows how much of the miss is failed polls rather than old rows:
+`92% fresh (143 no value)` is of all attempts, answered and failed together. The two shares answer different questions.
 
 The `fresh` share counts the age each row recorded when it was written, so it says how many polls
 came back fresh, not how much of the retained history is fresh now: every row ages while it sits

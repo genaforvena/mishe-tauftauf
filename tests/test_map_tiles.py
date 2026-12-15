@@ -3014,7 +3014,7 @@ def test_vantage_freshness_names_latest_failed_poll_as_unknown(tmp_path):
     _write_rssi_history(tmp_path, [row, failed])
     line = mt.vantage_freshness_clause(str(tmp_path), NOW)
     # The failed poll is one attempt of two: it must lower the share, not vanish from the denominator.
-    assert ("router-station UNKNOWN (330s bound): 5% last hour, 50% fresh (1 no age), "
+    assert ("router-station UNKNOWN (330s bound): 5% last hour, 50% fresh (1 no value), "
             "median 2 min") in line
     # The redmi10 newest poll is itself an aged UNKNOWN (age 30, no value): dead, not current.
     assert "redmi10 UNKNOWN (60s bound)" in line
