@@ -242,9 +242,14 @@ the rest RED on the memory median. `MemAvailable` keeps its per-sample limit:
 one sample below 12 GB is a host that is actually short. A gap, a torn
 line (not valid JSON, or a reading that is not a number, as a half-written or
 misquoted sample is), an unreadable reading or a missing or stale file is
-UNKNOWN, never GREEN; a sample below the `MemAvailable` limit is RED, as
-is a window whose median IO PSI is above 15 or whose median memory PSI is at
-or above 10, or a window with more than five consecutive samples at a PSI
+UNKNOWN, never GREEN; a gap (or a short leading span) whose span a containment
+trip covers names that trip (`; containment trip HH:MM:SSZ (<reason>) covers
+the gap`, from the guard's live `tripped` latch or its `tripped-<ns>.json`
+archives in `/var/lib/mishe-containment`, judged against the window start for
+the leading span), so a guard stop is not rediscovered by hand; a sample below
+the `MemAvailable` limit is RED, as is a window whose median IO PSI is above 15 or
+whose median memory PSI is at or above 10, or a window with more than five
+consecutive samples at a PSI
 trip level: IO above 15, memory at or above 10 (the same comparisons as the
 moment reading, pinned in `tests/test_host_load_interval.py`), where one
 sample below its level breaks the run — five high, one quiet, five high is
