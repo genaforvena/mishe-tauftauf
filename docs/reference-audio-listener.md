@@ -41,13 +41,19 @@ listener keeps running from the release it started in, and that release can be p
 it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher
 answers a spoken call to Mishe and nothing else: it reads the recent `HINT` rows, strips the
 hint word, and answers only a short one-clause request it can (time, where people are, a
-greeting, small talk). A stop word sets the quiet flag for the whole room. Ordinary
-conversation and media are marked handled and left alone, and the responder's own gates
-(quiet flag, the speaking lock, playback on the Note3) still decide whether a reply is
-spoken. Its `replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as
-a fresh call by the same rules, with the last window of the real transcript appended as
-context and no sound; it never writes the handled state, so a replayed row cannot retire a
-live call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
+greeting, small talk). With recent transcript as context it also answers a single-clause
+asks-about question about recent talk: it quotes the newest relevant row from the last
+15 minutes with its time, says Mishe may have misheard, and asks who said that — it never
+invents a speaker (transcript rows carry none), and with no relevant row it says honestly
+that it made nothing out. Template replies are unchanged; room talk, multi-clause
+collisions, stop words and quiet keep skipping or refusing exactly as before. A stop word
+sets the quiet flag for the whole room. Ordinary conversation and media otherwise are
+marked handled and left alone, and the responder's own gates (quiet flag, the speaking
+lock, playback on the Note3) still decide whether a reply is spoken. Its
+`replay --text TEXT [--window-minutes 15] [--dry-run]` judges invented text as a fresh
+call by the same rules, with the last window of the real transcript appended as context
+and no sound; it never writes the handled state, so a replayed row cannot retire a live
+call, nor the reverse. The transcript window comes from `text_around_us.recent()`,
 which crosses midnight and leaves out a row it cannot place rather than guessing its time.
 
 The rows those tools read live in `SITE_HOME/spatial/work/household/audio.jsonl`,

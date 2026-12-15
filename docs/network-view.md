@@ -334,7 +334,15 @@ also refreshes the cached line; a failed one keeps the older number.
   iPad-Rozalia, Redmi-10 and android-c8555260fe2d8f99, added 2026-12-14); the other Wi-Fi
   clients (iPhone, WIN-Q6GL9FIR3QI, DZHAMALOVA-R-01, tv8cd9ff85f1ea) are not pinged — the first
   two do not answer ICMP though associated, the last two are occasional guests — but the WI-FI
-  line still names all clients with signal and band. Each run sends five echoes back to back
+  line still names all clients with signal and band. A named device's address and MAC are
+  not stable either: iOS private Wi-Fi addressing rotated iPad-Rozalia on 2026-12-15 from
+  192.168.8.201 / 6C:4A:85:D4:CA:1E to 192.168.8.235 / 2A:D9:79:2A:70:D3, so the old address
+  answered nothing and the window read "off the Wi-Fi" while the router listed the iPad
+  associated at -31 dBm. A rotated identity looks exactly like a device that left; re-read
+  the current lease and association (`ssh router 'cat /tmp/dhcp.leases; iwinfo ra0
+  assoclist'`) when a device reads absent for long, and update the entry in
+  `tools/network_devices.py` — the address and MAC there, not the device name, are what a
+  rotation breaks. Each run sends five echoes back to back
   (the burst) and then forty more, one every quarter second
   (the spaced pass, whose average is the latency the device actually lives on), with the four
   devices pinged in parallel under a 45 s deadline so one silent device cannot stretch the run.

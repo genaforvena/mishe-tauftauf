@@ -33,6 +33,13 @@ tier never outranks a higher one because of its record.
 `mishe engine router choose ROLE` dry-runs the choice and `mishe engine router
 ledger` shows the most recent routing events (selections, fallbacks and outcomes).
 
+`mishe engine explain ROLE` is a shadow check, not the live router: it runs the
+admission policy with no launcher change, and names its own inputs — the allowlist
+source (`engine/policy.json`, or the registry fallback when no valid policy file
+exists) and `reserve_pct` at the policy default of 15%. The live router instead
+passes each `routes.json` candidate's own `reserve_pct`, so a shadow queue from
+`explain` must never be read as the router's route verdict for that role.
+
 Every edit of `SITE_HOME/engine/routes.json` MUST be atomic: write the new table to
 a sibling temporary file and `os.replace` it over the target, never rewrite the
 target in place. A wake reads the table at every start, and the reader retries a
