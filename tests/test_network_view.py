@@ -887,6 +887,18 @@ def test_tcp_retrans_says_about_usual_when_the_hour_matches_the_earlier_ones(tmp
     assert "about usual (0.2% over 3 earlier hours)" in view.tcp_retrans_line(now)
 
 
+def test_tcp_retrans_names_a_share_many_times_the_usual_that_stays_under_the_alarm_floor(
+        tmp_path, monkeypatch):
+    now = 1_000_000.0
+    # Earlier hours were calm (100 of 1,000,000 sent again); this hour is 20 times worse but
+    # only 0.5 points above, under the alarm floor: it must not read "about usual".
+    _write_reads(tmp_path, monkeypatch, _hourly_tcp_reads(now, [(990_000, 5_000)] + [(1_000_000, 100)] * 3))
+    line = view.tcp_retrans_line(now)
+    assert "higher than usual but under the alarm floor (usual 0.01% over 3 earlier hours)" in line
+    assert "about usual" not in line
+    assert "worse than usual" not in line
+
+
 def test_tcp_retrans_has_no_usual_without_three_complete_hours(tmp_path, monkeypatch):
     now = 1_000_000.0
     _write_reads(tmp_path, monkeypatch, _hourly_tcp_reads(now, [(1_000_000, 2_000)] * 2))

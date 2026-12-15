@@ -309,7 +309,11 @@ also refreshes the cached line; a failed one keeps the older number.
   1% (for example, `0.7%` stays `0.7%` rather than rounding up to `1%`). After the share it says
   whether that is usual: `about usual` or `worse than usual` against the median of the completed
   hours before it (up to six, at least three needed, else `no usual yet`), with the usual share and
-  how many hours it came from. A bare percentage cannot tell a quiet network from a rising path:
+  how many hours it came from. A worse hour must also be at least one point above the usual, so a
+  quiet hour's noise is not an alarm; but a share at least four times the usual that stays under
+  that floor reads `higher than usual but under the alarm floor` rather than `about usual`, which
+  beside a number many times the usual reads as a contradiction (2026-12-15: 0.51% against a
+  0.024% usual). A bare percentage cannot tell a quiet network from a rising path:
   the share sat below 0.1% for hours before it climbed past 3%. An hour counts only with reads
   across most of it and no 15-minute gap. A step between reads with more retransmissions than
   sends restarts the span, both in the hour the line shows and in the earlier hours: a

@@ -2222,6 +2222,7 @@ TCP_USUAL_HOURS = 6        # completed hours the retransmission "usual" share is
 TCP_USUAL_MIN_HOURS = 3    # fewer complete hours than this and there is no usual yet
 TCP_WORSE_RATIO = 2.0       # twice the usual share ...
 TCP_WORSE_PP = 1.0         # ... and at least one point above it
+TCP_HIGHER_RATIO = 4.0      # a share this many times the usual is named even under the alarm floor
 
 
 def _retrans_share(reads, lo, hi):
@@ -2286,7 +2287,13 @@ def tcp_retrans_usuality(share, earlier):
     usual = statistics.median(known)
     if share >= TCP_WORSE_RATIO * usual and share - usual >= TCP_WORSE_PP:
         return f", worse than usual (usual {usual:.2g}% over {len(known)} earlier hours)"
+    if share >= TCP_HIGHER_RATIO * usual:
+        # The points floor keeps a small share from being an alarm, but "about usual" beside a
+        # number many times the usual reads as a contradiction: name the rise without the alarm.
+        return (f", higher than usual but under the alarm floor "
+                f"(usual {usual:.2g}% over {len(known)} earlier hours)")
     return f", about usual ({usual:.2g}% over {len(known)} earlier hours)"
+
 
 def tcp_retrans_correlated_client(reads, start, end, usuality):
     """Extra-client wording for a worse-than-usual retransmission hour, or "".
